@@ -25,7 +25,6 @@
   "alerts": {
     "cacheCleared": "Caché borrada",
     "clearCacheMessage": "Esto borrará todos los datos de actividades en caché, trazas de actividad y datos de coincidencia de rutas, luego comenzará a recargar. Puede tardar unos minutos. El rango de datos locales vuelve a los últimos 90 días.",
-    "accountChangeMessage": "Este dispositivo tiene datos en caché de otra cuenta ({{cachedAthleteId}}). Iniciar sesión con una cuenta diferente eliminará permanentemente esos datos. Regresa e inicia sesión en esa cuenta para conservarlos.",
     "accountChangeDemoMessage": "Este dispositivo tiene datos en caché de otra cuenta ({{cachedAthleteId}}). Continuar en modo demo eliminará permanentemente esos datos. Regresa e inicia sesión en esa cuenta primero para conservarlos.",
     "accountChangeUnknownDemoMessage": "Este dispositivo tiene una biblioteca de otra cuenta. Continuar en modo demo la eliminará permanentemente. Para conservarla, regresa e inicia sesión con esa cuenta primero."
   },
@@ -62,9 +61,9 @@
   "emptyState": {
     "syncError": {
       "reason": {
-        "unauthorized": "intervals.icu rechazo tu acceso",
-        "rateLimited": "intervals.icu pidio bajar el ritmo, la sincronizacion esta esperando",
-        "notConfigured": "No hay ningun acceso de intervals.icu guardado en este dispositivo"
+        "unauthorized": "{{source}} rechazo tu acceso",
+        "rateLimited": "{{source}} pidio bajar el ritmo, la sincronizacion esta esperando",
+        "notConfigured": "No hay ningun acceso de {{source}} guardado en este dispositivo"
       }
     }
   },
@@ -109,8 +108,7 @@
   },
   "login": {
     "apiKeyConnect": "Conectar con clave API",
-    "apiKeyDescription": "Para modo solo local.",
-    "createAccount": "Crear cuenta",
+    "apiKeyDescription": "Tu clave API conecta esta biblioteca con tu cuenta de intervals.icu.",
     "getApiKey": "Obtén tu clave API",
     "oauthFailed": "Error al iniciar sesión. Por favor, inténtalo de nuevo.",
     "oauthAccessDenied": "Se denegó el acceso. Autorízalo e intenta iniciar sesión de nuevo.",

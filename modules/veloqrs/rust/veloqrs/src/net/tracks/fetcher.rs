@@ -39,8 +39,7 @@ pub struct ActivityMapResult {
     /// Response body size after transfer decoding, for the throughput log.
     pub body_bytes: u32,
     /// The series the durable store holds, masked into the track's index
-    /// space. Empty unless the fetch was widened, which only happens for an
-    /// activity inside the retention window.
+    /// space. Empty unless the fetch was widened.
     pub streams: Vec<StreamDto>,
     /// Cumulative seconds at each stored point, in that same index space.
     /// Empty when upstream has no `time` for the activity or sent one out of
@@ -140,9 +139,8 @@ async fn upstream_ids(activity_ids: &[String]) -> std::collections::HashMap<Stri
 
 impl ActivityFetcher {
     /// Fetch map data for multiple activities in parallel
-    /// `wide_ids` names the activities inside the stream retention window.
-    /// Those download every series the app can use; the rest stay on the three
-    /// the track needs.
+    /// `wide_ids` names the activities that download every series the app can
+    /// use; the rest stay on the three the track needs.
     pub async fn fetch_activity_maps(
         &self,
         run: u64,
@@ -387,9 +385,7 @@ impl ActivityFetcher {
     /// 401 classification, so this is request, decode, reduce to one index
     /// space.
     /// `wide` asks for every series the app can use rather than the three the
-    /// track needs. It is true only for an activity inside the stream
-    /// retention window: outside it the prune deletes the extra series the
-    /// same second they land, so the bytes buy nothing.
+    /// track needs.
     /// `activity_id` is the local key the result is filed under, `upstream`
     /// the intervals.icu id the URL names. Equal for every row an older build
     /// stored, and the whole point of the column is that they stop being.

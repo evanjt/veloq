@@ -453,9 +453,7 @@ impl crate::persistence::PersistentEngine {
     ) -> Result<(), String> {
         let edit = checked(edit)?;
         let now = chrono::Utc::now().timestamp();
-        self.db
-            .execute_batch("BEGIN IMMEDIATE")
-            .map_err(|e| e.to_string())?;
+        crate::persistence::begin_write_txn(&self.db).map_err(|e| e.to_string())?;
         let result = (|| -> rusqlite::Result<Option<ActivityMetrics>> {
             let settled = write(&self.db, activity_id, &edit, &ActivityEdit::default(), now)?;
             let Some(mut metrics) =
@@ -472,14 +470,14 @@ impl crate::persistence::PersistentEngine {
             self.write_activity_metrics(&[&metrics], true)?;
             Ok(Some(metrics))
         })();
-        let metrics =
-            match result.and_then(|m| crate::persistence::commit_write_txn(&self.db).map(|()| m)) {
-                Ok(metrics) => metrics,
-                Err(error) => {
-                    let _ = self.db.execute_batch("ROLLBACK");
-                    return Err(error.to_string());
-                }
-            };
+        let committed = match result {
+            Ok(metrics) => crate::persistence::commit_write_txn(&self.db).map(|()| metrics),
+            Err(error) => {
+                crate::persistence::rollback_write_txn(&self.db);
+                Err(error)
+            }
+        };
+        let metrics = committed.map_err(|error| error.to_string())?;
         if let Some(metrics) = metrics {
             self.activity_metrics
                 .insert(metrics.activity_id.clone(), metrics);

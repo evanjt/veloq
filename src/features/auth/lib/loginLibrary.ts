@@ -1,7 +1,6 @@
 import { i18n } from '@/i18n';
 import {
   accountChangeAction,
-  confirmAccountChange,
   getCachedAthleteId,
   getLibraryId,
   settleBeforeNamingLibrary,
@@ -66,13 +65,6 @@ export async function resolveLoginLibrary(incomingId: string): Promise<LoginLibr
   const action = accountChangeAction(cachedId, incomingId, activityCount, libraryId);
   if (action === 'wipe') return 'wipe';
   if (action === 'confirm-then-wipe') {
-    if (cachedId) {
-      const proceed = await confirmAccountChange({
-        cachedAthleteId: cachedId,
-        incomingKind: 'login',
-      });
-      return proceed ? 'wipe' : 'refused';
-    }
     const choice = await askAboutUnnamedLibrary(activityCount);
     if (choice === 'cancel') return 'refused';
     if (choice === 'delete') return 'wipe';

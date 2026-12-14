@@ -20,6 +20,7 @@ const mockSettings = new Map<string, string>();
 const mockMarkPackCarried = jest.fn();
 
 jest.mock('expo-file-system/legacy', () => ({
+  ...jest.requireActual('expo-file-system/legacy'),
   documentDirectory: 'file:///docs/',
   makeDirectoryAsync: jest.fn(async () => {}),
   deleteAsync: jest.fn(async (uri: string) => {
@@ -47,13 +48,15 @@ jest.mock('@/shared/native/backupExclusion', () => ({ excludeFromBackup: () => t
 jest.mock('@/shared/native/engine', () => ({
   getEngine: () => ({ markPackCarried: mockMarkPackCarried }),
 }));
-jest.mock('veloqrs', () => ({
-  settings: {
-    getSetting: (key: string) => mockSettings.get(key) ?? null,
-    setSetting: (key: string, value: string) => mockSettings.set(key, value),
-    deleteSetting: (key: string) => mockSettings.delete(key),
-  },
-}));
+jest.mock('veloqrs', () =>
+  require('@/__tests__/__shared__/veloqrsStub').withOverrides({
+    settings: {
+      getSetting: (key: string) => mockSettings.get(key) ?? null,
+      setSetting: (key: string, value: string) => mockSettings.set(key, value),
+      deleteSetting: (key: string) => mockSettings.delete(key),
+    },
+  })
+);
 
 /** A carrier that keeps `keep` of the bytes it is handed. */
 function carrier(id: string, keep: { fraction: number }): BackupBackend {

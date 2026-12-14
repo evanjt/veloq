@@ -5,8 +5,8 @@
  * every positive step counts that wander as climbing. The engine conditions
  * each reading by the mean of it and its neighbours and counts a rise or fall
  * only once it clears a fixed margin from the last level it counted. The live
- * tile, the review summary, the saved recording and the uploaded FIT all read
- * these figures from here, so they agree with each other and with the engine.
+ * tile reads its figure from here, one reading at a time; the review, the saved
+ * recording and the uploaded file read the engine's own.
  */
 
 /** A rise or fall counts once it clears this from the last counted level. */
@@ -95,20 +95,4 @@ export function elevationChange(track: ElevationTrack): ElevationTotals {
   const tail = { ...track };
   settle(tail, (track.previous + track.last) / 2);
   return { gain: tail.gain, loss: tail.loss };
-}
-
-/**
- * Gain and loss over `altitude[start..=end]`, the whole stream by default.
- * One pass with no allocation per reading, so a trim drag can replay its
- * window every frame.
- */
-export function elevationOver(
-  altitude: readonly (number | null | undefined)[],
-  start = 0,
-  end = altitude.length - 1
-): ElevationTotals {
-  const track = { ...EMPTY_ELEVATION_TRACK };
-  const last = Math.min(end, altitude.length - 1);
-  for (let i = Math.max(0, start); i <= last; i += 1) take(track, altitude[i]);
-  return elevationChange(track);
 }

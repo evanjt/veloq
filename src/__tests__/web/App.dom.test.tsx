@@ -122,6 +122,7 @@ function session(
     unlink: () => {},
     retry: () => {},
     keepsCopy: async () => true,
+    linkSettings: async () => ({ direct: true, directOnly: false, address: null }),
     queries,
     connectionFacts: async () => null,
   } as unknown as Session;
@@ -170,6 +171,7 @@ function connectedSession(queries: Session['queries']): Session {
     queries,
     connectionFacts: async () => null,
     keepsCopy: async () => true,
+    linkSettings: async () => ({ direct: true, directOnly: false, address: null }),
     importArchive: async () => {},
     exportLibrary: async () => {},
   } as unknown as Session;
@@ -253,6 +255,7 @@ function unpairedSession(queries: QueryClient): Session {
     importArchive: async () => {},
     exportLibrary: async () => {},
     keepsCopy: async () => true,
+    linkSettings: async () => ({ direct: true, directOnly: false, address: null }),
     setKeepsCopy: async () => {},
   } as unknown as Session;
 }

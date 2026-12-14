@@ -253,7 +253,7 @@ pub(crate) fn tracks_collection(
 
 /// One activity's stored line, read off the engine lock.
 fn track(activity_id: &str) -> Result<Vec<u8>, u16> {
-    crate::objects::error::with_reader(|conn| {
+    crate::error::with_reader(|conn| {
         crate::persistence::activities::pooled::gps_track(conn, activity_id)
     })
     .map_err(|_| NOT_OPEN)?
@@ -264,7 +264,7 @@ fn track(activity_id: &str) -> Result<Vec<u8>, u16> {
 /// The route-line layer, read off the engine lock. A read that fails is the
 /// store failing, not a missing layer, so it is not answered as empty.
 fn route_lines() -> Result<Vec<u8>, u16> {
-    crate::objects::error::with_reader(route_lines_collection)
+    crate::error::with_reader(route_lines_collection)
         .map_err(|_| NOT_OPEN)?
         .map(String::into_bytes)
         .map_err(|error| {

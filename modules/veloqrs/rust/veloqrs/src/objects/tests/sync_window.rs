@@ -1058,3 +1058,56 @@ fn test_refetch_windows_span_at_most_the_bound() {
     assert_eq!(seen.len(), 200);
     assert!(windows[0].range.1 > windows[1].range.1, "newest first");
 }
+
+#[test]
+fn a_window_the_library_held_is_owed_again_on_a_library_that_lost_its_bodies() {
+    let _guard = crate::test_globals::serial_global_state();
+    let _tmp = crate::test_globals::init_global_engine("held-window-owed.db");
+    let today = chrono::Local::now().date_naive();
+    let recent = (today - chrono::Duration::days(10)).to_string();
+    let older = (today - chrono::Duration::days(ACTIVITY_DAYS + 200)).to_string();
+    let oldest = (today - chrono::Duration::days(ACTIVITY_DAYS + 400)).to_string();
+    let beyond = (today - chrono::Duration::days(ACTIVITY_DAYS + 900)).to_string();
+    let entries: Vec<_> = [
+        ("recent", &recent),
+        ("older", &older),
+        ("oldest", &oldest),
+        ("beyond", &beyond),
+    ]
+    .into_iter()
+    .map(|(id, day)| crate::net::types::ActivityCensusEntry {
+        id: id.into(),
+        start_date_local: Some(format!("{day}T08:00:00")),
+        created: None,
+        icu_sync_date: Some(format!("{day}T09:00:00Z")),
+        has_latlng: false,
+        has_series: false,
+    })
+    .collect();
+    crate::persistence::with_persistent_engine(|engine| {
+        engine
+            .record_activity_census("i1", &entries)
+            .expect("census");
+        // What a restored record carries: the oldest day the backed-up library
+        // held, with none of its bodies.
+        engine.record_activity_window("i1", &oldest).unwrap();
+    })
+    .unwrap();
+
+    let windows = crate::runtime::block_on(owed_activity_windows("i1", true)).windows;
+    let asked: Vec<(String, String)> = windows.iter().map(|window| window.range.clone()).collect();
+    let covers = |day: &String| asked.iter().any(|(from, to)| from <= day && day <= to);
+    assert!(covers(&recent), "the recent ride is owed: {asked:?}");
+    assert!(
+        covers(&older),
+        "a ride inside the held window is owed: {asked:?}"
+    );
+    assert!(
+        covers(&oldest),
+        "the held window's first day is owed: {asked:?}"
+    );
+    assert!(
+        !covers(&beyond),
+        "a ride older than the held window is not asked for: {asked:?}"
+    );
+}

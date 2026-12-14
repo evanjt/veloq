@@ -1,4 +1,4 @@
-import type { FeedCard as EngineFeedCard, FfiPaceText } from 'veloqrs';
+import type { FeedCard as EngineFeedCard, FfiPaceText, FfiSourceKind } from 'veloqrs';
 import type { ActivityType } from '@/shared/native/sportTaxonomy.generated';
 
 export type { ActivityType };
@@ -120,6 +120,20 @@ export interface WellnessData {
   mood?: number | undefined;
   motivation?: number | undefined;
   /**
+   * The source each group of the day's figures came from, absent where the day
+   * holds none of the group, and for load Veloq computed (`loadComputed`).
+   */
+  loadSource?: FfiSourceKind | undefined;
+  hrvSource?: FfiSourceKind | undefined;
+  restingHrSource?: FfiSourceKind | undefined;
+  weightSource?: FfiSourceKind | undefined;
+  sleepSource?: FfiSourceKind | undefined;
+  bodySource?: FfiSourceKind | undefined;
+  /** What the day's HRV was measured by (`rmssd`, `sdnn`), absent when its source names none. */
+  hrvMethod?: string | undefined;
+  /** Whether the day's load is Veloq's own, folded from its activities. */
+  loadComputed?: boolean | undefined;
+  /**
    * The day's form in the unit the athlete reads it in, with its zone and its
    * printed text, as the engine judged them. All three are absent on a day
    * that cannot be read in that unit: a missing load, or no fitness to divide
@@ -133,6 +147,12 @@ export interface WellnessData {
   /** The day's fitness and fatigue as the engine prints them, absent with the load. */
   fitnessText?: string | undefined;
   fatigueText?: string | undefined;
+  /**
+   * Whose figures the day's fitness, fatigue and ramp rate are: `veloq` for
+   * Veloq's own fold, `intervals+veloq` for the server's with Veloq's share of
+   * the rides it does not serve added, absent for the server's alone.
+   */
+  source?: string | undefined;
 }
 
 interface SportLoadInfo {

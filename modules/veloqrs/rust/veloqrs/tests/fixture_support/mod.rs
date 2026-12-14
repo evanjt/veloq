@@ -64,3 +64,18 @@ pub fn deg_lat(m: f64) -> f64 {
 pub fn deg_lon(m: f64, base_lat: f64) -> f64 {
     m / (METRES_PER_DEGREE * base_lat.to_radians().cos())
 }
+
+/// Connect intervals.icu and mark every activity a sync would have stored as
+/// held by it, for tests that seed activities directly and need the rows to
+/// be ones intervals.icu can send again.
+#[allow(dead_code)]
+pub fn hold_synced_rows_for_intervals(conn: &rusqlite::Connection) {
+    conn.execute_batch(
+        "INSERT INTO library_sources (kind, enabled, added_at) VALUES ('intervals', 1, 0)
+             ON CONFLICT(kind) DO UPDATE SET enabled = 1, removed_at = NULL;
+         INSERT OR IGNORE INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+             SELECT id, 'intervals', id, 0 FROM activities
+              WHERE id NOT LIKE 'local-%' AND id NOT LIKE 'src-%' AND id NOT LIKE 'demo-%';",
+    )
+    .expect("hold the synced rows for intervals.icu");
+}

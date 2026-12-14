@@ -1,5 +1,5 @@
 import React, { type ReactNode } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { Dimensions, StyleSheet, Text } from 'react-native';
 import { act, fireEvent, render, screen, renderHook, waitFor } from '@testing-library/react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import RecordingScreen from '@/app/recording/[type]';
@@ -7,6 +7,8 @@ import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { spacing } from '@/theme';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
+import { TILE_COLUMNS, TILE_ROW_MIN } from '@/features/recording/lib/recordingColumnLayout';
+import { ConnectedDataFieldGrid } from '@/features/recording/components/ConnectedDataFieldGrid';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { answerSheet } from '../__shared__/answerSheet';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
@@ -743,18 +745,30 @@ describe('type', () => {
         }
       });
 
+      // A split-screen pane at the default text size, where the tiles lay out in full columns.
       vaultIt('gives the map what is left of a half-screen pane, without scrolling', async () => {
-        await render(<RecordingScreen />, { wrapper: withInset(0) });
-        await unlock();
-        await layOut('recording-column-head', 125);
-        await layOut('recording-column-tiles', 167);
-        await layOut('recording-column-region', 310);
+        const realGet = Dimensions.get.bind(Dimensions);
+        const atScale = { ...realGet('window'), fontScale: 1 };
+        const window = jest
+          .spyOn(Dimensions, 'get')
+          .mockImplementation((dim) => (dim === 'window' ? atScale : realGet(dim)));
+        try {
+          await render(<RecordingScreen />, { wrapper: withInset(0) });
+          await unlock();
+          await layOut('recording-column-head', 125);
+          await layOut('recording-column-region', 310);
 
-        const region = screen.getByTestId('recording-column-region');
-        expect(region.props.scrollEnabled).toBe(false);
-        expect(
-          StyleSheet.flatten(screen.getByTestId('recording-map-slot').props.style).height
-        ).toBe(18);
+          // The tile block is its rows at their least height, never a measure of the tiles.
+          const { fields } = screen.UNSAFE_getByType(ConnectedDataFieldGrid).props;
+          const rows = Math.ceil(fields.length / TILE_COLUMNS);
+          const region = screen.getByTestId('recording-column-region');
+          expect(region.props.scrollEnabled).toBe(false);
+          expect(
+            StyleSheet.flatten(screen.getByTestId('recording-map-slot').props.style).height
+          ).toBe(310 - 125 - rows * TILE_ROW_MIN);
+        } finally {
+          window.mockRestore();
+        }
       });
 
       it('scrolls the region with the map at zero, still mounted, once the tiles alone overflow it', async () => {
@@ -809,18 +823,28 @@ describe('type', () => {
         ).toBe(96);
       });
 
+      // The 272 is the map's height with the tiles in the large-text column count.
       vaultIt('returns the map to its own height once the first fix lands', async () => {
-        await render(<RecordingScreen />, { wrapper: withInset(0) });
-        await laidOutColumn();
+        const realGet = Dimensions.get.bind(Dimensions);
+        const atScale = { ...realGet('window'), fontScale: 2 };
+        const window = jest
+          .spyOn(Dimensions, 'get')
+          .mockImplementation((dim) => (dim === 'window' ? atScale : realGet(dim)));
+        try {
+          await render(<RecordingScreen />, { wrapper: withInset(0) });
+          await laidOutColumn();
 
-        await act(async () =>
-          useRecordingLiveStore.getState().setFix({ latitude: 46.948, longitude: 7.447 }, 5)
-        );
+          await act(async () =>
+            useRecordingLiveStore.getState().setFix({ latitude: 46.948, longitude: 7.447 }, 5)
+          );
 
-        expect(screen.queryByTestId('recording-map-waiting')).toBeNull();
-        expect(
-          StyleSheet.flatten(screen.getByTestId('recording-map-slot').props.style).height
-        ).toBe(272);
+          expect(screen.queryByTestId('recording-map-waiting')).toBeNull();
+          expect(
+            StyleSheet.flatten(screen.getByTestId('recording-map-slot').props.style).height
+          ).toBe(272);
+        } finally {
+          window.mockRestore();
+        }
       });
     });
   });

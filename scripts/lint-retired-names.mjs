@@ -29,12 +29,6 @@ const RETIRED = [
     files: /\.rs$/,
     why: 'the engine half of activity retention, with no export and no caller',
   },
-  {
-    name: 'RouteSettingsStore',
-    where: ['src/features/settings/lib/streamRetention.ts'],
-    files: /\.ts$/,
-    why: 'the stream window is a different knob; the comment pointing here kept the belief alive',
-  },
 ];
 
 function skipped(file) {

@@ -1,4 +1,4 @@
-use super::error::{VeloqError, with_engine};
+use crate::error::{VeloqError, with_engine};
 use crate::objects::run::{FfiRunProgress, FfiRunState};
 use crate::objects::start::{FfiStartOutcome, FfiStartResult};
 use crate::poison::Recover;
@@ -96,7 +96,7 @@ impl HeatmapManager {
     /// The activities hidden from the heatmap, newest first. Takes no engine
     /// lock.
     fn hidden_activities(&self) -> Result<Vec<crate::FfiHeatmapHiddenActivity>, VeloqError> {
-        super::error::with_reader(crate::persistence::tiles::heatmap_hidden_listing)
+        crate::error::with_reader(crate::persistence::tiles::heatmap_hidden_listing)
     }
 
     /// Disable heatmap tile generation by clearing the tiles path.

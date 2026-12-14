@@ -4,7 +4,7 @@
 //! value of the group gives the whole group, so a form never mixes sources
 //! and an HRV keeps its own method. The order is an input.
 
-use super::{DaySources, Group, Order, Source, SourceDay, resolve_day};
+use super::{DEFAULT_CONNECTORS, DaySources, Group, Order, Source, SourceDay, resolve_day};
 
 fn day(rows: Vec<SourceDay>) -> DaySources {
     DaySources {
@@ -105,6 +105,17 @@ fn updated_at_is_the_newest_of_the_rows_used() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_day_only_empty_rows_hold_is_as_new_as_the_newest_of_them() {
+    let mut garmin = row(Source::Garmin);
+    garmin.updated_at = 300;
+    let mut files = row(Source::Files);
+    files.updated_at = 500;
+    let resolved = resolve_day(&day(vec![garmin, files]), &Order::default()).unwrap();
+    assert_eq!(resolved.updated_at, 500);
+}
+
+#[test]
 fn a_custom_order_changes_which_source_wins() {
     let mut garmin = row(Source::Garmin);
     garmin.resting_hr = Some(50.0);
@@ -164,4 +175,105 @@ fn a_served_cycling_eftp_keeps_the_body_and_wins() {
     assert_eq!(resolved.eftp_from, Some(Source::Intervals));
     let body: serde_json::Value = serde_json::from_str(resolved.raw.as_deref().unwrap()).unwrap();
     assert_eq!(body["sportInfo"].as_array().unwrap().len(), 1);
+}
+
+fn hrv_and_resting_hr_day() -> DaySources {
+    let mut intervals = row(Source::Intervals);
+    intervals.hrv = Some(60.0);
+    intervals.resting_hr = Some(48.0);
+    let mut garmin = row(Source::Garmin);
+    garmin.hrv = Some(52.0);
+    garmin.resting_hr = Some(50.0);
+    day(vec![intervals, garmin])
+}
+
+#[test]
+fn the_connector_order_decides_each_figure_both_sources_serve() {
+    let day = hrv_and_resting_hr_day();
+    let garmin_first = Order::from_connectors(&[Source::Garmin, Source::Intervals], None);
+    let resolved = resolve_day(&day, &garmin_first).unwrap();
+    assert_eq!(resolved.hrv_from, Some(Source::Garmin));
+    assert_eq!(resolved.resting_hr, Some(50.0));
+    assert_eq!(resolved.resting_hr_from, Some(Source::Garmin));
+
+    let restored = Order::from_connectors(&[Source::Intervals, Source::Garmin], None);
+    let resolved = resolve_day(&day, &restored).unwrap();
+    assert_eq!(resolved.hrv_from, Some(Source::Intervals));
+    assert_eq!(resolved.resting_hr_from, Some(Source::Intervals));
+}
+
+#[test]
+fn the_default_connector_order_resolves_as_the_default_precedence() {
+    let day = hrv_and_resting_hr_day();
+    let by_default = resolve_day(&day, &Order::default()).unwrap();
+    let by_connectors =
+        resolve_day(&day, &Order::from_connectors(&DEFAULT_CONNECTORS, None)).unwrap();
+    assert_eq!(by_default, by_connectors);
+}
+
+#[test]
+fn veloq_stays_last_whatever_the_order() {
+    let mut intervals = row(Source::Intervals);
+    intervals.ctl = Some(60.0);
+    let mut computed = row(Source::Veloq);
+    computed.ctl = Some(55.0);
+    let order = Order::from_connectors(&[Source::Files, Source::Garmin, Source::Intervals], None);
+    let resolved = resolve_day(&day(vec![computed, intervals]), &order).unwrap();
+    assert_eq!(resolved.load_from, Some(Source::Intervals));
+    for group in [Group::Load, Group::Eftp] {
+        assert_eq!(order.of(group).last(), Some(&Source::Veloq));
+    }
+}
+
+#[test]
+fn a_connector_missing_from_the_order_is_tried_after_the_listed_ones() {
+    let order = Order::from_connectors(&[Source::AppleHealth], None);
+    assert_eq!(
+        order.of(Group::Hrv),
+        [
+            Source::AppleHealth,
+            Source::Intervals,
+            Source::Garmin,
+            Source::HealthConnect
+        ]
+    );
+}
+
+#[test]
+fn exclusive_takes_wellness_from_that_connector_only() {
+    let mut garmin_only_steps = row(Source::Garmin);
+    garmin_only_steps.steps = Some(8000.0);
+    let mut intervals = row(Source::Intervals);
+    intervals.hrv = Some(60.0);
+    intervals.steps = Some(9000.0);
+    intervals.soreness = Some(2);
+    let exclusive = Order::from_connectors(&DEFAULT_CONNECTORS, Some(Source::Garmin));
+
+    let resolved =
+        resolve_day(&day(vec![intervals.clone(), garmin_only_steps]), &exclusive).unwrap();
+    assert_eq!(resolved.steps, Some(8000.0));
+    assert_eq!(resolved.hrv, None);
+    assert_eq!(resolved.soreness, None);
+
+    let resolved = resolve_day(&day(vec![intervals.clone()]), &exclusive).unwrap();
+    assert_eq!(resolved.steps, None);
+    assert_eq!(resolved.hrv_from, None);
+
+    let back = resolve_day(
+        &day(vec![intervals]),
+        &Order::from_connectors(&DEFAULT_CONNECTORS, None),
+    )
+    .unwrap();
+    assert_eq!(back.steps, Some(9000.0));
+    assert_eq!(back.hrv, Some(60.0));
+}
+
+#[test]
+fn exclusive_keeps_veloqs_own_figures() {
+    let mut computed = row(Source::Veloq);
+    computed.ctl = Some(55.0);
+    let exclusive = Order::from_connectors(&DEFAULT_CONNECTORS, Some(Source::Garmin));
+    let resolved = resolve_day(&day(vec![computed]), &exclusive).unwrap();
+    assert_eq!(resolved.ctl, Some(55.0));
+    assert_eq!(resolved.load_from, Some(Source::Veloq));
 }

@@ -2,14 +2,19 @@
 // which row is active after a key, how a click changes the selection, which
 // rows are mounted, and which columns a browser keeps hidden.
 
+import { webTokens } from './webTokens.generated';
+
 /** Rows are mounted in a window once a table holds more than this many. */
 export const VIRTUALISE_PAST = 200;
 
+const denseRow = webTokens.size.find((item) => item.name === 'row-dense');
+if (!denseRow) throw new Error('web size row-dense is not in the token file');
+
 /**
- * The row height assumed until a rendered row has been measured; the stylesheet's
- * `--web-size-row` is the same 32. A table with taller rows measures its own.
+ * The row height assumed until a rendered row has been measured: the token the
+ * stylesheet reads as `--web-size-row-dense`. A table with taller rows measures its own.
  */
-export const ROW_HEIGHT = 32;
+export const ROW_HEIGHT = Number.parseFloat(denseRow.value);
 
 /** The rows mounted above and below the visible ones, so a fast scroll shows no gap. */
 const OVERSCAN = 8;

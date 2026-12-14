@@ -1,10 +1,10 @@
 import { useUnitPreference, resolveIsMetric } from './UnitPreferenceStore';
 
-// Resolution: explicit metric/imperial wins; 'auto' falls back to intervals.icu
-// preferences, then device locale. Subscribe so the component re-renders on change.
+// The engine resolves the unit system. Subscribe so the component re-renders when its answer or
+// the choice changes.
 export function useMetricSystem(): boolean {
   useUnitPreference((state) => state.unitPreference);
-  useUnitPreference((state) => state.intervalsPreferences);
+  useUnitPreference((state) => state.resolvedUnitSystem);
 
   return resolveIsMetric();
 }

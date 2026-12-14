@@ -202,6 +202,9 @@ fn clear_cache_keeps_a_recorded_sessions_sets() {
     engine
         .store_exercise_sets("watch-1", &downloaded_copy())
         .unwrap();
+    crate::fixture_support::hold_synced_rows_for_intervals(
+        &Connection::open(dir.path().join("library.db")).unwrap(),
+    );
 
     engine.clear_derived().unwrap();
 
@@ -280,13 +283,6 @@ fn landing_an_upload_the_sync_stored_first_moves_the_rows_to_the_intervals_id() 
             .add_activity(id.to_string(), track(), "WeightTraining".to_string())
             .unwrap();
     }
-    Connection::open(dir.path().join("library.db"))
-        .unwrap()
-        .execute(
-            "UPDATE activities SET intervals_id = 'i700' WHERE id = 'i700'",
-            [],
-        )
-        .unwrap();
     engine.save_strength_session(&recorded("local-r1")).unwrap();
     engine.record_upload("local-r1", "i700").unwrap();
     assert!(!engine.has_activity("local-r1"), "the recording's row went");
@@ -344,9 +340,6 @@ fn live_with_one_done_set(engine: &PersistentEngine) {
             &StartFrom::Plan(vec!["Goblet squat 16kg 3x10".to_string()]),
             5_000,
         )
-        .unwrap();
-    engine
-        .edit_live_strength_session(&LiveEdit::Begin, 5_001)
         .unwrap();
     engine
         .edit_live_strength_session(
@@ -449,7 +442,32 @@ fn a_pound_athletes_finished_session_is_written_in_pounds_for_the_upload() {
     let dir = TempDir::new().unwrap();
     let engine = open(&dir);
     engine
-        .set_setting("veloq-resolved-unit-system", "imperial")
+        .set_setting("veloq-unit-preference", "imperial")
+        .unwrap();
+    live_with_one_done_set(&engine);
+
+    let StrengthFinish::Finished(entry) = engine
+        .finish_strength_recording(&finish_input(dir.path()))
+        .unwrap()
+    else {
+        panic!("a session with a done set finishes");
+    };
+
+    let file = std::fs::read(dir.path().join(&entry.fit_path)).unwrap();
+    assert_eq!(
+        veloqrs::fit::strength_weight_unit(&file).unwrap(),
+        Some(WeightUnit::Pound)
+    );
+}
+
+#[test]
+fn a_feet_profile_on_auto_writes_the_upload_in_pounds() {
+    use veloqrs::strength::recording::StrengthFinish;
+    use veloqrs::strength::weight::WeightUnit;
+    let dir = TempDir::new().unwrap();
+    let engine = open(&dir);
+    engine
+        .set_athlete_profile(r#"{"measurement_preference":"feet"}"#)
         .unwrap();
     live_with_one_done_set(&engine);
 
@@ -525,9 +543,6 @@ fn finishing_a_live_session_with_no_done_set_changes_nothing() {
             5_000,
         )
         .unwrap();
-    engine
-        .edit_live_strength_session(&LiveEdit::Begin, 5_001)
-        .unwrap();
     let before = engine.live_strength_session().unwrap();
 
     let answer = engine
@@ -551,9 +566,6 @@ fn a_live_session_whose_only_done_set_is_a_warm_up_finishes_as_no_sets() {
             &StartFrom::Plan(vec!["Goblet squat 16kg 3x10".to_string()]),
             5_000,
         )
-        .unwrap();
-    engine
-        .edit_live_strength_session(&LiveEdit::Begin, 5_001)
         .unwrap();
     engine
         .edit_live_strength_session(

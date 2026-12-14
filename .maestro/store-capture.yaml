@@ -365,7 +365,7 @@ tags:
 - runFlow:
     when:
       visible:
-        id: "activity-popup"
+        id: "activity-popup-view-details"
     commands:
       - tapOn:
           id: "activity-popup-close"
@@ -376,7 +376,7 @@ tags:
 - assertNotVisible:
     id: "map-layers-menu"
 - assertNotVisible:
-    id: "activity-popup"
+    id: "activity-popup-view-details"
 - assertNotVisible:
     id: "routes-sync-banner"
 - runFlow:

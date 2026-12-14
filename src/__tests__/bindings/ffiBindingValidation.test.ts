@@ -85,7 +85,7 @@ const OBJECT_SOURCE_FILES: Record<string, string> = {
   HeatmapManager: 'tiles.rs',
   CacheSizeRun: 'tiles.rs',
   BasemapManager: 'basemap.rs',
-  SyncManager: 'sync.rs',
+  SyncManager: 'sync/manager.rs',
   RecordingManager: 'recordings.rs',
   RemoteManager: 'remote.rs',
   RouteGroupingPreview: 'preview.rs',

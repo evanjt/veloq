@@ -6,7 +6,14 @@
  * while the row is enabled and a reader is registered; removing the row clears
  * the stored anchor so a re-add reads the whole history.
  */
-import { FfiSourceKind, settings, type FfiLibrarySourceEntry } from 'veloqrs';
+import {
+  FfiSourceAdd,
+  FfiSourceKind,
+  FfiSourceRun,
+  FfiSyncErrorReason,
+  settings,
+  type FfiLibrarySourceEntry,
+} from 'veloqrs';
 
 import {
   authoriseAppleHealth,
@@ -18,6 +25,7 @@ import {
   registerAppleWellnessReader,
   removeAppleHealth,
 } from '@/features/health/lib/appleHealthSource';
+import { HealthPermissionWithdrawn } from '@/features/health/lib/healthSourceStamp';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub').withOverrides({}));
 
@@ -115,16 +123,21 @@ beforeEach(() => {
   jest.mocked(settings.getLibrarySources).mockImplementation(() => rows.map((r) => ({ ...r })));
   jest.mocked(settings.addLibrarySource).mockImplementation((kind) => {
     const held = rows.find((r) => r.kind === kind);
-    if (held?.enabled) return false;
+    if (held?.enabled) return FfiSourceAdd.Unchanged.new();
     if (held) held.enabled = true;
-    else rows.push({ kind, enabled: true, addedAt: 1_765_000_000 });
-    return true;
+    else
+      rows.push({
+        kind,
+        enabled: true,
+        addedAt: 1_765_000_000,
+        run: FfiSourceRun.Idle.new(),
+      });
+    return FfiSourceAdd.Added.new();
   });
   jest.mocked(settings.removeLibrarySource).mockImplementation((kind) => {
     const held = rows.find((r) => r.kind === kind && r.enabled);
-    if (!held) return false;
-    held.enabled = false;
-    return true;
+    if (held) held.enabled = false;
+    return { removed: held !== undefined, ridesLeftUnheld: 0, stillConnected: [] };
   });
   registerAppleHealthReader({ platform, engine });
   registerAppleWellnessReader({ platform: wellnessPlatform, engine: wellnessEngine });
@@ -176,6 +189,43 @@ describe('Apple Health as a library source', () => {
     authoriseAppleHealth();
     platform.readPage.mockRejectedValueOnce(new Error('disk full'));
     expect(await readAppleHealthIfEnabled()).toBe(false);
+  });
+
+  describe('source stamp', () => {
+    it('stamps success when the workout read completes', async () => {
+      authoriseAppleHealth();
+      await readAppleHealthIfEnabled();
+      expect(settings.stampSource).toHaveBeenCalledTimes(1);
+      expect(settings.stampSource).toHaveBeenCalledWith(FfiSourceKind.AppleHealth, null);
+    });
+
+    it('stamps a reason when the workout read fails', async () => {
+      authoriseAppleHealth();
+      platform.readPage.mockRejectedValueOnce(new Error('disk full'));
+      await readAppleHealthIfEnabled();
+      expect(settings.stampSource).toHaveBeenCalledWith(
+        FfiSourceKind.AppleHealth,
+        FfiSyncErrorReason.Internal
+      );
+    });
+
+    it('stamps the withdrawn-permission reason when the platform refuses the read', async () => {
+      authoriseAppleHealth();
+      platform.readPage.mockRejectedValueOnce(new HealthPermissionWithdrawn());
+      await readAppleHealthIfEnabled();
+      expect(settings.stampSource).toHaveBeenCalledWith(
+        FfiSourceKind.AppleHealth,
+        FfiSyncErrorReason.PermissionWithdrawn
+      );
+    });
+
+    it('stamps nothing when no read ran', async () => {
+      await readAppleHealthIfEnabled();
+      authoriseAppleHealth();
+      registerAppleHealthReader(null);
+      await readAppleHealthIfEnabled();
+      expect(settings.stampSource).not.toHaveBeenCalled();
+    });
   });
 
   describe('wellness', () => {

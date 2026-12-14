@@ -758,6 +758,13 @@ const GUARDS = [
       'a Rust test asserting a wall-clock bound, which fails the per-push lane when the machine is busy rather than when the code regresses',
   },
   {
+    name: 'lint:write-transactions',
+    kind: 'correctness',
+    cmd: node('lint-write-transactions.mjs'),
+    catches:
+      'a persistence write opening its own transaction with unchecked_transaction, transaction or a raw BEGIN, which fails with "cannot start a transaction within a transaction" when a batch already holds one open',
+  },
+  {
     name: 'lint:rust-test-serial',
     kind: 'correctness',
     cmd: node('lint-rust-test-serial.mjs'),
@@ -1089,6 +1096,13 @@ const GUARDS = [
     cmd: node('lint-unchecked-index.mjs'),
     catches:
       'a new index read that can be undefined, in a directory whose count under noUncheckedIndexedAccess only falls, and reads the whole tree',
+  },
+  {
+    name: 'lint:rust-file-size',
+    kind: 'style',
+    cmd: node('lint-rust-file-size.mjs'),
+    catches:
+      'a Rust engine file growing past 1,500 production lines, or a file already over it growing further, so removal, linking and transactions pile into one unreadable file',
   },
   {
     name: 'lint:connect-bare-controls',

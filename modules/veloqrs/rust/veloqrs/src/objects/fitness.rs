@@ -1,4 +1,4 @@
-use super::error::{VeloqError, with_engine, with_reader};
+use crate::error::{VeloqError, with_engine, with_reader};
 use std::sync::Arc;
 
 pub(crate) fn with_week_bounds(mut params: crate::FfiInsightsParams) -> crate::FfiInsightsParams {
@@ -233,10 +233,19 @@ impl FitnessManager {
         &self,
         days: Vec<crate::persistence::wellness::HealthPlatformDay>,
     ) -> Result<(), VeloqError> {
-        with_engine(|e| {
+        let changed = with_engine(|e| {
             e.upsert_health_platform_wellness(&days)
                 .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
+        })??;
+        // One announcement for the write, and none when it changed no day, so
+        // a screen refreshes exactly when what it shows moved.
+        if !changed.is_empty() {
+            super::observer::notify(super::observer::Announcement::BodyStored {
+                kind: "wellness".to_string(),
+                activity_id: String::new(),
+            });
+        }
+        Ok(())
     }
 
     /// Stored wellness days over an inclusive date window, oldest first, with
@@ -468,7 +477,6 @@ mod tests {
             efficiency_min_hr_change_bpm: 1,
             efficiency_limit: 2,
             efficiency_min_efforts: 3,
-            efficiency_declining_min_efforts: 5,
             strength_month: crate::FfiTimestampRange {
                 start_ts: (now - 28 * 86_400) as f64,
                 end_ts: now as f64,
@@ -532,7 +540,6 @@ mod tests {
             efficiency_min_hr_change_bpm: 1,
             efficiency_limit: 2,
             efficiency_min_efforts: 3,
-            efficiency_declining_min_efforts: 5,
             strength_month: crate::FfiTimestampRange {
                 start_ts: (now - 28 * 86_400) as f64,
                 end_ts: now as f64,
@@ -582,3 +589,7 @@ mod fitness_week_bounds_tests;
 #[cfg(test)]
 #[path = "tests/fitness_widget_context.rs"]
 mod fitness_widget_context_tests;
+
+#[cfg(test)]
+#[path = "tests/wellness_announce.rs"]
+mod wellness_announce_tests;

@@ -33,7 +33,7 @@ export const PREFERENCE_KEYS = [
   'veloq-language-preference',
   'veloq-language-follows-system-checked',
   'veloq-unit-preference',
-  'veloq-resolved-unit-system',
+  'veloq-device-unit-system',
   'veloq-primary-sport',
   'veloq-wellness-smoothing',
   'veloq-map-preferences',

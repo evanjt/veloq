@@ -104,6 +104,21 @@ fi
 "$@"
 status=$?
 
+# A build tool killed by the cgroup looks like that tool disappearing (a Gradle
+# daemon "disappeared unexpectedly"), so say what killed it and the cap.
+cgroup=${VELOQ_BUILD_CGROUP:-/sys/fs/cgroup}
+if [ -r "$cgroup/memory.events" ]; then
+  killed=$(sed -n 's/^oom_kill //p' "$cgroup/memory.events")
+  if [ "${killed:-0}" -gt 0 ] 2>/dev/null; then
+    cap=$(cat "$cgroup/memory.max" 2>/dev/null)
+    case $cap in
+      '' | *[!0-9]*) cap=unknown ;;
+      *) cap="$((cap / 1073741824))g" ;;
+    esac
+    echo "build container: the memory cap of $cap killed $killed processes; raise memory in the host's build container setting or lower CARGO_BUILD_JOBS" >&2
+  fi
+fi
+
 if [ -n "${VELOQ_BUILD_OUTPUTS:-}" ]; then
   printf '%s\n' "$VELOQ_BUILD_OUTPUTS" | while IFS= read -r output; do
     [ -n "$output" ] || continue

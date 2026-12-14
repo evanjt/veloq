@@ -1,6 +1,8 @@
 import { useCallback, useState } from 'react';
 import { getEngine } from '@/shared/native/engine';
 import { routes } from 'veloqrs';
+import { useTranslation } from 'react-i18next';
+import { informSectionWriteRefused } from '../lib/sectionWriteRefusal';
 
 /**
  * A route's exclusion writes and whether its excluded attempts are shown.
@@ -12,6 +14,7 @@ import { routes } from 'veloqrs';
  * it.
  */
 export function useExcludedActivities(id: string | undefined, onRouteRefresh?: () => void) {
+  const { t } = useTranslation();
   const [showExcluded, setShowExcluded] = useState(false);
 
   const handleExcludeActivity = useCallback(
@@ -19,10 +22,15 @@ export function useExcludedActivities(id: string | undefined, onRouteRefresh?: (
       if (!id) return;
       const engine = getEngine();
       if (!engine) return;
-      routes.excludeActivityFromRoute(id, activityId);
+      try {
+        routes.excludeActivityFromRoute(id, activityId);
+      } catch {
+        informSectionWriteRefused(t);
+        return;
+      }
       onRouteRefresh?.();
     },
-    [id, onRouteRefresh]
+    [id, onRouteRefresh, t]
   );
 
   const handleIncludeActivity = useCallback(
@@ -30,10 +38,15 @@ export function useExcludedActivities(id: string | undefined, onRouteRefresh?: (
       if (!id) return;
       const engine = getEngine();
       if (!engine) return;
-      routes.includeActivityInRoute(id, activityId);
+      try {
+        routes.includeActivityInRoute(id, activityId);
+      } catch {
+        informSectionWriteRefused(t);
+        return;
+      }
       onRouteRefresh?.();
     },
-    [id, onRouteRefresh]
+    [id, onRouteRefresh, t]
   );
 
   const handleToggleShowExcluded = useCallback(() => {

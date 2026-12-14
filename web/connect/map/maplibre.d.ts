@@ -36,6 +36,8 @@ declare namespace maplibregl {
     maxZoom?: number;
     attributionControl?: false;
     fadeDuration?: number;
+    /** False draws a map nothing can pan, zoom or rotate. */
+    interactive?: boolean;
     canvasContextAttributes?: { preserveDrawingBuffer?: boolean };
   }
 
@@ -107,6 +109,8 @@ declare namespace maplibregl {
     resize(): void;
     isStyleLoaded(): boolean;
     on(event: 'error', listener: (event: { error?: unknown }) => void): this;
+    /** A layer asked for an image the style does not hold. */
+    on(event: 'styleimagemissing', listener: (event: { id: string }) => void): this;
     on(event: string, listener: (event: PointerEvent) => void): this;
     off(event: string, listener: (event: PointerEvent) => void): this;
     once(event: string, listener: () => void): this;

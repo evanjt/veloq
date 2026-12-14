@@ -7,10 +7,12 @@
 // is followed by a check of its `.error`, and the script names the command it could not run
 // and prints the error's message.
 //
+// The scripts are read as the tree records them, so a file another session has open in the
+// shared checkout is not judged.
+//
 // Usage: node scripts/check-spawn-errors.mjs [--root DIR]
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { trackedText } from './lib/indexedSources.mjs';
 
 const WAITED_ON = ['scripts/bundle-android.mjs', 'scripts/cold-start-scaling-harness.mjs'];
 
@@ -19,10 +21,8 @@ const root = rootFlag === -1 ? process.cwd() : process.argv[rootFlag + 1];
 
 const failures = [];
 for (const script of WAITED_ON) {
-  let source;
-  try {
-    source = readFileSync(join(root, script), 'utf8');
-  } catch {
+  const source = trackedText(root, script);
+  if (source === undefined) {
     failures.push(`${script} cannot be read.`);
     continue;
   }

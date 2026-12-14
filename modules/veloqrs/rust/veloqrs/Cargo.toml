@@ -299,6 +299,11 @@ path = "tests/page_split_memory.rs"
 
 # Standalone: installs a counting global allocator, which would count every other test's allocations.
 [[test]]
+name = "original_keep_memory"
+path = "tests/original_keep_memory.rs"
+
+# Standalone: installs a counting global allocator, which would count every other test's allocations.
+[[test]]
 name = "coverage_backfill_memory"
 path = "tests/coverage_backfill_memory.rs"
 
@@ -504,6 +509,13 @@ name = "stream_store_cost"
 path = "examples/stream_store_cost.rs"
 required-features = ["measure"]
 
+# The fit-columns round trip over FIT files supplied at run time: counts, tail
+# sizes and size ratios by recorder. CI has no corpus to point it at.
+[[example]]
+name = "fit_columns_corpus"
+path = "examples/fit_columns_corpus.rs"
+required-features = ["measure"]
+
 [[example]]
 name = "grouping_preview_cost"
 path = "examples/grouping_preview_cost.rs"
@@ -541,4 +553,8 @@ name = "recording_fit_write_cost"
 
 [[bench]]
 name = "stream_body_parse_cost"
+harness = false
+
+[[bench]]
+name = "original_codec_cost"
 harness = false

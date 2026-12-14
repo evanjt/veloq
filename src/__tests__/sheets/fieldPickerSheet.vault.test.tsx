@@ -4,7 +4,8 @@
  *
  * Expected behaviour: it lists every field, a tapped field resolves the caller with it and
  * dismisses, the current field reads as selected, and closing without a tap cancels. The
- * calories row says how the estimate is made, and says so when it assumes a weight.
+ * calories row says how the estimate is made, and names only the weight or the age it
+ * assumed.
  */
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
@@ -36,7 +37,7 @@ jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: false }),
   useMetricSystem: () => mockIsMetric,
 }));
-let mockProfile: { id: string; name: string; weightKg?: number } | null = null;
+let mockProfile: { id: string; name: string; weightKg?: number; ageYears?: number } | null = null;
 jest.mock('@/shared/app/useAthlete', () => ({ useAthlete: () => ({ data: mockProfile }) }));
 jest.mock('@/features/recording', () =>
   require('../__shared__/recordingBarrelStub').withRecordingOverrides()
@@ -117,6 +118,25 @@ describe('field picker sheet', () => {
     );
     expect(screen.getByTestId('field-option-calories')).not.toHaveTextContent(
       /caloriesDefaultWeight/
+    );
+    mockProfile = null;
+  });
+
+  it('names the assumed age only when the profile has no birth date', async () => {
+    mockProfile = { id: 'i1', name: 'Rider', weightKg: 64, ageYears: 52 };
+    await open(null);
+    const aged = screen.getByTestId('field-option-calories');
+    expect(aged).toHaveTextContent(/recording\.caloriesMethodProfileAge/);
+    expect(aged).not.toHaveTextContent(/recording\.caloriesMethod:/);
+    await screen.unmount();
+
+    mockProfile = { id: 'i1', name: 'Rider', weightKg: 64 };
+    await open(null);
+    expect(screen.getByTestId('field-option-calories')).toHaveTextContent(
+      /recording\.caloriesMethod:\{"age":35\}/
+    );
+    expect(screen.getByTestId('field-option-calories')).not.toHaveTextContent(
+      /caloriesMethodProfileAge/
     );
     mockProfile = null;
   });

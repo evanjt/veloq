@@ -4,9 +4,10 @@
  * The library is handed in as `HealthConnectApi`, so this file holds the
  * mapping and no native import. Each exercise session is read together with the
  * series recorded inside its time range, and every series keeps the platform's
- * own samples apart from the others: the read logic joins them by second.
- * Units are SI (metres, metres per second, watts); the library reports in the
- * unit each record was written with, so the `in...` fields are read.
+ * own samples apart from the others, with the library's times as milliseconds.
+ * The engine joins them by second. Units are SI (metres, metres per second,
+ * watts); the library reports in the unit each record was written with, so the
+ * `in...` fields are read.
  *
  * A route comes with its record and a type: only `DATA` carries positions, and
  * `CONSENT_REQUIRED` (the athlete has not shared that route) reads as no route.
@@ -14,39 +15,71 @@
  * the session.
  */
 import type {
+  CadenceReading,
+  DistanceInterval,
   HealthPlatform,
+  PlatformDevice,
   PlatformLap,
   PlatformSession,
+  Reading,
   RoutePoint,
   SessionChanges,
   SessionPage,
   SessionQuery,
-  TimedValue,
 } from './healthConnectSync';
 
 const SESSION_PAGE_SIZE = 50;
 const SERIES_PAGE_SIZE = 5000;
+
+/** The record types a cadence reading is tagged with, as the library names them. */
+const PEDALLING = 'CyclingPedalingCadence';
+const STEPS = 'StepsCadence';
 
 interface Interval {
   startTime: string;
   endTime: string;
 }
 
+interface LibraryMeasure {
+  inMeters?: number;
+}
+
 interface LibraryRoutePoint {
   time: string;
   latitude: number;
   longitude: number;
-  altitude?: { inMeters: number };
+  altitude?: LibraryMeasure;
+  horizontalAccuracy?: LibraryMeasure;
+  verticalAccuracy?: LibraryMeasure;
+}
+
+interface LibraryDevice {
+  manufacturer?: string;
+  model?: string;
+  type?: number;
 }
 
 interface LibrarySession extends Interval {
   recordType: 'ExerciseSession';
-  metadata?: { id?: string };
+  metadata?: { id?: string; dataOrigin?: string; device?: LibraryDevice };
   startZoneOffset?: { totalSeconds: number };
+  endZoneOffset?: { totalSeconds: number };
   exerciseType: number;
   laps?: { startTime: string; endTime: string; length: { inMeters: number } }[];
   exerciseRoute?: { type: string; route: LibraryRoutePoint[] };
 }
+
+/** The library's `DeviceType` names, by number. */
+const DEVICE_KINDS: Record<number, string> = {
+  0: 'TYPE_UNKNOWN',
+  2: 'TYPE_PHONE',
+  3: 'TYPE_SCALE',
+  4: 'TYPE_RING',
+  5: 'TYPE_HEAD_MOUNTED',
+  6: 'TYPE_FITNESS_BAND',
+  7: 'TYPE_CHEST_STRAP',
+  8: 'TYPE_SMART_DISPLAY',
+};
 
 type Granted = { accessType: string; recordType: string };
 
@@ -112,52 +145,81 @@ function isoOf(unix: number): string {
   return new Date(unix * 1000).toISOString(); // true-instant: a Health Connect query bound is a real instant
 }
 
-function numberOf(record: unknown, pick: (r: never) => number | undefined): number | undefined {
-  const value = pick(record as never);
+// A value the engine can take: a finite number, otherwise absent.
+function finite(value: number | undefined): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function millisOf(iso: string): number {
+  return Date.parse(iso);
 }
 
 function samplesOf<S extends { time: string }>(
   records: unknown[],
   pick: (sample: S) => number | undefined
-): TimedValue[] {
-  const out: TimedValue[] = [];
+): Reading[] {
+  const out: Reading[] = [];
   for (const record of records) {
     for (const sample of (record as { samples?: S[] }).samples ?? []) {
-      const value = numberOf(sample, pick as (r: never) => number | undefined);
-      if (value !== undefined) out.push({ unix: unixOf(sample.time), value });
+      const value = finite(pick(sample));
+      if (value !== undefined) out.push({ startMs: millisOf(sample.time), value });
     }
   }
-  return out.sort((a, b) => a.unix - b.unix);
+  return out.sort((a, b) => a.startMs - b.startMs);
 }
 
-/** Distance records are intervals; the series is the distance from the start at each interval's end. */
-function distanceFromStart(records: unknown[]): TimedValue[] {
-  const intervals = (records as (Interval & { distance?: { inMeters: number } })[])
-    .filter((r) => typeof r.distance?.inMeters === 'number')
-    .sort((a, b) => unixOf(a.endTime) - unixOf(b.endTime));
-  let total = 0;
-  return intervals.map((r) => {
-    total += r.distance?.inMeters ?? 0;
-    return { unix: unixOf(r.endTime), value: total };
-  });
+function distanceIntervals(records: unknown[]): DistanceInterval[] {
+  const out: DistanceInterval[] = [];
+  for (const r of records as (Interval & { distance?: { inMeters?: number } })[]) {
+    const metres = finite(r.distance?.inMeters);
+    if (metres !== undefined) {
+      out.push({ startMs: millisOf(r.startTime), endMs: millisOf(r.endTime), metres });
+    }
+  }
+  return out.sort((a, b) => a.startMs - b.startMs);
 }
 
 function routeOf(record: LibrarySession, includeRoute: boolean): RoutePoint[] {
   if (!includeRoute || record.exerciseRoute?.type !== 'DATA') return [];
   return record.exerciseRoute.route.map((p) => {
-    const point: RoutePoint = { unix: unixOf(p.time), lat: p.latitude, lon: p.longitude };
-    if (p.altitude && Number.isFinite(p.altitude.inMeters)) point.altitude = p.altitude.inMeters;
+    const point: RoutePoint = {
+      timeMs: millisOf(p.time),
+      lat: p.latitude,
+      lon: p.longitude,
+    };
+    const altitude = finite(p.altitude?.inMeters);
+    const horizontalAccuracy = finite(p.horizontalAccuracy?.inMeters);
+    const verticalAccuracy = finite(p.verticalAccuracy?.inMeters);
+    if (altitude !== undefined) point.altitude = altitude;
+    if (horizontalAccuracy !== undefined) point.horizontalAccuracy = horizontalAccuracy;
+    if (verticalAccuracy !== undefined) point.verticalAccuracy = verticalAccuracy;
     return point;
   });
 }
 
 function lapsOf(record: LibrarySession): PlatformLap[] {
-  return (record.laps ?? []).map((lap) => ({
-    startUnix: unixOf(lap.startTime),
-    elapsedSecs: unixOf(lap.endTime) - unixOf(lap.startTime),
-    distance: lap.length.inMeters,
-  }));
+  return (record.laps ?? []).map((lap) => {
+    const out: PlatformLap = {
+      startUnix: unixOf(lap.startTime),
+      elapsedSecs: unixOf(lap.endTime) - unixOf(lap.startTime),
+      startMs: millisOf(lap.startTime),
+      endMs: millisOf(lap.endTime),
+    };
+    const distance = finite(lap.length.inMeters);
+    if (distance !== undefined) out.distance = distance;
+    return out;
+  });
+}
+
+function deviceOf(record: LibrarySession): PlatformDevice | undefined {
+  const device = record.metadata?.device;
+  if (!device) return undefined;
+  const out: PlatformDevice = {};
+  if (device.manufacturer !== undefined) out.manufacturer = device.manufacturer;
+  if (device.model !== undefined) out.model = device.model;
+  const kind = device.type === undefined ? undefined : DEVICE_KINDS[device.type];
+  if (kind !== undefined) out.kind = kind;
+  return out;
 }
 
 function isExerciseSession(record: { recordType?: string }): record is LibrarySession {
@@ -209,6 +271,16 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
       seriesOf('StepsCadence', range),
       seriesOf('Distance', range),
     ]);
+    const cadence: CadenceReading[] = [
+      ...samplesOf<{ time: string; revolutionsPerMinute: number }>(
+        pedalling,
+        (s) => s.revolutionsPerMinute
+      ).map((r) => ({ ...r, recordType: PEDALLING })),
+      ...samplesOf<{ time: string; rate: number }>(steps, (s) => s.rate).map((r) => ({
+        ...r,
+        recordType: STEPS,
+      })),
+    ].sort((a, b) => a.startMs - b.startMs);
     const session: PlatformSession = {
       id: record.metadata?.id ?? '',
       kind: kindNames.get(record.exerciseType) ?? 'OTHER_WORKOUT',
@@ -227,17 +299,15 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
         speed,
         (s) => s.speed?.inMetersPerSecond
       ),
-      cadence: [
-        ...samplesOf<{ time: string; revolutionsPerMinute: number }>(
-          pedalling,
-          (s) => s.revolutionsPerMinute
-        ),
-        ...samplesOf<{ time: string; rate: number }>(steps, (s) => s.rate),
-      ].sort((a, b) => a.unix - b.unix),
-      distance: distanceFromStart(distance),
+      cadence,
+      distance: distanceIntervals(distance),
       laps: lapsOf(record),
     };
     if (record.startZoneOffset) session.utcOffsetSecs = record.startZoneOffset.totalSeconds;
+    if (record.endZoneOffset) session.endUtcOffsetSecs = record.endZoneOffset.totalSeconds;
+    if (record.metadata?.dataOrigin) session.writingApp = record.metadata.dataOrigin;
+    const device = deviceOf(record);
+    if (device) session.device = device;
     return session;
   }
 

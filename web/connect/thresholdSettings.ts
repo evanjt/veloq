@@ -39,11 +39,24 @@ export const THRESHOLD_FIELDS: readonly { field: ThresholdField; label: ParseKey
   { field: 'thresholdPace', label: 'connectPage.settings.thresholds.fields.thresholdPace' },
 ];
 
+/** The sources of the figures the table lists. */
+export type ListedSource = Exclude<ThresholdSource, 'intervalsIcu' | 'default'>;
+
+/** The figures the table lists: the fitness and fatigue days are read by the phone and not entered here. */
+export function listedFigures(figures: readonly Figure[]): Figure[] {
+  return figures.filter((f) => f.field !== 'fitnessDays' && f.field !== 'fatigueDays');
+}
+
 /** The page's words for where a figure came from. */
-export const SOURCE_KEYS: Readonly<Record<ThresholdSource, ParseKeys>> = {
+export const SOURCE_KEYS: Readonly<Record<ListedSource, ParseKeys>> = {
   athlete: 'connectPage.settings.thresholds.source.athlete',
   sportSettings: 'connectPage.settings.thresholds.source.sportSettings',
+  profile: 'connectPage.settings.thresholds.source.profile',
   file: 'connectPage.settings.thresholds.source.file',
+  garmin: 'connectPage.settings.thresholds.source.garmin',
+  phone: 'connectPage.settings.thresholds.source.phone',
+  healthConnect: 'connectPage.settings.thresholds.source.healthConnect',
+  appleHealth: 'connectPage.settings.thresholds.source.appleHealth',
 };
 
 const INVALID: ParseKeys = 'connectPage.settings.thresholds.invalid';

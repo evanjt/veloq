@@ -461,7 +461,7 @@ describe('connectPageRouter', () => {
       expect(pageFor(parse('#/section/s')).nav).toBe('sections');
       expect(pageFor(parse('#/settings/units')).nav).toBe('settings');
       expect(pageFor(parse('#/insights?type=strength')).nav).toBe('strength');
-      expect(pageFor(parse('#/exercise/7')).nav).toBe('strength');
+      expect(pageFor(parse('#/exercise/7')).nav).toBe('exercises');
       expect(pageFor(parse('#/recordings')).nav).toBe('library');
       expect(pageFor(parse('#/recording/r1')).nav).toBe('library');
       expect(pageFor(parse('#/live')).nav).toBe('strength');

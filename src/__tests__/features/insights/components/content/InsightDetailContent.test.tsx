@@ -155,9 +155,10 @@ const EFFICIENCY = {
   direction: 0,
   effortCount: 9,
   hrChangeBpm: -4,
-  trendSlope: -0.004,
+  hrChangeIntervalBpm: 2,
+  effortsNeeded: 0,
   signalDelta: 1.2,
-  points: [820, 805, 790, 781].map((hrPaceRatio, i) => ({ hrPaceRatio, date: i })),
+  points: [820, 805, 790, 781].map((hrAtReferencePace, i) => ({ hrAtReferencePace, date: i })),
 } as unknown as EfficiencyTrend;
 
 const tInsightSheetsShareOneHierarchy = (key: string, params?: Record<string, string | number>) =>
@@ -237,9 +238,10 @@ const efficiencyTrend = generateEfficiencyTrendInsights(
         date: day * DAY,
         paceSecsPerKm: 240,
         avgHr: 150,
-        hrPaceRatio: 36000 - index * 100,
+        hrAtReferencePace: 36000 - index * 100,
       })),
-      trendSlope: -100,
+      hrChangeIntervalBpm: 2,
+      effortsNeeded: 0,
       direction: 0,
       hrChangeBpm: -5,
       effortCount: 4,

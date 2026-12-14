@@ -30,14 +30,15 @@ type InsightsTab = 'insights' | 'strength' | 'routes' | 'sections';
 export function aboutInsights(
   t: TFunction,
   tab: InsightsTab,
-  wellness: WellnessSourceKind = null
+  wellness: WellnessSourceKind = null,
+  intervalsServed = true
 ): Explanation {
   const lead: ExplanationRow[] = [{ key: 'about', text: t('insights.aboutBody') as string }];
   let own: readonly ExplanationRow[];
   switch (tab) {
     case 'insights':
       lead.push({ key: 'ranking', text: t('insights.aboutRanking') as string });
-      own = insightsExplanation(t, wellness).rows;
+      own = insightsExplanation(t, wellness, intervalsServed).rows;
       break;
     case 'strength':
       own = strengthExplanation(t).rows;
@@ -108,9 +109,32 @@ const KIND_COPY: readonly { kind: InsightKind; label: ParseKeys; text: ParseKeys
  * The Insights explanation, which the header's information button reads out. It
  * leaves out how the cards are ordered, because the button says that already.
  */
+/**
+ * The sources line's copy. A library with no intervals.icu rows credits Veloq for eFTP and critical
+ * speed, which Veloq works out on the phone; HRV stays Garmin's where Garmin serves wellness.
+ */
+function sourcesKey(
+  wellness: WellnessSourceKind,
+  intervalsServed: boolean
+):
+  | 'insights.explanation.sources'
+  | 'insights.explanation.sourcesGarmin'
+  | 'insights.explanation.sourcesVeloq'
+  | 'insights.explanation.sourcesVeloqGarmin' {
+  if (intervalsServed) {
+    return wellness === 'garmin'
+      ? 'insights.explanation.sourcesGarmin'
+      : 'insights.explanation.sources';
+  }
+  return wellness === 'garmin'
+    ? 'insights.explanation.sourcesVeloqGarmin'
+    : 'insights.explanation.sourcesVeloq';
+}
+
 export function insightsExplanation(
   t: TFunction,
-  wellness: WellnessSourceKind = null
+  wellness: WellnessSourceKind = null,
+  intervalsServed = true
 ): Explanation {
   const kinds: ExplanationRow[] = KIND_COPY.map(({ kind, label, text }) => ({
     key: `kind:${kind}`,
@@ -129,12 +153,9 @@ export function insightsExplanation(
       {
         key: 'sources',
         label: t('insights.explanation.sourcesLabel') as string,
-        text: t(
-          wellness === 'garmin'
-            ? 'insights.explanation.sourcesGarmin'
-            : 'insights.explanation.sources',
-          { howCalculated: t('insights.howCalculated') as string }
-        ) as string,
+        text: t(sourcesKey(wellness, intervalsServed), {
+          howCalculated: t('insights.howCalculated') as string,
+        }) as string,
       },
     ],
   };

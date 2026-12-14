@@ -17,6 +17,8 @@
 pub(crate) mod course;
 /// A recorded activity written as a FIT file.
 pub mod recording;
+/// A recording's figures over any window of its samples.
+pub mod recording_window;
 /// A strength session written as a FIT file.
 pub(crate) mod strength;
 /// Activity FIT files built to the profile, for tests.
@@ -227,6 +229,9 @@ pub struct FitRecording {
     pub elapsed_seconds: Option<f64>,
     /// The session's top speed in metres per second.
     pub max_speed: Option<f64>,
+    /// The sessions' totals combined by the activity parser, for a caller
+    /// that wants more than the span and top speed.
+    pub totals: FitTotals,
 }
 
 /// The positions a FIT file records, in order, in degrees.
@@ -313,6 +318,7 @@ impl ActivityStreams for FitActivity {
                 kind: kind.to_string(),
                 data,
                 data2: None,
+                lists: None,
             })
         };
         let mut out = Vec::new();
@@ -327,6 +333,7 @@ impl ActivityStreams for FitActivity {
                 .map(|s| Some((s.timestamp - self.start_unix) as f64))
                 .collect(),
             data2: None,
+            lists: None,
         });
         let positions: Vec<Option<(f64, f64)>> = self.samples.iter().map(|s| s.position).collect();
         if positions.iter().any(Option::is_some) {
@@ -334,6 +341,7 @@ impl ActivityStreams for FitActivity {
                 kind: "latlng".to_string(),
                 data: positions.iter().map(|p| p.map(|p| p.0)).collect(),
                 data2: Some(positions.iter().map(|p| p.map(|p| p.1)).collect()),
+                lists: None,
             });
         }
         out.extend(series("heartrate", &|s| s.heart_rate));
@@ -996,6 +1004,7 @@ pub(crate) mod tests {
             hr_calc_type: Some(3),
             pwr_calc_type: Some(1),
             hr_zone_bounds: vec![120, 140, 155, 170, 199],
+            ..Default::default()
         }));
 
         let found = activity.thresholds.expect("thresholds");
@@ -1007,6 +1016,39 @@ pub(crate) mod tests {
         assert_eq!(found.hr_calc_type, Some(3));
         assert_eq!(found.pwr_calc_type, Some(1));
         assert_eq!(found.hr_zone_bounds, [120.0, 140.0, 155.0, 170.0, 199.0]);
+    }
+
+    #[test]
+    fn the_athletes_sex_and_age_come_back_out_of_the_profile_message() {
+        let female = ride_with(Some(crate::fit_synthetic::Thresholds {
+            gender: Some(0),
+            age: Some(34),
+            ..Default::default()
+        }))
+        .thresholds
+        .expect("thresholds");
+        assert_eq!(female.sex, Some('F'));
+        assert_eq!(female.age_years, Some(34));
+
+        let male = ride_with(Some(crate::fit_synthetic::Thresholds {
+            gender: Some(1),
+            ..Default::default()
+        }))
+        .thresholds
+        .expect("thresholds");
+        assert_eq!(male.sex, Some('M'));
+        assert_eq!(male.age_years, None);
+
+        let other = ride_with(Some(crate::fit_synthetic::Thresholds {
+            gender: Some(7),
+            age: Some(0),
+            weight_kg: Some(70.0),
+            ..Default::default()
+        }))
+        .thresholds
+        .expect("thresholds");
+        assert_eq!(other.sex, None);
+        assert_eq!(other.age_years, None);
     }
 
     #[test]

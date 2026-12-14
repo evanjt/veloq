@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::engine::InFlight;
-use super::error::{VeloqError, with_engine, with_reader};
+use crate::error::{VeloqError, with_engine, with_reader};
 use crate::persistence::sections::history::pooled as history;
 use crate::persistence::sections::lap_curves::pooled::CurveRead;
 use crate::persistence::sections::{SectionNameError, named, pooled, queries};
@@ -145,6 +145,22 @@ pub(crate) fn create_section_from_range(
         end_index: Some(end_index),
     };
     engine.create_section(params).map_err(VeloqError::database)
+}
+
+/// Rank the catalogue a hand cut just added to, off the engine lock.
+///
+/// Only a detect ranks on its own, so without this a section cut by hand has
+/// no score until the next ride arrives, and a list ordered by rank puts it
+/// after every other section. Ranking reads every member track, so it runs as
+/// the detect's does: planned and written under short takes of the lock, and
+/// computed on a connection of its own.
+pub(crate) async fn rank_after_hand_cut(install: u64) {
+    let ranked = crate::runtime::ASYNC_RUNTIME
+        .spawn_blocking(move || crate::persistence::sections::rank_off_lock(install))
+        .await;
+    if let Err(e) = ranked {
+        log::warn!("veloqrs: [sections] ranking after a hand cut failed: {e}");
+    }
 }
 
 /// Merge `secondary_id` into `primary_id`, resolving with the section kept and
@@ -589,23 +605,23 @@ impl SectionManager {
         end_index: u32,
     ) -> Result<String, VeloqError> {
         let slot = InFlight::claim(&SECTION_EDIT_IN_FLIGHT, "A section edit is already running")?;
-        crate::persistence::with_persistent_engine_blocking_for(
-            crate::persistence::engine_install(),
-            move |e| {
-                let created = create_section_from_range(
-                    e,
-                    sport_type,
-                    name,
-                    source_activity_id,
-                    start_index,
-                    end_index,
-                );
-                drop(slot);
-                created
-            },
-        )
+        let install = crate::persistence::engine_install();
+        let created = crate::persistence::with_persistent_engine_blocking_for(install, move |e| {
+            let created = create_section_from_range(
+                e,
+                sport_type,
+                name,
+                source_activity_id,
+                start_index,
+                end_index,
+            );
+            drop(slot);
+            created
+        })
         .await
-        .ok_or(VeloqError::NotInitialized)?
+        .ok_or(VeloqError::NotInitialized)??;
+        rank_after_hand_cut(install).await;
+        Ok(created)
     }
 
     fn exclude_activity(&self, section_id: String, activity_id: String) -> Result<(), VeloqError> {

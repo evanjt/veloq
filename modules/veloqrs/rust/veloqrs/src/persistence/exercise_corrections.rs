@@ -19,7 +19,7 @@ use std::fmt;
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
 use super::exercise_usage::{attach, detach};
-use super::{commit_write_txn, strength_sessions};
+use super::{begin_write_txn, commit_write_txn, rollback_write_txn, strength_sessions};
 use crate::fit::FitExerciseSet;
 
 /// Why a correction was not made.
@@ -61,14 +61,14 @@ fn in_write_txn<T, E: From<rusqlite::Error>>(
     conn: &Connection,
     work: impl FnOnce() -> Result<T, E>,
 ) -> Result<T, E> {
-    conn.execute_batch("BEGIN IMMEDIATE")?;
+    begin_write_txn(conn)?;
     match work() {
         Ok(value) => {
             commit_write_txn(conn)?;
             Ok(value)
         }
         Err(error) => {
-            let _ = conn.execute_batch("ROLLBACK");
+            rollback_write_txn(conn);
             Err(error)
         }
     }
@@ -103,7 +103,8 @@ pub fn correct(
             if file == chosen {
                 remove_correction(conn, activity_id, order)?;
             } else {
-                store_correction(conn, activity_id, order, file, chosen)?;
+                let made = chrono::Utc::now().timestamp();
+                store_correction(conn, activity_id, order, file, chosen, made)?;
             }
             write_exercise(conn, activity_id, order, chosen)?;
         }
@@ -136,23 +137,26 @@ pub fn revert(conn: &Connection, activity_id: &str, set_orders: &[u32]) -> SqlRe
 /// removed, and one the file now labels differently keeps its choice and takes
 /// the new label as what the watch wrote.
 ///
+/// A correction it rewrites keeps the time the athlete made it: only [`correct`]
+/// stamps one.
+///
 /// The caller holds the write transaction and the usage `detach`/`attach` pair.
 pub(super) fn apply(
     conn: &Connection,
     activity_id: &str,
     parsed: &[FitExerciseSet],
 ) -> SqlResult<()> {
-    let stored: Vec<(u32, Exercise)> = {
+    let stored: Vec<(u32, Exercise, i64)> = {
         let mut stmt = conn.prepare_cached(
-            "SELECT set_order, exercise_category, exercise_name
+            "SELECT set_order, exercise_category, exercise_name, corrected_at
              FROM exercise_set_corrections WHERE activity_id = ?1",
         )?;
         stmt.query_map([activity_id], |row| {
-            Ok((row.get(0)?, (row.get(1)?, row.get(2)?)))
+            Ok((row.get(0)?, (row.get(1)?, row.get(2)?), row.get(3)?))
         })?
         .collect::<SqlResult<_>>()?
     };
-    for (order, chosen) in stored {
+    for (order, chosen, made) in stored {
         let Some(set) = parsed.iter().find(|set| set.set_order == order) else {
             continue;
         };
@@ -163,7 +167,7 @@ pub(super) fn apply(
         if file == chosen {
             remove_correction(conn, activity_id, order)?;
         } else {
-            store_correction(conn, activity_id, order, file, chosen)?;
+            store_correction(conn, activity_id, order, file, chosen, made)?;
             write_exercise(conn, activity_id, order, chosen)?;
         }
     }
@@ -257,21 +261,14 @@ fn store_correction(
     order: u32,
     file: Exercise,
     chosen: Exercise,
+    made: i64,
 ) -> SqlResult<()> {
     conn.execute(
         "INSERT OR REPLACE INTO exercise_set_corrections
          (activity_id, set_order, from_category, from_name,
           exercise_category, exercise_name, corrected_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![
-            activity_id,
-            order,
-            file.0,
-            file.1,
-            chosen.0,
-            chosen.1,
-            chrono::Utc::now().timestamp()
-        ],
+        params![activity_id, order, file.0, file.1, chosen.0, chosen.1, made],
     )?;
     Ok(())
 }
@@ -660,5 +657,40 @@ mod tests {
             named(SQUAT)
         );
         assert_eq!(read[4].corrected_from, Some((BENCH.0, Some(BENCH.1))));
+    }
+
+    fn corrected_at(engine: &PersistentEngine, id: &str, order: u32) -> i64 {
+        engine
+            .db
+            .query_row(
+                "SELECT corrected_at FROM exercise_set_corrections
+                 WHERE activity_id = ?1 AND set_order = ?2",
+                params![id, order],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn reading_the_file_again_keeps_the_time_the_athlete_corrected_it() {
+        let (_dir, engine) = engine();
+        watch_session(&engine, "a", NOW - DAY);
+        correct(&engine.db, "a", &[4], SQUAT.0, Some(SQUAT.1)).unwrap();
+        let made = NOW - 2 * DAY;
+        engine
+            .db
+            .execute(
+                "UPDATE exercise_set_corrections SET corrected_at = ?1 WHERE activity_id = 'a'",
+                [made],
+            )
+            .unwrap();
+
+        engine.store_exercise_sets("a", &watch_file()).unwrap();
+        assert_eq!(corrected_at(&engine, "a", 4), made);
+
+        let mut relabelled = watch_file();
+        relabelled[4] = set_of(4, BENCH);
+        engine.store_exercise_sets("a", &relabelled).unwrap();
+        assert_eq!(corrected_at(&engine, "a", 4), made);
     }
 }

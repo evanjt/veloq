@@ -280,6 +280,26 @@ describe('stalePr', () => {
         expect(insight.methodology!.description).toContain('insights.stalePr.methodology');
       });
 
+      vaultIt(
+        'names Veloq for the eFTP in its methodology when the library has no intervals.icu rows',
+        () => {
+          const insight = stalePROpportunityToInsight(opportunity, mockT, undefined, true, false);
+          expect(insight.methodology!.description).toMatch(
+            /^insights\.stalePr\.methodologyVeloq\b/
+          );
+        }
+      );
+
+      vaultIt(
+        'keeps the intervals.icu methodology when the library holds intervals.icu rows',
+        () => {
+          const insight = stalePROpportunityToInsight(opportunity, mockT, undefined, true, true);
+          expect(insight.methodology!.description).toMatch(
+            /^insights\.stalePr\.methodology(?!Veloq)/
+          );
+        }
+      );
+
       it('keeps the record in the sheet summary, and leaves the current value out of it', () => {
         const insight = stalePROpportunityToInsight(opportunity, mockT);
         const summary = insight.supportingData!.stalePrSections![0]!.summary;

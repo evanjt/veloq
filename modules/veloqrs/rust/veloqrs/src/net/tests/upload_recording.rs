@@ -151,16 +151,19 @@ impl Uplink for Fake {
         self.athlete.lock().unwrap().clone()
     }
 
-    fn send_file(&self, ride: &FfiRecordingEntry) -> FfiCallOutcome {
+    fn send_file(&self, ride: &FfiRecordingEntry, external_id: &str) -> FfiCallOutcome {
         self.sent_paths.lock().unwrap().push(ride.fit_path.clone());
         self.sent_bytes
             .lock()
             .unwrap()
             .push(std::fs::read(&ride.fit_path).ok());
         self.descriptions.lock().unwrap().push(ride.notes.clone());
-        self.external_ids.lock().unwrap().push(external_id_of(ride));
+        self.external_ids
+            .lock()
+            .unwrap()
+            .push(external_id.to_string());
         let created = ListedActivity {
-            external_id: Some(external_id_of(ride)),
+            external_id: Some(external_id.to_string()),
             activity_type: Some(ride.activity_type.clone()),
             ..ListedActivity::default()
         };
@@ -182,6 +185,7 @@ impl Uplink for Fake {
         &self,
         ride: &FfiRecordingEntry,
         manual: Option<&ManualActivityBody>,
+        external_id: &str,
     ) -> FfiCallOutcome {
         self.looked.lock().unwrap().push(ride.id.clone());
         if let Some(during) = &self.during_look {
@@ -190,7 +194,7 @@ impl Uplink for Fake {
         if let Some(failed) = &self.find_answer {
             return failed.clone();
         }
-        let found = landed_match(&external_id_of(ride), manual, &self.server.lock().unwrap());
+        let found = landed_match(external_id, manual, &self.server.lock().unwrap());
         answer(FfiCallKind::Ok, found.as_deref(), None)
     }
 
@@ -305,15 +309,8 @@ fn with_provisional(mut entry: FfiRecordingEntry, key: &str) -> FfiRecordingEntr
 }
 
 fn intervals_id_of_activity(key: &str) -> Option<String> {
-    with_persistent_engine(|e| {
-        e.db.query_row(
-            "SELECT intervals_id FROM activities WHERE id = ?",
-            [key],
-            |r| r.get::<_, Option<String>>(0),
-        )
+    with_persistent_engine(|e| crate::persistence::ride_sources::intervals_ref_of(&e.db, key))
         .unwrap()
-    })
-    .unwrap()
 }
 
 fn now() -> i64 {
@@ -340,7 +337,7 @@ fn one_scheduled_pass(uplink: &dyn Uplink) {
     schedule_loop(
         now,
         || {
-            crate::objects::error::with_reader(crate::persistence::recordings::pooled::next_due_at)
+            crate::error::with_reader(crate::persistence::recordings::pooled::next_due_at)
                 .ok()
                 .and_then(Result::ok)
                 .flatten()
@@ -733,12 +730,24 @@ fn nothing_due_drains_nothing() {
 /// a null, and the two flags go up as false.
 #[test]
 fn a_stored_manual_body_omits_what_it_does_not_say() {
-    let stored: StoredManualBody = serde_json::from_str(
-        r#"{"type":"Yoga","name":"Evening","start_date_local":"2026-08-05T18:00:00",
-            "elapsed_time":1800}"#,
-    )
-    .unwrap();
-    let body = ManualActivityBody::from(stored);
+    let stored = crate::persistence::manual_entries::StoredEntry {
+        activity_id: "local-recording-m1".into(),
+        recording_id: Some("m1".into()),
+        sport: "Yoga".into(),
+        name: "Evening".into(),
+        start_time: 1_785_952_800_000,
+        utc_offset_s: Some(7_200),
+        elapsed_s: 1800,
+        moving_s: None,
+        distance_m: None,
+        elevation_gain_m: None,
+        avg_heartrate_bpm: None,
+        description: None,
+        trainer: false,
+        commute: false,
+    };
+    let body = ManualActivityBody::from_entry(&stored, "m1");
+    assert_eq!(body.start_date_local, "2026-08-05T20:00:00");
     let json = serde_json::to_value(&body).unwrap();
     assert!(json.get("distance").is_none());
     assert!(json.get("moving_time").is_none());
@@ -970,8 +979,8 @@ fn a_ride_whose_mark_cannot_be_written_is_not_sent() {
     insert(&ride(&dir, "r1", 1_000));
     with_persistent_engine(|e| {
         e.db.execute_batch(
-            "CREATE TRIGGER refuse_mark BEFORE UPDATE OF upload_in_doubt ON recordings \
-             WHEN NEW.upload_in_doubt = 1 BEGIN SELECT RAISE(ABORT, 'read-only mark'); END",
+            "CREATE TRIGGER refuse_mark BEFORE UPDATE OF in_doubt ON ride_uploads \
+             WHEN NEW.in_doubt = 1 BEGIN SELECT RAISE(ABORT, 'read-only mark'); END",
         )
         .unwrap();
     })
@@ -1379,6 +1388,44 @@ fn a_ride_read_back_present_is_deleted_with_its_files() {
     assert!(!exists("r1"), "the row is gone");
     assert!(!fit_on_disk(&entry), "the FIT is gone");
     assert!(!body.exists(), "the body is gone");
+}
+
+/// Scenario: a landed ride intervals.icu reads back, whose ride is also owed
+/// to a second target that has not had it.
+/// Expected behaviour: the sweep confirms the intervals.icu upload and keeps
+/// the recording and its FIT, since the second target still needs them, and
+/// the next sweep does not read the confirmed upload back again.
+#[test]
+fn a_ride_owed_to_a_second_target_keeps_its_recording_through_the_sweep() {
+    use crate::persistence::ride_uploads::{self, RideUpload, UploadKey};
+    let _serial = serial_global_state();
+    let dir = init_global_engine("sweep_second_target.db");
+    let entry = landed_ride(&dir, "r1", "i9");
+    insert(&entry);
+    with_persistent_engine(|e| {
+        let owed = UploadKey::new("local-recording-r1", "elsewhere", ATHLETE);
+        ride_uploads::open(&e.db, &RideUpload::new(&owed, "pending")).unwrap();
+    })
+    .unwrap();
+    let fake = Fake::answering(vec![]).reads("i9", present());
+
+    sweep(&fake, &now);
+    sweep(&fake, &now);
+
+    assert_eq!(
+        fake.read(),
+        vec!["i9"],
+        "a confirmed upload is read back once"
+    );
+    assert!(exists("r1"), "the row stays while another target is owed");
+    assert!(
+        fit_on_disk(&entry),
+        "the FIT stays while another target is owed"
+    );
+    assert!(
+        with_persistent_engine(|e| e.recording_upload_confirmed("r1").unwrap()).unwrap(),
+        "the intervals.icu upload is confirmed"
+    );
 }
 
 /// Scenario: a landed ride intervals.icu answers 404 for.
@@ -2131,16 +2178,32 @@ fn a_garmin_fit_is_deleted_only_after_the_read_back_says_present() {
     );
 }
 
-/// Scenario: a Garmin original's upload row and a recording's.
-/// Expected behaviour: the Garmin one is sent under `garmin:<id>` with no name
-/// or description, and a recording is sent under its own id.
+/// Scenario: a Garmin original's upload row, the same original kept under a
+/// file's key with its Garmin holder, and a recording's.
+/// Expected behaviour: each Garmin one is sent under `garmin:<id>` its live
+/// Garmin holder names, with no name or description, and a recording is sent
+/// under its own id.
 #[test]
 fn only_a_garmin_original_is_sent_under_the_garmin_form() {
-    let dir = TempDir::new().unwrap();
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_external_id.db");
+    store_garmin_original(&dir);
+    with_persistent_engine(|e| {
+        crate::persistence::ride_sources::record(&e.db, "src-file-ab12", GARMIN_KIND, "", "555", 1)
+            .unwrap()
+    })
+    .unwrap();
+    let install = crate::persistence::engine_install();
     let mut garmin = ride(&dir, &garmin_key(), 1_000);
     garmin.kind = "garmin".to_string();
-    assert_eq!(external_id_of(&garmin), format!("garmin:{GARMIN_ID}"));
-    assert_eq!(external_id_of(&ride(&dir, "r1", 1_000)), "r1");
+    let mut linked = ride(&dir, "src-file-ab12", 1_000);
+    linked.kind = "garmin".to_string();
+    assert_eq!(
+        external_id_of(install, &garmin),
+        format!("garmin:{GARMIN_ID}")
+    );
+    assert_eq!(external_id_of(install, &linked), "garmin:555");
+    assert_eq!(external_id_of(install, &ride(&dir, "r1", 1_000)), "r1");
     assert_eq!(upload_name_of(&garmin), None);
     assert_eq!(
         upload_name_of(&ride(&dir, "r1", 1_000)).as_deref(),
@@ -2334,4 +2397,158 @@ fn a_recording_with_no_file_and_no_original_is_reported_missing() {
 
     assert_eq!(outcome, FfiUploadOutcome::Missing);
     assert!(fake.sent().is_empty());
+}
+
+/// Scenario: a manual entry saved with its typed values, and one an earlier
+/// build saved as a body file with the same values.
+/// Expected behaviour: the two post the same body field for field, each under
+/// its own recording id, and the file is gone once its entry has been read.
+#[test]
+fn a_saved_entry_posts_the_body_its_old_file_would_have() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_manual_row.db");
+    let old = manual_entry_with(
+        &dir,
+        "old",
+        r#"{"type":"Rowing","name":"Erg","start_date_local":"2026-01-02T08:00:00",
+            "elapsed_time":2700,"distance":12000,"average_heartrate":141,"description":"steady",
+            "trainer":true}"#,
+    );
+    insert(&old);
+    let saved = FfiRecordingEntry {
+        id: "new".into(),
+        created_at: 2_000.0,
+        engine_activity_id: Some("local-recording-new".into()),
+        streams_path: None,
+        ..old.clone()
+    };
+    let typed = crate::persistence::manual_entries::FfiManualEntry {
+        sport: "Rowing".into(),
+        name: "Erg".into(),
+        start_time: saved.start_time,
+        utc_offset_seconds: Some(3_600),
+        elapsed_seconds: 2700.0,
+        moving_seconds: None,
+        distance_meters: Some(12_000.0),
+        elevation_gain: None,
+        avg_heartrate: Some(141.0),
+        description: Some("steady".into()),
+        trainer: true,
+        commute: false,
+    };
+    with_persistent_engine(|e| e.insert_manual_recording(&saved, &typed).unwrap()).unwrap();
+    let fake = Fake::answering(vec![landed("i1"), landed("i2")]);
+
+    upload_ride("old", false, &fake, &now);
+    upload_ride("new", false, &fake, &now);
+
+    let posted = fake.manual_bodies.lock().unwrap().clone();
+    assert_eq!(posted.len(), 2);
+    assert_eq!(posted[0].external_id.as_deref(), Some("old"));
+    assert_eq!(posted[1].external_id.as_deref(), Some("new"));
+    let same = |mut body: ManualActivityBody| {
+        body.external_id = None;
+        body
+    };
+    assert_eq!(same(posted[0].clone()), same(posted[1].clone()));
+    assert!(
+        row("old").streams_path.is_none(),
+        "the body file was read into a row"
+    );
+}
+
+/// Scenario: a manual entry is uploaded, intervals.icu reads it back present,
+/// and the sweep confirms it.
+/// Expected behaviour: the recording is gone and the typed values stay.
+#[test]
+fn a_confirmed_manual_entry_keeps_what_was_typed() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("sweep_manual_keeps_values.db");
+    let mut entry = manual_entry_with(
+        &dir,
+        "m1",
+        r#"{"type":"Rowing","name":"Erg","start_date_local":"2026-01-02T07:00:00",
+            "elapsed_time":2700,"distance":12000}"#,
+    );
+    entry.upload_status = "pending".into();
+    insert(&entry);
+    let fake = Fake::answering(vec![landed("i9")]).reads("i9", present());
+
+    upload_ride("m1", false, &fake, &now);
+    sweep(&fake, &now);
+
+    assert!(!exists("m1"), "the recording is gone");
+    let kept = with_persistent_engine(|e| {
+        e.db.query_row(
+            "SELECT elapsed_s, distance_m FROM manual_entries WHERE recording_id = 'm1'",
+            [],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?)),
+        )
+        .unwrap()
+    })
+    .unwrap();
+    assert_eq!(kept, (2700, 12_000.0));
+}
+
+fn manual_entry_with(dir: &TempDir, id: &str, body: &str) -> FfiRecordingEntry {
+    let mut entry = manual_entry(dir, id, 1_000);
+    std::fs::write(
+        entry
+            .streams_path
+            .as_deref()
+            .unwrap()
+            .trim_start_matches("file://"),
+        body,
+    )
+    .unwrap();
+    entry.start_time = 1_767_337_200_000.0;
+    entry
+}
+
+/// Scenario: the Garmin original of a ride is kept under a file's row, under the
+/// file's key, with no intervals.icu activity holding it, the upload switch on,
+/// the Garmin update chosen and a sync completed.
+///
+/// Expected behaviour: the file's row is uploaded once under the Garmin id, as
+/// an original stored under its own Garmin key is.
+#[test]
+fn an_original_joined_into_a_file_row_uploads_once_under_its_garmin_id() {
+    use crate::net::garmin::ingest::{Kept, prepare_file, settle};
+    use crate::persistence::origin::file_source_key;
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_garmin_file_row.db");
+    set_files_root(&dir.path().to_string_lossy());
+    let garmin_id = GARMIN_ID;
+    let fit = crate::fit_synthetic::outdoor_ride().to_fit();
+    let row = file_source_key(&fit);
+    with_persistent_engine(|e| {
+        settle(e, &row, Kept::Nowhere, &fit, prepare_file(&row, &fit)).expect("file stored");
+        crate::persistence::originals::keep_original(&e.db, &row, GARMIN_KIND, "fit", &fit, 1)
+            .expect("original kept");
+        crate::persistence::ride_sources::record(
+            &e.db,
+            &row,
+            GARMIN_KIND,
+            "",
+            &garmin_id.to_string(),
+            1,
+        )
+        .expect("holder noted");
+    })
+    .unwrap();
+    garmin_upload_switch(true);
+    garmin_update_chosen();
+    a_sync_has_completed();
+    let fake = Fake::answering(vec![landed("i77")]);
+
+    sweep(&fake, &now);
+    one_scheduled_pass(&fake);
+    one_scheduled_pass(&fake);
+
+    assert_eq!(fake.sent(), vec![row.clone()]);
+    assert_eq!(
+        *fake.external_ids.lock().unwrap(),
+        vec![format!("garmin:{garmin_id}")]
+    );
+    assert_eq!(intervals_id_of_activity(&row).as_deref(), Some("i77"));
 }

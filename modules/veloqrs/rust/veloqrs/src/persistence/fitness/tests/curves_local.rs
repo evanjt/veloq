@@ -233,6 +233,7 @@ fn stream(kind: &str, data: Vec<f64>) -> StreamDto {
         kind: kind.into(),
         data: data.into_iter().map(Some).collect(),
         data2: None,
+        lists: None,
     }
 }
 
@@ -421,17 +422,27 @@ fn a_garmin_original_linked_to_an_intervals_activity_ends_the_garmin_only_librar
         RIDE_AT,
         &power_streams(vec![250.0; 600]),
     );
-    assert!(is_garmin_only(&engine.db).unwrap());
+    assert!(holds_no_server_figures(&engine.db).unwrap());
+
+    crate::persistence::ride_sources::link_intervals(&engine.db, "src-garmin-1", "i77", 0).unwrap();
+
+    assert!(!holds_no_server_figures(&engine.db).unwrap());
+}
+
+#[test]
+fn a_day_intervals_icu_served_ends_the_garmin_only_library_whatever_it_holds() {
+    let (_dir, engine) = engine();
+    assert!(holds_no_server_figures(&engine.db).unwrap());
 
     engine
         .db
         .execute(
-            "UPDATE activities SET intervals_id = 'i77' WHERE id = 'src-garmin-1'",
+            "INSERT INTO wellness_intervals (date) VALUES ('2025-03-04')",
             [],
         )
         .unwrap();
 
-    assert!(!is_garmin_only(&engine.db).unwrap());
+    assert!(!holds_no_server_figures(&engine.db).unwrap());
 }
 
 #[test]
@@ -459,6 +470,36 @@ fn the_daily_eftp_is_written_in_the_wellness_sport_info_shape() {
     assert_eq!(body["sportInfo"][0]["type"], "Ride");
     assert_eq!(body["sportInfo"][0]["eftp"], 200.0);
     assert_eq!(body["sportInfo"][0]["source"], "veloq");
+}
+
+#[test]
+fn a_restored_garmin_only_library_gets_its_eftp_and_fitness_from_one_fold() {
+    let (_dir, engine) = engine();
+    add_activity(
+        &engine,
+        "src-garmin-1",
+        "Ride",
+        RIDE_AT,
+        &power_streams(vec![200.0; 1500]),
+    );
+    set_training_load(&engine, "src-garmin-1", 100.0);
+
+    fold_restored(&engine.db, NOW).unwrap();
+
+    let raw: String = engine
+        .db
+        .query_row(
+            "SELECT raw FROM wellness WHERE date = '2023-11-14'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let body: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(body["sportInfo"][0]["eftp"], 200.0);
+    assert!(
+        veloq_fitness(&engine, RIDE_AT).is_some_and(|ctl| ctl > 0.0),
+        "the ride's load builds fitness on its day"
+    );
 }
 
 #[test]
@@ -818,13 +859,7 @@ fn mixed_library(file_ride_at: i64, watts: f64) -> (TempDir, PersistentEngine) {
         NOW - 5 * DAY_S,
         &power_streams(vec![250.0; 1300]),
     );
-    engine
-        .db
-        .execute(
-            "UPDATE activities SET intervals_id = id WHERE id = 'i-ride'",
-            [],
-        )
-        .unwrap();
+    crate::persistence::ride_sources::link_intervals(&engine.db, "i-ride", "i-ride", 0).unwrap();
     add_activity(
         &engine,
         "src-file",
@@ -909,13 +944,7 @@ fn a_duration_the_server_curve_lacks_is_added_from_the_unserved_ride() {
         NOW - 5 * DAY_S,
         &power_streams(vec![250.0; 1300]),
     );
-    engine
-        .db
-        .execute(
-            "UPDATE activities SET intervals_id = id WHERE id = 'i-ride'",
-            [],
-        )
-        .unwrap();
+    crate::persistence::ride_sources::link_intervals(&engine.db, "i-ride", "i-ride", 0).unwrap();
     add_activity(
         &engine,
         "src-file",
@@ -946,13 +975,7 @@ fn an_unserved_run_beats_the_server_pace_time_and_is_marked() {
     for (id, at) in [("i-run", NOW - 5 * DAY_S), ("src-run", NOW - DAY_S)] {
         add_activity(&engine, id, "Run", at, &[]);
     }
-    engine
-        .db
-        .execute(
-            "UPDATE activities SET intervals_id = id WHERE id = 'i-run'",
-            [],
-        )
-        .unwrap();
+    crate::persistence::ride_sources::link_intervals(&engine.db, "i-run", "i-run", 0).unwrap();
     // 5 m/s for 1300 s: 1000 m in 200 s ties the server, 5000 m in 1000 s beats it.
     let time: Vec<f64> = (0..1300).map(f64::from).collect();
     let distance: Vec<f64> = time.iter().map(|t| t * 5.0).collect();

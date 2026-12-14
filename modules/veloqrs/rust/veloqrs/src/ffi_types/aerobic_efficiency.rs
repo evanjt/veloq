@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-/// A single data point for aerobic efficiency tracking.
-/// Represents one section traversal with pace and heart rate data.
+/// A single data point for efficiency tracking: one section traversal or
+/// route attempt, its heart rate and the load it was taken at.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiEfficiencyPoint {
@@ -16,13 +16,17 @@ pub struct FfiEfficiencyPoint {
     /// Average heart rate during this traversal
     /// Unit: beat_per_minute.
     pub avg_hr: f64,
-    /// Heart rate per unit of speed: avg_hr * pace_secs_per_km. Lower is
-    /// fewer beats for the same speed, which is more efficient.
-    /// Unit: beat_second_per_kilometre.
-    pub hr_pace_ratio: f64,
+    /// Average power of the effort where it carries one
+    /// Unit: watt.
+    pub avg_power: Option<f64>,
+    /// The effort's heart rate moved to the trend's reference load by the
+    /// fitted effect of load on heart rate.
+    /// Unit: beat_per_minute.
+    pub hr_at_reference_pace: f64,
 }
 
-/// Direction of the ratio's trend over matched section efforts.
+/// Direction of heart rate at a matched load over the efforts: lower heart
+/// rate is `Improving`, higher is `Worsening`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum EfficiencyDirection {
@@ -31,9 +35,11 @@ pub enum EfficiencyDirection {
     Worsening,
 }
 
-/// Tracks how heart rate per unit of speed changes over time across matched
-/// section efforts. A declining ratio indicates improving aerobic efficiency
-/// (Coyle et al., J Appl Physiol, 1991; Jones & Carter, Sports Med, 2000).
+/// How heart rate at a matched pace (or power) changes over time across
+/// efforts on one piece of ground: the regression of effort heart rate on day
+/// and load, whose day coefficient over the window is `hr_change_bpm`
+/// (Buchheit, Front Physiol 5:73, 2014; Lamberts & Lambert, J Strength Cond
+/// Res 23:1005, 2009).
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiEfficiencyTrend {
@@ -46,22 +52,32 @@ pub struct FfiEfficiencyTrend {
     pub section_name: String,
     /// Individual data points sorted by date (oldest first)
     pub points: Vec<FfiEfficiencyPoint>,
-    /// Linear regression slope of the ratio over time (negative = improving)
-    /// Unit: ratio.
-    pub trend_slope: f64,
-    /// Direction of the ratio's significant movement.
+    /// Direction of the change once eight efforts are counted and the interval
+    /// excludes zero.
     pub direction: EfficiencyDirection,
-    /// The ratio's own change over the observed range, restated in bpm at the
-    /// mean pace. Not a measured heart rate delta: an effort set that only
-    /// changed pace moves it too.
+    /// Change in heart rate at the reference load over the observed range.
+    /// Meaningful only while `efforts_needed` is 0.
     /// Unit: beat_per_minute.
     pub hr_change_bpm: f64,
-    /// Efforts the regression used: both signals present and a plausible pace
+    /// Half-width of the 95 % interval of `hr_change_bpm`.
+    /// Unit: beat_per_minute.
+    pub hr_change_interval_bpm: f64,
+    /// The pace the points are moved to, for a trend matched on speed.
+    /// Unit: second_per_kilometre.
+    pub reference_pace_secs_per_km: Option<f64>,
+    /// The power the points are moved to, for a ride matched on power.
+    /// Unit: watt.
+    pub reference_power_watts: Option<f64>,
+    /// Efforts counted, after the effort-length floor and the pace check.
     /// Unit: count.
     pub effort_count: u32,
-    /// The newest effort's ratio against the mean of the series, in the
-    /// series' own standard deviations. Absent where the series has no spread
-    /// to measure against.
+    /// Efforts still missing before a direction is called: eight less the
+    /// efforts counted, 0 from eight.
+    /// Unit: count.
+    pub efforts_needed: u32,
+    /// The newest effort's heart rate at the reference load against the mean
+    /// of the series, in the series' own standard deviations. Absent where the
+    /// series has no spread to measure against.
     /// Unit: standard_deviation.
     pub signal_delta: Option<f64>,
 }

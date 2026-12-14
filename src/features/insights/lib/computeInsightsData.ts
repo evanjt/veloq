@@ -1,5 +1,4 @@
 import { ledgerDate, isRouteMatchingEnabled } from '@/features/routes/light';
-import { experimentalOn } from '@/features/settings/light';
 import { normaliseStrengthProgression, normaliseStrengthSummary } from '@/features/strength/light';
 import { generateStrengthInsights } from '../generators/strength';
 import {
@@ -8,6 +7,7 @@ import {
   wellnessSourceNow,
 } from '@/features/wellness/light';
 import { debug } from '@/shared/debug/debug';
+import { libraryOriginNow } from '@/shared/app/source/useLibraryOrigin';
 
 import { fitness, type InsightsData } from 'veloqrs';
 
@@ -39,10 +39,6 @@ export function consolidateInsights(insights: Insight[]): Insight[] {
  *   - useInsights() hook (React context)
  *   - backgroundInsightTask (TaskManager context, no React)
  *
- * The efficiency trend is experimental, so it reaches the list only with the
- * experimental switch and the trend's own entry on. It is read here so every
- * caller, the widget included, takes the same gate; a headless refresh that
- * never loaded the setting reads off.
  */
 export function computeInsightsFromData(
   ffiData: InsightsData | null,
@@ -53,7 +49,7 @@ export function computeInsightsFromData(
     routeMatchingOn: isRouteMatchingEnabled(),
     wellnessOn: hasWellnessSourceNow(),
     wellnessKind: wellnessSourceKind(wellnessSourceNow()),
-    efficiencyTrendsOn: experimentalOn('efficiencyTrends'),
+    intervalsServed: libraryOriginNow().intervals,
     ledgerDate,
     log: devLog,
     strength: {

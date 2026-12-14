@@ -15,8 +15,14 @@ export function useCalendarPartlyDownloaded(
   shown: { week: boolean; calendar: boolean; season: boolean }
 ): boolean {
   const { windows, data } = training;
-  const cells = windows.heatmap.cells;
-  const heatmap = useWindowCoverage(cells[0].date, cells[cells.length - 1].date, shown.calendar);
+  const { cells } = windows.heatmap;
+  const first = cells[0];
+  const last = cells[cells.length - 1];
+  const heatmap = useWindowCoverage(
+    first?.date ?? formatLocalDate(windows.today),
+    last?.date ?? formatLocalDate(windows.today),
+    shown.calendar && first !== undefined && last !== undefined
+  );
   const season = useWindowCoverage(
     formatLocalDate(windows.seasonFrom),
     formatLocalDate(windows.today),

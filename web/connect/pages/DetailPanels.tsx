@@ -4,9 +4,11 @@
 
 import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import { formatDecimal, formatSigned } from '@/shared/format';
+import { efficiencyReference } from '@/shared/format/efficiencyReference';
 import { elapsed } from '../format';
-import { experimentalPanels, INSIGHT_SETTING_KEYS } from '../insights';
-import { panelsOf, yearPeriod, type Performance } from '../routesDetail';
+import { experimentalPanels, INSIGHT_SETTING_KEYS, insightsSettings } from '../insights';
+import { panelsOf, yearPeriod, type EfficiencyRow, type Performance } from '../routesDetail';
 import type { Direction } from '../sectionDetail';
 import type { Period } from '../period';
 import { useRead } from '../useRead';
@@ -56,7 +58,11 @@ export function DetailPanels({
   const { t } = useTranslation();
   const settings = useRead('settings.get', { keys: INSIGHT_SETTING_KEYS });
   const panels = panelsOf(performance, direction, experimentalPanels(settings.data));
+  // The unit choice the phone stored, read as the insights bundle reads it.
+  const isMetric = insightsSettings(settings.data, '').isMetric;
   const label = (key: string) => t(`connectPage.panels.${key}` as ParseKeys);
+  // An interval that spans zero names no change.
+  const spansZero = (row: EfficiencyRow) => Math.abs(row.hrChangeBpm) <= row.hrChangeIntervalBpm;
   return (
     <div className="detail-panels">
       {panels.years.length > 0 ? (
@@ -144,11 +150,14 @@ export function DetailPanels({
                     {row.figures === null
                       ? t('sections.correlationNotEnoughData', { n: row.n })
                       : [
-                          t(STRENGTH_LABELS[row.strength] as ParseKeys),
+                          row.reading === 'too_few_to_tell' && row.attemptsNeeded !== null
+                            ? t('sections.correlationTooFewToTell', { n: row.attemptsNeeded })
+                            : t(STRENGTH_LABELS[row.strength] as ParseKeys),
                           row.fasterWhen ? t(FASTER_WHEN_LABELS[row.fasterWhen] as ParseKeys) : '',
                         ]
                           .filter(Boolean)
                           .join(', ')}
+                    {row.demoted ? `. ${t('sections.correlationNotHeldAfterAdjustment')}` : ''}
                   </td>
                   <td data-numeric>{row.n}</td>
                 </tr>
@@ -159,19 +168,33 @@ export function DetailPanels({
       ) : null}
       {panels.efficiency ? (
         <table className="section-stats" data-testid="detail-efficiency">
-          <caption>
-            {label('efficiency')} <Badge tone="warning">{label('experimental')}</Badge>
-          </caption>
+          <caption>{label('efficiency')}</caption>
           <tbody>
             <tr>
               <th scope="row">{panels.efficiency.sportType}</th>
-              <td>{label(panels.efficiency.direction)}</td>
-              <td data-numeric>
-                {label('hrChange')} {panels.efficiency.hrChangeBpm.toFixed(1)} bpm
-              </td>
-              <td data-numeric>
-                {label('efforts')} {panels.efficiency.effortCount}
-              </td>
+              {panels.efficiency.effortsNeeded > 0 ? (
+                <td colSpan={4}>
+                  {t('sections.aerobicEfficiencyTooFew', {
+                    count: panels.efficiency.effortsNeeded,
+                  })}
+                </td>
+              ) : (
+                <>
+                  <td data-numeric>{efficiencyReference(panels.efficiency, isMetric)}</td>
+                  <td data-numeric>
+                    {label('hrChange')} {formatSigned(panels.efficiency.hrChangeBpm, 0)} bpm
+                  </td>
+                  <td data-numeric>
+                    ±{formatDecimal(panels.efficiency.hrChangeIntervalBpm, 1)} bpm
+                  </td>
+                  <td data-numeric>
+                    {label('efforts')} {panels.efficiency.effortCount}
+                  </td>
+                  {spansZero(panels.efficiency) ? (
+                    <td>{t('sections.efficiencyVerdictFlat')}</td>
+                  ) : null}
+                </>
+              )}
             </tr>
           </tbody>
         </table>

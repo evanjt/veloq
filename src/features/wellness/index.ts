@@ -6,6 +6,8 @@ export {
   hrvShortLabel,
   WELLNESS_ROW_MIN_HEIGHT,
   showsSelfReport,
+  calendarDays,
+  carriedLoads,
   type WellnessSourceKind,
 } from './lib';
 
@@ -20,6 +22,8 @@ export {
   useWellnessGeneration,
   useWellnessCoverage,
   useFormZoneEdges,
+  useFormScale,
+  formDisplayChanged,
   timeRangeToDays,
   type TimeRange,
 } from './hooks';

@@ -1,32 +1,37 @@
 import { create } from 'zustand';
+import { settings } from 'veloqrs';
 import { getSetting, setSetting } from '@/shared/storage';
 import { getLocales } from 'expo-localization';
 
 const UNIT_PREFERENCE_KEY = 'veloq-unit-preference';
-const RESOLVED_UNIT_SYSTEM_KEY = 'veloq-resolved-unit-system';
+const DEVICE_UNIT_SYSTEM_KEY = 'veloq-device-unit-system';
 
 export type UnitPreference = 'auto' | 'metric' | 'imperial';
 
-/**
- * Unit preferences from intervals.icu athlete profile.
- * Used to set initial defaults and show in settings UI.
- */
-export interface IntervalsUnitPreferences {
-  measurementPreference: 'meters' | 'feet';
+/** What decided the engine's unit system. */
+export type UnitSystemSource = 'athlete' | 'intervals.icu' | 'device';
+
+/** The unit system the engine resolved for the athlete, and what decided it. */
+export interface ResolvedUnitSystem {
+  system: 'metric' | 'imperial';
+  decidedBy: UnitSystemSource;
 }
 
 interface UnitPreferenceState {
   /** User's local preference: auto, metric, or imperial */
   unitPreference: UnitPreference;
-  /** Unit preferences from intervals.icu profile (null for demo mode) */
-  intervalsPreferences: IntervalsUnitPreferences | null;
+  /** The engine's answer, null until the profile record has been read. */
+  resolvedUnitSystem: ResolvedUnitSystem | null;
   isLoaded: boolean;
 
   // Actions
   initialise: () => Promise<void>;
   setUnitPreference: (pref: UnitPreference) => Promise<void>;
-  setIntervalsPreferences: (prefs: IntervalsUnitPreferences) => void;
-  /** Forgets the profile's preferences, keeping the choice made on this device. */
+  /** Takes the unit system a profile record carries. */
+  setResolvedFromProfile: (
+    profile: { unitSystem?: string | null; unitSystemSource?: string | null } | null | undefined
+  ) => void;
+  /** Re-reads the engine's answer after the choice or the device system changed. */
   reset: () => Promise<void>;
 }
 
@@ -54,7 +59,7 @@ function detectFromLocale(): boolean {
 
 export const useUnitPreference = create<UnitPreferenceState>((set) => ({
   unitPreference: 'auto',
-  intervalsPreferences: null,
+  resolvedUnitSystem: null,
   isLoaded: false,
 
   initialise: async () => {
@@ -71,51 +76,67 @@ export const useUnitPreference = create<UnitPreferenceState>((set) => ({
     } catch {
       set({ isLoaded: true });
     }
-    await persistResolvedUnitSystem();
+    await publishDeviceUnitSystem();
+    readResolved();
   },
 
   setUnitPreference: async (pref: UnitPreference) => {
     await setSetting(UNIT_PREFERENCE_KEY, pref);
     set({ unitPreference: pref });
-    await persistResolvedUnitSystem();
+    readResolved();
   },
 
-  setIntervalsPreferences: (prefs: IntervalsUnitPreferences) => {
-    set({ intervalsPreferences: prefs });
-    void persistResolvedUnitSystem().catch(() => {});
+  setResolvedFromProfile: (profile) => {
+    set({ resolvedUnitSystem: resolvedFrom(profile) });
   },
 
   reset: async () => {
-    set({ intervalsPreferences: null });
-    await persistResolvedUnitSystem();
+    await publishDeviceUnitSystem();
+    readResolved();
   },
 }));
 
-function persistResolvedUnitSystem(): Promise<void> {
-  return setSetting(RESOLVED_UNIT_SYSTEM_KEY, resolveIsMetric() ? 'metric' : 'imperial');
+/** The device's system of measurement, which only the platform knows, for the engine to fall back on. */
+function publishDeviceUnitSystem(): Promise<void> {
+  return setSetting(DEVICE_UNIT_SYSTEM_KEY, detectFromLocale() ? 'metric' : 'imperial');
+}
+
+function resolvedFrom(
+  profile: { unitSystem?: string | null; unitSystemSource?: string | null } | null | undefined
+): ResolvedUnitSystem | null {
+  const system = profile?.unitSystem;
+  if (system !== 'metric' && system !== 'imperial') return null;
+  const source = profile?.unitSystemSource;
+  const decidedBy: UnitSystemSource =
+    source === 'athlete' || source === 'intervals.icu' ? source : 'device';
+  return { system, decidedBy };
+}
+
+/** Reads the engine's answer into the store, null when there is no profile record to carry it. */
+function readResolved(): void {
+  let profile = null;
+  try {
+    profile = settings.getAthleteProfile() ?? null;
+  } catch {
+    // The engine is not open: the store answers from the choice and the device.
+  }
+  useUnitPreference.getState().setResolvedFromProfile(profile);
 }
 
 /**
  * Resolve current unit preference to boolean.
  * For use in React components via useMetricSystem hook.
  *
- * Resolution order:
- * 1. Explicit user setting (metric/imperial)
- * 2. 'auto' with intervals.icu preferences available: use intervals.icu
- * 3. 'auto' without intervals.icu: detect from device locale
+ * The engine owns the resolution: the athlete's choice, else the intervals.icu
+ * profile, else the device. Before the engine has answered (no profile record),
+ * the choice and then the device answer here.
  */
 export function resolveIsMetric(): boolean {
-  const { unitPreference, intervalsPreferences } = useUnitPreference.getState();
+  const { unitPreference, resolvedUnitSystem } = useUnitPreference.getState();
 
+  if (resolvedUnitSystem) return resolvedUnitSystem.system === 'metric';
   if (unitPreference === 'metric') return true;
   if (unitPreference === 'imperial') return false;
-
-  // 'auto' mode - check intervals.icu preferences first
-  if (intervalsPreferences) {
-    return intervalsPreferences.measurementPreference === 'meters';
-  }
-
-  // Fall back to locale detection
   return detectFromLocale();
 }
 
@@ -124,16 +145,6 @@ export function resolveIsMetric(): boolean {
  */
 export function getIsMetric(): boolean {
   return resolveIsMetric();
-}
-
-/**
- * The unit system the intervals.icu preference selects.
- */
-export function getIntervalsUnitSystem(
-  prefs: IntervalsUnitPreferences | null
-): 'metric' | 'imperial' | null {
-  if (!prefs) return null;
-  return prefs.measurementPreference === 'meters' ? 'metric' : 'imperial';
 }
 
 /**

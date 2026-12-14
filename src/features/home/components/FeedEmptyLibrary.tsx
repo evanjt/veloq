@@ -12,11 +12,12 @@
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { FfiSourceKind } from 'veloqrs';
 
 import { useLibraryOrigin, type LibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { navigateTo } from '@/shared/app/navigation';
-import { SYNC_ERROR_REASON_KEY } from '@/shared/format/syncErrorReason';
-import { useSyncLastErrorReason } from '@/shared/native/useSyncStatus';
+import { SOURCE_NAME_KEY, failureAction, syncErrorLine } from '@/shared/format/syncErrorReason';
+import { useSyncHealth } from '@/shared/native/useSyncHealth';
 import { EmptyState } from '@/shared/ui/EmptyState';
 
 import type { FeedEmptyState } from '../lib/feedEmptyState';
@@ -37,8 +38,11 @@ function emptyBodyKey(origin: LibraryOrigin) {
 export function FeedEmptyLibrary({ state, onRetry }: FeedEmptyLibraryProps) {
   const origin = useLibraryOrigin();
   const { t } = useTranslation();
-  const lastErrorReason = useSyncLastErrorReason();
-  const reasonKey = lastErrorReason === null ? undefined : SYNC_ERROR_REASON_KEY[lastErrorReason];
+  const { failed } = useSyncHealth();
+  const reasons = failed.map((f) => syncErrorLine(t, f.kind, f.reason));
+  const reasonText = reasons.length > 0 ? reasons.join('\n') : undefined;
+  // The action follows the first failed source that has one of its own.
+  const garminRefused = failed.some((f) => failureAction(f) === 'garminConnector');
 
   switch (state) {
     case 'paused':
@@ -46,7 +50,7 @@ export function FeedEmptyLibrary({ state, onRetry }: FeedEmptyLibraryProps) {
         <EmptyState
           icon="pause-circle-outline"
           title={t('feed.emptyLibrary.pausedTitle')}
-          description={reasonKey ? t(reasonKey) : t('feed.emptyLibrary.pausedBody')}
+          description={reasonText ?? t('feed.emptyLibrary.pausedBody')}
         />
       );
     case 'authExpired':
@@ -54,7 +58,9 @@ export function FeedEmptyLibrary({ state, onRetry }: FeedEmptyLibraryProps) {
         <EmptyState
           icon="account-alert-outline"
           title={t('feed.emptyLibrary.authExpiredTitle')}
-          description={t('emptyState.syncError.reason.unauthorized')}
+          description={t('emptyState.syncError.reason.unauthorized', {
+            source: t(SOURCE_NAME_KEY[FfiSourceKind.Intervals]),
+          })}
           actionLabel={t('feed.emptyLibrary.signInAgain')}
           onAction={() => navigateTo('/login')}
         />
@@ -64,9 +70,9 @@ export function FeedEmptyLibrary({ state, onRetry }: FeedEmptyLibraryProps) {
         <EmptyState
           icon="cloud-alert"
           title={t('feed.emptyLibrary.failedTitle')}
-          description={reasonKey ? t(reasonKey) : t('feed.emptyLibrary.failedBody')}
-          actionLabel={t('common.retry')}
-          onAction={onRetry}
+          description={reasonText ?? t('feed.emptyLibrary.failedBody')}
+          actionLabel={garminRefused ? t('settings.authGarmin') : t('common.retry')}
+          onAction={garminRefused ? () => navigateTo('/garmin-connector') : onRetry}
         />
       );
     case 'empty':
@@ -77,6 +83,12 @@ export function FeedEmptyLibrary({ state, onRetry }: FeedEmptyLibraryProps) {
           description={t(emptyBodyKey(origin))}
           actionLabel={t('feed.emptyLibrary.record')}
           onAction={() => navigateTo('/record')}
+          {...(!origin.intervals && !origin.garmin
+            ? {
+                secondaryActionLabel: t('feed.emptyLibrary.importFiles'),
+                onSecondaryAction: () => navigateTo('/import-collection'),
+              }
+            : {})}
         />
       );
   }

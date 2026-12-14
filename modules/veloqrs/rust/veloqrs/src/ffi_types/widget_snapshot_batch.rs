@@ -33,6 +33,9 @@ pub struct FfiWidgetSnapshotData {
     /// The `sex` of the stored intervals.icu profile, which picks the body the
     /// strength diagram draws
     pub athlete_sex: Option<String>,
+    /// Whether form reads as a share of fitness: the athlete's `form_display`
+    /// choice, else the stored profile's flag.
+    pub form_as_percent: bool,
 }
 
 /// One window of strength work, read as the strength screen reads its period.

@@ -103,7 +103,7 @@ pub(crate) mod pooled {
             if points.is_empty() {
                 return None;
             }
-            let mut items = track_series(&points, &wanted);
+            let mut items = track_series(&points, &wanted, &stored);
             append_time_series(conn, activity_id, points.len(), &wanted, report, &mut items);
             append_stored_series(
                 activity_id,
@@ -164,6 +164,7 @@ pub(crate) mod pooled {
     fn track_series(
         points: &[crate::GpsPoint],
         wanted: &[&str],
+        stored: &[crate::net::types::StreamDto],
     ) -> Vec<crate::net::types::StreamDto> {
         let mut items = Vec::new();
         if wanted.contains(&"latlng") {
@@ -171,16 +172,28 @@ pub(crate) mod pooled {
                 kind: "latlng".to_string(),
                 data: points.iter().map(|point| Some(point.latitude)).collect(),
                 data2: Some(points.iter().map(|point| Some(point.longitude)).collect()),
+                lists: None,
             });
         }
-        // A point does not record which altitude form the ingest preferred.
-        if (wanted.contains(&"altitude") || wanted.contains(&"fixed_altitude"))
-            && points.iter().any(|point| point.elevation.is_some())
-        {
+        // A stored `altitude` row exists only beside a corrected track, so the
+        // track's elevation is the corrected form and the row is the recorded
+        // one. A point does not record which form the ingest preferred, so
+        // without that row the profile is served as plain altitude.
+        let recorded_beside = stored.iter().any(|item| item.kind == "altitude");
+        let (track_kind, asked) = if recorded_beside {
+            ("fixed_altitude", wanted.contains(&"fixed_altitude"))
+        } else {
+            (
+                "altitude",
+                wanted.contains(&"altitude") || wanted.contains(&"fixed_altitude"),
+            )
+        };
+        if asked && points.iter().any(|point| point.elevation.is_some()) {
             items.push(crate::net::types::StreamDto {
-                kind: "altitude".to_string(),
+                kind: track_kind.to_string(),
                 data: points.iter().map(|point| point.elevation).collect(),
                 data2: None,
+                lists: None,
             });
         }
         items
@@ -216,6 +229,7 @@ pub(crate) mod pooled {
             kind: "time".to_string(),
             data: times.iter().map(|time| Some(f64::from(*time))).collect(),
             data2: None,
+            lists: None,
         });
     }
 
@@ -228,7 +242,7 @@ pub(crate) mod pooled {
         items: &mut Vec<crate::net::types::StreamDto>,
     ) -> Option<()> {
         for kind in wanted {
-            if FROM_THE_TRACK.contains(kind) {
+            if FROM_THE_TRACK.contains(kind) && *kind != "altitude" {
                 continue;
             }
             // Absent only when the caller judged it one upstream does not hold.
@@ -363,7 +377,7 @@ impl PersistentEngine {
         gap: bool,
         raw: &str,
     ) -> SqlResult<()> {
-        let transaction = self.db.unchecked_transaction()?;
+        let transaction = crate::persistence::WriteTxn::begin(&self.db)?;
         transaction.execute(
             "INSERT INTO curve_bodies (kind, sport, days, gap, raw, updated_at, source)
              VALUES (?, ?, ?, ?, ?, strftime('%s', 'now'), 'intervals')
@@ -434,7 +448,7 @@ impl PersistentEngine {
         if rows.is_empty() {
             return Ok(());
         }
-        let transaction = self.db.unchecked_transaction()?;
+        let transaction = crate::persistence::WriteTxn::begin(&self.db)?;
         {
             let mut upsert = transaction.prepare(
                 "INSERT INTO interval_bodies (activity_id, raw, updated_at)
@@ -472,8 +486,8 @@ impl PersistentEngine {
     /// key minted here, a recording or an import, that no upload has given a
     /// server id: upstream has no such activity to ask for.
     ///
-    /// The predicate is `origin::intervals_upstream` over the stored id on the
-    /// activity row or the body. Demo rows are in, since that function names
+    /// The predicate is `origin::intervals_upstream` over the id stored in
+    /// `ride_sources`. Demo rows are in, since that function names
     /// them: demo mode holds no credential and never runs the sync that drains
     /// this queue, so they cost nothing.
     ///
@@ -481,18 +495,16 @@ impl PersistentEngine {
     /// fetched has a row and leaves the queue, so a killed pass resumes by
     /// re-deriving the same list and needs no checkpoint.
     pub fn activities_missing_interval_bodies(&self) -> SqlResult<Vec<String>> {
-        let mut stmt = self.db.prepare(
+        let mut stmt = self.db.prepare(concat!(
             "SELECT m.activity_id FROM activity_metrics m
              LEFT JOIN interval_bodies b ON b.activity_id = m.activity_id
              WHERE b.activity_id IS NULL
                AND ((m.activity_id NOT LIKE 'local-%' AND m.activity_id NOT LIKE 'src-%')
-                    OR EXISTS (SELECT 1 FROM activities a
-                               WHERE a.id = m.activity_id AND a.intervals_id IS NOT NULL)
-                    OR EXISTS (SELECT 1 FROM activity_bodies ab
-                               WHERE ab.activity_id = m.activity_id
-                                 AND ab.intervals_id IS NOT NULL))
-             ORDER BY m.date DESC",
-        )?;
+                    OR ",
+            crate::persistence::ride_sources::intervals_linked_sql!("m.activity_id"),
+            ")
+             ORDER BY m.date DESC"
+        ))?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         rows.collect()
     }
@@ -602,7 +614,7 @@ impl PersistentEngine {
         newest_ts: i64,
         rows: &[(String, i64, String)],
     ) -> SqlResult<()> {
-        let tx = self.db.transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         tx.execute(
             "DELETE FROM calendar_event_bodies WHERE date >= ? AND date <= ?",
             params![oldest_ts, newest_ts],
@@ -675,11 +687,11 @@ impl PersistentEngine {
         // One transaction for the body, the series it parses into and the two
         // sweeps that follow. Each was its own autocommit, so one activity's
         // streams cost six fsyncs under the engine lock.
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        super::begin_write_txn(&self.db)?;
         match self.write_stream_body(activity_id, types, raw) {
             Ok(()) => super::commit_write_txn(&self.db)?,
             Err(e) => {
-                let _ = self.db.execute_batch("ROLLBACK");
+                super::rollback_write_txn(&self.db);
                 return Err(e);
             }
         }
@@ -917,12 +929,14 @@ mod tests {
                     kind: kind.to_string(),
                     data: (0..points).map(|i| Some(46.0 + i as f64 * 1e-5)).collect(),
                     data2: Some((0..points).map(|i| Some(7.0 + i as f64 * 1e-5)).collect()),
+                    lists: None,
                 };
             }
             StreamDto {
                 kind: kind.to_string(),
                 data: (0..points).map(|i| Some(i as f64 * 1.5)).collect(),
                 data2: None,
+                lists: None,
             }
         }
 
@@ -1513,6 +1527,7 @@ mod tests {
                     kind: "watts".to_string(),
                     data: vec![Some(100.0), Some(110.0), Some(120.0)],
                     data2: None,
+                    lists: None,
                 }],
             )
             .unwrap();
@@ -1544,6 +1559,7 @@ mod tests {
                     kind: "watts".to_string(),
                     data: vec![Some(100.0), Some(110.0), Some(120.0)],
                     data2: None,
+                    lists: None,
                 }],
             )
             .unwrap();
@@ -1807,6 +1823,29 @@ mod tests {
     /// Expected behaviour: the interval queue leaves it out until an upload
     /// records the server's id, tracked or trackless, and keeps every server
     /// row.
+    /// Scenario: a recording is linked to intervals.icu and its body has not
+    /// been downloaded, while a second recording has no link.
+    ///
+    /// Expected behaviour: the link held in `ride_sources` puts the first in the
+    /// interval queue, with or without a track row, and the second stays out.
+    #[test]
+    fn the_interval_queue_follows_the_link_held_in_ride_sources() {
+        let (_dir, mut engine) = engine();
+        engine
+            .set_activity_metrics(vec![
+                metric("local-sent", 1_700_000_000),
+                metric("local-unsent", 1_700_100_000),
+            ])
+            .unwrap();
+        crate::persistence::ride_sources::link_intervals(&engine.db, "local-sent", "i500", 0)
+            .unwrap();
+
+        assert_eq!(
+            engine.activities_missing_interval_bodies().unwrap(),
+            vec!["local-sent".to_string()]
+        );
+    }
+
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_interval_queue_leaves_out_a_local_recording_no_server_has_named() {
@@ -1822,18 +1861,22 @@ mod tests {
         engine
             .db
             .execute(
-                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, intervals_id)
-                 VALUES ('local-tracked', 'Ride', 0, 0, 0, 0, 'i200')",
+                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+                 VALUES ('local-tracked', 'Ride', 0, 0, 0, 0)",
                 [],
             )
+            .unwrap();
+        crate::persistence::ride_sources::link_intervals(&engine.db, "local-tracked", "i200", 0)
             .unwrap();
         engine
             .db
             .execute(
-                "INSERT INTO activity_bodies (activity_id, date, raw, updated_at, intervals_id)
-                 VALUES ('local-trackless', 1700300000, '{}', 0, 'i300')",
+                "INSERT INTO activity_bodies (activity_id, date, raw, updated_at)
+                 VALUES ('local-trackless', 1700300000, '{}', 0)",
                 [],
             )
+            .unwrap();
+        crate::persistence::ride_sources::link_intervals(&engine.db, "local-trackless", "i300", 0)
             .unwrap();
 
         assert_eq!(
@@ -2097,6 +2140,100 @@ mod tests {
         assert_eq!(series(&items, "altitude").expect("altitude").data.len(), 4);
     }
 
+    /// Scenario: a response carries a recorded altitude and a different
+    /// corrected one beside the coordinates; the track keeps the corrected one.
+    ///
+    /// Expected behaviour: the recorded altitude is stored as a series of its
+    /// own, and a selection naming both reads each back unaltered.
+    #[test]
+    fn both_altitude_forms_of_a_tracked_activity_read_back() {
+        let (_dir, mut engine) = engine();
+        let response: Vec<crate::net::types::StreamDto> = vec![
+            crate::net::types::StreamDto {
+                kind: "latlng".to_string(),
+                data: (0..4).map(|i| Some(46.2 + i as f64 * 0.001)).collect(),
+                data2: Some((0..4).map(|i| Some(7.35 + i as f64 * 0.001)).collect()),
+                lists: None,
+            },
+            crate::net::types::StreamDto {
+                kind: "fixed_altitude".to_string(),
+                data: (0..4).map(|i| Some(100.0 + i as f64)).collect(),
+                data2: None,
+                lists: None,
+            },
+            crate::net::types::StreamDto {
+                kind: "altitude".to_string(),
+                data: (0..4).map(|i| Some(93.5 + i as f64 * 2.0)).collect(),
+                data2: None,
+                lists: None,
+            },
+        ];
+        engine
+            .add_activity("a1".to_string(), elevated_track(4), "cycling".to_string())
+            .unwrap();
+        engine
+            .store_activity_streams("a1", &crate::net::types::storable_series(&response))
+            .unwrap();
+
+        let raw = engine
+            .read_stream_body("a1", "altitude,fixed_altitude,latlng")
+            .unwrap()
+            .unwrap();
+        let items = parse_body(&raw);
+
+        assert_eq!(
+            series(&items, "altitude").expect("recorded altitude").data,
+            vec![Some(93.5), Some(95.5), Some(97.5), Some(99.5)]
+        );
+        assert_eq!(
+            series(&items, "fixed_altitude")
+                .expect("corrected altitude")
+                .data,
+            vec![Some(100.0), Some(101.0), Some(102.0), Some(103.0)]
+        );
+        assert_eq!(items.iter().filter(|s| s.kind == "altitude").count(), 1);
+    }
+
+    /// A response whose corrected altitude is empty leaves the track holding
+    /// the recorded one, so nothing further is stored and the read is as before.
+    #[test]
+    fn a_single_altitude_form_stores_no_second_series() {
+        let (_dir, mut engine) = engine();
+        let response: Vec<crate::net::types::StreamDto> = vec![
+            crate::net::types::StreamDto {
+                kind: "latlng".to_string(),
+                data: (0..4).map(|i| Some(46.2 + i as f64 * 0.001)).collect(),
+                data2: Some((0..4).map(|i| Some(7.35 + i as f64 * 0.001)).collect()),
+                lists: None,
+            },
+            crate::net::types::StreamDto {
+                kind: "fixed_altitude".to_string(),
+                data: vec![None; 4],
+                data2: None,
+                lists: None,
+            },
+            crate::net::types::StreamDto {
+                kind: "altitude".to_string(),
+                data: (0..4).map(|i| Some(100.0 + i as f64)).collect(),
+                data2: None,
+                lists: None,
+            },
+        ];
+        engine
+            .add_activity("a1".to_string(), elevated_track(4), "cycling".to_string())
+            .unwrap();
+        engine
+            .store_activity_streams("a1", &crate::net::types::storable_series(&response))
+            .unwrap();
+
+        assert!(engine.stored_stream_kinds("a1").unwrap().is_empty());
+        let raw = engine
+            .read_stream_body("a1", "altitude,latlng")
+            .unwrap()
+            .unwrap();
+        assert_eq!(series(&parse_body(&raw), "altitude").unwrap().data.len(), 4);
+    }
+
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_activity_with_no_stored_track_has_nothing_to_reconstruct() {
@@ -2179,6 +2316,7 @@ mod tests {
                     kind: "watts".to_string(),
                     data: vec![Some(100.0); 4],
                     data2: None,
+                    lists: None,
                 }],
             )
             .unwrap();
@@ -2241,6 +2379,7 @@ mod tests {
             kind: (*kind).to_string(),
             data: (0..4).map(|i| Some(base + f64::from(i))).collect(),
             data2: None,
+            lists: None,
         })
         .collect();
         engine.store_activity_streams("ride", &stocked).unwrap();

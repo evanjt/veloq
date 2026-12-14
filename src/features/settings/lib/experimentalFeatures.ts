@@ -2,8 +2,7 @@ import type { RoutePath } from '@/shared/app/navigation';
 import type { ParseKeys } from 'i18next';
 import type { FfiExperimentalExamples } from 'veloqrs';
 
-export type ExperimentalFeatureKey =
-  'efficiencyTrends' | 'sectionCorrelations' | 'garminUpdate' | 'climbingBests' | 'remoteLink';
+export type ExperimentalFeatureKey = 'sectionCorrelations' | 'garminUpdate' | 'climbingBests';
 
 interface ExperimentalFeature {
   key: ExperimentalFeatureKey;
@@ -28,12 +27,6 @@ export function featureRoute(
 /** Every experimental feature, in the order the experimental page lists them. */
 export const EXPERIMENTAL_FEATURES: readonly ExperimentalFeature[] = [
   {
-    key: 'efficiencyTrends',
-    titleKey: 'experimental.efficiencyTrends.title',
-    blurbKey: 'experimental.efficiencyTrends.blurb',
-    example: 'efficiencyTrendSectionId',
-  },
-  {
     key: 'sectionCorrelations',
     titleKey: 'experimental.sectionCorrelations.title',
     blurbKey: 'experimental.sectionCorrelations.blurb',
@@ -50,11 +43,5 @@ export const EXPERIMENTAL_FEATURES: readonly ExperimentalFeature[] = [
     titleKey: 'experimental.climbingBests.title',
     blurbKey: 'experimental.climbingBests.blurb',
     route: '/best-efforts',
-  },
-  {
-    key: 'remoteLink',
-    titleKey: 'experimental.remoteLink.title',
-    blurbKey: 'experimental.remoteLink.blurb',
-    route: '/linked-devices',
   },
 ];

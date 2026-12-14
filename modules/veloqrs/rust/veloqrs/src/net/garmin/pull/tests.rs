@@ -173,9 +173,6 @@ struct MemoryStore {
     /// Every call the store saw, in order: `ingest:ID`, `finish`, `announce:ID`.
     calls: Mutex<Vec<String>>,
     on_set: Mutex<Option<OnSet>>,
-    /// Whether the library fills wellness from Garmin: it has no intervals.icu
-    /// source. Off unless a test turns it on, so a ride test sends no wellness.
-    wants_wellness: AtomicBool,
     vitals: Mutex<Vec<GarminDay>>,
     /// How each settled pull ended: `ok` or the halt.
     ends: Mutex<Vec<String>>,
@@ -198,12 +195,6 @@ impl MemoryStore {
 
     fn finished(&self) -> Vec<Vec<String>> {
         self.finished.lock().unwrap().clone()
-    }
-
-    fn filling_wellness() -> Self {
-        let store = Self::with_backfill_done();
-        store.wants_wellness.store(true, Ordering::SeqCst);
-        store
     }
 
     fn vitals_dates(&self) -> Vec<String> {
@@ -264,10 +255,6 @@ impl PullStore for MemoryStore {
             .lock()
             .unwrap()
             .push(format!("announce:{}", listed.activity_id));
-    }
-
-    fn wants_wellness(&self) -> bool {
-        self.wants_wellness.load(Ordering::SeqCst)
     }
 
     fn store_vitals(&self, days: &[GarminDay]) -> bool {
@@ -624,7 +611,8 @@ fn a_history_pull_of_thirty_originals_keeps_two_seconds_between_requests() {
 
     assert_eq!(store.ingested().len(), 30);
     let slots = client.governor().garmin_slots();
-    assert_eq!(slots.len(), 32);
+    // The token exchange, the listing, thirty originals and the trailing week of wellness.
+    assert_eq!(slots.len(), 33);
     for pair in slots.windows(2) {
         assert!(
             pair[1] - pair[0] >= crate::governor::GARMIN_MIN_GAP,
@@ -963,10 +951,11 @@ fn body(raw: serde_json::Value) -> String {
 }
 
 /// Scenario: the library holds a ride stored from Garmin's original, one
+/// stored under a file's key with the original linked into it, one
 /// intervals.icu serves in full from Garmin, one it holds back as an empty
 /// stub, one from another service and a body that is not JSON.
 ///
-/// Expected behaviour: the first two are complete and the rest are not.
+/// Expected behaviour: the first three are complete and the rest are not.
 #[test]
 fn the_library_holds_a_garmin_ride_complete_when_it_is_stored_or_served_in_full() {
     let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
@@ -979,7 +968,12 @@ fn the_library_holds_a_garmin_ride_complete_when_it_is_stored_or_served_in_full(
             )
             .unwrap();
     };
+    crate::persistence::ride_sources::record(&engine.db, "src-garmin-101", "garmin", "", "101", 1)
+        .unwrap();
+    crate::persistence::ride_sources::record(&engine.db, "src-file-ab12", "garmin", "", "505", 1)
+        .unwrap();
     insert("src-garmin-101", body(json!({"id": "src-garmin-101"})));
+    insert("src-file-ab12", body(json!({"id": "src-file-ab12"})));
     insert(
         "i2",
         body(json!({"source": "GARMIN_CONNECT", "external_id": "202", "distance": 1.0})),
@@ -1004,7 +998,7 @@ fn the_library_holds_a_garmin_ride_complete_when_it_is_stored_or_served_in_full(
 
     let held = held_garmin_ids(&engine.db).unwrap();
 
-    assert_eq!(held, HashSet::from([101, 202]));
+    assert_eq!(held, HashSet::from([101, 202, 505]));
 }
 
 fn progress_of(pairs: &[(&str, &str)]) -> Progress {
@@ -1291,7 +1285,7 @@ fn a_pass_fills_the_trailing_week_and_one_more_year_from_its_cursor() {
     let second_year = garmin.summarises("2024-10-19", "2025-10-18", "2025-02-02");
     garmin.serves_no_wellness_else();
     garmin.lists_nothing_else();
-    let store = MemoryStore::filling_wellness();
+    let store = MemoryStore::with_backfill_done();
 
     run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
 
@@ -1320,7 +1314,7 @@ fn two_empty_years_end_the_wellness_backfill() {
     garmin.summarises("2026-10-19", "2026-10-25", "2026-10-24");
     let wellness = garmin.serves_no_wellness_else();
     garmin.lists_nothing_else();
-    let store = MemoryStore::filling_wellness();
+    let store = MemoryStore::with_backfill_done();
 
     run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
     assert_eq!(
@@ -1350,7 +1344,7 @@ fn the_wellness_backfill_ends_at_the_oldest_ride_day() {
     let clipped = garmin.summarises("2026-03-10", "2026-10-18", "2026-03-10");
     garmin.serves_no_wellness_else();
     garmin.lists_nothing_else();
-    let store = MemoryStore::filling_wellness();
+    let store = MemoryStore::with_backfill_done();
     store.set_setting(FLOOR, "2026-03-10");
 
     run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
@@ -1372,7 +1366,7 @@ fn a_429_on_a_wellness_path_leaves_the_ride_watermark_where_the_rides_put_it() {
     garmin.lists("2026-09-25", "2026-10-25", &[5]);
     garmin.serves(5);
     garmin.refuses_wellness(429);
-    let store = MemoryStore::filling_wellness();
+    let store = MemoryStore::with_backfill_done();
 
     let paused = run(&garmin, &store, day(2026, 10, 25), &never());
 
@@ -1393,7 +1387,7 @@ fn a_refused_wellness_path_does_not_fail_the_ride_pull() {
     garmin.lists("2026-09-25", "2026-10-25", &[5]);
     garmin.serves(5);
     garmin.refuses_wellness(403);
-    let store = MemoryStore::filling_wellness();
+    let store = MemoryStore::with_backfill_done();
 
     run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
 
@@ -1402,57 +1396,40 @@ fn a_refused_wellness_path_does_not_fail_the_ride_pull() {
     assert_eq!(store.get(WELLNESS_CURSOR), None);
 }
 
-/// Scenario: a pass in a library whose wellness intervals.icu serves.
+/// Scenario: the library open at an install is handed a Garmin day while an
+/// intervals.icu account is connected.
 ///
-/// Expected behaviour: Garmin is asked for no wellness.
+/// Expected behaviour: the day is stored in Garmin's own row.
 #[test]
-fn a_library_whose_wellness_intervals_icu_serves_asks_garmin_for_none() {
-    let garmin = Garmin::new();
-    let wellness = garmin.serves_no_wellness_else();
-    garmin.lists_nothing_else();
-    let store = MemoryStore::with_backfill_done();
-
-    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
-
-    wellness.assert_calls(0);
-}
-
-/// Scenario: the library open at an install is asked whether Garmin fills its
-/// wellness, before and after an intervals.icu account is connected, and is
-/// handed a Garmin day.
-///
-/// Expected behaviour: Garmin fills it only while no intervals.icu source is
-/// connected, and the day it is handed is stored.
-#[test]
-fn the_install_store_fills_wellness_only_without_an_intervals_icu_source() {
+fn the_install_store_keeps_garmin_wellness_beside_an_intervals_icu_source() {
     use crate::persistence::library_sources::{self, FfiSourceKind};
     let _serial = crate::test_globals::serial_global_state();
     let _dir = crate::test_globals::init_global_engine("pull_install_wellness.db");
     let store = InstallStore(crate::persistence::engine_install());
-
-    assert!(store.wants_wellness());
-    assert!(store.store_vitals(&[GarminDay {
-        date: "2026-10-24".into(),
-        hrv: Some(61.0),
-        ..GarminDay::default()
-    }]));
-    let hrv = crate::objects::error::with_reader(|conn| {
-        conn.query_row(
-            "SELECT hrv FROM wellness WHERE date = '2026-10-24'",
-            [],
-            |row| row.get::<_, Option<f64>>(0),
-        )
+    let garmin_hrv = || {
+        crate::error::with_reader(|conn| {
+            conn.query_row(
+                "SELECT hrv FROM wellness_upstream WHERE date = '2026-10-24' AND source = 'garmin'",
+                [],
+                |row| row.get::<_, Option<f64>>(0),
+            )
+            .ok()
+            .flatten()
+        })
         .unwrap()
-    })
-    .unwrap();
-    assert_eq!(hrv, Some(61.0));
+    };
 
     crate::persistence::settings_conn::with_settings_conn(|conn| {
         library_sources::add(conn, FfiSourceKind::Intervals, None, Some("i1"), 0)
     })
     .unwrap()
     .unwrap();
-    assert!(!store.wants_wellness());
+    assert!(store.store_vitals(&[GarminDay {
+        date: "2026-10-24".into(),
+        hrv: Some(61.0),
+        ..GarminDay::default()
+    }]));
+    assert_eq!(garmin_hrv(), Some(61.0));
 }
 
 /// Scenario: a pass walks a window against the library open at an install,
@@ -1514,14 +1491,18 @@ fn a_pass_keeps_its_checkpoints_and_stamps_its_end_in_the_garmin_row() {
     })
     .unwrap();
     assert_eq!(failed.last_success_at, row.last_success_at);
-    assert_eq!(failed.last_error.as_deref(), Some("unreachable"));
+    assert_eq!(failed.last_error.as_deref(), Some("network"));
+    assert_eq!(
+        failed.last_error_reason,
+        Some(crate::objects::sync::FfiSyncErrorReason::Network)
+    );
 
     store.settled(&Err(Halt::Cancelled));
     let cancelled = crate::persistence::with_persistent_engine_for(install, |e| {
         get(&e.db, FfiSourceKind::Garmin).unwrap().unwrap()
     })
     .unwrap();
-    assert_eq!(cancelled.last_error.as_deref(), Some("unreachable"));
+    assert_eq!(cancelled.last_error.as_deref(), Some("network"));
 }
 
 /// Scenario: an import holds the writer claim when a Garmin pull starts.

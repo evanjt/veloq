@@ -37,8 +37,8 @@
     },
     "syncError": {
       "reason": {
-        "server": "intervals.icu devolvio algo que la aplicacion no pudo usar",
-        "notConfigured": "No hay ninguna sesion de intervals.icu guardada en este dispositivo",
+        "server": "{{source}} devolvio algo que la aplicacion no pudo usar",
+        "notConfigured": "No hay ninguna sesion de {{source}} guardada en este dispositivo",
         "internal": "La sincronizacion se detuvo por un motivo que la aplicacion no puede nombrar"
       }
     }
@@ -62,8 +62,6 @@
   },
   "login": {
     "apiKeyConnect": "Conectar con clave API",
-    "apiKeyDescription": "Para modo solo local.",
-    "createAccount": "Crear cuenta",
     "getApiKey": "Obtén tu clave API",
     "invalidApiKey": "Clave API no válida. Por favor, verifica tu clave e inténtalo de nuevo.",
     "oauthFailed": "Error al iniciar sesión. Por favor, inténtalo de nuevo.",

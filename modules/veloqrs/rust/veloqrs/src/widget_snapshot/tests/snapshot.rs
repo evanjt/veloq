@@ -196,7 +196,6 @@ fn context(raw: &Raw) -> FfiWidgetContext {
     FfiWidgetContext {
         locale: "en-AU".to_string(),
         is_metric: raw.is_metric,
-        form_as_percent: raw.form_as_percent,
         strings: LABELS
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -285,6 +284,7 @@ fn data_of(raw: &Raw) -> FfiWidgetSnapshotData {
         summary.wellness.weight_trend = raw.weight_kg.map(|_| "↓".to_string());
     }
     FfiWidgetSnapshotData {
+        form_as_percent: raw.form_as_percent,
         sparklines: raw.sparklines.clone(),
         summary,
         latest: raw.latest.clone(),

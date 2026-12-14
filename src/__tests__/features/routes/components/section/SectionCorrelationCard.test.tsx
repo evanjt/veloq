@@ -80,7 +80,12 @@ function row(
   variable: string,
   result: unknown,
   familySize = 1,
-  tokens: Partial<Pick<FfiSectionCorrelation, 'strength' | 'fasterWhen' | 'largestN'>> = {}
+  tokens: Partial<
+    Pick<
+      FfiSectionCorrelation,
+      'strength' | 'fasterWhen' | 'largestN' | 'reading' | 'attemptsNeeded' | 'demoted'
+    >
+  > = {}
 ): FfiSectionCorrelation {
   return {
     direction,
@@ -89,6 +94,8 @@ function row(
     familySize,
     strength: 'none',
     largestN: 0,
+    reading: 'none',
+    demoted: false,
     ...tokens,
   };
 }
@@ -114,10 +121,11 @@ const trend = {
   sectionName: 'Lantern Rise',
   sportType: 'Ride',
   points: [
-    { date: 86_400, paceSecsPerKm: 240, avgHr: 150, hrPaceRatio: 0.64 },
-    { date: 172_800, paceSecsPerKm: 238, avgHr: 148, hrPaceRatio: 0.62 },
+    { date: 86_400, paceSecsPerKm: 240, avgHr: 150, hrAtReferencePace: 0.64 },
+    { date: 172_800, paceSecsPerKm: 238, avgHr: 148, hrAtReferencePace: 0.62 },
   ],
-  trendSlope: -0.0004,
+  hrChangeIntervalBpm: 2,
+  effortsNeeded: 0,
   direction: 0,
   hrChangeBpm: -2,
   effortCount: 2,
@@ -131,6 +139,8 @@ const correlations: FfiSectionCorrelation[] = [
     familySize: 1,
     strength: 'none',
     largestN: 0,
+    reading: 'mover',
+    demoted: false,
   },
 ];
 
@@ -168,11 +178,12 @@ const efficiencyTrend = {
   sectionName: 'Hill',
   sportType: 'Ride',
   points: [
-    { date: 1, paceSecsPerKm: 240, avgHr: 150, hrPaceRatio: 0.64 },
-    { date: 2, paceSecsPerKm: 240, avgHr: 148, hrPaceRatio: 0.62 },
-    { date: 3, paceSecsPerKm: 240, avgHr: 147, hrPaceRatio: 0.61 },
+    { date: 1, paceSecsPerKm: 240, avgHr: 150, hrAtReferencePace: 0.64 },
+    { date: 2, paceSecsPerKm: 240, avgHr: 148, hrAtReferencePace: 0.62 },
+    { date: 3, paceSecsPerKm: 240, avgHr: 147, hrAtReferencePace: 0.61 },
   ],
-  trendSlope: -0.0004,
+  hrChangeIntervalBpm: 2,
+  effortsNeeded: 0,
   direction: 0,
   hrChangeBpm: -2,
   effortCount: 3,
@@ -314,6 +325,45 @@ describe('SectionCorrelationCard', () => {
       expect(raw).toContain('0.68');
       await fireEvent(getByTestId('section-correlation-raw-switch'), 'valueChange', false);
       expect(queryByTestId('section-correlation-raw-same-hrv')).toBeNull();
+    });
+
+    it("shows the engine's count of attempts still needed on a too-few-to-tell row", async () => {
+      const { getByTestId } = await render(
+        <SectionCorrelationCard
+          correlations={[
+            row('same', 'hrv', inconclusive(0.38, 13, -0.22, 0.77), 7, {
+              reading: 'too_few_to_tell',
+              attemptsNeeded: 66,
+            }),
+          ]}
+          floor={10}
+          isDark={false}
+        />
+      );
+      const text = rowText(getByTestId('section-correlation-row-same-hrv'));
+      expect(text).toContain('sections.correlationTooFewToTell');
+      expect(text).toMatch(/\\"n\\":66\b/);
+      expect(text).not.toContain('sections.correlationNoClearLink');
+    });
+
+    it('says a demoted row did not hold after adjusting, in its raw line only', async () => {
+      const { getByTestId } = await render(
+        <SectionCorrelationCard
+          correlations={[
+            row('same', 'hrv', inconclusive(-0.4, 43, -0.62, -0.11), 7, {
+              reading: 'no_clear_link',
+              demoted: true,
+            }),
+          ]}
+          floor={10}
+          isDark={false}
+        />
+      );
+      const text = rowText(getByTestId('section-correlation-row-same-hrv'));
+      expect(text).toContain('sections.correlationNoClearLink');
+      await fireEvent(getByTestId('section-correlation-raw-switch'), 'valueChange', true);
+      const raw = JSON.stringify(getByTestId('section-correlation-raw-same-hrv').props.children);
+      expect(raw).toContain('sections.correlationNotHeldAfterAdjustment');
     });
 
     it('reads a negative mover as faster when lower', async () => {
@@ -637,6 +687,8 @@ vaultDescribe('SectionCorrelationCard', () => {
                     familySize: 0,
                     strength: 'none',
                     largestN: 0,
+                    reading: 'none',
+                    demoted: false,
                   },
                 ] as never
               }

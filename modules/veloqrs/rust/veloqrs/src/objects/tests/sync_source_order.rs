@@ -646,6 +646,7 @@ fn a_sign_out_inside_the_census_asks_nothing_after_it() {
 /// in there as well.
 fn sign_in_and_owe_one_record_activity() {
     SYNC_SERVICE.set_credentials(AuthKind::ApiKey, "secret".into(), "i1".into());
+    crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("i1").unwrap()).unwrap();
     super::record_dependency_auth::owe(&["old-1"]);
 }
 

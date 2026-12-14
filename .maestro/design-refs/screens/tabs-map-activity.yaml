@@ -5,7 +5,7 @@ appId: ${APP_ID}
     file: ../../helpers/capture-design-ref.yaml
     env:
       LINK: "veloq://map?activity=demo-test-0"
-      TARGET: "activity-popup"
-      READY: "activity-popup"
+      TARGET: "activity-popup-view-details"
+      READY: "activity-popup-view-details"
       NAME: "tabs-map-activity"
       PAGES: "1"

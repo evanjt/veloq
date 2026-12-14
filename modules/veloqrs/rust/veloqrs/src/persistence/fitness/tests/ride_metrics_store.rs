@@ -8,7 +8,7 @@
 //! ride with neither power nor heart rate gets nothing.
 
 use crate::fit_synthetic::{Activity, Sample, SessionTotals, Thresholds, outdoor_ride};
-use crate::net::garmin::ingest::ingest_into;
+use crate::net::garmin::ingest::{Kept, ingest_into, prepare_file, settle};
 use crate::net::garmin::wire::ListedActivity;
 use crate::persistence::PersistentEngine;
 use crate::persistence::fitness::sport_settings::{ThresholdField, set_threshold_override};
@@ -85,7 +85,7 @@ fn row(
     engine
         .db
         .query_row(
-            "SELECT training_load, ftp, metrics_source, power_z4, hr_z5
+            "SELECT training_load, ftp, metrics_source, power_z4, hr_z4
              FROM activity_metrics WHERE activity_id = ?",
             [key],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
@@ -144,11 +144,14 @@ fn a_ride_with_heart_rate_only_gets_a_heart_rate_load_and_no_intensity() {
     ride.thresholds = Some(thresholds());
     let key = store(&mut engine, &ride);
 
-    let (load, ftp, source, _, hr_z5) = row(&engine, &key);
+    let (load, ftp, source, _, hr_z4) = row(&engine, &key);
     near(load, 100.0);
     assert_eq!(ftp, None, "no FTP was used");
     assert_eq!(source.as_deref(), Some("veloq"));
-    assert_eq!(hr_z5, 3600.0);
+    assert_eq!(
+        hr_z4, 3600.0,
+        "170 bpm is in the fourth band of a 190 bpm max"
+    );
     let body = body(&engine, &key);
     assert!(body.get("icu_intensity").is_none());
     assert!(body.get("icu_weighted_avg_watts").is_none());
@@ -366,6 +369,55 @@ fn the_backfill_leaves_a_ride_without_streams_alone() {
     );
 }
 
+/// Scenario: the phone recorded two rides in a library with no account. One is
+/// still waiting for its upload, and the other has been answered by one, so it
+/// now carries an intervals.icu id.
+///
+/// Expected behaviour: the backfill scores the recording that is still waiting
+/// as it scores a Garmin original, marked as Veloq's, and a second pass scores
+/// nothing. The answered recording is not owed and keeps no figures.
+#[test]
+fn the_backfill_scores_an_unuploaded_recording_as_it_scores_an_import() {
+    let (_dir, mut engine) = engine();
+    let pending = "local-0000000000000001";
+    let uploaded = "local-0000000000000002";
+    for key in [pending, uploaded] {
+        let fit = hour(true, Some(250), Some(150)).to_fit();
+        settle(
+            &mut engine,
+            key,
+            Kept::Nowhere,
+            &fit,
+            prepare_file(key, &fit),
+        )
+        .unwrap();
+    }
+    engine.record_upload(uploaded, "i900000001").unwrap();
+    set_threshold_override(&engine.db, "Ride", ThresholdField::Ftp, Some(250.0), None).unwrap();
+
+    let mut attempted = std::collections::HashSet::new();
+    assert_eq!(
+        engine
+            .backfill_ride_metrics_page(&mut attempted, 10)
+            .unwrap(),
+        1
+    );
+
+    let (load, ftp, source, _, _) = row(&engine, pending);
+    near(load, 100.0);
+    assert_eq!(ftp, Some(250.0));
+    assert_eq!(source.as_deref(), Some("veloq"));
+    assert_eq!(row(&engine, uploaded).0, None);
+
+    let mut attempted = std::collections::HashSet::new();
+    assert_eq!(
+        engine
+            .backfill_ride_metrics_page(&mut attempted, 10)
+            .unwrap(),
+        0
+    );
+}
+
 /// Scenario: a library holds a stored ride and the athlete has set an FTP since.
 ///
 /// Expected behaviour: the owed work started at open scores the ride on its own
@@ -444,6 +496,88 @@ fn a_run_with_speed_only_is_scored_once_the_athlete_sets_a_threshold_pace() {
     near(load, 100.0);
     assert_eq!(source.as_deref(), Some("veloq"));
     assert_eq!(body(&engine, &key).get("icu_intensity"), None);
+}
+
+/// An hour of swimming at 1 Hz, the FIT sport number for swimming.
+fn swim(heart_rate: Option<u8>, speed: f64) -> Activity {
+    let mut swim = hour(true, None, heart_rate);
+    swim.sport = 5;
+    swim.sub_sport = 0;
+    for s in &mut swim.samples {
+        s.speed = Some(speed);
+    }
+    swim
+}
+
+#[test]
+fn a_swim_with_speed_only_is_scored_once_the_athlete_sets_a_swim_threshold_pace() {
+    let (_dir, mut engine) = engine();
+    let swim = swim(None, 3.5);
+    ingest_into(&mut engine, false, &listed(GARMIN_ID), &swim.to_fit()).expect("stored");
+    let key = garmin_source_key(GARMIN_ID);
+    assert_eq!(
+        row(&engine, &key).0,
+        None,
+        "no swim threshold pace is known yet"
+    );
+
+    set_threshold_override(
+        &engine.db,
+        "Swim",
+        ThresholdField::ThresholdPace,
+        Some(3.5),
+        None,
+    )
+    .unwrap();
+    let mut attempted = std::collections::HashSet::new();
+    assert_eq!(
+        engine
+            .backfill_ride_metrics_page(&mut attempted, 10)
+            .unwrap(),
+        1
+    );
+
+    let (load, _, source, _, _) = row(&engine, &key);
+    near(load, 100.0);
+    assert_eq!(source.as_deref(), Some("veloq"));
+    assert_eq!(body(&engine, &key).get("icu_intensity"), None);
+}
+
+#[test]
+fn a_swim_with_heart_rate_is_scored_by_heart_rate_even_with_a_swim_threshold_pace_set() {
+    let (_dir, mut engine) = engine();
+    set_threshold_override(
+        &engine.db,
+        "Swim",
+        ThresholdField::ThresholdPace,
+        Some(3.5),
+        None,
+    )
+    .unwrap();
+    let mut swim = swim(Some(170), 2.0);
+    swim.thresholds = Some(thresholds());
+    let key = store(&mut engine, &swim);
+
+    // At threshold heart rate the load is a hundred. Speed 2.0 m/s against a
+    // 3.5 m/s threshold would be about 33 by pace.
+    near(row(&engine, &key).0, 100.0);
+}
+
+#[test]
+fn a_swim_with_no_set_threshold_pace_gets_no_load_from_a_run_pace() {
+    let (_dir, mut engine) = engine();
+    set_threshold_override(
+        &engine.db,
+        "Run",
+        ThresholdField::ThresholdPace,
+        Some(3.5),
+        None,
+    )
+    .unwrap();
+    let key = store(&mut engine, &swim(None, 3.5));
+
+    assert_eq!(row(&engine, &key).0, None);
+    assert!(body(&engine, &key).get("icu_training_load").is_none());
 }
 
 fn three_laps(ride: &mut Activity) {
@@ -601,12 +735,13 @@ fn an_unserved_ride_is_scored_in_a_library_that_also_holds_intervals_rides() {
     engine
         .db
         .execute(
-            "INSERT INTO activities (id, intervals_id, sport_type, min_lat, max_lat, min_lng,
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng,
                                      max_lng, start_date, name, distance_meters, duration_secs)
-             VALUES ('i1', 'i1', 'Ride', 0, 0, 0, 0, 1700000000, 'Served', 0, 0)",
+             VALUES ('i1', 'Ride', 0, 0, 0, 0, 1700000000, 'Served', 0, 0)",
             [],
         )
         .unwrap();
+    crate::persistence::ride_sources::link_intervals(&engine.db, "i1", "i1", 0).unwrap();
     engine
         .db
         .execute(
@@ -728,4 +863,37 @@ fn a_ride_pass_that_scores_nothing_announces_nothing() {
     wait_until_idle(&super::RUNNING);
     assert_eq!(recorder.count("activities_stored"), 0);
     set_observer(None);
+}
+
+/// Scenario: a ride stored with no account holds an hour at 185 bpm and 220 W,
+/// scored under the default zones.
+///
+/// Expected behaviour: the body carries the edges the times were binned
+/// against, so the ride screen draws the same bands: every scored second is
+/// drawn, in as many bands as there are stored slots, and the power chart has
+/// bands. Both edge keys are cleared with the times.
+#[test]
+fn a_scored_ride_stores_the_zone_edges_its_times_were_binned_against() {
+    use crate::persistence::screens::{activity_hr_zones_from, activity_power_zones};
+    let (_dir, mut engine) = engine();
+    let mut ride = hour(true, Some(220), Some(185));
+    ride.thresholds = Some(thresholds());
+    let key = store(&mut engine, &ride);
+
+    let stored = body(&engine, &key);
+    let slots = stored["icu_hr_zone_times"].as_array().unwrap().len();
+    let hr = activity_hr_zones_from(&engine.db, &key);
+    assert_eq!(hr.len(), slots);
+    assert_eq!(hr.iter().map(|b| b.seconds).sum::<f64>(), 3600.0);
+    assert_eq!(hr.last().map(|b| b.seconds), Some(3600.0));
+
+    let raw = engine.get_activity_body(&key);
+    let power = activity_power_zones(raw.as_deref()).expect("power bands");
+    assert_eq!(power.iter().map(|b| b.seconds).sum::<f64>(), 3600.0);
+    assert_eq!(power[2].seconds, 3600.0);
+
+    // Both keys are cleared with the times, by a re-score and by adoption.
+    for key in ["icu_hr_zones", "icu_power_zones"] {
+        assert!(super::BODY_KEYS.contains(&key), "{key}");
+    }
 }

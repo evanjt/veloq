@@ -37,6 +37,20 @@ function rendersNothing(): object {
   );
 }
 
+/**
+ * The settings barrel's components that own a screen's scroll view, kept real so the scroll view a
+ * route draws through them is the one looked at. Every other component of the barrel renders
+ * nothing.
+ */
+function settingsScrollOwners(): Record<string, unknown> {
+  return {
+    SettingsScreen: jest.requireActual('@/features/settings/components/SettingsScreen')
+      .SettingsScreen,
+    LicensesScreen: jest.requireActual('@/features/settings/components/LicensesScreen')
+      .LicensesScreen,
+  };
+}
+
 const SECTION_CONFIG = {
   proximityThreshold: 50,
   minSectionLength: 500,
@@ -100,11 +114,25 @@ const STAND_INS: Record<string, StandIns> = {
       }),
     }),
   },
-  // The settings barrels render nothing, so the screen under test is the only thing whose scroll
-  // view is looked at. The large-title screens also read the barrel's hooks.
+  // The settings barrels render nothing but the components that own a screen's scroll view, so the
+  // screen under test is the only thing whose scroll view is looked at. The large-title screens
+  // also read the barrel's hooks.
   '@/features/settings': {
-    selfPadded: rendersNothing,
+    selfPadded: () => {
+      const owners = settingsScrollOwners();
+      const stub = () => null;
+      return new Proxy(
+        {},
+        {
+          get: (_t, key) => {
+            if (key === '__esModule' || typeof key !== 'string') return undefined;
+            return key in owners ? owners[key] : stub;
+          },
+        }
+      );
+    },
     largeTitle: () => {
+      const owners = settingsScrollOwners();
       const stub = () => null;
       return new Proxy(
         {},
@@ -112,6 +140,7 @@ const STAND_INS: Record<string, StandIns> = {
           get: (_target, key) => {
             if (key === '__esModule') return false;
             if (typeof key !== 'string') return undefined;
+            if (key in owners) return owners[key];
             if (key.startsWith('use'))
               return () => ({
                 preferences: { defaultStyle: 'outdoors', terrain3DMode: 'off' },

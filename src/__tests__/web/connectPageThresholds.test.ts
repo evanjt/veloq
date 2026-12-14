@@ -177,7 +177,16 @@ describe('the table words', () => {
       'weightKg',
       'thresholdPace',
     ]);
-    expect(Object.keys(SOURCE_KEYS).sort()).toEqual(['athlete', 'file', 'sportSettings']);
+    expect(Object.keys(SOURCE_KEYS).sort()).toEqual([
+      'appleHealth',
+      'athlete',
+      'file',
+      'garmin',
+      'healthConnect',
+      'phone',
+      'profile',
+      'sportSettings',
+    ]);
   });
 });
 

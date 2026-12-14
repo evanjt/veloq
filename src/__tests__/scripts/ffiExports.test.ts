@@ -71,6 +71,43 @@ describe('the FFI docstring matches the generated bindings', () => {
     }
   });
 
+  it('finds an export whose visibility is restricted to its module tree', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'veloq-ffi-src-'));
+    try {
+      fs.writeFileSync(
+        path.join(dir, 'lib.rs'),
+        [
+          '#[uniffi::export]',
+          'impl Widget {',
+          '    #[uniffi::constructor]',
+          '    pub(super) fn new() -> Arc<Self> {',
+          '        Arc::new(Self {})',
+          '    }',
+          '    pub(crate) async fn tick_count(&self) -> u32 {',
+          '        0',
+          '    }',
+          '    pub(in crate::objects) fn reset(&self) {}',
+          '}',
+          '',
+          '#[uniffi::export]',
+          'pub(crate) fn widget_version() -> u32 {',
+          '    1',
+          '}',
+          '',
+        ].join('\n')
+      );
+
+      expect(extractFfiExports(dir).map((e) => `${e.object ?? ''}.${e.name}`)).toEqual([
+        'Widget.new',
+        'Widget.tick_count',
+        'Widget.reset',
+        '.widget_version',
+      ]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('reads the same docstrings the Rust source carries', () => {
     const drift = docDrift(extractFfiExports(), bindings());
     if (drift.length > 0) {

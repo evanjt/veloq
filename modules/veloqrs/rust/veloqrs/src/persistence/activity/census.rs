@@ -30,10 +30,16 @@ pub(super) static CENSUS_ROW_CHANGED: LazyLock<String> = LazyLock::new(|| {
 /// The version of the activity upstream now names for a `gps_tracks` row
 /// under the alias `gps_tracks`, read from the census under either of the
 /// row's ids. NULL when the census holds no row for it.
-pub(super) const CENSUS_VERSION_OF_TRACK: &str = "SELECT c.icu_sync_date FROM activity_census c \
-     WHERE c.intervals_id IN (gps_tracks.activity_id, \
-           (SELECT a.intervals_id FROM activities a WHERE a.id = gps_tracks.activity_id)) \
-     LIMIT 1";
+pub(super) const CENSUS_VERSION_OF_TRACK: &str = concat!(
+    "SELECT c.icu_sync_date FROM activity_census c
+     WHERE (c.intervals_id = gps_tracks.activity_id OR ",
+    crate::persistence::ride_sources::intervals_names_sql!(
+        "gps_tracks.activity_id",
+        "c.intervals_id"
+    ),
+    ")
+     LIMIT 1"
+);
 
 /// Put back in both download queues every settled or withheld answer whose
 /// activity the census now names at another version. The one place a version
@@ -80,11 +86,14 @@ pub(super) static CENSUS_TRACK_SETTLED_OUT: LazyLock<String> = LazyLock::new(|| 
 
 /// A census row whose track is on the device, filed under either of its ids.
 /// Refers to the alias `c`.
-pub(super) const CENSUS_TRACK_STORED: &str = "EXISTS (
+pub(super) const CENSUS_TRACK_STORED: &str = concat!(
+    "EXISTS (
          SELECT 1 FROM gps_tracks g
          WHERE g.activity_id = c.intervals_id
-            OR g.activity_id = (SELECT a.id FROM activities a
-                                WHERE a.intervals_id = c.intervals_id))";
+            OR g.activity_id = ",
+    crate::persistence::ride_sources::intervals_holder_sql!("c.intervals_id"),
+    ")"
+);
 
 /// An `activity_metrics` row, under the alias `m`, whose track the census says
 /// is upstream and that no refusal or run of failures has settled out: the GPS
@@ -97,28 +106,34 @@ pub(super) const CENSUS_TRACK_STORED: &str = "EXISTS (
 // the census holds rather than scanning the table once per row.
 pub(crate) static METRICS_TRACK_OWED: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "(EXISTS (
+        concat!(
+            "(EXISTS (
              SELECT 1 FROM activity_census c
              WHERE c.athlete_id IN (SELECT DISTINCT athlete_id FROM activity_census)
-               AND c.intervals_id IN (m.activity_id,
-                                      (SELECT b.intervals_id
-                                       FROM activity_bodies b
-                                       WHERE b.activity_id = m.activity_id))
+               AND (c.intervals_id = m.activity_id OR ",
+            crate::persistence::ride_sources::intervals_names_sql!(
+                "m.activity_id",
+                "c.intervals_id"
+            ),
+            ")
                AND c.has_latlng = 1
                AND NOT ({settled_out})
                AND NOT {stored})
          OR (NOT EXISTS (
                  SELECT 1 FROM activity_census c
-                 WHERE c.intervals_id IN (m.activity_id,
-                                          (SELECT b.intervals_id
-                                           FROM activity_bodies b
-                                           WHERE b.activity_id = m.activity_id)))
+                 WHERE (c.intervals_id = m.activity_id OR ",
+            crate::persistence::ride_sources::intervals_names_sql!(
+                "m.activity_id",
+                "c.intervals_id"
+            ),
+            "))
              AND EXISTS (
                  SELECT 1 FROM activity_bodies ab,
                               json_each(CASE WHEN json_valid(ab.raw) THEN ab.raw END,
                                         '$.stream_types') st
                  WHERE ab.activity_id = m.activity_id
-                   AND st.value = 'latlng')))",
+                   AND st.value = 'latlng')))"
+        ),
         settled_out = CENSUS_TRACK_SETTLED_OUT.as_str(),
         stored = CENSUS_TRACK_STORED,
     )
@@ -147,14 +162,16 @@ impl TrackRefusalKind {
 
 pub(super) static CENSUS_ROW_OWED: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "c.fetched_sync_date IS NULL
+        concat!(
+            "c.fetched_sync_date IS NULL
      OR {changed}
      OR NOT EXISTS (
           SELECT 1 FROM activity_bodies b
           WHERE b.activity_id = c.intervals_id
-             OR b.intervals_id = c.intervals_id
-             OR b.activity_id = (SELECT a.id FROM activities a
-                                 WHERE a.intervals_id = c.intervals_id))",
+             OR b.activity_id = ",
+            crate::persistence::ride_sources::intervals_holder_sql!("c.intervals_id"),
+            ")"
+        ),
         changed = CENSUS_ROW_CHANGED.as_str()
     )
 });
@@ -196,7 +213,7 @@ impl PersistentEngine {
         }
         let ids = serde_json::to_string(&entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>())
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
-        let tx = self.db.transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         let written = (|| -> SqlResult<()> {
             {
                 let mut stmt = tx.prepare(
@@ -253,7 +270,7 @@ impl PersistentEngine {
         if athlete_id.is_empty() || refusals.is_empty() {
             return Ok(());
         }
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         {
             let mut stmt = tx.prepare(
                 "UPDATE activity_census
@@ -286,7 +303,7 @@ impl PersistentEngine {
         if athlete_id.is_empty() || (landed.is_empty() && failed.is_empty()) {
             return Ok(());
         }
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         {
             let mut clear = tx.prepare(
                 "UPDATE activity_census
@@ -318,13 +335,13 @@ impl PersistentEngine {
     /// A track refused for good stays refused: the server would answer the
     /// same. `None` when no athlete is signed in or nothing was reopened.
     pub fn reopen_given_up_tracks(&self) -> SqlResult<Option<ReopenedTracks>> {
-        let Some(athlete_id) = self
-            .get_setting(super::super::settings_keys::ATHLETE_ID)?
-            .filter(|id| !id.is_empty())
-        else {
+        let Some(athlete_id) = crate::persistence::library::identity::account_of(
+            &self.db,
+            crate::persistence::library::sources::FfiSourceKind::Intervals,
+        ) else {
             return Ok(None);
         };
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         let reopened: Vec<(String, Option<String>)> = {
             let mut stmt = tx.prepare(&format!(
                 "SELECT c.intervals_id, c.start_date_local FROM activity_census c
@@ -423,55 +440,30 @@ impl PersistentEngine {
     /// Every stored activity is one, track or not. The track store is the
     /// only writer of `activities`, so a trainer ride, a swim or strength work
     /// has metrics and a body and no row there. Its key is the server's id,
-    /// unless the device minted it and its upload's id sits on its body.
+    /// unless the device minted it and its upload's id is held in `ride_sources`.
     ///
-    /// Scoped four ways, and each one is a library wiped if it is dropped. A
-    /// row with no `intervals_id`, or a key minted here whose body carries
-    /// none, was never upstream as far as this library knows, so the server
-    /// not naming it says nothing: `origin::intervals_upstream` answering
-    /// None. The ingest stores NULL for such a key, so the first arm needs no
-    /// prefix test and the trackless arm binds both prefixes. Demo rows are
-    /// out, whatever id they carry, though `intervals_upstream` names them:
-    /// they are seeded on the device and no census carries them, so comparing
-    /// one would delete it. A row dated after `newest` is one the census could
-    /// not have named. And the comparison is against the server's own id,
-    /// never against the key, or a row the device minted would read as
-    /// deleted the moment it was stored.
+    /// Scoped by the holder, and each scope is a library wiped if it is
+    /// dropped. Only a ride with a live, connected intervals.icu holder under
+    /// the signed-in account is read, so a ride the server never named, a ride
+    /// held under another account and a demo row (which has no holder) are out.
+    /// A row dated after `newest` is one the census could not have named. And
+    /// the comparison is against the id the holder carries, never against the
+    /// key, or a row the device minted would read as deleted the moment it was
+    /// stored.
     pub fn census_candidates(&self, newest: &str) -> Vec<(String, String)> {
-        let mut stmt = match self.db.prepare(
-            "SELECT a.id, a.intervals_id FROM activities a
-             LEFT JOIN activity_bodies b ON b.activity_id = a.id
-             LEFT JOIN activity_metrics m ON m.activity_id = a.id
-             WHERE a.intervals_id IS NOT NULL
-               AND a.intervals_id NOT LIKE 'demo-%'
-               AND a.id NOT LIKE 'demo-%'
-               AND substr(a.id, 1, length(?3)) != ?3
-               AND (COALESCE(a.start_date, b.date, m.date) IS NULL
-                    OR date(COALESCE(a.start_date, b.date, m.date), 'unixepoch') <= date(?1))
-             UNION ALL
-             SELECT k.id, COALESCE(b.intervals_id, k.id)
-             FROM (SELECT activity_id AS id FROM activity_metrics
-                   UNION SELECT activity_id FROM activity_bodies) k
-             LEFT JOIN activity_bodies b ON b.activity_id = k.id
-             LEFT JOIN activity_metrics m ON m.activity_id = k.id
-             WHERE NOT EXISTS (SELECT 1 FROM activities a WHERE a.id = k.id)
-               AND ((substr(k.id, 1, length(?2)) != ?2 AND substr(k.id, 1, length(?3)) != ?3)
-                    OR b.intervals_id IS NOT NULL)
-               AND k.id NOT LIKE 'demo-%'
-               AND substr(k.id, 1, length(?3)) != ?3
-               AND (COALESCE(b.date, m.date) IS NULL
-                    OR date(COALESCE(b.date, m.date), 'unixepoch') <= date(?1))",
-        ) {
+        let mut stmt = match self
+            .db
+            .prepare(super::super::ride_sources::CENSUS_CANDIDATES_SQL)
+        {
             Ok(stmt) => stmt,
             Err(e) => {
                 log::warn!("veloqrs: [census] candidate read failed: {}", e);
                 return Vec::new();
             }
         };
-        let rows = stmt.query_map(
-            params![newest, LOCAL_KEY_PREFIX, SOURCE_KEY_PREFIX],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-        );
+        let rows = stmt.query_map(params![newest], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        });
         match rows {
             Ok(rows) => rows.flatten().collect(),
             Err(e) => {
@@ -494,11 +486,20 @@ impl PersistentEngine {
             return Vec::new();
         }
         let named: std::collections::HashSet<&str> = upstream.iter().map(String::as_str).collect();
-        let vanished: Vec<String> = self
-            .census_candidates(newest)
-            .into_iter()
-            .filter(|(_, intervals_id)| !named.contains(intervals_id.as_str()))
+        let candidates = self.census_candidates(newest);
+        // A ride is named when any of its intervals.icu holders is, and a ride
+        // with several holders the census does not name is one vanished ride.
+        let still_named: std::collections::HashSet<&str> = candidates
+            .iter()
+            .filter(|(_, intervals_id)| named.contains(intervals_id.as_str()))
+            .map(|(key, _)| key.as_str())
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        let vanished: Vec<String> = candidates
+            .iter()
             .map(|(key, _)| key)
+            .filter(|key| !still_named.contains(key.as_str()) && seen.insert(key.as_str()))
+            .cloned()
             .collect();
         self.forget_returned_departures(&vanished);
         if vanished.is_empty() {
@@ -508,6 +509,16 @@ impl PersistentEngine {
         let mut removed = Vec::with_capacity(vanished.len());
         let mut swept: Vec<Bounds> = Vec::new();
         for key in vanished {
+            // A ride another source also holds loses only intervals.icu's
+            // claim, so what the other source gave stays.
+            match self.release_if_held_elsewhere(&key) {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(e) => {
+                    log::warn!("veloqrs: [census] claim release of {} failed: {}", key, e);
+                    continue;
+                }
+            }
             if !self.release_section_references(&key, None) {
                 // A section's only visit was this activity, so there is
                 // nothing to re-cut against. The row is protected and the
@@ -548,6 +559,30 @@ impl PersistentEngine {
             );
         }
         removed
+    }
+
+    /// Drop intervals.icu's claim on `key` when another source holds the ride.
+    /// True when it did, and the ride stays.
+    fn release_if_held_elsewhere(&mut self, key: &str) -> SqlResult<bool> {
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
+        if !super::super::ride_sources::held_by_another(
+            &tx,
+            key,
+            super::super::ride_sources::INTERVALS,
+        )? {
+            return Ok(false);
+        }
+        super::super::ride_sources::depart_intervals_claim(
+            &tx,
+            key,
+            chrono::Utc::now().timestamp(),
+        )?;
+        tx.commit()?;
+        log::info!(
+            "veloqrs: [census] {} left intervals.icu, kept for its other source",
+            key
+        );
+        Ok(true)
     }
 
     /// Sections whose current line is sliced from this activity, through the

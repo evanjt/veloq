@@ -1,5 +1,5 @@
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { render, within } from '@testing-library/react-native';
 import { RangeCoverage } from 'veloqrs';
 import { FTPTrendChart } from '@/features/stats/components/FTPTrendChart';
 import { DecouplingChart } from '@/features/stats/components/DecouplingChart';
@@ -210,6 +210,17 @@ describe('fitnessTrendSections', () => {
 
       expect(tree.getByTestId('fitness-section-zones')).toBeTruthy();
       expect(tree.getByTestId('zone-bar-2')).toBeTruthy();
+    });
+
+    vaultIt('puts the eFTP trend Show data in its section header, not under the plot', async () => {
+      const tree = await renderCycling();
+
+      expect(
+        within(tree.getByTestId('fitness-section-trends-header')).getByRole('button', {
+          name: 'charts.showData',
+        })
+      ).toBeTruthy();
+      expect(tree.getAllByRole('button', { name: 'charts.showData' })).toHaveLength(1);
     });
 
     vaultIt('prints the eFTP figure once, in the chart body', async () => {

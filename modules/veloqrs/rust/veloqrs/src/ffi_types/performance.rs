@@ -209,6 +209,15 @@ pub struct FfiBackupScreenData {
     /// Months with a ride that the destination does not hold sealed.
     /// Unit: count.
     pub months_pending: u32,
+    /// When every destination a run reached last took the wellness object, in
+    /// milliseconds since the epoch, or nothing while none holds one.
+    /// Unit: epoch_millisecond.
+    pub wellness_written_at: Option<f64>,
+    /// Rides intervals.icu does not hold: imported from a file, read from a
+    /// Garmin original, or recorded here and never uploaded. A backup that
+    /// carries no ride does not give them back.
+    /// Unit: count.
+    pub rides_not_on_intervals: u32,
 }
 
 /// When one backup destination last took a backup, and how much of the library
@@ -239,8 +248,6 @@ pub struct FfiRecordScreenData {
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiCacheScreenData {
-    /// Unit: day.
-    pub stream_retention_days: f64,
     /// Unit: byte.
     pub stream_store_bytes: f64,
     /// Bytes the kept originals take, deflated, as the originals owner counts them.
@@ -301,6 +308,11 @@ pub struct FfiLibraryStatus {
     /// The last check of the library file for damaged pages. `None` when it
     /// has never run.
     pub check: Option<crate::persistence::library_check::LibraryCheck>,
+    /// Every source the library has had, each with its own last failure and
+    /// run state.
+    pub sources: Vec<crate::persistence::library_sources::FfiLibrarySourceEntry>,
+    /// What the connected sources say together.
+    pub state: crate::persistence::library_sources::FfiLibraryState,
 }
 
 /// Where a threshold figure shown on the thresholds screen came from.
@@ -311,8 +323,23 @@ pub enum FfiThresholdSource {
     Athlete,
     /// The sport settings body the athlete's account holds.
     SportSettings,
+    /// The athlete profile the athlete's account holds.
+    Profile,
     /// The newest figure the athlete's own activity files carry.
     File,
+    /// The fitness model the athlete's intervals.icu account holds, which the
+    /// app reads and does not set.
+    IntervalsIcu,
+    /// The figure the app assumes when nothing else gives one.
+    Default,
+    /// The figure the athlete's Garmin account gave, in force on the day.
+    Garmin,
+    /// The figure a ride recorded on this phone gave, in force on the day.
+    Phone,
+    /// The figure the phone's Health Connect store gave, in force on the day.
+    HealthConnect,
+    /// The figure the phone's Apple Health store gave, in force on the day.
+    AppleHealth,
 }
 
 /// One of the figures the thresholds screen lets the athlete set.
@@ -326,6 +353,10 @@ pub enum FfiThresholdField {
     WeightKg,
     /// Threshold pace, as a speed in metres per second.
     ThresholdPace,
+    /// The fitness time constant, in whole days.
+    FitnessDays,
+    /// The fatigue time constant, in whole days.
+    FatigueDays,
 }
 
 /// One figure with its value and source, both unset when nothing gives it.
@@ -495,8 +526,6 @@ pub struct FfiThresholdHistory {
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiExperimentalExamples {
-    /// A section whose page carries an efficiency trend, if any does.
-    pub efficiency_trend_section_id: Option<String>,
     /// A section whose page carries a wellness correlation, if any does.
     pub section_correlation_section_id: Option<String>,
 }
@@ -1252,6 +1281,18 @@ pub struct FfiSectionCorrelation {
     /// when none carries a coefficient. The same on every row of a direction.
     /// Unit: count.
     pub largest_n: u32,
+    /// What the row says about its link: `mover`, `too_few_to_tell`,
+    /// `no_clear_link`, or `none` for a row with no coefficient. A row that
+    /// does not show a link is `too_few_to_tell` when its attempts are under
+    /// what a link of moderate size needs, and `no_clear_link` otherwise.
+    pub reading: String,
+    /// For `too_few_to_tell`: how many more attempts a moderate link would
+    /// need to clear Holm's first step at this direction's family size.
+    /// Unit: count.
+    pub attempts_needed: Option<u32>,
+    /// A mover that did not hold after adjusting for the family: its interval
+    /// excludes zero but Holm's step-down did not keep it.
+    pub demoted: bool,
 }
 
 /// A correlation, or the reason there is none. An enum so a coefficient cannot

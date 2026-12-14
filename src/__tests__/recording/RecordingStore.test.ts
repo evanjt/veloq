@@ -1,10 +1,8 @@
-import { buildStreamPrefixes, windowGain } from '@/features/recording/lib/streamPrefixes';
 import {
   useRecordingStore,
   streamTotals,
   movingMsAt,
 } from '@/features/recording/stores/RecordingStore';
-import { elevationOver } from '@/features/recording/lib/elevationChange';
 import type { RecordingGpsPoint } from '@/types';
 import { AppState } from 'react-native';
 import * as Location from 'expo-location';
@@ -1149,57 +1147,35 @@ describe('RecordingStore', () => {
       });
 
       describe('addLap()', () => {
-        describe.each([
-          ['heartrate', 'avgHeartrate', 150],
-          ['cadence', 'avgCadence', 90],
-        ] as const)('%s averages', (sensor, average, value) => {
-          const recordSamples = (samples: number[]) => {
-            const dateNowSpy = jest.spyOn(Date, 'now');
-            dateNowSpy.mockReturnValue(1000);
-            useRecordingStore.getState().startRecording('Ride', 'indoor');
-            samples.forEach((sample, index) => {
-              dateNowSpy.mockReturnValue(2000 + index * 1000);
-              useRecordingStore.getState().setSensorSample(sensor, sample);
-              useRecordingStore.getState().addIndoorSample();
-            });
-          };
-
-          it('excludes no-data zeros from a half-valid lap', () => {
-            recordSamples([value, value, 0, 0]);
-            useRecordingStore.getState().addLap();
-
-            expect(useRecordingStore.getState().laps[0][average]).toBe(value);
-          });
-
-          it.each([{ samples: [] }, { samples: [0, 0] }])(
-            'returns null without valid samples: $samples',
-            ({ samples }) => {
-              recordSamples(samples);
-              useRecordingStore.getState().addLap();
-
-              expect(useRecordingStore.getState().laps[0][average]).toBeNull();
-            }
-          );
-
-          it('keeps an empty and a subsequent lap separate from previous samples', () => {
-            recordSamples([value]);
-            useRecordingStore.getState().addLap();
-            useRecordingStore.getState().addLap();
-            expect(useRecordingStore.getState().laps[1][average]).toBeNull();
-
-            jest.spyOn(Date, 'now').mockReturnValue(3000);
-            useRecordingStore.getState().setSensorSample(sensor, 0);
+        /// Scenario: the athlete presses Lap twice with no sample between,
+        /// then rides on and presses it again.
+        ///
+        /// Expected behaviour: the second lap holds no sample, and the third
+        /// starts after the first lap's last sample, so the writer summarises
+        /// no sample twice.
+        it('keeps an empty and a subsequent lap separate from previous samples', () => {
+          const dateNowSpy = jest.spyOn(Date, 'now');
+          dateNowSpy.mockReturnValue(1000);
+          useRecordingStore.getState().startRecording('Ride', 'indoor');
+          dateNowSpy.mockReturnValue(2000);
+          useRecordingStore.getState().addIndoorSample();
+          useRecordingStore.getState().addLap();
+          useRecordingStore.getState().addLap();
+          [3000, 4000].forEach((at) => {
+            dateNowSpy.mockReturnValue(at);
             useRecordingStore.getState().addIndoorSample();
-            jest.spyOn(Date, 'now').mockReturnValue(4000);
-            useRecordingStore.getState().setSensorSample(sensor, value + 10);
-            useRecordingStore.getState().addIndoorSample();
-            useRecordingStore.getState().addLap();
-
-            expect(useRecordingStore.getState().laps[2][average]).toBe(value + 10);
           });
+          useRecordingStore.getState().addLap();
+
+          const bounds = useRecordingStore.getState().laps.map((l) => [l.startIndex, l.endIndex]);
+          expect(bounds).toEqual([
+            [0, 0],
+            [1, 0],
+            [1, 2],
+          ]);
         });
 
-        describe('power average', () => {
+        describe('power samples', () => {
           const recordPower = (samples: (number | null)[]) => {
             const dateNowSpy = jest.spyOn(Date, 'now');
             dateNowSpy.mockReturnValue(1000);
@@ -1212,34 +1188,14 @@ describe('RecordingStore', () => {
             });
           };
 
-          it('counts a fresh 0 W reading as coasting', () => {
+          it('keeps a fresh 0 W reading as coasting', () => {
             recordPower([200, 0, 0, 200]);
             expect(useRecordingStore.getState().streams.power).toEqual([200, 0, 0, 200]);
-            useRecordingStore.getState().addLap();
-
-            expect(useRecordingStore.getState().laps[0].avgPower).toBe(100);
           });
 
-          it('leaves a stale sample out of the stream and the average', () => {
+          it('leaves a stale sample out of the stream', () => {
             recordPower([200, null, 200]);
             expect(useRecordingStore.getState().streams.power).toEqual([200, null, 200]);
-            useRecordingStore.getState().addLap();
-
-            expect(useRecordingStore.getState().laps[0].avgPower).toBe(200);
-          });
-
-          it('is 0 W for a lap of nothing but coasting', () => {
-            recordPower([0, 0]);
-            useRecordingStore.getState().addLap();
-
-            expect(useRecordingStore.getState().laps[0].avgPower).toBe(0);
-          });
-
-          it('is null for a lap with no sensor at all', () => {
-            recordPower([null, null]);
-            useRecordingStore.getState().addLap();
-
-            expect(useRecordingStore.getState().laps[0].avgPower).toBeNull();
           });
         });
 
@@ -1272,7 +1228,7 @@ describe('RecordingStore', () => {
           expect(laps[0].endIndex).toBe(0);
         });
 
-        it('measures lap distance and speed on the samples after a pause', () => {
+        it('bounds a lap on both clocks across a pause', () => {
           const dateNowSpy = jest.spyOn(Date, 'now');
           dateNowSpy.mockReturnValue(1000);
           useRecordingStore.getState().startRecording('Ride', 'gps');
@@ -1300,11 +1256,10 @@ describe('RecordingStore', () => {
           dateNowSpy.mockReturnValue(66000);
           useRecordingStore.getState().addLap();
 
-          const { laps, streams } = useRecordingStore.getState();
+          const { laps } = useRecordingStore.getState();
           expect(laps[0].endTime).toBe(65); // wall clock
           expect(laps[0].movingEndTime).toBe(5); // 65 s wall less 60 s paused
-          expect(laps[0].distance).toBeCloseTo(streams.distance[2], 6);
-          expect(laps[0].avgSpeed).toBeCloseTo(streams.distance[2] / 5, 6);
+          expect([laps[0].startIndex, laps[0].endIndex]).toEqual([0, 2]);
         });
 
         it('is ignored when not recording', () => {
@@ -1396,8 +1351,6 @@ describe('RecordingStore', () => {
         expect(streams.altitude).toEqual(altitudes.map((alt) => alt ?? NaN));
         expect(totals.elevationGain).toBeCloseTo(gain, 9);
         expect(streamTotals(streams).elevationGain).toBeCloseTo(gain, 9);
-        const prefixes = buildStreamPrefixes(streams);
-        expect(windowGain(prefixes, 0, streams.time.length - 1)).toBeCloseTo(gain, 9);
       });
 
       it('continues ascent from the last valid altitude after restoring a gap', () => {
@@ -1441,7 +1394,7 @@ describe('RecordingStore', () => {
 
           const { streams, totals } = useRecordingStore.getState();
           const scanned = streams.heartrate.filter((v) => v > 0);
-          expect(totals.elevationGain).toBeCloseTo(elevationOver(streams.altitude).gain, 6);
+          expect(totals.elevationGain).toBeCloseTo(streamTotals(streams).elevationGain, 6);
           expect(totals.heartrateSum).toBe(scanned.reduce((sum, v) => sum + v, 0));
           expect(totals.heartrateCount).toBe(scanned.length);
         });
@@ -1503,10 +1456,10 @@ describe('RecordingStore', () => {
         /// Scenario: a walk on phone GPS, its altitude rising 10 m over 226 fixes
         /// with every fix 1.5 m off one way and then the other.
         ///
-        /// Expected behaviour: after every fix the live gain is what the review
-        /// gives the same samples, and the walk ends on the engine's 9.1 m rather
+        /// Expected behaviour: after every fix the live gain is what a scan of
+        /// the same samples gives, and the walk ends on the engine's 9.1 m rather
         /// than the 344 m of summed steps.
-        it('read the gain the review gives the same fixes, on a jittered phone altitude', () => {
+        it('read the gain a scan gives the same fixes, on a jittered phone altitude', () => {
           useRecordingStore.getState().startRecording('Walk', 'gps');
           const start = useRecordingStore.getState().startTime as number;
           const points = 226;
@@ -1518,7 +1471,7 @@ describe('RecordingStore', () => {
               timestamp: start + (i + 1) * 1000,
             } as RecordingGpsPoint);
             const { streams, totals } = useRecordingStore.getState();
-            expect(totals.elevationGain).toBe(windowGain(buildStreamPrefixes(streams), 0, i));
+            expect(totals.elevationGain).toBe(streamTotals(streams).elevationGain);
           }
           const { streams, totals } = useRecordingStore.getState();
           expect(totals.elevationGain).toBeCloseTo(9.1, 9);
@@ -2619,21 +2572,22 @@ describe('RecordingStore', () => {
       it('keeps average speed, calories and lap time level across a long stop', async () => {
         start();
         fix(0);
-        jest.setSystemTime(Date.now() + 600_000);
+        await advance(600_000);
         fix(5000);
+        await advance(1000);
         const { result, rerender } = await renderHook(() => useRecordingMetrics());
         const before = result.current;
 
         await act(() => useRecordingStore.getState().pauseRecording());
-        jest.setSystemTime(Date.now() + 1_200_000);
+        await advance(1_200_000);
         await act(() => useRecordingStore.getState().resumeRecording());
-        jest.setSystemTime(Date.now() + 1000);
+        await advance(1000);
         await act(() => fix(5008));
         await rerender({});
 
         expect(result.current.avgSpeed).toBeCloseTo(before.avgSpeed, 1);
         expect(result.current.calories - before.calories).toBeLessThanOrEqual(1);
-        expect(result.current.lapTime).toBe(601);
+        expect(result.current.lapTime).toBe(602);
       });
 
       it('shows the Live Activity the same moving time as the screen, mid-pause and after', async () => {

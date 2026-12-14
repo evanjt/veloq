@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import { FfiThresholdField, FfiThresholdSource, type FfiThresholdFigure } from 'veloqrs';
-import { paceUnitLabel } from '@/shared/format/format';
+import { paceUnitLabel, swimPaceUnitLabel } from '@/shared/format/format';
 import { parseDecimalInput } from '@/shared/format/decimalInput';
 import { formatPaceText } from '@/shared/format/thresholdPace';
 import { KG_TO_LB, toDisplayWeight, weightUnitLabel } from '@/shared/format/weight';
@@ -32,15 +32,23 @@ export function fromThresholdDisplay(isWeight: boolean, value: number, isMetric:
   return isWeight && !isMetric ? value / KG_TO_LB : value;
 }
 
-/** The unit a threshold field is entered in, the symbol every value of that kind prints with. */
-export function fieldUnit(t: TFunction, field: FfiThresholdField, isMetric: boolean): string {
+/**
+ * The unit a threshold field is entered in, the symbol every value of that kind
+ * prints with. A swim's pace is per 100 m or 100 yd.
+ */
+export function fieldUnit(
+  t: TFunction,
+  field: FfiThresholdField,
+  isMetric: boolean,
+  swim = false
+): string {
   switch (field) {
     case FfiThresholdField.Ftp:
       return t('units.watts');
     case FfiThresholdField.WeightKg:
       return weightUnitLabel(isMetric);
     case FfiThresholdField.ThresholdPace:
-      return paceUnitLabel(isMetric);
+      return swim ? swimPaceUnitLabel(isMetric) : paceUnitLabel(isMetric);
     default:
       return t('units.bpm');
   }
@@ -53,6 +61,16 @@ function sourceHint(t: TFunction, source: FfiThresholdSource): string {
       return t('thresholds.source.athlete');
     case FfiThresholdSource.SportSettings:
       return t('thresholds.source.sportSettings');
+    case FfiThresholdSource.Profile:
+      return t('thresholds.source.profile');
+    case FfiThresholdSource.Garmin:
+      return t('thresholds.profileSource.garmin');
+    case FfiThresholdSource.Phone:
+      return t('thresholds.profileSource.phone');
+    case FfiThresholdSource.HealthConnect:
+      return t('thresholds.profileSource.healthConnect');
+    case FfiThresholdSource.AppleHealth:
+      return t('thresholds.profileSource.appleHealth');
     default:
       return t('thresholds.source.file');
   }
@@ -75,7 +93,12 @@ export function figureInUnit(field: FfiThresholdField, value: number, isMetric: 
  * shows the day it holds from, since its value is already in the field. A figure
  * with no value is not set.
  */
-export function figureHint(t: TFunction, figure: FfiThresholdFigure, isMetric: boolean): string {
+export function figureHint(
+  t: TFunction,
+  figure: FfiThresholdFigure,
+  isMetric: boolean,
+  swim = false
+): string {
   if (figure.value == null || figure.source == null) return t('thresholds.notSet');
   if (figure.source === FfiThresholdSource.Athlete) {
     return figure.effectiveFrom
@@ -84,11 +107,11 @@ export function figureHint(t: TFunction, figure: FfiThresholdFigure, isMetric: b
   }
   const value =
     figure.field === FfiThresholdField.ThresholdPace
-      ? formatPaceText(figure.value, isMetric)
+      ? formatPaceText(figure.value, isMetric, swim)
       : String(figureInUnit(figure.field, figure.value, isMetric));
   return t('thresholds.inForce', {
     value,
-    unit: fieldUnit(t, figure.field, isMetric),
+    unit: fieldUnit(t, figure.field, isMetric, swim),
     source: sourceHint(t, figure.source),
   });
 }

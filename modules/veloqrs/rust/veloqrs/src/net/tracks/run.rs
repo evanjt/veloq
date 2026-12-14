@@ -439,37 +439,11 @@ fn start_fetch_and_store_run_ending(
     );
     let install = crate::persistence::engine_install();
 
-    // Build sport type lookup, and alongside it the set of activities inside
-    // the stream retention window, which is what the fetch widens for.
+    // Build sport type lookup, and alongside it the set of activities the
+    // fetch widens for, which is every one: the library keeps every series.
     let sport_map_start = Instant::now();
-    // The setting and the clock are read once for the whole batch. Asking the
-    // engine per row ran a `SELECT` and a `Utc::now` apiece, under the write
-    // lock, for a window that cannot move mid-sync. It is one settings row, so
-    // it comes through the read pool and does not wait behind a sync page
-    // holding the write lock. An install that moved since `install` was read
-    // is a wipe in progress, and widens nothing, as the locked read did.
-    let retention = crate::objects::error::with_reader(|conn| {
-        (
-            crate::persistence::streams::pooled::retention_days(conn),
-            crate::persistence::streams::wall_now_seconds(),
-        )
-    })
-    .ok()
-    .filter(|_| crate::persistence::engine_install() == install);
-    let wide_ids: std::collections::HashSet<String> = match retention {
-        Some((days, now)) => sport_types
-            .iter()
-            .filter(|m| {
-                crate::persistence::streams::inside_stream_window_at(
-                    days,
-                    now,
-                    m.start_date.map(|v| v as i64),
-                )
-            })
-            .map(|m| m.activity_id.clone())
-            .collect(),
-        None => Default::default(),
-    };
+    let wide_ids: std::collections::HashSet<String> =
+        sport_types.iter().map(|m| m.activity_id.clone()).collect();
     let sport_map: HashMap<String, String> = sport_types
         .into_iter()
         .map(|m| (m.activity_id, m.sport_type))

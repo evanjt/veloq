@@ -87,16 +87,16 @@ onFlowComplete:
 - assertVisible:
     id: "strength-group-.*-rest-value"
 
+# The reps field opens the set editor, which Back closes.
 - tapOn:
-    id: "strength-set-0-0-reps-plus"
-# The first past group opens its bench sets at 5 reps. A stepper that does not
-# step leaves the reading at 5, which fails here. Android reads the label with
-# the value, iOS reads the value alone.
+    id: "strength-set-0-0-reps"
 - assertVisible:
-    id: "strength-set-0-0-reps-value"
-    text: "(reps, )?6"
-- takeScreenshot: "screenshots/strength-reps-stepped"
+    id: "strength-set-field"
+- takeScreenshot: "screenshots/strength-set-editor"
+- back
 
+- tapOn:
+    id: "strength-set-0-0-chip"
 - tapOn:
     id: "strength-set-0-0-add"
 - assertVisible:

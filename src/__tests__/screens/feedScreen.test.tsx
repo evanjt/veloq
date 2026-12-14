@@ -424,10 +424,15 @@ jest.mock('@/features/settings/components/WebdavConfigForm', () =>
 async function renderFeedAfterSync(
   state: SyncState,
   lastErrorReason: FfiSyncErrorReason | null,
-  sources: { kind: FfiSourceKind; enabled: boolean }[] | undefined = undefined
+  sources: { kind: FfiSourceKind; enabled: boolean }[] | undefined = undefined,
+  failedKind: FfiSourceKind = FfiSourceKind.Intervals
 ) {
   (getEngine as jest.Mock).mockReturnValue({
     getLibrarySources: () => sources,
+    getLibraryState: () => ({
+      running: false,
+      failed: lastErrorReason === null ? [] : [{ kind: failedKind, reason: lastErrorReason }],
+    }),
     getActivityHighlightsBundle: () => ({ indicators: [], routeHighlights: [], newGround: [] }),
     searchFeedCards: () => ({ cards: [], matchedCount: 0, hasMore: false }),
     getSyncStatus: () => ({
@@ -667,6 +672,21 @@ describe('feedEmptyLibraryCause', () => {
     expect(screen.queryByText('common.retry')).toBeNull();
   });
 
+  it('sends a refused Garmin key to the Garmin connector, not to the login screen', async () => {
+    await renderFeedAfterSync(
+      SyncState.Idle,
+      FfiSyncErrorReason.Unauthorized,
+      [{ kind: FfiSourceKind.Garmin, enabled: true }],
+      FfiSourceKind.Garmin
+    );
+
+    expect(screen.getByText('feed.emptyLibrary.failedTitle')).toBeTruthy();
+    expect(screen.queryByText('feed.emptyLibrary.authExpiredTitle')).toBeNull();
+
+    await fireEvent.press(screen.getByText('settings.authGarmin'));
+    expect(navigateTo).toHaveBeenCalledWith('/garmin-connector');
+  });
+
   vaultIt('says a paused sync resumes', async () => {
     await renderFeedAfterSync(SyncState.Paused, null);
 
@@ -680,6 +700,7 @@ describe('feedEmptyLibraryCause', () => {
 
     expect(screen.getByText('feed.emptyLibrary.emptyTitle')).toBeTruthy();
     expect(screen.getByText('feed.emptyLibrary.emptyBody')).toBeTruthy();
+    expect(screen.queryByText('feed.emptyLibrary.importFiles')).toBeNull();
 
     await fireEvent.press(screen.getByText('feed.emptyLibrary.record'));
     expect(navigateTo).toHaveBeenCalledWith('/record');
@@ -704,6 +725,9 @@ describe('feedEmptyLibraryCause', () => {
 
     expect(screen.getByText('feed.emptyLibrary.emptyBodyLocal')).toBeTruthy();
     expect(screen.queryByText('feed.emptyLibrary.emptyBody')).toBeNull();
+
+    await fireEvent.press(screen.getByText('feed.emptyLibrary.importFiles'));
+    expect(navigateTo).toHaveBeenCalledWith('/import-collection');
     useAuthStore.setState({ authMethod: null });
   });
 

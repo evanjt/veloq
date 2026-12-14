@@ -5,37 +5,29 @@ import { EFFICIENCY_DIRECTION } from '../lib/engineEnums';
 import type { DataPoint, Insight } from '../types';
 import { INSIGHTS_CONFIG, confidenceFrom, maxPerCategoryFor } from '../lib/config';
 import { sparkline } from '../lib/sparkline';
-import { formatSigned } from '@/shared/format';
+import { formatDecimal, formatSigned } from '@/shared/format';
+import { efficiencyReference } from '@/shared/format/efficiencyReference';
 import { verdictRung } from '@/shared/format/trend';
 import { printedValue } from '../lib/printedValue';
 
 /**
- * The slope to three significant figures, which is what the regression over a
- * handful of efforts supports, and never in exponent notation: below a
- * thousandth of a unit a day it reads as no change.
- */
-function formatSlope(slope: number): string {
-  if (!Number.isFinite(slope) || Math.abs(slope) < 0.001) return '0';
-  return String(Number(slope.toPrecision(3)));
-}
-
-/**
- * Aerobic Efficiency Trend Insights
+ * Heart rate at a matched pace Insights
  *
- * Detects changes in aerobic efficiency on frequently visited sections by
- * analysing heart rate per unit of speed over time. A lower ratio means less
- * cardiac cost at the same speed.
+ * Reports the change in heart rate at one pace (or one power, for rides) over
+ * repeat efforts on a section. The engine regresses each effort's mean heart
+ * rate on the day and on speed together; the day coefficient over the window
+ * is the change, and it calls a direction only from eight efforts of three
+ * minutes or more, when its 95% interval excludes zero and the change is more
+ * than 2% of the mean heart rate.
  *
  * Evidence base:
- * Coyle, E. F. et al. (1991). Time course of loss of adaptations after
- *   stopping prolonged intense endurance training. J Appl Physiol, 71(4).
- * Jones, A. M. & Carter, H. (2000). The effect of endurance training on
- *   parameters of aerobic fitness. Sports Med, 29(6), 373–386.
- *
- * Data source: the engine's insights bundle, which computes linear regression
- * of that ratio over matched efforts and returns only the sections that
- * cleared a directional, effort-count and HR-change threshold. Sections
- * without sufficient HR data never reach here.
+ * Buchheit, M. (2014). Monitoring training status with HR measures: do all
+ *   roads lead to Rome? Front Physiol, 5:73.
+ * Lamberts, R. P. & Lambert, M. I. (2009). Day-to-day variation in heart rate
+ *   at different levels of submaximal exertion. J Strength Cond Res, 23(3),
+ *   1005–1010.
+ * Shushan, T. et al. (2023). Submaximal fitness tests in team sports. Sports
+ *   Med Open, 9:21.
  */
 
 // Translation function type
@@ -47,7 +39,8 @@ type TFunc = (key: string, params?: Record<string, string | number>) => string;
 export function generateEfficiencyTrendInsights(
   trends: EfficiencyTrend[],
   now: number,
-  t: TFunc
+  t: TFunc,
+  isMetric = true
 ): Insight[] {
   if (trends.length === 0) return [];
 
@@ -55,9 +48,6 @@ export function generateEfficiencyTrendInsights(
   const minEfforts = INSIGHTS_CONFIG.repetition.efficiency_trend_min;
   const insights: Insight[] = [];
   const quantity = t('insights.efficiencyTrend.quantity');
-  const unit = t('units.bpmSecondsPerKm');
-  // The slope is the ratio's change per day of the window.
-  const slopeUnit = `${unit}/d`;
 
   const ordered = [...trends].sort(
     (a, b) =>
@@ -66,14 +56,11 @@ export function generateEfficiencyTrendInsights(
   );
   for (const trend of ordered) {
     if (insights.length >= cap) break;
+    if (trend.direction === EFFICIENCY_DIRECTION.flat || trend.effortCount < minEfforts) continue;
 
-    const declining = trend.direction === EFFICIENCY_DIRECTION.worsening;
-    const floor = declining
-      ? INSIGHTS_CONFIG.repetition.efficiency_trend_declining_min
-      : minEfforts;
-    if (trend.direction === EFFICIENCY_DIRECTION.flat || trend.effortCount < floor) continue;
-
+    const reference = efficiencyReference(trend, isMetric);
     const hrChange = formatSigned(trend.hrChangeBpm, 0);
+    const interval = formatDecimal(trend.hrChangeIntervalBpm, 1);
     const firstEffort = trend.points[0];
     const lastEffort = trend.points[trend.points.length - 1];
     const heartRateChange: DataPoint = {
@@ -81,7 +68,7 @@ export function generateEfficiencyTrendInsights(
       label: t('insights.data.hrChange'),
       value: hrChange,
       unit: 'bpm',
-      context: declining ? 'neutral' : 'good',
+      context: 'neutral',
     };
 
     insights.push({
@@ -89,34 +76,26 @@ export function generateEfficiencyTrendInsights(
       category: 'efficiency_trend',
       priority: 1,
       icon: 'heart-pulse',
-      iconTone: declining ? verdictRung('declined') : 'positive',
-      title: t(
-        declining ? 'insights.efficiencyTrend.changeTitle' : 'insights.efficiencyTrend.title',
-        {
-          name: trend.sectionName,
-          hrChange,
-        }
-      ),
-      // The heart rate change is the sheet's hero, so the subtitle carries the
-      // effort count it was modelled over.
-      subtitle: t(
-        declining ? 'insights.efficiencyTrend.changeSubtitle' : 'insights.efficiencyTrend.subtitle',
-        { count: trend.effortCount }
-      ),
+      iconTone: verdictRung('moved'),
+      title: t('insights.efficiencyTrend.title', {
+        name: trend.sectionName,
+        reference,
+        hrChange,
+      }),
+      subtitle: t('insights.efficiencyTrend.subtitle', {
+        count: trend.effortCount,
+        interval,
+      }),
       line: t('insights.line.efficiency', {
         change: printedValue(heartRateChange),
+        reference,
         name: trend.sectionName,
       }),
-      body: t(declining ? 'insights.efficiencyTrend.changeBody' : 'insights.efficiencyTrend.body', {
-        name: trend.sectionName,
-      }),
+      body: t('insights.efficiencyTrend.body', { name: trend.sectionName, reference }),
       navigationTarget: `/section/${trend.sectionId}`,
       timestamp: now,
       isNew: false,
       confidence: confidenceFrom('efficiency_trend', trend.effortCount),
-      // Heart rate times pace has not been shown to follow heart rate at a
-      // matched pace, so the card is experimental until a method that does is.
-      experimental: true,
       meta: {
         sourceTimestamp: now,
         comparisonKind: 'self',
@@ -129,36 +108,43 @@ export function generateEfficiencyTrendInsights(
       },
       supportingData: {
         ...sparkline(
-          trend.points.map((point) => ({ date: point.date, value: point.hrPaceRatio })),
+          trend.points.map((point) => ({ date: point.date, value: point.hrAtReferencePace })),
           t('insights.efficiencyTrend.seriesLabel', { quantity }),
           `/section/${trend.sectionId}`,
           {
-            unit,
+            unit: 'bpm',
             mark:
               firstEffort && lastEffort
                 ? { from: firstEffort.date, to: lastEffort.date }
                 : undefined,
-            format: (ratio) => `${Math.round(ratio)} ${unit}`,
+            format: (bpm) => `${Math.round(bpm)} bpm`,
           }
         ),
-        // The ratio is heart rate times pace, so its slope and the engine's
-        // direction describe the same movement.
         trend: {
-          direction: trend.trendSlope < 0 ? 'down' : trend.trendSlope > 0 ? 'up' : 'flat',
-          verdict: declining ? 'declined' : 'improved',
+          direction: trend.hrChangeBpm < 0 ? 'down' : trend.hrChangeBpm > 0 ? 'up' : 'flat',
+          verdict: 'moved',
         },
         hero: heartRateChange,
         dataPoints: [
           heartRateChange,
+          {
+            label: t('insights.data.hrChangeInterval'),
+            value: `±${interval}`,
+            unit: 'bpm',
+            context: 'neutral' as const,
+          },
           {
             key: 'effortCount',
             label: t('insights.data.efforts'),
             value: trend.effortCount,
           },
           {
-            label: t('insights.data.trendSlope'),
-            value: formatSlope(trend.trendSlope),
-            unit: slopeUnit,
+            label: t(
+              trend.referencePowerWatts != null
+                ? 'insights.data.referencePower'
+                : 'insights.data.referencePace'
+            ),
+            value: reference,
             context: 'neutral' as const,
           },
         ],
@@ -172,7 +158,7 @@ export function generateEfficiencyTrendInsights(
       },
       methodology: {
         description: t('insights.methodology.efficiencyDescription'),
-        formula: t('insights.methodology.efficiencyFormula', { quantity, unit }),
+        formula: t('insights.methodology.efficiencyFormula', { quantity, unit: 'bpm' }),
       },
     });
   }

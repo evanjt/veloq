@@ -1,4 +1,9 @@
-import type { FfiActivityDetailData, FfiCadenceUnit, FfiMaxHrSource } from 'veloqrs';
+import type {
+  FfiActivityDetailData,
+  FfiCadenceUnit,
+  FfiMaxHrSource,
+  FfiStubVerdict,
+} from 'veloqrs';
 
 type Overrides = { [K in keyof FfiActivityDetailData]?: FfiActivityDetailData[K] | undefined };
 
@@ -6,6 +11,7 @@ type Overrides = { [K in keyof FfiActivityDetailData]?: FfiActivityDetailData[K]
 // binding module still builds the record.
 const ACTIVITY_ZONES = 0 as FfiMaxHrSource;
 const RPM = 0 as FfiCadenceUnit;
+const NOT_STUB = 1 as FfiStubVerdict;
 
 /**
  * The engine's detail read of one activity, with every field the generated record holds. A case
@@ -44,6 +50,8 @@ export function ffiActivityDetailData(overrides: Overrides = {}): FfiActivityDet
     hrZoneSeconds: 0,
     powerZoneSeconds: 0,
     ledgerChanges: [],
+    hrvBeatIntervals: [],
+    stub: NOT_STUB,
     lostTrack: false,
     originalUnreadable: false,
     lostSeries: [],

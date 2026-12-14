@@ -9,6 +9,7 @@
 //! missing entry where a sensor gave no reading. A reading a field cannot hold
 //! is written as that field's invalid value, never as zero.
 
+use super::recording_window::{FfiRecordingWindowSummary, StreamWindows};
 use crate::GpsPoint;
 use crate::fit_write::{
     BASE_ENUM, BASE_SINT32, BASE_UINT8, BASE_UINT16, BASE_UINT32, FIT_EPOCH_UNIX, INVALID_SINT32,
@@ -51,8 +52,8 @@ pub struct FfiRecordingStreams {
     pub distance: Vec<f64>,
 }
 
-/// One lap, summarised by the caller. A recording's laps cover it from the
-/// first sample to the last.
+/// One lap's bounds. The writer summarises each lap from the samples it
+/// spans, and a recording's laps cover it from the first sample to the last.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiRecordingLap {
@@ -61,12 +62,17 @@ pub struct FfiRecordingLap {
     pub end_time: f64,
     /// Seconds of moving time at the end of the lap.
     pub moving_end_time: f64,
-    pub distance: f64,
-    pub avg_speed: f64,
-    pub avg_heartrate: Option<f64>,
-    pub avg_power: Option<f64>,
-    /// As the recording stores cadence.
-    pub avg_cadence: Option<f64>,
+    /// The first sample in the lap.
+    pub start_index: u32,
+    /// The last sample in the lap, `None` for a lap that holds no sample.
+    pub end_index: Option<u32>,
+}
+
+/// What the writer reads of one lap from its samples.
+struct LapFigures {
+    distance: f64,
+    avg_speed: f64,
+    window: FfiRecordingWindowSummary,
 }
 
 /// A recording to write.
@@ -84,8 +90,13 @@ pub struct FfiRecordingFit {
 }
 
 /// A reading of a sensor that records zero for none.
-fn reading(value: Option<&f64>) -> Option<f64> {
+pub(crate) fn reading(value: Option<&f64>) -> Option<f64> {
     value.copied().filter(|v| v.is_finite() && *v > 0.0)
+}
+
+/// A power reading: absent is none, and 0 W is a reading.
+pub(crate) fn power_reading(value: Option<f64>) -> Option<f64> {
+    value.filter(|p| p.is_finite() && *p >= 0.0)
 }
 
 /// A whole-number field: the value rounded and held below the invalid value.
@@ -272,19 +283,56 @@ impl FfiRecordingFit {
                 }
             }
 
-            // Absent is no reading; 0 W is one.
-            let power = streams
-                .power
-                .get(i)
-                .copied()
-                .flatten()
-                .filter(|p| p.is_finite() && *p >= 0.0);
+            let power = power_reading(streams.power.get(i).copied().flatten());
             out.extend_from_slice(&short_or_invalid(power, 1.0).to_le_bytes());
             if let Some(power) = power {
                 totals.power.add(power);
             }
         }
         totals
+    }
+
+    /// A lap's distance, its speed over its moving time, and its figures over
+    /// its samples.
+    fn lap_figures(
+        &self,
+        windows: &StreamWindows,
+        lap: &FfiRecordingLap,
+        moving: f64,
+    ) -> LapFigures {
+        let at = |i: usize| {
+            self.streams
+                .distance
+                .get(i)
+                .copied()
+                .filter(|d| d.is_finite())
+                .unwrap_or(0.0)
+        };
+        let start = lap.start_index as usize;
+        let samples = self.streams.time.len();
+        let Some(end) = lap
+            .end_index
+            .map(|e| (e as usize).min(samples.saturating_sub(1)))
+            .filter(|e| *e >= start && start < samples)
+        else {
+            return LapFigures {
+                distance: 0.0,
+                avg_speed: 0.0,
+                window: FfiRecordingWindowSummary::EMPTY,
+            };
+        };
+        let before = start.checked_sub(1).map_or(0.0, at);
+        let distance = (at(end) - before).max(0.0);
+        let avg_speed = if moving > 0.0 { distance / moving } else { 0.0 };
+        LapFigures {
+            distance,
+            avg_speed: if avg_speed.is_finite() {
+                avg_speed
+            } else {
+                0.0
+            },
+            window: windows.summary(start, end),
+        }
     }
 
     fn write_laps(&self, out: &mut Vec<u8>) {
@@ -304,26 +352,26 @@ impl FfiRecordingFit {
                 (17, 1, BASE_UINT8),
             ],
         );
+        let windows = StreamWindows::new(&self.streams);
         let mut moving_start = 0.0;
         for lap in &self.laps {
+            let moving = (lap.moving_end_time - moving_start).max(0.0);
+            let figures = self.lap_figures(&windows, lap, moving);
             out.push(4);
             out.extend_from_slice(&self.fit_time(lap.end_time).to_le_bytes());
             out.extend_from_slice(&self.fit_time(lap.start_time).to_le_bytes());
             out.extend_from_slice(
                 &scaled_u32((lap.end_time - lap.start_time) * 1000.0).to_le_bytes(),
             );
-            out.extend_from_slice(
-                &scaled_u32((lap.moving_end_time - moving_start).max(0.0) * 1000.0).to_le_bytes(),
-            );
+            out.extend_from_slice(&scaled_u32(moving * 1000.0).to_le_bytes());
             moving_start = lap.moving_end_time;
-            out.extend_from_slice(&scaled_u32(lap.distance * 100.0).to_le_bytes());
-            out.extend_from_slice(&short(lap.avg_speed * 1000.0).to_le_bytes());
-            out.push(byte_or_invalid(lap.avg_heartrate.filter(|v| *v > 0.0)));
-            out.extend_from_slice(&short_or_invalid(lap.avg_power, 1.0).to_le_bytes());
+            let window = &figures.window;
+            out.extend_from_slice(&scaled_u32(figures.distance * 100.0).to_le_bytes());
+            out.extend_from_slice(&short(figures.avg_speed * 1000.0).to_le_bytes());
+            out.push(byte_or_invalid(window.avg_heartrate));
+            out.extend_from_slice(&short_or_invalid(window.avg_power, 1.0).to_le_bytes());
             out.push(byte_or_invalid(
-                lap.avg_cadence
-                    .filter(|v| *v > 0.0)
-                    .map(|c| self.fit_cadence(c)),
+                window.avg_cadence.map(|c| self.fit_cadence(c)),
             ));
         }
     }
@@ -480,16 +528,16 @@ mod tests {
         }
     }
 
+    /// A lap on a clock of one sample a second: its first sample is the one
+    /// after the previous lap's last, and its last is the one at its end.
     fn lap(start: f64, end: f64, moving_end: f64) -> FfiRecordingLap {
+        let first = start as u32;
         FfiRecordingLap {
             start_time: start,
             end_time: end,
             moving_end_time: moving_end,
-            distance: 0.0,
-            avg_speed: 0.0,
-            avg_heartrate: None,
-            avg_power: None,
-            avg_cadence: None,
+            start_index: if first == 0 { 0 } else { first + 1 },
+            end_index: Some(end as u32),
         }
     }
 
@@ -914,9 +962,7 @@ mod tests {
             let mut s = streams(vec![0.0, 1.0]);
             s.cadence = vec![cadence, cadence];
             let mut fit = recording(sport, s);
-            let mut one = lap(0.0, 1.0, 1.0);
-            one.avg_cadence = Some(cadence);
-            fit.laps = vec![one];
+            fit.laps = vec![lap(0.0, 1.0, 1.0)];
             fit.to_fit()
         };
         for sport in ["Run", "TrailRun", "Walk"] {
@@ -938,31 +984,33 @@ mod tests {
         assert_eq!(field(&raw_fields(&ride, 18)[0], 18), 90);
     }
 
-    /// Scenario: three laps, the middle one with no heart rate or power, and
-    /// moving time that stops short of the wall clock because of a pause.
+    /// Scenario: three laps, the middle one with no heart rate, power or
+    /// cadence reading, and moving time that stops short of the wall clock
+    /// because of a pause.
     ///
     /// Expected behaviour: one lap message per lap in order, each with its
     /// own start and end, its elapsed time and the moving time since the
-    /// previous lap, its distance and averages, an average a lap lacks is the
-    /// invalid value, and the session counts them.
+    /// previous lap, and the distance, speed and averages of its own samples:
+    /// a zero heart rate or cadence is no reading, 0 W is one, an average a
+    /// lap lacks is the invalid value, and the session counts them.
     #[test]
     fn each_lap_is_written_with_its_own_times_and_averages() {
         let mut fit = ride(31);
+        let s = &mut fit.streams;
+        for i in 0..=10 {
+            s.heartrate[i] = if i % 2 == 0 { 130.0 } else { 0.0 };
+            s.power[i] = Some(0.0);
+            s.cadence[i] = 80.0;
+        }
+        for i in 11..=20 {
+            s.heartrate[i] = 0.0;
+            s.power[i] = None;
+            s.cadence[i] = 0.0;
+        }
         fit.laps = vec![
-            FfiRecordingLap {
-                distance: 100.0,
-                avg_speed: 5.0,
-                avg_heartrate: Some(130.4),
-                avg_power: Some(0.0),
-                avg_cadence: Some(80.0),
-                ..lap(0.0, 10.0, 10.0)
-            },
+            lap(0.0, 10.0, 10.0),
             lap(10.0, 20.0, 15.0),
-            FfiRecordingLap {
-                distance: 3.25,
-                avg_speed: 0.325,
-                ..lap(20.0, 30.0, 25.0)
-            },
+            lap(20.0, 30.0, 25.0),
         ];
         let file = fit.to_fit();
         let rows = raw_fields(&file, 19);
@@ -976,17 +1024,52 @@ mod tests {
         assert_eq!(elapsed, [10_000, 10_000, 10_000]);
         let timer: Vec<u64> = rows.iter().map(|r| field(r, 8)).collect();
         assert_eq!(timer, [10_000, 5_000, 10_000]);
-        assert_eq!(field(&rows[0], 9), 10_000);
-        assert_eq!(field(&rows[2], 9), 325);
-        assert_eq!(field(&rows[0], 13), 5_000);
+        let distance: Vec<u64> = rows.iter().map(|r| field(r, 9)).collect();
+        assert_eq!(distance, [8_000, 8_000, 8_000]);
+        let speed: Vec<u64> = rows.iter().map(|r| field(r, 13)).collect();
+        assert_eq!(speed, [8_000, 16_000, 8_000]);
         assert_eq!(field(&rows[0], 15), 130);
         assert_eq!(field(&rows[0], 19), 0);
         assert_eq!(field(&rows[0], 17), 80);
         assert_eq!(field(&rows[1], 15), u64::from(INVALID_UINT8));
         assert_eq!(field(&rows[1], 19), u64::from(INVALID_UINT16));
         assert_eq!(field(&rows[1], 17), u64::from(INVALID_UINT8));
+        assert_eq!(field(&rows[2], 15), 140);
+        assert_eq!(field(&rows[2], 19), 200);
+        assert_eq!(field(&rows[2], 17), 90);
         let session = session_of(&file);
         assert_eq!(number(&session, "num_laps"), Some(3.0));
+    }
+
+    /// Scenario: a lap pressed twice in the same second holds no sample, and
+    /// a lap names samples past the end of the streams.
+    ///
+    /// Expected behaviour: the empty lap is written with no distance, no
+    /// speed and every average invalid, and the lap past the end reads only
+    /// the samples that exist.
+    #[test]
+    fn a_lap_with_no_sample_has_no_figures() {
+        let mut fit = ride(5);
+        fit.laps = vec![
+            FfiRecordingLap {
+                end_index: None,
+                ..lap(0.0, 0.0, 0.0)
+            },
+            FfiRecordingLap {
+                start_index: 0,
+                end_index: Some(40),
+                ..lap(0.0, 4.0, 4.0)
+            },
+        ];
+        let rows = raw_fields(&fit.to_fit(), 19);
+        assert_eq!(field(&rows[0], 9), 0);
+        assert_eq!(field(&rows[0], 13), 0);
+        assert_eq!(field(&rows[0], 15), u64::from(INVALID_UINT8));
+        assert_eq!(field(&rows[0], 19), u64::from(INVALID_UINT16));
+        assert_eq!(field(&rows[0], 17), u64::from(INVALID_UINT8));
+        assert_eq!(field(&rows[1], 9), 3_200);
+        assert_eq!(field(&rows[1], 15), 140);
+        assert_eq!(field(&rows[1], 19), 200);
     }
 
     /// Expected behaviour: the file's identity and start are those of the

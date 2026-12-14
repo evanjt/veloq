@@ -2,18 +2,16 @@
 
 use super::pooled;
 
-/// Most sections each feature's walk reads in full, busiest first. A full
-/// performance read is paid per section, so each walk is capped there.
+/// Most sections the walk reads in full, busiest first. A full performance
+/// read is paid per section, so the walk is capped there.
 pub(super) const EXAMPLE_SCAN_LIMIT: usize = 20;
 
-/// The first busy section where each experimental feature shows something:
-/// an efficiency trend, and a wellness correlation. The page links to these
-/// and says so when a feature has none.
+/// The first busy section where the experimental wellness correlation shows
+/// something. The page links to it and says so when there is none.
 ///
-/// The full read stays the judge of whether a section shows a feature. Each
-/// feature walks only the sections a cheap query says it can pass for, so a
-/// library with no wellness rows reads nothing for the correlation, and a
-/// section both features want is read once.
+/// The full read stays the judge of whether a section shows the correlation.
+/// The walk reads only the sections a cheap query says can pass for it, so a
+/// library with no wellness rows reads nothing.
 pub fn experimental_examples(conn: &rusqlite::Connection) -> crate::FfiExperimentalExamples {
     experimental_examples_with(conn, |section_id| {
         pooled::section_detail_performance(
@@ -33,35 +31,10 @@ pub(super) fn experimental_examples_with(
     conn: &rusqlite::Connection,
     mut read: impl FnMut(&str) -> crate::FfiSectionPerformanceData,
 ) -> crate::FfiExperimentalExamples {
-    let trend = efficiency_trend_candidates(conn);
-    let correlation = correlation_candidates(conn);
-
-    // Both walks in one busiest-first order, so each section is read at most
-    // once and a section is read only for a feature still waiting on it.
-    let mut scan: Vec<(i64, String)> = trend.iter().chain(&correlation).cloned().collect();
-    scan.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    scan.dedup_by(|a, b| a.1 == b.1);
-    let listed = |list: &[(i64, String)], id: &str| list.iter().any(|(_, c)| c == id);
-
     let mut examples = crate::FfiExperimentalExamples::default();
-    for (_, section_id) in &scan {
-        let want_trend =
-            examples.efficiency_trend_section_id.is_none() && listed(&trend, section_id);
-        let want_correlation =
-            examples.section_correlation_section_id.is_none() && listed(&correlation, section_id);
-        if !want_trend && !want_correlation {
-            continue;
-        }
-        let detail = read(section_id);
-        if want_trend && detail.efficiency_trend.is_some() {
-            examples.efficiency_trend_section_id = Some(section_id.clone());
-        }
-        if want_correlation && !detail.correlations.is_empty() {
-            examples.section_correlation_section_id = Some(section_id.clone());
-        }
-        if examples.efficiency_trend_section_id.is_some()
-            && examples.section_correlation_section_id.is_some()
-        {
+    for (_, section_id) in correlation_candidates(conn) {
+        if !read(&section_id).correlations.is_empty() {
+            examples.section_correlation_section_id = Some(section_id);
             break;
         }
     }
@@ -84,27 +57,6 @@ pub(super) fn example_candidates(conn: &rusqlite::Connection, holding: &str) -> 
         .collect()
     })
     .unwrap_or_default()
-}
-
-/// The sections that can show an efficiency trend: at least as many included,
-/// timed, heart-rate traversals as the trend's own minimum, counted over every
-/// sport. The trend reads one sport and its latest direction, so this is never
-/// stricter than the judge.
-pub(super) fn efficiency_trend_candidates(conn: &rusqlite::Connection) -> Vec<(i64, String)> {
-    let efforts = crate::persistence::fitness::derivations::pooled::efficiency_effort_clause();
-    example_candidates(
-        conn,
-        &format!(
-            "SELECT sa.section_id
-             FROM section_activities sa
-             JOIN activity_metrics am ON am.activity_id = sa.activity_id
-             LEFT JOIN sections s ON s.id = sa.section_id
-             WHERE TRUE{efforts}
-             GROUP BY sa.section_id
-             HAVING COUNT(*) >= {}",
-            crate::persistence::fitness::derivations::MIN_EFFICIENCY_EFFORTS
-        ),
-    )
 }
 
 /// The sections that can show a correlation: an included traversal on a day
@@ -143,7 +95,7 @@ pub fn history_range_estimate(
     conn: &rusqlite::Connection,
     from: &str,
     to: &str,
-) -> Result<crate::FfiHistoryRangeEstimate, crate::objects::error::VeloqError> {
+) -> Result<crate::FfiHistoryRangeEstimate, crate::error::VeloqError> {
     history_range_estimate_under(
         conn,
         from,
@@ -161,7 +113,7 @@ pub(crate) fn history_range_estimate_under(
     to: &str,
     allowance: crate::governor::Allowance,
     today: (Option<u32>, u32),
-) -> Result<crate::FfiHistoryRangeEstimate, crate::objects::error::VeloqError> {
+) -> Result<crate::FfiHistoryRangeEstimate, crate::error::VeloqError> {
     let mut estimate = range_count(conn, from, to)?;
     let left_today = crate::governor::share_left(today.0, today.1).unwrap_or_default();
     estimate.days = crate::governor::days_to_draw(u64::from(estimate.count), allowance, left_today);
@@ -172,18 +124,22 @@ pub(super) fn range_count(
     conn: &rusqlite::Connection,
     from: &str,
     to: &str,
-) -> Result<crate::FfiHistoryRangeEstimate, crate::objects::error::VeloqError> {
-    use crate::objects::error::VeloqError;
+) -> Result<crate::FfiHistoryRangeEstimate, crate::error::VeloqError> {
+    use crate::error::VeloqError;
     let database = |error: rusqlite::Error| VeloqError::database(error.to_string());
     let missing: i64 = conn
         .query_row(
-            "SELECT COUNT(DISTINCT CASE WHEN NOT EXISTS (
+            concat!(
+                "SELECT COUNT(DISTINCT CASE WHEN NOT EXISTS (
                         SELECT 1 FROM activities a
-                         WHERE a.id = c.intervals_id OR a.intervals_id = c.intervals_id)
+                         WHERE a.id = c.intervals_id OR a.id = ",
+                crate::persistence::ride_sources::intervals_holder_sql!("c.intervals_id"),
+                ")
                         THEN c.intervals_id END)
                FROM activity_census c
               WHERE substr(c.start_date_local, 1, 10) >= ?1
-                AND substr(c.start_date_local, 1, 10) < ?2",
+                AND substr(c.start_date_local, 1, 10) < ?2"
+            ),
             rusqlite::params![from, to],
             |row| row.get(0),
         )
@@ -226,12 +182,12 @@ pub(super) fn range_count(
 
 pub(super) fn activity_year_counts(
     conn: &rusqlite::Connection,
-) -> Result<Vec<crate::FfiYearCount>, crate::objects::error::VeloqError> {
+) -> Result<Vec<crate::FfiYearCount>, crate::error::VeloqError> {
     let stored = crate::persistence::settings::setting_from(
         conn,
         crate::objects::sync::ACTIVITY_YEAR_COUNTS_KEY,
     )
-    .map_err(|error| crate::objects::error::VeloqError::database(error.to_string()))?;
+    .map_err(|error| crate::error::VeloqError::database(error.to_string()))?;
     let Some(stored) = stored else {
         return Ok(Vec::new());
     };

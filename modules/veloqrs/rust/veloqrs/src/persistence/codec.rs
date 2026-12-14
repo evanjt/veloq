@@ -27,6 +27,13 @@ const POLYLINE_TAG: u8 = 0xC0;
 /// [`POLYLINE_TAG`] blobs from before it still read, unchecked.
 const POLYLINE_CRC_TAG: u8 = 0xC2;
 
+/// Format tag of a track stored exactly: every point as received, each axis on
+/// the coarsest decimal grid that reproduces its values, and a CRC-32 of the
+/// payload. 0xC5 is msgpack's `bin 16`, which no legacy points blob (always a
+/// sequence) leads with. Tracks are written in this frame; [`POLYLINE_CRC_TAG`]
+/// and [`POLYLINE_TAG`] blobs from before it still read.
+const EXACT_TRACK_TAG: u8 = 0xC5;
+
 /// Format tag of a scalar series blob that ends in a CRC-32 of its payload.
 /// 0xC3 is msgpack's `true`, and no earlier series or postcard frame leads
 /// with it. [`SERIES_TAG`] blobs from before it still read, unchecked.
@@ -190,11 +197,14 @@ fn is_rmp_array_header(b: u8) -> bool {
     matches!(b, 0x90..=0x9f | 0xdc | 0xdd)
 }
 
-/// Write a track the one way tracks are written: quantised, framed, ~3 B/point
-/// against postcard's ~25. Every earlier container still reads,
-/// so no bulk rewrite runs, a row moves when its activity is next stored.
+/// Write a track the one way tracks are written: every point received, in the
+/// exact container, checksummed. Points the detector refuses are kept and
+/// marked unusable, so the athlete's record holds what arrived; readers that
+/// want only usable points read through [`deserialize_points`]. Every earlier
+/// container still reads, so no bulk rewrite runs, a row moves when its
+/// activity is next stored.
 pub fn serialize_track_points(points: &[crate::GpsPoint]) -> Vec<u8> {
-    frame_checked(POLYLINE_CRC_TAG, encode_polyline(&storable(points)))
+    frame_checked(EXACT_TRACK_TAG, encode_exact_track(points))
 }
 
 /// The points of a track the engine will store: the gate the validity mask and
@@ -208,13 +218,12 @@ fn storable(points: &[crate::GpsPoint]) -> Vec<crate::GpsPoint> {
         .collect()
 }
 
-/// The points of an incoming track as the store will hold and return them:
-/// the storable ones, on the grid the quantised container writes. Everything
-/// derived from a track (its bounds, its route signature, its drawn line) is
-/// derived from these, so it is the same value whether it was made as the
-/// track arrived or later from the stored row.
+/// The usable points of an incoming track as the store will hold and return
+/// them. Everything derived from a track (its bounds, its route signature, its
+/// drawn line) is derived from these, so it is the same value whether it was
+/// made as the track arrived or later from the stored row.
 pub fn as_stored(points: &[crate::GpsPoint]) -> Vec<crate::GpsPoint> {
-    quantised(storable(points))
+    storable(points)
 }
 
 /// Whether a stored track blob and an incoming track are the same ground.
@@ -285,6 +294,13 @@ fn quantised(points: Vec<crate::GpsPoint>) -> Vec<crate::GpsPoint> {
 /// Points from a legacy container come back rounded to the quantised grid, so
 /// the read does not depend on whether the row has been rewritten yet.
 pub fn deserialize_points(bytes: &[u8]) -> Result<Vec<crate::GpsPoint>, String> {
+    deserialize_points_received(bytes).map(|points| storable(&points))
+}
+
+/// Every point a stored track holds, the unusable ones included, in the order
+/// received. A point with a coordinate that was not a number reads back as
+/// not a number: it had no value to keep.
+pub fn deserialize_points_received(bytes: &[u8]) -> Result<Vec<crate::GpsPoint>, String> {
     let expand = |compact: Vec<CompactGpsPoint>| -> Vec<crate::GpsPoint> {
         compact
             .into_iter()
@@ -301,6 +317,17 @@ pub fn deserialize_points(bytes: &[u8]) -> Result<Vec<crate::GpsPoint>, String> 
 
     let mut steps: Vec<String> = Vec::new();
     let mut claimed = false;
+
+    if first == EXACT_TRACK_TAG {
+        claimed = true;
+        match unframe_checked(EXACT_TRACK_TAG, bytes) {
+            Ok(payload) => match decode_exact_track(payload) {
+                Some(points) => return Ok(points),
+                None => steps.push("exact track body: malformed stream".to_string()),
+            },
+            Err(reason) => steps.push(reason.to_string()),
+        }
+    }
 
     if let Some(payload) = polyline_payload(bytes) {
         claimed = true;
@@ -605,15 +632,15 @@ const ELE_NONE: u8 = 0;
 const ELE_ALL: u8 = 1;
 const ELE_MIXED: u8 = 2;
 
-fn zigzag(v: i64) -> u64 {
+pub(super) fn zigzag(v: i64) -> u64 {
     ((v << 1) ^ (v >> 63)) as u64
 }
 
-fn unzigzag(v: u64) -> i64 {
+pub(super) fn unzigzag(v: u64) -> i64 {
     ((v >> 1) as i64) ^ -((v & 1) as i64)
 }
 
-fn write_varint(out: &mut Vec<u8>, mut v: u64) {
+pub(super) fn write_varint(out: &mut Vec<u8>, mut v: u64) {
     loop {
         let b = (v & 0x7f) as u8;
         v >>= 7;
@@ -625,7 +652,7 @@ fn write_varint(out: &mut Vec<u8>, mut v: u64) {
     }
 }
 
-fn read_varint(bytes: &[u8], pos: &mut usize) -> Option<u64> {
+pub(super) fn read_varint(bytes: &[u8], pos: &mut usize) -> Option<u64> {
     let mut v = 0u64;
     let mut shift = 0u32;
     loop {
@@ -700,6 +727,203 @@ pub fn encode_polyline(points: &[crate::GpsPoint]) -> Vec<u8> {
         }
     }
     out
+}
+
+/// Axis byte of an exact track: a decimal count up to [`EXACT_MAX_DECIMALS`],
+/// or this marker for values written as eight raw bytes each.
+const AXIS_RAW: u8 = 0xFF;
+const EXACT_MAX_DECIMALS: u8 = 9;
+
+/// Whether `v` reads back as itself from `q / scale`, the same arithmetic the
+/// read applies.
+fn survives_axis(v: f64, scale: f64) -> bool {
+    let q = (v * scale).round();
+    q.abs() < SERIES_MAX_QUANTISED && ((q as i64) as f64 / scale).to_bits() == v.to_bits()
+}
+
+/// The coarsest grid at which every value survives, so a track recorded to
+/// six decimals costs what it did on the fixed grid.
+fn choose_axis(values: impl Iterator<Item = f64> + Clone) -> u8 {
+    (0..=EXACT_MAX_DECIMALS)
+        .find(|&d| {
+            let scale = 10f64.powi(i32::from(d));
+            values.clone().all(|v| survives_axis(v, scale))
+        })
+        .unwrap_or(AXIS_RAW)
+}
+
+/// Whether a point is held with a value: a coordinate that is not a number has
+/// none, and is written as the previous point's.
+fn has_position(p: &crate::GpsPoint) -> bool {
+    p.latitude.is_finite() && p.longitude.is_finite()
+}
+
+fn write_bitmap(out: &mut Vec<u8>, len: usize, set: impl Fn(usize) -> bool) {
+    let mut bitmap = vec![0u8; len.div_ceil(8)];
+    for i in 0..len {
+        if set(i) {
+            bitmap[i / 8] |= 1 << (i % 8);
+        }
+    }
+    out.extend_from_slice(&bitmap);
+}
+
+/// A track with every point as received: the point count, the three axis
+/// grids, the elevation mode (none / all / mixed, with a bitmap), a position
+/// flag (1 when every point has a position, else 0 and a bitmap of the ones
+/// that do), then per point the deltas of the gridded values, or the raw
+/// eight bytes of an axis no grid holds.
+fn encode_exact_track(points: &[crate::GpsPoint]) -> Vec<u8> {
+    let lat_axis = choose_axis(
+        points
+            .iter()
+            .filter(|p| has_position(p))
+            .map(|p| p.latitude),
+    );
+    let lng_axis = choose_axis(
+        points
+            .iter()
+            .filter(|p| has_position(p))
+            .map(|p| p.longitude),
+    );
+    let ele_axis = choose_axis(points.iter().filter_map(known_elevation));
+    let mut out = Vec::new();
+    write_varint(&mut out, points.len() as u64);
+    out.extend_from_slice(&[lat_axis, lng_axis, ele_axis]);
+    let with_ele = points
+        .iter()
+        .filter(|p| known_elevation(p).is_some())
+        .count();
+    let mode = match with_ele {
+        0 => ELE_NONE,
+        n if n == points.len() => ELE_ALL,
+        _ => ELE_MIXED,
+    };
+    out.push(mode);
+    if mode == ELE_MIXED {
+        write_bitmap(&mut out, points.len(), |i| {
+            known_elevation(&points[i]).is_some()
+        });
+    }
+    if points.iter().all(has_position) {
+        out.push(1);
+    } else {
+        out.push(0);
+        write_bitmap(&mut out, points.len(), |i| has_position(&points[i]));
+    }
+    let scale = |axis: u8| 10f64.powi(i32::from(axis));
+    let (mut plat, mut plng, mut pele) = (0i64, 0i64, 0i64);
+    let put = |out: &mut Vec<u8>, axis: u8, v: f64, prev: &mut i64| {
+        if axis == AXIS_RAW {
+            out.extend_from_slice(&v.to_le_bytes());
+        } else {
+            let q = (v * scale(axis)).round() as i64;
+            write_varint(out, zigzag(q - *prev));
+            *prev = q;
+        }
+    };
+    let (mut last_lat, mut last_lng) = (0.0, 0.0);
+    for p in points {
+        if has_position(p) {
+            (last_lat, last_lng) = (p.latitude, p.longitude);
+        }
+        put(&mut out, lat_axis, last_lat, &mut plat);
+        put(&mut out, lng_axis, last_lng, &mut plng);
+        if mode != ELE_NONE
+            && let Some(e) = known_elevation(p)
+        {
+            put(&mut out, ele_axis, e, &mut pele);
+        }
+    }
+    out
+}
+
+/// Decode [`encode_exact_track`] output. `None` on any truncated or malformed
+/// stream; never panics on foreign bytes.
+fn decode_exact_track(bytes: &[u8]) -> Option<Vec<crate::GpsPoint>> {
+    let mut pos = 0usize;
+    let n = usize::try_from(read_varint(bytes, &mut pos)?).ok()?;
+    if n > max_points_in(bytes.len().saturating_sub(pos)) {
+        return None;
+    }
+    let axes = bytes.get(pos..pos + 3)?;
+    let (lat_axis, lng_axis, ele_axis) = (axes[0], axes[1], axes[2]);
+    pos += 3;
+    if [lat_axis, lng_axis, ele_axis]
+        .iter()
+        .any(|&a| a != AXIS_RAW && a > EXACT_MAX_DECIMALS)
+    {
+        return None;
+    }
+    let mode = *bytes.get(pos)?;
+    pos += 1;
+    if mode > ELE_MIXED {
+        return None;
+    }
+    let take_bitmap = |pos: &mut usize| -> Option<&[u8]> {
+        let len = n.div_ceil(8);
+        let slice = bytes.get(*pos..*pos + len)?;
+        *pos += len;
+        Some(slice)
+    };
+    let ele_bitmap: &[u8] = if mode == ELE_MIXED {
+        take_bitmap(&mut pos)?
+    } else {
+        &[]
+    };
+    let position_bitmap: Option<&[u8]> = match *bytes.get(pos)? {
+        1 => {
+            pos += 1;
+            None
+        }
+        0 => {
+            pos += 1;
+            Some(take_bitmap(&mut pos)?)
+        }
+        _ => return None,
+    };
+    let get = |axis: u8, prev: &mut i64, pos: &mut usize| -> Option<f64> {
+        if axis == AXIS_RAW {
+            let raw = bytes.get(*pos..*pos + 8)?;
+            *pos += 8;
+            Some(f64::from_le_bytes(raw.try_into().ok()?))
+        } else {
+            *prev = prev.checked_add(unzigzag(read_varint(bytes, pos)?))?;
+            Some(*prev as f64 / 10f64.powi(i32::from(axis)))
+        }
+    };
+    let mut points = Vec::with_capacity(n.min(POLYLINE_RESERVE_CAP));
+    let (mut lat, mut lng, mut ele) = (0i64, 0i64, 0i64);
+    for i in 0..n {
+        let latitude = get(lat_axis, &mut lat, &mut pos)?;
+        let longitude = get(lng_axis, &mut lng, &mut pos)?;
+        let has_ele = match mode {
+            ELE_ALL => true,
+            ELE_MIXED => ele_bitmap[i / 8] & (1 << (i % 8)) != 0,
+            _ => false,
+        };
+        let elevation = if has_ele {
+            Some(get(ele_axis, &mut ele, &mut pos)?)
+        } else {
+            None
+        };
+        // A point that never had a position was written as its neighbour's.
+        let positioned = position_bitmap.is_none_or(|b| b[i / 8] & (1 << (i % 8)) != 0);
+        points.push(if positioned {
+            crate::GpsPoint {
+                latitude,
+                longitude,
+                elevation,
+            }
+        } else {
+            crate::GpsPoint {
+                latitude: f64::NAN,
+                longitude: f64::NAN,
+                elevation,
+            }
+        });
+    }
+    (pos == bytes.len()).then_some(points)
 }
 
 /// Degrees to whole units in a packed line: 1e-5 degree, about 1.1 m.
@@ -778,6 +1002,13 @@ pub fn unpack_line(packed: &[i32]) -> Option<Vec<crate::GpsPoint>> {
 /// container whose header does not say (a legacy one), which the caller
 /// decodes.
 pub fn track_blob_carries_elevation(bytes: &[u8]) -> Option<bool> {
+    if bytes.first() == Some(&EXACT_TRACK_TAG) {
+        let payload = unframe_checked(EXACT_TRACK_TAG, bytes).ok()?;
+        let mut pos = 0usize;
+        let count = read_varint(payload, &mut pos)?;
+        let mode = *payload.get(pos + 3)?;
+        return Some(count > 0 && mode != ELE_NONE);
+    }
     let payload = polyline_payload(bytes)?.ok()?;
     let mut pos = 0usize;
     let count = read_varint(payload, &mut pos)?;
@@ -922,6 +1153,144 @@ pub fn encode_series(values: &[Option<f64>], scale: f64) -> Vec<u8> {
     frame_checked(SERIES_CRC_TAG, body)
 }
 
+/// Framed tag for a series stored as raw floats, for samples no power-of-ten
+/// scale holds exactly.
+const SERIES_FLOAT_TAG: u8 = 0xC4;
+
+/// Largest decimal count the quantised form is tried at, and the largest
+/// quantised magnitude a sample may take: an `f64` holds every integer below
+/// 2^53.
+const SERIES_MAX_DECIMALS: i32 = 9;
+const SERIES_MAX_QUANTISED: f64 = 9_007_199_254_740_992.0;
+
+/// A series stored so every sample reads back as the value it had, whatever
+/// the kind. The smallest power of ten at which every sample survives the
+/// quantised form's own read is used; when none does, a sample that is the
+/// shortest decimal of a 32-bit float (what the server sends) is stored as
+/// that float's four bytes, and anything else as its eight. The result is
+/// proved by decoding it, never trusted from the scale.
+///
+/// A sample that is not finite is a gap: it has no value to keep.
+pub fn encode_series_exact(values: &[Option<f64>]) -> Vec<u8> {
+    let values: Vec<Option<f64>> = values.iter().map(|v| v.filter(|x| x.is_finite())).collect();
+    for decimals in 0..=SERIES_MAX_DECIMALS {
+        let scale = 10f64.powi(decimals);
+        if values.iter().flatten().all(|&v| survives_scale(v, scale)) {
+            let blob = encode_series(&values, scale);
+            if decodes_to(&blob, &values) {
+                return blob;
+            }
+        }
+    }
+    let wide = !values.iter().flatten().all(|&v| is_shortest_f32(v));
+    let blob = encode_float_series(&values, wide);
+    debug_assert!(decodes_to(&blob, &values));
+    blob
+}
+
+fn survives_scale(v: f64, scale: f64) -> bool {
+    let q = (v * scale).round();
+    q.abs() < SERIES_MAX_QUANTISED && ((q as i64) as f64 / scale).to_bits() == v.to_bits()
+}
+
+/// The shortest decimal of the sample's 32-bit float, read back as a 64-bit
+/// one, is the sample.
+fn is_shortest_f32(v: f64) -> bool {
+    f32_wire_value(v as f32).to_bits() == v.to_bits()
+}
+
+fn f32_wire_value(f: f32) -> f64 {
+    format!("{f}").parse::<f64>().unwrap_or(f64::NAN)
+}
+
+fn decodes_to(blob: &[u8], values: &[Option<f64>]) -> bool {
+    decode_series(blob).is_some_and(|back| {
+        back.len() == values.len()
+            && back
+                .iter()
+                .zip(values)
+                .all(|(a, b)| a.map(f64::to_bits) == b.map(f64::to_bits))
+    })
+}
+
+fn encode_float_series(values: &[Option<f64>], wide: bool) -> Vec<u8> {
+    let mut body = Vec::new();
+    write_varint(&mut body, values.len() as u64);
+    body.push(if wide { 8 } else { 4 });
+    let present = values.iter().filter(|v| v.is_some()).count();
+    let mode = match present {
+        0 => SERIES_NONE,
+        n if n == values.len() => SERIES_ALL,
+        _ => SERIES_MIXED,
+    };
+    body.push(mode);
+    if mode == SERIES_MIXED {
+        let mut bitmap = vec![0u8; values.len().div_ceil(8)];
+        for (i, v) in values.iter().enumerate() {
+            if v.is_some() {
+                bitmap[i / 8] |= 1 << (i % 8);
+            }
+        }
+        body.extend_from_slice(&bitmap);
+    }
+    for v in values.iter().flatten() {
+        if wide {
+            body.extend_from_slice(&v.to_le_bytes());
+        } else {
+            body.extend_from_slice(&(*v as f32).to_le_bytes());
+        }
+    }
+    frame_checked(SERIES_FLOAT_TAG, body)
+}
+
+fn decode_float_series(bytes: &[u8]) -> Option<Vec<Option<f64>>> {
+    let body = unframe_checked(SERIES_FLOAT_TAG, bytes).ok()?;
+    let mut pos = 0usize;
+    let n = usize::try_from(read_varint(body, &mut pos)?).ok()?;
+    let width = usize::from(*body.get(pos)?);
+    if width != 4 && width != 8 {
+        return None;
+    }
+    let mode = *body.get(pos + 1)?;
+    pos += 2;
+    if mode == SERIES_NONE {
+        if n > SERIES_NONE_MAX_SAMPLES || pos != body.len() {
+            return None;
+        }
+    } else if n > body.len().saturating_sub(pos).saturating_mul(8) {
+        return None;
+    }
+    let bitmap: &[u8] = if mode == SERIES_MIXED {
+        let len = n.div_ceil(8);
+        let slice = body.get(pos..pos + len)?;
+        pos += len;
+        slice
+    } else {
+        &[]
+    };
+    let mut out = Vec::with_capacity(n.min(POLYLINE_RESERVE_CAP));
+    for i in 0..n {
+        let present = match mode {
+            SERIES_ALL => true,
+            SERIES_NONE => false,
+            SERIES_MIXED => bitmap.get(i / 8).is_some_and(|b| b & (1 << (i % 8)) != 0),
+            _ => return None,
+        };
+        if !present {
+            out.push(None);
+            continue;
+        }
+        let raw = body.get(pos..pos + width)?;
+        pos += width;
+        out.push(Some(if width == 8 {
+            f64::from_le_bytes(raw.try_into().ok()?)
+        } else {
+            f32_wire_value(f32::from_le_bytes(raw.try_into().ok()?))
+        }));
+    }
+    (pos == body.len()).then_some(out)
+}
+
 /// Decode one stored row of `activity_streams`: [`decode_series`], and a row
 /// that does not decode is noted as owed a repair. The read every reader of
 /// that table goes through.
@@ -942,11 +1311,68 @@ pub(crate) fn decode_stored_series(
     decoded
 }
 
+/// Framed tag for a list-valued series: one container holding the per-sample
+/// counts and the flattened members. Distinct from every scalar series tag, so
+/// [`decode_series`] reads it as foreign rather than as a series of numbers.
+const SERIES_LIST_TAG: u8 = 0xC5;
+
+/// Pack a series whose samples are lists of numbers. A sample's count is `None`
+/// for a null sample and `Some(0)` for an empty list, so both read back as they
+/// arrived; the members of every list follow one another in a second series.
+/// Both go through [`encode_series_exact`].
+pub fn encode_list_series(samples: &[Option<Vec<f64>>]) -> Vec<u8> {
+    let counts: Vec<Option<f64>> = samples
+        .iter()
+        .map(|s| s.as_ref().map(|l| l.len() as f64))
+        .collect();
+    let members: Vec<Option<f64>> = samples
+        .iter()
+        .flatten()
+        .flatten()
+        .map(|v| Some(*v))
+        .collect();
+    let counts = encode_series_exact(&counts);
+    let members = encode_series_exact(&members);
+    let mut body = Vec::new();
+    write_varint(&mut body, counts.len() as u64);
+    body.extend_from_slice(&counts);
+    body.extend_from_slice(&members);
+    frame_checked(SERIES_LIST_TAG, body)
+}
+
+/// Decode [`encode_list_series`] output. `None` on anything truncated,
+/// malformed, or not a list series; never panics on foreign bytes.
+pub fn decode_list_series(bytes: &[u8]) -> Option<Vec<Option<Vec<f64>>>> {
+    let body = unframe_checked(SERIES_LIST_TAG, bytes).ok()?;
+    let mut pos = 0usize;
+    let counts_len = usize::try_from(read_varint(body, &mut pos)?).ok()?;
+    let counts = decode_series(body.get(pos..pos.checked_add(counts_len)?)?)?;
+    let members = decode_series(&body[pos + counts_len..])?;
+    let mut members = members.into_iter();
+    let mut out = Vec::with_capacity(counts.len());
+    for count in counts {
+        out.push(match count {
+            None => None,
+            Some(n) if n >= 0.0 && n.fract() == 0.0 => {
+                let n = n as usize;
+                let list: Vec<f64> = members.by_ref().take(n).flatten().collect();
+                if list.len() != n {
+                    return None;
+                }
+                Some(list)
+            }
+            Some(_) => return None,
+        });
+    }
+    members.next().is_none().then_some(out)
+}
+
 /// Decode [`encode_series`] output. `None` on anything truncated, malformed or
 /// not a series blob; never panics on foreign bytes.
 pub fn decode_series(bytes: &[u8]) -> Option<Vec<Option<f64>>> {
-    let body = match bytes.first()? {
-        &SERIES_CRC_TAG => unframe_checked(SERIES_CRC_TAG, bytes).ok()?,
+    let body = match *bytes.first()? {
+        SERIES_FLOAT_TAG => return decode_float_series(bytes),
+        SERIES_CRC_TAG => unframe_checked(SERIES_CRC_TAG, bytes).ok()?,
         _ => unframe(SERIES_TAG, bytes)?,
     };
     let mut pos = 0usize;
@@ -1013,6 +1439,28 @@ mod tests {
     /// Expected behaviour: a packed line reads back to the points within 1e-5 degree and 1 m,
     /// a line with no elevation packs two values a point, a missing elevation repeats the one
     /// before it, an empty line packs its header alone, and a foreign array reads as `None`.
+    /// Expected behaviour: a list series reads back sample for sample, null and
+    /// empty kept apart; a scalar reader refuses it and a torn one is `None`.
+    #[test]
+    fn a_list_series_reads_back_exactly() {
+        let samples = vec![
+            Some(vec![812.0, 799.0]),
+            None,
+            Some(vec![]),
+            Some(vec![805.5]),
+        ];
+        let blob = encode_list_series(&samples);
+        assert_eq!(decode_list_series(&blob), Some(samples));
+        assert_eq!(decode_series(&blob), None);
+        assert_eq!(decode_list_series(&blob[..blob.len() - 3]), None);
+        assert_eq!(decode_list_series(&encode_list_series(&[])), Some(vec![]));
+        let all_null = vec![None, None];
+        assert_eq!(
+            decode_list_series(&encode_list_series(&all_null)),
+            Some(all_null)
+        );
+    }
+
     #[test]
     fn a_packed_line_reads_back_and_a_foreign_array_does_not() {
         let line = [
@@ -1072,7 +1520,7 @@ mod tests {
             pt(46.123556, 7.654221, None),
         ];
         let blob = serialize_track_points(&points);
-        assert_eq!(blob[0], POLYLINE_CRC_TAG);
+        assert_eq!(blob[0], EXACT_TRACK_TAG);
         assert_eq!(deserialize_points(&blob).unwrap(), points);
     }
 
@@ -1311,11 +1759,12 @@ mod tests {
         ));
     }
 
-    /// A point the detector would refuse never reaches a stored track, and a
-    /// track that differs only by such points is the same ground.
+    /// A point the detector would refuse is kept in the stored track but is
+    /// never returned to a reader of usable points, and a track that differs
+    /// only by such points is the same ground.
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_stored_track_holds_only_storable_points() {
+    fn a_stored_track_returns_only_storable_points() {
         let good = [pt(46.1, 7.2, Some(10.0)), pt(46.2, 7.3, Some(11.0))];
         let noisy = [
             good[0],
@@ -1325,12 +1774,64 @@ mod tests {
             good[1],
         ];
         let blob = serialize_track_points(&noisy);
-        assert_eq!(blob, serialize_track_points(&good));
-        assert_eq!(deserialize_points(&blob).unwrap().len(), 2);
+        assert_eq!(deserialize_points(&blob).unwrap(), good);
+        assert_eq!(deserialize_points_received(&blob).unwrap().len(), 5);
         assert!(track_matches(&blob, &noisy));
-        assert!(
-            serialize_track_points(&[pt(f64::INFINITY, 0.0, None)]) == serialize_track_points(&[])
-        );
+        assert!(track_matches(&blob, &good));
+        let only_unusable = serialize_track_points(&[pt(f64::INFINITY, 0.0, None)]);
+        assert!(deserialize_points(&only_unusable).unwrap().is_empty());
+    }
+
+    /// Scenario: a track holds finer coordinates than 1e-6 degrees and 0.1 m,
+    /// and a point the detector refuses.
+    /// Expected behaviour: the stored track reads back every point received,
+    /// bit for bit, and the usable reader still returns only the usable ones.
+    #[test]
+    fn a_stored_track_reads_back_every_point_as_received() {
+        let received = [
+            pt(46.5197123, 6.6323419, Some(412.37)),
+            pt(91.0, 7.25, Some(5.0)),
+            pt(46.51971234, -0.124847524, None),
+            pt(f64::NAN, 7.0, None),
+            pt(46.5197129, 6.6323422, Some(412.4)),
+        ];
+        let blob = serialize_track_points(&received);
+        let all = deserialize_points_received(&blob).unwrap();
+        assert_eq!(all.len(), received.len());
+        for (read, sent) in all.iter().zip(&received) {
+            if sent.latitude.is_finite() && sent.longitude.is_finite() {
+                assert_eq!(read.latitude.to_bits(), sent.latitude.to_bits());
+                assert_eq!(read.longitude.to_bits(), sent.longitude.to_bits());
+                assert_eq!(
+                    read.elevation.map(f64::to_bits),
+                    sent.elevation.map(f64::to_bits)
+                );
+            }
+        }
+        let usable = deserialize_points(&blob).unwrap();
+        assert_eq!(usable.len(), 3);
+        assert_eq!(usable[0], received[0]);
+        assert_eq!(usable[2], received[4]);
+    }
+
+    #[test]
+    fn a_track_on_a_coarse_grid_stays_compact_and_a_flipped_bit_is_refused() {
+        let line: Vec<GpsPoint> = (0..200)
+            .map(|i| {
+                pt(
+                    46.0 + f64::from(i) * 1e-4,
+                    6.0 + f64::from(i) * 1e-4,
+                    Some(400.0),
+                )
+            })
+            .collect();
+        let blob = serialize_track_points(&line);
+        assert!(blob.len() < line.len() * 5, "{} B", blob.len());
+        assert_eq!(deserialize_points(&blob).unwrap(), line);
+        let mut torn = blob.clone();
+        torn[blob.len() / 2] ^= 0x10;
+        assert!(deserialize_points(&torn).is_err());
+        assert!(deserialize_points(&blob[..blob.len() - 1]).is_err());
     }
 
     #[test]
@@ -1862,6 +2363,71 @@ mod tests {
                 assert_eq!(decode_polyline(&case.bytes[..cut]), None, "{}", case.name);
             }
         }
+    }
+
+    /// Scenario: the store keeps the athlete's series, and a value finer than
+    /// the kind's old fixed scale (an altitude to the centimetre, a ratio of
+    /// many decimals) was rounded away.
+    ///
+    /// Expected behaviour: every kind reads back bit for bit.
+    #[test]
+    fn stored_series_read_back_exactly_for_every_kind() {
+        let fine = [Some(412.37), Some(413.0), None, Some(22.45)];
+        let wide = [Some(5.9001486e-5_f32 as f64), None, Some(0.1_f32 as f64)];
+        let wide: Vec<Option<f64>> = wide
+            .iter()
+            .map(|v| v.map(|x| format!("{}", x as f32).parse::<f64>().unwrap()))
+            .collect();
+        let local = [Some(1.0 / 3.0), Some(-2.5e-12), None];
+        for kind in [
+            "altitude",
+            "w_bal",
+            "an_unknown_kind",
+            "distance",
+            "heartrate",
+        ] {
+            for values in [&fine[..], &wide[..], &local[..], &[][..], &[None, None][..]] {
+                let blob = encode_series_exact(values);
+                let back = decode_series(&blob).expect(kind);
+                assert_eq!(back.len(), values.len(), "{kind}");
+                for (a, b) in values.iter().zip(&back) {
+                    assert_eq!(
+                        a.map(f64::to_bits),
+                        b.map(f64::to_bits),
+                        "{kind} {values:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Expected behaviour: a series whole at a coarse scale keeps the compact
+    /// quantised form, so exactness costs nothing where nothing is lost.
+    #[test]
+    fn a_series_exact_at_a_coarse_scale_stays_quantised() {
+        let hr: Vec<Option<f64>> = (0..50).map(|i| Some(f64::from(100 + i % 7))).collect();
+        assert_eq!(encode_series_exact(&hr), encode_series(&hr, 1.0));
+        let alt = [Some(412.3), Some(413.0), Some(22.4)];
+        assert_eq!(encode_series_exact(&alt), encode_series(&alt, 10.0));
+    }
+
+    /// Expected behaviour: blobs written before the exact form, in either
+    /// framing, still decode to what they held.
+    #[test]
+    fn series_blobs_from_before_the_exact_form_still_decode() {
+        let values = vec![Some(100.0), None, Some(101.0)];
+        let mut body = Vec::new();
+        write_varint(&mut body, 3);
+        write_varint(&mut body, 1);
+        body.push(SERIES_MIXED);
+        body.push(0b101);
+        write_varint(&mut body, zigzag(100));
+        write_varint(&mut body, zigzag(1));
+        assert_eq!(
+            decode_series(&frame(SERIES_TAG, body)),
+            Some(values.clone())
+        );
+        assert_eq!(decode_series(&encode_series(&values, 1.0)), Some(values));
     }
 
     #[derive(Deserialize)]

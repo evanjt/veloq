@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { FfiMaxHrSource, type HrZoneBand } from 'veloqrs';
 import { EmptyState } from '@/shared/ui';
 import { formatHeartRateRange } from '@/shared/format/format';
-import { ZoneTimeCard } from './ZoneTimeCard';
+import { navigateTo } from '@/shared/app/navigation';
+import { ZoneTimeCard, type ZoneTimeNote } from './ZoneTimeCard';
 
 interface HRZonesChartProps {
   /** The bands and time in each, resolved by the engine with the live classifier */
@@ -37,13 +38,19 @@ export function HRZonesChart({
   }
 
   let headerLabel: string | undefined;
-  let notes: string[] | undefined;
+  let notes: ZoneTimeNote[] | undefined;
   if (maxHR !== undefined && maxHrSource === FfiMaxHrSource.ActivityZones) {
     headerLabel = t('activity.zoneMaxFromActivity', { value: maxHR });
   } else if (maxHR !== undefined && maxHrSource === FfiMaxHrSource.SportSettings) {
     headerLabel = t('activity.zoneMaxFromSettings', { value: maxHR });
   } else if (maxHR !== undefined && maxHrSource === FfiMaxHrSource.Default) {
-    notes = [t('activity.zoneMaxDefault', { value: maxHR }), t('activity.zoneMaxDefaultHint')];
+    notes = [
+      t('activity.zoneMaxDefault', { value: maxHR }),
+      {
+        text: t('activity.zoneMaxDefaultHint'),
+        onPress: () => navigateTo('/athlete-thresholds'),
+      },
+    ];
   }
 
   return (

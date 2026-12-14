@@ -789,6 +789,7 @@ const mockStatus = {
   ridesTotal: 12,
   ridesBackedUp: 12,
   monthsPending: 0,
+  wellnessWrittenAt: null,
 };
 
 async function renderPart(part?: 'destinations' | 'export' | 'restore') {
@@ -1935,18 +1936,23 @@ describe('BackupSection', () => {
     });
 
     describe('one layout', () => {
-      const explanations = ['backup.restoreInfo', 'backup.exportInfo'];
+      // What an export holds is the one explanation drawn as text, above its button, and the case
+      // under "says what the export holds" pins it there.
+      const explanations = ['backup.restoreInfo'];
 
-      vaultIt('draws no explanation inline, only labels and states', async () => {
-        await render(<BackupSection part="all" />);
+      vaultIt(
+        'draws no explanation inline but the export one, only labels and states',
+        async () => {
+          await render(<BackupSection part="all" />);
 
-        for (const key of explanations) {
-          expect(screen.queryByText(new RegExp(`^${key}`))).toBeNull();
+          for (const key of explanations) {
+            expect(screen.queryByText(new RegExp(`^${key}`))).toBeNull();
+          }
+          expect(screen.queryByTestId('backup-not-encrypted-notice')).toBeNull();
+          expect(screen.queryByTestId('backup-automatic-restore-path')).toBeNull();
+          expect(screen.queryByTestId('backup-manual-restore-path')).toBeNull();
         }
-        expect(screen.queryByTestId('backup-not-encrypted-notice')).toBeNull();
-        expect(screen.queryByTestId('backup-automatic-restore-path')).toBeNull();
-        expect(screen.queryByTestId('backup-manual-restore-path')).toBeNull();
-      });
+      );
 
       vaultIt(
         'says at the top of the section what automatic backup keeps, under the switch',
@@ -2574,11 +2580,13 @@ vaultDescribe('backupSummary', () => {
   it('lists Restore, Destinations and Export as rows, each its own page', async () => {
     await renderPart();
 
-    expect(screen.getByTestId('backup-restore-row')).toHaveTextContent(/^backup\.sectionRestore$/);
+    expect(screen.getByTestId('backup-restore-row')).toHaveTextContent(
+      /^(backup\.sectionRestore)+$/
+    );
     expect(screen.getByTestId('backup-destinations-row')).toHaveTextContent(
       /backup\.sectionDestinations/
     );
-    expect(screen.getByTestId('backup-export-row')).toHaveTextContent(/^backup\.sectionExport$/);
+    expect(screen.getByTestId('backup-export-row')).toHaveTextContent(/^(backup\.sectionExport)+$/);
     expect(screen.queryByTestId('backup-more-row')).toBeNull();
   });
 

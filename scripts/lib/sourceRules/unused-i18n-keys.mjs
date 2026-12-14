@@ -135,7 +135,7 @@ const DYNAMIC_KEYS = [
   'connectPage.calendar.category.target',
   'connectPage.calendar.category.season',
   'connectPage.calendar.category.other',
-  // `label()` in DetailPanels.tsx prefixes these literals, and takes the three directions.
+  // `label()` in DetailPanels.tsx prefixes these literals.
   'connectPage.panels.years',
   'connectPage.panels.year',
   'connectPage.panels.passes',
@@ -151,9 +151,6 @@ const DYNAMIC_KEYS = [
   'connectPage.panels.correlation',
   'connectPage.panels.pairs',
   'connectPage.panels.efficiency',
-  'connectPage.panels.improving',
-  'connectPage.panels.flat',
-  'connectPage.panels.worsening',
   'connectPage.panels.hrChange',
   'connectPage.panels.efforts',
   'connectPage.panels.experimental',
@@ -200,7 +197,8 @@ function libraryStatusKeys(sources) {
   });
 }
 
-const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;
+// A cardinal form, or an ordinal one (`_ordinal_one`) that `ordinal: true` selects.
+const PLURAL_SUFFIX = /(?:_ordinal)?_(zero|one|two|few|many|other)$/;
 
 function leafKeys(obj, prefix = '') {
   const keys = [];
@@ -240,7 +238,7 @@ export default {
       DYNAMIC_PREFIXES.some((prefix) => key.startsWith(prefix));
     return leafKeys(JSON.parse(reference)).filter((key) => {
       if (reached(key)) return false;
-      const base = key.replace(PLURAL_SUFFIX, '');
+      const base = key.replace(PLURAL_SUFFIX, '').replace(/_ordinal$/, '');
       return base === key || !reached(base);
     });
   },

@@ -12,6 +12,8 @@ import {
   sectionSortFor,
   sectionFiltersFor,
   sectionCountsOf,
+  changedFromDefault,
+  hidesBeyondDefault,
   rowProximity,
   DEFAULT_SECTION_HIDE_FLAGS,
   type RoutesSortOption,
@@ -50,7 +52,13 @@ describe('routesScreenQuery', () => {
 
   it('carries all four hide flags, not just the ones the default sets', () => {
     expect(
-      sectionFiltersFor({ custom: true, auto: false, disabled: true, unaccepted: true })
+      sectionFiltersFor({
+        custom: true,
+        auto: false,
+        disabled: true,
+        unaccepted: true,
+        wellnessLinks: false,
+      })
     ).toEqual({
       hideCustom: true,
       hideAuto: false,
@@ -59,7 +67,33 @@ describe('routesScreenQuery', () => {
       onlyUnaccepted: false,
       recentRecordDays: 0,
       recentRecordMinOutings: 0,
+      onlyWellnessLinks: false,
+      markWellnessLinks: false,
     });
+  });
+
+  it('asks for the wellness narrowing and the row marks only while the card shows', () => {
+    const narrowed = { ...DEFAULT_SECTION_HIDE_FLAGS, wellnessLinks: true };
+
+    expect(sectionFiltersFor(narrowed, true)).toMatchObject({
+      onlyWellnessLinks: true,
+      markWellnessLinks: true,
+    });
+    expect(sectionFiltersFor(DEFAULT_SECTION_HIDE_FLAGS, true)).toMatchObject({
+      onlyWellnessLinks: false,
+      markWellnessLinks: true,
+    });
+    // A switch left on from before the card was hidden narrows nothing.
+    expect(sectionFiltersFor(narrowed, false)).toMatchObject({
+      onlyWellnessLinks: false,
+      markWellnessLinks: false,
+    });
+    expect(sectionFiltersFor(narrowed)).toMatchObject({ onlyWellnessLinks: false });
+  });
+
+  it('counts the wellness narrowing among the filters the athlete set', () => {
+    expect(changedFromDefault({ ...DEFAULT_SECTION_HIDE_FLAGS, wellnessLinks: true })).toBe(1);
+    expect(hidesBeyondDefault({ ...DEFAULT_SECTION_HIDE_FLAGS, wellnessLinks: true })).toBe(true);
   });
 
   it('hides retired sections by default and nothing else', () => {
@@ -71,6 +105,8 @@ describe('routesScreenQuery', () => {
       onlyUnaccepted: false,
       recentRecordDays: 0,
       recentRecordMinOutings: 0,
+      onlyWellnessLinks: false,
+      markWellnessLinks: false,
     });
   });
 

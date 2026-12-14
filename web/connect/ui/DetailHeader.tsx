@@ -9,6 +9,7 @@ import { Group } from '@mantine/core';
 import type { ReactNode } from 'react';
 
 import { usePageActionsRegistered } from '../paletteActions';
+import { BackLink } from './BackLink';
 import { ActionLink } from './Button';
 import { Menu, type MenuItem } from './Menu';
 import { orderedMenu, type MenuGroups } from './menuGroups';
@@ -53,6 +54,7 @@ function FactsHeader(props: Facts) {
   const facts = props.facts.filter((fact): fact is string => Boolean(fact));
   return (
     <header className="detail-head">
+      <BackLink />
       <p className="detail-facts">
         {facts.join(' · ')}
         {props.provenance ? <span className="detail-provenance">{props.provenance}</span> : null}
@@ -77,6 +79,7 @@ function MetaHeader(props: Meta) {
   );
   return (
     <header id={props.id} data-kit="detail-header">
+      <BackLink />
       <span data-kit="detail-glyph">{props.glyph}</span>
       <div data-kit="detail-meta">
         <p id={props.metaId}>{props.meta}</p>

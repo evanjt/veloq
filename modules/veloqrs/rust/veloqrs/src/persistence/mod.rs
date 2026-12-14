@@ -29,7 +29,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 #[cfg(test)]
 use crate::GpsPoint;
-use crate::objects::error::VeloqError;
+use crate::error::VeloqError;
 use crate::sections::SectionSummary;
 use crate::{
     ActivityMatchInfo, ActivityMetrics, Bounds, FrequentSection, MatchConfig, RouteGroup,
@@ -37,7 +37,7 @@ use crate::{
 };
 use lru::LruCache;
 use rstar::{AABB, RTree, RTreeObject};
-use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
+use rusqlite::{Connection, Result as SqlResult, params};
 use std::sync::LazyLock;
 
 /// How many section performance results the engine keeps warm.
@@ -82,6 +82,8 @@ pub(crate) mod empty_reason;
 pub(crate) mod export;
 pub(crate) mod file_lock;
 pub mod file_track_checks;
+pub mod fit_columns;
+pub mod health_columns;
 pub use file_track_checks::FileTrackCheck;
 pub(crate) mod archive_import;
 pub mod body_check;
@@ -96,6 +98,7 @@ pub(crate) mod fitness;
 pub mod import_runs;
 pub(crate) mod indicators;
 pub mod job_runs;
+pub(crate) mod kept_ids;
 pub use library::sources as library_sources;
 pub mod link;
 pub(crate) use link::endpoints as link_endpoints;
@@ -108,6 +111,7 @@ pub(crate) mod health_session;
 pub(crate) mod line_simplify;
 #[cfg(feature = "lock-trace")]
 pub(crate) mod lock_trace;
+pub mod manual_entries;
 pub(crate) mod nearby_routes;
 pub(crate) mod new_ground;
 pub(crate) mod read_cache;
@@ -116,8 +120,11 @@ pub(crate) mod record_backup;
 pub(crate) mod record_restore;
 pub mod recordings;
 pub(crate) mod records;
+pub(crate) mod ride_door;
 pub mod ride_identity;
+pub(crate) mod ride_rows;
 pub mod ride_sources;
+pub mod ride_uploads;
 pub mod saved_views;
 pub mod seal;
 pub(crate) mod under_point;
@@ -152,6 +159,7 @@ pub(crate) mod threshold_history;
 pub use routes::RouteNameError;
 pub use sections::SectionNameError;
 pub use sections::conditioning::{DetectionSuspendGuard, detection_suspended, suspend_detection};
+pub mod profile;
 pub mod settings;
 pub(crate) mod settings_conn;
 pub mod streams;
@@ -172,7 +180,9 @@ pub use strength::{live as strength_live, sessions as strength_sessions};
 pub(crate) use strength::{saved as strength_saved, signature as strength_signature};
 pub mod tiles;
 pub mod wellness;
+pub mod wellness_order;
 pub(crate) mod wellness_resolve;
+pub(crate) mod wellness_store;
 
 // ============================================================================
 // Name Translation Support
@@ -855,6 +865,44 @@ pub(crate) fn in_write_txn<T>(
     }
 }
 
+/// A write transaction held as a value, for a write whose body returns early
+/// or borrows the connection through it. It begins through
+/// [`begin_write_txn`], so inside a transaction already open it is a
+/// savepoint that commits with the outer one, and it rolls back when dropped
+/// uncommitted. It dereferences to the connection.
+pub(crate) struct WriteTxn<'a> {
+    conn: &'a Connection,
+    open: bool,
+}
+
+impl<'a> WriteTxn<'a> {
+    pub(crate) fn begin(conn: &'a Connection) -> SqlResult<Self> {
+        begin_write_txn(conn)?;
+        Ok(Self { conn, open: true })
+    }
+
+    pub(crate) fn commit(mut self) -> SqlResult<()> {
+        self.open = false;
+        commit_write_txn(self.conn)
+    }
+}
+
+impl std::ops::Deref for WriteTxn<'_> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        self.conn
+    }
+}
+
+impl Drop for WriteTxn<'_> {
+    fn drop(&mut self) {
+        if self.open {
+            rollback_write_txn(self.conn);
+        }
+    }
+}
+
 static GROUPS_DIRTY_FOR_READERS: AtomicBool = AtomicBool::new(false);
 static SECTIONS_DIRTY_FOR_READERS: AtomicBool = AtomicBool::new(false);
 static SIGNATURE_CACHE_LEN_FOR_READERS: AtomicU32 = AtomicU32::new(0);
@@ -913,37 +961,18 @@ impl PersistentEngine {
         work: impl FnOnce(&mut Self) -> Result<T, String>,
     ) -> Result<T, String> {
         let nested = !self.db.is_autocommit();
-        self.db
-            .execute_batch(if nested {
-                "SAVEPOINT veloq_nested_write"
-            } else {
-                "BEGIN IMMEDIATE"
-            })
+        begin_write_txn(&self.db)
             .map_err(|e| format!("Failed to open the write transaction: {}", e))?;
         match work(self) {
             Ok(value) => {
-                if nested {
-                    if let Err(error) = self
-                        .db
-                        .execute_batch("RELEASE SAVEPOINT veloq_nested_write")
-                    {
-                        let _ = self.db.execute_batch(
-                            "ROLLBACK TO SAVEPOINT veloq_nested_write; RELEASE SAVEPOINT veloq_nested_write",
-                        );
-                        return Err(format!("Failed to commit: {}", error));
-                    }
-                } else {
+                if !nested {
                     self.refresh_section_rank_inputs();
-                    commit_write_txn(&self.db).map_err(|e| format!("Failed to commit: {}", e))?;
                 }
+                commit_write_txn(&self.db).map_err(|e| format!("Failed to commit: {}", e))?;
                 Ok(value)
             }
             Err(e) => {
-                let _ = self.db.execute_batch(if nested {
-                    "ROLLBACK TO SAVEPOINT veloq_nested_write; RELEASE SAVEPOINT veloq_nested_write"
-                } else {
-                    "ROLLBACK"
-                });
+                rollback_write_txn(&self.db);
                 Err(e)
             }
         }
@@ -1198,7 +1227,7 @@ impl PersistentEngine {
         posted: Option<(&str, &str)>,
         kept: i64,
     ) -> SqlResult<()> {
-        let tx = self.db.transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         tx.execute(
             "INSERT INTO push_runs (ts, activity_id, outcome, detail, posted_title, posted_body)
              VALUES (strftime('%s', 'now'), ?, ?, ?, ?, ?)",
@@ -1248,9 +1277,7 @@ impl PersistentEngine {
     /// id. The ride is announced once however many rows and routes it reached
     /// the phone by.
     pub fn ride_announced_elsewhere(&self, activity_id: &str) -> SqlResult<bool> {
-        use crate::persistence::origin::{
-            garmin_id_named, garmin_id_of_source_key, garmin_source_key,
-        };
+        use crate::persistence::origin::{garmin_id_named, garmin_source_key};
         use rusqlite::OptionalExtension;
         let named = |id: &str| -> SqlResult<Option<i64>> {
             let fields: Option<(Option<String>, Option<String>)> = self
@@ -1267,7 +1294,8 @@ impl PersistentEngine {
                 garmin_id_named(source.as_deref(), external.as_deref())
             }))
         };
-        let garmin_id = match garmin_id_of_source_key(activity_id) {
+        let garmin_id = match crate::persistence::ride_sources::garmin_id_of(&self.db, activity_id)
+        {
             Some(id) => Some(id),
             None => named(activity_id)?,
         };
@@ -1696,18 +1724,11 @@ pub(crate) fn held_window_oldest_on(conn: &Connection, today: chrono::NaiveDate)
     activities::pooled::activity_window_oldest_on(conn, &stored_athlete_id(conn), today)
 }
 
-/// The athlete the library is stored for, empty when none is.
+/// The identity the library's census and held window are keyed by: the
+/// connected intervals.icu account, else `garmin:<account>` while Garmin is
+/// connected, else empty. Computed from the sources by `library::identity`.
 pub(crate) fn stored_athlete_id(conn: &Connection) -> String {
-    let athlete: Option<String> = conn
-        .query_row(
-            "SELECT value FROM settings WHERE key = ?1",
-            params![settings_keys::ATHLETE_ID],
-            |row| row.get(0),
-        )
-        .optional()
-        .ok()
-        .flatten();
-    athlete.unwrap_or_default()
+    library::identity::stored_athlete_id(conn)
 }
 
 /// Statistics for the persistent engine.
@@ -2348,6 +2369,10 @@ mod backup_round_trip_measure;
 #[cfg(test)]
 #[path = "tests/full_backup.rs"]
 mod full_backup_tests;
+
+#[cfg(test)]
+#[path = "tests/metadata_backup.rs"]
+mod metadata_backup_tests;
 
 #[cfg(test)]
 mod tests {
@@ -4109,3 +4134,7 @@ mod nearby_distance_tests {
 #[cfg(test)]
 #[path = "tests/backup_value_probe.rs"]
 mod backup_value_probe;
+
+#[cfg(test)]
+#[path = "tests/routes_and_sections_kept.rs"]
+mod routes_and_sections_kept_tests;

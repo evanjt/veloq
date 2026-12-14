@@ -8,12 +8,13 @@ use serde_json::Value;
 
 use tracematch::GpsPoint;
 
+use super::history::KIND_FORMED;
+
 use crate::{
     FfiBoundaryReason, FfiChangeReason, FfiSectionChangeSummary, FfiSectionEraRecord,
     FfiSectionEventDetails, FfiSectionLink,
 };
 
-const KIND_FORMED: &str = "formed";
 const KIND_SPLIT: &str = "split";
 
 /// The record for one row's stored payload. `kind` decides which lineage the

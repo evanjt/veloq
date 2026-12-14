@@ -18,8 +18,8 @@ use rusqlite::Connection;
 use super::Dek;
 use super::layout::KEY_ID_LEN;
 use super::pack::{EntryKind, Month, PackRide, pack_name, read_manifest, read_pack};
-use super::ride_bytes::{PackedRide, store_packed_ride, unpack_rows};
-use crate::persistence::originals::{keep_original, set_aside};
+use super::ride_bytes::{PackedRide, Restored, restore_packed_ride, unpack_rows};
+use crate::persistence::originals::{keep_fuller, set_aside};
 
 /// One pack the manifest lists, as the restore screen shows it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
@@ -34,15 +34,28 @@ pub struct OfferedPack {
     pub rides: u32,
 }
 
+/// The activity object the manifest lists, the recorded strength sessions a
+/// restore places after the packs.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[uniffi(name = "FfiOfferedActivity")]
+#[serde(rename_all = "camelCase")]
+pub struct OfferedActivity {
+    /// The object's name at the carrier.
+    pub name: String,
+    pub bytes: f64,
+}
+
 /// What a restore would fetch: every pack the manifest lists, newest month
-/// first, and their totals.
+/// first, the activity object when it lists one, and their totals.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 #[uniffi(name = "FfiPackOffer")]
 #[serde(rename_all = "camelCase")]
 pub struct PackOffer {
     pub packs: Vec<OfferedPack>,
     pub rides: u32,
+    /// The packs' and the activity object's length in bytes.
     pub bytes: f64,
+    pub activity: Option<OfferedActivity>,
 }
 
 /// What one pack did to the library.
@@ -83,10 +96,16 @@ pub fn read_pack_offer(bytes: &[u8], dek: &Dek) -> Result<PackOffer, String> {
         .collect();
     packs.sort_by_key(|(month, _)| std::cmp::Reverse(*month));
     let packs: Vec<OfferedPack> = packs.into_iter().map(|(_, pack)| pack).collect();
+    let activity = manifest.activity.map(|object| OfferedActivity {
+        name: object.name,
+        bytes: object.bytes as f64,
+    });
     Ok(PackOffer {
         rides: packs.iter().map(|pack| pack.rides).sum(),
-        bytes: packs.iter().map(|pack| pack.bytes).sum(),
+        bytes: packs.iter().map(|pack| pack.bytes).sum::<f64>()
+            + activity.as_ref().map_or(0.0, |object| object.bytes),
         packs,
+        activity,
     })
 }
 
@@ -107,8 +126,17 @@ fn rows_of(ride: &PackRide) -> Result<PackedRide, String> {
 
 pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, String> {
     let packed = rows_of(ride)?;
-    let stored = store_packed_ride(conn, &packed).map_err(|e| e.to_string())?;
-    if stored
+    let restored = restore_packed_ride(conn, &packed).map_err(|e| e.to_string())?;
+    let key = restored.key(&ride.key).to_string();
+    let stored = restored == Restored::Stored;
+    // A ride the library already holds gets the packed original back when the
+    // row it joined holds none, so a ride synced again before the restore
+    // loses nothing.
+    let owed = stored
+        || crate::persistence::originals::original_of(conn, &key)
+            .map_err(|e| e.to_string())?
+            .is_none();
+    if owed
         && let Some(original) = ride
             .entries
             .iter()
@@ -118,24 +146,17 @@ pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, Str
         let kept_at = ride
             .kept_at
             .unwrap_or_else(|| chrono::Utc::now().timestamp());
-        keep_original(
-            conn,
-            &ride.key,
-            &ride.source,
-            format,
-            &original.bytes,
-            kept_at,
-        )
-        .map_err(|e| e.to_string())?;
+        keep_fuller(conn, &key, &ride.source, format, &original.bytes, kept_at)
+            .map_err(|e| e.to_string())?;
         if format == "fit" {
-            keep_file_thresholds(conn, &ride.key, &original.bytes);
+            keep_file_thresholds(conn, &key, &original.bytes);
         }
-        for extra in ride
+        for (extra, format) in ride
             .entries
             .iter()
-            .filter(|entry| matches!(entry.kind, EntryKind::ExtraOriginalFit(_)))
+            .filter_map(|entry| Some((entry, entry.kind.extra_original()?.1)))
         {
-            set_aside(conn, &ride.key, &ride.source, "fit", &extra.bytes, kept_at)
+            set_aside(conn, &key, &ride.source, format, &extra.bytes, kept_at)
                 .map_err(|e| e.to_string())?;
         }
     }
@@ -205,9 +226,10 @@ pub(crate) fn store_pack(conn: &Connection, bytes: &[u8], dek: &Dek) -> Result<P
 }
 
 /// Build what a restore derives from the rides it stored: their metrics, the
-/// exercise usage, and the signatures and map lines, which no pack or archive
-/// carries. The signatures are built here so the next load finds ones no route
-/// holds and owes the regroup that forms the routes. An interrupted restore
+/// exercise usage, the curves and fitness worked out from their streams in a
+/// library with no account, and the signatures and map lines, which no pack or
+/// archive carries. The signatures are built here so the next load finds ones
+/// no route holds and owes the regroup that forms the routes. An interrupted restore
 /// that stored nothing this time may have left bodies from the last one without
 /// their rows, so the metrics fill does not wait on a count.
 ///
@@ -216,9 +238,15 @@ pub(crate) fn store_pack(conn: &Connection, bytes: &[u8], dek: &Dek) -> Result<P
 /// Fails when a derived table cannot be written.
 pub(crate) fn derive_restored(conn: &Connection, stored: u32) -> Result<(), String> {
     crate::persistence::fitness::fill_missing_metrics(conn).map_err(|e| e.to_string())?;
+    crate::persistence::wellness_store::resolve_all(conn).map_err(|e| e.to_string())?;
     if stored > 0 {
         crate::persistence::exercise_usage::rebuild_all(conn).map_err(|e| e.to_string())?;
     }
+    crate::persistence::fitness::curves_local::fold_restored(
+        conn,
+        crate::persistence::streams::wall_now_seconds(),
+    )
+    .map_err(|e| e.to_string())?;
     let config =
         crate::persistence::settings::match_config_from(conn).map_err(|e| e.to_string())?;
     crate::persistence::routes::build_missing_signatures(conn, &config)
@@ -282,10 +310,13 @@ pub fn packed_rides(bytes: &[u8], dek: &Dek) -> Result<BTreeMap<String, PackedCo
                 .entries
                 .into_iter()
                 .filter_map(|entry| match entry.kind {
-                    EntryKind::OriginalFit | EntryKind::OriginalGpx | EntryKind::OriginalTcx => {
-                        Some((0, entry.bytes))
-                    }
-                    EntryKind::ExtraOriginalFit(n) => Some((n, entry.bytes)),
+                    EntryKind::OriginalFit
+                    | EntryKind::OriginalGpx
+                    | EntryKind::OriginalTcx
+                    | EntryKind::OriginalHealth => Some((0, entry.bytes)),
+                    EntryKind::ExtraOriginalFit(n)
+                    | EntryKind::ExtraOriginalGpx(n)
+                    | EntryKind::ExtraOriginalTcx(n) => Some((n, entry.bytes)),
                     EntryKind::StreamsBin | EntryKind::ActivityFit => None,
                 })
                 .collect();

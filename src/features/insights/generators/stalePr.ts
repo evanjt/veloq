@@ -297,8 +297,8 @@ function sheetSection(
 }
 
 /** The rules the engine applied, with the thresholds it applied them at. */
-function methodologyText(t: TFunc): string {
-  return t('insights.stalePr.methodology', {
+function methodologyText(t: TFunc, intervalsServed: boolean): string {
+  return t(intervalsServed ? 'insights.stalePr.methodology' : 'insights.stalePr.methodologyVeloq', {
     visits: INSIGHTS_CONFIG.repetition.stale_pr_min_lifetime,
     days: minAgeDaysFor('stale_pr'),
     gain: formatPercent(INSIGHTS_CONFIG.thresholds.staleMinGainPercent, 0),
@@ -314,7 +314,8 @@ export function stalePROpportunityToInsight(
   opportunity: StalePROpportunity,
   t: TFunc,
   now?: number,
-  isMetric = true
+  isMetric = true,
+  intervalsServed = true
 ): Insight {
   const timestamp = now ?? Date.now();
   const prTime = formatDuration(opportunity.bestTimeSecs);
@@ -410,10 +411,10 @@ export function stalePROpportunityToInsight(
       ],
       // The gain in the unit the engine compared, watts or metres a second.
       formula: gainFormula(metricLabel, opportunity, isPower ? 0 : 2, t),
-      algorithmDescription: methodologyText(t),
+      algorithmDescription: methodologyText(t, intervalsServed),
     },
     methodology: {
-      description: methodologyText(t),
+      description: methodologyText(t, intervalsServed),
     },
   };
 }
@@ -438,7 +439,8 @@ export function generateStalePRInsights(
   opportunities: readonly EngineStalePrOpportunity[] | undefined,
   t: TFunc,
   now: number,
-  isMetric = true
+  isMetric = true,
+  intervalsServed = true
 ): Insight[] {
   // The row is taken whole and only the metric narrowed, so a field the engine
   // adds to the record reaches the card without a copy here to forget it.
@@ -450,7 +452,7 @@ export function generateStalePRInsights(
   const firstOpportunity = filtered[0];
   if (!firstOpportunity) return [];
   if (filtered.length === 1)
-    return [stalePROpportunityToInsight(firstOpportunity, t, now, isMetric)];
+    return [stalePROpportunityToInsight(firstOpportunity, t, now, isMetric, intervalsServed)];
 
   // The group names each metric's value now, once. The value on a record's
   // day is that section's own, so no one section's speaks for the group.
@@ -511,10 +513,10 @@ export function generateStalePRInsights(
         sections: filtered.map(supportingSection),
         stalePrSections: filtered.map((o) => sheetSection(o, t, now, isMetric)),
         formula,
-        algorithmDescription: methodologyText(t),
+        algorithmDescription: methodologyText(t, intervalsServed),
       },
       methodology: {
-        description: methodologyText(t),
+        description: methodologyText(t, intervalsServed),
       },
     },
   ];

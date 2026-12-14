@@ -11,9 +11,16 @@
 import React from 'react';
 import { render } from '@testing-library/react-native';
 
-import { changeLanguage, initialiseI18n } from '@/i18n';
+import { changeLanguage, i18n, initialiseI18n } from '@/i18n';
 import { FitnessMilestoneContent } from '@/features/insights/components/content/FitnessMilestoneContent';
 import type { Insight } from '@/types';
+
+let mockOrigin = { intervals: true, garmin: false };
+
+jest.mock('@/shared/app/source/useLibraryOrigin', () => ({
+  ...jest.requireActual('@/shared/app/source/useLibraryOrigin'),
+  useLibraryOrigin: () => mockOrigin,
+}));
 
 function textOf(node: unknown): string[] {
   if (node == null) return [];
@@ -95,5 +102,47 @@ describe('the pace milestone summary', () => {
 
     expect(await sheet(paceInsight('/100yd', '1:52', '1:48'))).toMatch(/critical swim speed/i);
     expect(await sheet(paceInsight('/mi', '8:56', '8:30'))).not.toMatch(/swim/i);
+  });
+});
+
+vaultDescribe('the eFTP milestone summary', () => {
+  /**
+   * Scenario: the eFTP sheet says where the estimate comes from. In a library with no intervals.icu
+   * rows the estimate is Veloq's, so the sheet names Veloq.
+   *
+   * Expected behaviour: the sentence credits Veloq without an intervals.icu library, and intervals.icu
+   * with one.
+   */
+  const powerInsight = {
+    id: 'milestone',
+    supportingData: {
+      dataPoints: [
+        { label: 'Now', value: 250, unit: 'W' },
+        { label: 'Before', value: 240, unit: 'W' },
+        { label: 'Change', value: '+10', unit: 'W' },
+      ],
+    },
+  } as unknown as Insight;
+
+  afterEach(() => {
+    mockOrigin = { intervals: true, garmin: false };
+  });
+
+  it('names Veloq as the estimate in a library with no intervals.icu rows', async () => {
+    await initialiseI18n('en-GB');
+    mockOrigin = { intervals: false, garmin: true };
+    const view = await render(<FitnessMilestoneContent insight={powerInsight} />);
+
+    expect(view.queryByText(i18n.t('insights.milestoneSheet.powerSummaryVeloq'))).toBeTruthy();
+    expect(view.queryByText(i18n.t('insights.milestoneSheet.powerSummary'))).toBeNull();
+  });
+
+  it('keeps the intervals.icu estimate in a library with an intervals.icu account', async () => {
+    await initialiseI18n('en-GB');
+    mockOrigin = { intervals: true, garmin: false };
+    const view = await render(<FitnessMilestoneContent insight={powerInsight} />);
+
+    expect(view.queryByText(i18n.t('insights.milestoneSheet.powerSummary'))).toBeTruthy();
+    expect(view.queryByText(i18n.t('insights.milestoneSheet.powerSummaryVeloq'))).toBeNull();
   });
 });

@@ -97,11 +97,13 @@ fn library() -> (PersistentEngine, Vec<String>) {
                         kind: "heartrate".to_string(),
                         data: hr,
                         data2: None,
+                        lists: None,
                     },
                     StreamDto {
                         kind: "watts".to_string(),
                         data: watts,
                         data2: None,
+                        lists: None,
                     },
                 ],
             )

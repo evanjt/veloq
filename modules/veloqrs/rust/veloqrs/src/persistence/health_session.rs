@@ -23,12 +23,18 @@
 use crate::fit::{FitActivity, FitLap, FitSample, FitTotals};
 use crate::net::garmin::ingest::{self, IngestError, Kept};
 use crate::persistence::origin::SOURCE_KEY_PREFIX;
-use crate::persistence::ride_identity::Existing;
+use crate::persistence::ride_door::{self, Placed};
 use crate::persistence::{PersistentEngine, ride_sources};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A session as the app hands it over.
-#[derive(Debug, Clone, Default, Deserialize)]
+///
+/// A reader sends the series as the platform holds them (`route`,
+/// `heart_rate`, `power`, `speed`, `cadence`, `distance`) and the engine joins
+/// them into samples itself. A reader that still sends `samples` joined by
+/// time is read as before, and keeps no original.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HealthSession {
     /// The platform's id for the session, which the row's key is made from.
@@ -41,15 +47,105 @@ pub struct HealthSession {
     pub end_unix: Option<i64>,
     /// The zone offset the platform recorded the start with, in seconds.
     pub utc_offset_secs: Option<i64>,
-    /// Readings joined by time, in any order.
-    #[serde(default)]
+    /// The zone offset the platform recorded the end with, in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_utc_offset_secs: Option<i64>,
+    /// The package or bundle that wrote the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writing_app: Option<String>,
+    /// The device that recorded the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<HealthDevice>,
+    /// Readings joined by time, in any order. Ignored when a series is given.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub samples: Vec<HealthSample>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub route: Vec<HealthRoutePoint>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub heart_rate: Vec<HealthReading>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub power: Vec<HealthReading>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub speed: Vec<HealthReading>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cadence: Vec<HealthCadenceReading>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub distance: Vec<HealthDistance>,
     #[serde(default)]
     pub laps: Vec<HealthLap>,
 }
 
+/// The device a platform names as the session's recorder.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthDevice {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manufacturer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
+/// One location of a route. Times are Unix milliseconds.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthRoutePoint {
+    pub time_ms: i64,
+    pub lat: f64,
+    pub lon: f64,
+    /// Metres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub altitude: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub horizontal_accuracy: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertical_accuracy: Option<f64>,
+    /// Metres per second.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub course: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_accuracy: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub course_accuracy: Option<f64>,
+}
+
+/// One reading of a rate: heart rate, power or speed. Times are Unix
+/// milliseconds.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthReading {
+    pub start_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_ms: Option<i64>,
+    pub value: f64,
+}
+
+/// One cadence reading, with the platform's record type it came from.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthCadenceReading {
+    pub start_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_ms: Option<i64>,
+    pub value: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record_type: Option<String>,
+}
+
+/// The distance covered over an interval, in metres.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthDistance {
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub metres: f64,
+}
+
 /// The readings of one moment. A series the session lacks is `None`.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HealthSample {
     pub unix: i64,
@@ -66,12 +162,17 @@ pub struct HealthSample {
     pub distance: Option<f64>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HealthLap {
     pub start_unix: i64,
     pub elapsed_secs: f64,
     pub distance: Option<f64>,
+    /// The lap's start and end in Unix milliseconds, where the platform gave them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_ms: Option<i64>,
 }
 
 /// What storing a session did.
@@ -162,6 +263,126 @@ pub fn sport_of(kind: &str) -> &'static str {
     }
 }
 
+fn finite(value: f64) -> Option<f64> {
+    value.is_finite().then_some(value)
+}
+
+fn second_of(ms: i64) -> i64 {
+    ms.div_euclid(1000)
+}
+
+impl HealthSession {
+    /// Whether the session carries its series apart rather than joined.
+    #[must_use]
+    pub fn has_series(&self) -> bool {
+        !(self.route.is_empty()
+            && self.heart_rate.is_empty()
+            && self.power.is_empty()
+            && self.speed.is_empty()
+            && self.cadence.is_empty()
+            && self.distance.is_empty())
+    }
+}
+
+fn at(by_second: &mut BTreeMap<i64, HealthSample>, ms: i64) -> &mut HealthSample {
+    let second = second_of(ms);
+    by_second.entry(second).or_insert_with(|| HealthSample {
+        unix: second,
+        ..HealthSample::default()
+    })
+}
+
+fn by_start(readings: &[HealthReading]) -> Vec<&HealthReading> {
+    let mut sorted: Vec<&HealthReading> = readings.iter().collect();
+    sorted.sort_by_key(|r| r.start_ms);
+    sorted
+}
+
+/// The session's series joined to one sample a second, in time order. A time
+/// lands on the second it falls in (floor). A rate lands on the second its
+/// reading starts, and the later reading wins a second; a distance reading is
+/// an increment, so the running sum lands on the second it ends. A location
+/// gives the position and altitude, and its speed only where no speed series
+/// reading starts in that second. A value that is not finite is left out.
+#[must_use]
+pub fn join(session: &HealthSession) -> Vec<HealthSample> {
+    let mut by_second: BTreeMap<i64, HealthSample> = BTreeMap::new();
+    for r in by_start(&session.heart_rate) {
+        if let Some(v) = finite(r.value) {
+            at(&mut by_second, r.start_ms).heart_rate = Some(v);
+        }
+    }
+    for r in by_start(&session.power) {
+        if let Some(v) = finite(r.value) {
+            at(&mut by_second, r.start_ms).power = Some(v);
+        }
+    }
+    let mut covered_speed = BTreeSet::new();
+    for r in by_start(&session.speed) {
+        if let Some(v) = finite(r.value) {
+            at(&mut by_second, r.start_ms).speed = Some(v);
+            covered_speed.insert(second_of(r.start_ms));
+        }
+    }
+    let mut cadence: Vec<&HealthCadenceReading> = session.cadence.iter().collect();
+    cadence.sort_by_key(|r| r.start_ms);
+    for r in cadence {
+        if let Some(v) = finite(r.value) {
+            at(&mut by_second, r.start_ms).cadence = Some(v);
+        }
+    }
+    let mut spans: Vec<&HealthDistance> = session.distance.iter().collect();
+    spans.sort_by_key(|d| d.end_ms);
+    let mut walked = 0.0;
+    for d in spans {
+        if d.metres.is_finite() && d.metres >= 0.0 {
+            walked += d.metres;
+            at(&mut by_second, d.end_ms).distance = Some(walked);
+        }
+    }
+    let mut route: Vec<&HealthRoutePoint> = session.route.iter().collect();
+    route.sort_by_key(|p| p.time_ms);
+    for p in route {
+        if !(p.lat.is_finite() && p.lon.is_finite()) {
+            continue;
+        }
+        let covered = covered_speed.contains(&second_of(p.time_ms));
+        let sample = at(&mut by_second, p.time_ms);
+        sample.lat = Some(p.lat);
+        sample.lon = Some(p.lon);
+        sample.altitude = p
+            .altitude
+            .filter(|_| p.vertical_accuracy.is_none_or(|accuracy| accuracy >= 0.0))
+            .and_then(finite);
+        if !covered
+            && sample.speed.is_none()
+            && let Some(v) = p.speed.filter(|v| *v >= 0.0).and_then(finite)
+        {
+            sample.speed = Some(v);
+        }
+    }
+    by_second.into_values().collect()
+}
+
+/// The session as the one canonical JSON text its original is kept as: fixed
+/// key order, the shortest numbers that read back to the same bits, absent
+/// fields left out, and no joined samples (the join is rebuilt from the
+/// series). `None` when the session holds no series apart, or a value JSON
+/// cannot carry exactly, since only what reads back to the same session is
+/// claimed.
+#[must_use]
+pub fn canonical_text(session: &HealthSession) -> Option<String> {
+    if !session.has_series() {
+        return None;
+    }
+    let bare = HealthSession {
+        samples: Vec::new(),
+        ..session.clone()
+    };
+    let text = serde_json::to_string(&bare).ok()?;
+    (serde_json::from_str::<HealthSession>(&text).ok()? == bare).then_some(text)
+}
+
 fn valid_fix(lat: f64, lon: f64) -> bool {
     (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)
 }
@@ -171,12 +392,36 @@ fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
     (n > 0).then(|| sum / f64::from(n))
 }
 
+/// The metres the samples covered across a lap that carries its times: the
+/// running distance at its end less the running distance at its start, each
+/// the last one at or before that second. `None` when the lap has no times,
+/// the samples hold no distance, or the difference is negative.
+fn lap_distance(lap: &HealthLap, timed: &[&HealthSample]) -> Option<f64> {
+    let (start, end) = (second_of(lap.start_ms?), second_of(lap.end_ms?));
+    let at = |second: i64| {
+        timed
+            .iter()
+            .rev()
+            .find(|s| s.unix <= second && s.distance.is_some())
+            .and_then(|s| s.distance)
+    };
+    let covered = at(end)? - at(start).unwrap_or(0.0);
+    (covered >= 0.0).then_some(covered)
+}
+
 /// The activity a session describes, in the shape a decoded FIT has. The
 /// device serial, the developer fields, temperature, power balance and
 /// training load stay empty: a health store does not carry them.
 pub fn activity_of(session: &HealthSession) -> FitActivity {
     let (sport, sub_sport) = crate::sport::to_fit(sport_of(&session.kind));
-    let mut timed: Vec<&HealthSample> = session.samples.iter().collect();
+    let joined;
+    let source: &[HealthSample] = if session.has_series() {
+        joined = join(session);
+        &joined
+    } else {
+        &session.samples
+    };
+    let mut timed: Vec<&HealthSample> = source.iter().collect();
     timed.sort_by_key(|s| s.unix);
 
     let given = timed.iter().any(|s| s.distance.is_some());
@@ -251,12 +496,34 @@ pub fn activity_of(session: &HealthSession) -> FitActivity {
                 start_unix: lap.start_unix,
                 elapsed_secs: Some(lap.elapsed_secs),
                 timer_secs: Some(lap.elapsed_secs),
-                distance: lap.distance,
+                distance: lap.distance.or_else(|| lap_distance(lap, &timed)),
                 ..FitLap::default()
             })
             .collect(),
         ..FitActivity::default()
     }
+}
+
+/// Offer the session's text to the ride `row` as a file of the format
+/// `health`. A text the row already holds is not kept twice.
+fn offer_original(
+    engine: &PersistentEngine,
+    row: &str,
+    source: &str,
+    text: Option<&str>,
+) -> Result<(), IngestError> {
+    let Some(text) = text else {
+        return Ok(());
+    };
+    crate::persistence::originals::keep_fuller(
+        &engine.db,
+        row,
+        source,
+        "health",
+        text.as_bytes(),
+        chrono::Utc::now().timestamp(),
+    )
+    .map_err(|e| IngestError::Storage(e.to_string()))
 }
 
 /// Store a session read from `source`, or link it to the ride the library
@@ -281,30 +548,48 @@ pub fn store_session(
         return Err(refuse("the session has no record id"));
     }
     let key = key_of(source, &session.record_id);
-    if engine.has_stored_activity(&key)
-        || ride_sources::holds(&engine.db, source, &session.record_id)
-            .map_err(|e| IngestError::Storage(e.to_string()))?
-    {
+    let text = canonical_text(session);
+    let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
+    let held = if engine.has_stored_activity(&key) {
+        Some(key.clone())
+    } else {
+        ride_door::held(&engine.db, source, &session.record_id).map_err(storage)?
+    };
+    if let Some(row) = held {
+        offer_original(engine, &row, source, text.as_deref())?;
         return Ok(Stored::AlreadyHeld);
     }
     let prepared = ingest::prepare_activity(key.clone(), &activity_of(session), None, "health");
-    let mut ambiguous = false;
-    match ingest::same_ride(engine, &prepared) {
-        Existing::One(row) => {
+    let ambiguous = match ingest::place_file(engine, &prepared, source, &session.record_id, &[]) {
+        Placed::Held(row) => {
+            offer_original(engine, &row, source, text.as_deref())?;
+            return Ok(Stored::AlreadyHeld);
+        }
+        Placed::Declared(row) | Placed::Same(row) => {
+            offer_original(engine, &row, source, text.as_deref())?;
             ride_sources::record(
                 &engine.db,
                 &row,
                 source,
+                "",
                 &session.record_id,
                 chrono::Utc::now().timestamp(),
             )
             .map_err(|e| IngestError::Storage(e.to_string()))?;
             return Ok(Stored::Linked { to: row });
         }
-        Existing::Ambiguous(_) => ambiguous = true,
-        Existing::Nothing => {}
-    }
-    let stored = ingest::settle(engine, &key, Kept::Nowhere, &[], prepared)?;
+        Placed::New { rivals } => !rivals.is_empty(),
+    };
+    let stored = match &text {
+        Some(text) => ingest::settle(
+            engine,
+            &key,
+            Kept::Table { source },
+            text.as_bytes(),
+            prepared,
+        )?,
+        None => ingest::settle(engine, &key, Kept::Nowhere, &[], prepared)?,
+    };
     let ingest::Ingested::Stored { tracked } = stored else {
         return Ok(Stored::AlreadyHeld);
     };
@@ -312,6 +597,7 @@ pub fn store_session(
         &engine.db,
         &key,
         source,
+        "",
         &session.record_id,
         chrono::Utc::now().timestamp(),
     )

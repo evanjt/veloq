@@ -53,6 +53,8 @@ export function ConfirmDialog(props: {
   confirmLabel: string;
   cancelLabel: string;
   variant?: ButtonVariant;
+  /** Controls that sit between the description and the actions, such as a choice the confirm carries. */
+  children?: ReactNode;
   onConfirm: () => void;
   onClose: () => void;
 }) {
@@ -76,6 +78,8 @@ export function ConfirmDialog(props: {
           </Button>
         </>
       }
-    />
+    >
+      {props.children}
+    </Dialog>
   );
 }

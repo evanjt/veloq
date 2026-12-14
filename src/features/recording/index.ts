@@ -111,9 +111,9 @@ export {
   settleOwnerlessAdoptions,
 } from './lib/storage/recordingBackup';
 export {
+  adoptFilesLibraryRecordings,
   adoptOwnerlessRecordings,
-  adoptRecordingsIdentity,
-  getVisibleRecording,
+  adoptRecordingBackups,
   holdRecordingsOfOtherAthletes,
   recordingFitExists,
 } from './lib/storage/recordingLibrary';
@@ -138,3 +138,13 @@ export type {
 } from './types';
 export { reviewMapHeight } from './lib/reviewMapHeight';
 export { positionOf } from './lib/initialRecordingCamera';
+export { useLiveStrengthSession } from './hooks/useLiveStrengthSession';
+export {
+  emptyEntry,
+  entryText,
+  entryValue,
+  keypadEntry,
+  type KeypadKey,
+  type KeypadMode,
+  type KeypadState,
+} from './lib/keypadEntry';

@@ -1,46 +1,40 @@
 /**
  * What launch owes the library already on disk, and in what order.
  *
- * The engine holds one athlete's library at a time. Launch opens it, finds out
- * whose it is, and only then may start anything that writes: the launch sync,
+ * Launch opens the library, finds out whose it was last synced for, and only then may start anything that writes: the launch sync,
  * the elevation backfill and the detector cutover all carry the signed-in
- * athlete's credentials. When the library belongs to someone else that
- * question goes to the athlete, and nothing may run until it is answered.
+ * athlete's credentials.
  */
 
-import { adoptsGarminLibrary } from '@/shared/app/storedSession';
+import { DEMO_ATHLETE_ID } from '@/shared/app/source';
 
-/** The four shapes launch can find, once the engine is open. */
-export type LaunchIdentityAction = 'proceed' | 'adopt' | 'wipe-then-proceed' | 'ask-first';
+/** The two shapes launch can find, once the engine is open. */
+type LaunchIdentityAction = 'proceed' | 'wipe-then-proceed';
 
 /**
  * Whose library is on disk against who signed in.
  *
- * An empty engine has nothing to lose and takes the new identity as it stands.
- * A library with activities in it is the athlete's only copy, so it is never
- * wiped without being asked. A library named for a Garmin account is adopted
- * by the intervals.icu athlete who signs in over it, with nothing asked.
+ * A real account over a real library proceeds with every row kept, whoever
+ * the library was last synced for: the engine reports the change when the
+ * source is connected. Only demo fixtures left over by a force-quit are
+ * cleared, because they are generated on demand and belong to no account.
  */
 export function launchIdentityAction(
   cachedAthleteId: string | null | undefined,
-  credentialsAthleteId: string | null | undefined,
-  storedActivityCount: number
+  credentialsAthleteId: string | null | undefined
 ): LaunchIdentityAction {
   if (!cachedAthleteId || !credentialsAthleteId) return 'proceed';
-  if (cachedAthleteId === credentialsAthleteId) return 'proceed';
-  if (adoptsGarminLibrary(cachedAthleteId, credentialsAthleteId)) return 'adopt';
-  return storedActivityCount > 0 ? 'ask-first' : 'wipe-then-proceed';
+  if (cachedAthleteId === DEMO_ATHLETE_ID && credentialsAthleteId !== DEMO_ATHLETE_ID) {
+    return 'wipe-then-proceed';
+  }
+  return 'proceed';
 }
 
 interface LaunchIdentitySteps {
-  /** Name the library for the athlete signed in, keeping every row. */
-  adopt: () => void;
   /** Empty the library and re-open it. Resolves once the wipe has finished. */
   wipe: () => Promise<void>;
   /** Re-open the database. Returns whether it opened. */
   reopen: () => boolean;
-  /** Put the question to the athlete. Resolves whether the library was cleared. */
-  ask: () => Promise<boolean>;
   /**
    * Everything launch does once the library's identity is settled: the sync,
    * the backfill, the cutover, and the stores seeded from the engine.
@@ -50,34 +44,16 @@ interface LaunchIdentitySteps {
 
 /**
  * Run the steps in the order the action calls for, and report whether launch
- * proceeded before returning.
- *
- * `ask-first` returns `false`: the question is on screen and `proceed` runs
- * from its answer, or not at all. Falling through to `proceed` here is what
- * wrote athlete B's activities into athlete A's tables while the prompt was
- * still up, and left Cancel with a library carrying both.
+ * proceeded before returning. It does not when a wipe's re-open fails.
  */
 export async function completeLaunchIdentity(
   action: LaunchIdentityAction,
   steps: LaunchIdentitySteps
 ): Promise<boolean> {
-  if (action === 'proceed') {
-    steps.proceed();
-    return true;
-  }
-  if (action === 'adopt') {
-    steps.adopt();
-    steps.proceed();
-    return true;
-  }
   if (action === 'wipe-then-proceed') {
     await steps.wipe();
     if (!steps.reopen()) return false;
-    steps.proceed();
-    return true;
   }
-  void steps.ask().then((cleared) => {
-    if (cleared && steps.reopen()) steps.proceed();
-  });
-  return false;
+  steps.proceed();
+  return true;
 }

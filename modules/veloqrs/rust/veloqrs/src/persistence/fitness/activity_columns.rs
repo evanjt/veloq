@@ -92,7 +92,7 @@ struct Row {
 }
 
 fn row_of(key: &str, raw: &str) -> Option<Row> {
-    let card = crate::persistence::activities::feed_card(key, None, raw, false)?;
+    let card = crate::persistence::activities::feed_card(|| None, key, None, raw, false)?;
     let record = crate::persistence::activities::activity_record(key, raw);
     let figure = |value: Option<f64>| value.filter(|v| v.is_finite()).unwrap_or(f64::NAN);
     let mut figures = [f64::NAN; COLUMN_COUNT];

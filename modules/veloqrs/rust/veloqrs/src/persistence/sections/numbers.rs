@@ -318,7 +318,7 @@ pub(crate) fn ensure_section_numbers(
 ) -> SqlResult<()> {
     conn.execute_batch("DROP TRIGGER IF EXISTS sections_number_ai;")?;
     conn.execute_batch(NUMBER_TRIGGER)?;
-    let tx = conn.unchecked_transaction()?;
+    let tx = crate::persistence::WriteTxn::begin(conn)?;
     let section_word = get_section_word();
     let rows: Vec<(String, bool, Option<String>, bool)> = {
         let mut stmt = tx.prepare(

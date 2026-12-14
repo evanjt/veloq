@@ -59,7 +59,7 @@ fn store(engine: &mut PersistentEngine, fit: Vec<u8>) -> Stored {
 fn lose_rows(engine: &mut PersistentEngine, ride: &Stored) {
     engine.remove_activity(&ride.key).unwrap();
     keep_original(&engine.db, &ride.key, "file", "fit", &ride.fit, 1).unwrap();
-    ride_sources::record(&engine.db, &ride.key, FILE, &file_ref(&ride.fit), 1).unwrap();
+    ride_sources::record(&engine.db, &ride.key, FILE, "", &file_ref(&ride.fit), 1).unwrap();
 }
 
 fn flip_a_byte_of_the_original(engine: &PersistentEngine, key: &str) {
@@ -119,6 +119,28 @@ fn rides_with_only_their_originals_come_back_under_their_keys() {
 
     assert!(second.rebuilt.is_empty(), "{second:?}");
     assert_eq!(second.failed, vec![damaged.key.clone()]);
+}
+
+/// Scenario: a ride read from a health store keeps the session as its
+/// original and its rows are lost.
+///
+/// Expected behaviour: the rebuild reads the kept session as a session, not as
+/// a FIT file, and stores the rows again under the same key.
+#[test]
+fn a_kept_health_session_rebuilds_its_rows() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let key = "health-hc-rebuild";
+    let session = br#"{"recordId":"rebuild","kind":"Running","startUnix":1700000000,
+        "samples":[{"unix":1700000000,"lat":46.5,"lon":6.6,"heartRate":120},
+                   {"unix":1700000060,"lat":46.501,"lon":6.601,"heartRate":130}]}"#;
+    keep_original(&engine.db, key, "health", "health", session, 1).unwrap();
+    assert!(engine.get_activity_body(key).is_none());
+
+    let rebuilt = rebuild_all(&mut engine, 5);
+
+    assert_eq!(rebuilt.rebuilt, vec![key.to_string()]);
+    assert!(rebuilt.failed.is_empty(), "{rebuilt:?}");
+    assert!(engine.get_activity_body(key).is_some());
 }
 
 fn recording_for(

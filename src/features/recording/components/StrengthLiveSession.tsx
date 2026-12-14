@@ -14,6 +14,7 @@ import { Button } from '@/shared/ui/Button';
 import { InlineNotice } from '@/shared/ui/InlineNotice';
 import { KeyboardClearance } from '@/shared/ui/KeyboardClearance';
 import { formKeyboardProps } from '@/shared/ui/ScreenScrollView';
+import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { useBottomClearance } from '@/shared/ui/tabBarClearance';
 import { confirmAction } from '@/shared/ui/dialog';
 import { colors, darkColors, spacing, typography } from '@/theme';
@@ -74,7 +75,8 @@ export function StrengthLiveSession({ live, onFinish }: StrengthLiveSessionProps
   const palette = isDark ? darkColors : colors;
   const bottomClearance = useBottomClearance();
   const { data: athlete } = useAthlete();
-  const { session, focus, prefilledDaysAgo, refused, edit, discard } = live;
+  const { session, focus, prefilledDaysAgo, refused, edit, discard, refresh } = live;
+  const openSheet = useSheetOpener();
   const [picking, setPicking] = useState(false);
   const [focusing, setFocusing] = useState(false);
   const { names, nowMs } = useStrengthFocus(session, focus);
@@ -105,6 +107,14 @@ export function StrengthLiveSession({ live, onFinish }: StrengthLiveSessionProps
       if (after && after.currentExercise != null) edit({ kind: 'StartRest' });
     },
     [session, edit]
+  );
+
+  // The sheet sends its own edits, so the list reads the session again once it settles.
+  const editValue = useCallback(
+    (exercise: number, set: number, field: 'weight' | 'reps' | 'time') => {
+      void openSheet('sheets/strength-set', { exercise, set, field }).then(refresh);
+    },
+    [openSheet, refresh]
   );
 
   // Moving on ends the rest if one runs, and otherwise finishes the set in hand.
@@ -255,6 +265,7 @@ export function StrengthLiveSession({ live, onFinish }: StrengthLiveSessionProps
                   hasNext={index < exercises.length - 1}
                   edit={send}
                   toggleDone={(set) => toggleDone(index, set)}
+                  editValue={(set, field) => editValue(index, set, field)}
                   onDragStart={dragStart}
                   onDragEnd={dragEnd}
                   onDrop={(translationY) => drop(index, translationY)}

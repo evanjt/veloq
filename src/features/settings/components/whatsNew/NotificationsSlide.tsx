@@ -81,7 +81,7 @@ export function NotificationsSlide() {
   const [blocked, setBlocked] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
-  const canPush = sourceFor({ authMethod, isDemoMode })?.can.push === true;
+  const canNotify = sourceFor({ authMethod, isDemoMode })?.can.localNotify === true;
   const palette = isDark ? darkColors : colors;
 
   // Turning on registers the athlete id and a push token on our server, so the
@@ -101,7 +101,7 @@ export function NotificationsSlide() {
   const never = useCallback(() => answerSetup('notifications', 'never'), [answerSetup]);
 
   // In place of the buttons, the one line that says why there is nothing to answer.
-  const status = !canPush
+  const status = !canNotify
     ? t('whatsNew.tutorial.notificationsNeedSignIn')
     : enabled
       ? t('whatsNew.tutorial.notificationsOn')

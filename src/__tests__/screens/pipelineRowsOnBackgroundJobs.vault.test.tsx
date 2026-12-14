@@ -17,7 +17,6 @@ import { StorageStatsPanel } from '@/features/settings/components/StorageStatsPa
 const PIPELINE_ROWS = [
   'cutover-status-probe',
   'elevation-backfill-probe',
-  'stream-history-probe',
   'stream-backfill-probe',
   'garmin-pull-probe',
 ];
@@ -51,13 +50,6 @@ jest.mock('@/features/settings/components/ElevationBackfillStatus', () => {
   const { View } = require('react-native');
   return {
     ElevationBackfillStatus: () => createElement(View, { testID: 'elevation-backfill-probe' }),
-  };
-});
-jest.mock('@/features/settings/components/StreamHistoryRow', () => {
-  const { createElement } = require('react');
-  const { View } = require('react-native');
-  return {
-    StreamHistoryRow: () => createElement(View, { testID: 'stream-history-probe' }),
   };
 });
 jest.mock('@/features/settings/components/StreamBackfillRow', () => {

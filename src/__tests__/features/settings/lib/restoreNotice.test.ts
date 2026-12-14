@@ -1,12 +1,12 @@
 /**
  * Scenario: a restore drops route names to a merged route, or history whose
  * section no longer exists, or comes from a file that left the export privacy
- * home out. Expected behaviour: the notice says how many, or that the home has
- * to be set again with a way to its setting, beside the restored line, rather
- * than claiming everything came back.
+ * home out. Expected behaviour: the notice says how many beside the restored
+ * line, and a restore that holds no home asks to set it again or disregard it.
  */
 
 import type { TFunction } from 'i18next';
+import { Alert } from 'react-native';
 
 import { showRestoreNotice } from '@/features/settings/lib/backup/restoreNotice';
 import { showNotice } from '@/shared/ui/Notice';
@@ -35,7 +35,18 @@ function shownMessage(): string {
   return shown().message;
 }
 
+const mockDisregard = jest.fn();
+jest.mock('veloqrs', () =>
+  require('@/__tests__/__shared__/veloqrsStub').withOverrides({
+    settings: { disregardExportHome: () => mockDisregard() },
+  })
+);
+
+const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
 beforeEach(() => {
+  alertSpy.mockClear();
+  mockDisregard.mockClear();
   useAuthStore.setState({ authMethod: 'apiKey' });
   (showNotice as jest.Mock).mockClear();
   mockNavigate.mockClear();
@@ -72,16 +83,29 @@ it('shows the restored line alone when nothing was dropped', () => {
   expect(shown().action).toBeUndefined();
 });
 
-it('says the home has to be set again when the file left it out, and opens its setting', () => {
+it('asks to set the home again or disregard it when the restore holds none', () => {
   showRestoreNotice({ notRestored: 3, namesNotRestored: 0, exportHomeLeftOut: true }, t);
   expect(shownMessage().split('\n')).toEqual([
     'backup.recordRestored',
     'backup.historyNotRestored:{"count":3}',
-    'backup.exportHomeLeftOut',
   ]);
-  expect(shown().action?.label).toBe('backup.setExportHome');
-  shown().action?.onPress();
+  const [, body, buttons] = alertSpy.mock.calls[0];
+  expect(body).toBe('backup.exportHomeLeftOut');
+  expect(buttons?.map((b) => b.text)).toEqual([
+    'backup.disregardExportHome',
+    'backup.setExportHome',
+  ]);
+
+  buttons?.[1].onPress?.();
   expect(mockNavigate).toHaveBeenCalledWith('/backup-settings');
+  expect(mockDisregard).not.toHaveBeenCalled();
+  buttons?.[0].onPress?.();
+  expect(mockDisregard).toHaveBeenCalledTimes(1);
+});
+
+it('asks nothing when the restore needs no home', () => {
+  showRestoreNotice({ notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false }, t);
+  expect(alertSpy).not.toHaveBeenCalled();
 });
 
 it('says a held backup waits for sign-in', () => {

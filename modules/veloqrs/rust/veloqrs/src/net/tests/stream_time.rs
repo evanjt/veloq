@@ -32,6 +32,7 @@ fn library() -> TempDir {
         engine
             .add_activity("i1".to_string(), line(), "Ride".into())
             .expect("add activity");
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
     })
     .expect("engine");
     tmp

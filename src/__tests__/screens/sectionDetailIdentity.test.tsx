@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, renderHook } from '@testing-library/react-native';
+import { act, render, renderHook } from '@testing-library/react-native';
 import { Platform, ScrollView } from 'react-native';
 import { sectionCardInHost } from '../__shared__/sectionCardInHost';
 import { sheetScrollHandsOff } from '../__shared__/sheetScrollPlacement';

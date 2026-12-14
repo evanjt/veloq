@@ -876,10 +876,45 @@ pub(super) fn mark_chosen_representatives(
     Ok(())
 }
 
-/// The order the route numbers are handed out in: most activities first, the
-/// id closing it so two groups tied on the count do not swap numbers between
+/// The ride that completed `group` when its rides arrive in date order: the
+/// second earliest member, by start date then id, or the only one of a group
+/// of one. `None` when no member has a stored start date.
+fn formation_key(conn: &Connection, group: &RouteGroup) -> Option<(i64, String)> {
+    let mut stmt = conn
+        .prepare_cached("SELECT start_date FROM activities WHERE id = ?1")
+        .ok()?;
+    let mut dated: Vec<(i64, &String)> = group
+        .activity_ids
+        .iter()
+        .filter_map(|id| {
+            stmt.query_row([id], |row| row.get::<_, Option<i64>>(0))
+                .ok()
+                .flatten()
+                .map(|date| (date, id))
+        })
+        .collect();
+    dated.sort();
+    let (date, id) = dated.get(1).or_else(|| dated.first())?;
+    Some((*date, (*id).clone()))
+}
+
+/// The order route numbers are handed out in: the order the groups would have
+/// formed had their rides arrived one at a time in date order, so one batch
+/// and the same rides a few at a time number alike. A group with no dated
+/// member goes last, and the most activities then the id close each tie, so
+/// two runs number the same way.
+fn formation_order(
+    a: (&RouteGroup, &Option<(i64, String)>),
+    b: (&RouteGroup, &Option<(i64, String)>),
+) -> std::cmp::Ordering {
+    (a.1.is_none(), a.1)
+        .cmp(&(b.1.is_none(), b.1))
+        .then_with(|| mint_order(a.0, b.0))
+}
+
+/// The order the route rows are written in: most activities first, the id
+/// closing it so two groups tied on the count do not swap places between
 /// runs.
-///
 fn mint_order(a: &tracematch::RouteGroup, b: &tracematch::RouteGroup) -> std::cmp::Ordering {
     b.activity_ids
         .len()
@@ -1041,7 +1076,8 @@ fn route_display_names_for(
 /// number first when it is free, so a label kept from a released build never
 /// shows beside an unnamed route minted to the same number. Every other group
 /// takes the lowest number no route has held and no stored name shows, in
-/// member-count order. A restore lays names onto routes already numbered, so
+/// the order the groups would have formed had their rides arrived in date
+/// order (`formation_order`). A restore lays names onto routes already numbered, so
 /// a name's number is not always the one its own route holds.
 pub(super) fn mint_route_numbers(conn: &Connection, groups: &[RouteGroup]) -> SqlResult<()> {
     let numbers = stored_route_numbers(conn)?;
@@ -1052,7 +1088,16 @@ pub(super) fn mint_route_numbers(conn: &Connection, groups: &[RouteGroup]) -> Sq
         .iter()
         .filter(|group| !numbers.contains_key(&group.group_id))
         .collect();
-    unnumbered.sort_by(|a, b| mint_order(a, b));
+    let formed: HashMap<&str, Option<(i64, String)>> = unnumbered
+        .iter()
+        .map(|group| (group.group_id.as_str(), formation_key(conn, group)))
+        .collect();
+    unnumbered.sort_by(|a, b| {
+        formation_order(
+            (a, &formed[a.group_id.as_str()]),
+            (b, &formed[b.group_id.as_str()]),
+        )
+    });
 
     let mut insert = conn.prepare("INSERT INTO route_numbers (route_id, number) VALUES (?, ?)")?;
     let mut rest = Vec::new();
@@ -1188,7 +1233,7 @@ impl PersistentEngine {
         // carries a real percentage exactly where it was, and `changes()` is
         // the count the probe used to produce. This runs at launch and again
         // after every apply.
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         if !self.groups.is_empty() {
             stamp_groups_match_rule_if_absent(&tx, &self.match_config)?;
         }
@@ -1479,11 +1524,15 @@ impl PersistentEngine {
             return true;
         }
         let started = std::time::Instant::now();
-        let rebuilt = self
-            .db
-            .execute_batch("BEGIN IMMEDIATE")
-            .and_then(|()| rebuild_signatures(&self.db, &self.match_config))
-            .and_then(|rebuilt| super::commit_write_txn(&self.db).map(|()| rebuilt));
+        let rebuilt = super::begin_write_txn(&self.db).and_then(|()| {
+            match rebuild_signatures(&self.db, &self.match_config) {
+                Ok(rebuilt) => super::commit_write_txn(&self.db).map(|()| rebuilt),
+                Err(error) => {
+                    super::rollback_write_txn(&self.db);
+                    Err(error)
+                }
+            }
+        });
         match rebuilt {
             Ok(rebuilt) => {
                 self.signature_cache.clear();
@@ -1496,7 +1545,6 @@ impl PersistentEngine {
                 true
             }
             Err(e) => {
-                let _ = self.db.execute_batch("ROLLBACK");
                 log::error!(
                     "veloqrs: [recompute_groups] signature rebuild failed: {}",
                     e
@@ -1716,7 +1764,7 @@ impl PersistentEngine {
     /// recalculated and nothing else. One transaction, not one per row: every
     /// `UPDATE` used to autocommit, which is a disk sync each, on a user tap.
     fn persist_match_percentages(&self, only_group: Option<&str>) -> SqlResult<()> {
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        super::begin_write_txn(&self.db)?;
         let result = self.write_match_percentages(only_group);
         match result {
             Ok(updated) => {
@@ -1729,7 +1777,7 @@ impl PersistentEngine {
             Err(e) => {
                 // A partial write would leave percentages disagreeing with the
                 // representative they were measured against.
-                let _ = self.db.execute_batch("ROLLBACK");
+                super::rollback_write_txn(&self.db);
                 Err(e)
             }
         }
@@ -1762,7 +1810,7 @@ impl PersistentEngine {
     pub(super) fn save_groups(&mut self) -> SqlResult<()> {
         // The DELETE + rebuild below must be atomic: a failure mid-way would
         // otherwise permanently drop every route group and activity match.
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        super::begin_write_txn(&self.db)?;
 
         let result = (|| -> SqlResult<u64> {
             write_group_catalogue(
@@ -1782,8 +1830,13 @@ impl PersistentEngine {
             Ok(generation)
         })();
 
-        let committed =
-            result.and_then(|generation| self.db.execute_batch("COMMIT").map(|()| generation));
+        let committed = match result {
+            Ok(generation) => super::commit_write_txn(&self.db).map(|()| generation),
+            Err(error) => {
+                super::rollback_write_txn(&self.db);
+                Err(error)
+            }
+        };
         match committed {
             Ok(generation) => {
                 self.group_generation = generation;
@@ -1814,10 +1867,7 @@ impl PersistentEngine {
                 }
                 Ok(())
             }
-            Err(e) => {
-                let _ = self.db.execute_batch("ROLLBACK");
-                Err(e)
-            }
+            Err(e) => Err(e),
         }
     }
 
@@ -2100,40 +2150,111 @@ impl PersistentEngine {
                 superseded = true;
                 return Err(String::from("superseded"));
             }
-            let updated = engine
-                .db
-                .execute(
-                    "UPDATE route_groups SET representative_id = ?, representative_chosen = ?
-                     WHERE id = ?",
-                    params![activity_id, chosen, route_id],
-                )
-                .map_err(|error| format!("DB update failed: {error}"))?;
-            if updated != 1 {
-                return Err(format!("Route group {route_id} is no longer stored"));
-            }
-            for item in calculated {
-                engine
-                    .db
-                    .execute(
-                        "INSERT INTO activity_matches (route_id, activity_id, match_percentage, direction)
-                         VALUES (?, ?, ?, ?)
-                         ON CONFLICT(route_id, activity_id) DO UPDATE SET
-                             match_percentage = excluded.match_percentage,
-                             direction = excluded.direction",
-                        params![route_id, item.activity_id, item.match_percentage, item.direction.to_string()],
-                    )
-                    .map_err(|error| format!("DB update failed: {error}"))?;
-            }
-            let generation = super::route_identity::advance_group_generation(&engine.db)
-                .map_err(|error| format!("DB update failed: {error}"))?;
-            super::route_lines::replace_representative(&engine.db, route_id, activity_id, stored)
-                .map_err(|error| format!("DB update failed: {error}"))?;
-            Ok(generation)
+            store_representative(
+                &engine.db,
+                route_id,
+                activity_id,
+                chosen,
+                calculated,
+                stored,
+            )
         });
         match written {
             Err(_) if superseded => Ok(None),
             written => written.map(Some),
         }
+    }
+}
+
+/// Write a route's representative and the match percentages measured against
+/// it, advance the group generation, and redraw the route's line. Answers the
+/// new generation. The caller holds the write transaction and has checked
+/// `stored` is the generation it read.
+fn store_representative(
+    db: &Connection,
+    route_id: &str,
+    activity_id: &str,
+    chosen: bool,
+    calculated: &[ActivityMatchInfo],
+    stored: u64,
+) -> Result<u64, String> {
+    let updated = db
+        .execute(
+            "UPDATE route_groups SET representative_id = ?, representative_chosen = ?
+             WHERE id = ?",
+            params![activity_id, chosen, route_id],
+        )
+        .map_err(|error| format!("DB update failed: {error}"))?;
+    if updated != 1 {
+        return Err(format!("Route group {route_id} is no longer stored"));
+    }
+    for item in calculated {
+        db.execute(
+            "INSERT INTO activity_matches (route_id, activity_id, match_percentage, direction)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(route_id, activity_id) DO UPDATE SET
+                 match_percentage = excluded.match_percentage,
+                 direction = excluded.direction",
+            params![
+                route_id,
+                item.activity_id,
+                item.match_percentage,
+                item.direction.to_string()
+            ],
+        )
+        .map_err(|error| format!("DB update failed: {error}"))?;
+    }
+    let generation = super::route_identity::advance_group_generation(db)
+        .map_err(|error| format!("DB update failed: {error}"))?;
+    super::route_lines::replace_representative(db, route_id, activity_id, stored)
+        .map_err(|error| format!("DB update failed: {error}"))?;
+    Ok(generation)
+}
+
+impl PersistentEngine {
+    /// Make `activity_id` the athlete's chosen reference of the stored route
+    /// `route_id`, from the database alone: a restore places it inside its own
+    /// transaction, where the groups this engine holds may be older than the
+    /// ones stored. `false` when the route is not stored or the ride is not
+    /// one of its members. The engine follows the advanced generation on its
+    /// next lock take.
+    pub(crate) fn place_chosen_representative(
+        &self,
+        route_id: &str,
+        activity_id: &str,
+    ) -> Result<bool, String> {
+        let group = self
+            .db
+            .query_row(
+                "SELECT id, representative_id, activity_ids,
+                        bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng,
+                        activity_ids_blob
+                 FROM route_groups WHERE id = ?",
+                [route_id],
+                decode_group_row,
+            )
+            .optional()
+            .map_err(|error| format!("DB read failed: {error}"))?;
+        let Some(group) = group else {
+            return Ok(false);
+        };
+        if !group.activity_ids.iter().any(|id| id == activity_id) {
+            return Ok(false);
+        }
+        let calculated = measure_match_percentages(
+            std::slice::from_ref(&group),
+            &HashMap::new(),
+            &self.match_config,
+            |id| self.load_gps_track_from_db(id),
+            None,
+            Some(activity_id),
+        )
+        .remove(route_id)
+        .unwrap_or_default();
+        let stored = super::route_identity::read_group_generation(&self.db)
+            .map_err(|error| format!("DB read failed: {error}"))?;
+        store_representative(&self.db, route_id, activity_id, true, &calculated, stored)?;
+        Ok(true)
     }
 }
 
@@ -2852,7 +2973,7 @@ mod tests {
 
     use rusqlite::params;
 
-    use super::{PersistentEngine, mint_order};
+    use super::{PersistentEngine, formation_order, mint_order};
     use tracematch::GpsPoint;
 
     fn stored_names(engine: &PersistentEngine) -> Vec<(String, String)> {
@@ -3335,9 +3456,10 @@ mod tests {
         }
     }
 
-    /// Route numbers follow member count, then stable id.
+    /// Route numbers follow the order the groups formed in date order, then
+    /// member count, then stable id.
     mod numbering_order {
-        use super::mint_order;
+        use super::{formation_order, mint_order};
         use std::cmp::Ordering;
 
         fn group(id: &str, sport: &str, members: usize) -> tracematch::RouteGroup {
@@ -3353,6 +3475,44 @@ mod tests {
                 best_pace: None,
                 best_activity_id: None,
             }
+        }
+
+        fn formed(date: i64, id: &str) -> Option<(i64, String)> {
+            Some((date, id.to_string()))
+        }
+
+        #[test]
+        fn the_group_formed_first_is_numbered_first_whatever_its_size() {
+            let small = group("g2", "Ride", 2);
+            let big = group("g1", "Ride", 9);
+            let (small_key, big_key) = (formed(100, "a"), formed(200, "b"));
+            assert_eq!(
+                formation_order((&small, &small_key), (&big, &big_key)),
+                Ordering::Less
+            );
+            assert_eq!(
+                formation_order((&big, &big_key), (&small, &small_key)),
+                Ordering::Greater
+            );
+        }
+
+        #[test]
+        fn groups_formed_on_one_ride_fall_back_to_size_then_id() {
+            let key = formed(100, "a");
+            let (small, big) = (group("g1", "Ride", 2), group("g2", "Ride", 9));
+            assert_eq!(
+                formation_order((&big, &key), (&small, &key)),
+                Ordering::Less
+            );
+        }
+
+        #[test]
+        fn a_group_with_no_dated_member_is_numbered_last() {
+            let (dated, undated) = (group("g2", "Ride", 2), group("g1", "Ride", 9));
+            assert_eq!(
+                formation_order((&dated, &formed(5, "a")), (&undated, &None)),
+                Ordering::Less
+            );
         }
 
         #[test]

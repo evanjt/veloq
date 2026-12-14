@@ -4,8 +4,8 @@ import {
   useVisibleRecording,
 } from '@/features/recording/hooks/useRecordingLibrary';
 import {
-  listVisibleRecordings,
-  getVisibleRecording,
+  listRecordings,
+  getRecording,
   onRecordingsChanged,
 } from '@/features/recording/lib/storage/recordingLibrary';
 import { useEngineStatus } from '@/shared/native/engineStatus';
@@ -43,8 +43,8 @@ jest.mock('@/features/recording/lib/upload/intervalsUploads', () => ({
 }));
 
 jest.mock('@/features/recording/lib/storage/recordingLibrary', () => ({
-  listVisibleRecordings: jest.fn(),
-  getVisibleRecording: jest.fn(),
+  listRecordings: jest.fn(),
+  getRecording: jest.fn(),
   deleteRecording: jest.fn(async () => {}),
   onRecordingsChanged: jest.fn(() => () => {}),
   recordingFitExists: jest.fn(async () => true),
@@ -91,7 +91,7 @@ jest.mock('@/features/recording/lib/storage/recordingTrack', () =>
   )
 );
 
-const mockList = listVisibleRecordings as jest.Mock;
+const mockList = listRecordings as jest.Mock;
 
 const mockGetEngine = getEngine as jest.Mock;
 
@@ -115,7 +115,7 @@ const A = 'i100';
 
 const B = 'i200';
 
-const mockGetVisibleRecording = getVisibleRecording as jest.Mock;
+const mockGetVisibleRecording = getRecording as jest.Mock;
 
 const mockUploadNow = uploadRecordingNow as jest.Mock;
 
@@ -146,7 +146,7 @@ async function pressUpload(entry: RecordingLibraryEntry) {
   return outcome;
 }
 
-const mockGet = getVisibleRecording as jest.Mock;
+const mockGet = getRecording as jest.Mock;
 
 afterAll(settleVariants);
 
@@ -318,27 +318,27 @@ describe('recordingLibraryUploadOwner', () => {
       mockUploadNow.mockRejectedValue(new Error('engine closed'));
       mockGetVisibleRecording.mockResolvedValue(ride(B));
       const { result } = await renderHook(() => useRecordingLibrary());
-      jest.mocked(listVisibleRecordings).mockClear();
+      jest.mocked(listRecordings).mockClear();
 
       await act(async () => {
         await expect(result.current.uploadNow(`rec-${B}`)).rejects.toThrow('engine closed');
       });
 
       expect(result.current.uploadingId).toBeNull();
-      expect(listVisibleRecordings).toHaveBeenCalledTimes(1);
+      expect(listRecordings).toHaveBeenCalledTimes(1);
     });
   });
 
   describe('the list in My Recordings', () => {
     it("is the visible read, so another athlete's held ride never reaches the screen", async () => {
-      jest.mocked(listVisibleRecordings).mockResolvedValue([ride(B)]);
+      jest.mocked(listRecordings).mockResolvedValue([ride(B)]);
       const { result } = await renderHook(() => useRecordingLibrary());
       await act(async () => {
         await result.current.refresh();
       });
 
       expect(result.current.entries.map((e) => e.id)).toEqual([`rec-${B}`]);
-      expect(listVisibleRecordings).toHaveBeenCalled();
+      expect(listRecordings).toHaveBeenCalled();
     });
 
     it("does not upload a ride the visible read does not return (another athlete's)", async () => {
@@ -353,19 +353,19 @@ describe('recordingLibraryUploadOwner', () => {
       expect(mockUploadNow).not.toHaveBeenCalled();
     });
     it('reads the list again when the engine moves a recording, and stops on unmount', async () => {
-      jest.mocked(listVisibleRecordings).mockResolvedValue([ride(B)]);
+      jest.mocked(listRecordings).mockResolvedValue([ride(B)]);
       const off = jest.fn();
       jest.mocked(onRecordingsChanged).mockReturnValue(off);
       const { result, unmount } = await renderHook(() => useRecordingLibrary());
       await act(async () => {});
-      expect(listVisibleRecordings).not.toHaveBeenCalled();
+      expect(listRecordings).not.toHaveBeenCalled();
 
       const changed = jest.mocked(onRecordingsChanged).mock.calls[0]![0];
       await act(async () => {
         changed();
       });
 
-      expect(listVisibleRecordings).toHaveBeenCalledTimes(1);
+      expect(listRecordings).toHaveBeenCalledTimes(1);
       expect(result.current.entries.map((e) => e.id)).toEqual([`rec-${B}`]);
       await unmount();
       expect(off).toHaveBeenCalled();

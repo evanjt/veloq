@@ -29,6 +29,7 @@ const REASONS: Readonly<Record<FfiSyncErrorReason, ParseKeys>> = {
   internal: 'emptyState.syncError.reason.internal',
   engineClosed: 'emptyState.syncError.reason.engineClosed',
   storageFull: 'emptyState.syncError.reason.storageFull',
+  permissionWithdrawn: 'emptyState.syncError.reason.permissionWithdrawn',
 };
 
 /** The page's line for a failure's reason; a reason it has no line for is the generic one. */

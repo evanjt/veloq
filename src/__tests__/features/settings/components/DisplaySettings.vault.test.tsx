@@ -88,6 +88,8 @@ jest.mock('expo-router', () =>
       () => ({
         ...jest.requireActual('expo-router'),
         useSegments: () => ['settings'],
+        // The hub reads the storage total on focus, and no navigator is mounted to focus it.
+        useFocusEffect: () => undefined,
         Stack: require('@/__tests__/__shared__/nativeHeaderStandIn').Stack,
       }),
     ],
@@ -201,6 +203,8 @@ jest.mock('@/features/settings', () =>
         RecordingPermissionSection: jest.requireActual(
           '@/features/settings/components/RecordingPermissionSection'
         ).RecordingPermissionSection,
+        useAppStorageBytes: jest.requireActual('@/features/settings/hooks/useAppStorageBytes')
+          .useAppStorageBytes,
         settingsStyles: jest.requireActual('@/features/settings/components/settingsStyles')
           .settingsStyles,
         SettingsCard: jest.requireActual('@/features/settings/components/SettingsCard')
@@ -238,6 +242,8 @@ jest.mock('@/features/settings', () =>
           '@/features/settings/components/RemoteLinkHeaderItem'
         ).RemoteLinkHeaderItem,
         RecordingPermissionSection: () => null,
+        useAppStorageBytes: jest.requireActual('@/features/settings/hooks/useAppStorageBytes')
+          .useAppStorageBytes,
         settingsStyles: jest.requireActual('@/features/settings/components/settingsStyles')
           .settingsStyles,
         SettingsCard: jest.requireActual('@/features/settings/components/SettingsCard')
@@ -286,7 +292,12 @@ const SPOKES: [route: string, element: () => React.ReactElement][] = [
         onThemeChange={jest.fn()}
         unitPreference="metric"
         onUnitChange={jest.fn()}
-        intervalsUnitPreference={null}
+        formDisplay="auto"
+        onFormDisplayChange={jest.fn()}
+        computedFigures
+        onComputedFiguresChange={jest.fn()}
+        profileFormAsPercent={null}
+        resolvedUnitSystem={null}
         primarySport="Running"
         onSportChange={jest.fn()}
         language="en-GB"
@@ -356,7 +367,12 @@ function renderDisplay() {
       onThemeChange={jest.fn()}
       unitPreference="metric"
       onUnitChange={jest.fn()}
-      intervalsUnitPreference={null}
+      formDisplay="auto"
+      onFormDisplayChange={jest.fn()}
+      computedFigures
+      onComputedFiguresChange={jest.fn()}
+      profileFormAsPercent={null}
+      resolvedUnitSystem={null}
       primarySport="Running"
       onSportChange={jest.fn()}
       language="en-GB"
@@ -517,19 +533,16 @@ describe('settings', () => {
           'settings-group-keeps',
           'settings-nav-detection',
           'settings-nav-backup',
+          'settings-nav-linked-devices',
           'settings-nav-import-collection',
           'settings-nav-cache',
         ]);
       });
 
-      it('lists linked devices under Library & backup only while its switch is on', async () => {
-        const off = await render(<SettingsScreen />);
-        expect(off.queryByTestId('settings-nav-linked-devices')).toBeNull();
-        await off.unmount();
-
-        mockExperimental = { garminUpdate: true, remoteLink: true };
-        const on = await render(<SettingsScreen />);
-        expect(inRenderOrder(on.toJSON()).slice(-5)).toEqual([
+      it('lists linked devices under Library & backup on a fresh install', async () => {
+        mockExperimental = {};
+        const screen = await render(<SettingsScreen />);
+        expect(inRenderOrder(screen.toJSON()).slice(-5)).toEqual([
           'settings-nav-detection',
           'settings-nav-backup',
           'settings-nav-linked-devices',
@@ -558,7 +571,9 @@ describe('settings', () => {
         expect(mismatched).toEqual([]);
       });
 
-      it('gives every spoke a subtitle, so a new row cannot arrive bare', async () => {
+      // Thresholds and import have no state to preview, and a fixed description there truncated
+      // beside the title, so those two are drawn bare on purpose. Every other spoke shows its state.
+      it('gives every spoke but the two with no state a subtitle, so a new row cannot arrive bare', async () => {
         const screen = await render(<SettingsScreen />);
         const spokes = inRenderOrder(screen.toJSON()).filter((id) =>
           id.startsWith('settings-nav-')
@@ -566,9 +581,11 @@ describe('settings', () => {
 
         const bare = spokes.filter((id) => {
           const row = screen.getByTestId(id);
-          return row.findAllByType(Text).length < 2;
+          // A row draws its title a second time in a hidden probe, so count distinct texts.
+          const texts = row.findAllByType(Text).map((text) => String(text.props.children));
+          return new Set(texts).size < 2;
         });
-        expect(bare).toEqual([]);
+        expect(bare).toEqual(['settings-nav-thresholds', 'settings-nav-import-collection']);
       });
 
       it('ends the list at its own spacing, with no tab bar to clear on a stack screen', async () => {
@@ -674,8 +691,8 @@ describe('settings', () => {
           const expected = { height: StyleSheet.hairlineWidth, colour, inset: 48 };
 
           const hub = await render(<SettingsScreen />);
-          // Groups of four, five and four rows, linked devices off: one divider between each pair.
-          expect(dividerLooks(hub)).toEqual(Array(3 + 4 + 3).fill(expected));
+          // Groups of four, five and five rows: one divider between each pair.
+          expect(dividerLooks(hub)).toEqual(Array(3 + 4 + 4).fill(expected));
           await hub.unmount();
 
           const about = await render(<AboutScreen />);

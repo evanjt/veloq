@@ -275,12 +275,41 @@ fn test_feed_card_carries_one_stub_verdict_from_the_body_and_the_key() {
     };
     assert_eq!(
         verdicts(true),
-        vec![GarminUpdatable, OtherSource, OtherSource, NotStub]
+        vec![GarminUpdatable, NoKey, OtherSource, NotStub]
     );
-    assert_eq!(
-        verdicts(false),
-        vec![NoKey, OtherSource, OtherSource, NotStub]
+    assert_eq!(verdicts(false), vec![NoKey, NoKey, OtherSource, NotStub]);
+}
+
+/// Scenario: a Garmin import whose `external_id` is a file name is held
+/// back, once with a Garmin holder on its ride and once with none.
+///
+/// Expected behaviour: the linked stub takes the holder's Garmin id and is
+/// updatable with a key; the unlinked one offers nothing and is not another
+/// source.
+#[test]
+fn test_feed_card_stub_takes_its_garmin_id_from_the_linked_holder() {
+    use crate::net::garmin_swap::FfiStubVerdict::*;
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let body = |id: &str| {
+        format!(
+            r#"{{"id":"{id}","_note":"stub","source":"GARMIN_CONNECT","external_id":"rider@example.com_123456789012.fit"}}"#
+        )
+    };
+    store(
+        &mut engine,
+        &[
+            ("i701", NOW, &body("i701")),
+            ("i702", NOW - DAY, &body("i702")),
+        ],
     );
+    crate::persistence::ride_sources::record(&engine.db, "i701", "garmin", "", "4242", 1)
+        .expect("link");
+
+    let cards = pooled::feed_card_page_with_key(&engine.db, &query("", 0, None), true)
+        .expect("page")
+        .cards;
+    let verdicts: Vec<_> = cards.iter().map(|c| c.stub).collect();
+    assert_eq!(verdicts, vec![GarminUpdatable, NoKey]);
 }
 
 /// Scenario: the activities table marks the rows the athlete hid from the

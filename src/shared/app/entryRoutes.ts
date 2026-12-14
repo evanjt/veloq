@@ -59,12 +59,11 @@ const ENTRY_ROUTES: readonly RegExp[] = [
   /^(record|recordings|routes)$/,
   /^oauth\/callback$/,
   /^(settings|account|about|display-settings|cache-settings|summary-card-settings)$/,
-  /^(notification-settings|backup-settings)$/,
+  /^(notification-settings|backup-settings|linked-devices)$/,
 ];
 
 /** The developer screens, which a link opens only for a developer. */
-const DEVELOPER_ROUTES =
-  /^(debug|dev-gallery|detection-preview|route-grouping-preview|linked-devices)$/;
+const DEVELOPER_ROUTES = /^(debug|dev-gallery|detection-preview|route-grouping-preview)$/;
 
 /**
  * The deep link to open, or null to open the app where it is.

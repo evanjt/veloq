@@ -2303,15 +2303,25 @@ mod curves {
         arrive(id, sport, 1_700_000_000);
         let (id, sport) = (id.to_string(), sport.to_string());
         with_persistent_engine(move |engine| {
+            crate::persistence::library_sources::add(
+                &engine.db,
+                crate::persistence::library_sources::FfiSourceKind::Intervals,
+                None,
+                None,
+                1,
+            )
+            .unwrap();
             engine
                 .db
                 .execute(
                     "INSERT INTO activities
-                     (id, intervals_id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date)
-                     VALUES (?1, ?1, ?2, 0, 0, 0, 0, 1700000000)",
+                     (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date)
+                     VALUES (?1, ?2, 0, 0, 0, 0, 1700000000)",
                     rusqlite::params![id, sport],
                 )
                 .expect("store track row");
+            crate::persistence::ride_sources::link_intervals(&engine.db, &id, &id, 0)
+                .expect("link");
         })
         .expect("engine");
     }
@@ -2463,6 +2473,18 @@ mod curves {
         let _dir = init_global_engine();
         arrive_upstream("kept", "Ride");
         arrive("trainer", "VirtualRide", 1_700_000_000);
+        with_persistent_engine(|engine| {
+            crate::persistence::ride_sources::record(
+                &engine.db,
+                "trainer",
+                crate::persistence::ride_sources::INTERVALS,
+                "",
+                "trainer",
+                1,
+            )
+            .expect("holder");
+        })
+        .expect("engine");
 
         let server = MockServer::start();
         let power = server.mock(|when, then| {

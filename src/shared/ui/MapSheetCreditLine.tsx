@@ -33,7 +33,7 @@ export function MapSheetCreditLine({
   if (!text) return null;
   return (
     <Txt
-      role="micro"
+      role="caption"
       tone="secondary"
       dense
       testID="map-attribution-text"

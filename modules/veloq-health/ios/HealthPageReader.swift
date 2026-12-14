@@ -24,8 +24,8 @@ enum HealthReadError: LocalizedError {
   }
 }
 
-/// Reads workouts out of the health store a page at a time, each joined with
-/// its route and series. Every query runs on the store's own queues and the
+/// Reads workouts out of the health store a page at a time, each with its route
+/// and series as the store holds them. Every query runs on the store's own queues and the
 /// join and encoding on a utility queue, so no caller's thread waits on it.
 final class HealthPageReader {
   private let store: HKHealthStore
@@ -131,7 +131,7 @@ final class HealthPageReader {
     guard !workouts.isEmpty else { return done(.success([])) }
     let lock = NSLock()
     var readings = Array(repeating: [HealthChannel: [HealthReading]](), count: workouts.count)
-    var fixes = Array(repeating: [HealthFix](), count: workouts.count)
+    var fixes = Array(repeating: [HealthRoutePointPayload](), count: workouts.count)
     var failure: Error?
     let group = DispatchGroup()
 
@@ -151,7 +151,8 @@ final class HealthPageReader {
               HealthReading(
                 start: interval.start.timeIntervalSince1970,
                 end: interval.end.timeIntervalSince1970,
-                value: quantity.doubleValue(for: unit)
+                value: quantity.doubleValue(for: unit),
+                type: type.identifier
               )
             ))
           }
@@ -208,9 +209,9 @@ final class HealthPageReader {
     return members.min { gap($0) < gap($1) } ?? members[0]
   }
 
-  /// The points of every route the workout carries, in time order. A route
+  /// Every location of every route the workout carries, in time order. A route
   /// the athlete did not share reads as none.
-  private func route(of workout: HKWorkout, _ done: @escaping (Result<[HealthFix], Error>) -> Void) {
+  private func route(of workout: HKWorkout, _ done: @escaping (Result<[HealthRoutePointPayload], Error>) -> Void) {
     let lookup = HKSampleQuery(
       sampleType: HKSeriesType.workoutRoute(),
       predicate: HKQuery.predicateForObjects(from: workout),
@@ -223,21 +224,15 @@ final class HealthPageReader {
       let routes = (samples ?? []).compactMap { $0 as? HKWorkoutRoute }
       guard !routes.isEmpty else { return done(.success([])) }
       let lock = NSLock()
-      var points: [HealthFix] = []
+      var points: [HealthRoutePointPayload] = []
       var failure: Error?
       let group = DispatchGroup()
       for route in routes {
         group.enter()
-        var mine: [HealthFix] = []
+        var mine: [HealthRoutePointPayload] = []
         let read = HKWorkoutRouteQuery(route: route) { _, locations, finished, error in
           for location in locations ?? [] {
-            mine.append(HealthFix(
-              time: location.timestamp.timeIntervalSince1970,
-              lat: location.coordinate.latitude,
-              lon: location.coordinate.longitude,
-              altitude: location.verticalAccuracy >= 0 ? location.altitude : nil,
-              speed: location.speed
-            ))
+            mine.append(Self.point(of: location))
           }
           guard finished || error != nil else { return }
           lock.lock()
@@ -249,10 +244,27 @@ final class HealthPageReader {
       }
       group.notify(queue: work) {
         if let failure { return done(.failure(failure)) }
-        done(.success(points.sorted { $0.time < $1.time }))
+        done(.success(points.sorted { $0.timeMs < $1.timeMs }))
       }
     }
     store.execute(lookup)
+  }
+
+  /// A location as the store holds it, with its accuracies. A negative value
+  /// is sent as it is, since the store uses it to say the field is unknown.
+  static func point(of location: CLLocation) -> HealthRoutePointPayload {
+    HealthRoutePointPayload(
+      timeMs: HealthJoin.milliseconds(location.timestamp.timeIntervalSince1970),
+      lat: location.coordinate.latitude,
+      lon: location.coordinate.longitude,
+      altitude: location.altitude,
+      horizontalAccuracy: location.horizontalAccuracy,
+      verticalAccuracy: location.verticalAccuracy,
+      speed: location.speed,
+      course: location.course,
+      speedAccuracy: location.speedAccuracy,
+      courseAccuracy: location.courseAccuracy
+    )
   }
 
   private static func isEmptyResult(_ error: Error) -> Bool {
@@ -264,9 +276,8 @@ final class HealthPageReader {
   private static func session(
     _ workout: HKWorkout,
     _ readings: [HealthChannel: [HealthReading]],
-    _ fixes: [HealthFix]
+    _ route: [HealthRoutePointPayload]
   ) -> HealthSessionPayload {
-    let samples = HealthJoin.samples(series: readings, fixes: fixes)
     let span = HealthInterval(
       start: workout.startDate.timeIntervalSince1970,
       end: workout.endDate.timeIntervalSince1970
@@ -279,7 +290,7 @@ final class HealthPageReader {
     }
     let laps: [HealthLapPayload]
     if legs.count > 1 {
-      laps = HealthJoin.legs(legs, samples: samples)
+      laps = HealthJoin.legs(legs)
     } else {
       let events = (workout.workoutEvents ?? []).filter { $0.type == .lap }.map {
         HealthInterval(
@@ -287,7 +298,12 @@ final class HealthPageReader {
           end: $0.dateInterval.end.timeIntervalSince1970
         )
       }
-      laps = HealthJoin.laps(events: events, workout: span, samples: samples)
+      laps = HealthJoin.laps(events: events, workout: span)
+    }
+    func rates(_ channel: HealthChannel) -> [HealthReadingPayload] {
+      (readings[channel] ?? []).map {
+        HealthReadingPayload(startMs: HealthJoin.milliseconds($0.start), endMs: HealthJoin.milliseconds($0.end), value: $0.value)
+      }
     }
     return HealthSessionPayload(
       recordId: workout.uuid.uuidString,
@@ -295,7 +311,25 @@ final class HealthPageReader {
       startUnix: Int64(span.start.rounded(.down)),
       endUnix: Int64(span.end.rounded(.down)),
       utcOffsetSecs: utcOffset(of: workout),
-      samples: samples,
+      writingApp: workout.sourceRevision.source.bundleIdentifier,
+      device: workout.device.map {
+        HealthDevicePayload(manufacturer: $0.manufacturer, model: $0.model, kind: $0.name)
+      },
+      route: route,
+      heartRate: rates(.heartRate),
+      power: rates(.power),
+      speed: rates(.speed),
+      cadence: (readings[.cadence] ?? []).map {
+        HealthCadencePayload(
+          startMs: HealthJoin.milliseconds($0.start),
+          endMs: HealthJoin.milliseconds($0.end),
+          value: $0.value,
+          recordType: $0.type
+        )
+      },
+      distance: (readings[.distance] ?? []).map {
+        HealthDistancePayload(startMs: HealthJoin.milliseconds($0.start), endMs: HealthJoin.milliseconds($0.end), metres: $0.value)
+      },
       laps: laps
     )
   }

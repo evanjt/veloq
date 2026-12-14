@@ -18,6 +18,24 @@ export interface SessionEndDeps {
  * reads the signed-out state and navigates to the login screen then.
  */
 export async function endSession(deps: SessionEndDeps, clearAll: boolean): Promise<void> {
+  const store = useAuthStore.getState();
+  // A wipe takes the whole library, so it always ends the session.
+  await tearDown(deps, clearAll, clearAll ? store.clearCredentials : store.signOut);
+}
+
+/**
+ * Ends the session at the login screen whatever the library holds, for the
+ * switch to an API key sign-in, which needs the login screen.
+ */
+async function endSessionAtLogin(deps: SessionEndDeps): Promise<void> {
+  await tearDown(deps, false, () => useAuthStore.getState().clearCredentials());
+}
+
+async function tearDown(
+  deps: SessionEndDeps,
+  clearAll: boolean,
+  finish: () => Promise<void>
+): Promise<void> {
   // Cancel in-flight queries first to prevent re-fetches during teardown.
   await deps.queryClient.cancelQueries();
   if (clearAll) await clearAccountData(deps.queryClient);
@@ -26,7 +44,7 @@ export async function endSession(deps: SessionEndDeps, clearAll: boolean): Promi
   // the next sign-in keeps one athlete's rides out of another's account.
   deps.resetSyncDateRange();
   deps.resetUploadPermission();
-  await useAuthStore.getState().clearCredentials();
+  await finish();
 }
 
 /**
@@ -38,7 +56,7 @@ export async function endSession(deps: SessionEndDeps, clearAll: boolean): Promi
 export async function switchToApiKeySignIn(deps: SessionEndDeps): Promise<void> {
   setLoginEntrySection('apiKey');
   try {
-    await endSession(deps, false);
+    await endSessionAtLogin(deps);
   } catch (error) {
     setLoginEntrySection(null);
     throw error;

@@ -39,6 +39,7 @@ import type { StatDetail } from './types';
 import type { ActivityNewGround } from '../../hooks/useActivitySectionHighlights';
 import { FEELS_LIKE_THRESHOLD } from '../../lib/weather';
 import { useSource } from '@/shared/app/source/useSource';
+import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { formatDecimal, formatPercent } from '@/shared/format';
 
 // Explanation keys for each metric - educational, not interpretive
@@ -87,6 +88,13 @@ interface UseActivityStatsOptions {
   heldBack?: FfiActivityHeldBack | null | undefined;
   /** Where the ride's data was filled from. A ride worked out on this phone says so. */
   provenance?: FfiActivityProvenance | null | undefined;
+  /**
+   * The intervals.icu page the detail read names: null for a ride with none, and
+   * undefined until the read answers. Strain, heart rate recovery and weather come
+   * only from intervals.icu, so a ride with no page is named as missing them, on
+   * any source. Nothing is named before the read says whether there is a page.
+   */
+  intervalsId?: string | null | undefined;
 }
 
 interface UseActivityStatsResult {
@@ -104,12 +112,15 @@ export function useActivityStats({
   summary,
   heldBack,
   provenance,
+  intervalsId,
 }: UseActivityStatsOptions): UseActivityStatsResult {
   const { t } = useTranslation();
-  // A Garmin-only library has Veloq's own load and no strain, heart rate
-  // recovery or weather, which only intervals.icu supplies.
+  // A Garmin-only library's rides are worked out on the phone, whatever their link.
   const fromGarmin = useSource()?.id === 'garmin';
   const workedOutHere = figuresWorkedOutHere(provenance, fromGarmin);
+  // An intervals.icu line credits intervals.icu only in a library that holds its rows.
+  const intervalsServed = useLibraryOrigin().intervals;
+  const unlinked = intervalsId === null;
 
   // Build insightful stats (memoized to prevent rebuild on every render)
   const stats = useMemo(() => {
@@ -135,7 +146,11 @@ export function useActivityStats({
           intensity == null
             ? undefined
             : t('activity.stats.intensityContext', { percent: formatPercent(intensity, 0) }),
-        explanation: t(METRIC_EXPLANATION_KEYS['Training Load'] as never),
+        explanation: t(
+          (intervalsServed
+            ? METRIC_EXPLANATION_KEYS['Training Load']
+            : 'activity.explanations.trainingLoadVeloq') as never
+        ),
         provenance: workedOutHere ? t('activity.provenance.veloqNumbers') : undefined,
         groups: loadStatGroups(
           {
@@ -143,7 +158,7 @@ export function useActivityStats({
             fitnessImpact,
             trimp: activity.trimp,
             strainScore: activity.strainScore,
-            fromGarmin,
+            unlinkedRide: unlinked,
           },
           t
         ),
@@ -238,7 +253,10 @@ export function useActivityStats({
       const hrPercent = maxHR ? Math.round((avgHRValue / maxHR) * 100) : null;
       const ownMax =
         maxHrSource === FfiMaxHrSource.ActivityZones ||
-        maxHrSource === FfiMaxHrSource.SportSettings;
+        maxHrSource === FfiMaxHrSource.AthleteSet ||
+        maxHrSource === FfiMaxHrSource.SportSettings ||
+        maxHrSource === FfiMaxHrSource.File ||
+        maxHrSource === FfiMaxHrSource.Connector;
 
       result.push({
         title: t('activity.heartRate'),
@@ -282,7 +300,7 @@ export function useActivityStats({
                   value: activity.hrRecovery,
                 }),
               }
-            : fromGarmin
+            : unlinked
               ? { label: t('activity.stats.hrRecovery'), value: needsIntervals }
               : null,
           wellness?.restingHR
@@ -408,15 +426,15 @@ export function useActivityStats({
                 label: t('activity.stats.wind'),
                 value: formatSpeed(activity.windSpeed, isMetric),
               }
-            : fromGarmin && !activity.hasWeather
+            : unlinked && !activity.hasWeather
               ? { label: t('activity.stats.conditions'), value: needsIntervals }
               : null,
         ].filter(Boolean) as { label: string; value: string }[],
       });
     }
 
-    // A Garmin file carries no weather, so the card names where it comes from.
-    if (fromGarmin && temp == null && !activity.hasWeather) {
+    // A ride with no intervals.icu page carries no weather, so the card names where it comes from.
+    if (unlinked && temp == null && !activity.hasWeather) {
       result.push({
         title: t('activity.stats.conditions'),
         kind: 'conditions',
@@ -501,8 +519,9 @@ export function useActivityStats({
     isMetric,
     maxHR,
     maxHrSource,
-    fromGarmin,
+    unlinked,
     workedOutHere,
+    intervalsServed,
   ]);
 
   return { stats };

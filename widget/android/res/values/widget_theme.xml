@@ -9,9 +9,9 @@
   <color name="widget_text_on_primary">#FFFFFF</color>
   <color name="widget_gold">#A78502</color>
   <color name="widget_blue">#3A7AB8</color>
-  <color name="widget_fatigue">#9A338A</color>
+  <color name="widget_fatigue">#781CA0</color>
   <color name="widget_chart_fitness">#3688EC</color>
-  <color name="widget_chart_fatigue">#9A338A</color>
+  <color name="widget_chart_fatigue">#781CA0</color>
   <color name="widget_form_high_risk">#6B2800</color>
   <color name="widget_form_optimal">#BF795A</color>
   <color name="widget_form_grey_zone">#878F9C</color>

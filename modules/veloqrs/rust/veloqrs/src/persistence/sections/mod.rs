@@ -11,7 +11,7 @@ mod anchoring;
 #[path = "tests/arrival_order_measure.rs"]
 mod arrival_order_measure;
 pub mod conditioning;
-pub(crate) mod correlations;
+pub mod correlations;
 pub(crate) mod detection;
 // The encode is the caller's now, not the apply's: a worker pays it before it
 // takes the write lock and hands the row in. Both halves are re-exported so a
@@ -67,7 +67,9 @@ pub(crate) use identity::SECTION_IDENTITY_KEY;
 pub(crate) use identity::SECTION_INTENT_KINDS;
 pub(crate) use identity::SectionIdentity;
 pub use identity::content_id_for;
-pub(crate) use identity::{identity_blob_for, purge_activity_from_tiers};
+pub(crate) use identity::{
+    identity_blob_for, purge_activity_from_tiers, shown_sections_for_backup,
+};
 use interest::IS_LIFT_UNLESS_UNFLAGGED;
 pub(crate) use named::is_section_handle;
 pub use named::{NamedCorridor, NamedOverlay};
@@ -474,7 +476,7 @@ const WIPED_EXCLUSIONS_KEY: &str = "wiped_section_exclusions";
 /// in the same record table as the registry that re-mints the ids. Merged
 /// with whatever an earlier wipe still holds: a second clear before a detect
 /// finds no rows to capture and must not drop the first one's.
-pub(crate) fn hold_auto_exclusions_through_wipe(db: &rusqlite::Connection) -> SqlResult<()> {
+fn hold_auto_exclusions_through_wipe(db: &rusqlite::Connection) -> SqlResult<()> {
     let captured = capture_auto_exclusions(db)?;
     if captured.is_empty() {
         return Ok(());
@@ -550,6 +552,39 @@ fn release_placed_auto_exclusions(
     write_held_auto_exclusions(tx, &waiting)
 }
 
+/// Take the detected sections out of the catalogue, keeping every section
+/// the athlete touched, and hold what the athlete decided on the ones that
+/// go for the next apply. Returns how many sections went.
+pub(crate) fn wipe_detected_sections(db: &rusqlite::Connection) -> SqlResult<usize> {
+    // An excluded junction row is the athlete taking a lap out of a section,
+    // and a re-detect that re-mints the section under its id puts it back.
+    hold_auto_exclusions_through_wipe(db)?;
+    // A custom section's replacement of detected ground is the athlete's
+    // decision too, and a re-detect mints that ground again.
+    hold_supersessions_through_wipe(db)?;
+    db.execute(
+        &format!(
+            "DELETE FROM section_activities
+             WHERE section_id IN (SELECT id FROM sections WHERE {DERIVED_SECTION_PREDICATE})"
+        ),
+        [],
+    )?;
+    let sections = db.execute(
+        &format!("DELETE FROM sections WHERE {DERIVED_SECTION_PREDICATE}"),
+        [],
+    )?;
+    // Nothing cascades from `sections` into the indicators, and with route
+    // matching off no detect runs to rewrite them, so a record on a deleted
+    // section went on marking the ride a PR.
+    db.execute(
+        "DELETE FROM activity_indicators
+         WHERE indicator_type IN ('section_pr', 'section_trend')
+           AND target_id NOT IN (SELECT id FROM sections)",
+        [],
+    )?;
+    Ok(sections)
+}
+
 /// `identity_state.key` for the supersessions a catalogue wipe took: the auto
 /// section id and the custom section that replaced it.
 const WIPED_SUPERSESSIONS_KEY: &str = "wiped_section_supersessions";
@@ -558,7 +593,7 @@ const WIPED_SUPERSESSIONS_KEY: &str = "wiped_section_supersessions";
 /// deletes them, for the same reason and in the same place as the exclusions
 /// above. Detection never supersedes on its own, only drawing a section does,
 /// so without the hold a clear brings back ground the athlete replaced.
-pub(crate) fn hold_supersessions_through_wipe(db: &rusqlite::Connection) -> SqlResult<()> {
+fn hold_supersessions_through_wipe(db: &rusqlite::Connection) -> SqlResult<()> {
     let captured: Vec<(String, String)> = db
         .prepare(&format!(
             "SELECT id, superseded_by FROM sections WHERE {DERIVED_SECTION_PREDICATE}
@@ -793,13 +828,17 @@ impl PersistentEngine {
                             rep_reversed,
                         ),
                     )
-                    .unwrap_or_else(|e| {
+                    .map_err(|e| {
                         log::error!(
-                            "load_sections: polyline decode failed for section {} ({}); section will load with an empty polyline",
+                            "load_sections: polyline decode failed for section {} ({}); section is left out",
                             id, e
                         );
-                        Vec::new()
-                    });
+                        rusqlite::Error::FromSqlConversionFailure(
+                            4,
+                            Type::Blob,
+                            Box::new(std::io::Error::other(e)),
+                        )
+                    })?;
                     let point_density = decode_point_density(
                         point_density_blob.as_deref(),
                         point_density_json.as_deref(),
@@ -978,7 +1017,7 @@ impl PersistentEngine {
     }
 
     pub fn save_processed_activity_ids(&mut self, activity_ids: &[String]) -> SqlResult<()> {
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         let mut stmt =
             tx.prepare("INSERT OR IGNORE INTO processed_activities (activity_id) VALUES (?)")?;
         for id in activity_ids {
@@ -1048,7 +1087,7 @@ impl PersistentEngine {
         if activity_ids.is_empty() {
             return;
         }
-        let tx = match self.db.unchecked_transaction() {
+        let tx = match crate::persistence::WriteTxn::begin(&self.db) {
             Ok(tx) => tx,
             Err(e) => {
                 log::warn!("veloqrs: processed-id eviction begin failed: {e:?}");
@@ -1322,7 +1361,8 @@ impl PersistentEngine {
         let activity_ids: Vec<String> = {
             let mut stmt = match self.db.prepare(
                 "SELECT DISTINCT sa.activity_id FROM section_activities sa
-                 WHERE sa.section_id = ? AND sa.excluded = 0",
+                 WHERE sa.section_id = ? AND sa.excluded = 0
+                 ORDER BY sa.activity_id",
             ) {
                 Ok(s) => s,
                 Err(_) => return SectionLoad::Skip,
@@ -1399,17 +1439,7 @@ impl PersistentEngine {
             observation_count: observation_count.unwrap_or(0),
             average_spread: average_spread.unwrap_or(0.0),
             point_density,
-            scale: scale.and_then(|s| match s.parse::<tracematch::sections::ScaleName>() {
-                Ok(v) => Some(v),
-                Err(_) => {
-                    log::warn!(
-                        "veloqrs: [refresh_section_in_memory] Failed to parse scale '{}' for {}",
-                        s,
-                        section_id
-                    );
-                    None
-                }
-            }),
+            scale: scale.and_then(|s| s.parse::<tracematch::sections::ScaleName>().ok()),
             is_user_defined: is_user_defined.unwrap_or(0) != 0,
             stability: stability.unwrap_or(0.0),
             elevation_gain_m,
@@ -2268,6 +2298,12 @@ impl PersistentEngine {
             history::record_name_moves_on(&tx, &before, &named::compute::compute_overlay(&tx))?;
         }
 
+        // A restore that is still landing the rides its record was cut from
+        // carries each section's ledger, so a change a detect finds then is
+        // the record's own history cut again.
+        let replaying = from_detect && crate::persistence::record_restore::replaying(&tx)?;
+        let events = if replaying { &[][..] } else { events };
+
         // The emitter's fired lifecycle events, durable with the
         // catalogue they narrate. A geometry-bearing event versions its
         // polyline first and the history row links the version.
@@ -2301,7 +2337,7 @@ impl PersistentEngine {
             }
         }
 
-        if from_detect {
+        if from_detect && !replaying {
             let narrated: HashSet<&str> = events
                 .iter()
                 .filter(|event| event.geometry.is_some())

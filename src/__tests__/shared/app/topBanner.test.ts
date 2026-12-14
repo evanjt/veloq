@@ -14,7 +14,7 @@ function state(overrides: Partial<TopBannerState> = {}): TopBannerState {
     isAuthenticated: true,
     isDemoMode: false,
     hideDemoBanner: false,
-    lastError: null,
+    syncFailed: false,
     syncPaused: false,
     engineInitFailed: false,
     remoteConnected: false,
@@ -26,9 +26,7 @@ describe('pickTopBanner', () => {
   vaultIt('claims the slot for a connected browser only when nothing else does', () => {
     expect(pickTopBanner(state({ remoteConnected: true }))).toBe('remoteLink');
     expect(pickTopBanner(state({ remoteConnected: true, isDemoMode: true }))).toBe('demo');
-    expect(pickTopBanner(state({ remoteConnected: true, lastError: 'HTTP 503' }))).toBe(
-      'syncError'
-    );
+    expect(pickTopBanner(state({ remoteConnected: true, syncFailed: true }))).toBe('syncError');
   });
 
   it('claims the slot for a startup error whether or not the device is offline', () => {
@@ -48,26 +46,26 @@ describe('pickTopBanner', () => {
   });
 
   vaultIt('gives up the slot for a stale sync error while the offline pill shows', () => {
-    expect(pickTopBanner(state({ offlineBannerShown: true, lastError: 'HTTP 503' }))).toBeNull();
+    expect(pickTopBanner(state({ offlineBannerShown: true, syncFailed: true }))).toBeNull();
   });
 
   vaultIt('leaves the slot to the paused-sync pill while the engine waits to ask again', () => {
-    expect(pickTopBanner(state({ lastError: 'HTTP 429', syncPaused: true }))).toBeNull();
-    expect(
-      pickTopBanner(state({ lastError: 'HTTP 429', syncPaused: true, isDemoMode: true }))
-    ).toBe('demo');
+    expect(pickTopBanner(state({ syncFailed: true, syncPaused: true }))).toBeNull();
+    expect(pickTopBanner(state({ syncFailed: true, syncPaused: true, isDemoMode: true }))).toBe(
+      'demo'
+    );
   });
 
   vaultIt('shows the sync error when connected', () => {
-    expect(pickTopBanner(state({ lastError: 'HTTP 503' }))).toBe('syncError');
+    expect(pickTopBanner(state({ syncFailed: true }))).toBe('syncError');
   });
 
   vaultIt('keeps the sync error to a real session, not a demo one', () => {
-    expect(pickTopBanner(state({ isDemoMode: true, lastError: 'HTTP 503' }))).toBe('demo');
+    expect(pickTopBanner(state({ isDemoMode: true, syncFailed: true }))).toBe('demo');
   });
 
   it('says nothing about a sync a signed-out athlete does not have', () => {
-    expect(pickTopBanner(state({ isAuthenticated: false, lastError: 'HTTP 503' }))).toBeNull();
+    expect(pickTopBanner(state({ isAuthenticated: false, syncFailed: true }))).toBeNull();
   });
 
   vaultIt('shows the demo ribbon until it is dismissed', () => {
@@ -81,9 +79,7 @@ describe('pickTopBanner', () => {
    * slot stays its own until the pill shows.
    */
   vaultIt('keeps the slot for a sync error while the offline pill is still held back', () => {
-    expect(pickTopBanner(state({ offlineBannerShown: false, lastError: 'HTTP 503' }))).toBe(
-      'syncError'
-    );
+    expect(pickTopBanner(state({ offlineBannerShown: false, syncFailed: true }))).toBe('syncError');
   });
 
   vaultIt('claims the slot for nothing when connected with no error', () => {

@@ -2,7 +2,6 @@ import { Alert, Platform, type AlertOptions } from 'react-native';
 import { initialiseI18n, i18n } from '@/i18n';
 import {
   confirmAccountChange,
-  promptAccountMismatch,
   accountChangeAction,
   getLibraryId,
 } from '@/features/auth/lib/accountChange';
@@ -10,15 +9,8 @@ import type { TFunction } from 'i18next';
 import { wipeLines, wipeLineText } from '@/shared/storage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { garminAthleteId } from '@/shared/app/storedSession';
-import {
-  forgetLibraryIdMirror,
-  readLibraryIdMirror,
-  readCachedAthleteIdMirror,
-  rememberCachedAthleteId,
-} from '@/shared/storage/cachedAthleteId';
+import { forgetLibraryIdMirror, readLibraryIdMirror } from '@/shared/storage/cachedAthleteId';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import * as FileSystem from 'expo-file-system/legacy';
-import * as SecureStore from 'expo-secure-store';
 
 jest.mock('@/shared/native/engine', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/native/engine', [
@@ -29,11 +21,6 @@ jest.mock('@/shared/native/engine', () =>
     () => ({
       getEngine: () => mockEngine,
       isEngineReady: () => mockEngineReady,
-    }),
-    () => ({
-      getEngine: () => mockEngineAccountChangeAccountMismatchWipeOrder,
-      getRouteDbPath: () => '/data/routes.db',
-      isEngineReady: () => true,
     }),
     () => ({
       getEngine: () => mockEngineAccountChangeRestoredBackupIdentity,
@@ -53,11 +40,6 @@ jest.mock('@/shared/app/AuthStore', () =>
     () => ({
       DEMO_ATHLETE_ID: 'demo',
       useAuthStore: { getState: () => ({ clearCredentials: jest.fn() }) },
-    }),
-    () => ({
-      DEMO_ATHLETE_ID: 'demo',
-      useAuthStore: { getState: () => ({ clearCredentials: mockClearCredentials }) },
-      releasePushRegistration: jest.fn(async () => undefined),
     }),
     () => ({
       DEMO_ATHLETE_ID: 'demo',
@@ -374,38 +356,6 @@ let mockEngineReady = true;
 
 const LIBRARY = '0f6c2e1a-5b7d-4c3e-9a8b-1d2e3f405162';
 
-function promptBody(activityCount: number): string {
-  void promptAccountMismatch({
-    storedAthleteId: 'i123456',
-    credentialsAthleteId: 'i654321',
-    activityCount,
-  });
-  const calls = (Alert.alert as jest.Mock).mock.calls;
-  return calls[calls.length - 1][1] as string;
-}
-
-let trace: string[] = [];
-
-let wipeSettles: () => void = () => {};
-
-const mockEngineAccountChangeAccountMismatchWipeOrder = {
-  clear: jest.fn(),
-  setSetting: jest.fn(),
-  setSettings: jest.fn(),
-  getSetting: jest.fn(),
-  deleteSetting: jest.fn(),
-  getAthleteProfile: jest.fn().mockReturnValue(null),
-};
-
-function press(label: 'cancel' | 'clear') {
-  (Alert.alert as jest.Mock).mockImplementation((_title, _body, buttons) => {
-    const button = buttons?.find((b: { style?: string }) =>
-      label === 'cancel' ? b.style === 'cancel' : b.style === 'destructive'
-    );
-    button?.onPress?.();
-  });
-}
-
 const mockEngineAccountChangeRestoredBackupIdentity = {
   destroyEngine: jest.fn(),
   getActivityCount: jest.fn().mockReturnValue(80),
@@ -466,11 +416,11 @@ describe('accountChange', () => {
     /** The message the most recent confirm handed to the dialog. */
 
     /**
-     * Scenario: an athlete signing in as another account sees the prompt that the
+     * Scenario: an athlete entering demo mode sees the prompt that the
      * cached library will be deleted, and presses Android back or taps outside it.
      *
      * Expected behaviour: the dismissal is a refusal. The confirm resolves false,
-     * so the login stops and nothing is deleted, rather than hanging on a Promise
+     * so the entry stops and nothing is deleted, rather than hanging on a Promise
      * only the buttons settle.
      */
 
@@ -491,30 +441,19 @@ describe('accountChange', () => {
       });
 
       it('resolves an account change refused by a dismissal to false', async () => {
-        const answer = confirmAccountChange({ cachedAthleteId: 'i123456', incomingKind: 'login' });
+        const answer = confirmAccountChange({ cachedAthleteId: 'i123456' });
         dismissLastAlert();
         await expect(answer).resolves.toBe(false);
-      });
-
-      it('signs out when the library mismatch prompt is dismissed, as Cancel does', async () => {
-        const answer = promptAccountMismatch({
-          storedAthleteId: 'i123456',
-          credentialsAthleteId: 'i654321',
-          activityCount: 12,
-        });
-        dismissLastAlert();
-        await expect(answer).resolves.toBe(false);
-        expect(mockClearCredentials).toHaveBeenCalledTimes(1);
       });
     });
 
     /**
-     * Scenario: an athlete signing in as another account, or into demo mode, reads
+     * Scenario: an athlete entering demo mode over a real library reads
      * the confirm that says what this device deletes. Imported activities were
      * never sent to intervals.icu, so they do not come back at the next sign-in,
      * and the confirm has to name them with the other data deleted for good.
      *
-     * Expected behaviour: each account-change confirm carries every line of the
+     * Expected behaviour: the demo confirm carries every line of the
      * wipe's deleted list under its heading, the same list Sign out and delete
      * data reads.
      */
@@ -534,28 +473,8 @@ describe('accountChange', () => {
         jest.restoreAllMocks();
       });
 
-      it('the sign-in account change names every deleted line', () => {
-        void confirmAccountChange({ cachedAthleteId: 'i123456', incomingKind: 'login' });
-
-        const message = shownMessage();
-        expect(message).toContain(i18n.t('alerts.wipeList.deleted'));
-        for (const line of deletedLinesAsShown()) expect(message).toContain(line);
-      });
-
       it('the demo account change names every deleted line', () => {
-        void confirmAccountChange({ cachedAthleteId: 'i123456', incomingKind: 'demo' });
-
-        const message = shownMessage();
-        expect(message).toContain(i18n.t('alerts.wipeList.deleted'));
-        for (const line of deletedLinesAsShown()) expect(message).toContain(line);
-      });
-
-      it('the library mismatch prompt names every deleted line', () => {
-        void promptAccountMismatch({
-          storedAthleteId: 'i123456',
-          credentialsAthleteId: 'i654321',
-          activityCount: 12,
-        });
+        void confirmAccountChange({ cachedAthleteId: 'i123456' });
 
         const message = shownMessage();
         expect(message).toContain(i18n.t('alerts.wipeList.deleted'));
@@ -612,16 +531,26 @@ describe('accountChange', () => {
       });
 
       describe('a library already named for an athlete', () => {
-        it('asks before another intervals.icu athlete replaces it, library id or not', () => {
-          expect(accountChangeAction('i-a', 'i-b', 40, LIBRARY)).toBe('confirm-then-wipe');
+        it('keeps it when another intervals.icu athlete signs in, library id or not', () => {
+          expect(accountChangeAction('i-a', 'i-b', 40, LIBRARY)).toBe('keep');
+          expect(accountChangeAction('i-a', 'i-b', 12)).toBe('keep');
+          expect(accountChangeAction('i-a', 'i-b', 0)).toBe('keep');
+        });
+
+        it('still asks before Try Demo replaces it', () => {
+          expect(accountChangeAction('i-a', 'demo', 12)).toBe('confirm-then-wipe');
+        });
+
+        it('clears leftover demo fixtures silently when a real athlete signs in', () => {
+          expect(accountChangeAction('demo', 'i-b', 12)).toBe('wipe');
         });
 
         it('keeps the same athlete', () => {
           expect(accountChangeAction('i-b', 'i-b', 40, LIBRARY)).toBe('keep');
         });
 
-        it('is adopted from a Garmin account as before', () => {
-          expect(accountChangeAction(garminAthleteId('8841'), 'i-b', 40, LIBRARY)).toBe('adopt');
+        it('is kept when an intervals.icu athlete signs in over a Garmin account', () => {
+          expect(accountChangeAction(garminAthleteId('8841'), 'i-b', 40, LIBRARY)).toBe('keep');
         });
       });
 
@@ -674,252 +603,13 @@ describe('accountChange', () => {
         });
       });
     });
-
-    describe('accountMismatchNamesTheLibrary', () => {
-      beforeAll(() => {
-        useVariant('veloqrs', 0);
-        useVariant('@/shared/native/engine', 0);
-        useVariant('@/shared/app/AuthStore', 2);
-      });
-
-      afterAll(() => {
-        jest.restoreAllMocks();
-      });
-
-      /**
-       * Scenario: the engine holds athlete A's library of 500 activities and
-       * athlete B signs in. The prompt's Clear & Sync deletes A's library.
-       *
-       * Expected behaviour: the prompt names whose library it is, how many
-       * activities it holds and that clearing deletes them permanently. It says
-       * nothing of a restore, because it opens for any library the engine holds.
-       */
-
-      beforeAll(async () => {
-        await initialiseI18n('en-GB');
-      });
-
-      beforeEach(() => {
-        jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-      });
-
-      describe('the account mismatch prompt', () => {
-        vaultIt('titles the on-device library without calling it a backup', () => {
-          promptBody(500);
-          const title = (Alert.alert as jest.Mock).mock.calls.at(-1)?.[0] as string;
-          expect(title).toMatch(/library.*device/i);
-          expect(title).not.toMatch(/backup/i);
-        });
-
-        it('names the athlete whose library it deletes', () => {
-          expect(promptBody(500)).toContain('i123456');
-        });
-
-        it('names how many activities it deletes', () => {
-          expect(promptBody(500)).toContain('500 activities');
-        });
-
-        vaultIt('counts a single activity in the singular', () => {
-          expect(promptBody(1)).toContain('1 activity ');
-        });
-
-        vaultIt('says the deletion is permanent', () => {
-          expect(promptBody(500)).toMatch(/permanently/);
-        });
-
-        vaultIt('does not call the library restored', () => {
-          expect(promptBody(500)).not.toMatch(/restored/i);
-        });
-      });
-    });
-  });
-
-  describe('accountChange.accountMismatchWipeOrder', () => {
-    beforeAll(() => {
-      useVariant('@/shared/native/engine', 2);
-      useVariant('@/shared/app/AuthStore', 3);
-      useVariant('veloqrs', 1);
-      useVariant('@/i18n', 1);
-    });
-
-    afterAll(() => {
-      jest.restoreAllMocks();
-    });
-
-    /**
-     * Scenario: the engine holds athlete A's library, athlete B signs in, and B
-     * takes `Clear & Sync` on the mismatch prompt.
-     *
-     * Expected behaviour: the new athlete id is written after the wipe has
-     * finished, not while it is running. `EngineClient.clear()` starts the wipe on
-     * a Rust thread, then destroys and re-opens the handle, so a `setSetting` that
-     * overlaps it is wiped twice over and the fresh library ends up named by
-     * nobody. The wipe takes the files the library left as well as its tables:
-     * the decisions zip names athlete A and the device backup would carry it.
-     */
-
-    /** What the engine did, in the order it happened. */
-
-    // No locale is loaded here, so the translator answers with the key it was asked.
-
-    /** Press the prompt's destructive or cancelling button. */
-
-    beforeEach(() => {
-      trace = [];
-      jest.mocked(FileSystem.deleteAsync).mockClear();
-      jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-      mockClearCredentials.mockReset();
-      mockEngineAccountChangeAccountMismatchWipeOrder.setSetting
-        .mockReset()
-        .mockImplementation((key: string) => trace.push(`set ${key}`));
-      mockEngineAccountChangeAccountMismatchWipeOrder.setSettings
-        .mockReset()
-        .mockImplementation((pairs: { key: string }[]) =>
-          pairs.forEach(({ key }) => trace.push(`set ${key}`))
-        );
-      // The real clear() returns at its first await with the wipe still running on
-      // a Rust thread, and only then destroys and re-opens the handle.
-      mockEngineAccountChangeAccountMismatchWipeOrder.clear.mockReset().mockImplementation(
-        () =>
-          new Promise<void>((resolve) => {
-            trace.push('wipe started');
-            wipeSettles = () => {
-              trace.push('wipe finished');
-              resolve();
-            };
-          })
-      );
-    });
-
-    describe('Clear & Sync on the account mismatch prompt', () => {
-      it('writes the new athlete id only after the wipe has finished', async () => {
-        press('clear');
-
-        const resolved = promptAccountMismatch({
-          storedAthleteId: 'athlete-a',
-          credentialsAthleteId: 'athlete-b',
-          activityCount: 500,
-        });
-        // The wipe is in flight. Nothing may be written into a database being
-        // emptied, and nothing may be written into the handle it is about to drop.
-        await new Promise((resolve) => setImmediate(resolve));
-        expect(trace).toEqual(['wipe started']);
-
-        wipeSettles();
-        await expect(resolved).resolves.toBe(true);
-
-        // The wipe resets the notification consent and the unit system the
-        // previous profile chose once the handle is back.
-        expect(trace).toEqual([
-          'wipe started',
-          'wipe finished',
-          'set veloq-notification-preferences',
-          'set veloq-resolved-unit-system',
-          'set __athlete_id',
-        ]);
-        expect(mockEngineAccountChangeAccountMismatchWipeOrder.setSetting).toHaveBeenCalledWith(
-          '__athlete_id',
-          'athlete-b'
-        );
-        await expect(readCachedAthleteIdMirror()).resolves.toBe('athlete-b');
-      });
-
-      it("deletes the previous athlete's decisions zip with the library", async () => {
-        press('clear');
-        mockEngineAccountChangeAccountMismatchWipeOrder.clear
-          .mockReset()
-          .mockResolvedValue(undefined);
-
-        await expect(
-          promptAccountMismatch({
-            storedAthleteId: 'athlete-a',
-            credentialsAthleteId: 'athlete-b',
-            activityCount: 500,
-          })
-        ).resolves.toBe(true);
-
-        expect(FileSystem.deleteAsync).toHaveBeenCalledWith('file:///docs/veloq-decisions.zip', {
-          idempotent: true,
-        });
-      });
-
-      it("forgets the previous athlete's backups and where they went", async () => {
-        press('clear');
-        mockEngineAccountChangeAccountMismatchWipeOrder.clear
-          .mockReset()
-          .mockResolvedValue(undefined);
-        mockEngineAccountChangeAccountMismatchWipeOrder.deleteSetting.mockReset();
-
-        await expect(
-          promptAccountMismatch({
-            storedAthleteId: 'athlete-a',
-            credentialsAthleteId: 'athlete-b',
-            activityCount: 500,
-          })
-        ).resolves.toBe(true);
-
-        expect(FileSystem.deleteAsync).toHaveBeenCalledWith('file:///docs/backups/', {
-          idempotent: true,
-        });
-        expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith('veloq-webdav-password');
-        expect(mockEngineAccountChangeAccountMismatchWipeOrder.deleteSetting).toHaveBeenCalledWith(
-          '__backup_backend'
-        );
-        expect(mockEngineAccountChangeAccountMismatchWipeOrder.deleteSetting).toHaveBeenCalledWith(
-          '__auto_backup_enabled'
-        );
-      });
-
-      it('signs the athlete out and touches nothing when the prompt is cancelled', async () => {
-        press('cancel');
-
-        await expect(
-          promptAccountMismatch({
-            storedAthleteId: 'athlete-a',
-            credentialsAthleteId: 'athlete-b',
-            activityCount: 500,
-          })
-        ).resolves.toBe(false);
-
-        expect(mockClearCredentials).toHaveBeenCalled();
-        expect(mockEngineAccountChangeAccountMismatchWipeOrder.clear).not.toHaveBeenCalled();
-        expect(mockEngineAccountChangeAccountMismatchWipeOrder.setSetting).not.toHaveBeenCalled();
-        expect(FileSystem.deleteAsync).not.toHaveBeenCalled();
-      });
-
-      it('signs the athlete out, says so, and settles false when the wipe fails', async () => {
-        press('clear');
-        mockEngineAccountChangeAccountMismatchWipeOrder.clear
-          .mockReset()
-          .mockRejectedValue(new Error('Engine wipe did not finish in time'));
-        await rememberCachedAthleteId('athlete-a');
-
-        await expect(
-          promptAccountMismatch({
-            storedAthleteId: 'athlete-a',
-            credentialsAthleteId: 'athlete-b',
-            activityCount: 500,
-          })
-        ).resolves.toBe(false);
-
-        expect(Alert.alert).toHaveBeenCalledWith(
-          'alerts.clearFailedTitle',
-          'alerts.failedToClear',
-          undefined,
-          expect.objectContaining({ cancelable: true })
-        );
-        expect(mockClearCredentials).toHaveBeenCalledTimes(1);
-        expect(mockEngineAccountChangeAccountMismatchWipeOrder.setSetting).not.toHaveBeenCalled();
-        await expect(readCachedAthleteIdMirror()).resolves.toBe('athlete-a');
-      });
-    });
   });
 });
 
 describe('accountChange.restoredBackupIdentity', () => {
   beforeAll(() => {
-    useVariant('@/shared/native/engine', 3);
-    useVariant('@/shared/app/AuthStore', 4);
+    useVariant('@/shared/native/engine', 2);
+    useVariant('@/shared/app/AuthStore', 3);
     useVariant('veloqrs', 2);
     useVariant('@/i18n', 0);
     useVariant('@/shared/query/QueryProvider', 1);
@@ -978,53 +668,6 @@ describe('accountChange.restoredBackupIdentity', () => {
 
     it('still wipes leftover demo fixtures without asking', () => {
       expect(accountChangeAction('demo', 'athlete-9', 80)).toBe('wipe');
-    });
-  });
-
-  describe('the restored-identity prompt', () => {
-    function press(label: 'cancel' | 'destructive') {
-      (Alert.alert as jest.Mock).mockImplementation((_t, _m, buttons) => {
-        const button = buttons.find((b: { style?: string }) =>
-          label === 'cancel' ? b.style === 'cancel' : b.style === 'destructive'
-        );
-        button.onPress();
-      });
-    }
-
-    beforeEach(() => {
-      jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    });
-
-    it('clears nothing until the athlete accepts', async () => {
-      press('cancel');
-
-      const cleared = await promptAccountMismatch({
-        storedAthleteId: 'athlete-9',
-        credentialsAthleteId: 'athlete-1',
-        activityCount: 500,
-      });
-
-      expect(cleared).toBe(false);
-      expect(mockEngineAccountChangeRestoredBackupIdentity.clear).not.toHaveBeenCalled();
-      expect(mockClearCredentials).toHaveBeenCalled();
-    });
-
-    it('clears and re-stamps once the athlete accepts', async () => {
-      press('destructive');
-
-      const cleared = await promptAccountMismatch({
-        storedAthleteId: 'athlete-9',
-        credentialsAthleteId: 'athlete-1',
-        activityCount: 500,
-      });
-
-      expect(cleared).toBe(true);
-      expect(mockEngineAccountChangeRestoredBackupIdentity.clear).toHaveBeenCalled();
-      expect(mockEngineAccountChangeRestoredBackupIdentity.setSetting).toHaveBeenCalledWith(
-        '__athlete_id',
-        'athlete-1'
-      );
-      await expect(readCachedAthleteIdMirror()).resolves.toBe('athlete-1');
     });
   });
 });

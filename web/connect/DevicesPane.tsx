@@ -9,7 +9,8 @@ import type { ParseKeys, TFunction } from 'i18next';
 import { localDateTime } from './format';
 import { connectionRows, deviceRows } from './linkedDevices';
 import type { Methods } from './schema';
-import { Button, ConfirmDialog } from './ui';
+import { Button } from './ui';
+import { UnlinkDialog } from './UnlinkDialog';
 import { useRead } from './useRead';
 
 /** The page's words for each right the phone names, and what it allows; any other word is shown as given. */
@@ -46,10 +47,13 @@ const moment = (seconds: number | null) => localDateTime(seconds === null ? null
 
 export function DevicesPane({
   answer,
+  connected,
   onUnlink,
 }: {
   answer: Methods['status.linkedDevices']['result'] | undefined;
-  onUnlink: (() => void) | undefined;
+  /** Whether the phone is connected now, so unlinking can ask it to drop this browser. */
+  connected: boolean;
+  onUnlink: ((alsoPhone: boolean) => void) | undefined;
 }) {
   const { t } = useTranslation();
   const rightName = (right: string) => (RIGHT_WORDS[right] ? t(RIGHT_WORDS[right].name) : right);
@@ -140,13 +144,11 @@ export function DevicesPane({
               >
                 {t('connectPage.unlink')}
               </Button>
-              <ConfirmDialog
+              <UnlinkDialog
                 open={confirming}
                 title={t('connectPage.unlinkConfirm.untitled')}
-                description={t('connectPage.unlinkConfirm.body')}
-                confirmLabel={t('connectPage.unlinkConfirm.confirm')}
-                cancelLabel={t('connectPage.unlinkConfirm.cancel')}
-                onConfirm={onUnlink}
+                connected={connected}
+                onUnlink={onUnlink}
                 onClose={() => setConfirming(false)}
               />
             </>

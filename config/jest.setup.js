@@ -45,6 +45,21 @@ beforeEach(startOnFixedDay);
 // Jest setup file
 
 require('./jest.nativeMocks');
+
+// The React Native preset reports a font scale of 2, which puts every layout
+// test in large-text mode. Tests start at the unscaled size; a test that means
+// large text sets `fontScale` itself.
+const { NativeModules } = require('react-native');
+const presetDeviceInfo = NativeModules.DeviceInfo.getConstants;
+NativeModules.DeviceInfo.getConstants = () => {
+  const { Dimensions } = presetDeviceInfo();
+  return {
+    Dimensions: {
+      window: { ...Dimensions.window, fontScale: 1 },
+      screen: { ...Dimensions.screen, fontScale: 1 },
+    },
+  };
+};
 require('./jest.sharedMocks');
 
 // Mock AsyncStorage

@@ -25,7 +25,7 @@ import { singles, card, newestFirst } from '../__shared__/connectDemoBase';
 import { pagesHolding } from '../../../web/connect/feedReads';
 import { FEED_PAGE_SIZE } from '../../../web/connect/link';
 import { forgetLists, rememberList } from '../../../web/connect/listMemory';
-import { pageFor } from '../../../web/connect/pages';
+import { backLink, pageFor } from '../../../web/connect/pages';
 import { COMPARE_TOKENS, compareColours } from '../../../web/connect/charts/colours';
 import { feedQuery, readFeedQuery } from '../../../web/connect/table';
 import { useEffect, useState } from 'react';
@@ -564,6 +564,24 @@ describe('compare', () => {
         expect(crumb('#/compare?ids=a1,a2')).toBe('#/activities?q=hill&sort=distance%3Adesc&id=a9');
       });
 
+      it('is named by the back link, which returns to the list as it was left', () => {
+        const say = (key: string) =>
+          key === 'connectPage.library.activities' ? 'Activities' : key;
+        rememberList('#/activities?q=hill&id=a30');
+        expect(backLink(pageFor(parse('#/activity/a30')), say as never)).toEqual({
+          list: 'Activities',
+          href: '#/activities?q=hill&id=a30',
+        });
+      });
+
+      it('is the list start for a detail page opened from a pasted address', () => {
+        const link = backLink(pageFor(parse('#/section/s1')), ((key: string) => key) as never);
+        expect(link?.href).toBe('#/sections');
+        expect(
+          backLink(pageFor(parse('#/activities')), ((key: string) => key) as never)
+        ).toBeNull();
+      });
+
       vaultIt('keeps each list apart and ignores an address that is not a list', () => {
         rememberList('#/routes?sort=name%3Aasc');
         rememberList('#/activity/a1');
@@ -784,7 +802,7 @@ vaultDescribe('connectPageCompare', () => {
       const distance = rows.find((r) => r.label === 'connectPage.facts.distance');
       expect(distance?.cells.map((c) => c.best)).toEqual([false, true, true]);
       const time = rows.find((r) => r.label === 'connectPage.facts.movingTime');
-      expect(time?.cells.map((c) => c.text)).toEqual(['1 h 00 min', '50 min', null]);
+      expect(time?.cells.map((c) => c.text)).toEqual(['1:00:00', '50:00', null]);
       expect(time?.cells.map((c) => c.best)).toEqual([false, true, false]);
     });
 

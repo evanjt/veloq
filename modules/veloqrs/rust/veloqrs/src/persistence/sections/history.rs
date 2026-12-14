@@ -60,6 +60,10 @@ pub const SOURCE_ORPHANED: &str = "orphaned";
 /// token and the section's name, sport, distance, visit count and birth.
 pub const KIND_ARCHIVED: &str = "archived";
 
+/// A detect cut the section for the first time. `geometry_version` is the line
+/// it was born with.
+pub const KIND_FORMED: &str = "formed";
+
 /// Baseline row an upgrade writes for a section that pre-dates the ledger.
 pub const KIND_BASELINE: &str = "baseline";
 
@@ -302,10 +306,22 @@ fn droppable_blob(
     polyline: &[GpsPoint],
     reference: Option<(&str, u32, u32, bool)>,
 ) -> Vec<u8> {
+    version_blob(
+        polyline,
+        reference
+            .and_then(|r| geometry::rebuild(conn, r))
+            .as_deref(),
+    )
+}
+
+/// The blob a version of `polyline` stores, given what its range re-slices to
+/// here: nothing when the slice is the line, the encoded line otherwise.
+pub(in crate::persistence) fn version_blob(
+    polyline: &[GpsPoint],
+    sliced: Option<&[GpsPoint]>,
+) -> Vec<u8> {
     let encoded = codec::encode_polyline(polyline);
-    let reproduces = reference
-        .and_then(|r| geometry::rebuild(conn, r))
-        .is_some_and(|sliced| codec::encode_polyline(&sliced) == encoded);
+    let reproduces = sliced.is_some_and(|sliced| codec::encode_polyline(sliced) == encoded);
     if reproduces { Vec::new() } else { encoded }
 }
 
@@ -391,6 +407,52 @@ fn encode_course(points: &[GpsPoint]) -> Vec<u8> {
     codec::encode_polyline(&flat)
 }
 
+/// The stored version of `section_id` that already draws `line`, over the
+/// range `reference` names when it names one: `preferred` when it does, else
+/// the newest that does. A line is compared as a course, so an exact version,
+/// which stores its range and no blob, is read through its range. None for an
+/// empty line.
+pub(in crate::persistence) fn version_drawing_on(
+    conn: &rusqlite::Connection,
+    section_id: &str,
+    line: &[GpsPoint],
+    reference: Option<(&str, u32, u32, bool)>,
+    preferred: Option<i64>,
+) -> rusqlite::Result<Option<i64>> {
+    if line.is_empty() {
+        return Ok(None);
+    }
+    let encoded = encode_course(line);
+    let mut versions: Vec<i64> = {
+        let mut stmt = conn.prepare(
+            "SELECT version FROM section_geometry WHERE section_id = ? ORDER BY version DESC",
+        )?;
+        stmt.query_map(params![section_id], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    if let Some(index) = preferred.and_then(|wanted| versions.iter().position(|v| *v == wanted)) {
+        let wanted = versions.remove(index);
+        versions.insert(0, wanted);
+    }
+    for version in versions {
+        let Some((points, stored)) = pooled::section_geometry_version(conn, section_id, version)
+        else {
+            continue;
+        };
+        let same_range = match (reference, stored.as_ref()) {
+            (None, _) => true,
+            (Some(wanted), Some((id, start, end, reversed))) => {
+                wanted == (id.as_str(), *start, *end, *reversed)
+            }
+            (Some(_), None) => false,
+        };
+        if same_range && encode_course(&points) == encoded {
+            return Ok(Some(version));
+        }
+    }
+    Ok(None)
+}
+
 /// Keep a shape the cutover is about to replace as a milestone version, and
 /// return the version that draws it.
 ///
@@ -408,36 +470,12 @@ pub(in crate::persistence) fn record_archived_geometry_on(
     if line.is_empty() && reference.is_none() {
         return Ok(None);
     }
-    if !line.is_empty() {
-        let encoded = encode_course(line);
-        let versions: Vec<i64> = {
-            let mut stmt = conn.prepare(
-                "SELECT version FROM section_geometry WHERE section_id = ? ORDER BY version DESC",
-            )?;
-            stmt.query_map(params![section_id], |row| row.get(0))?
-                .collect::<rusqlite::Result<_>>()?
-        };
-        for version in versions {
-            let Some((points, stored)) =
-                pooled::section_geometry_version(conn, section_id, version)
-            else {
-                continue;
-            };
-            let same_range = match (reference, stored.as_ref()) {
-                (None, _) => true,
-                (Some(wanted), Some((id, start, end, reversed))) => {
-                    wanted == (id.as_str(), *start, *end, *reversed)
-                }
-                (Some(_), None) => false,
-            };
-            if same_range && encode_course(&points) == encoded {
-                conn.execute(
-                    "UPDATE section_geometry SET milestone = 1 WHERE section_id = ? AND version = ?",
-                    params![section_id, version],
-                )?;
-                return Ok(Some(version));
-            }
-        }
+    if let Some(version) = version_drawing_on(conn, section_id, line, reference, None)? {
+        conn.execute(
+            "UPDATE section_geometry SET milestone = 1 WHERE section_id = ? AND version = ?",
+            params![section_id, version],
+        )?;
+        return Ok(Some(version));
     }
     let version: i64 = conn.query_row(
         "SELECT COALESCE(MAX(version), 0) + 1 FROM section_geometry WHERE section_id = ?",
@@ -772,7 +810,7 @@ fn carry_kept_rides(src: &rusqlite::Connection, dst: &rusqlite::Connection) -> u
     let kept: Vec<String> = {
         let Ok(mut stmt) = dst.prepare(&format!(
             "SELECT a.id FROM temp.salvage_catalogue a WHERE NOT {}",
-            crate::persistence::streams::CLEAR_DROPPABLE_SQL
+            crate::persistence::ride_sources::CLEAR_DROPPABLE_SQL
         )) else {
             return 0;
         };
@@ -1047,7 +1085,8 @@ pub(super) fn record_pr_rebase_on(
 /// resolutions of the overlay: [`KIND_NAME_RELEASED`] on the section that showed
 /// it and [`KIND_NAME_TAKEN`] on the one that shows it now. The overlay is
 /// derived at read time, so a catalogue write is the only place a move can be
-/// seen: the caller resolves it before and after the write.
+/// seen: the caller resolves it before and after the write. A name a restore
+/// placed takes no row where it first lands: the record's ledger carries it.
 pub(super) fn record_name_moves_on(
     conn: &rusqlite::Connection,
     before: &super::named::NamedOverlay,
@@ -1073,7 +1112,13 @@ pub(super) fn record_name_moves_on(
         if let Some(from) = from {
             append_history_on(conn, from, KIND_NAME_RELEASED, Some(&details), None, None)?;
         }
-        if let Some(to) = to {
+        // A restored name finding its ground for the first time is the restore
+        // placing it, and the record's own ledger already says how the name came.
+        let placed_by_restore = from.is_none()
+            && corridor
+                .intent_id
+                .starts_with(crate::persistence::record_restore::RESTORED_INTENT_PREFIX);
+        if let Some(to) = to.filter(|_| !placed_by_restore) {
             append_history_on(conn, to, KIND_NAME_TAKEN, Some(&details), None, None)?;
         }
     }
@@ -1301,7 +1346,7 @@ pub(in crate::persistence) fn seed_baseline_geometry_on(
 
     // One transaction over the whole seed, marker included, so a kill mid-run
     // leaves no half-written ledger and the next open starts over.
-    let tx = conn.unchecked_transaction()?;
+    let tx = crate::persistence::WriteTxn::begin(conn)?;
     let conn = &*tx;
 
     let stored_detector = schema_info::get(conn, super::CATALOGUE_METHOD_KEY)?;

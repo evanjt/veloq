@@ -49,6 +49,18 @@ interface NotificationPreferencesState extends NotificationPreferences {
   reset: () => void;
 }
 
+/** Whether the signed-in source registers a push token with the server. */
+function sessionRegistersToken(): boolean {
+  try {
+    const { useAuthStore } = require('@/shared/app/AuthStore');
+    const { sourceFor } = require('@/shared/app/source');
+    const { authMethod, isDemoMode } = useAuthStore.getState();
+    return sourceFor({ authMethod, isDemoMode })?.can.remotePush === true;
+  } catch {
+    return false;
+  }
+}
+
 function persist(state: NotificationPreferences): void {
   setSetting(STORAGE_KEY, JSON.stringify(state)).catch(() => {});
 }
@@ -93,7 +105,10 @@ export const useNotificationPreferences = create<NotificationPreferencesState>((
     // without ever showing the notice, which is how a device came to hold
     // `enabled` true beside `privacyAccepted` false, a pair no screen can
     // write. Turning it off needs no consent.
-    if (enabled && !state.privacyAccepted) {
+    // A session with no remote push sends nothing to the server, so the notice
+    // has nothing to disclose there.
+    const registers = sessionRegistersToken();
+    if (enabled && !state.privacyAccepted && registers) {
       console.warn(
         '[NotificationPreferences] refused to enable: the privacy notice has not been accepted'
       );
@@ -110,8 +125,8 @@ export const useNotificationPreferences = create<NotificationPreferencesState>((
     const updated: NotificationPreferences = {
       enabled,
       privacyAccepted: state.privacyAccepted,
-      pendingUnregister: !enabled,
-      pendingUnregisterAthleteId: enabled ? null : athleteId,
+      pendingUnregister: !enabled && registers,
+      pendingUnregisterAthleteId: enabled || !registers ? null : athleteId,
       categories: state.categories,
     };
     set({
@@ -122,7 +137,7 @@ export const useNotificationPreferences = create<NotificationPreferencesState>((
     persist(updated);
 
     // Register/unregister push token with server
-    if (!athleteId) return;
+    if (!athleteId || !registers) return;
     try {
       if (enabled) {
         const {

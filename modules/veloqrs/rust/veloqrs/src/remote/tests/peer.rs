@@ -1177,7 +1177,7 @@ fn a_lapsed_browsers_offer_is_refused_as_not_pinned() {
     );
     let (browser, offer) = Browser::new();
     let now = crate::remote::service::now();
-    crate::objects::error::with_engine(|engine| {
+    crate::error::with_engine(|engine| {
         crate::persistence::linked_devices::add(
             &engine.db,
             "Laptop",

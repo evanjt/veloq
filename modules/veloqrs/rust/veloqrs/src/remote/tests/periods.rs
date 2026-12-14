@@ -43,9 +43,7 @@ fn ride(id: &str, date: &str, sport: &str, moving_time: u32, climb: f64) -> Acti
 
 fn signed_in() -> PersistentEngine {
     let engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .set_setting(crate::persistence::settings_keys::ATHLETE_ID, ATHLETE)
-        .unwrap();
+    engine.sign_in_for_test(ATHLETE).unwrap();
     engine
         .record_activity_window(ATHLETE, "2024-01-01")
         .unwrap();

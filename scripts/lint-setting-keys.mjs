@@ -34,6 +34,14 @@ const ENGINE_ONLY_KEYS = new Map([
     'Device-only Garmin connector choice, never carried by a backup',
   ],
   [
+    'veloq-form-display',
+    'Engine-read form display choice, new with the engine-owned form setting, so no stored value predates it',
+  ],
+  [
+    'veloq-use-computed-figures',
+    "Engine-read choice to show Veloq's own fitness figures, new with the engine-owned setting, so no stored value predates it",
+  ],
+  [
     'veloq-strength-summary',
     'Engine-read upload preference: a strength upload keeps its summary unless this is "0"',
   ],

@@ -633,11 +633,7 @@ pub fn fitness_milestone_pooled(
         });
     }
 
-    let metric = crate::persistence::settings::setting_from(conn, "veloq-resolved-unit-system")
-        .ok()
-        .flatten()
-        .as_deref()
-        != Some("imperial");
+    let metric = crate::persistence::settings::unit_system_on(conn) != "imperial";
     let (family, unit, factor) = if crate::sport::is_running(&sport) {
         if metric {
             ("Run", "s/km", 1.0)

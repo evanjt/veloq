@@ -8,7 +8,7 @@
  * redrawing what the last sync wrote.
  */
 
-import { FfiStartOutcome } from 'veloqrs';
+import { FfiSourceKind, FfiStartOutcome } from 'veloqrs';
 
 import type { getEngine } from '@/shared/native/engine';
 
@@ -26,6 +26,8 @@ jest.mock('@/shared/native/engine', () => ({
   isEngineReady: () => true,
   getEngine: mockGetEngine,
 }));
+const mockPullGarminNow = jest.fn();
+jest.mock('@/shared/native/garminPull', () => ({ pullGarminNow: () => mockPullGarminNow() }));
 
 /**
  * The deferral is module state, and a module holds it for the life of the
@@ -38,8 +40,12 @@ function requestSyncRefresh(): FfiStartOutcome {
   ).requestSyncRefresh();
 }
 
+/** An intervals.icu library, the source a refresh has always synced. */
+const INTERVALS_LIBRARY = [{ kind: FfiSourceKind.Intervals, enabled: true }];
+
 function engineThatRefuses(
-  answers: (FfiStartOutcome | { outcome: FfiStartOutcome; retryAtMs?: number })[]
+  answers: (FfiStartOutcome | { outcome: FfiStartOutcome; retryAtMs?: number })[],
+  sources: { kind: FfiSourceKind; enabled: boolean }[] = INTERVALS_LIBRARY
 ) {
   const listeners: Record<string, (() => void)[]> = {};
   const syncNow = jest.fn(() => answers.shift() ?? FfiStartOutcome.Started);
@@ -48,6 +54,7 @@ function engineThatRefuses(
   const unsubscribe = jest.fn();
   const engine = {
     syncNow,
+    getLibrarySources: jest.fn(() => sources),
     subscribe: jest.fn((channel: string, listener: () => void) => {
       const forChannel = (listeners[channel] ??= []);
       forChannel.push(listener);
@@ -247,5 +254,59 @@ describe('a held refresh whose account ends', () => {
     cancelSyncRefresh();
 
     expect(engine.unsubscribe).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Scenario: the athlete pulls to refresh in a library whose only source is a
+ * Garmin account, or imported files, which hold no intervals.icu credential.
+ *
+ * Expected behaviour: the refresh pulls the sources the library holds. A
+ * files library has nothing to pull and says nothing; a Garmin library starts
+ * its Garmin pass rather than an intervals.icu sync that would refuse with
+ * "Sign in to sync."
+ */
+describe('which pull a refresh starts, by the sources the library holds', () => {
+  it('starts nothing for a files library, and the answer carries no notice', () => {
+    const engine = engineThatRefuses([], []);
+
+    expect(requestSyncRefresh()).toBe(FfiStartOutcome.NotOwed);
+
+    expect(engine.syncNow).not.toHaveBeenCalled();
+    expect(mockPullGarminNow).not.toHaveBeenCalled();
+  });
+
+  it('starts the Garmin pass for a Garmin library and does not sync intervals.icu', () => {
+    const engine = engineThatRefuses([], [{ kind: FfiSourceKind.Garmin, enabled: true }]);
+    mockPullGarminNow.mockReturnValue(true);
+
+    expect(requestSyncRefresh()).toBe(FfiStartOutcome.Started);
+
+    expect(mockPullGarminNow).toHaveBeenCalledTimes(1);
+    expect(engine.syncNow).not.toHaveBeenCalled();
+  });
+
+  it('keeps the intervals.icu sync for an intervals.icu library', () => {
+    const engine = engineThatRefuses([FfiStartOutcome.Started]);
+
+    expect(requestSyncRefresh()).toBe(FfiStartOutcome.Started);
+
+    expect(engine.syncNow).toHaveBeenCalledWith(true);
+    expect(mockPullGarminNow).not.toHaveBeenCalled();
+  });
+
+  it('leaves Garmin to the intervals.icu sync when a library holds both', () => {
+    const engine = engineThatRefuses(
+      [FfiStartOutcome.Started],
+      [
+        { kind: FfiSourceKind.Intervals, enabled: true },
+        { kind: FfiSourceKind.Garmin, enabled: true },
+      ]
+    );
+
+    requestSyncRefresh();
+
+    expect(engine.syncNow).toHaveBeenCalledTimes(1);
+    expect(mockPullGarminNow).not.toHaveBeenCalled();
   });
 });

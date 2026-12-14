@@ -188,9 +188,7 @@ fn reopening_clears_only_the_given_up_tracks_of_the_signed_in_athlete() {
     assert_eq!(engine.reopen_given_up_tracks().expect("no athlete"), None);
     assert_eq!(job_rows(&engine).len(), 5);
 
-    engine
-        .set_setting(crate::persistence::settings_keys::ATHLETE_ID, "me")
-        .expect("athlete");
+    engine.sign_in_for_test("me").expect("athlete");
     let reopened = engine.reopen_given_up_tracks().expect("reopened");
 
     assert_eq!(
@@ -215,4 +213,27 @@ fn reopening_clears_only_the_given_up_tracks_of_the_signed_in_athlete() {
         "a second press has nothing left to reopen"
     );
     crate::persistence::read_cache::close();
+}
+
+#[test]
+fn a_library_without_the_intervals_source_reopens_nothing() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let path = dir.path().join("given_up_removed.db");
+    let engine = PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+    add(&engine, "me", "gone", "Lunch loop", "2023-11-14T12:00:00");
+    fail(&engine, "gone", TRACK_FAILURE_LIMIT);
+    engine.sign_in_for_test("me").expect("athlete");
+    crate::persistence::library::sources::remove(
+        &engine.db,
+        crate::persistence::library::sources::FfiSourceKind::Intervals,
+        2,
+    )
+    .expect("removed");
+
+    assert_eq!(engine.reopen_given_up_tracks().expect("no account"), None);
+    assert_eq!(ids(&engine, "me"), ["gone"]);
+
+    engine.sign_in_for_test("me").expect("signed in again");
+    assert!(engine.reopen_given_up_tracks().expect("reopened").is_some());
 }

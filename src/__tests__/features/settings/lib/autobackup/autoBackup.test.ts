@@ -146,6 +146,8 @@ jest.mock('@/shared/native/engine', () =>
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         runRecordBackup: (path: string) => mockRunRecordBackupAutoBackupRidePacks(path),
         runPackBackup: (dir: string, seal: unknown) => mockRunPackBackup(dir, seal),
+        runWellnessBackup: (dir: string, seal: unknown, chosen: boolean) =>
+          mockRunWellnessBackup(dir, seal, chosen),
         markPackCarried: (name: string, took: string[], missed: string[]) =>
           mockMarkPackCarried(name, took, missed),
         packsOwedRepair: () => mockPacksOwedRepair(),
@@ -166,6 +168,10 @@ jest.mock('@/shared/native/engine', () =>
     }),
   ])
 );
+
+jest.mock('@/features/settings/lib/autobackup/backupScopes', () => ({
+  wellnessScopeChosen: () => mockWellnessChosen.value,
+}));
 
 jest.mock('expo-file-system/legacy', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('expo-file-system/legacy', [
@@ -820,6 +826,12 @@ const mockRunRecordBackupAutoBackupRidePacks = jest.fn(async (_path: string) => 
 });
 
 const mockRunPackBackup = jest.fn();
+
+const mockRunWellnessBackup = jest.fn();
+
+const mockWellnessChosen = { value: false };
+
+const WELLNESS = 'veloq-wellness-abc.sealed';
 
 const mockMarkPackCarried = jest.fn();
 
@@ -2221,6 +2233,13 @@ describe('autoBackupRidePacks', () => {
       mockCalls.push('packs');
       return staged('2025-01.pack', '2025-02.pack', 'manifest.bin');
     });
+    mockWellnessChosen.value = false;
+    mockRunWellnessBackup.mockImplementation(
+      async (_dir: string, _seal: unknown, chosen: boolean) => {
+        mockCalls.push('wellness');
+        return { staged: chosen ? [{ name: WELLNESS, bytes: 10 }] : [], removed: [], rows: 3 };
+      }
+    );
   });
 
   afterEach(() => {
@@ -2378,6 +2397,31 @@ describe('autoBackupRidePacks', () => {
       expect(result.wroteZip).toBe(true);
       expect(result.carriers.alpha).toEqual({ status: 'written' });
       expect(getLastBackupTimestamp()).not.toBeNull();
+    });
+
+    it('puts the wellness object on every carrier that took the record when wellness is chosen', async () => {
+      mockWellnessChosen.value = true;
+      mockCarriers[1].upload = async () => {
+        throw new BackupTransferError('Upload', 'transport', 'dropped');
+      };
+
+      await performBackup(true);
+
+      expect(mockRunWellnessBackup).toHaveBeenCalledWith('/docs/veloq-ride-packs/', SEAL, true);
+      expect(mockCalls.indexOf('alpha:record')).toBeLessThan(mockCalls.indexOf('wellness'));
+      expect(alphaPut.mock.calls.map((c) => c[0])).toContain(WELLNESS);
+      expect(alphaPut.mock.calls.find((c) => c[0] === WELLNESS)?.[1]).toBe(`${STAGING}${WELLNESS}`);
+      expect(betaPut.mock.calls.map((c) => c[0])).not.toContain(WELLNESS);
+      expect(mockMarkPackCarried).toHaveBeenCalledWith(WELLNESS, ['alpha'], []);
+    });
+
+    it('puts the wellness object on no carrier when wellness is not chosen', async () => {
+      await performBackup(true);
+
+      expect(mockRunWellnessBackup).not.toHaveBeenCalled();
+      for (const put of [alphaPut, betaPut]) {
+        expect(put.mock.calls.map((c) => c[0])).not.toContain(WELLNESS);
+      }
     });
 
     it('reports months done of months total while it goes, and clears at the end', async () => {

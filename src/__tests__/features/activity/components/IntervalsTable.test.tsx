@@ -269,7 +269,7 @@ describe('IntervalsTable', () => {
       await render(
         <IntervalsTable intervals={[work(1, 3)]} activityType="Ride" isMetric isDark={false} />
       );
-      layoutWidth(240);
+      layoutWidth(180);
       expect(screen.queryByText('km/h')).toBeNull();
       expect(screen.queryByText('6.7')).toBeNull();
       expect(screen.getByText('bpm')).toBeTruthy();

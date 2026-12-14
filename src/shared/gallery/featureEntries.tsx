@@ -276,7 +276,6 @@ export const FEATURE_GALLERY_ENTRIES: readonly GalleryEntry[] = [
           insight: insight({
             line: LONG_NAME,
             isNew: true,
-            experimental: true,
             category: 'efficiency_trend',
           }),
           onPress: noop,

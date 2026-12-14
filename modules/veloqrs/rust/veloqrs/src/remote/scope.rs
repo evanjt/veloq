@@ -15,7 +15,7 @@ pub enum Scope {
     Edit,
     /// Bringing activity files in.
     Import,
-    /// Removing a section or a strength workout.
+    /// Removing a section, a strength workout or a label from every activity.
     Delete,
 }
 
@@ -99,16 +99,11 @@ impl Scopes {
     }
 }
 
-/// The scope a protocol method needs. A write is an edit unless it removes
-/// something or brings a file in; the export methods ride on the write channel
-/// and only read.
+/// The scope a protocol method needs, as its row in the method table names
+/// it. A method the table does not know needs only `read`, and is refused as
+/// unknown further on.
 pub fn required(method: &str) -> Scope {
-    match method {
-        "section.delete" | "section.removeName" | "strength.deleteWorkout" => Scope::Delete,
-        _ if !super::protocol::is_write(method) || method.starts_with("export.") => Scope::Read,
-        _ if method.starts_with("import.") => Scope::Import,
-        _ => Scope::Edit,
-    }
+    super::protocol::method(method).map_or(Scope::Read, |row| row.scope)
 }
 
 /// The reply to a browser the phone has not linked. Every gate and method that

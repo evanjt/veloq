@@ -156,7 +156,7 @@
     "takeQuarantineReport": {
       "p95Ms": 0.1
     },
-    "unuploadedVisibleRecordingCount": {
+    "unuploadedRecordingCount": {
       "p95Ms": 0.2
     },
     "wakeUploadSchedule": {

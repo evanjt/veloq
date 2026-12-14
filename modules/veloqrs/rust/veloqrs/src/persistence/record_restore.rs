@@ -7,12 +7,13 @@ use tracematch::sections::{NamedCandidate, score_named_candidate, select_candida
 
 use crate::net::upload_recording::RECORDINGS_DIR;
 
-use super::origin::{garmin_id_of_source_key, names_upstream_activity};
+use super::origin::{garmin_id_of_source_key, names_upstream_activity, origin_of};
 use super::record_backup::{
-    EXPORT_HOME, RecordGround, RecordPayload, RecordRow, check_record_version, integer,
-    names_setting, string,
+    EXPORT_HOME, RecordGround, RecordPayload, RecordRow, check_record_version, home_as_marker,
+    integer, names_setting, string,
 };
-use super::{PersistentEngine, codec, sections};
+use super::ride_door::{HolderRef, Placed, RideRef};
+use super::{PersistentEngine, codec, ride_rows, ride_sources, sections};
 
 #[cfg(test)]
 #[path = "tests/restored_numbers.rs"]
@@ -52,17 +53,47 @@ pub(crate) const PAUSED_IMPORT_KEY: &str = "__record_import_paused";
 /// here yet is keyed by in `route_numbers` and `section_numbers`, in place of
 /// a local id. Holding it there is what keeps every minting path off it.
 pub(crate) const HELD_NUMBER_PREFIX: &str = "restored:";
+/// What a section intent a restore placed is keyed by ahead of the id it had
+/// in the backed-up library, so a restored name can be told from one this
+/// library's athlete typed.
+pub(crate) const RESTORED_INTENT_PREFIX: &str = "ri_";
 /// The local routes and sections a restore has given a number, kept while any
 /// number from that record still waits, so a later pass leaves them alone.
 pub(crate) const RESTORED_NUMBERS_KEY: &str = "__record_restore_numbered";
 /// The local routes a restore has given a name, kept while any name from that
 /// record still waits, so a later pass leaves them alone.
 pub(crate) const RESTORED_NAMES_KEY: &str = "__record_restore_named";
+/// Every ride the backed-up library had cut its sections from, while any of
+/// them is still to land here. Until then a detect is the restore cutting the
+/// record's ground again, which the record's ledger already tells.
+pub(crate) const REPLAY_KEY: &str = "__record_restore_replay";
+/// The reference of each ride a restored record names that no row of this
+/// library has been found for yet, by the key the record used. Kept while its
+/// ride may still come, so a file or a health read stored a year later still
+/// takes the decisions the record holds for it.
+pub(crate) const RIDES_KEY: &str = "__record_restore_rides";
+/// What the library held of rides and their sources when the references in
+/// [`RIDES_KEY`] were last asked for, so a pass with nothing new stored asks
+/// nothing.
+pub(crate) const RIDES_ASKED_KEY: &str = "__record_restore_rides_asked";
 /// How many route names the latest restore and its later passes gave up on
 /// because the route their ground resolves to had already taken another
 /// restored name: the grouping here merged routes the backed-up library kept
 /// apart.
 pub(crate) const NAMES_NOT_RESTORED_KEY: &str = "__record_restore_names_not_restored";
+
+#[cfg(test)]
+thread_local! {
+    /// The references this thread's restores asked the ride door about.
+    static DOOR_ASKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// How many references this thread's restores have asked the ride door about,
+/// the work a pass over a settled library must not do.
+#[cfg(test)]
+pub(crate) fn door_asks() -> u32 {
+    DOOR_ASKS.with(std::cell::Cell::get)
+}
 
 fn id_set_from_conn(conn: &Connection, key: &str) -> Result<BTreeSet<String>, String> {
     let raw: Option<String> = conn
@@ -79,22 +110,110 @@ fn id_set_from_conn(conn: &Connection, key: &str) -> Result<BTreeSet<String>, St
     }
 }
 
-/// Refuse a record naming another athlete than the one this library holds.
-pub(crate) fn check_record_athlete_from_conn(
-    conn: &Connection,
-    imported: Option<&str>,
-) -> Result<(), String> {
-    let current: Option<String> = conn
+/// The references still waiting for a row, by the key the record used.
+fn ride_refs_from_conn(conn: &Connection) -> Result<BTreeMap<String, RideRef>, String> {
+    let raw: Option<String> = conn
         .query_row(
             "SELECT value FROM settings WHERE key = ?",
-            [super::settings::settings_keys::ATHLETE_ID],
+            [RIDES_KEY],
             |row| row.get(0),
         )
         .optional()
         .map_err(|e| e.to_string())?;
-    if let (Some(current), Some(imported)) = (current, imported)
-        && current != imported
-    {
+    match raw {
+        Some(raw) if !raw.is_empty() => {
+            serde_json::from_str(&raw).map_err(|e| format!("Unreadable {RIDES_KEY}: {e}"))
+        }
+        _ => Ok(BTreeMap::new()),
+    }
+}
+
+/// What the library holds of rides and their sources, as far as a reference
+/// could be found by: how many rows and the newest of each. It moves whenever
+/// a ride or a holder is stored.
+fn arrivals_stamp(conn: &Connection) -> Result<String, String> {
+    conn.query_row(
+        "SELECT (SELECT COUNT(*) || ':' || IFNULL(MAX(rowid), 0) FROM activities)
+             || '/' || (SELECT COUNT(*) || ':' || IFNULL(MAX(rowid), 0)
+                            || ':' || IFNULL(MAX(updated_at), 0) FROM activity_bodies)
+             || '/' || (SELECT COUNT(*) || ':' || IFNULL(MAX(rowid), 0)
+                            || ':' || IFNULL(MAX(first_seen), 0) FROM ride_sources)",
+        [],
+        |row| row.get(0),
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// Whether a ride is stored under `key`, with a track or without one.
+pub(crate) fn ride_stored(conn: &Connection, key: &str) -> Result<bool, String> {
+    conn.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM activities WHERE id = ?1)
+             OR EXISTS (SELECT 1 FROM activity_bodies WHERE activity_id = ?1)",
+    )
+    .and_then(|mut statement| statement.query_row([key], |row| row.get(0)))
+    .map_err(|e| e.to_string())
+}
+
+/// The payload with a reference for every key its `upstream_ids` names and its
+/// `rides` does not: one intervals.icu holder, as a record written before the
+/// references knew the ride by.
+fn with_upstream_refs(mut payload: RecordPayload) -> RecordPayload {
+    let account = payload.athlete_id.clone().unwrap_or_default();
+    for (key, id) in std::mem::take(&mut payload.upstream_ids) {
+        payload.rides.entry(key).or_insert_with(|| RideRef {
+            holders: vec![HolderRef {
+                kind: ride_sources::INTERVALS.to_string(),
+                account_ref: account.clone(),
+                upstream_ref: id,
+            }],
+            ..RideRef::default()
+        });
+    }
+    payload
+}
+
+/// The intervals.icu ids a reference names.
+fn intervals_refs(reference: &RideRef) -> impl Iterator<Item = &str> {
+    reference
+        .holders
+        .iter()
+        .filter(|holder| holder.kind == ride_sources::INTERVALS)
+        .map(|holder| holder.upstream_ref.as_str())
+}
+
+/// Name, in a record row, each key that `moves` maps by the row it was found
+/// as. A strength session's `intervals_id` is the ride's id upstream rather
+/// than its key here, so it stays.
+fn rekey_row(row: &mut RecordRow, moves: &BTreeMap<String, String>) -> Result<(), String> {
+    let upstream = (row.table == "strength_sessions")
+        .then(|| row.values.get("intervals_id").cloned())
+        .flatten();
+    let mut value = serde_json::to_value(&*row).map_err(|e| e.to_string())?;
+    for_each_activity_key(&mut value, &mut |key| {
+        if let Some(to) = moves.get(key.as_str()) {
+            key.clone_from(to);
+        }
+    });
+    *row = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    if let Some(upstream) = upstream {
+        row.values.insert("intervals_id".to_string(), upstream);
+    }
+    Ok(())
+}
+
+/// Refuse a record naming an intervals.icu account this library has never
+/// held. A record naming none lands anywhere, and so does a library that has
+/// held no account.
+pub(crate) fn check_record_athlete_from_conn(
+    conn: &Connection,
+    imported: Option<&str>,
+) -> Result<(), String> {
+    let Some(imported) = imported.filter(|id| !id.is_empty()) else {
+        return Ok(());
+    };
+    let held =
+        super::library::identity::held_intervals_accounts(conn).map_err(|e| e.to_string())?;
+    if !held.is_empty() && !held.contains(imported) {
         return Err("Record belongs to another athlete".to_string());
     }
     Ok(())
@@ -216,7 +335,8 @@ pub(crate) fn unplaced_records_from_conn(conn: &Connection) -> Result<Vec<Unplac
             .corridors
             .into_iter()
             .filter(|corridor| {
-                corridor.section_id.is_none() && corridor.intent_id.starts_with("ri_")
+                corridor.section_id.is_none()
+                    && corridor.intent_id.starts_with(RESTORED_INTENT_PREFIX)
             })
             .map(|corridor| UnplacedRecord {
                 kind: "name".to_string(),
@@ -247,15 +367,36 @@ impl PersistentEngine {
         &mut self,
         payload: RecordPayload,
     ) -> Result<RestoreRecordResult, String> {
+        self.restore_payload(payload, true)
+    }
+
+    /// Place the rows of an activity object (the recorded strength sessions),
+    /// after the record they were written with: the same checks and placement
+    /// as a record, leaving the not-restored totals of the record's restore as
+    /// they stand.
+    pub(crate) fn restore_activity_payload(
+        &mut self,
+        payload: RecordPayload,
+    ) -> Result<RestoreRecordResult, String> {
+        self.restore_payload(payload, false)
+    }
+
+    /// Restore `payload`. A `new_restore` with entries starts the not-restored
+    /// totals again.
+    fn restore_payload(
+        &mut self,
+        payload: RecordPayload,
+        new_restore: bool,
+    ) -> Result<RestoreRecordResult, String> {
         check_record_version(payload.version)?;
         check_record_athlete_from_conn(&self.db, payload.athlete_id.as_deref())?;
         for row in &payload.entries {
             check_record_row(row)?;
         }
-        let payload = self.resolve_uploaded_keys(payload)?;
+        let payload = with_upstream_refs(payload);
         // A payload with entries is a new restore, so the not-restored totals
         // start again; an empty one resumes the restore already under way.
-        let fresh = !payload.entries.is_empty();
+        let fresh = new_restore && !payload.entries.is_empty();
         let payload = match paused_import_from_conn(&self.db)? {
             Some(paused) => {
                 if let (Some(earlier), Some(later)) = (&paused.athlete_id, &payload.athlete_id)
@@ -282,8 +423,10 @@ impl PersistentEngine {
                     athlete_id: payload.athlete_id.or(paused.athlete_id),
                     entries,
                     upstream_ids: BTreeMap::new(),
+                    rides: paused.rides.into_iter().chain(payload.rides).collect(),
                     written_at: payload.written_at,
                     left_out,
+                    shown_sections: payload.shown_sections.or(paused.shown_sections),
                 }
             }
             None => payload,
@@ -293,35 +436,14 @@ impl PersistentEngine {
             &serde_json::to_string(&payload).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
-        self.place_import(payload, fresh)
+        let result = self.place_import(payload, fresh)?;
+        // The athlete's connector order is placed with the record, after the
+        // wellness days that were already here, so every day shows by it.
+        super::wellness_store::resolve_all(&self.db).map_err(|e| e.to_string())?;
+        Ok(result)
     }
 
-    /// Name each uploaded recording by the id intervals.icu knows it by, unless
-    /// this library still holds it under its device key. After a wipe or on
-    /// another phone the sync stores the ride under the server's id, so a
-    /// record left on the device key would ask for a ride the server cannot
-    /// name and never place.
-    fn resolve_uploaded_keys(&self, mut payload: RecordPayload) -> Result<RecordPayload, String> {
-        let upstream: BTreeMap<String, String> = std::mem::take(&mut payload.upstream_ids)
-            .into_iter()
-            .filter(|(key, _)| !self.has_activity(key))
-            .collect();
-        if upstream.is_empty() {
-            return Ok(payload);
-        }
-        for row in &mut payload.entries {
-            let mut value = serde_json::to_value(&*row).map_err(|e| e.to_string())?;
-            for_each_activity_key(&mut value, &mut |key| {
-                if let Some(id) = upstream.get(key.as_str()) {
-                    key.clone_from(id);
-                }
-            });
-            *row = serde_json::from_value(value).map_err(|e| e.to_string())?;
-        }
-        Ok(payload)
-    }
-
-    /// Every record, the athlete id and the removal of the paused import commit
+    /// Every record and the removal of the paused import commit
     /// together or not at all, so a retry finds the import whole. A `fresh`
     /// import clears the not-restored totals in the same transaction, so they
     /// count the latest restore and every pass after it.
@@ -330,29 +452,62 @@ impl PersistentEngine {
         payload: RecordPayload,
         fresh: bool,
     ) -> Result<RestoreRecordResult, String> {
+        // The registry the backup carried replaces this library's own, which
+        // the re-sync may already have cut from the rides stored so far. Its
+        // detected sections are taken out with the records, so every record
+        // finds the ground it was taken on as a fresh library does: held
+        // until the backed-up catalogue is written, then placed on it.
+        // Every id the record names keeps its section, a section that left the
+        // list among them, so no section is minted under one.
+        let mut recorded = super::kept_ids::kept_ids(&self.db)
+            .map_err(|e| e.to_string())?
+            .sections;
+        recorded.extend(recorded_section_ids(&payload.entries));
+        let seeded = payload
+            .shown_sections
+            .as_deref()
+            .and_then(|carried| self.section_registry_from_backup(carried, &recorded));
+        let replayed = seeded.as_ref().map(|seeded| seeded.rides().clone());
+        let mut replaced = false;
         let result = self.place_in_txn(|engine| {
+            if seeded.is_some() {
+                replaced = super::sections::wipe_detected_sections(&engine.db)
+                    .map_err(|e| e.to_string())?
+                    > 0;
+                if replaced {
+                    engine.load_sections().map_err(|e| e.to_string())?;
+                }
+            }
             if fresh {
                 for key in [NOT_RESTORED_KEY, NAMES_NOT_RESTORED_KEY] {
                     engine.delete_setting(key).map_err(|e| e.to_string())?;
                 }
             }
+            if let Some(rides) = &replayed {
+                let mut held = id_set_from_conn(&engine.db, REPLAY_KEY)?;
+                held.extend(rides.iter().cloned());
+                engine.write_id_set(REPLAY_KEY, &held)?;
+            }
+            engine.hold_ride_refs(payload.rides)?;
             let mut entries = engine.pending_record_rows()?;
             entries.extend(payload.entries);
-            let entries = distinct_rows(readable_rows(entries))?;
+            let mut entries = distinct_rows(readable_rows(entries))?;
+            let home_left_out = payload
+                .left_out
+                .iter()
+                .any(|key| EXPORT_HOME.contains(&key.as_str()));
+            // Whatever form the file holds the home in, it is placed as the
+            // marker only: the coordinates are never read from a file.
+            let home_chosen = home_as_marker(&mut entries, home_left_out);
             // Unset before the rows are placed, so a key the file both left
             // out and carries, as a merged import can, ends as the file's.
-            let left_out = engine.unset_left_out(&payload.left_out)?;
-            let export_home_left_out = left_out
-                .iter()
-                .any(|key| EXPORT_HOME.contains(&key.as_str()))
-                && !entries.iter().any(|row| names_setting(row, EXPORT_HOME));
-            if let Some(athlete_id) = payload.athlete_id.as_deref() {
-                engine
-                    .set_setting(super::settings::settings_keys::ATHLETE_ID, athlete_id)
-                    .map_err(|e| e.to_string())?;
-            }
-            let mut result = engine.place_record_rows(entries, false)?;
-            result.export_home_left_out = export_home_left_out;
+            engine.unset_left_out(&payload.left_out)?;
+            let mut result = engine.place_record_rows(entries, false, seeded.is_some())?;
+            // Chosen and not held: the athlete has to set it again or let it go.
+            result.export_home_left_out = home_chosen
+                && !EXPORT_HOME
+                    .iter()
+                    .all(|key| engine.get_setting(key).ok().flatten().is_some());
             engine
                 .delete_setting(PAUSED_IMPORT_KEY)
                 .map_err(|e| e.to_string())?;
@@ -367,6 +522,17 @@ impl PersistentEngine {
         // they now say rather than on what it loaded.
         self.adopt_stored_detection_configs()
             .map_err(|e| e.to_string())?;
+        // Under the configs it was cut with, and only once the records are
+        // committed, so a rolled-back import seeds nothing. A library whose
+        // own catalogue went shows the backed-up one at once, and the records
+        // held for it are placed as it is saved. Should that save fail, the
+        // next detect is owed and writes it.
+        if let Some(seeded) = seeded {
+            self.section_identity_install_seeded(seeded);
+            if replaced && let Err(e) = self.apply_section_registry_view() {
+                log::warn!("[record] Writing the restored section catalogue failed: {e}");
+            }
+        }
         Ok(result)
     }
 
@@ -378,8 +544,8 @@ impl PersistentEngine {
         let keys: Vec<&String> = left_out
             .iter()
             .filter(|key| {
-                super::record_backup::is_record_setting(key)
-                    && key.as_str() != super::settings::settings_keys::ATHLETE_ID
+                (super::record_backup::is_record_setting(key)
+                    || EXPORT_HOME.contains(&key.as_str()))
                     && !self.is_held_section_config_key(key)
             })
             .collect();
@@ -407,6 +573,7 @@ impl PersistentEngine {
                 OWED_KEY,
                 RESTORED_NUMBERS_KEY,
                 RESTORED_NAMES_KEY,
+                REPLAY_KEY,
             ] {
                 engine.delete_setting(key).map_err(|e| e.to_string())?;
             }
@@ -427,7 +594,8 @@ impl PersistentEngine {
                 .get_named_corridors()
                 .into_iter()
                 .filter(|corridor| {
-                    corridor.section_id.is_none() && corridor.intent_id.starts_with("ri_")
+                    corridor.section_id.is_none()
+                        && corridor.intent_id.starts_with(RESTORED_INTENT_PREFIX)
                 })
                 .map(|corridor| corridor.intent_id)
                 .collect();
@@ -444,23 +612,182 @@ impl PersistentEngine {
     pub fn retry_record_restore(&mut self) -> Result<RestoreRecordResult, String> {
         let entries = self.pending_record_rows()?;
         if entries.is_empty() {
-            return Ok(RestoreRecordResult::default());
+            return self.resolve_waiting_refs();
         }
         let entries = readable_rows(entries);
-        self.place_in_txn(|engine| engine.place_record_rows(entries, false))
+        self.place_in_txn(|engine| engine.place_record_rows(entries, false, false))
     }
 
     /// Reconsider every unresolved record once detection has cut the
     /// catalogue. History whose ground is stored but which no section of this
     /// library covers will not be placed by anything later, so it is counted
     /// as not restored and left in the backup file.
+    ///
+    /// It runs after each detect's save, so once every ride the backed-up
+    /// library had has landed and been cut, the replay is over: the record's
+    /// ledger lands, and the next change a detect finds is the library's own.
     pub fn settle_record_restore(&mut self) -> Result<RestoreRecordResult, String> {
+        self.end_landed_replay()?;
         let entries = self.pending_record_rows()?;
         if entries.is_empty() {
-            return Ok(RestoreRecordResult::default());
+            return self.resolve_waiting_refs();
         }
         let entries = readable_rows(entries);
-        self.place_in_txn(|engine| engine.place_record_rows(entries, true))
+        self.place_in_txn(|engine| engine.place_record_rows(entries, true, false))
+    }
+
+    /// With no row waiting, the decisions already placed under a key no ride
+    /// holds still follow their ride when it arrives.
+    fn resolve_waiting_refs(&mut self) -> Result<RestoreRecordResult, String> {
+        if ride_refs_from_conn(&self.db)?.is_empty() {
+            return Ok(RestoreRecordResult::default());
+        }
+        self.place_in_txn(|engine| {
+            engine.resolve_ride_refs(&mut Vec::new())?;
+            Ok(RestoreRecordResult::default())
+        })
+    }
+
+    /// Keep the references a restore brought until each finds its row, beside
+    /// those an earlier restore left. They are all asked for in the next pass,
+    /// whatever has been stored since.
+    fn hold_ride_refs(&self, rides: BTreeMap<String, RideRef>) -> Result<(), String> {
+        if rides.is_empty() {
+            return Ok(());
+        }
+        let mut held = ride_refs_from_conn(&self.db)?;
+        held.extend(rides);
+        self.set_setting(
+            RIDES_KEY,
+            &serde_json::to_string(&held).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        self.delete_setting(RIDES_ASKED_KEY)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Find the row of each ride a restored record names that this library
+    /// does not hold under the record's key, and put the record on it.
+    ///
+    /// A key this library holds is its own row, and its reference is done
+    /// with. Otherwise a row holding one of the ride's sources, else the one
+    /// row of the same start and sport, through the ride door; two such rows
+    /// find nothing. A key found as another row is renamed to it in every row
+    /// of `entries`, in the replay and in the owed and unavailable sets, and
+    /// what an earlier pass placed under it moves to that row. A reference
+    /// that finds nothing stays, and is asked again only once a ride or a
+    /// source has been stored since it was last asked.
+    ///
+    /// Answers, for each key minted here whose ride is still missing, the
+    /// intervals.icu id it was uploaded as, which the fetch asks for.
+    fn resolve_ride_refs(
+        &mut self,
+        entries: &mut [RecordRow],
+    ) -> Result<BTreeMap<String, String>, String> {
+        let waiting = ride_refs_from_conn(&self.db)?;
+        if waiting.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let stamp = arrivals_stamp(&self.db)?;
+        let ask = self
+            .get_setting(RIDES_ASKED_KEY)
+            .map_err(|e| e.to_string())?
+            .as_deref()
+            != Some(stamp.as_str());
+        let mut moves: BTreeMap<String, String> = BTreeMap::new();
+        let mut kept: BTreeMap<String, RideRef> = BTreeMap::new();
+        for (key, reference) in waiting {
+            if ride_stored(&self.db, &key)? {
+                continue;
+            }
+            // A key intervals.icu minted is its own id.
+            let mut own = None;
+            for id in intervals_refs(&reference) {
+                if ride_stored(&self.db, id)? {
+                    own = Some(id.to_string());
+                    break;
+                }
+            }
+            if let Some(row) = own {
+                moves.insert(key, row);
+                continue;
+            }
+            if ask {
+                #[cfg(test)]
+                DOOR_ASKS.with(|asks| asks.set(asks.get() + 1));
+                match super::ride_door::find(&self.db, &reference).map_err(|e| e.to_string())? {
+                    Placed::Held(row) | Placed::Declared(row) | Placed::Same(row) => {
+                        moves.insert(key, row);
+                        continue;
+                    }
+                    Placed::New { .. } => {}
+                }
+            }
+            kept.insert(key, reference);
+        }
+        if !moves.is_empty() {
+            for row in entries.iter_mut() {
+                rekey_row(row, &moves)?;
+            }
+            let mut replay = id_set_from_conn(&self.db, REPLAY_KEY)?;
+            let mut owed = id_set_from_conn(&self.db, OWED_KEY)?;
+            let mut unavailable = id_set_from_conn(&self.db, UNAVAILABLE_KEY)?;
+            for (from, to) in &moves {
+                let upstream = ride_sources::intervals_ref_of(&self.db, to);
+                ride_rows::move_athlete_rows(self, from, to, upstream.as_deref())
+                    .map_err(|e| e.to_string())?;
+                if replay.remove(from) {
+                    replay.insert(to.clone());
+                }
+                owed.remove(from);
+                unavailable.remove(from);
+            }
+            if !replay.is_empty() {
+                self.write_id_set(REPLAY_KEY, &replay)?;
+            }
+            self.write_id_set(OWED_KEY, &owed)?;
+            self.write_id_set(UNAVAILABLE_KEY, &unavailable)?;
+        }
+        let fetch_as = kept
+            .iter()
+            .filter(|(key, _)| origin_of(key).minted_here())
+            .filter_map(|(key, reference)| {
+                intervals_refs(reference)
+                    .next()
+                    .map(|id| (key.clone(), id.to_string()))
+            })
+            .collect();
+        if kept.is_empty() {
+            for key in [RIDES_KEY, RIDES_ASKED_KEY] {
+                self.delete_setting(key).map_err(|e| e.to_string())?;
+            }
+        } else {
+            self.set_setting(
+                RIDES_KEY,
+                &serde_json::to_string(&kept).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+            self.set_setting(RIDES_ASKED_KEY, &stamp)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(fetch_as)
+    }
+
+    /// End the replay once every ride it waits for is stored here or known
+    /// to be gone upstream.
+    fn end_landed_replay(&self) -> Result<(), String> {
+        let rides = id_set_from_conn(&self.db, REPLAY_KEY)?;
+        if rides.is_empty() {
+            return Ok(());
+        }
+        let unavailable = id_set_from_conn(&self.db, UNAVAILABLE_KEY)?;
+        if rides
+            .iter()
+            .all(|id| self.has_activity(id) || unavailable.contains(id))
+        {
+            self.delete_setting(REPLAY_KEY).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     /// Place records in one transaction, and on a rollback put memory back to
@@ -477,6 +804,19 @@ impl PersistentEngine {
         work: impl FnOnce(&mut Self) -> Result<RestoreRecordResult, String>,
     ) -> Result<RestoreRecordResult, String> {
         let placed = self.in_write_txn(work);
+        if let Ok(result) = &placed {
+            // A route given its recorded id moved the stored groups, which the
+            // engine reads again now the transaction is over.
+            self.follow_committed_groups();
+            // A section or traversal placed after the detect's own ranking is
+            // unscored or scored against a smaller catalogue, so the
+            // scores are taken again over what is now held.
+            if result.placed > 0
+                && let Err(e) = self.rank_catalogue()
+            {
+                log::warn!("[record] Ranking the restored catalogue failed: {e}");
+            }
+        }
         if placed.is_err() {
             let sections_dirty = self.sections_dirty;
             if let Err(e) = self.load_sections() {
@@ -488,6 +828,15 @@ impl PersistentEngine {
                     "[record] Reloading route names after a rolled-back import failed: {e}"
                 );
             }
+            // A kept id moves the registries in memory with its rows, so they
+            // go back to the blobs the rollback left.
+            if !self.section_identity_restore() {
+                self.section_identity_reseed();
+            }
+            if let Err(e) = self.load_groups_with_registry() {
+                log::error!("[record] Reloading routes after a rolled-back import failed: {e}");
+            }
+            self.share_loaded_sections();
             self.clear_memory_caches();
         }
         placed
@@ -549,11 +898,17 @@ impl PersistentEngine {
         pending_record_rows_from_conn(&self.db)
     }
 
+    /// Place each row, or keep it waiting. `cut_owed` says the catalogue the
+    /// rows match ground on is about to be written afresh, as a restore that
+    /// replaces this library's own leaves it: no ground is then judged
+    /// missing, and every row waits for that catalogue.
     fn place_record_rows(
         &mut self,
-        entries: Vec<RecordRow>,
+        mut entries: Vec<RecordRow>,
         settled: bool,
+        cut_owed: bool,
     ) -> Result<RestoreRecordResult, String> {
+        let fetch_as = self.resolve_ride_refs(&mut entries)?;
         // A pinned section is the athlete's own, so its history keeps waiting
         // for the pin to land.
         let pinned: BTreeSet<String> = entries
@@ -561,12 +916,77 @@ impl PersistentEngine {
             .filter(|row| row.table == "section_pins")
             .filter_map(|row| string(&row.values, "section_id").map(str::to_owned))
             .collect();
+        // A ledger row lands on the section holding the id it names, which a
+        // section takes when its number places, so the ledger goes after
+        // every number of the pass.
+        // A number whose section the backed-up library still held, which
+        // carries the section's type, goes before one of a section that had
+        // left the list, so a retired section never takes the live section
+        // on the ground it once covered.
+        let (mut entries, named_rows): (Vec<RecordRow>, Vec<RecordRow>) = entries
+            .into_iter()
+            .partition(|row| !names_section_by_id(row));
+        let first_retired = entries
+            .iter()
+            .position(is_retired_section_number)
+            .unwrap_or(entries.len());
+        let (held, retired): (Vec<RecordRow>, Vec<RecordRow>) = entries
+            .split_off(first_retired)
+            .into_iter()
+            .partition(|row| !is_retired_section_number(row));
+        entries.extend(held);
+        entries.extend(retired);
+        entries.extend(named_rows);
         let mut result = RestoreRecordResult::default();
         let mut pending = Vec::new();
         let mut missing = BTreeSet::new();
         let mut numbered = restored_numbers_from_conn(&self.db)?;
         let mut named = restored_names_from_conn(&self.db)?;
         let name_claims = route_name_claims(&self.db, &entries)?;
+        // Every id the backed-up library showed is kept from the mints before
+        // any ground forms, so this library never gives one to other ground.
+        // A record that numbers its sections keeps every id its ledger and
+        // pins name too, so a section that left its list is not minted for
+        // other ground and the split or merge that names it reads as it did.
+        let mut recorded = super::kept_ids::KeptIds::default();
+        for row in &entries {
+            match number_row(row) {
+                Some((NumberStore::Sections, id, _)) => {
+                    recorded.sections.insert(id.to_string());
+                }
+                Some((NumberStore::Routes, id, _)) => {
+                    recorded.routes.insert(id.to_string());
+                }
+                None => {}
+            }
+        }
+        if !recorded.sections.is_empty() {
+            recorded.sections.extend(recorded_section_ids(&entries));
+        }
+        super::kept_ids::keep_ids(&self.db, &recorded).map_err(|e| e.to_string())?;
+        // A record that puts each section's type on its number tells the
+        // sections it showed from those that had left its list.
+        let types_numbers = entries.iter().any(|row| {
+            row.table == "section_numbers" && string(&row.values, "section_type").is_some()
+        });
+        // What holds a ledger row back in this pass. A number whose ground is
+        // cut and went to another section holds nothing back: it is not
+        // coming.
+        let mut held = HeldBack::default();
+        // Whether the pass has reached the ledger rows, which follow every
+        // number.
+        let mut ledger_checked = false;
+        // The ledger lands once the restore has landed every ride its record
+        // was cut from, whole and in the record's order.
+        let replaying = replaying(&self.db).map_err(|e| e.to_string())?;
+        let remaining_history: Vec<RecordRow> = entries
+            .iter()
+            .filter(|row| row.table == "section_history")
+            .cloned()
+            .collect();
+        // The local routes this pass gave their recorded id, so a name claimed
+        // under the local id lands on the route under its kept one.
+        let mut kept_routes: BTreeMap<String, String> = BTreeMap::new();
         let mut routes_touched = false;
         let mut sessions_touched = false;
         let mut unavailable = id_set_from_conn(&self.db, UNAVAILABLE_KEY)?;
@@ -578,10 +998,11 @@ impl PersistentEngine {
             .iter()
             .filter_map(|row| match row.table.as_str() {
                 "section_intents" if string(&row.values, "kind") == Some("named") => {
-                    string(&row.values, "id").map(|id| format!("ri_{id}"))
+                    string(&row.values, "id").map(|id| format!("{RESTORED_INTENT_PREFIX}{id}"))
                 }
                 "sections" if string(&row.values, "section_type") != Some("custom") => {
-                    string(&row.values, "id").map(|id| format!("ri_section_{id}"))
+                    string(&row.values, "id")
+                        .map(|id| format!("{RESTORED_INTENT_PREFIX}section_{id}"))
                 }
                 _ => None,
             })
@@ -600,36 +1021,74 @@ impl PersistentEngine {
                 }
                 if names_upstream_activity(&id) {
                     missing.insert(id);
+                } else if let Some(upstream) = fetch_as.get(&id) {
+                    // Uploaded from the library the record was taken on: the
+                    // server holds it, and storing it there finds this key.
+                    missing.insert(upstream.clone());
                 } else if garmin_id_of_source_key(&id).is_some() && !garmin_backfill_done {
                     // The Garmin backfill stores this ride when it reaches it.
-                } else {
-                    unavailable.insert(id);
+                } else if settled || garmin_id_of_source_key(&id).is_some() {
+                    // Written at once: this row's own cut reads the stored set.
+                    // A Garmin key arrives only through the backfill, so once
+                    // that is done no pack or archive ride can bring it.
+                    if unavailable.insert(id) {
+                        self.write_id_set(UNAVAILABLE_KEY, &unavailable)?;
+                    }
                 }
+                // Otherwise an imported or recorded ride may still arrive
+                // with the packs or archive rides that follow the record, so
+                // its rows wait and detection's settling pass decides.
             }
             routes_touched |= matches!(row.table.as_str(), "route_names" | "route_numbers");
             sessions_touched |=
                 super::strength_sessions::SESSION_TABLES.contains(&row.table.as_str());
             if is_number_row(&row) {
-                if !self.place_number(&row, &mut numbered)? {
-                    if self.ground_never_places(&row, &pinned, settled, &unavailable)? {
+                if !self.place_number(
+                    &row,
+                    &mut numbered,
+                    &mut kept_routes,
+                    &mut named,
+                    types_numbers,
+                )? {
+                    if !cut_owed
+                        && self.ground_never_places(&row, &pinned, settled, &unavailable)?
+                    {
                         release_held_number(&self.db, &row)?;
                     } else {
+                        if let Some((NumberStore::Sections, id, _)) = number_row(&row)
+                            && !self.ground_cut(&row)?
+                        {
+                            held.numbers.insert(id.to_string());
+                        }
                         pending.push(row);
                     }
                 }
                 continue;
             }
             if row.table == "route_names" {
-                match self.place_route_name(index, &name_claims, &mut named)? {
+                match self.place_route_name(index, &name_claims, &mut named, &kept_routes)? {
                     NamePlacement::Placed => result.placed += 1,
                     NamePlacement::Merged => result.names_not_restored += 1,
                     NamePlacement::Waiting => pending.push(row),
                 }
                 continue;
             }
-            if self.place_record_row(&row, &mut result.names_not_restored)? {
+            if names_section_by_id(&row) && replaying {
+                pending.push(row);
+                continue;
+            }
+            if names_section_by_id(&row) && !ledger_checked {
+                ledger_checked = true;
+                // A section's recorded ledger lands whole and in the record's
+                // order, so a row whose line is not here yet holds back every
+                // row of its section.
+                held.ledgers = self.unready_ledgers(&remaining_history, &held)?;
+            }
+            if self.place_record_row(&row, &mut result.names_not_restored, &held)? {
                 result.placed += 1;
-            } else if self.history_never_places(&row, &pinned, settled, &unavailable)? {
+            } else if !cut_owed
+                && self.history_never_places(&row, &pinned, settled, &unavailable)?
+            {
                 result.not_restored += 1;
             } else {
                 pending.push(row);
@@ -719,6 +1178,7 @@ impl PersistentEngine {
         &mut self,
         row: &RecordRow,
         names_dropped: &mut u32,
+        held: &HeldBack,
     ) -> Result<bool, String> {
         match row.table.as_str() {
             "settings" => {
@@ -745,11 +1205,8 @@ impl PersistentEngine {
                     return Ok(true);
                 }
                 // A key a backup never carries is dropped as placed, so the
-                // import does not wait on it. The athlete id is set from the
-                // payload's own field rather than from a row.
-                if !super::record_backup::is_record_setting(key)
-                    || key == super::settings::settings_keys::ATHLETE_ID
-                {
+                // import does not wait on it.
+                if !super::record_backup::is_record_setting(key) {
                     log::info!("[RecordRestore] Skipped setting {key}, not carried by a backup");
                     return Ok(true);
                 }
@@ -774,8 +1231,10 @@ impl PersistentEngine {
                 ) else {
                     return Ok(false);
                 };
-                super::fitness::sport_settings::place_hand_set(
+                // A backup made before the column carried the athlete's rows only.
+                super::fitness::sport_settings::place_threshold_row(
                     &self.db,
+                    string(&row.values, "source").unwrap_or("athlete"),
                     key,
                     field,
                     value,
@@ -783,6 +1242,40 @@ impl PersistentEngine {
                     integer(&row.values, "set_at").unwrap_or(0),
                 )
                 .map_err(|e| e.to_string())
+            }
+            "profile_values" => {
+                let (Some(source), Some(field), Some(value)) = (
+                    string(&row.values, "source"),
+                    string(&row.values, "field"),
+                    string(&row.values, "value"),
+                ) else {
+                    return Ok(false);
+                };
+                super::profile::place(
+                    &self.db,
+                    source,
+                    field,
+                    value,
+                    integer(&row.values, "seen_at").unwrap_or(0),
+                    chrono::Local::now().date_naive(),
+                )
+                .map_err(|e| e.to_string())
+            }
+            "sport_settings" => {
+                let Some(data) = string(&row.values, "data") else {
+                    return Ok(false);
+                };
+                // A sync that ran since the backup holds newer figures.
+                self.db
+                    .execute(
+                        "INSERT INTO sport_settings (id, data, updated_at) VALUES ('current', ?1, ?2)
+                         ON CONFLICT(id) DO UPDATE SET data = excluded.data,
+                             updated_at = excluded.updated_at
+                         WHERE excluded.updated_at > sport_settings.updated_at",
+                        params![data, integer(&row.values, "updated_at").unwrap_or(0)],
+                    )
+                    .map_err(|e| e.to_string())?;
+                Ok(true)
             }
             "zone_settings" => {
                 let (Some(key), Some(kind), Some(bounds)) = (
@@ -820,7 +1313,7 @@ impl PersistentEngine {
                          polyline_json = NULL,
                          name = excluded.name, sport_type = excluded.sport_type",
                         params![
-                            format!("ri_{id}"),
+                            format!("{RESTORED_INTENT_PREFIX}{id}"),
                             kind,
                             codec::serialize_track_points(&points),
                             string(&row.values, "name"),
@@ -965,9 +1458,49 @@ impl PersistentEngine {
             table if super::strength_sessions::SESSION_TABLES.contains(&table) => {
                 self.place_strength_session_row(row)
             }
+            "manual_entries" => {
+                use super::manual_entries::StoredEntry;
+                let (Some(activity_id), Some(sport), Some(name), Some(start), Some(elapsed)) = (
+                    string(&row.values, "activity_id"),
+                    string(&row.values, "sport"),
+                    string(&row.values, "name"),
+                    integer(&row.values, "start_time"),
+                    integer(&row.values, "elapsed_s"),
+                ) else {
+                    return Ok(false);
+                };
+                let figure = |key: &str| row.values.get(key).and_then(Value::as_f64);
+                super::manual_entries::place(
+                    &self.db,
+                    &StoredEntry {
+                        activity_id: activity_id.to_owned(),
+                        recording_id: string(&row.values, "recording_id").map(str::to_owned),
+                        sport: sport.to_owned(),
+                        name: name.to_owned(),
+                        start_time: start,
+                        utc_offset_s: integer(&row.values, "utc_offset_s"),
+                        elapsed_s: elapsed,
+                        moving_s: integer(&row.values, "moving_s"),
+                        distance_m: figure("distance_m"),
+                        elevation_gain_m: figure("elevation_gain_m"),
+                        avg_heartrate_bpm: figure("avg_heartrate_bpm"),
+                        description: string(&row.values, "description").map(str::to_owned),
+                        trainer: integer(&row.values, "trainer").unwrap_or(0) != 0,
+                        commute: integer(&row.values, "commute").unwrap_or(0) != 0,
+                    },
+                    integer(&row.values, "created_at").unwrap_or(0),
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(true)
+            }
             "recordings" => self.place_recording_words(row),
             "section_forced_matches" => self.place_forced_match(row),
-            "section_history" => self.place_history(row),
+            "section_history"
+                if integer(&row.values, super::record_backup::DEPARTED) == Some(1) =>
+            {
+                self.place_departed_history(row)
+            }
+            "section_history" => self.place_history(row, held),
             super::record_backup::LEGACY_SECTION_NAME
             | super::record_backup::LEGACY_SECTION_DISABLED
             | super::record_backup::LEGACY_SECTION_SUPERSEDED => {
@@ -978,6 +1511,7 @@ impl PersistentEngine {
             "sections" => self.place_section(row, names_dropped),
             "section_activities" => self.place_section_exclusion(row),
             "activity_matches" => self.place_route_exclusion(row),
+            "route_groups" => self.place_route_reference(row),
             _ => Ok(false),
         }
     }
@@ -986,26 +1520,36 @@ impl PersistentEngine {
     /// kept original holds it, and a manual entry's body once it is written
     /// back to the documents directory. Neither when the bytes cannot be had,
     /// and then the row is not offered to the upload queue.
-    fn restored_files(
-        &self,
-        id: &str,
-        kind: &str,
-        ride: &str,
-        row: &RecordRow,
-    ) -> (Option<String>, Option<String>) {
+    fn restored_files(&self, id: &str, kind: &str, ride: &str) -> (Option<String>, Option<String>) {
         if kind == "manual" {
-            let name = format!("{RECORDINGS_DIR}/{id}.manual.json");
-            let written = string(&row.values, "manual_body").is_some_and(|body| {
-                crate::net::upload_recording::recording_file(&name).is_some_and(|file| {
-                    file.parent()
-                        .is_none_or(|dir| std::fs::create_dir_all(dir).is_ok())
-                        && crate::atomic_file::write_atomically(&file, body.as_bytes()).is_ok()
-                })
-            });
-            return (None, written.then_some(name));
+            return (None, None);
         }
         let kept = matches!(super::originals::original_of(&self.db, ride), Ok(Some(_)));
         (kept.then(|| format!("{RECORDINGS_DIR}/{id}.fit")), None)
+    }
+
+    /// The typed values of a restored manual recording, under its ride's key.
+    /// A record written before they were a table carries the body as text,
+    /// which is read into a row. Whether the recording now holds its values.
+    fn restore_manual_values(
+        &self,
+        id: &str,
+        ride: &str,
+        start_ms: i64,
+        row: &RecordRow,
+    ) -> Result<bool, String> {
+        use super::manual_entries as entries;
+        if let Some(body) = string(&row.values, "manual_body") {
+            entries::adopt_body_under(&self.db, ride, id, start_ms, start_ms, body);
+        }
+        entries::rekey(&self.db, id, ride).map_err(|e| e.to_string())?;
+        self.db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM manual_entries WHERE recording_id = ?1)",
+                params![id],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())
     }
 
     /// Put a recording's name, notes, effort and paired workout back.
@@ -1040,14 +1584,29 @@ impl PersistentEngine {
         if updated > 0 {
             return Ok(true);
         }
-        let upstream = string(&row.values, "intervals_activity_id");
+        // A record carries its ride's intervals.icu upload as `state` and
+        // `upstream_ref`; one written before the upload was its own row
+        // carries the recording's `upload_status` and `intervals_activity_id`.
+        let upstream = string(&row.values, "upstream_ref")
+            .or_else(|| string(&row.values, "intervals_activity_id"));
+        let recorded_state =
+            string(&row.values, "state").or_else(|| string(&row.values, "upload_status"));
         let ride: Option<String> = self
             .db
             .query_row(
-                "SELECT id FROM activities
+                concat!(
+                    "SELECT id FROM activities
                  WHERE id = ?1 OR id = 'local-' || ?1 OR id = 'local-recording-' || ?1
-                    OR (?2 IS NOT NULL AND (id = ?2 OR intervals_id = ?2))
-                 LIMIT 1",
+                    OR (?2 IS NOT NULL AND (id = ?2 OR id = ",
+                    crate::persistence::ride_sources::intervals_holder_sql!("?2"),
+                    "))
+                 UNION ALL
+                 SELECT activity_id FROM activity_bodies
+                 WHERE activity_id = ?1 OR activity_id = 'local-' || ?1
+                    OR activity_id = 'local-recording-' || ?1
+                    OR (?2 IS NOT NULL AND activity_id = ?2)
+                 LIMIT 1"
+                ),
                 params![id, upstream],
                 |r| r.get(0),
             )
@@ -1059,11 +1618,12 @@ impl PersistentEngine {
         let start = integer(&row.values, "start_time").unwrap_or_default();
         let kind = string(&row.values, "kind").unwrap_or("fit");
         let figure = |key: &str| row.values.get(key).and_then(Value::as_f64);
-        let (fit_path, streams_path) = self.restored_files(id, kind, &ride, row);
+        let (fit_path, streams_path) = self.restored_files(id, kind, &ride);
+        let holds_values = kind == "manual" && self.restore_manual_values(id, &ride, start, row)?;
         let owes_upload = upstream.is_none()
-            && (fit_path.is_some() || streams_path.is_some())
+            && (fit_path.is_some() || streams_path.is_some() || holds_values)
             && matches!(
-                string(&row.values, "upload_status"),
+                recorded_state,
                 Some("pending" | "uploading" | "failed" | "permissionBlocked")
             );
         let status = if upstream.is_some() {
@@ -1074,14 +1634,20 @@ impl PersistentEngine {
             "localOnly"
         };
         let rpe = integer(&row.values, "rpe");
+        let athlete = string(&row.values, "athlete_id");
+        // A record from before the column carries none, and its ride is as reconciled as
+        // any the engine wrote.
+        let reconciled = integer(&row.values, "engine_reconciled").is_none_or(|v| v != 0);
+        // `upload_status` is written only because the column refuses a NULL;
+        // the upload is the ride's `ride_uploads` row.
         self.db
             .execute(
                 "INSERT INTO recordings (id, kind, fit_path, streams_path, activity_type, name,
                      start_time, duration_seconds, distance_meters, elevation_gain, avg_heartrate,
-                     paired_event_id, created_at, upload_status, intervals_activity_id,
-                     engine_activity_id, engine_reconciled, athlete_id, notes, rpe, rpe_sent)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?7, ?13, ?14, ?15, 1,
-                     ?16, ?17, ?18, ?19)",
+                     paired_event_id, created_at, upload_status, engine_activity_id, athlete_id,
+                     notes, rpe)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?7, '', ?13, ?14,
+                     ?15, ?16)",
                 params![
                     id,
                     kind,
@@ -1095,16 +1661,37 @@ impl PersistentEngine {
                     figure("elevation_gain"),
                     figure("avg_heartrate"),
                     integer(&row.values, "paired_event_id"),
-                    status,
-                    upstream,
                     ride,
-                    string(&row.values, "athlete_id"),
+                    athlete,
                     string(&row.values, "notes"),
                     rpe,
-                    i64::from(!(owes_upload && rpe.is_some())),
                 ],
             )
             .map_err(|e| e.to_string())?;
+        let key = super::ride_uploads::UploadKey::new(
+            &ride,
+            super::ride_uploads::INTERVALS,
+            athlete.unwrap_or_default(),
+        );
+        super::ride_uploads::open(
+            &self.db,
+            &super::ride_uploads::RideUpload {
+                upstream_ref: upstream.map(str::to_owned),
+                linked: reconciled,
+                effort_sent: !(owes_upload && rpe.is_some()),
+                ..super::ride_uploads::RideUpload::new(&key, status)
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        ride_sources::record(
+            &self.db,
+            &ride,
+            ride_sources::PHONE,
+            "",
+            id,
+            chrono::Utc::now().timestamp(),
+        )
+        .map_err(|e| e.to_string())?;
         Ok(true)
     }
 
@@ -1128,6 +1715,11 @@ impl PersistentEngine {
         let Some(ground) = row.ground.as_ref() else {
             return Ok(false);
         };
+        if integer(&row.values, "disabled") == Some(1)
+            && string(&row.values, "superseded_by").is_none()
+        {
+            return self.place_removed_section(row, ground);
+        }
         let user_defined = integer(&row.values, "is_user_defined") == Some(1)
             || string(&row.values, "original_polyline_json").is_some();
         if string(&row.values, "section_type") == Some("auto") && user_defined {
@@ -1197,7 +1789,7 @@ impl PersistentEngine {
                  ON CONFLICT(id, kind) DO UPDATE SET name = excluded.name,
                      polyline_blob = excluded.polyline_blob, polyline_json = NULL",
                     params![
-                        format!("ri_section_{source_id}"),
+                        format!("{RESTORED_INTENT_PREFIX}section_{source_id}"),
                         codec::serialize_track_points(&points),
                         name,
                         string(&row.values, "sport_type")
@@ -1238,6 +1830,141 @@ impl PersistentEngine {
         Ok(true)
     }
 
+    /// Put a section the athlete removed back as a removed section, under the
+    /// id the record names. A removed section is no corridor detection cuts, so
+    /// nothing on its ground stands in for it, and its ledger and number are
+    /// placed on it by that id. The rides it held are matched afresh, then it
+    /// leaves the list again.
+    fn place_removed_section(
+        &mut self,
+        row: &RecordRow,
+        ground: &RecordGround,
+    ) -> Result<bool, String> {
+        let (Some(id), Some(sport_type)) =
+            (string(&row.values, "id"), string(&row.values, "sport_type"))
+        else {
+            return Ok(false);
+        };
+        let Some(points) = ground_line(&self.db, ground) else {
+            return Ok(false);
+        };
+        let held: bool = self
+            .db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sections WHERE id = ?1)",
+                [id],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if held {
+            return Ok(true);
+        }
+        let mut columns: Vec<String> = Vec::new();
+        let mut values: Vec<rusqlite::types::Value> = Vec::new();
+        let mut statement = self
+            .db
+            .prepare("SELECT name FROM pragma_table_info('sections')")
+            .map_err(|e| e.to_string())?;
+        let names = statement
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|e| e.to_string())?;
+        drop(statement);
+        let original = original_line(row)?;
+        for name in names {
+            let value = match name.as_str() {
+                "polyline_blob" => {
+                    rusqlite::types::Value::Blob(codec::serialize_track_points(&points))
+                }
+                "original_polyline_blob" => original
+                    .as_deref()
+                    .map_or(rusqlite::types::Value::Null, |line| {
+                        rusqlite::types::Value::Blob(codec::serialize_track_points(line))
+                    }),
+                "superseded_by" => continue,
+                _ => match row.values.get(&name) {
+                    Some(Value::String(text)) => rusqlite::types::Value::Text(text.clone()),
+                    Some(Value::Number(n)) => n.as_i64().map_or_else(
+                        || rusqlite::types::Value::Real(n.as_f64().unwrap_or_default()),
+                        rusqlite::types::Value::Integer,
+                    ),
+                    Some(Value::Bool(b)) => rusqlite::types::Value::Integer(i64::from(*b)),
+                    Some(Value::Null) => rusqlite::types::Value::Null,
+                    _ => continue,
+                },
+            };
+            columns.push(name);
+            values.push(value);
+        }
+        let marks = vec!["?"; columns.len()].join(", ");
+        self.db
+            .execute(
+                &format!(
+                    "INSERT INTO sections ({}) VALUES ({marks})",
+                    columns.join(", ")
+                ),
+                rusqlite::params_from_iter(values),
+            )
+            .map_err(|e| e.to_string())?;
+        self.rescan_section_rides(id, &points, sport_type)?;
+        Ok(true)
+    }
+
+    /// Place a ledger row of a section that left the list under the id it
+    /// names. Such a section has no other on its ground that it can be placed
+    /// on, and a retired one has no row at all.
+    fn place_departed_history(&self, row: &RecordRow) -> Result<bool, String> {
+        let (Some(section_id), Some(at), Some(kind)) = (
+            string(&row.values, "section_id"),
+            string(&row.values, "at"),
+            string(&row.values, "kind"),
+        ) else {
+            return Ok(false);
+        };
+        let details = string(&row.values, "details");
+        let version = match (
+            integer(&row.values, "geometry_version"),
+            row.ground.as_ref(),
+        ) {
+            (Some(imported), Some(ground)) => ground_line(&self.db, ground)
+                .map(|points| {
+                    store_restored_geometry(
+                        &self.db,
+                        section_id,
+                        imported,
+                        Some(at),
+                        ground,
+                        &points,
+                        true,
+                    )
+                })
+                .transpose()?,
+            _ => None,
+        };
+        let placed: bool = self
+            .db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM section_history WHERE section_id = ?1 AND at = ?2
+                     AND kind = ?3 AND details IS ?4 AND geometry_version IS ?5)",
+                params![section_id, at, kind, details, version],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if !placed {
+            sections::history::append_history_on(
+                &self.db,
+                section_id,
+                kind,
+                details,
+                version,
+                Some(at),
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Ok(true)
+    }
+
     /// Give a restored route name to the local route on its ground.
     ///
     /// A local route takes one restored name per restore, whichever pass
@@ -1251,15 +1978,17 @@ impl PersistentEngine {
         index: usize,
         claims: &RouteNameClaims,
         named: &mut BTreeMap<String, String>,
+        kept_routes: &BTreeMap<String, String>,
     ) -> Result<NamePlacement, String> {
-        let Some((route_id, name)) = claims.rows.get(&index) else {
+        let Some((claimed, name)) = claims.rows.get(&index) else {
             return Ok(NamePlacement::Waiting);
         };
+        let route_id = kept_routes.get(claimed).unwrap_or(claimed);
         let taken = match named.get(route_id) {
             Some(taken) => Some(taken.as_str()),
             None => claims
                 .winners
-                .get(route_id)
+                .get(claimed)
                 .filter(|(_, winner)| *winner != index)
                 .and_then(|(_, winner)| claims.rows.get(winner))
                 .map(|(_, winning)| winning.as_str()),
@@ -1296,35 +2025,56 @@ impl PersistentEngine {
     /// local row takes one restored number from a record, whichever pass
     /// placed it, so two old numbers whose ground resolves to it do not
     /// displace each other.
+    ///
+    /// The local row takes the record's id with its number, so every address
+    /// that named it in the backed-up library opens the same ground here.
     fn place_number(
-        &self,
+        &mut self,
         row: &RecordRow,
         numbered: &mut BTreeMap<(NumberStore, String), u32>,
+        kept_routes: &mut BTreeMap<String, String>,
+        named: &mut BTreeMap<String, String>,
+        retired_held: bool,
     ) -> Result<bool, String> {
         let Some((store, source_id, number)) = number_row(row) else {
             return Ok(true);
         };
         let held = format!("{HELD_NUMBER_PREFIX}{}:{source_id}", store.kind());
+        // A section that left the list keeps its number under its own id, which
+        // its ledger and, when removed, its row are placed under.
+        if store == NumberStore::Sections
+            && integer(&row.values, super::record_backup::DEPARTED) == Some(1)
+        {
+            hold_number(&self.db, store, source_id, number)?;
+            numbered.insert((store, source_id.to_string()), number);
+            return Ok(true);
+        }
+        // A record from before that mark still tells a section that had left
+        // its list by the type missing from its number. That number is held
+        // off the mints and given to no ground: a section that forms there now
+        // is not the one that left.
+        if retired_held && is_retired_section_number(row) {
+            hold_number(&self.db, store, &held, number)?;
+            return Ok(true);
+        }
+        let claimed = |id: &str| {
+            numbered
+                .get(&(store, id.to_string()))
+                .is_some_and(|restored| *restored != number)
+        };
         let local = match (store, row.ground.as_ref()) {
             (_, None) => None,
-            (NumberStore::Routes, Some(ground)) => route_group(&self.db, ground)?,
+            (NumberStore::Routes, Some(ground)) => {
+                route_group_match(&self.db, ground, &claimed)?.map(|(id, _)| id)
+            }
             (NumberStore::Sections, Some(ground)) => {
-                let scope = if string(&row.values, "section_type") == Some("custom") {
-                    MatchScope::Custom
-                } else {
-                    MatchScope::Auto
-                };
+                let scope = number_scope(row);
                 match ground_line(&self.db, ground) {
-                    Some(points) => matching_section(&self.db, &points, scope)?,
+                    Some(points) => matching_unclaimed_section(&self.db, &points, scope, &claimed)?,
                     None => None,
                 }
             }
-        }
-        .filter(|id| {
-            numbered
-                .get(&(store, id.clone()))
-                .is_none_or(|restored| *restored == number)
-        });
+        };
         let Some(local) = local else {
             hold_number(&self.db, store, &held, number)?;
             return Ok(false);
@@ -1335,9 +2085,74 @@ impl PersistentEngine {
                 [&held],
             )
             .map_err(|e| e.to_string())?;
+        let local = if local == source_id {
+            local
+        } else {
+            let kept = source_id.to_string();
+            match store {
+                NumberStore::Sections => self.keep_section_id(&local, &kept)?,
+                NumberStore::Routes => {
+                    self.keep_route_id(&local, &kept)?;
+                    if let Some(name) = named.remove(&local) {
+                        named.insert(kept.clone(), name);
+                    }
+                    kept_routes.insert(local.clone(), kept.clone());
+                }
+            }
+            numbered.remove(&(store, local));
+            kept
+        };
         hold_number(&self.db, store, &local, number)?;
+        if store == NumberStore::Sections {
+            self.keep_recorded_birth(&local, row)?;
+        }
         numbered.insert((store, local), number);
         Ok(true)
+    }
+
+    /// Give the section a restored number landed on the birth its number row
+    /// carries, when that is earlier than the one this library stamped: it is
+    /// the backed-up section, cut again here. A stamp that does not read as a
+    /// time is left alone.
+    fn keep_recorded_birth(&mut self, section_id: &str, row: &RecordRow) -> Result<(), String> {
+        let Some(recorded) = string(&row.values, "created_at") else {
+            return Ok(());
+        };
+        let Ok(recorded_at) = chrono::DateTime::parse_from_rfc3339(recorded) else {
+            return Ok(());
+        };
+        let local: Option<String> = self
+            .db
+            .query_row(
+                "SELECT created_at FROM sections WHERE id = ?1",
+                [section_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .flatten();
+        let later_here = local
+            .as_deref()
+            .and_then(|local| chrono::DateTime::parse_from_rfc3339(local).ok())
+            .is_none_or(|local_at| recorded_at < local_at);
+        if !later_here {
+            return Ok(());
+        }
+        self.db
+            .execute(
+                "UPDATE sections SET created_at = ?1 WHERE id = ?2",
+                params![recorded, section_id],
+            )
+            .map_err(|e| e.to_string())?;
+        // The registry is what a detect writes the row from, so it takes the
+        // birth too, and the blob follows at once.
+        let recorded = recorded.to_string();
+        if self.edit_section(section_id, |section| {
+            section.created_at = Some(recorded.clone());
+        }) {
+            self.section_identity_persist();
+        }
+        Ok(())
     }
 
     fn place_section_exclusion(&self, row: &RecordRow) -> Result<bool, String> {
@@ -1392,12 +2207,32 @@ impl PersistentEngine {
         Ok(changed > 0)
     }
 
+    /// The athlete's choice of a route's reference ride, set on the route the
+    /// row's ground resolves to. It waits while no route holds the ground or
+    /// the chosen ride is not yet one of its members.
+    fn place_route_reference(&self, row: &RecordRow) -> Result<bool, String> {
+        let Some(representative_id) = string(&row.values, "representative_id") else {
+            return Ok(false);
+        };
+        let Some(route_id) = row
+            .ground
+            .as_ref()
+            .map(|ground| route_group(&self.db, ground))
+            .transpose()?
+            .flatten()
+        else {
+            return Ok(false);
+        };
+        self.place_chosen_representative(&route_id, representative_id)
+    }
+
     fn place_pin(&mut self, row: &RecordRow) -> Result<bool, String> {
         let Some(ground) = row.ground.as_ref() else {
             return Ok(false);
         };
+        let named = self.pinned_section(row)?;
         if ground_reference(ground).is_none() {
-            return self.place_line_pin(row, ground);
+            return self.place_line_pin(row, ground, named);
         }
         let Some((reference, points)) = exact_line(&self.db, ground).or_else(|| {
             // A stored ride that no longer rebuilds the slice still lets the
@@ -1421,7 +2256,10 @@ impl PersistentEngine {
         }) else {
             return Ok(false);
         };
-        let section_id = match matching_section(&self.db, &points, MatchScope::Any)? {
+        let section_id = match named.map_or_else(
+            || matching_section(&self.db, &points, MatchScope::Any),
+            |id| Ok(Some(id)),
+        )? {
             Some(id) => id,
             None => {
                 let sport_type: Option<String> = self
@@ -1460,39 +2298,46 @@ impl PersistentEngine {
         let Some(imported_version) = integer(&row.values, "version") else {
             return Ok(false);
         };
-        let version =
-            store_restored_geometry(&self.db, &section_id, imported_version, ground, &points)?;
-        self.db
-            .execute(
-                "INSERT INTO section_pins (section_id, version) VALUES (?1, ?2)
-             ON CONFLICT(section_id) DO UPDATE SET version = excluded.version",
-                params![section_id, version],
-            )
-            .map_err(|e| e.to_string())?;
+        place_restored_pin(
+            &self.db,
+            &section_id,
+            imported_version,
+            row,
+            ground,
+            &points,
+        )?;
         Ok(true)
     }
 
     /// A consensus version names no ride, so its line is its only ground: it
     /// lands on the local section that line resolves to, or waits for one.
-    fn place_line_pin(&mut self, row: &RecordRow, ground: &RecordGround) -> Result<bool, String> {
+    fn place_line_pin(
+        &mut self,
+        row: &RecordRow,
+        ground: &RecordGround,
+        named: Option<String>,
+    ) -> Result<bool, String> {
         let Some(points) = ground_line(&self.db, ground) else {
             return Ok(false);
         };
-        let Some(section_id) = matching_section(&self.db, &points, MatchScope::Any)? else {
+        let Some(section_id) = named.map_or_else(
+            || matching_section(&self.db, &points, MatchScope::Any),
+            |id| Ok(Some(id)),
+        )?
+        else {
             return Ok(false);
         };
         let Some(imported_version) = integer(&row.values, "version") else {
             return Ok(false);
         };
-        let version =
-            store_restored_geometry(&self.db, &section_id, imported_version, ground, &points)?;
-        self.db
-            .execute(
-                "INSERT INTO section_pins (section_id, version) VALUES (?1, ?2)
-             ON CONFLICT(section_id) DO UPDATE SET version = excluded.version",
-                params![section_id, version],
-            )
-            .map_err(|e| e.to_string())?;
+        place_restored_pin(
+            &self.db,
+            &section_id,
+            imported_version,
+            row,
+            ground,
+            &points,
+        )?;
         Ok(true)
     }
 
@@ -1512,7 +2357,18 @@ impl PersistentEngine {
         let Some(points) = ground_line(&self.db, ground) else {
             return Ok(false);
         };
-        let Some(section_id) = matching_section(&self.db, &points, MatchScope::Any)? else {
+        // A hand-cut section is told apart from a detected one lying on the
+        // same road by the type the backup carries; a row without one takes
+        // the hand-cut section first, then any.
+        let section_id = match string(&row.values, "section_type") {
+            Some("custom") => matching_section(&self.db, &points, MatchScope::Custom)?,
+            Some(_) => matching_section(&self.db, &points, MatchScope::Any)?,
+            None => match matching_section(&self.db, &points, MatchScope::Custom)? {
+                Some(id) => Some(id),
+                None => matching_section(&self.db, &points, MatchScope::Any)?,
+            },
+        };
+        let Some(section_id) = section_id else {
             return Ok(false);
         };
         if !self.rematch_activity_to_section(activity_id, &section_id)? {
@@ -1588,35 +2444,175 @@ impl PersistentEngine {
         Ok(detected && matching_section(&self.db, &points, MatchScope::Any)?.is_none())
     }
 
-    fn place_history(&self, row: &RecordRow) -> Result<bool, String> {
+    fn holds_section(&self, id: &str) -> Result<bool, String> {
+        self.db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sections WHERE id = ?1)",
+                [id],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())
+    }
+
+    /// The section holding the id a recorded pin names, or none when the pin
+    /// goes by ground. A pin does not wait for its section's number: a pinned
+    /// section the catalogue no longer cuts comes back from its pin, and its
+    /// number then lands on it.
+    fn pinned_section(&self, row: &RecordRow) -> Result<Option<String>, String> {
+        match string(&row.values, "section_id") {
+            Some(id) if self.holds_section(id)? => Ok(Some(id.to_string())),
+            _ => Ok(None),
+        }
+    }
+
+    /// Whether a section of this library of the kind a section number looks
+    /// for covers the ground it names.
+    fn ground_cut(&self, row: &RecordRow) -> Result<bool, String> {
+        let Some(points) = row.ground.as_ref().and_then(|g| ground_line(&self.db, g)) else {
+            return Ok(false);
+        };
+        Ok(matching_section(&self.db, &points, number_scope(row))?.is_some())
+    }
+
+    /// The sections named by id some of whose recorded ledger rows cannot be
+    /// placed yet: the version a row names is drawn by a line not here.
+    fn unready_ledgers(
+        &self,
+        history: &[RecordRow],
+        held: &HeldBack,
+    ) -> Result<BTreeSet<String>, String> {
+        let mut unready = BTreeSet::new();
+        for row in history {
+            let Named::Here(id) = self.named_section(row, held)? else {
+                continue;
+            };
+            let drawn = integer(&row.values, "geometry_version").is_none()
+                || row
+                    .ground
+                    .as_ref()
+                    .is_some_and(|ground| ground_line(&self.db, ground).is_some());
+            if !drawn {
+                unready.insert(id);
+            }
+        }
+        Ok(unready)
+    }
+
+    /// The section a recorded ledger row lands on.
+    ///
+    /// A record that numbers its sections names each by the id this restore
+    /// keeps for it, so a row lands on the section that holds its id, never on
+    /// another that shares its ground. It waits while `held` holds that
+    /// section back, and once nothing does and no section holds the id it
+    /// stays under that id, as the ledger of a section the library no longer
+    /// shows. A
+    /// record from before the numbers names ids no restore keeps, so its rows
+    /// are placed by ground.
+    fn named_section(&self, row: &RecordRow, held: &HeldBack) -> Result<Named, String> {
+        let Some(id) = string(&row.values, "section_id") else {
+            return Ok(Named::ByGround);
+        };
+        if held.ledgers.contains(id) {
+            return Ok(Named::Waiting);
+        }
+        if self.holds_section(id)? {
+            return Ok(Named::Here(id.to_string()));
+        }
+        if held.numbers.contains(id) {
+            return Ok(Named::Waiting);
+        }
+        let kept = super::kept_ids::kept_ids(&self.db)
+            .map_err(|e| e.to_string())?
+            .sections;
+        Ok(if kept.contains(id) {
+            Named::Here(id.to_string())
+        } else {
+            Named::ByGround
+        })
+    }
+
+    fn place_history(&self, row: &RecordRow, held: &HeldBack) -> Result<bool, String> {
         let Some(ground) = row.ground.as_ref() else {
             return Ok(false);
         };
-        let Some(points) = ground_line(&self.db, ground) else {
-            return Ok(false);
-        };
-        let Some(section_id) = matching_section(&self.db, &points, MatchScope::Any)? else {
-            return Ok(false);
+        let points = ground_line(&self.db, ground);
+        let named = self.named_section(row, held)?;
+        let own = matches!(named, Named::Here(_));
+        let section_id = match named {
+            Named::Here(id) => id,
+            Named::Waiting => return Ok(false),
+            Named::ByGround => {
+                let Some(points) = points.as_deref() else {
+                    return Ok(false);
+                };
+                let Some(id) = matching_section(&self.db, points, MatchScope::Any)? else {
+                    return Ok(false);
+                };
+                id
+            }
         };
         let (Some(at), Some(kind)) = (string(&row.values, "at"), string(&row.values, "kind"))
         else {
             return Ok(false);
         };
         let details = string(&row.values, "details");
-        let version = integer(&row.values, "geometry_version")
-            .map(|imported| {
-                store_restored_geometry(&self.db, &section_id, imported, ground, &points)
-            })
-            .transpose()?;
-        self.db
-            .execute(
-                "INSERT INTO section_history (section_id, at, kind, details, geometry_version)
-             SELECT ?1, ?2, ?3, ?4, ?5 WHERE NOT EXISTS (
-                 SELECT 1 FROM section_history WHERE section_id = ?1 AND at = ?2 AND kind = ?3
-                   AND details IS ?4 AND geometry_version IS ?5)",
+        let version = match integer(&row.values, "geometry_version") {
+            // A version is drawn by its own line, which has to be here to store.
+            Some(imported) => {
+                let Some(points) = points.as_deref() else {
+                    return Ok(false);
+                };
+                Some(store_restored_geometry(
+                    &self.db,
+                    &section_id,
+                    imported,
+                    Some(at),
+                    ground,
+                    points,
+                    own,
+                )?)
+            }
+            None => None,
+        };
+        let placed: bool = self
+            .db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM section_history WHERE section_id = ?1 AND at = ?2
+                     AND kind = ?3 AND details IS ?4 AND geometry_version IS ?5)",
                 params![section_id, at, kind, details, version],
+                |r| r.get(0),
             )
             .map_err(|e| e.to_string())?;
+        if placed {
+            return Ok(true);
+        }
+        // A section forms once. The forming this library's detect wrote when
+        // the restored rides cut the ground again is the record's, so the
+        // record's row takes its place and the ledger reads as it was.
+        let reformed = if kind == sections::history::KIND_FORMED {
+            self.db
+                .execute(
+                    "UPDATE section_history SET at = ?2, details = ?3, geometry_version = ?4
+                     WHERE id = (SELECT id FROM section_history
+                                 WHERE section_id = ?1 AND kind = ?5 AND at > ?2
+                                 ORDER BY id LIMIT 1)",
+                    params![section_id, at, details, version, kind],
+                )
+                .map_err(|e| e.to_string())?
+        } else {
+            0
+        };
+        if reformed == 0 {
+            sections::history::append_history_on(
+                &self.db,
+                &section_id,
+                kind,
+                details,
+                version,
+                Some(at),
+            )
+            .map_err(|e| e.to_string())?;
+        }
         Ok(true)
     }
 }
@@ -1775,6 +2771,27 @@ impl NumberStore {
     }
 }
 
+/// What holds a recorded ledger row back in one pass.
+#[derive(Default)]
+struct HeldBack {
+    /// Sections whose number waits for ground not cut here yet, which a row
+    /// naming one waits for while no section holds its id.
+    numbers: BTreeSet<String>,
+    /// Sections some row of whose ledger waits for its line. A ledger lands
+    /// whole and in the record's order, so none of their rows lands yet.
+    ledgers: BTreeSet<String>,
+}
+
+/// Where [`PersistentEngine::named_section`] puts a recorded ledger row.
+enum Named {
+    /// On the section under this id, live or gone.
+    Here(String),
+    /// Nowhere yet: see [`HeldBack`].
+    Waiting,
+    /// On the section the row's ground resolves to.
+    ByGround,
+}
+
 /// What became of a restored route name in one pass.
 enum NamePlacement {
     Placed,
@@ -1806,7 +2823,7 @@ fn route_name_claims(conn: &Connection, entries: &[RecordRow]) -> Result<RouteNa
         else {
             continue;
         };
-        let Some((route_id, rank)) = route_group_match(conn, ground)? else {
+        let Some((route_id, rank)) = route_group_match(conn, ground, &|_| false)? else {
             continue;
         };
         // Ties go to the earlier row, so only a strictly closer match replaces it.
@@ -1853,6 +2870,57 @@ fn release_held_number(conn: &Connection, row: &RecordRow) -> Result<(), String>
     )
     .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// Whether a restore is still landing the rides its record was cut from.
+/// Until it has, every change a detect finds is one the record's ledger
+/// already tells, so a detect writes no ledger row or version.
+pub(crate) fn replaying(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM settings WHERE key = ?1)",
+        [REPLAY_KEY],
+        |r| r.get(0),
+    )
+}
+
+/// The sections a section number looks among: a hand-cut's among hand-cuts,
+/// any other among detected ones.
+fn number_scope(row: &RecordRow) -> MatchScope {
+    if string(&row.values, "section_type") == Some("custom") {
+        MatchScope::Custom
+    } else {
+        MatchScope::Auto
+    }
+}
+
+/// Whether `row` is the number of a section the backed-up library no longer
+/// held: a record puts the section's type on the number of every section it
+/// holds.
+fn is_retired_section_number(row: &RecordRow) -> bool {
+    row.table == "section_numbers" && string(&row.values, "section_type").is_none()
+}
+
+/// Whether `row` is a ledger row, which lands on the section holding the id
+/// it names.
+fn names_section_by_id(row: &RecordRow) -> bool {
+    row.table == "section_history"
+}
+
+/// Every section id the record's numbers, ledger, pins and forced matches
+/// name.
+fn recorded_section_ids(entries: &[RecordRow]) -> BTreeSet<String> {
+    entries
+        .iter()
+        .filter(|row| {
+            matches!(
+                row.table.as_str(),
+                "section_numbers" | "section_history" | "section_pins" | "section_forced_matches"
+            )
+        })
+        .filter_map(|row| string(&row.values, "section_id"))
+        .filter(|id| !id.starts_with(HELD_NUMBER_PREFIX))
+        .map(str::to_owned)
+        .collect()
 }
 
 fn is_number_row(row: &RecordRow) -> bool {
@@ -2183,7 +3251,15 @@ impl PersistentEngine {
         ) else {
             return Ok(false);
         };
-        let stored = store_restored_geometry(&self.db, section_id, version, ground, &state.points)?;
+        let stored = store_restored_geometry(
+            &self.db,
+            section_id,
+            version,
+            Some(at),
+            ground,
+            &state.points,
+            false,
+        )?;
         self.db
             .execute(
                 "INSERT INTO section_history (section_id, at, kind, details, geometry_version)
@@ -2341,70 +3417,129 @@ fn ground_line(conn: &rusqlite::Connection, ground: &RecordGround) -> Option<Vec
         .or_else(|| carried_line(ground))
 }
 
+/// The version of `section_id` that draws a restored record's line, written
+/// when none does, and returned. A version this library already stores that
+/// draws the line over the record's range is the one, `imported_version` first;
+/// a new one takes `imported_version` while it is free. Either is a milestone,
+/// so retention keeps what a record names, and is dated no later than
+/// `named_at`, the time of the record that names it.
 fn store_restored_geometry(
     conn: &rusqlite::Connection,
     section_id: &str,
     imported_version: i64,
+    named_at: Option<&str>,
     ground: &RecordGround,
     points: &[GpsPoint],
+    own: bool,
 ) -> Result<i64, String> {
-    let mut stmt = conn
-        .prepare("SELECT version, blob FROM section_geometry WHERE section_id = ? ORDER BY version")
+    let reference = ground_reference(ground);
+    let occupied: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM section_geometry WHERE section_id = ?1 AND version = ?2)",
+            params![section_id, imported_version],
+            |row| row.get(0),
+        )
         .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map([section_id], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
-        })
+    // On the section the row names, a free version number is that section's
+    // own version, kept apart from an earlier one that drew the same line.
+    let drawn = if own && !occupied {
+        None
+    } else {
+        sections::history::version_drawing_on(
+            conn,
+            section_id,
+            points,
+            reference,
+            Some(imported_version),
+        )
+        .map_err(|e| e.to_string())?
+    };
+    // The mark the library kept the version under. A record that does not
+    // say keeps it as a milestone, so nothing prunes a version a row names.
+    let milestone = ground.milestone.unwrap_or(true);
+    if let Some(version) = drawn {
+        conn.execute(
+            "UPDATE section_geometry SET milestone = MAX(milestone, ?4),
+                 created_at = CASE WHEN ?3 IS NOT NULL AND ?3 < created_at THEN ?3
+                                   ELSE created_at END
+             WHERE section_id = ?1 AND version = ?2",
+            params![section_id, version, named_at, milestone],
+        )
         .map_err(|e| e.to_string())?;
-    let mut occupied = false;
-    let mut maximum = 0;
-    let mut matching = None;
-    for row in rows {
-        let (version, blob) = row.map_err(|e| e.to_string())?;
-        maximum = maximum.max(version);
-        occupied |= version == imported_version;
-        if codec::decode_polyline(&blob).as_deref() == Some(points) {
-            matching = Some(version);
-            if version == imported_version {
-                break;
-            }
-        }
-    }
-    drop(stmt);
-    if let Some(version) = matching {
         return Ok(version);
     }
     let version = if occupied {
-        maximum + 1
+        conn.query_row(
+            "SELECT MAX(version) + 1 FROM section_geometry WHERE section_id = ?1",
+            [section_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?
     } else {
         imported_version
     };
-    let reference = ground_reference(ground);
-    let source = if exact_line(conn, ground).is_some() {
+    let exact = exact_line(conn, ground);
+    let source = if exact.is_some() {
         "exact"
     } else if reference.is_some() {
         "orphaned"
     } else {
         "consensus"
     };
+    // Stored as the ledger stores a version: a range that re-slices to the
+    // line here holds no second copy of it.
+    let blob = sections::history::version_blob(points, exact.as_ref().map(|(_, p)| p.as_slice()));
     conn.execute(
-        "INSERT INTO section_geometry (section_id, version, encoding, blob, milestone,
+        "INSERT INTO section_geometry (section_id, version, created_at, encoding, blob, milestone,
              rep_activity_id, rep_start_index, rep_end_index, rep_reversed, source, point_count)
-         VALUES (?1, ?2, 1, ?3, 1, ?4, ?5, ?6, ?7, ?8, ?9)",
+         VALUES (?1, ?2, COALESCE(?10, datetime('now')), 1, ?3, ?11, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             section_id,
             version,
-            codec::encode_polyline(points),
+            blob,
             reference.map(|r| r.0),
             reference.map(|r| r.1),
             reference.map(|r| r.2),
             reference.is_some_and(|r| r.3),
             source,
-            ground.point_count
+            ground.point_count,
+            named_at,
+            milestone
         ],
     )
     .map_err(|e| e.to_string())?;
     Ok(version)
+}
+
+/// Pin `section_id` at the version that draws a restored pin's line, at the
+/// time the pin was made.
+fn place_restored_pin(
+    conn: &rusqlite::Connection,
+    section_id: &str,
+    imported_version: i64,
+    row: &RecordRow,
+    ground: &RecordGround,
+    points: &[GpsPoint],
+) -> Result<(), String> {
+    let pinned_at = string(&row.values, "created_at");
+    let version = store_restored_geometry(
+        conn,
+        section_id,
+        imported_version,
+        pinned_at,
+        ground,
+        points,
+        false,
+    )?;
+    conn.execute(
+        "INSERT INTO section_pins (section_id, version, created_at)
+         VALUES (?1, ?2, COALESCE(?3, datetime('now')))
+         ON CONFLICT(section_id) DO UPDATE SET version = excluded.version,
+             created_at = excluded.created_at",
+        params![section_id, version, pinned_at],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// The local route group a restored route decision belongs to, by membership.
@@ -2414,7 +3549,7 @@ fn store_restored_geometry(
 /// members does, ties to the lowest id. No shared member means no ground here
 /// yet, and the decision waits.
 fn route_group(conn: &Connection, ground: &RecordGround) -> Result<Option<String>, String> {
-    Ok(route_group_match(conn, ground)?.map(|(id, _)| id))
+    Ok(route_group_match(conn, ground, &|_| false)?.map(|(id, _)| id))
 }
 
 /// How closely a local route matches a restored ground: whether it holds the
@@ -2425,6 +3560,7 @@ type RouteMatch = (bool, usize);
 fn route_group_match(
     conn: &Connection,
     ground: &RecordGround,
+    claimed: &dyn Fn(&str) -> bool,
 ) -> Result<Option<(String, RouteMatch)>, String> {
     let representative = ground.rep_activity_id.as_deref();
     let mut members: BTreeSet<&str> = ground
@@ -2454,6 +3590,9 @@ fn route_group_match(
     let mut best: Option<(bool, usize, String)> = None;
     for group in groups {
         let Ok((id, local)) = group else { continue };
+        if claimed(&id) {
+            continue;
+        }
         let holds_representative = representative.is_some_and(|rep| local.iter().any(|a| a == rep));
         let shared = local
             .iter()
@@ -2487,6 +3626,18 @@ fn matching_section(
     footprint: &[GpsPoint],
     scope: MatchScope,
 ) -> Result<Option<String>, String> {
+    matching_unclaimed_section(conn, footprint, scope, &|_| false)
+}
+
+/// [`matching_section`] among the sections `claimed` does not hold, so a
+/// record whose closest ground another record of the restore already took
+/// lands on the next closest.
+fn matching_unclaimed_section(
+    conn: &rusqlite::Connection,
+    footprint: &[GpsPoint],
+    scope: MatchScope,
+    claimed: &dyn Fn(&str) -> bool,
+) -> Result<Option<String>, String> {
     let core = trim_core(footprint);
     let mut stmt = conn
         .prepare(
@@ -2517,6 +3668,9 @@ fn matching_section(
     let mut candidates = Vec::new();
     for row in rows {
         let (id, blob, json, created_at) = row.map_err(|e| e.to_string())?;
+        if claimed(&id) {
+            continue;
+        }
         let Ok(line) = codec::decode_polyline_row(blob.as_deref(), json.as_deref()) else {
             continue;
         };

@@ -1,6 +1,6 @@
 //! The linked browsers, as the settings screen reads and edits them.
 
-use super::error::{VeloqError, with_reader};
+use crate::error::{VeloqError, with_reader};
 use crate::persistence::linked_devices::{self, LinkedDevice, LinkedDevicesScreen, RemoteWrite};
 use crate::remote::DisconnectReason;
 use std::sync::Arc;
@@ -209,7 +209,7 @@ impl RemoteManager {
         crate::persistence::settings_conn::with_settings_conn(|conn| {
             crate::persistence::link_endpoints::set_phone(conn, &endpoints)
         })
-        .ok_or_else(crate::objects::error::engine_refused)?
+        .ok_or_else(crate::error::engine_refused)?
         .map_err(db)?;
         Ok(endpoints.into())
     }

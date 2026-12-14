@@ -1,9 +1,10 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { act, render, screen, waitFor } from '@testing-library/react-native';
 import { PendingUploadsCard } from '@/features/recording/components/PendingUploadsCard';
 import { StreamConsentCard } from '@/features/settings/components/StreamConsentCard';
-import { getVisibleUnuploadedCount } from '@/features/recording/lib/storage/recordingLibrary';
+import { getUnuploadedCount } from '@/features/recording/lib/storage/recordingLibrary';
+import { useAuthStore } from '@/shared/app/AuthStore';
 import { InlineNotice } from '@/shared/ui/InlineNotice';
 import { openLaunchSession } from '../__shared__/launchSession';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
@@ -52,7 +53,7 @@ jest.mock('@/shared/storage', () =>
 );
 
 jest.mock('@/features/recording/lib/storage/recordingLibrary', () => ({
-  getVisibleUnuploadedCount: jest.fn(),
+  getUnuploadedCount: jest.fn(),
 }));
 
 jest.mock('@/features/settings/hooks/useStreamBackfill', () =>
@@ -84,7 +85,7 @@ function sideMargins(): number[] {
   ].map((value) => value ?? 0);
 }
 
-const mockCount = getVisibleUnuploadedCount as jest.Mock;
+const mockCount = getUnuploadedCount as jest.Mock;
 
 afterAll(settleVariants);
 
@@ -111,7 +112,7 @@ describe('pinnedCardInset', () => {
 
   describe('pinned feed cards', () => {
     it('draws the pending uploads banner as an info notice named for a screen reader', async () => {
-      (getVisibleUnuploadedCount as jest.Mock).mockResolvedValue(3);
+      (getUnuploadedCount as jest.Mock).mockResolvedValue(3);
       await render(<PendingUploadsCard />);
       const card = await screen.findByTestId('pending-uploads-card');
       expect(screen.UNSAFE_getByType(InlineNotice).props.tone).toBe('info');
@@ -136,6 +137,10 @@ describe('pendingUploadsCard', () => {
     useVariant('@/features/settings/hooks/useStreamBackfill', 1);
   });
 
+  beforeEach(() => {
+    useAuthStore.setState({ authMethod: 'oauth' });
+  });
+
   /**
    * Scenario: the only unuploaded ride on the phone is another athlete's held
    * ride, and the signed-in athlete opens the home screen.
@@ -151,6 +156,29 @@ describe('pendingUploadsCard', () => {
   });
 
   it("shows the signed-in athlete's own count", async () => {
+    mockCount.mockResolvedValue(2);
+    await render(<PendingUploadsCard />);
+    expect(await screen.findByText('2 not uploaded')).toBeTruthy();
+  });
+
+  /**
+   * Scenario: a files library holds rides saved on the device, and no source
+   * can take an upload, so every recording stays local-only and the count
+   * never clears.
+   * Expected behaviour: the card hides, since the athlete has nowhere to send
+   * them. An intervals.icu session with the same count still shows it.
+   */
+
+  it('hides in a files session, where no recording can upload', async () => {
+    useAuthStore.setState({ authMethod: 'files' });
+    mockCount.mockResolvedValue(2);
+    await render(<PendingUploadsCard />);
+    await waitFor(() => expect(mockCount).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByTestId('pending-uploads-card')).toBeNull();
+  });
+
+  it('shows the same count in an intervals.icu session', async () => {
     mockCount.mockResolvedValue(2);
     await render(<PendingUploadsCard />);
     expect(await screen.findByText('2 not uploaded')).toBeTruthy();

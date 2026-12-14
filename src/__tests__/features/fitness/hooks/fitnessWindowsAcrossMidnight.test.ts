@@ -72,7 +72,7 @@ describe('the daily activity loads across local midnight', () => {
 
     const [startAfter, endAfter] = getDailyActivityLoads.mock.calls.at(-1) as unknown as number[];
     expect(endAfter).toBe(stampAt(localDay(afterMidnight), '23:59:59'));
-    expect(startAfter).toBe(stampAt(localDay(afterMidnight, -7), '00:00:00'));
+    expect(startAfter).toBe(stampAt(localDay(afterMidnight, -6), '00:00:00'));
   });
 
   it('reads nothing more on a re-render within the same day', async () => {
@@ -100,7 +100,7 @@ describe('the zone distribution across local midnight', () => {
       number,
     ];
     expect(endBefore).toBe(stampAt(localDay(beforeMidnight), '23:59:59'));
-    expect(startBefore).toBe(stampAt(localDay(beforeMidnight, -7), '00:00:00'));
+    expect(startBefore).toBe(stampAt(localDay(beforeMidnight, -6), '00:00:00'));
 
     act(() => jest.setSystemTime(afterMidnight));
     await rerender({});
@@ -112,6 +112,6 @@ describe('the zone distribution across local midnight', () => {
       number,
     ];
     expect(endAfter).toBe(stampAt(localDay(afterMidnight), '23:59:59'));
-    expect(startAfter).toBe(stampAt(localDay(afterMidnight, -7), '00:00:00'));
+    expect(startAfter).toBe(stampAt(localDay(afterMidnight, -6), '00:00:00'));
   });
 });

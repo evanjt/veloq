@@ -133,6 +133,10 @@ jest.mock('@/features/routes/components/RoutesList', () =>
 
 jest.mock('@/features/routes/components/SectionsList', () => ({ SectionsList: () => null }));
 
+jest.mock('@/features/routes/hooks/useWellnessLinksShown', () => ({
+  useWellnessLinksShown: () => false,
+}));
+
 jest.mock('@/features/routes/hooks/useCustomSections', () => ({
   useSectionCommands: () => ({ removeSection: jest.fn() }),
 }));

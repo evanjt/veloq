@@ -23,13 +23,13 @@ tags:
 
 - extendedWaitUntil:
     visible:
-      id: "backup-now-button"
+      id: "backup-save-key-button"
     timeout: 15000
 
-# Back up now opens the recovery key screen until the key is saved, so save it
-# first and the button runs the backup.
+# The summary leads with Save key until the key is saved and shows no Back Up
+# Now before then, so save the key first.
 - tapOn:
-    id: "backup-recovery-key"
+    id: "backup-save-key-button"
 
 - runFlow:
     file: helpers/save-recovery-key.yaml

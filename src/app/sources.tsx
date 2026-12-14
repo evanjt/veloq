@@ -1,7 +1,7 @@
 import React from 'react';
 import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
 import { spacing } from '@/theme';
-import { SourcesList } from '@/features/settings';
+import { SourcesList, WellnessConnectorOrder } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function SourcesScreenContent() {
@@ -9,6 +9,7 @@ function SourcesScreenContent() {
     <ScreenSafeAreaView>
       <ScreenScrollView contentContainerStyle={{ paddingBottom: spacing.xl }}>
         <SourcesList />
+        <WellnessConnectorOrder />
       </ScreenScrollView>
     </ScreenSafeAreaView>
   );

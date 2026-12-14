@@ -35,6 +35,7 @@ fn test_save_provisional_busy_writer_does_not_hold_engine_lock() {
                 ID,
                 vec![46.0, 7.0, 46.001, 7.001],
                 &body(),
+                None,
             ))
             .unwrap();
     });

@@ -44,6 +44,12 @@ jest.mock('@/features/wellness/hooks/useHasWellnessSource', () =>
         wellnessSourceNow: () => undefined,
       }),
       () => jest.requireActual('@/features/wellness/hooks/useHasWellnessSource'),
+      () => ({
+        useHasWellnessSource: () => false,
+        hasWellnessSourceNow: () => false,
+        useWellnessSource: () => undefined,
+        wellnessSourceNow: () => undefined,
+      }),
     ]
   )
 );
@@ -122,6 +128,13 @@ jest.mock('@/features/wellness', () =>
       useWellnessSource: () => undefined,
       useWellness: () => ({ data: undefined }),
       useWellnessGeneration: () => mockWellnessGeneration,
+    }),
+    () => ({
+      ...jest.requireActual('@/features/wellness/lib/wellnessSourceCopy'),
+      useHasWellnessSource: () => false,
+      useWellnessSource: () => undefined,
+      useWellness: () => ({ data: undefined }),
+      useWellnessGeneration: () => 0,
     }),
   ])
 );
@@ -708,6 +721,90 @@ describe('useSummaryCardData', () => {
           ).toHaveBeenCalledTimes(3);
         }
       );
+    });
+  });
+
+  describe('useSummaryCardData.fitnessWithoutWellnessSource', () => {
+    beforeAll(() => {
+      useVariant('veloqrs', 0);
+      useVariant('@/features/wellness/hooks/useHasWellnessSource', 2);
+      useVariant('@/i18n', 0);
+      useVariant('@/shared/native/engine', 0);
+      useVariant('@/shared/app/useAthlete', 0);
+      useVariant('@/features/stats', 0);
+      useVariant('@/shared/app/useMetricSystem', 0);
+      useVariant('@/features/wellness', 3);
+    });
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      mockGetEngine.mockReturnValue(
+        engineUseSummaryCardDataWellnessBundled as unknown as ReturnType<typeof getEngine>
+      );
+    });
+
+    afterEach(() => useDashboardPreferences.setState({ summaryCard: DEFAULTS }));
+
+    /**
+     * Scenario: a files-only library has no wellness source. Its fitness and
+     * form are worked out from the rides it holds, so the engine bundle carries
+     * them, while HRV, RHR and weight are wellness readings it never brought.
+     *
+     * Expected behaviour: fitness and form are drawn from the bundle; HRV, RHR
+     * and weight are withheld.
+     */
+
+    it('draws the fitness the bundle holds', () => {
+      useDashboardPreferences.setState({ summaryCard: { ...DEFAULTS, heroMetric: 'fitness' } });
+      const { result } = renderHook(() =>
+        useSummaryCardData(CARDUseSummaryCardDataWellnessBundled, { awaitPrecomputed: true })
+      );
+
+      expect(result.current.heroValue).toBe(62);
+      expect(result.current.heroTrend).toBe('↑');
+    });
+
+    it('draws the form the bundle holds', () => {
+      useDashboardPreferences.setState({ summaryCard: { ...DEFAULTS, heroMetric: 'form' } });
+      const { result } = renderHook(() =>
+        useSummaryCardData(CARDUseSummaryCardDataWellnessBundled, { awaitPrecomputed: true })
+      );
+
+      expect(result.current.heroValue).toBe('+18');
+    });
+
+    it('withholds HRV, RHR and weight', () => {
+      for (const id of ['hrv', 'rhr', 'weight']) {
+        const [metric] = metrics(CARDUseSummaryCardDataWellnessBundled, [id]);
+        expect(metric?.value ?? ABSENT).toBe(ABSENT);
+        expect(metric?.trend).toBeUndefined();
+      }
+    });
+
+    it('draws the fitness series and withholds the HRV series', () => {
+      useDashboardPreferences.setState({ summaryCard: { ...DEFAULTS, showSparkline: true } });
+      const { result } = renderHook(() =>
+        useSummaryCardData(CARDUseSummaryCardDataWellnessBundled, {
+          awaitPrecomputed: true,
+          precomputedSparklines: SPARKLINES,
+        })
+      );
+
+      expect(result.current.fitnessData).toEqual(SPARKLINES.fitness);
+      expect(result.current.formData).toEqual(SPARKLINES.form);
+      expect(result.current.hrvData).toBeUndefined();
+      expect(result.current.rhrData).toBeUndefined();
+    });
+
+    it('draws no fitness for a library with no rides to fold', () => {
+      useDashboardPreferences.setState({ summaryCard: { ...DEFAULTS, heroMetric: 'fitness' } });
+      const { result } = renderHook(() =>
+        useSummaryCardData(summaryCardBundle({ wellness: withoutReadings('fitness', 'form') }), {
+          awaitPrecomputed: true,
+        })
+      );
+
+      expect(result.current.heroValue).toBe(ABSENT);
     });
   });
 

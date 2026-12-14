@@ -17,7 +17,6 @@ export { launchIdentityAction, completeLaunchIdentity } from './lib/launchIdenti
 
 export {
   confirmAccountChange,
-  promptAccountMismatch,
   UNNAMED_LIBRARY,
   getCachedAthleteId,
   getLibraryId,

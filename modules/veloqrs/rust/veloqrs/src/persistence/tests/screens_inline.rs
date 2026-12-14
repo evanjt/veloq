@@ -256,6 +256,196 @@ fn fitness_days_fall_back_to_the_defaults() {
     );
 }
 
+fn days_engine() -> (tempfile::TempDir, crate::persistence::PersistentEngine) {
+    let dir = tempfile::TempDir::new().unwrap();
+    let engine = crate::persistence::PersistentEngine::new(
+        dir.path().join("fitness_days.db").to_str().unwrap(),
+    )
+    .unwrap();
+    (dir, engine)
+}
+
+fn set_days(
+    conn: &rusqlite::Connection,
+    field: crate::persistence::fitness::sport_settings::ThresholdField,
+    value: Option<f64>,
+    from: &str,
+) -> Result<(), String> {
+    crate::persistence::fitness::sport_settings::set_threshold_override(
+        conn,
+        "Ride",
+        field,
+        value,
+        Some(day(from)),
+    )
+}
+
+fn hold_intervals_icu_ride(conn: &rusqlite::Connection) {
+    conn.execute(
+        "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng,
+                                 start_date, name, distance_meters, duration_secs, intervals_id)
+         VALUES ('i1', 'Ride', 0, 0, 0, 0, 0, 'i1', 0, 0, 'i1')",
+        [],
+    )
+    .unwrap();
+}
+
+const EVENT_45_8: &str = r#"[{"category":"FITNESS_DAYS","start_date_local":"2026-01-01T00:00:00","ctl_days":45,"atl_days":8}]"#;
+
+#[test]
+fn athlete_set_days_hold_from_their_day_when_intervals_icu_is_not_a_source() {
+    use crate::persistence::fitness::sport_settings::ThresholdField::{FatigueDays, FitnessDays};
+    let (_dir, engine) = days_engine();
+    set_days(&engine.db, FitnessDays, Some(50.0), "2026-03-01").unwrap();
+    set_days(&engine.db, FatigueDays, Some(10.0), "2026-03-01").unwrap();
+
+    assert_eq!(
+        super::stored_fitness_days_on(&engine.db, day("2026-04-10")),
+        (50, 10)
+    );
+    assert_eq!(
+        super::stored_fitness_days_on(&engine.db, day("2026-02-10")),
+        (42, 7)
+    );
+}
+
+#[test]
+fn intervals_icu_days_win_over_athlete_set_days_when_it_is_a_source() {
+    use crate::persistence::fitness::sport_settings::ThresholdField::{FatigueDays, FitnessDays};
+    let (_dir, engine) = days_engine();
+    hold_intervals_icu_ride(&engine.db);
+    crate::persistence::settings::set_settings_on(
+        &engine.db,
+        &[(
+            crate::persistence::settings_keys::FITNESS_MODEL_EVENTS.to_string(),
+            EVENT_45_8.to_string(),
+        )],
+    )
+    .unwrap();
+    set_days(&engine.db, FitnessDays, Some(50.0), "2026-03-01").unwrap();
+    set_days(&engine.db, FatigueDays, Some(10.0), "2026-03-01").unwrap();
+
+    assert_eq!(
+        super::stored_fitness_days_on(&engine.db, day("2026-04-10")),
+        (45, 8)
+    );
+}
+
+#[test]
+fn days_that_do_not_run_fatigue_under_fitness_are_refused_and_write_nothing() {
+    use crate::persistence::fitness::sport_settings::ThresholdField::{FatigueDays, FitnessDays};
+    let (_dir, engine) = days_engine();
+    set_days(&engine.db, FitnessDays, Some(50.0), "2026-03-01").unwrap();
+    assert!(set_days(&engine.db, FatigueDays, Some(60.0), "2026-03-01").is_err());
+    assert!(set_days(&engine.db, FatigueDays, Some(50.0), "2026-03-01").is_err());
+    assert!(set_days(&engine.db, FitnessDays, Some(366.0), "2026-03-01").is_err());
+    assert!(set_days(&engine.db, FatigueDays, Some(0.0), "2026-03-01").is_err());
+    assert!(set_days(&engine.db, FatigueDays, Some(7.5), "2026-03-01").is_err());
+    // Raising fitness days under a fatigue figure that is in force must not
+    // cross it either.
+    set_days(&engine.db, FatigueDays, Some(10.0), "2026-03-01").unwrap();
+    assert!(set_days(&engine.db, FitnessDays, Some(8.0), "2026-03-01").is_err());
+    let rows: i64 = engine
+        .db
+        .query_row(
+            "SELECT count(*) FROM athlete_thresholds WHERE field LIKE '%_days'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(rows, 2);
+    assert_eq!(
+        super::stored_fitness_days_on(&engine.db, day("2026-04-10")),
+        (50, 10)
+    );
+}
+
+#[test]
+fn the_thresholds_screen_names_where_each_days_figure_comes_from() {
+    use crate::persistence::fitness::sport_settings::ThresholdField::FitnessDays;
+    let (_dir, engine) = days_engine();
+    let at = |text: &str| {
+        day(text)
+            .and_time(chrono::NaiveTime::MIN)
+            .and_utc()
+            .timestamp()
+    };
+    let figure = |data: &crate::FfiThresholdsScreenData| {
+        data.profile
+            .iter()
+            .find(|f| f.field == crate::FfiThresholdField::FitnessDays)
+            .cloned()
+            .unwrap()
+    };
+    let screen = |text: &str| super::thresholds_screen_at(&engine.db, at(text));
+
+    let unset = figure(&screen("2026-04-10"));
+    assert_eq!(
+        (unset.value, unset.source),
+        (Some(42.0), Some(crate::FfiThresholdSource::Default))
+    );
+
+    set_days(&engine.db, FitnessDays, Some(50.0), "2026-03-01").unwrap();
+    let set = figure(&screen("2026-04-10"));
+    assert_eq!(
+        (set.value, set.source, set.effective_from.as_deref()),
+        (
+            Some(50.0),
+            Some(crate::FfiThresholdSource::Athlete),
+            Some("2026-03-01")
+        )
+    );
+
+    hold_intervals_icu_ride(&engine.db);
+    let served = figure(&screen("2026-04-10"));
+    assert_eq!(
+        (served.value, served.source),
+        (Some(42.0), Some(crate::FfiThresholdSource::IntervalsIcu))
+    );
+}
+
+#[test]
+fn the_thresholds_screen_offers_a_swim_threshold_pace_beside_heart_rate_and_no_power() {
+    use crate::persistence::fitness::sport_settings::{ThresholdField, set_threshold_override};
+    let (_dir, engine) = days_engine();
+    let at = day("2026-04-10")
+        .and_time(chrono::NaiveTime::MIN)
+        .and_utc()
+        .timestamp();
+    set_threshold_override(
+        &engine.db,
+        "Swim",
+        ThresholdField::ThresholdPace,
+        Some(0.83),
+        None,
+    )
+    .unwrap();
+
+    let data = super::thresholds_screen_at(&engine.db, at);
+    let swim = data
+        .sports
+        .iter()
+        .find(|sport| sport.sport == "Swim")
+        .expect("the screen offers swimming");
+    let fields: Vec<_> = swim.figures.iter().map(|figure| figure.field).collect();
+    assert_eq!(
+        fields,
+        [
+            crate::FfiThresholdField::ThresholdPace,
+            crate::FfiThresholdField::ThresholdHr,
+            crate::FfiThresholdField::MaxHr,
+        ]
+    );
+    let pace = &swim.figures[0];
+    assert_eq!(
+        (pace.value, pace.source),
+        (Some(0.83), Some(crate::FfiThresholdSource::Athlete))
+    );
+    assert!(swim.pace_zones.is_some());
+    assert!(swim.power_zones.is_empty(), "swimming has no power zones");
+    assert!(swim.power_zone_watts.is_empty(), "no FTP, so no watts");
+}
+
 /// Scenario: the floor is a parameter, and the change is rounded to a
 /// whole bpm before it is compared.
 ///
@@ -388,6 +578,7 @@ mod saved_hr_zones {
                     kind: "heartrate".into(),
                     data: vec![Some(90.0), Some(90.0), Some(150.0), Some(150.0)],
                     data2: None,
+                    lists: None,
                 }],
             )
             .unwrap();
@@ -414,7 +605,7 @@ mod saved_hr_zones {
         hr: &[Option<f64>],
         times: &[u32],
     ) -> Option<Vec<crate::FfiHrZoneBand>> {
-        activity_hr_zones(Some(body), settings, &[], Some(hr), Some(times))
+        activity_hr_zones(Some(body), settings, &[], None, Some(hr), Some(times))
     }
 
     #[test]
@@ -423,11 +614,18 @@ mod saved_hr_zones {
         let times = [0, 1, 2];
         let athlete = [110.0, 130.0, 150.0, 165.0, 180.0];
         let edges = |body: &str, athlete: &[f64]| -> Vec<u32> {
-            activity_hr_zones(Some(body), Some(SETTINGS), athlete, Some(&hr), Some(&times))
-                .expect("zones")
-                .iter()
-                .map(|band| band.max_bpm)
-                .collect()
+            activity_hr_zones(
+                Some(body),
+                Some(SETTINGS),
+                athlete,
+                None,
+                Some(&hr),
+                Some(&times),
+            )
+            .expect("zones")
+            .iter()
+            .map(|band| band.max_bpm)
+            .collect()
         };
         assert_eq!(edges(RIDE, &athlete), [110, 130, 150, 165, 180]);
         assert_eq!(edges(RIDE, &[]), [140, 155, 170, 185, 200]);
@@ -484,7 +682,8 @@ mod saved_hr_zones {
     #[test]
     fn the_activitys_zone_times_are_used_without_a_stream() {
         let body = r#"{"type":"Ride","icu_hr_zone_times":[60,30,0,0,0]}"#;
-        let bands = activity_hr_zones(Some(body), Some(SETTINGS), &[], None, None).expect("zones");
+        let bands =
+            activity_hr_zones(Some(body), Some(SETTINGS), &[], None, None, None).expect("zones");
         assert_eq!(bands[0].seconds, 60.0);
         assert!((bands[1].percent - 100.0 / 3.0).abs() < 1e-9);
         let shares: Vec<u32> = bands.iter().map(|b| b.share).collect();
@@ -494,7 +693,8 @@ mod saved_hr_zones {
     #[test]
     fn heart_rate_shares_total_one_hundred_where_each_rounded_alone_would_not() {
         let body = r#"{"type":"Ride","icu_hr_zone_times":[60,60,60,0,0]}"#;
-        let bands = activity_hr_zones(Some(body), Some(SETTINGS), &[], None, None).expect("zones");
+        let bands =
+            activity_hr_zones(Some(body), Some(SETTINGS), &[], None, None, None).expect("zones");
         let shares: Vec<u32> = bands.iter().map(|b| b.share).collect();
         assert_eq!(shares, vec![34, 33, 33, 0, 0]);
     }
@@ -516,7 +716,7 @@ mod saved_hr_zones {
     fn nothing_to_show_is_none() {
         assert!(zones(RIDE, Some(SETTINGS), &[Some(150.0)], &[0]).is_none());
         assert!(zones(RIDE, Some(SETTINGS), &[None, None], &[0, 1]).is_none());
-        assert!(activity_hr_zones(Some(RIDE), Some(SETTINGS), &[], None, None).is_none());
+        assert!(activity_hr_zones(Some(RIDE), Some(SETTINGS), &[], None, None, None).is_none());
     }
 
     #[test]
@@ -544,6 +744,7 @@ mod saved_hr_zones {
                     kind: "heartrate".into(),
                     data: vec![Some(90.0), Some(90.0), Some(150.0), Some(150.0)],
                     data2: None,
+                    lists: None,
                 }],
             )
             .expect("heartrate");
@@ -1080,7 +1281,7 @@ mod activity_max_hr {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn takes_the_top_of_the_activitys_own_zones_first() {
         assert_eq!(
-            resolve_max_hr(Some(ZONED_RIDE), Some(RIDE_185)),
+            resolve_max_hr(Some(ZONED_RIDE), Some(RIDE_185), None),
             (196.0, Source::ActivityZones)
         );
     }
@@ -1088,17 +1289,17 @@ mod activity_max_hr {
     #[test]
     fn takes_the_sport_setting_for_an_activity_with_no_zones() {
         assert_eq!(
-            resolve_max_hr(Some(RIDE), Some(RIDE_175)),
+            resolve_max_hr(Some(RIDE), Some(RIDE_175), None),
             (175.0, Source::SportSettings)
         );
         let empty = r#"{"type":"Ride","icu_hr_zones":[]}"#;
         assert_eq!(
-            resolve_max_hr(Some(empty), Some(RIDE_185)),
+            resolve_max_hr(Some(empty), Some(RIDE_185), None),
             (185.0, Source::SportSettings)
         );
         let zero_top = r#"{"type":"Ride","icu_hr_zones":[130,150,0]}"#;
         assert_eq!(
-            resolve_max_hr(Some(zero_top), Some(RIDE_185)),
+            resolve_max_hr(Some(zero_top), Some(RIDE_185), None),
             (185.0, Source::SportSettings)
         );
     }
@@ -1106,12 +1307,12 @@ mod activity_max_hr {
     #[test]
     fn ignores_another_sports_setting_and_an_unset_one() {
         assert_eq!(
-            resolve_max_hr(Some(RIDE), Some(RUN_185)),
+            resolve_max_hr(Some(RIDE), Some(RUN_185), None),
             (DEFAULT_MAX_HR, Source::Default)
         );
         let unset = r#"[{"types":["Ride"],"max_hr":null}]"#;
         assert_eq!(
-            resolve_max_hr(Some(RIDE), Some(unset)),
+            resolve_max_hr(Some(RIDE), Some(unset), None),
             (DEFAULT_MAX_HR, Source::Default)
         );
     }
@@ -1120,11 +1321,11 @@ mod activity_max_hr {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn takes_the_default_with_nothing_else() {
         assert_eq!(
-            resolve_max_hr(Some(RIDE), None),
+            resolve_max_hr(Some(RIDE), None, None),
             (DEFAULT_MAX_HR, Source::Default)
         );
         assert_eq!(
-            resolve_max_hr(None, None),
+            resolve_max_hr(None, None, None),
             (DEFAULT_MAX_HR, Source::Default)
         );
         assert_eq!(DEFAULT_MAX_HR, 190.0);
@@ -1134,12 +1335,12 @@ mod activity_max_hr {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn garbage_sources_fall_through_rather_than_fail() {
         assert_eq!(
-            resolve_max_hr(Some("{"), Some("{")),
+            resolve_max_hr(Some("{"), Some("{"), None),
             (DEFAULT_MAX_HR, Source::Default)
         );
         let wrong_shape = r#"{"type":"Ride","icu_hr_zones":"many"}"#;
         assert_eq!(
-            resolve_max_hr(Some(wrong_shape), Some(RIDE_185)),
+            resolve_max_hr(Some(wrong_shape), Some(RIDE_185), None),
             (185.0, Source::SportSettings)
         );
     }
@@ -1184,6 +1385,247 @@ mod activity_max_hr {
             (unknown.max_hr, unknown.max_hr_source),
             (DEFAULT_MAX_HR, Source::Default)
         );
+    }
+
+    const RIDE_DAY: i64 = 1_700_000_000;
+
+    fn ride_engine(body: &str) -> crate::persistence::PersistentEngine {
+        let mut engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+        engine
+            .upsert_activity_bodies(&[("a1".into(), RIDE_DAY, body.into())])
+            .expect("body");
+        engine
+    }
+
+    fn hand_set_max_hr(engine: &crate::persistence::PersistentEngine, value: f64) {
+        hand_set_max_hr_from(engine, value, None);
+    }
+
+    fn hand_set_max_hr_from(
+        engine: &crate::persistence::PersistentEngine,
+        value: f64,
+        from: Option<chrono::NaiveDate>,
+    ) {
+        crate::persistence::fitness::sport_settings::set_threshold_override(
+            &engine.db,
+            "Ride",
+            crate::persistence::fitness::sport_settings::ThresholdField::MaxHr,
+            Some(value),
+            from,
+        )
+        .expect("hand-set max HR");
+    }
+
+    /// A max HR the athlete set by hand answers a ride with no zones of its own.
+    #[test]
+    fn a_hand_set_max_hr_answers_a_ride_with_no_zones_of_its_own() {
+        let engine = ride_engine(RIDE);
+        hand_set_max_hr(&engine, 172.0);
+
+        assert_eq!(
+            activity_max_hr(&engine.db, "a1"),
+            (172.0, Source::AthleteSet)
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_activitys_own_zones_still_answer_before_a_hand_set_max_hr() {
+        let engine = ride_engine(ZONED_RIDE);
+        hand_set_max_hr(&engine, 172.0);
+
+        assert_eq!(
+            activity_max_hr(&engine.db, "a1"),
+            (196.0, Source::ActivityZones)
+        );
+    }
+
+    #[test]
+    fn a_hand_set_max_hr_comes_before_the_sport_setting() {
+        let engine = ride_engine(RIDE);
+        engine.set_sport_settings(RIDE_185).expect("sport settings");
+        hand_set_max_hr(&engine, 172.0);
+
+        assert_eq!(
+            activity_max_hr(&engine.db, "a1"),
+            (172.0, Source::AthleteSet)
+        );
+    }
+
+    #[test]
+    fn the_sport_setting_still_answers_before_a_file_max_hr() {
+        let engine = ride_engine(RIDE);
+        engine.set_sport_settings(RIDE_185).expect("sport settings");
+        let found = crate::fit::FitThresholds {
+            max_hr: Some(176.0),
+            ..Default::default()
+        };
+        crate::persistence::fitness::sport_settings::record_file_thresholds(
+            &engine.db,
+            "Ride",
+            RIDE_DAY - 86_400,
+            &found,
+        )
+        .expect("file max HR");
+
+        assert_eq!(
+            activity_max_hr(&engine.db, "a1"),
+            (185.0, Source::SportSettings)
+        );
+    }
+
+    #[test]
+    fn a_file_max_hr_answers_a_ride_with_no_zones_or_sport_setting() {
+        let engine = ride_engine(RIDE);
+        let found = crate::fit::FitThresholds {
+            max_hr: Some(176.0),
+            ..Default::default()
+        };
+        crate::persistence::fitness::sport_settings::record_file_thresholds(
+            &engine.db,
+            "Ride",
+            RIDE_DAY - 86_400,
+            &found,
+        )
+        .expect("file max HR");
+
+        assert_eq!(activity_max_hr(&engine.db, "a1"), (176.0, Source::File));
+    }
+
+    /// The figure in force on the ride's own day answers it, not a later one.
+    #[test]
+    fn a_hand_set_max_hr_answers_the_ride_on_the_day_it_holds_from() {
+        let engine = ride_engine(RIDE);
+        hand_set_max_hr_from(&engine, 160.0, chrono::NaiveDate::from_ymd_opt(2024, 1, 1));
+        hand_set_max_hr_from(&engine, 172.0, chrono::NaiveDate::from_ymd_opt(2023, 1, 1));
+
+        assert_eq!(
+            activity_max_hr(&engine.db, "a1"),
+            (172.0, Source::AthleteSet)
+        );
+    }
+
+    /// The saved ride's top default band ends at the max HR it is read against.
+    #[test]
+    fn a_hand_set_max_hr_sets_the_top_default_band_of_a_saved_ride() {
+        let mut engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+        engine
+            .upsert_activity_bodies(&[(
+                "a1".into(),
+                1_700_000_000,
+                r#"{"id":"a1","type":"Ride","icu_hr_zone_times":[60,30,0,0,0]}"#.into(),
+            )])
+            .expect("body");
+        crate::persistence::fitness::sport_settings::set_threshold_override(
+            &engine.db,
+            "Ride",
+            crate::persistence::fitness::sport_settings::ThresholdField::MaxHr,
+            Some(172.0),
+            None,
+        )
+        .expect("hand-set max HR");
+
+        let bands = activity_hr_zones_from(&engine.db, "a1");
+        assert_eq!(bands.last().map(|band| band.max_bpm), Some(172));
+    }
+}
+
+/// Scenario: a stored original holds `hrv` messages of beat intervals.
+///
+/// Expected behaviour: the detail read carries them in seconds and in file
+/// order, an unset slot stays a gap, and a ride with none carries an empty
+/// series.
+mod beat_intervals {
+    use crate::persistence::screens::pooled;
+
+    fn crc(bytes: &[u8]) -> u16 {
+        const TABLE: [u16; 16] = [
+            0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401, 0xA001, 0x6C00, 0x7800,
+            0xB401, 0x5000, 0x9C01, 0x8801, 0x4400,
+        ];
+        bytes.iter().fold(0u16, |crc, byte| {
+            let tmp = TABLE[(crc & 0xF) as usize];
+            let crc = (crc >> 4) & 0x0FFF ^ tmp ^ TABLE[(byte & 0xF) as usize];
+            let tmp = TABLE[(crc & 0xF) as usize];
+            (crc >> 4) & 0x0FFF ^ tmp ^ TABLE[((byte >> 4) & 0xF) as usize]
+        })
+    }
+
+    /// A file of one `record` message and one `hrv` message per entry of `hrv`.
+    fn file(hrv: &[[u16; 5]]) -> Vec<u8> {
+        // record (20): heart_rate (3), uint8.
+        let mut d = vec![0x40, 0, 0, 20, 0, 1, 3, 1, 2, 0x00, 150];
+        if !hrv.is_empty() {
+            // hrv (78): time (0), five uint16.
+            d.extend([0x41, 0, 0, 78, 0, 1, 0, 10, 0x84]);
+            for beats in hrv {
+                d.push(0x01);
+                for beat in beats {
+                    d.extend(beat.to_le_bytes());
+                }
+            }
+        }
+        let mut file = vec![14u8, 0x20, 0x54, 0x08];
+        file.extend((d.len() as u32).to_le_bytes());
+        file.extend(b".FIT");
+        let header_crc = crc(&file);
+        file.extend(header_crc.to_le_bytes());
+        file.extend_from_slice(&d);
+        let value = crc(&file);
+        file.extend(value.to_le_bytes());
+        file
+    }
+
+    fn engine_holding(bytes: &[u8]) -> crate::persistence::PersistentEngine {
+        let engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+        crate::persistence::originals::keep_original(
+            &engine.db,
+            "a1",
+            "upload",
+            "fit",
+            bytes,
+            1_700_000_000,
+        )
+        .expect("keep original");
+        engine
+    }
+
+    #[test]
+    fn the_detail_read_carries_the_stored_beat_intervals() {
+        let engine = engine_holding(&file(&[
+            [800, 810, 0xFFFF, 0xFFFF, 0xFFFF],
+            [790, 0xFFFF, 805, 1000, 0xFFFF],
+        ]));
+        let detail = pooled::activity_detail_data(&engine.db, "a1", 1);
+        assert_eq!(
+            detail.hrv_beat_intervals,
+            [
+                Some(0.8),
+                Some(0.81),
+                None,
+                None,
+                None,
+                Some(0.79),
+                None,
+                Some(0.805),
+                Some(1.0),
+                None,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_ride_without_hrv_messages_carries_no_beat_intervals() {
+        let engine = engine_holding(&file(&[]));
+        let detail = pooled::activity_detail_data(&engine.db, "a1", 1);
+        assert!(detail.hrv_beat_intervals.is_empty());
+    }
+
+    #[test]
+    fn a_ride_with_no_stored_original_carries_no_beat_intervals() {
+        let engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+        let detail = pooled::activity_detail_data(&engine.db, "a1", 1);
+        assert!(detail.hrv_beat_intervals.is_empty());
     }
 }
 
@@ -1616,7 +2058,6 @@ fn coverage_params() -> crate::FfiInsightsParams {
         efficiency_min_hr_change_bpm: 1,
         efficiency_limit: 2,
         efficiency_min_efforts: 1,
-        efficiency_declining_min_efforts: 3,
         strength_month: crate::FfiTimestampRange {
             start_ts: (now - 28 * 86_400) as f64,
             end_ts: now as f64,
@@ -1660,7 +2101,7 @@ fn insights_engine(
     rides: &[(String, i64, f64)],
 ) -> crate::persistence::PersistentEngine {
     let mut engine = crate::persistence::PersistentEngine::new(path).expect("engine");
-    engine.set_setting("__athlete_id", "i1").expect("athlete");
+    engine.sign_in_for_test("i1").expect("athlete");
     let mut census = Vec::new();
     let mut bodies = Vec::new();
     for (id, date, load) in rides {
@@ -1716,10 +2157,18 @@ fn test_insights_need_the_current_athletes_census() {
     let dir = tempfile::TempDir::new().expect("directory");
     let engine = coverage_engine(dir.path().join("insights.db").to_str().unwrap(), None);
     let p = coverage_params();
-    for athlete in ["", "another-athlete"] {
-        engine
-            .set_setting("__athlete_id", athlete)
-            .expect("athlete");
+    for athlete in [None, Some("another-athlete")] {
+        match athlete {
+            Some(athlete) => engine.sign_in_for_test(athlete).expect("athlete"),
+            None => {
+                crate::persistence::library::sources::remove(
+                    &engine.db,
+                    crate::persistence::library::sources::FfiSourceKind::Intervals,
+                    2,
+                )
+                .expect("removed");
+            }
+        }
         let data = pooled_insights_data(&engine, &p);
         assert!(data.week_over_week.is_none());
         assert!(data.week_against_chronic.is_none());
@@ -2086,7 +2535,6 @@ fn the_second_pooled_insights_read_reuses_the_section_performances() {
         efficiency_min_hr_change_bpm: 1,
         efficiency_limit: 2,
         efficiency_min_efforts: 1,
-        efficiency_declining_min_efforts: 3,
         strength_month: crate::FfiTimestampRange {
             start_ts: (now - 28 * 86_400) as f64,
             end_ts: now as f64,
@@ -2779,7 +3227,9 @@ fn the_section_performance_read_carries_wellness_correlations() {
     let _serial = crate::test_globals::serial_global_state();
     let dir = tempfile::TempDir::new().expect("tempdir");
     let path = dir.path().join("section_correlations.db");
-    let times: Vec<f64> = (0..12).map(|i| 240.0 - 4.0 * i as f64).collect();
+    let times: Vec<f64> = (0..12)
+        .map(|i| 240.0 - 8.0 * ((i * 5) % 7) as f64)
+        .collect();
     let laps: Vec<[(f64, bool); 1]> = times.iter().map(|t| [(*t, false)]).collect();
     let ids: Vec<String> = (0..12).map(|i| format!("ride{i}")).collect();
     let efforts: Vec<Effort> = (0..12)
@@ -2796,7 +3246,7 @@ fn the_section_performance_read_carries_wellness_correlations() {
             ctl: None,
             atl: None,
             ramp_rate: None,
-            hrv: Some(50.0 + 2.0 * i as f64 + (i % 3) as f64 * 0.4),
+            hrv: Some(50.0 + 4.0 * ((i * 5) % 7) as f64 + (i % 3) as f64 * 0.4),
             resting_hr: None,
             weight: None,
             sleep_secs: None,
@@ -2831,10 +3281,7 @@ fn the_section_performance_read_carries_wellness_correlations() {
         crate::FfiCorrelation::Mover { n: 12, .. }
     ));
     assert!(detail.correlations.iter().all(|c| c.variable == "hrv"));
-    assert_eq!(
-        detail.correlation_floor as usize,
-        crate::persistence::sections::correlations::MIN_PAIRS
-    );
+    assert_eq!(detail.correlation_floor, 11);
 }
 
 fn wellness_row_with_hrv(date: String, hrv: f64) -> crate::persistence::wellness::WellnessRow {
@@ -2857,18 +3304,20 @@ fn wellness_row_with_hrv(date: String, hrv: f64) -> crate::persistence::wellness
     }
 }
 
-/// Scenario: a busier section with a single ride and no heart rate, and a
-/// quieter section ridden twelve times with heart rate and wellness rows.
+/// Scenario: a busier section with a single ride and no wellness, and a
+/// quieter section ridden twelve times with wellness rows.
 ///
-/// Expected behaviour: both examples name the quieter section, because the
-/// busier one shows neither feature. A library of two bare rides names none.
+/// Expected behaviour: the correlation example names the quieter section,
+/// because the busier one shows none. A library of two bare rides names none.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_experimental_examples_name_sections_where_each_feature_shows() {
     let _serial = crate::test_globals::serial_global_state();
     let dir = tempfile::TempDir::new().expect("tempdir");
     let path = dir.path().join("experimental_examples.db");
-    let times: Vec<f64> = (0..12).map(|i| 240.0 - 4.0 * i as f64).collect();
+    let times: Vec<f64> = (0..12)
+        .map(|i| 240.0 - 8.0 * ((i * 5) % 7) as f64)
+        .collect();
     let laps: Vec<[(f64, bool); 1]> = times.iter().map(|t| [(*t, false)]).collect();
     let ids: Vec<String> = (0..12).map(|i| format!("ride{i}")).collect();
     let efforts: Vec<Effort> = (0..12)
@@ -2910,17 +3359,10 @@ fn the_experimental_examples_name_sections_where_each_feature_shows() {
     crate::persistence::read_cache::clear();
     let (examples, reads) = scan_examples(&engine.db);
     assert_eq!(
-        examples.efficiency_trend_section_id.as_deref(),
-        Some("auto1")
-    );
-    assert_eq!(
         examples.section_correlation_section_id.as_deref(),
         Some("auto1")
     );
-    assert_eq!(
-        reads, 1,
-        "one section shows both, and the bare one is never read"
-    );
+    assert_eq!(reads, 1, "the bare section is never read");
 
     let bare_path = dir.path().join("experimental_examples_bare.db");
     let bare = section_detail_engine(
@@ -2994,7 +3436,7 @@ fn add_sections_ridden_like_auto1(conn: &rusqlite::Connection, count: usize) {
 /// Scenario: twenty visible sections, each ridden twelve times, with no
 /// heart rate and no wellness rows.
 ///
-/// Expected behaviour: neither feature can show on any of them, so no
+/// Expected behaviour: the correlation can show on none of them, so no
 /// section is read in full.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
@@ -3011,14 +3453,14 @@ fn the_experimental_examples_read_no_section_when_no_feature_can_show() {
     assert_eq!(examples, crate::FfiExperimentalExamples::default());
 }
 
-/// Scenario: twenty visible sections, each ridden twelve times, with no
-/// wellness rows, and heart rate on the traversals of one of them.
+/// Scenario: twenty visible sections, each ridden twelve times, with heart
+/// rate on the traversals of one of them and no wellness rows.
 ///
-/// Expected behaviour: only that section is read in full, the trend names
-/// it, and no correlation is named because no wellness row exists.
+/// Expected behaviour: no section is read in full and no correlation is
+/// named, because no wellness row exists.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_experimental_examples_read_only_the_section_with_heart_rate() {
+fn the_experimental_examples_read_no_section_without_wellness() {
     let _serial = crate::test_globals::serial_global_state();
     let dir = tempfile::TempDir::new().expect("tempdir");
     let path = dir.path().join("experimental_examples_heart_rate.db");
@@ -3035,11 +3477,7 @@ fn the_experimental_examples_read_only_the_section_with_heart_rate() {
 
     crate::persistence::read_cache::clear();
     let (examples, reads) = scan_examples(&engine.db);
-    assert_eq!(reads, 1);
-    assert_eq!(
-        examples.efficiency_trend_section_id.as_deref(),
-        Some("auto1")
-    );
+    assert_eq!(reads, 0);
     assert_eq!(examples.section_correlation_section_id, None);
 }
 

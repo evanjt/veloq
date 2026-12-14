@@ -258,6 +258,14 @@ const day = (date: string, ctl: number | null, atl: number | null) => ({
   motivation: null,
   sportLoad: [],
   source: null,
+  loadSource: null,
+  hrvSource: null,
+  restingHrSource: null,
+  weightSource: null,
+  sleepSource: null,
+  bodySource: null,
+  hrvMethod: null,
+  loadComputed: false,
 });
 
 const PERCENT_WELLNESS: Wellness = {

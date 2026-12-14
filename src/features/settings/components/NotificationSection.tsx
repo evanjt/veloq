@@ -70,7 +70,9 @@ export function NotificationSection() {
   const [blocked, setBlocked] = useState(false);
 
   const source = sourceFor({ authMethod, isDemoMode });
-  const canEnable = source?.can.push === true;
+  const canEnable = source?.can.localNotify === true;
+  // Only a session that registers a token owes the notice about what the server stores.
+  const sendsToServer = source?.can.remotePush === true;
   const availability = notificationAvailability({
     source,
     enabled,
@@ -127,7 +129,7 @@ export function NotificationSection() {
       }
 
       if (value) {
-        if (!privacyAccepted) {
+        if (sendsToServer && !privacyAccepted) {
           showPrivacyNotice();
           return;
         }
@@ -138,6 +140,7 @@ export function NotificationSection() {
     },
     [
       canEnable,
+      sendsToServer,
       disableForApiKey,
       privacyAccepted,
       setEnabled,

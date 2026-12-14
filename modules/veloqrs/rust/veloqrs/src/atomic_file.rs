@@ -18,18 +18,55 @@ use tokio::task::JoinHandle;
 /// The temp file is `path` with `.<n>.tmp` after its extension, so nothing
 /// that looks a file up by its own name ever reads one.
 pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    install_through(path, &temp_path(path), bytes, |temp, bytes| {
+        std::fs::write(temp, bytes)
+    })
+}
+
+/// Install `bytes` at `path` so they survive a power loss once this returns.
+///
+/// [`write_atomically`] leaves the new file's data in the page cache, and a
+/// crash after the rename can leave a zero-length file. This flushes the temp
+/// file before the rename and the parent directory after it, for a file that
+/// is the only copy of something.
+pub(crate) fn write_durably(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    install_through(path, &temp_path(path), bytes, |temp, bytes| {
+        let mut file = std::fs::File::create(temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()
+    })?;
+    sync_parent_dir(path)
+}
+
+/// Flush the directory entry the rename wrote. Windows opens no directory as a
+/// file, so there the rename's own durability is all the platform offers.
+fn sync_parent_dir(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        std::fs::File::open(parent)?.sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Ok(())
+    }
+}
+
+fn temp_path(path: &Path) -> std::path::PathBuf {
     // The counter keeps two writers of the same file off each other's temp
     // file, which would otherwise interleave into one truncated rename.
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
     let ticket = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-    let temp = path.with_extension(format!(
+    path.with_extension(format!(
         "{}.{}.tmp",
         path.extension().and_then(|e| e.to_str()).unwrap_or(""),
         ticket
-    ));
-    install_through(path, &temp, bytes, |temp, bytes| {
-        std::fs::write(temp, bytes)
-    })
+    ))
 }
 
 /// How old a temp file must be before [`sweep_stale_temp_files`] removes it.
@@ -191,6 +228,18 @@ pub(crate) mod sweep_probe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn durable_write_installs_the_bytes_and_leaves_no_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kept.fit");
+        std::fs::write(&path, b"old").unwrap();
+
+        write_durably(&path, b"new bytes").unwrap();
+
+        assert_eq!(std::fs::read(&path).unwrap(), b"new bytes");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]

@@ -1,14 +1,10 @@
 import { useMemo } from 'react';
 
-import { calculateSpeed } from '@/shared/math';
 import { freshValue, useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { useClock } from '@/features/recording/hooks/useTimer';
 import { heartRateKcalPerMinute } from '@/features/recording/lib/heartRateCalories';
-import { pausedSecondsBetween } from '@/features/recording/lib/pausedTime';
-import {
-  CALORIES_ASSUMED_AGE,
-  useCaloriesWeight,
-} from '@/features/recording/hooks/useCaloriesWeight';
+import { liveFigures } from '@/features/recording/lib/recordingClock';
+import { useCaloriesWeight } from '@/features/recording/hooks/useCaloriesWeight';
 
 // MET values for calorie estimation
 const MET_VALUES: Record<string, number> = {
@@ -60,12 +56,23 @@ export function useRecordingMetrics(): {
   const totals = useRecordingStore((s) => s.totals);
   const laps = useRecordingStore((s) => s.laps);
   const activityType = useRecordingStore((s) => s.activityType);
-  const pauseIntervals = useRecordingStore((s) => s.pauseIntervals);
+  const status = useRecordingStore((s) => s.status);
   const startTime = useRecordingStore((s) => s.startTime);
-  const openPauseStart = useRecordingStore((s) => (s.status === 'paused' ? s._pauseStart : null));
-  const { weightKg, sex } = useCaloriesWeight();
+  const stopTime = useRecordingStore((s) => s.stopTime);
+  const pausedDuration = useRecordingStore((s) => s.pausedDuration);
+  const pauseStart = useRecordingStore((s) => s._pauseStart);
+  const { weightKg, ageYears, sex } = useCaloriesWeight();
 
   return useMemo(() => {
+    const clock = {
+      status,
+      startTime,
+      stopTime,
+      pausedDuration,
+      _pauseStart: pauseStart,
+      streams,
+      laps,
+    };
     // The tiles read the sensors, not the recorded streams. A stream starts at
     // the first point, which outdoors waits for a GPS fix, so a connected
     // sensor would otherwise read 0 through the wait.
@@ -99,27 +106,18 @@ export function useRecordingMetrics(): {
     const cadence = liveCadence;
     const elevation = totals.elevation.count > 0 ? totals.elevation.last : null;
 
-    // Stream times are wall clock, so the pauses come back out, the review's
-    // rule. A pause still open began at the first stationary fix, whose samples
-    // are already in the streams, so its overlap with the window comes out too.
-    const elapsedSeconds = streams.time[lastIdx] ?? 0;
-    const pauses =
-      openPauseStart && startTime
-        ? [...pauseIntervals, { start: (openPauseStart - startTime) / 1000, end: Infinity }]
-        : pauseIntervals;
-    const movingSeconds = Math.max(
-      0,
-      elapsedSeconds - pausedSecondsBetween(pauses, 0, elapsedSeconds)
-    );
-    const avgSpeed = calculateSpeed(distance, movingSeconds);
+    // Moving time is the clock the timer, notification and Live Activity show,
+    // so a stretch with no fix still counts.
+    const { movingSeconds, avgSpeed, lapTime } = liveFigures(clock, nowMs);
 
     // Accumulated per appended sample by the store. Rescanning the whole
     // altitude array here made the work over a ride quadratic.
     const elevationGain = totals.elevationGain;
 
     // Calories estimation. With a heart-rate sensor, use the HR-based energy
-    // expenditure regression (the age is assumed as the athlete's is not available locally). Without
-    // HR, fall back to duration_hours * weight_kg * MET.
+    // expenditure regression at the profile's age, or the assumed age when the
+    // profile has no birth date. Without HR, fall back to
+    // duration_hours * weight_kg * MET.
     const durationHours = movingSeconds / 3600;
     let calories: number;
     if (totals.heartrateCount >= 30) {
@@ -127,7 +125,7 @@ export function useRecordingMetrics(): {
       const kcalPerMin = heartRateKcalPerMinute({
         avgHeartrate: avgHr,
         weightKg,
-        ageYears: CALORIES_ASSUMED_AGE,
+        ageYears,
         sex,
       });
       calories = Math.round(kcalPerMin * (movingSeconds / 60));
@@ -139,12 +137,10 @@ export function useRecordingMetrics(): {
     // Lap metrics
     const lastLap = laps.length > 0 ? laps[laps.length - 1] : null;
     // The lap stores the stream index it was pressed at, so the in-progress lap
-    // starts at the sample after it. Lap time runs on the moving clock.
+    // starts at the sample after it.
     const lapStartDistance =
       lastLap && lastLap.endIndex >= 0 ? (streams.distance[lastLap.endIndex] ?? 0) : 0;
     const lapDistance = distance - lapStartDistance;
-    const lapStartSeconds = lastLap ? lastLap.movingEndTime : 0;
-    const lapTime = Math.max(0, movingSeconds - lapStartSeconds);
 
     return {
       speed,
@@ -166,10 +162,13 @@ export function useRecordingMetrics(): {
     totals,
     laps,
     activityType,
-    pauseIntervals,
-    openPauseStart,
+    status,
     startTime,
+    stopTime,
+    pausedDuration,
+    pauseStart,
     weightKg,
+    ageYears,
     sex,
   ]);
 }

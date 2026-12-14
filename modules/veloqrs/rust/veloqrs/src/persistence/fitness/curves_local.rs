@@ -500,19 +500,26 @@ pub(crate) fn pace_body(rides: &[&RideCurve], window: Window) -> Option<String> 
 // Storage
 // ============================================================================
 
-/// Whether the library's source is Garmin, so that it works its own figures
-/// out: its ride figures, its wellness series and its curves.
+/// Whether the library holds no figure intervals.icu served, so that Veloq
+/// works out its ride figures, wellness series and curves for every row.
 ///
-/// It is when the library holds nothing from intervals.icu: no activity under
-/// an intervals.icu id, none a Garmin original was linked to one, and no
+/// It does when the library holds nothing from intervals.icu: no activity
+/// under an intervals.icu id, none a Garmin original was linked to one, and no
 /// wellness day intervals.icu wrote. The rows alone answer it, whatever name
-/// the library carries, so one library never mixes the two calculators.
-pub(crate) fn is_garmin_only(conn: &Connection) -> SqlResult<bool> {
+/// the library carries, so it holds for a Garmin library and a files library
+/// alike. A library that holds any such row is mixed: intervals.icu's figures
+/// stand where it serves them, and Veloq's share covers only the imported
+/// rides it does not serve.
+pub(crate) fn holds_no_server_figures(conn: &Connection) -> SqlResult<bool> {
     let holds: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM activities
-                         WHERE intervals_id IS NOT NULL
+        concat!(
+            "SELECT EXISTS (SELECT 1 FROM activities
+                         WHERE ",
+            crate::persistence::ride_sources::intervals_linked_sql!("activities.id"),
+            "
                             OR (id NOT LIKE 'local-%' AND id NOT LIKE 'src-%'
-                                AND id NOT LIKE 'demo-%'))",
+                                AND id NOT LIKE 'demo-%'))"
+        ),
         [],
         |row| row.get(0),
     )?;
@@ -528,89 +535,32 @@ pub(crate) fn is_garmin_only(conn: &Connection) -> SqlResult<bool> {
 /// recording under `local-` is a pending upload and a `demo-` row is sample
 /// data, so neither is an import.
 pub(crate) fn imports_outside_server_figures(conn: &Connection) -> SqlResult<u32> {
-    if is_garmin_only(conn)? {
+    if holds_no_server_figures(conn)? {
         return Ok(0);
     }
     conn.query_row(
-        "SELECT COUNT(*) FROM activities a
-          WHERE a.id LIKE 'src-%' AND a.intervals_id IS NULL
-            AND NOT EXISTS (SELECT 1 FROM activity_bodies b
-                            WHERE b.activity_id = a.id AND b.intervals_id IS NOT NULL)
+        concat!(
+            "SELECT COUNT(*) FROM activities a
+          WHERE a.id LIKE 'src-%' AND NOT ",
+            crate::persistence::ride_sources::intervals_linked_sql!("a.id"),
+            "
             AND NOT EXISTS (SELECT 1 FROM activity_metrics m
                             WHERE m.activity_id = a.id AND m.training_load IS NOT NULL
-                              AND m.metrics_source = 'veloq')",
+                              AND m.metrics_source = 'veloq')"
+        ),
         [],
         |row| row.get(0),
     )
 }
 
-/// The condition on a wellness row that a figure in one of its columns is
-/// intervals.icu's: a day not marked as Veloq's fold, and whose vitals no other
-/// source served, that holds any figure at all.
-const SERVER_TYPED_FIGURE: &str = "vitals_source IS NULL AND source IS NULL
-    AND (ctl IS NOT NULL OR atl IS NOT NULL OR ramp_rate IS NOT NULL
-      OR hrv IS NOT NULL OR resting_hr IS NOT NULL OR weight IS NOT NULL
-      OR sleep_secs IS NOT NULL OR sleep_score IS NOT NULL
-      OR soreness IS NOT NULL OR fatigue IS NOT NULL OR stress IS NOT NULL
-      OR mood IS NOT NULL OR motivation IS NOT NULL)";
-
-/// Whether a stored wellness body carries a key or a `sportInfo` entry that
-/// Veloq's fold and eFTP entries do not account for.
-fn body_is_from_server(raw: &str) -> bool {
-    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) else {
-        return false;
-    };
-    let foreign_key = map.keys().any(|key| key != "sportInfo");
-    let foreign_entry = map
-        .get("sportInfo")
-        .and_then(Value::as_array)
-        .is_some_and(|entries| {
-            entries
-                .iter()
-                .any(|entry| entry.get(ENTRY_MARK).and_then(Value::as_str) != Some(SOURCE_LOCAL))
-        });
-    foreign_key || foreign_entry
-}
-
-/// Whether a wellness day came from intervals.icu: a figure in a column, or a
-/// body key, that Veloq's own fold and eFTP entries do not account for. The
-/// fold writes `source = 'veloq'` days and the eFTP entries sit marked in
-/// `sportInfo`, so neither counts, and a day whose vitals another source
-/// served carries that source in `vitals_source`, so it does not count either.
+/// Whether intervals.icu served any wellness day: a row in its own table,
+/// whatever the row holds.
 fn holds_server_wellness(conn: &Connection) -> SqlResult<bool> {
-    let typed: bool = conn.query_row(
-        &format!("SELECT EXISTS (SELECT 1 FROM wellness WHERE {SERVER_TYPED_FIGURE})"),
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM wellness_intervals)",
         [],
         |row| row.get(0),
-    )?;
-    if typed {
-        return Ok(true);
-    }
-    let mut stmt =
-        conn.prepare("SELECT raw FROM wellness WHERE raw IS NOT NULL AND vitals_source IS NULL")?;
-    let bodies = stmt.query_map([], |row| row.get::<_, String>(0))?;
-    for raw in bodies {
-        if body_is_from_server(&raw?) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// Whether the wellness day on `date` came from intervals.icu, by the same
-/// reading [`holds_server_wellness`] gives the whole table. False for a day
-/// with no row.
-pub(crate) fn day_is_from_server(conn: &Connection, date: &str) -> SqlResult<bool> {
-    let day: Option<(bool, Option<String>, bool)> = conn
-        .prepare_cached(&format!(
-            "SELECT {SERVER_TYPED_FIGURE}, raw, vitals_source IS NULL
-               FROM wellness WHERE date = ?1"
-        ))?
-        .query_row([date], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-        .optional()?;
-    Ok(day.is_some_and(|(typed, raw, unclaimed)| {
-        typed || (unclaimed && raw.as_deref().is_some_and(body_is_from_server))
-    }))
+    )
 }
 
 pub(crate) fn stream_values(streams: &[StreamDto], kind: &str) -> Option<Vec<Option<f64>>> {
@@ -818,15 +768,12 @@ fn load_rides(conn: &Connection, kind: &str, sport: &str) -> SqlResult<Vec<RideC
 /// `activity_bodies`. A recording waiting to upload and sample data are not.
 fn load_unserved_rides(conn: &Connection, kind: &str, sport: &str) -> SqlResult<Vec<RideCurve>> {
     let unserved: std::collections::HashSet<String> = {
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(concat!(
             "SELECT m.activity_id FROM activity_metrics m
               WHERE m.activity_id LIKE 'src-%'
-                AND NOT EXISTS (SELECT 1 FROM activities a
-                                 WHERE a.id = m.activity_id AND a.intervals_id IS NOT NULL)
-                AND NOT EXISTS (SELECT 1 FROM activity_bodies b
-                                 WHERE b.activity_id = m.activity_id
-                                   AND b.intervals_id IS NOT NULL)",
-        )?;
+                AND NOT ",
+            crate::persistence::ride_sources::intervals_linked_sql!("m.activity_id")
+        ))?;
         stmt.query_map([], |row| row.get(0))?
             .collect::<SqlResult<_>>()?
     };
@@ -1168,7 +1115,7 @@ pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<bool>
     };
     // Heart rate is read from the rows when asked, so it is kept in every
     // library; the other kinds feed curves a Garmin-only library writes itself.
-    let mut kinds = if is_garmin_only(conn)? {
+    let mut kinds = if holds_no_server_figures(conn)? {
         Vec::new()
     } else {
         curve_kinds_for(&sport)
@@ -1259,23 +1206,15 @@ pub(crate) fn body_with_local_eftp(stored: Option<&str>, eftp: f64) -> Option<St
     Some(body.to_string())
 }
 
-/// Put `eftp` into the day's wellness body as its cycling `sportInfo` entry,
-/// leaving everything else in the body and the row as it is.
+/// Store `eftp` as Veloq's eFTP of the day. The day's body carries it as its
+/// cycling `sportInfo` entry where no source ahead of Veloq gives one.
 fn write_daily_eftp(conn: &Connection, date: &str, eftp: f64) -> SqlResult<()> {
-    let stored: Option<Option<String>> = conn
-        .query_row(
-            "SELECT raw FROM wellness WHERE date = ?1",
-            params![date],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let Some(raw) = body_with_local_eftp(stored.flatten().as_deref(), eftp) else {
-        return Ok(());
-    };
-    conn.execute(
-        "INSERT INTO wellness (date, raw, updated_at) VALUES (?1, ?2, strftime('%s', 'now'))
-         ON CONFLICT(date) DO UPDATE SET raw = excluded.raw, updated_at = excluded.updated_at",
-        params![date, raw],
+    crate::persistence::wellness_store::write_computed_days(
+        conn,
+        &[(
+            date.to_string(),
+            crate::persistence::wellness_store::Computed::Eftp(eftp),
+        )],
     )?;
     Ok(())
 }
@@ -1287,8 +1226,22 @@ pub(crate) fn refresh(conn: &Connection, now: i64) -> SqlResult<()> {
     refresh_with(conn, now, false)
 }
 
+/// Work out, after a restore has placed rides, the figures a library with no
+/// account builds from them: the curves of the rides not yet summarised, the
+/// library curves and daily eFTP they move, and the fitness series. A restore
+/// carries the rides and their streams but none of these, and the fold that
+/// would make them runs only on a Garmin ingest or a new day, so the restored
+/// library shows none until one of those. Does nothing in a library that holds
+/// anything from intervals.icu.
+pub(crate) fn fold_restored(conn: &Connection, now: i64) -> SqlResult<()> {
+    refresh(conn, now)?;
+    let today = local_stamp(now)[..10].to_string();
+    super::fitness_series::refresh(conn, &today)?;
+    Ok(())
+}
+
 fn refresh_with(conn: &Connection, now: i64, aged: bool) -> SqlResult<()> {
-    if !is_garmin_only(conn)? {
+    if !holds_no_server_figures(conn)? {
         return Ok(());
     }
     let added = summarise_new_rides(conn)?;
@@ -1313,8 +1266,8 @@ fn refresh_with(conn: &Connection, now: i64, aged: bool) -> SqlResult<()> {
 /// reads, no fold.
 fn day_is_owed(conn: &Connection, now: i64, today: &str) -> SqlResult<bool> {
     let series_end: Option<String> = conn.query_row(
-        "SELECT MAX(date) FROM wellness WHERE source = ?1",
-        params![super::fitness_series::SOURCE_VELOQ],
+        "SELECT MAX(date) FROM wellness_computed WHERE ctl IS NOT NULL OR atl IS NOT NULL",
+        [],
         |row| row.get(0),
     )?;
     if series_end.is_some_and(|end| end.as_str() < today) {
@@ -1334,7 +1287,7 @@ fn day_is_owed(conn: &Connection, now: i64, today: &str) -> SqlResult<bool> {
 /// and rebuild the window curves against today. `true` when it had a day to
 /// roll, so a second call on the same day does nothing.
 pub(crate) fn settle_day(conn: &Connection, now: i64) -> SqlResult<bool> {
-    if !is_garmin_only(conn)? {
+    if !holds_no_server_figures(conn)? {
         return Ok(false);
     }
     let today = local_stamp(now)[..10].to_string();

@@ -13,7 +13,7 @@ impl PersistentEngine {
         if rows.is_empty() {
             return Ok(());
         }
-        let tx = self.db.transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         {
             let mut stmt = tx.prepare(
                 "INSERT INTO activity_bodies (activity_id, date, raw, updated_at)
@@ -103,6 +103,24 @@ impl PersistentEngine {
     ) -> SqlResult<bool> {
         let row = [(activity_id.to_owned(), date, raw.to_owned())];
         self.store_bodies_with_metrics_and(&row, true, |db| {
+            // A row keyed by an intervals.icu id is that activity's holder, as
+            // the sync's store notes it, so the Garmin link can find it.
+            if crate::persistence::origin::origin_of(activity_id)
+                == crate::persistence::origin::ActivityOrigin::Intervals
+            {
+                let account = super::super::ride_sources::account_for(
+                    db,
+                    super::super::ride_sources::INTERVALS,
+                )?;
+                super::super::ride_sources::record(
+                    db,
+                    activity_id,
+                    super::super::ride_sources::INTERVALS,
+                    &account,
+                    activity_id,
+                    chrono::Utc::now().timestamp(),
+                )?;
+            }
             let (Some(athlete_id), Some(version)) = (athlete_id, census.icu_sync_date.as_deref())
             else {
                 return Ok(false);
@@ -201,13 +219,17 @@ impl PersistentEngine {
     }
 
     /// Store a fetched page and advance its census versions in one transaction.
+    ///
+    /// Each activity no row claims yet is placed through the ride door, so it
+    /// lands on the row that already holds its ride. Answers how many were
+    /// stored on their own because several rows held the same ride.
     pub fn store_synced_activity_bodies(
         &mut self,
         athlete_id: &str,
         rows: &[(String, i64, String)],
         upstream_ids: &[String],
         mut metrics: Vec<ActivityMetrics>,
-    ) -> SqlResult<()> {
+    ) -> SqlResult<usize> {
         if rows.len() != upstream_ids.len() || rows.len() != metrics.len() {
             return Err(rusqlite::Error::InvalidParameterName(
                 "synced activity page lengths differ".into(),
@@ -216,6 +238,7 @@ impl PersistentEngine {
         let mut rows = rows.to_vec();
         crate::persistence::begin_write_txn(&self.db)?;
         let mut orphans: Vec<String> = Vec::new();
+        let mut ambiguous = 0;
         let result = (|| {
             // The keys were chosen before this write took the lock, and an
             // upload can claim an id in between. The claim is read again under
@@ -234,23 +257,10 @@ impl PersistentEngine {
                     },
                 )
                 .collect();
-            claims.extend(super::super::garmin_link::link_incoming(
-                &self.db, &unclaimed,
-            )?);
-            let unclaimed: Vec<_> = unclaimed
-                .into_iter()
-                .filter(|a| !claims.contains_key(a.upstream_id))
-                .collect();
-            let files = super::super::garmin_link::link_incoming_files(&self.db, &unclaimed)?;
-            claims.extend(files);
-            let unclaimed: Vec<_> = unclaimed
-                .into_iter()
-                .filter(|a| !claims.contains_key(a.upstream_id))
-                .collect();
-            let unuploaded =
-                super::super::garmin_link::link_incoming_unuploaded(&self.db, &unclaimed)?;
-            claims.extend(unuploaded);
+            let placed = super::super::garmin_link::place_incoming(&self.db, &unclaimed)?;
             drop(unclaimed);
+            ambiguous = placed.ambiguous;
+            claims.extend(placed.linked);
             for (index, upstream_id) in upstream_ids.iter().enumerate() {
                 let Some(claimed) = claims.get(upstream_id) else {
                     continue;
@@ -265,7 +275,9 @@ impl PersistentEngine {
             // from Garmin, so that row keeps its body and its figures.
             let keeps_original: Vec<bool> = rows
                 .iter()
-                .map(|(key, _, raw)| super::super::garmin_link::stub_for_original(key, raw))
+                .map(|(key, _, raw)| {
+                    super::super::garmin_link::stub_for_original(&self.db, key, raw)
+                })
                 .collect();
             let stored_detail = detail_body_present("activity_bodies.raw");
             let incoming_detail = detail_body_present("excluded.raw");
@@ -299,6 +311,10 @@ impl PersistentEngine {
                 version_mark = census_fetch_mark("icu_sync_date")
             ))?;
             let mut newly_held_back = 0u32;
+            let account = super::super::ride_sources::account_for(
+                &self.db,
+                super::super::ride_sources::INTERVALS,
+            )?;
             for (((local_id, date, raw), upstream_id), keeps) in
                 rows.iter().zip(upstream_ids).zip(&keeps_original)
             {
@@ -314,6 +330,7 @@ impl PersistentEngine {
                     &self.db,
                     local_id,
                     super::super::ride_sources::INTERVALS,
+                    &account,
                     upstream_id,
                     chrono::Utc::now().timestamp(),
                 )?;
@@ -334,12 +351,16 @@ impl PersistentEngine {
             for upstream_id in upstream_ids {
                 mark.execute(params![athlete_id, upstream_id])?;
             }
-            self.db.execute_batch("COMMIT")
+            Ok(())
         })();
-        if let Err(error) = result {
-            crate::persistence::rollback_write_txn(&self.db);
-            return Err(error);
-        }
+        let result = match result {
+            Ok(()) => crate::persistence::commit_write_txn(&self.db),
+            Err(error) => {
+                crate::persistence::rollback_write_txn(&self.db);
+                Err(error)
+            }
+        };
+        result?;
         for orphan in &orphans {
             self.activity_metrics.remove(orphan);
         }
@@ -347,7 +368,7 @@ impl PersistentEngine {
             self.cache_metrics(metric);
         }
         self.invalidate_perf_cache();
-        Ok(())
+        Ok(ambiguous)
     }
 
     /// One activity's untyped body, or None when the engine has not got it.

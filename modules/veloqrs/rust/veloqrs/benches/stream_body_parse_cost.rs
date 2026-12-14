@@ -131,12 +131,14 @@ fn body(samples: usize, precision: Precision) -> Vec<StreamDto> {
             kind: (*kind).to_string(),
             data,
             data2: None,
+            lists: None,
         })
         .collect();
     streams.push(StreamDto {
         kind: "latlng".to_string(),
         data: lat_column,
         data2: Some(lng_column),
+        lists: None,
     });
     streams
 }

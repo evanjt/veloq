@@ -13,6 +13,7 @@
 //!
 //! Run: `cargo test --test persistence -p veloqrs -- clear_runs_off_the_calling_thread::`
 
+use rusqlite::Connection;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
@@ -48,6 +49,9 @@ fn seeded_engine() -> TempDir {
         }
     })
     .expect("engine open");
+    crate::fixture_support::hold_synced_rows_for_intervals(
+        &Connection::open(&path).expect("open directly"),
+    );
     tmp
 }
 

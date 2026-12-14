@@ -8,6 +8,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
+import { gitFreeEnv } from '../__shared__/gitFixture';
+
 const script = path.join(__dirname, '../../../scripts/detached-build.sh');
 
 function sandbox() {
@@ -16,7 +18,7 @@ function sandbox() {
     spawnSync(script, args, {
       encoding: 'utf8',
       env: {
-        ...process.env,
+        ...gitFreeEnv(),
         PATH: process.env.PATH,
         HOME: root,
         VELOQ_DETACHED_DIR: path.join(root, 'state'),
@@ -70,6 +72,7 @@ describe('detached-build', () => {
     try {
       const head = spawnSync('git', ['rev-parse', '--short', 'HEAD'], {
         encoding: 'utf8',
+        env: gitFreeEnv(),
       }).stdout.trim();
       const stub = 'echo "build-record: the APK is stamped 0123abcd+9f8e7d6c, the tree is x"';
       s.run(['start', 'stored', '--', 'sh', '-c', stub]);

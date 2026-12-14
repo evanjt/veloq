@@ -186,3 +186,48 @@ fn a_panic_inside_a_raw_write_transaction_is_rolled_back_by_the_recovery() {
     assert_eq!(committed, 1, "a write after the recovery commits");
     crate::persistence::clear_persistent_engine();
 }
+
+/// Scenario: a caller holds an outer write transaction and settles a
+/// trackless copy inside it, then the outer work fails.
+///
+/// Expected behaviour: the settle joins the outer transaction as a savepoint,
+/// so the outer rollback restores the copy and the connection is left in
+/// autocommit with no savepoint depth carried over.
+#[test]
+fn settling_a_copy_inside_an_outer_write_rolls_back_with_it() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO activities (id, intervals_id, sport_type, min_lat, max_lat, min_lng, max_lng)
+             VALUES ('claimer', 'srv-1', 'Ride', 0, 0, 0, 0)",
+            [],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES ('srv-1', '2024-05-01', '{}')",
+            [],
+        )
+        .unwrap();
+    let outer: Result<(), String> = engine.in_write_txn(|engine| {
+        assert!(engine.settle_server_keyed_copy("srv-1").unwrap());
+        Err("outer refused".to_string())
+    });
+    assert_eq!(outer.unwrap_err(), "outer refused");
+    assert!(engine.db.is_autocommit());
+    let copies: i64 = engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM activity_bodies WHERE activity_id = 'srv-1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(copies, 1, "the outer rollback restores the copy");
+
+    // A later write on the same connection still commits and rolls back cleanly.
+    engine.in_write_txn(|_| Ok(())).unwrap();
+    assert!(engine.db.is_autocommit());
+}

@@ -54,6 +54,7 @@ import {
   TRIM_UPDATE_THROTTLE_MS,
   useMapFullscreen,
   useMapStyleToggle,
+  type MapStyleType,
   useSurfaceAttribution,
   useTerrainFallback,
   EMPTY_FEATURE_COLLECTION,
@@ -243,7 +244,18 @@ export const SectionMapView = memo(function SectionMapView({
   const preferredStyle = validSportType
     ? getStyleForActivity(validSportType)
     : preferences.defaultStyle;
-  const [currentMapStyle, setCurrentMapStyle] = useState(preferredStyle);
+  // A style the athlete toggled holds for the sport it was toggled on. A sport that arrives
+  // later, or another one picked, draws its own.
+  const [toggledStyle, setToggledStyle] = useState<{
+    sport: ActivityType | undefined;
+    style: MapStyleType;
+  } | null>(null);
+  const currentMapStyle =
+    toggledStyle && toggledStyle.sport === validSportType ? toggledStyle.style : preferredStyle;
+  const setCurrentMapStyle = useCallback(
+    (style: MapStyleType) => setToggledStyle({ sport: validSportType, style }),
+    [validSportType]
+  );
   const {
     drawn: drawnMapStyle,
     next: nextMapStyle,

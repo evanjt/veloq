@@ -33,6 +33,11 @@ import type { ElevationBackfillState } from '@/features/routes/hooks/useElevatio
 
 jest.mock('@/shared/app/historyRange', () => ({ openHistoryRange: jest.fn() }));
 
+const mockWellnessLinksShown = jest.fn(() => false);
+jest.mock('@/features/routes/hooks/useWellnessLinksShown', () => ({
+  useWellnessLinksShown: () => mockWellnessLinksShown(),
+}));
+
 jest.mock('@/shared/app', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/app', [
     () => ({
@@ -185,9 +190,21 @@ const record = (
     disabled: false,
   }) as unknown as SectionWithPolyline;
 
-const PLAIN_FILTERS = { custom: false, auto: false, disabled: true, unaccepted: false };
+const PLAIN_FILTERS = {
+  custom: false,
+  auto: false,
+  disabled: true,
+  unaccepted: false,
+  wellnessLinks: false,
+};
 
-const HIDE_ALL_FILTERS = { custom: true, auto: true, disabled: true, unaccepted: true };
+const HIDE_ALL_FILTERS = {
+  custom: true,
+  auto: true,
+  disabled: true,
+  unaccepted: true,
+  wellnessLinks: false,
+};
 
 let mockCommands: { removeSection: jest.Mock } | undefined;
 
@@ -281,7 +298,13 @@ const BASE = {
   sort: null,
   customCount: 0,
   removedCount: 0,
-  hiddenFilters: { custom: false, auto: false, disabled: true, unaccepted: false },
+  hiddenFilters: {
+    custom: false,
+    auto: false,
+    disabled: true,
+    unaccepted: false,
+    wellnessLinks: false,
+  },
   onFilterPress: jest.fn(),
 };
 
@@ -317,7 +340,13 @@ const BASESectionsElevationProgress = {
   sort: null,
   customCount: 0,
   removedCount: 0,
-  hiddenFilters: { custom: false, auto: false, disabled: true, unaccepted: false },
+  hiddenFilters: {
+    custom: false,
+    auto: false,
+    disabled: true,
+    unaccepted: false,
+    wellnessLinks: false,
+  },
   onFilterPress: jest.fn(),
   detectionHold: null,
 };
@@ -1585,6 +1614,36 @@ vaultDescribe('SectionsListHeader', () => {
     it('offers no overflow when nothing is waiting to be accepted', async () => {
       const tree = await render(<SectionsListHeader {...BASE} detectionHold={null} />);
       expect(tree.queryByTestId('sections-overflow')).toBeNull();
+    });
+  });
+
+  describe('SectionsListHeader wellness links chip', () => {
+    beforeAll(async () => {
+      await initialiseI18n('en-AU');
+    });
+
+    afterEach(() => {
+      mockWellnessLinksShown.mockReturnValue(false);
+    });
+
+    it('offers the chip while the correlation card shows, and narrows through the filter press', async () => {
+      mockWellnessLinksShown.mockReturnValue(true);
+      const onFilterPress = jest.fn();
+      const tree = await render(
+        <SectionsListHeader {...BASE} detectionHold={null} onFilterPress={onFilterPress} />
+      );
+
+      fireEvent.press(tree.getByTestId('sections-filters'));
+      fireEvent.press(tree.getByTestId('sections-filter-wellness-links'));
+
+      expect(onFilterPress).toHaveBeenCalledWith('wellnessLinks');
+    });
+
+    it('offers neither the filter button nor the chip otherwise', async () => {
+      const tree = await render(<SectionsListHeader {...BASE} detectionHold={null} />);
+
+      expect(tree.queryByTestId('sections-filters')).toBeNull();
+      expect(tree.queryByTestId('sections-filter-wellness-links')).toBeNull();
     });
   });
 

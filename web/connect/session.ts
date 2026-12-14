@@ -19,6 +19,7 @@ import {
   PAGE_NAME,
   PAGE_PROTOCOL,
   DIRECT_LIMIT_MS,
+  UNLINK_WAIT_MS,
   answerFingerprint,
   newPairingKey,
   pairingCredentials,
@@ -312,8 +313,11 @@ export interface Session {
   dispatch: (event: Event) => void;
   /** Read the kept certificate and phone, then start the machine. */
   start: () => Promise<void>;
-  /** Forget the paired phone and pair afresh. */
-  unlink: () => void;
+  /**
+   * Forget the paired phone and pair afresh. With `alsoPhone` and the phone connected, the phone is
+   * asked to drop this browser first, and the page forgets on its answer or after a short wait.
+   */
+  unlink: (alsoPhone?: boolean) => void;
   /** Whether this browser keeps a copy of the phone's answers; on until the athlete turns it off. */
   keepsCopy: () => Promise<boolean>;
   /** Turn the copy on or off; off erases it at once and keeps the link. */
@@ -610,6 +614,18 @@ export function createSession(env: Environment): Session {
           listeners
         )
       ))?.then((loaded) => loaded[call]());
+
+  /** Ask the phone to drop this browser; settles on its answer, its refusal or the wait running out. */
+  function askUnlink(connected: Client): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = env.setTimeout(resolve, UNLINK_WAIT_MS);
+      const done = () => {
+        env.clearTimeout(timer);
+        resolve();
+      };
+      connected.ask('link.unlink', { unused: null }).then(done, done);
+    });
+  }
 
   function dispatch(event: Event) {
     if (event.type === 'start') watchWait('unpaired');
@@ -1325,7 +1341,13 @@ export function createSession(env: Environment): Session {
         change({ failed: true, started: true });
       }
     },
-    unlink: () => dispatch({ type: 'forget' }),
+    unlink(alsoPhone) {
+      const asking =
+        alsoPhone === true && snapshot.state.name === 'connected' && client !== null
+          ? askUnlink(client)
+          : Promise.resolve();
+      void asking.then(() => dispatch({ type: 'forget' }));
+    },
     async keepsCopy() {
       return (await env.keys.read<boolean>(KEEP_COPY)) !== false;
     },

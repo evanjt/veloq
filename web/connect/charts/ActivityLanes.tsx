@@ -7,7 +7,17 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { crosshair, seriesRange, type ChartData } from '../chart';
-import { totalClock, distanceUnit, distanceValue, elapsed, km, paceText } from '../format';
+import {
+  totalClock,
+  distanceUnit,
+  distanceValue,
+  elapsed,
+  km,
+  paceText,
+  speedUnit,
+  speedValue,
+  unitSystemNow,
+} from '../format';
 import { sportMark } from '../preview';
 import type { FfiCadenceUnit } from '../schema';
 import type { ReadError } from '../query';
@@ -22,86 +32,107 @@ import type { IndexRange } from './scale';
 export type Position = { index: number; time: number; distance: number };
 
 /** The lanes in the order they stack, each with its stream colour and how its values are drawn. */
-const LANES: {
+type LaneSpec = {
   key: string;
   label: ParseKeys;
   unit: string;
   stream: ChartStream;
-  scale?: number;
+  /** Writes a metric value in the lane's unit, where that is not the metric one. */
+  convert?: (value: number) => number;
   fill?: boolean;
   zero?: boolean;
   /** Writes a value as the lane's readout and range chip do, where the plain figure would not read. */
   format?: (value: number) => string;
-}[] = [
-  {
-    key: 'altitude',
-    label: 'connectPage.chart.elevation',
-    unit: 'm',
-    stream: 'elevation',
-    fill: true,
-  },
-  {
-    key: 'heartrate',
-    label: 'connectPage.chart.heartRate',
-    unit: 'bpm',
-    stream: 'heartrate',
-  },
-  {
-    key: 'watts',
-    label: 'connectPage.chart.power',
-    unit: 'W',
-    stream: 'power',
-    zero: true,
-  },
-  {
-    key: 'velocity',
-    label: 'connectPage.chart.speed',
-    unit: 'km/h',
-    stream: 'speed',
-    scale: 3.6,
-    zero: true,
-  },
-  {
-    key: 'pace',
-    label: 'connectPage.chart.pace',
-    unit: 'min/km',
-    stream: 'pace',
-    format: paceText,
-  },
-  { key: 'gap', label: 'connectPage.chart.gap', unit: 'min/km', stream: 'gap' },
-  {
-    key: 'cadence',
-    label: 'connectPage.chart.cadence',
-    unit: 'rpm',
-    stream: 'cadence',
-    zero: true,
-  },
-  {
-    key: 'grade',
-    label: 'connectPage.chart.grade',
-    unit: '%',
-    stream: 'grade',
-  },
-  {
-    key: 'wbal',
-    label: 'connectPage.chart.wbal',
-    unit: 'kJ',
-    stream: 'wbal',
-    scale: 0.001,
-    zero: true,
-  },
-  {
-    key: 'temp',
-    label: 'connectPage.chart.temperature',
-    unit: '°C',
-    stream: 'temp',
-  },
-];
+};
+
+const FEET_PER_METRE = 3.280839895;
+const KM_PER_MILE = 1.609344;
+
+/** The lanes in the order they stack, in the unit system the page writes distances in. */
+function laneSpecs(): LaneSpec[] {
+  const imperial = unitSystemNow() === 'imperial';
+  const perMile = (minutesPerKm: number) => minutesPerKm * KM_PER_MILE;
+  return [
+    {
+      key: 'altitude',
+      label: 'connectPage.chart.elevation',
+      unit: imperial ? 'ft' : 'm',
+      ...(imperial ? { convert: (metres: number) => metres * FEET_PER_METRE } : {}),
+      stream: 'elevation',
+      fill: true,
+    },
+    {
+      key: 'heartrate',
+      label: 'connectPage.chart.heartRate',
+      unit: 'bpm',
+      stream: 'heartrate',
+    },
+    {
+      key: 'watts',
+      label: 'connectPage.chart.power',
+      unit: 'W',
+      stream: 'power',
+      zero: true,
+    },
+    {
+      key: 'velocity',
+      label: 'connectPage.chart.speed',
+      unit: speedUnit(),
+      stream: 'speed',
+      convert: speedValue,
+      zero: true,
+    },
+    {
+      key: 'pace',
+      label: 'connectPage.chart.pace',
+      unit: imperial ? 'min/mi' : 'min/km',
+      stream: 'pace',
+      ...(imperial ? { convert: perMile } : {}),
+      format: paceText,
+    },
+    {
+      key: 'gap',
+      label: 'connectPage.chart.gap',
+      unit: imperial ? 'min/mi' : 'min/km',
+      stream: 'gap',
+      ...(imperial ? { convert: perMile } : {}),
+      format: paceText,
+    },
+    {
+      key: 'cadence',
+      label: 'connectPage.chart.cadence',
+      unit: 'rpm',
+      stream: 'cadence',
+      zero: true,
+    },
+    {
+      key: 'grade',
+      label: 'connectPage.chart.grade',
+      unit: '%',
+      stream: 'grade',
+    },
+    {
+      key: 'wbal',
+      label: 'connectPage.chart.wbal',
+      unit: 'kJ',
+      stream: 'wbal',
+      convert: (joules: number) => joules / 1000,
+      zero: true,
+    },
+    {
+      key: 'temp',
+      label: 'connectPage.chart.temperature',
+      unit: imperial ? '°F' : '°C',
+      stream: 'temp',
+      ...(imperial ? { convert: (celsius: number) => (celsius * 9) / 5 + 32 } : {}),
+    },
+  ];
+}
 
 /** The lanes with cadence in the unit the sport records it in: rpm for revolutions, spm for steps and strokes. */
 export function lanesFor(cadenceUnit: FfiCadenceUnit | undefined) {
   const unit = cadenceUnit === undefined || cadenceUnit === 'rpm' ? 'rpm' : 'spm';
-  return LANES.map((lane) => (lane.key === 'cadence' ? { ...lane, unit } : lane));
+  return laneSpecs().map((lane) => (lane.key === 'cadence' ? { ...lane, unit } : lane));
 }
 
 /**
@@ -186,16 +217,15 @@ export function ActivityLanes(props: {
         ? recorded
             .filter((lane) => !off.has(lane.key))
             .map((lane) => {
-              const scale = lane.scale ?? 1;
+              const { convert } = lane;
               return {
                 key: lane.key,
                 name: t(lane.label),
                 unit: lane.unit,
                 colour: streamColour(lane.stream),
-                values:
-                  scale === 1
-                    ? (data.series[lane.key] ?? [])
-                    : (data.series[lane.key] ?? []).map((v) => v * scale),
+                values: convert
+                  ? (data.series[lane.key] ?? []).map(convert)
+                  : (data.series[lane.key] ?? []),
                 ...(lane.fill ? { fill: true } : {}),
                 ...(lane.zero ? { zero: true } : {}),
                 ...(lane.format ? { format: lane.format } : {}),

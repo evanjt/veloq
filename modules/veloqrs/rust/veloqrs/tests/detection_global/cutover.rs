@@ -1983,7 +1983,7 @@ fn the_archive_keeps_a_name_that_lives_on_its_intent() {
 }
 
 fn job_runs() -> Vec<veloqrs::persistence::job_runs::JobRun> {
-    veloqrs::objects::error::with_reader(veloqrs::persistence::job_runs::job_runs)
+    veloqrs::error::with_reader(veloqrs::persistence::job_runs::job_runs)
         .expect("a reader")
         .expect("runs read")
 }

@@ -305,14 +305,14 @@ describe('debugStoreExperimental', () => {
     });
 
     it('reads the choices back on launch', async () => {
-      stored({ features: { efficiencyTrends: true, junk: 'x' } });
+      stored({ features: { remoteLink: true, junk: 'x' } });
       await initialiseDebugStore();
 
-      expect(useDebugStore.getState().experimentalFeatures).toEqual({ efficiencyTrends: true });
+      expect(useDebugStore.getState().experimentalFeatures).toEqual({ remoteLink: true });
     });
 
     it('drops the choice of a feature that left the experimental page and rewrites the row', async () => {
-      stored({ features: { strengthRecorder: true, garminUpdate: true } });
+      stored({ features: { strengthRecorder: true, efficiencyTrends: true, garminUpdate: true } });
       await initialiseDebugStore();
 
       expect(useDebugStore.getState().experimentalFeatures).toEqual({ garminUpdate: true });
@@ -323,28 +323,28 @@ describe('debugStoreExperimental', () => {
     });
 
     it('reads a choice stored under a master that was on as on', async () => {
-      stored({ enabled: true, features: { garminUpdate: true, efficiencyTrends: false } });
+      stored({ enabled: true, features: { garminUpdate: true, remoteLink: false } });
       await initialiseDebugStore();
 
       expect(useDebugStore.getState().experimentalFeatures).toEqual({
         garminUpdate: true,
-        efficiencyTrends: false,
+        remoteLink: false,
       });
     });
 
     it('reads a choice stored under a master that was off as off, and writes the folded form back', async () => {
-      stored({ enabled: false, features: { efficiencyTrends: true } });
+      stored({ enabled: false, features: { remoteLink: true } });
       await initialiseDebugStore();
 
-      expect(useDebugStore.getState().experimentalFeatures).toEqual({ efficiencyTrends: false });
+      expect(useDebugStore.getState().experimentalFeatures).toEqual({ remoteLink: false });
       expect(setSetting).toHaveBeenCalledWith(
         'veloq-experimental',
-        JSON.stringify({ features: { efficiencyTrends: false } })
+        JSON.stringify({ features: { remoteLink: false } })
       );
     });
 
     it('does not rewrite a row already in the folded form', async () => {
-      stored({ features: { efficiencyTrends: true } });
+      stored({ features: { remoteLink: true } });
       await initialiseDebugStore();
 
       expect(setSetting).not.toHaveBeenCalledWith('veloq-experimental', expect.anything());

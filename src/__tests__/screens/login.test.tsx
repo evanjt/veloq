@@ -743,8 +743,8 @@ describe('login', () => {
      *
      * Expected behaviour: each sign-in entry starts the files source and names the
      * screen to open over the tabs, a files library signs out to the sign-in screen
-     * with its library kept beside Delete all data, and the connect rows leave the
-     * files source for the sign-in screen.
+     * with its library kept beside Delete all data, and the connect rows keep the
+     * files library: intervals.icu signs in from its row, Garmin opens the connector.
      */
 
     beforeEach(() => {
@@ -775,19 +775,16 @@ describe('login', () => {
         expect(takePostEntryRoute()).toBe('/import-collection');
       });
 
-      it('offers the linked browser only while its switch is on, and asks for its screen', async () => {
-        const off = await render(<LoginScreen />);
-        await act(async () => {
-          fireEvent.press(screen.getByTestId('login-other-ways-button'));
-        });
-        expect(off.queryByTestId('login-link-browser-button')).toBeNull();
-        off.unmount();
-
-        useDebugStore.setState({ experimentalFeatures: { remoteLink: true } });
+      it('explains both starts with one comparison entry each', async () => {
         await render(<LoginScreen />);
-        await act(async () => {
-          fireEvent.press(screen.getByTestId('login-other-ways-button'));
-        });
+
+        expect(screen.getByTestId('login-compare-intervals')).toBeTruthy();
+        expect(screen.getByTestId('login-compare-local')).toBeTruthy();
+      });
+
+      it('offers the computer import beside the files start, with the other ways collapsed, and asks for its screen', async () => {
+        await render(<LoginScreen />);
+        expect(screen.queryByTestId('login-restore-button')).toBeNull();
         await act(async () => {
           fireEvent.press(screen.getByTestId('login-link-browser-button'));
         });
@@ -859,18 +856,16 @@ describe('login', () => {
         expect(navigateTo).toHaveBeenCalledWith('/sources');
       });
 
-      it('opens the sign-in screen on the Garmin key field from Connect Garmin', async () => {
-        useDebugStore.setState({ experimentalFeatures: { garminUpdate: true } });
-        const account = await render(<AccountScreen />);
+      it('opens the Garmin connector from Connect Garmin and keeps the files library', async () => {
+        await render(<AccountScreen />);
 
-        await act(async () => {
-          fireEvent.press(screen.getByTestId('settings-connect-garmin'));
+        fireEvent.press(screen.getByTestId('settings-connect-garmin'));
+
+        expect(navigateTo).toHaveBeenCalledWith('/garmin-connector');
+        expect(useAuthStore.getState()).toMatchObject({
+          isAuthenticated: true,
+          authMethod: 'files',
         });
-        account.unmount();
-        expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: false, authMethod: null });
-
-        await render(<LoginScreen />);
-        expect(screen.getByTestId('login-garmin-input')).toBeTruthy();
       });
 
       it('opens the Garmin section collapsed when the sign-in screen is reached any other way', async () => {

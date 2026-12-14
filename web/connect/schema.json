@@ -64,6 +64,21 @@
       }
     },
     {
+      "name": "link.unlink",
+      "write": true,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": null,
+      "description": "Removes the asking browser from the phone's linked devices, with its pairing, its imports and its exports. The connection stays up long enough to carry the answer, and any later request on it is refused as not linked. A browser the phone has not linked is refused.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkNoAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkWriteDone"
+      }
+    },
+    {
       "name": "sync.changes",
       "write": false,
       "reads": [],
@@ -1346,7 +1361,7 @@
       "item": null,
       "clock": [],
       "hold": "live",
-      "description": "The recordings the signed-in athlete may see, newest first.",
+      "description": "Every recording in the library, newest first.",
       "params": {
         "$ref": "#/$defs/FfiLinkRecordingsAsk"
       },
@@ -1361,7 +1376,7 @@
       "item": null,
       "clock": [],
       "hold": "live",
-      "description": "One recording by id, or none when it is absent or held by another athlete.",
+      "description": "One recording by id, or none when the library holds no such recording.",
       "params": {
         "$ref": "#/$defs/FfiLinkRecordingAsk"
       },
@@ -3211,7 +3226,30 @@
               "type": "null"
             }
           ],
-          "description": "`M` or `F` as intervals.icu sends it."
+          "description": "`M` or `F`."
+        },
+        "birthDate": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The athlete's birth date, `YYYY-MM-DD`."
+        },
+        "ageYears": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The athlete's age in whole years on the day the profile is read, from\n`birth_date`. Absent without one.",
+          "unit": "year"
         },
         "measurementPreference": {
           "anyOf": [
@@ -3223,6 +3261,28 @@
             }
           ],
           "description": "`meters` or `feet`, the units the athlete chose on intervals.icu."
+        },
+        "unitSystem": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The unit system the athlete reads in, `metric` or `imperial`: the choice\nstored under `veloq-unit-preference`, else `measurement_preference`, else\nthe device's. Set on the record the engine answers, absent on the typed\nbody."
+        },
+        "unitSystemSource": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What decided `unit_system`: `athlete` (the choice), `intervals.icu` (the\nprofile) or `device`."
         },
         "formAsPercent": {
           "anyOf": [
@@ -3244,8 +3304,19 @@
               "type": "null"
             }
           ],
-          "description": "The athlete's weight in kilograms: `icu_weight`, which is where the body\nsends it, else `weight`. Absent unless positive.",
+          "description": "The athlete's weight in kilograms. The record the engine answers holds\nwhat the thresholds resolve: the athlete's own figure, then the body's\n`icu_weight`, else `weight`, then the files'. Absent unless positive.",
           "unit": "kilogram"
+        },
+        "restingHr": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The athlete's resting heart rate, from `icu_resting_hr`. Absent unless\npositive.\nUnit: beats per minute."
         },
         "garminSyncsActivities": {
           "anyOf": [
@@ -3286,15 +3357,20 @@
         "name",
         "profileMedium",
         "sex",
+        "birthDate",
+        "ageYears",
         "measurementPreference",
+        "unitSystem",
+        "unitSystemSource",
         "formAsPercent",
         "weightKg",
+        "restingHr",
         "garminSyncsActivities",
         "garminDownloadsWellness",
         "garminUploadsWorkouts"
       ],
       "additionalProperties": false,
-      "description": "The fields of the stored intervals.icu athlete body that the screens and\nthe widget read, typed once here.\n\nThe body is stored as it arrived and carries far more. Each field is read\nleniently: missing, `null` or of another type reads as absent and costs the\nrecord nothing else."
+      "description": "The athlete's profile as the screens and the widget read it.\n\n[`crate::persistence::profile::athlete_profile`] answers it resolved: the\nname, sex and birth date the athlete set win, then the stored intervals.icu\nbody's, then the other sources'. Every other field is the body's, typed once\nhere. The body is stored as it arrived and carries far more. Each field is\nread leniently: missing, `null` or of another type reads as absent and costs\nthe record nothing else."
     },
     "BackgroundJob": {
       "type": "string"
@@ -3322,7 +3398,7 @@
         "flat",
         "worsening"
       ],
-      "description": "Direction of the ratio's trend over matched section efforts."
+      "description": "Direction of heart rate at a matched load over the efforts: lower heart\nrate is `Improving`, higher is `Worsening`."
     },
     "FfiAbsoluteTarget": {
       "type": "object",
@@ -3650,6 +3726,10 @@
           ],
           "description": "Set when intervals.icu holds this activity but does not serve it to\napps, which is why its figures are empty. None for a served activity."
         },
+        "stub": {
+          "$ref": "#/$defs/FfiStubVerdict",
+          "description": "What the engine makes of the activity as a stub, with the Garmin key's\npresence judged: the update, the connector, or nothing. NotStub for a\nserved activity."
+        },
         "lostTrack": {
           "type": "boolean",
           "description": "Whether the stored track failed its check and no original or source\nholds it, so the ride has no line it can draw."
@@ -3731,6 +3811,7 @@
         "poolSwim",
         "syncFailure",
         "heldBack",
+        "stub",
         "lostTrack",
         "originalUnreadable",
         "lostSeries",
@@ -5651,6 +5732,23 @@
           "type": "number",
           "description": "Months with a ride that the destination does not hold sealed.",
           "unit": "count"
+        },
+        "wellnessWrittenAt": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When every destination a run reached last took the wellness object, in\nmilliseconds since the epoch, or nothing while none holds one.",
+          "unit": "epoch_millisecond"
+        },
+        "ridesNotOnIntervals": {
+          "type": "number",
+          "description": "Rides intervals.icu does not hold: imported from a file, read from a\nGarmin original, or recorded here and never uploaded. A backup that\ncarries no ride does not give them back.",
+          "unit": "count"
         }
       },
       "required": [
@@ -5666,7 +5764,9 @@
         "sealed",
         "ridesTotal",
         "ridesBackedUp",
-        "monthsPending"
+        "monthsPending",
+        "wellnessWrittenAt",
+        "ridesNotOnIntervals"
       ],
       "additionalProperties": false
     },
@@ -5920,10 +6020,6 @@
     "FfiCacheScreenData": {
       "type": "object",
       "properties": {
-        "streamRetentionDays": {
-          "type": "number",
-          "unit": "day"
-        },
         "streamStoreBytes": {
           "type": "number",
           "unit": "byte"
@@ -5941,7 +6037,6 @@
         }
       },
       "required": [
-        "streamRetentionDays",
         "streamStoreBytes",
         "originalStoreBytes",
         "activityYearCounts"
@@ -7364,20 +7459,33 @@
           "description": "Average heart rate during this traversal",
           "unit": "beat_per_minute"
         },
-        "hrPaceRatio": {
+        "avgPower": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Average power of the effort where it carries one",
+          "unit": "watt"
+        },
+        "hrAtReferencePace": {
           "type": "number",
-          "description": "Heart rate per unit of speed: avg_hr * pace_secs_per_km. Lower is\nfewer beats for the same speed, which is more efficient.",
-          "unit": "beat_second_per_kilometre"
+          "description": "The effort's heart rate moved to the trend's reference load by the\nfitted effect of load on heart rate.",
+          "unit": "beat_per_minute"
         }
       },
       "required": [
         "date",
         "paceSecsPerKm",
         "avgHr",
-        "hrPaceRatio"
+        "avgPower",
+        "hrAtReferencePace"
       ],
       "additionalProperties": false,
-      "description": "A single data point for aerobic efficiency tracking.\nRepresents one section traversal with pace and heart rate data."
+      "description": "A single data point for efficiency tracking: one section traversal or\nroute attempt, its heart rate and the load it was taken at."
     },
     "FfiEfficiencyTrend": {
       "type": "object",
@@ -7401,23 +7509,52 @@
           },
           "description": "Individual data points sorted by date (oldest first)"
         },
-        "trendSlope": {
-          "type": "number",
-          "description": "Linear regression slope of the ratio over time (negative = improving)",
-          "unit": "ratio"
-        },
         "direction": {
           "$ref": "#/$defs/EfficiencyDirection",
-          "description": "Direction of the ratio's significant movement."
+          "description": "Direction of the change once eight efforts are counted and the interval\nexcludes zero."
         },
         "hrChangeBpm": {
           "type": "number",
-          "description": "The ratio's own change over the observed range, restated in bpm at the\nmean pace. Not a measured heart rate delta: an effort set that only\nchanged pace moves it too.",
+          "description": "Change in heart rate at the reference load over the observed range.\nMeaningful only while `efforts_needed` is 0.",
           "unit": "beat_per_minute"
+        },
+        "hrChangeIntervalBpm": {
+          "type": "number",
+          "description": "Half-width of the 95 % interval of `hr_change_bpm`.",
+          "unit": "beat_per_minute"
+        },
+        "referencePaceSecsPerKm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The pace the points are moved to, for a trend matched on speed.",
+          "unit": "second_per_kilometre"
+        },
+        "referencePowerWatts": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The power the points are moved to, for a ride matched on power.",
+          "unit": "watt"
         },
         "effortCount": {
           "type": "number",
-          "description": "Efforts the regression used: both signals present and a plausible pace",
+          "description": "Efforts counted, after the effort-length floor and the pace check.",
+          "unit": "count"
+        },
+        "effortsNeeded": {
+          "type": "number",
+          "description": "Efforts still missing before a direction is called: eight less the\nefforts counted, 0 from eight.",
           "unit": "count"
         },
         "signalDelta": {
@@ -7429,7 +7566,7 @@
               "type": "null"
             }
           ],
-          "description": "The newest effort's ratio against the mean of the series, in the\nseries' own standard deviations. Absent where the series has no spread\nto measure against.",
+          "description": "The newest effort's heart rate at the reference load against the mean\nof the series, in the series' own standard deviations. Absent where the\nseries has no spread to measure against.",
           "unit": "standard_deviation"
         }
       },
@@ -7438,14 +7575,17 @@
         "sportType",
         "sectionName",
         "points",
-        "trendSlope",
         "direction",
         "hrChangeBpm",
+        "hrChangeIntervalBpm",
+        "referencePaceSecsPerKm",
+        "referencePowerWatts",
         "effortCount",
+        "effortsNeeded",
         "signalDelta"
       ],
       "additionalProperties": false,
-      "description": "Tracks how heart rate per unit of speed changes over time across matched\nsection efforts. A declining ratio indicates improving aerobic efficiency\n(Coyle et al., J Appl Physiol, 1991; Jones & Carter, Sports Med, 2000)."
+      "description": "How heart rate at a matched pace (or power) changes over time across\nefforts on one piece of ground: the regression of effort heart rate on day\nand load, whose day coefficient over the window is `hr_change_bpm`\n(Buchheit, Front Physiol 5:73, 2014; Lamberts & Lambert, J Strength Cond\nRes 23:1005, 2009)."
     },
     "FfiEffortProgress": {
       "type": "object",
@@ -10488,10 +10628,6 @@
           "description": "Minimum matched efforts before an efficiency trend counts",
           "unit": "count"
         },
-        "efficiencyDecliningMinEfforts": {
-          "type": "number",
-          "unit": "count"
-        },
         "strengthMonth": {
           "$ref": "#/$defs/FfiTimestampRange",
           "description": "Trailing month the strength summary covers"
@@ -10567,7 +10703,6 @@
         "efficiencyMinHrChangeBpm",
         "efficiencyLimit",
         "efficiencyMinEfforts",
-        "efficiencyDecliningMinEfforts",
         "strengthMonth",
         "strengthWeeks",
         "wellnessOldest",
@@ -11080,6 +11215,155 @@
       ],
       "description": "Which kind of source a library row came from, classed by the activity key."
     },
+    "FfiLibrarySourceEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/FfiSourceKind"
+        },
+        "scheme": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiSourceScheme"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "accountRef": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The account the source names: an intervals.icu athlete id, the id\nGarmin keeps for an account. None when the source has no account or\nit is not known."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the source is connected now. A removed source keeps its row."
+        },
+        "addedAt": {
+          "type": "number",
+          "description": "When the source was last added.",
+          "unit": "epoch_second"
+        },
+        "removedAt": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the source was removed, none while it is connected.",
+          "unit": "epoch_second"
+        },
+        "lastSuccessAt": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the source last answered in full.",
+          "unit": "epoch_second"
+        },
+        "lastError": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the source last failed with, none since it last answered. The\nreason's word, kept for a bug report; readers branch on\n`last_error_reason`."
+        },
+        "lastErrorReason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiSyncErrorReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The kind of failure `last_error` holds. Text no reason names, such as\na message an earlier build stored, reads as `Internal`."
+        },
+        "run": {
+          "$ref": "#/$defs/FfiSourceRun",
+          "description": "Whether the source is working now. The row never holds it: the read\nthat serves the library fills it from the sync service and the Garmin\npull, and a read of the row alone says `Idle`."
+        }
+      },
+      "required": [
+        "kind",
+        "scheme",
+        "accountRef",
+        "enabled",
+        "addedAt",
+        "removedAt",
+        "lastSuccessAt",
+        "lastError",
+        "lastErrorReason",
+        "run"
+      ],
+      "additionalProperties": false,
+      "description": "One source of the library, connected now or removed."
+    },
+    "FfiLibraryState": {
+      "type": "object",
+      "properties": {
+        "running": {
+          "type": "boolean",
+          "description": "Whether any connected source is running."
+        },
+        "resumesAtMs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the earliest paused connected source resumes.",
+          "unit": "epoch_millisecond"
+        },
+        "resumesKind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiSourceKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The source that resumes at `resumes_at_ms`."
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiSourceFailure"
+          },
+          "description": "The connected sources whose last run failed, in the order given. A\npaused source is waiting, not failed, and is not here."
+        }
+      },
+      "required": [
+        "running",
+        "resumesAtMs",
+        "resumesKind",
+        "failed"
+      ],
+      "additionalProperties": false,
+      "description": "What the library's sources say together."
+    },
     "FfiLibraryStatus": {
       "type": "object",
       "properties": {
@@ -11115,6 +11399,17 @@
             }
           ],
           "description": "The last check of the library file for damaged pages. `None` when it\nhas never run."
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLibrarySourceEntry"
+          },
+          "description": "Every source the library has had, each with its own last failure and\nrun state."
+        },
+        "state": {
+          "$ref": "#/$defs/FfiLibraryState",
+          "description": "What the connected sources say together."
         }
       },
       "required": [
@@ -11122,7 +11417,9 @@
         "byYear",
         "bySource",
         "total",
-        "check"
+        "check",
+        "sources",
+        "state"
       ],
       "additionalProperties": false,
       "description": "The library by year and by source, with every total the page shows."
@@ -16574,7 +16871,7 @@
         "recordings"
       ],
       "additionalProperties": false,
-      "description": "What `recordings.list` answers: the rows the signed-in athlete may see, newest first."
+      "description": "What `recordings.list` answers: every recording in the library, newest first."
     },
     "FfiLinkRecordingsAsk": {
       "type": "object",
@@ -19000,6 +19297,38 @@
           "items": {
             "$ref": "#/$defs/FfiLiveStrengthSet"
           }
+        },
+        "lastDaysAgo": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whole days since the exercise was last done; none for a first time.",
+          "unit": "day"
+        },
+        "weighted": {
+          "type": "boolean",
+          "description": "Whether the sets take a weight: false for bodyweight equipment and for an exercise the\ncatalogue does not name, until a set carries a weight above zero."
+        },
+        "timed": {
+          "type": "boolean",
+          "description": "Whether the sets are holds measured in time rather than repetitions."
+        },
+        "restAfterSecs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The rest that applies after a set of the exercise: its group's when the group has one,\nelse its own; none when the rest is off.",
+          "unit": "second"
         }
       },
       "required": [
@@ -19011,7 +19340,11 @@
         "oneSided",
         "groupNo",
         "restSecs",
-        "sets"
+        "sets",
+        "lastDaysAgo",
+        "weighted",
+        "timed",
+        "restAfterSecs"
       ],
       "additionalProperties": false,
       "description": "One exercise of the live strength session, named and classed by the catalogue."
@@ -19033,11 +19366,24 @@
             }
           ],
           "unit": "second"
+        },
+        "restAfterSecs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The rest that applies after a set of the group's first exercise; none when the rest is off.",
+          "unit": "second"
         }
       },
       "required": [
         "groupNo",
-        "restSecs"
+        "restSecs",
+        "restAfterSecs"
       ],
       "additionalProperties": false,
       "description": "The rest planned after a group of exercises."
@@ -19059,11 +19405,20 @@
           ],
           "description": "For an exercise added with sets from an earlier session, the whole days since it.",
           "unit": "day"
+        },
+        "carriedTo": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "For a change to a set's value, the index of each set below the edited one, in the same\nexercise, that the change carried to.",
+          "unit": "index"
         }
       },
       "required": [
         "session",
-        "prefilledDaysAgo"
+        "prefilledDaysAgo",
+        "carriedTo"
       ],
       "additionalProperties": false,
       "description": "The live session after an edit."
@@ -19227,6 +19582,58 @@
         },
         "done": {
           "type": "boolean"
+        },
+        "needsValue": {
+          "type": "boolean",
+          "description": "The set has neither reps nor a duration, so there is nothing to tick until a value is\nentered for it."
+        },
+        "workingNo": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The set's place among the exercise's working sets, from 1; none for a warm-up.",
+          "unit": "count"
+        },
+        "lastReps": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The repetitions of the working set at the same place the last time the exercise was\ndone; none past the last time's count or with no last time.",
+          "unit": "count"
+        },
+        "lastDisplayWeight": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The weight of that set, in the session's `weight_unit`, to one decimal.",
+          "unit": "varies"
+        },
+        "lastDurationSecs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The duration of that set.",
+          "unit": "second"
         }
       },
       "required": [
@@ -19236,7 +19643,12 @@
         "durationSecs",
         "side",
         "warmUp",
-        "done"
+        "done",
+        "needsValue",
+        "workingNo",
+        "lastReps",
+        "lastDisplayWeight",
+        "lastDurationSecs"
       ],
       "additionalProperties": false,
       "description": "One set of an exercise in the live strength session."
@@ -19695,8 +20107,11 @@
       "type": "string",
       "enum": [
         "activityZones",
+        "athleteSet",
         "sportSettings",
-        "default"
+        "file",
+        "default",
+        "connector"
       ],
       "description": "Where an activity's max HR came from."
     },
@@ -22215,7 +22630,7 @@
               "type": "null"
             }
           ],
-          "description": "The athlete signed in when the recording was saved. `None` on a row\nwritten before the column existed, which is not the same as a row that\nbelongs to nobody: an unstamped entry is held rather than uploaded."
+          "description": "The intervals.icu account the recording is queued to upload to, `None`\nwhen none was connected at save. The library lists every row whatever\nthis holds; an unstamped entry is held from automatic upload and goes\nup by hand."
         },
         "notes": {
           "anyOf": [
@@ -24075,6 +24490,26 @@
           "type": "number",
           "description": "The largest pair count over this direction's rows, for the line shown\nwhen none carries a coefficient. The same on every row of a direction.",
           "unit": "count"
+        },
+        "reading": {
+          "type": "string",
+          "description": "What the row says about its link: `mover`, `too_few_to_tell`,\n`no_clear_link`, or `none` for a row with no coefficient. A row that\ndoes not show a link is `too_few_to_tell` when its attempts are under\nwhat a link of moderate size needs, and `no_clear_link` otherwise."
+        },
+        "attemptsNeeded": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For `too_few_to_tell`: how many more attempts a moderate link would\nneed to clear Holm's first step at this direction's family size.",
+          "unit": "count"
+        },
+        "demoted": {
+          "type": "boolean",
+          "description": "A mover that did not hold after adjusting for the family: its interval\nexcludes zero but Holm's step-down did not keep it."
         }
       },
       "required": [
@@ -24084,7 +24519,10 @@
         "familySize",
         "strength",
         "fasterWhen",
-        "largestN"
+        "largestN",
+        "reading",
+        "attemptsNeeded",
+        "demoted"
       ],
       "additionalProperties": false,
       "description": "One wellness variable's relationship to attempt speed in one direction."
@@ -24636,6 +25074,14 @@
         "recentRecordMinOutings": {
           "type": "number",
           "unit": "count"
+        },
+        "onlyWellnessLinks": {
+          "type": "boolean",
+          "description": "Keeps only the sections whose wellness card can say something: a link\nthat clears the correction, or enough attempts to tell there is none."
+        },
+        "markWellnessLinks": {
+          "type": "boolean",
+          "description": "Marks each row with what its wellness card can say, without narrowing\nthe list."
         }
       },
       "required": [
@@ -24645,7 +25091,9 @@
         "hideUnaccepted",
         "onlyUnaccepted",
         "recentRecordDays",
-        "recentRecordMinOutings"
+        "recentRecordMinOutings",
+        "onlyWellnessLinks",
+        "markWellnessLinks"
       ],
       "additionalProperties": false,
       "description": "The four kinds the sections list can hide, and the recent-record narrowing.\nEach kind is true when it is hidden, which is how the screen holds them.\n`recent_record_days` above zero keeps only the sections that hold a record\nset inside that many days, judged as the insights read judges its recent\nrecords with `recent_record_min_outings`; zero keeps every section."
@@ -26016,6 +26464,17 @@
           "type": "boolean",
           "description": "The section's record was set on its most recent outing. The feed card\nand the activity plot both mark a record; this is the same fact keyed by\nsection, so the sections list can mark it too."
         },
+        "wellnessLink": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the wellness card can say: `found` for a link that clears the\ncorrection, `enough` for attempts enough to tell there is none. Set only\nwhen the query asked for the marks."
+        },
         "trend": {
           "anyOf": [
             {
@@ -26089,6 +26548,7 @@
         "rankScore",
         "sportRankScore",
         "latestIsRecord",
+        "wellnessLink",
         "trend",
         "nearbyDistanceMeters",
         "bestTimeSecs",
@@ -26240,6 +26700,17 @@
           "type": "boolean",
           "description": "The section's record was set on its most recent outing. The feed card\nand the activity plot both mark a record; this is the same fact keyed by\nsection, so the sections list can mark it too."
         },
+        "wellnessLink": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the wellness card can say: `found` for a link that clears the\ncorrection, `enough` for attempts enough to tell there is none. Set only\nwhen the query asked for the marks."
+        },
         "trend": {
           "anyOf": [
             {
@@ -26311,6 +26782,7 @@
         "klass",
         "isLift",
         "latestIsRecord",
+        "wellnessLink",
         "trend",
         "nearbyDistanceMeters",
         "bestTimeSecs",
@@ -26374,6 +26846,76 @@
       ],
       "additionalProperties": false,
       "description": "One point of a history series: a value and when it was recorded.\n\nEvery insight card draws a graphic of its own history, and the read carried\na series for two of eight generators. The rest carried summary numbers, so\na card either drew nothing or the sheet behind it read the engine again per\nopen. One shape serves all of them: a lap time against its activity date, an\neFTP against its day, a critical speed against its snapshot."
+    },
+    "FfiSourceFailure": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/FfiSourceKind"
+        },
+        "reason": {
+          "$ref": "#/$defs/FfiSyncErrorReason"
+        }
+      },
+      "required": [
+        "kind",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "description": "A connected source that failed, and why."
+    },
+    "FfiSourceKind": {
+      "type": "string",
+      "enum": [
+        "intervals",
+        "garmin",
+        "files",
+        "phone",
+        "healthConnect",
+        "appleHealth"
+      ],
+      "description": "What fills a library."
+    },
+    "FfiSourceRun": {
+      "anyOf": [
+        {
+          "const": "idle"
+        },
+        {
+          "const": "running"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "paused": {
+              "type": "object",
+              "properties": {
+                "resumesAtMs": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "resumesAtMs"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "paused"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "Where a source's run stands."
+    },
+    "FfiSourceScheme": {
+      "type": "string",
+      "enum": [
+        "oauth",
+        "apiKey",
+        "personalKey"
+      ],
+      "description": "How a source signs in. The credential itself stays in the keychain."
     },
     "FfiSpanDecoupling": {
       "type": "object",
@@ -27465,7 +28007,8 @@
         "notConfigured",
         "internal",
         "engineClosed",
-        "storageFull"
+        "storageFull",
+        "permissionWithdrawn"
       ],
       "description": "Why the last sync failed, as the kind the banner branches on.\n\nThe message beside it stays, because it carries the detail a bug report\nneeds, but it is never the thing an athlete reads. A locale table keyed on\nthe message would break the first time one is reworded, so the classifying\nhappens here, where the engine already knows which case it is in.\n\nThe wire carries the variant's position, so the order here is the contract:\nappend, never reorder. The discriminants start at one so no member is falsy."
     },
@@ -27659,7 +28202,9 @@
         "maxHr",
         "restingHr",
         "weightKg",
-        "thresholdPace"
+        "thresholdPace",
+        "fitnessDays",
+        "fatigueDays"
       ],
       "description": "One of the figures the thresholds screen lets the athlete set."
     },
@@ -27842,7 +28387,14 @@
       "enum": [
         "athlete",
         "sportSettings",
-        "file"
+        "profile",
+        "file",
+        "intervalsIcu",
+        "default",
+        "garmin",
+        "phone",
+        "healthConnect",
+        "appleHealth"
       ],
       "description": "Where a threshold figure shown on the thresholds screen came from."
     },
@@ -28545,7 +29097,84 @@
               "type": "null"
             }
           ],
-          "description": "`veloq` for a day whose fitness, fatigue and ramp rate Veloq folded\nfrom its own loads, absent for a day intervals.icu served."
+          "description": "`veloq` for a day whose fitness, fatigue and ramp rate Veloq folded\nfrom its own loads, `intervals+veloq` for a served day that also holds\nVeloq's share of the rides intervals.icu does not serve, absent for a\nday intervals.icu served alone."
+        },
+        "loadSource": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiSourceKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The source each group of this day's figures came from. Absent where\nthe day holds none of the group, and for load Veloq computed, which\n`load_computed` says."
+        },
+        "hrvSource": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiSourceKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "restingHrSource": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiSourceKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "weightSource": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiSourceKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sleepSource": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiSourceKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bodySource": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiSourceKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Body fat, steps and VO2max travel with their own groups; this names\nthe body fat's source."
+        },
+        "hrvMethod": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the day's HRV was measured by (`rmssd`, `sdnn`). Absent when the\nsource names none."
+        },
+        "loadComputed": {
+          "type": "boolean",
+          "description": "Whether the day's load is Veloq's own, folded from its activities."
         }
       },
       "required": [
@@ -28564,7 +29193,15 @@
         "mood",
         "motivation",
         "sportLoad",
-        "source"
+        "source",
+        "loadSource",
+        "hrvSource",
+        "restingHrSource",
+        "weightSource",
+        "sleepSource",
+        "bodySource",
+        "hrvMethod",
+        "loadComputed"
       ],
       "additionalProperties": false,
       "description": "One stored wellness day, typed. This is what the wellness and fitness\nscreens read: every field they render, and nothing else.\n\nThe untyped body stays in the `raw` column for the Rust-side eFTP\nderivation, which reads fields no screen does. It no longer crosses the\nFFI, so no screen parses JSON to draw a chart."
@@ -29613,6 +30250,7 @@
     }
   },
   "unitless": [
+    "AthleteProfile.restingHr",
     "FfiActivityColumnTrend.intercept",
     "FfiActivityColumnTrend.slope",
     "FfiActivityColumnTrend.spread",
@@ -29659,6 +30297,7 @@
     "FfiPreviewPool.empty",
     "FfiPreviewPool.unreadable",
     "FfiRouteSpread.previewGroups",
+    "FfiSourceRun.paused.resumesAtMs",
     "FfiUnreadableOriginal.start"
   ]
 }

@@ -37,6 +37,11 @@ pub enum Kind {
     Pack,
     /// The listing of a destination's packs, sealed under the data key alone.
     Manifest,
+    /// Every row of the library's wellness scope, sealed under the data key alone.
+    Wellness,
+    /// The rows of the activity scope among the tables a record names, the
+    /// recorded strength sessions, sealed under the data key alone.
+    Activity,
 }
 
 impl Kind {
@@ -47,6 +52,8 @@ impl Kind {
             Kind::Record => Encoding::RecordZip,
             Kind::Pack => Encoding::PackZip,
             Kind::Manifest => Encoding::ManifestJson,
+            Kind::Wellness => Encoding::WellnessJson,
+            Kind::Activity => Encoding::RecordZip,
         }
     }
 }
@@ -87,7 +94,8 @@ impl WrapBy {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Encoding {
-    /// The plaintext is the record zip `write_record_zip` makes.
+    /// The plaintext is the record zip `write_record_zip` makes, of a record or
+    /// of the activity rows.
     #[serde(rename = "record-zip")]
     RecordZip,
     /// The plaintext is the zip `pack::write_pack` makes.
@@ -96,6 +104,9 @@ pub enum Encoding {
     /// The plaintext is the JSON `pack::write_manifest` makes.
     #[serde(rename = "manifest-json")]
     ManifestJson,
+    /// The plaintext is the JSON `wellness::write_wellness` makes.
+    #[serde(rename = "wellness-json")]
+    WellnessJson,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,8 +158,8 @@ impl Header {
     ///
     /// Fails on an Argon2 version or cost outside the format, an encoding the
     /// kind does not carry, an empty list of wraps on a record, any wrap on a
-    /// pack or a manifest (the wraps live in the key file), or a role wrapped
-    /// twice.
+    /// pack, a manifest or a wellness object (the wraps live in the key file),
+    /// or a role wrapped twice.
     pub fn validate(&self) -> Result<(), SealError> {
         let kdf = &self.kdf;
         if kdf.version != ARGON2_VERSION {
@@ -175,9 +186,10 @@ impl Header {
             (Kind::Record, true) => {
                 return Err(SealError::BadHeader("no key wraps".to_string()));
             }
-            (Kind::Pack | Kind::Manifest, false) => {
+            (Kind::Pack | Kind::Manifest | Kind::Wellness | Kind::Activity, false) => {
                 return Err(SealError::BadHeader(
-                    "a pack or a manifest carries no key wraps".to_string(),
+                    "a pack, a manifest, a wellness or an activity object carries no key wraps"
+                        .to_string(),
                 ));
             }
             _ => {}

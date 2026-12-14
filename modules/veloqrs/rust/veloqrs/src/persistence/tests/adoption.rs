@@ -12,7 +12,6 @@ use crate::net::garmin::ingest::ingest_into;
 use crate::net::garmin::wire::ListedActivity;
 use crate::persistence::PersistentEngine;
 use crate::persistence::origin::garmin_source_key;
-use rusqlite::params;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -283,43 +282,63 @@ fn a_library_with_no_intervals_activity_keeps_every_figure() {
 
 #[test]
 fn a_wellness_day_with_figures_of_its_own_loses_only_the_entry_veloq_wrote() {
+    use crate::persistence::wellness_store::{Computed, write_computed_days, write_intervals_days};
     let (_dir, mut engine) = garmin_only_library();
-    engine
-        .db
-        .execute(
-            "INSERT INTO wellness (date, hrv, resting_hr, raw)
-             VALUES ('2026-02-01', 55.0, 48.0, ?1)",
-            params![
-                json!({
+    let served_day = |date: &str, ctl: Option<f64>, hrv: Option<f64>, raw: Option<Value>| {
+        crate::persistence::wellness::WellnessRow {
+            date: date.to_owned(),
+            ctl,
+            atl: ctl.map(|c| c - 10.0),
+            ramp_rate: None,
+            hrv,
+            resting_hr: hrv.map(|_| 48.0),
+            weight: None,
+            sleep_secs: None,
+            sleep_score: None,
+            soreness: None,
+            fatigue: None,
+            stress: None,
+            mood: None,
+            motivation: None,
+            raw: raw.map(|r| r.to_string()),
+        }
+    };
+    write_intervals_days(
+        &engine.db,
+        &[
+            served_day(
+                "2026-02-01",
+                None,
+                Some(55.0),
+                Some(json!({
                     "comments": "slept well",
-                    "sportInfo": [
-                        {"type": "Ride", "eftp": 250.0, "source": "veloq"},
-                        {"type": "Run", "load": 30.0}
-                    ]
-                })
-                .to_string()
-            ],
-        )
-        .unwrap();
-    engine
+                    "sportInfo": [{"type": "Run", "load": 30.0}]
+                })),
+            ),
+            served_day("2026-02-03", Some(40.0), None, None),
+        ],
+    )
+    .unwrap();
+    write_computed_days(
+        &engine.db,
+        &[
+            ("2026-02-01".to_owned(), Computed::Eftp(250.0)),
+            ("2026-02-02".to_owned(), Computed::Eftp(240.0)),
+        ],
+    )
+    .unwrap();
+    let shown: String = engine
         .db
-        .execute(
-            "INSERT INTO wellness (date, raw) VALUES ('2026-02-02', ?1)",
-            params![
-                json!({
-                    "sportInfo": [{"type": "Ride", "eftp": 240.0, "source": "veloq"}]
-                })
-                .to_string()
-            ],
-        )
-        .unwrap();
-    engine
-        .db
-        .execute(
-            "INSERT INTO wellness (date, ctl, atl, source) VALUES ('2026-02-03', 40.0, 30.0, NULL)",
+        .query_row(
+            "SELECT raw FROM wellness WHERE date = '2026-02-01'",
             [],
+            |r| r.get(0),
         )
         .unwrap();
+    assert!(
+        shown.contains("\"source\":\"veloq\""),
+        "Veloq's eFTP shows on the day before the page: {shown}"
+    );
     let page = [("i501".to_owned(), served(&engine, "i501", RIDES[0]))];
     sync_page(&mut engine, &page);
 
@@ -461,7 +480,9 @@ fn a_library_holding_intervals_rows_scores_nothing_whatever_name_it_carries() {
     sync_page(&mut engine, &page);
     name_library(&engine, "garmin:8841");
 
-    assert!(!crate::persistence::fitness::curves_local::is_garmin_only(&engine.db).unwrap());
+    assert!(
+        !crate::persistence::fitness::curves_local::holds_no_server_figures(&engine.db).unwrap()
+    );
     let third = garmin_source_key(RIDES[2]);
     let kept_load = figures(&engine, &third).load;
     assert!(kept_load.is_some());
@@ -498,7 +519,9 @@ fn a_library_still_named_for_garmin_under_intervals_rows_keeps_unserved_rides_fi
 
     let third = garmin_source_key(RIDES[2]);
     assert!(figures(&engine, &third).load.is_some());
-    assert!(!crate::persistence::fitness::curves_local::is_garmin_only(&engine.db).unwrap());
+    assert!(
+        !crate::persistence::fitness::curves_local::holds_no_server_figures(&engine.db).unwrap()
+    );
 }
 
 #[test]
@@ -550,13 +573,17 @@ fn a_wellness_page_with_no_activity_ends_the_garmin_only_library_and_drops_veloq
             "SELECT COUNT(*) FROM wellness WHERE source = 'veloq'"
         ) > 0
     );
-    assert!(crate::persistence::fitness::curves_local::is_garmin_only(&engine.db).unwrap());
+    assert!(
+        crate::persistence::fitness::curves_local::holds_no_server_figures(&engine.db).unwrap()
+    );
 
     engine
         .upsert_wellness(&[wellness_day("2025-12-01", 55.0)])
         .unwrap();
 
-    assert!(!crate::persistence::fitness::curves_local::is_garmin_only(&engine.db).unwrap());
+    assert!(
+        !crate::persistence::fitness::curves_local::holds_no_server_figures(&engine.db).unwrap()
+    );
     assert_eq!(
         count(
             &engine,
@@ -578,5 +605,76 @@ fn a_wellness_page_with_no_activity_ends_the_garmin_only_library_and_drops_veloq
 fn veloqs_own_wellness_days_do_not_end_the_garmin_only_library() {
     let (_dir, engine) = garmin_only_library();
     assert!(count(&engine, "SELECT COUNT(*) FROM wellness") > 0);
-    assert!(crate::persistence::fitness::curves_local::is_garmin_only(&engine.db).unwrap());
+    assert!(
+        crate::persistence::fitness::curves_local::holds_no_server_figures(&engine.db).unwrap()
+    );
+}
+
+/// Scenario: a library with no account scored a ride four hundred days old,
+/// so the day holds Veloq's fitness series and eFTP, older than any window a
+/// wellness sync asks for. Then the first intervals.icu page serves one of its
+/// rides.
+/// Expected behaviour: the old day keeps neither Veloq's load nor its eFTP,
+/// and the ride intervals.icu serves keeps none of the figures Veloq wrote.
+#[test]
+fn an_old_day_loses_veloqs_load_and_eftp_when_an_intervals_page_arrives() {
+    let (_dir, mut engine) = garmin_only_library();
+    let base = crate::fit::synthetic::outdoor_ride().start_unix;
+    let old = (chrono::Utc::now().timestamp() - 400 * DAY - base).div_euclid(DAY);
+    ingest_into(
+        &mut engine,
+        false,
+        &listed(24_686_966_009),
+        &hour_at_ftp(old).to_fit(),
+    )
+    .expect("stored");
+    let day = chrono::DateTime::from_timestamp(base + old * DAY, 0)
+        .unwrap()
+        .date_naive()
+        .to_string();
+    let held = |engine: &PersistentEngine| -> (Option<f64>, Option<String>) {
+        engine
+            .db
+            .query_row(
+                "SELECT ctl, raw FROM wellness WHERE date = ?1",
+                [&day],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap_or((None, None))
+    };
+    let (ctl, raw) = held(&engine);
+    assert!(ctl.is_some(), "Veloq folded the old day");
+    assert!(
+        raw.is_some_and(|raw| raw.contains("\"source\":\"veloq\"")),
+        "Veloq's eFTP sits in the old day"
+    );
+
+    let stub = json!({
+        "id": "i501",
+        "start_date_local": start_of(&engine, RIDES[0]),
+        "type": "Ride",
+        "source": "GARMIN_CONNECT",
+        "external_id": RIDES[0].to_string(),
+        "_note": "not available via the API"
+    })
+    .to_string();
+    sync_page(&mut engine, &[("i501".to_owned(), stub)]);
+
+    let (ctl, raw) = held(&engine);
+    assert_eq!(ctl, None, "the old day keeps Veloq's load");
+    assert!(
+        raw.is_none_or(|raw| !raw.contains("\"source\":\"veloq\"")),
+        "the old day keeps Veloq's eFTP"
+    );
+    assert_eq!(
+        count(
+            &engine,
+            "SELECT COUNT(*) FROM wellness WHERE ctl IS NOT NULL OR atl IS NOT NULL"
+        ),
+        0
+    );
+    let body = body_of(&engine, &garmin_source_key(RIDES[0]));
+    for key in crate::persistence::fitness::ride_metrics::BODY_KEYS {
+        assert!(body.get(key).is_none(), "the served ride keeps {key}");
+    }
 }

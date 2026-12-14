@@ -97,6 +97,38 @@ describe('subTabExplanations', () => {
         text: 'insights.explanation.sources:{"howCalculated":"insights.howCalculated"}',
       });
     });
+
+    vaultIt(
+      'credits Veloq, not intervals.icu, for eFTP and critical speed in a library with no intervals.icu rows',
+      () => {
+        const sources = (
+          wellness: Parameters<typeof insightsExplanation>[1],
+          intervalsServed: boolean
+        ) =>
+          insightsExplanation(t, wellness, intervalsServed).rows.find(
+            (row) => row.key === 'sources'
+          )?.text;
+
+        expect(sources(null, false)).toBe(
+          'insights.explanation.sourcesVeloq:{"howCalculated":"insights.howCalculated"}'
+        );
+        expect(sources('garmin', false)).toBe(
+          'insights.explanation.sourcesVeloqGarmin:{"howCalculated":"insights.howCalculated"}'
+        );
+      }
+    );
+
+    vaultIt('keeps the intervals.icu credit in a library with an intervals.icu account', () => {
+      const sources = (wellness: Parameters<typeof insightsExplanation>[1]) =>
+        insightsExplanation(t, wellness, true).rows.find((row) => row.key === 'sources')?.text;
+
+      expect(sources(null)).toBe(
+        'insights.explanation.sources:{"howCalculated":"insights.howCalculated"}'
+      );
+      expect(sources('garmin')).toBe(
+        'insights.explanation.sourcesGarmin:{"howCalculated":"insights.howCalculated"}'
+      );
+    });
   });
 
   describe('the Strength, Routes and Sections explanations', () => {

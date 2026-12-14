@@ -43,11 +43,14 @@ pub mod ffi;
 pub mod sections;
 pub use sections::SectionSummary;
 
+// The engine's error type and the gates every call reads and writes through
+pub mod error;
+pub use error::VeloqError;
+
 // Domain objects (UniFFI Object API)
 pub mod objects;
 pub use objects::{
-    FfiQuarantineReport, LibraryCoverage, RangeCoverage, VeloqEngine, VeloqError,
-    take_quarantine_report,
+    FfiQuarantineReport, LibraryCoverage, RangeCoverage, VeloqEngine, take_quarantine_report,
 };
 
 // App-layer types that were moved out of tracematch (persistence/UI data containers)

@@ -17,7 +17,9 @@ use crate::persistence::PersistentEngine;
 use crate::persistence::activities::FileSeries;
 use crate::persistence::file_track_checks::{FileTrackCheck, server_records_of};
 use crate::persistence::origin::{FILE_KEY_PREFIX, garmin_source_key};
-use crate::persistence::ride_identity::{self, Existing, RideIdentity};
+use crate::persistence::ride_door::{self, Arrival, Placed};
+use crate::persistence::ride_identity::{self, RideIdentity};
+use crate::persistence::ride_sources;
 use crate::{FfiActivityBody, GpsPoint};
 
 /// What storing an original did.
@@ -382,20 +384,25 @@ pub fn store(
             {
                 log::warn!("veloqrs: [garmin] sets of {} not kept: {e}", prepared.key);
             }
-            if let Err(e) = engine.link_garmin_original(&prepared.key) {
-                log::warn!("veloqrs: [garmin] link of {} failed: {}", prepared.key, e);
-            }
+            // The source is noted before the link, which reads the Garmin id
+            // from the holder the row now carries.
             if let Some((kind, upstream_ref)) = own_source(&prepared.key, fit) {
                 let now = chrono::Utc::now().timestamp();
-                if let Err(e) = crate::persistence::ride_sources::record(
-                    &engine.db,
-                    &prepared.key,
-                    kind,
-                    &upstream_ref,
-                    now,
-                ) {
+                if let Err(e) = ride_sources::account_for(&engine.db, kind).and_then(|account| {
+                    ride_sources::record(
+                        &engine.db,
+                        &prepared.key,
+                        kind,
+                        &account,
+                        &upstream_ref,
+                        now,
+                    )
+                }) {
                     log::warn!("veloqrs: [garmin] source of {} not kept: {e}", prepared.key);
                 }
+            }
+            if let Err(e) = engine.link_garmin_original(&prepared.key) {
+                log::warn!("veloqrs: [garmin] link of {} failed: {}", prepared.key, e);
             }
             if let Err(e) = ride_identity::record(&engine.db, &prepared.key, &prepared.identity) {
                 log::warn!(
@@ -498,18 +505,25 @@ pub fn finish_batch_for(install: u64, keys: &[String]) -> bool {
     crate::persistence::with_persistent_engine_for(install, |e| finish_batch(e, keys)).is_some()
 }
 
-/// The stored rows that hold the ride a prepared file records. A file that did
-/// not decode holds none.
-pub fn same_ride(engine: &PersistentEngine, prepared: &Result<Prepared, IngestError>) -> Existing {
-    let Ok(prepared) = prepared else {
-        return Existing::Nothing;
+/// Where the door places a prepared file arriving as the source `kind` calls
+/// `upstream_ref`. A file that did not decode is placed by its reference alone,
+/// and a failed read of the library places it nowhere.
+pub fn place_file(
+    engine: &PersistentEngine,
+    prepared: &Result<Prepared, IngestError>,
+    kind: &str,
+    upstream_ref: &str,
+    declared: &[(&str, String)],
+) -> Placed {
+    let arrival = Arrival {
+        kind,
+        upstream_ref,
+        declared,
+        identity: prepared.as_ref().ok().map(|p| &p.identity),
     };
-    ride_identity::existing_ride_for(&engine.db, &prepared.identity).unwrap_or_else(|e| {
-        log::warn!(
-            "veloqrs: [garmin] the library was not asked for {}: {e}",
-            prepared.key
-        );
-        Existing::Nothing
+    ride_door::place(&engine.db, &arrival).unwrap_or_else(|e| {
+        log::warn!("veloqrs: [garmin] the library was not asked for {upstream_ref}: {e}");
+        Placed::New { rivals: Vec::new() }
     })
 }
 
@@ -552,10 +566,12 @@ pub fn link_to_row(
         )
         .map_err(storage)?;
     }
-    crate::persistence::ride_sources::record(
+    let account = ride_sources::account_for(&engine.db, known_as.0).map_err(storage)?;
+    ride_sources::record(
         &engine.db,
         row,
         known_as.0,
+        &account,
         known_as.1,
         chrono::Utc::now().timestamp(),
     )
@@ -619,23 +635,52 @@ fn file_records_of(prepared: &Prepared) -> u32 {
     u32::try_from(prepared.samples).unwrap_or(u32::MAX)
 }
 
-/// A Garmin original whose ride was read from a file first is that file's
-/// row, not a second one. A match with any other kind of row is left to the
-/// Garmin link, which goes by Garmin's id alone.
-fn linked_to_file_row(
+/// A Garmin original placed by the door. A ride the library holds under its
+/// Garmin id is already stored. A ride another row holds by identity is that
+/// row's, which keeps its key and gains the Garmin id. A row intervals.icu
+/// holds, whether it names the Garmin id or matches by identity, or no row at
+/// all, leaves the original to be stored, and the Garmin link then decides
+/// whether the copy joins it under the original's key. `None` is that case.
+fn placed_original(
     engine: &mut PersistentEngine,
     prepared: &Result<Prepared, IngestError>,
     fit: &[u8],
     garmin_id: i64,
 ) -> Option<Result<Ingested, IngestError>> {
-    match same_ride(engine, prepared) {
-        Existing::One(row) if row.starts_with(FILE_KEY_PREFIX) => {
-            let id = garmin_id.to_string();
-            let known_as = (crate::persistence::ride_sources::GARMIN, id.as_str());
+    let id = garmin_id.to_string();
+    let declared: Vec<(&str, String)> = match prepared {
+        Ok(prepared) => crate::persistence::garmin_link::copies_naming(
+            &engine.db,
+            garmin_id,
+            prepared.start_wall,
+        )
+        .unwrap_or_else(|e| {
+            log::warn!("veloqrs: [garmin] the copies naming {id} were not read: {e}");
+            Vec::new()
+        })
+        .into_iter()
+        .map(|upstream| (ride_sources::INTERVALS, upstream))
+        .collect(),
+        Err(_) => Vec::new(),
+    };
+    match place_file(engine, prepared, ride_sources::GARMIN, &id, &declared) {
+        Placed::Held(_) => Some(Ok(Ingested::AlreadyStored)),
+        Placed::Same(row) if held_by_intervals(engine, &row) => None,
+        Placed::Same(row) => {
+            let known_as = (ride_sources::GARMIN, id.as_str());
             Some(link_to_row(engine, &row, "garmin", fit, prepared, known_as))
         }
-        _ => None,
+        Placed::Declared(_) | Placed::New { .. } => None,
     }
+}
+
+/// Whether intervals.icu holds the row `row`. A failed read is taken as held,
+/// which stores the original and leaves the pairing to the Garmin link.
+fn held_by_intervals(engine: &PersistentEngine, row: &str) -> bool {
+    ride_door::held_by(&engine.db, row, ride_sources::INTERVALS).unwrap_or_else(|e| {
+        log::warn!("veloqrs: [garmin] the holders of {row} were not read: {e}");
+        true
+    })
 }
 
 /// Settle one original's preparation against the engine: store it and clear
@@ -681,7 +726,7 @@ pub fn ingest_into(
         Kept::Nowhere
     };
     let prepared = prepare(listed, fit);
-    if let Some(linked) = linked_to_file_row(engine, &prepared, fit, listed.activity_id) {
+    if let Some(linked) = placed_original(engine, &prepared, fit, listed.activity_id) {
         return linked;
     }
     let ingested = settle(engine, &key, kept, fit, prepared)?;
@@ -732,7 +777,7 @@ pub fn ingest_original_in_batch(
         } else {
             Kept::Nowhere
         };
-        if let Some(linked) = linked_to_file_row(e, &prepared, fit, listed.activity_id) {
+        if let Some(linked) = placed_original(e, &prepared, fit, listed.activity_id) {
             return linked;
         }
         let ingested = settle(e, &key, kept, fit, prepared)?;

@@ -6,9 +6,8 @@ import { useFocusEffect } from 'expo-router';
 import { useEngineSubscription } from '@/shared/native/useEngineSubscription';
 import { useStableBy } from '@/shared/app/useStableBy';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
-import { useHasWellnessSource, useWellness } from '@/features/wellness';
+import { useWellness } from '@/features/wellness';
 import { localizeFormText } from '@/shared/format/number';
-import { useExperimental } from '@/features/settings/light';
 
 import { useInsightsStore, computeInsightFingerprint, diffInsights } from '../store';
 import { computeInsightsFromData, fetchInsightsDataFromEngine } from '../lib/computeInsightsData';
@@ -101,15 +100,11 @@ export function useInsights(): {
 
   // Get wellness data for form/TSB (from TanStack Query, not FFI)
   const { data: wellnessData } = useWellness('1m');
-  const hasWellnessSource = useHasWellnessSource();
 
   // Only update when the latest CTL/ATL values actually change: the reason is
   // on `wellnessKey`.
   const stableWellness = useStableBy(wellnessData, wellnessKey(wellnessData));
   const isMetric = useMetricSystem();
-  // The computation reads the experimental switch for the efficiency trend
-  // itself; the subscription is only so a flip recomputes the list.
-  const experimental = useExperimental('efficiencyTrends');
 
   // Deferred insights computation - starts empty, populates after interactions
   const [insights, setInsights] = useState<Insight[]>([]);
@@ -164,7 +159,7 @@ export function useInsights(): {
           setInsights(result.insights);
           setFailed(result.failed);
           setForm(
-            data.form && hasWellnessSource
+            data.form
               ? {
                   zone: (data.form.formZone as FormZone | undefined) ?? null,
                   text: localizeFormText(data.form.formText),
@@ -189,16 +184,7 @@ export function useInsights(): {
       clearTimeout(settle);
       cancelRun?.();
     };
-  }, [
-    trigger,
-    focusTrigger,
-    retryTrigger,
-    stableWellness,
-    hasWellnessSource,
-    t,
-    isMetric,
-    experimental,
-  ]);
+  }, [trigger, focusTrigger, retryTrigger, stableWellness, t, isMetric]);
 
   // Stabilise reference -- only update when insight IDs actually change
   const stableInsights = useStableBy(insights, insights.map((i) => i.id).join(','));

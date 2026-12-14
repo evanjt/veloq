@@ -46,13 +46,12 @@ import { hasPartialExclusion } from '../hooks/useSectionLaps';
 import { isSportOffered, sportCountFor, sportMenuOptions } from '../lib/sectionSport';
 import { rescanRefusalKey } from '../lib/rescanRefusal';
 import { isSectionRetired, portionActivityIds } from '../lib/sectionFacts';
-import { blockSide, effortsSide, hiddenCount, visibleSectionBlocks } from '../lib/sectionLayout';
+import { blockSide, effortsSide, hiddenCount } from '../lib/sectionLayout';
 import { bestEffortRows } from '../lib/sectionBestEfforts';
 import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
 import { sectionActionChips } from '../lib/sectionActionChips';
 import { detailCardWriter, useCardAttempt, useCardShownDirection } from '../lib/detailCardState';
 import { useDebugStore } from '@/features/settings';
-import { useExperimental } from '@/features/settings/light';
 import { useTheme } from '@/shared/app';
 import { openExportSheet } from '@/shared/app/exportSheet';
 import { openLayoutSheet } from '@/shared/app/layoutSheet';
@@ -137,10 +136,10 @@ function SectionDetailCardContent({
     data: detail,
     status: detailStatus,
     retirement,
+    ledger: ledgerBundle,
   } = useSectionDetailData(id, sectionRefreshTick);
 
   const debugEnabled = useDebugStore((s) => s.enabled);
-  const efficiencyOn = useExperimental('efficiencyTrends');
   const { getPageMetrics } = useFFITimer();
 
   // Nearby sections and merge candidates
@@ -164,19 +163,7 @@ function SectionDetailCardContent({
   const isSectionDisabled = isSectionRetired(section);
 
   // The ledger: stored versions, the pin, and every change with its context.
-  // The bundle carries the ledger flat, the hook takes it as one value.
-  const bundledLedger = useMemo(
-    () =>
-      detail
-        ? {
-            history: detail.history,
-            geometryVersions: detail.geometryVersions,
-            pinnedVersion: detail.pinnedVersion,
-          }
-        : undefined,
-    [detail]
-  );
-  const ledger = useSectionLedger(id, bundledLedger);
+  const ledger = useSectionLedger(id, ledgerBundle);
 
   // Section CRUD actions (rename, delete, toggle disable, exclude/include,
   // reference activity, rematch) - extracted into a hook for clarity.
@@ -376,10 +363,7 @@ function SectionDetailCardContent({
     [id, effectiveSportType]
   );
   const bundleBlocks = detail?.blocks;
-  const layoutBlocks = useMemo(
-    () => bundleBlocks && visibleSectionBlocks(bundleBlocks, efficiencyOn),
-    [bundleBlocks, efficiencyOn]
-  );
+  const layoutBlocks = bundleBlocks;
   const editLayout = useMemo(() => {
     if (!layoutBlocks) return undefined;
     return () => {

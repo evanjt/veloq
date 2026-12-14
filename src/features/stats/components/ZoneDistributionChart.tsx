@@ -13,6 +13,7 @@ import { ZoneHistogram, type ZoneBand } from '@/shared/charts';
 import type { ZoneDistribution } from '@/types';
 import { formatDurationHuman } from '@/shared/format/format';
 import { CardHeader } from '@/shared/ui/CardHeader';
+import { ChartCardSlotProvider, OfferedAction, useOfferedSlot } from '@/shared/ui/chartCardSlot';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { RangePartlyDownloadedNote } from './RangePartlyDownloadedNote';
 
@@ -31,6 +32,8 @@ interface ZoneDistributionChartProps {
    * of the period is missing. Absent, the card claims nothing either way.
    */
   coverage?: RangeCoverage | undefined;
+  /** Names the chart's header, which carries the test id `${testID}-header`. */
+  testID?: string | undefined;
 }
 
 export const ZoneDistributionChart = React.memo(function ZoneDistributionChart({
@@ -39,6 +42,7 @@ export const ZoneDistributionChart = React.memo(function ZoneDistributionChart({
   title,
   periodLabel,
   coverage,
+  testID,
 }: ZoneDistributionChartProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -62,6 +66,8 @@ export const ZoneDistributionChart = React.memo(function ZoneDistributionChart({
     [data]
   );
 
+  // The header is drawn here, so its trailing edge offers Show data beside the period.
+  const { slot, action } = useOfferedSlot();
   const notDownloaded = coverage === RangeCoverage.NotFetched;
 
   // Show empty state if no data
@@ -69,6 +75,7 @@ export const ZoneDistributionChart = React.memo(function ZoneDistributionChart({
     return (
       <View style={styles.container}>
         <CardHeader
+          testID={testID ? `${testID}-header` : undefined}
           title={displayTitle}
           accessory={
             <Text style={[styles.subtitle, isDark && styles.textDark]}>{displayPeriodLabel}</Text>
@@ -93,15 +100,21 @@ export const ZoneDistributionChart = React.memo(function ZoneDistributionChart({
     <View style={styles.container}>
       {/* Header */}
       <CardHeader
+        testID={testID ? `${testID}-header` : undefined}
         title={displayTitle}
         accessory={
-          <Text style={[styles.subtitle, isDark && styles.textDark]}>{displayPeriodLabel}</Text>
+          <Stack row gap="sm" align="center">
+            <Text style={[styles.subtitle, isDark && styles.textDark]}>{displayPeriodLabel}</Text>
+            <OfferedAction action={action} />
+          </Stack>
         }
       />
 
-      <View style={styles.bars}>
-        <ZoneHistogram title={displayTitle} period={displayPeriodLabel} bands={bands} />
-      </View>
+      <ChartCardSlotProvider value={slot}>
+        <View style={styles.bars}>
+          <ZoneHistogram title={displayTitle} period={displayPeriodLabel} bands={bands} />
+        </View>
+      </ChartCardSlotProvider>
 
       {/* Total time */}
       <Divider space="md" />

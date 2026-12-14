@@ -1,15 +1,14 @@
 /**
- * Aerobic efficiency on a section or a route: heart rate per unit of speed across every
- * counted effort in the page's range that carried both signals, oldest to newest. The
- * engine computes the series and the regression in the performance read, this only
- * plots them.
+ * Heart rate at a matched pace on a section or a route: each counted effort's heart rate
+ * moved to the trend's reference pace (or power), oldest to newest. The engine computes
+ * the series and the regression in the performance read, this only plots them.
  */
 
 import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { Badge, ChangeChip, ChartCard, Stack, Txt } from '@/shared/ui';
+import { ChangeChip, ChartCard, Stack, Txt } from '@/shared/ui';
 import {
   lanesSummary,
   Sparkline,
@@ -18,36 +17,16 @@ import {
   type SparklinePoint,
   type SummarySeries,
 } from '@/shared/charts';
-import { formatSigned } from '@/shared/format';
+import { formatDecimal, formatSigned } from '@/shared/format';
 import { formatShortDate } from '@/shared/format/format';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
-import type { TrendDirection, TrendVerdict } from '@/shared/format/trend';
+import type { TrendDirection } from '@/shared/format/trend';
+import { efficiencyReference } from '@/shared/format/efficiencyReference';
+import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { EfficiencyDirection, type EfficiencyTrend } from 'veloqrs';
 
 const CHART_HEIGHT = 56;
-
-/** The engine's direction as the badge states it: its word, its judgement, and the ratio's move. */
-const VERDICTS = {
-  [EfficiencyDirection.Improving]: {
-    word: 'sections.efficiencyVerdictImproving',
-    verdict: 'improved',
-    direction: 'down',
-  },
-  [EfficiencyDirection.Flat]: {
-    word: 'sections.efficiencyVerdictFlat',
-    verdict: 'flat',
-    direction: 'flat',
-  },
-  [EfficiencyDirection.Worsening]: {
-    word: 'sections.efficiencyVerdictWorsening',
-    verdict: 'declined',
-    direction: 'up',
-  },
-} as const satisfies Record<
-  EfficiencyDirection,
-  { word: string; verdict: TrendVerdict; direction: TrendDirection }
->;
 
 interface SectionEfficiencyCardProps {
   /** The performance read's trend for the sport on screen, absent while it is read. */
@@ -58,17 +37,18 @@ interface SectionEfficiencyCardProps {
 export function SectionEfficiencyCard({ trend, isDark }: SectionEfficiencyCardProps) {
   const { t } = useTranslation();
   const { width, onLayout } = useMeasuredWidth();
+  const isMetric = useMetricSystem();
 
   const reading = useMemo(() => {
     if (!trend || trend.points.length === 0) return null;
-    const unit = t('units.bpmSecondsPerKm');
-    const format = (ratio: number) => `${Math.round(ratio)} ${unit}`;
+    const unit = 'bpm';
+    const format = (bpm: number) => `${Math.round(bpm)} ${unit}`;
     const name = t('insights.efficiencyTrend.quantity');
     // Efforts sit at their date, so a long gap between two of them reads as one.
     const points: SparklinePoint[] = trend.points.map((p) => ({
       label: formatShortDate(wallClockSecondsToLocalDate(p.date)),
       key: String(p.date),
-      value: p.hrPaceRatio,
+      value: p.hrAtReferencePace,
       date: p.date,
     }));
     const series: SummarySeries = { name, unit, points, format };
@@ -90,23 +70,32 @@ export function SectionEfficiencyCard({ trend, isDark }: SectionEfficiencyCardPr
 
   if (!trend) return null;
 
+  const reference = efficiencyReference(trend, isMetric);
+  const interval = formatDecimal(trend.hrChangeIntervalBpm, 1);
+  const tooFew = trend.effortsNeeded > 0;
+  const called = trend.direction !== EfficiencyDirection.Flat;
   const signedHrChange = formatSigned(trend.hrChangeBpm, 0);
-  const verdict = VERDICTS[trend.direction];
+  const detail = tooFew
+    ? t('sections.aerobicEfficiencyTooFew', { count: trend.effortsNeeded })
+    : t(called ? 'sections.aerobicEfficiencyDetail' : 'sections.aerobicEfficiencyDetailFlat', {
+        reference,
+        efforts: trend.effortCount,
+        hrChange: signedHrChange,
+        interval,
+      });
+  // The chip states the measured change, never a judgement of it.
+  const chip = tooFew
+    ? null
+    : {
+        text: called ? `${signedHrChange} bpm` : t('sections.efficiencyVerdictFlat'),
+        direction: !called ? 'flat' : trend.hrChangeBpm < 0 ? 'down' : 'up',
+      };
 
   return (
     <ChartCard
       blockId="section-efficiency-card"
       accessibilityRole="summary"
       title={t('sections.aerobicEfficiency')}
-      accessory={
-        <Badge
-          testID="section-efficiency-experimental"
-          tone="neutral"
-          size="sm"
-          text={t('common.experimental')}
-          isDark={isDark}
-        />
-      }
       style={{ gap: spacing.xs }}
     >
       <Stack row gap="sm">
@@ -114,16 +103,13 @@ export function SectionEfficiencyCard({ trend, isDark }: SectionEfficiencyCardPr
           testID="section-efficiency-detail"
           style={[styles.detail, isDark && styles.detailDark]}
         >
-          {t('sections.aerobicEfficiencyDetail', {
-            efforts: trend.effortCount,
-            hrChange: signedHrChange,
-          })}
+          {detail}
         </Text>
-        {verdict ? (
+        {chip ? (
           <ChangeChip
             testID="section-efficiency-verdict"
-            text={t(verdict.word)}
-            trend={{ direction: verdict.direction, verdict: verdict.verdict }}
+            text={chip.text}
+            trend={{ direction: chip.direction as TrendDirection, verdict: 'moved' }}
             isDark={isDark}
           />
         ) : null}
@@ -131,7 +117,7 @@ export function SectionEfficiencyCard({ trend, isDark }: SectionEfficiencyCardPr
 
       <View onLayout={onLayout}>
         {reading ? (
-          // A lower ratio is less cardiac cost for the same pace, so it sits higher.
+          // A lower heart rate at the same pace is drawn higher.
           <Sparkline
             testID="section-efficiency-chart"
             name={reading.name}

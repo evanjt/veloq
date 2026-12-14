@@ -69,14 +69,7 @@ const JSON_OUT = process.argv.includes('--json');
 // Files whose render-time read is known, measured, and deliberate. Each entry
 // carries the reason so the next reader does not re-derive it. An entry is a
 // debt, not an exemption, and comes out when its read moves into a screen read.
-const ALLOWLIST = new Map([
-  // Re-reads once when the engine opens after the row mounted, guarded by the
-  // ready nonce, so it is one extra read per open and not one per render.
-  [
-    'src/features/settings/components/StreamHistoryRow.tsx',
-    'one re-read per engine open, nonce guarded',
-  ],
-]);
+const ALLOWLIST = new Map([]);
 
 // A memo dep that makes the read re-run when the engine's data changes. A
 // refresh counter the caller passes is the key, however it is named; a
@@ -129,6 +122,9 @@ const MEMO_ALLOWLIST = new Map([
   // Feeds a useState initialiser and is named for it: one read per mount, with
   // its own refresh path for everything after.
   ['src/features/activity/hooks/useActivityBoundsCache.ts', 'initial value, refreshed elsewhere'],
+  // Both reads are pure functions of the recording's own in-memory streams and a
+  // trim window: no stored library data enters them, so a sync cannot make them stale.
+  ['src/features/recording/hooks/useActivitySummary.ts', 'pure over the live recording streams'],
 ]);
 
 // Hooks whose callback React runs during render. useMemo runs it whenever the

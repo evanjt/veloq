@@ -154,6 +154,8 @@ fn query() -> FfiRoutesScreenQuery {
             only_unaccepted: false,
             recent_record_days: 0,
             recent_record_min_outings: 0,
+            only_wellness_links: false,
+            mark_wellness_links: false,
         },
         group_sport_type: None,
         section_sport_type: None,
@@ -604,6 +606,8 @@ fn a_hidden_filter_narrows_the_page_and_its_total() {
             only_unaccepted: false,
             recent_record_days: 0,
             recent_record_min_outings: 0,
+            only_wellness_links: false,
+            mark_wellness_links: false,
         },
         ..query()
     });

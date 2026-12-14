@@ -27,16 +27,24 @@ jest.mock('veloqrs', () =>
     activities: {
       provisionalActivityId: jest.fn(() => 'local-deadbeef'),
       hasActivity: jest.fn(() => true),
-      saveProvisionalActivity: jest.fn(() => true),
+      saveProvisionalActivity: jest.fn(async (key: string) => key),
       addActivities: jest.fn(async () => {}),
       upsertActivityBodies: jest.fn(),
+    },
+    settings: {
+      getSetting: (key: string) => (key === '__library_id' ? mockLibraryId : ''),
     },
   })
 );
 
 let mockSignedIn: string | null = 'i296629';
+let mockAuthMethod: 'oauth' | 'files' = 'oauth';
+let mockLibraryId = '';
 jest.mock('@/shared/app/AuthStore', () => ({
   getStoredCredentials: () => ({ athleteId: mockSignedIn }),
+  useAuthStore: {
+    getState: () => ({ athleteId: mockSignedIn, authMethod: mockAuthMethod }),
+  },
 }));
 
 jest.mock('@/features/recording/lib/storage/recordingLibrary', () => ({
@@ -84,10 +92,12 @@ const MANUAL: RecordingLibraryEntry = {
 
 beforeEach(() => {
   mockSignedIn = 'i296629';
+  mockAuthMethod = 'oauth';
+  mockLibraryId = '';
   jest.clearAllMocks();
   (engine as unknown as { ready: boolean }).ready = true;
   mint.mockReturnValue('local-deadbeef');
-  saveProvisional.mockReset().mockReturnValue(true);
+  saveProvisional.mockReset().mockImplementation(async (key: string) => key);
   mockList.mockResolvedValue([]);
 });
 
@@ -164,9 +174,9 @@ describe('writeProvisionalActivity', () => {
   });
 
   it('waits for the worker to commit before answering a saved key', async () => {
-    let commit!: (saved: boolean) => void;
+    let commit!: (stored: string) => void;
     saveProvisional.mockReturnValueOnce(
-      new Promise<boolean>((resolve) => {
+      new Promise<string>((resolve) => {
         commit = resolve;
       })
     );
@@ -177,7 +187,7 @@ describe('writeProvisionalActivity', () => {
     });
     await Promise.resolve();
     expect(settled).toBe(false);
-    commit(true);
+    commit('local-deadbeef');
     expect(await saved).toBe('local-deadbeef');
   });
 
@@ -198,7 +208,7 @@ describe('writeProvisionalActivity', () => {
   });
 
   vaultIt('answers null when the engine closes before the atomic write', async () => {
-    saveProvisional.mockReturnValueOnce(false);
+    saveProvisional.mockReturnValueOnce(null);
     expect(await writeProvisionalActivity(ENTRY)).toBeNull();
   });
 
@@ -257,6 +267,19 @@ describe('replayProvisionalWrites', () => {
     expect(saveProvisional).not.toHaveBeenCalled();
   });
 
+  it('records the row the engine joined the ride to, not the key it minted', async () => {
+    mockList.mockResolvedValue([ENTRY]);
+    saveProvisional.mockResolvedValueOnce('src-garmin-5101');
+
+    expect(await replayProvisionalWrites()).toBe(1);
+    expect(saveProvisional).toHaveBeenCalledWith(
+      'local-deadbeef',
+      ENTRY.fitPath,
+      expect.anything()
+    );
+    expect(mockAttach).toHaveBeenCalledWith(ENTRY.id, 'src-garmin-5101');
+  });
+
   it('writes the row of an entry whose key has no engine row', async () => {
     const keyed = { ...ENTRY, engineActivityId: 'local-existing' };
     mockList.mockResolvedValue([keyed]);
@@ -281,6 +304,16 @@ describe('replayProvisionalWrites', () => {
     expect(await replayProvisionalWrites()).toBe(1);
     expect(mockAttach).toHaveBeenCalledTimes(1);
     expect(mockAttach).toHaveBeenCalledWith(MANUAL.id, 'local-deadbeef');
+  });
+
+  it("replays a files library's ride under the library id", async () => {
+    mockAuthMethod = 'files';
+    mockSignedIn = null;
+    mockLibraryId = 'lib-1';
+    mockList.mockResolvedValue([{ ...ENTRY, athleteId: 'lib-1' }]);
+
+    expect(await replayProvisionalWrites()).toBe(1);
+    expect(mockAttach).toHaveBeenCalledWith(ENTRY.id, 'local-deadbeef');
   });
 
   it("leaves another athlete's held ride out of the signed-in athlete's library", async () => {

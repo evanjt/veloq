@@ -73,6 +73,8 @@ struct Fake {
     rereads: RefCell<u32>,
     /// What the engine remembers of a check, by activity.
     remembered: RefCell<std::collections::HashMap<String, String>>,
+    /// The Garmin id the ride's linked Garmin holder names.
+    linked: Option<i64>,
 }
 
 impl Fake {
@@ -97,6 +99,7 @@ impl Fake {
             keep_answer: Ok(()),
             rereads: RefCell::new(0),
             remembered: RefCell::new(Default::default()),
+            linked: None,
         }
     }
 
@@ -127,6 +130,10 @@ impl SwapLink for Fake {
 
     fn stored_json(&self, _id: &str) -> Option<String> {
         Some(self.json.clone())
+    }
+
+    fn linked_garmin_id(&self, _id: &str) -> Option<i64> {
+        self.linked
     }
 
     fn remembered(&self, id: &str) -> Option<String> {
@@ -415,6 +422,21 @@ fn undo_puts_the_earlier_file_back_byte_for_byte_and_forgets_it() {
     assert_eq!(*link.held.borrow(), thin());
     assert!(!link.kept_path("i500").exists());
     assert_eq!(link.sent.borrow().len(), 2);
+}
+
+#[test]
+fn an_undo_whose_earlier_file_is_empty_or_not_a_fit_sends_nothing_and_keeps_it() {
+    for damaged in [Vec::new(), b"not a fit file".to_vec()] {
+        let link = Fake::new(full(), thin());
+        let kept = link.kept_path("i500");
+        std::fs::write(&kept, &damaged).unwrap();
+
+        let result = undo(&link, "i500");
+
+        assert_eq!(result.outcome, FfiSwapOutcome::Failed, "{result:?}");
+        assert!(link.sent.borrow().is_empty());
+        assert!(kept.is_file());
+    }
 }
 
 #[test]
@@ -957,4 +979,65 @@ fn the_live_link_keeps_an_original_once() {
     let key = crate::persistence::origin::garmin_source_key(GARMIN_ID);
     let stored = crate::persistence::with_persistent_engine(|e| e.has_stored_activity(&key));
     assert_eq!(stored, Some(true));
+}
+
+const FILENAME_EXTERNAL_ID: &str = "rider@example.com_123456789012.fit";
+
+fn named_by_filename(linked: Option<i64>) -> Fake {
+    let mut link = Fake::stub(full());
+    link.json = stub_json(FILENAME_EXTERNAL_ID.into());
+    link.linked = linked;
+    link
+}
+
+fn verdict_of(link: &Fake, key_held: bool) -> FfiStubVerdict {
+    let body: crate::net::intervals::wire::ActivityRecord =
+        serde_json::from_str(&link.json).expect("a stub body");
+    stub_verdict(&body, key_held, || link.linked)
+}
+
+#[test]
+fn a_garmin_stub_naming_a_filename_takes_its_garmin_id_from_the_linked_holder() {
+    let link = named_by_filename(Some(4242));
+
+    assert_eq!(verdict_of(&link, true), FfiStubVerdict::GarminUpdatable);
+    assert_eq!(verdict_of(&link, false), FfiStubVerdict::NoKey);
+    assert_eq!(state(&link, "i500"), FfiSwapState::Fillable);
+    let result = replace(&link, "i500");
+    assert_eq!(result.outcome, FfiSwapOutcome::Replaced, "{result:?}");
+    assert_eq!(*link.kept_originals.borrow(), vec![(4242, full())]);
+}
+
+#[test]
+fn a_garmin_stub_naming_a_filename_with_no_link_offers_no_update_and_is_not_another_source() {
+    let link = named_by_filename(None);
+
+    assert_eq!(verdict_of(&link, true), FfiStubVerdict::NoKey);
+    assert_eq!(verdict_of(&link, false), FfiStubVerdict::NoKey);
+    assert_eq!(state(&link, "i500"), FfiSwapState::Hidden);
+    assert_eq!(replace(&link, "i500").outcome, FfiSwapOutcome::NotEligible);
+    assert!(link.sent.borrow().is_empty());
+}
+
+#[test]
+fn a_stub_of_another_source_stays_another_source_whatever_the_link_holds() {
+    let mut link = Fake::stub(full());
+    link.json = serde_json::json!({
+        "id": "i500", "_note": "stub", "source": "STRAVA", "external_id": "123456",
+    })
+    .to_string();
+    link.linked = Some(4242);
+
+    assert_eq!(verdict_of(&link, true), FfiStubVerdict::OtherSource);
+    assert_eq!(replace(&link, "i500").outcome, FfiSwapOutcome::NotEligible);
+}
+
+#[test]
+fn a_digit_external_id_wins_over_the_linked_holder() {
+    let mut link = Fake::stub(full());
+    link.linked = Some(4242);
+
+    assert_eq!(verdict_of(&link, true), FfiStubVerdict::GarminUpdatable);
+    replace(&link, "i500");
+    assert_eq!(*link.kept_originals.borrow(), vec![(GARMIN_ID, full())]);
 }

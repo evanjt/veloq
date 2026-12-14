@@ -365,12 +365,12 @@ export function snapshotRenderScript(): string {
                 }
               }
 
-              // A 3D render is checked once its style has loaded: when the
-              // terrain hides the route the camera turns, and the capture
-              // waits for the tiles the new view asks for, inside the same
-              // deadline the render started with, which keeps it short of the
-              // host's own timeout. A camera the athlete saved is theirs and
-              // is never turned.
+              // A 3D render is checked once its style has loaded: the camera
+              // turns and tilts to the one that shows the most of the route
+              // inside the frame, and the capture waits for the tiles the new
+              // view asks for, inside the same deadline the render started
+              // with, which keeps it short of the host's own timeout. A camera
+              // the athlete saved is theirs and is never turned.
               function readCamera() {
                 var c = window.map.getCenter();
                 return {
@@ -426,10 +426,11 @@ export function snapshotRenderScript(): string {
                   camera = readCamera();
                 }
                 var picked = camera;
-                if (!isFlat && hasRoute && window._pickUnhiddenCamera && !cameraPinned) {
+                if (!isFlat && hasRoute && window._pickClearestCamera && !cameraPinned) {
                   try {
-                    picked = window._pickUnhiddenCamera(
-                      window.map, camera, coords, boundsSpans(), fitting ? fitCandidate : undefined
+                    picked = window._pickClearestCamera(
+                      window.map, camera, coords,
+                      fitting ? fitCandidate : undefined, fitting ? fitInset : noInset
                     );
                   } catch (e) {
                     window._rn_log('Camera check failed: ' + e.message);
@@ -440,7 +441,7 @@ export function snapshotRenderScript(): string {
                   requestAnimationFrame(function() { setTimeout(captureSnapshot, 50); });
                   return;
                 }
-                window._rn_log('Terrain hides the route, turning to bearing ' + picked.bearing + ' pitch ' + picked.pitch);
+                window._rn_log('Turning to show more of the route, bearing ' + picked.bearing + ' pitch ' + picked.pitch);
                 window.map.jumpTo({
                   center: picked.center, zoom: picked.zoom,
                   bearing: picked.bearing, pitch: picked.pitch,
@@ -461,15 +462,6 @@ export function snapshotRenderScript(): string {
                   window._rn_log('Turned camera timeout (${RENDER_TIMEOUT_MS / 1000}s)');
                   postRenderError('Turned camera render timeout');
                 }, Math.max(0, deadlineAt - Date.now()));
-              }
-
-              function boundsSpans() {
-                var minLng = 180, maxLng = -180, minLat = 90, maxLat = -90;
-                for (var bi = 0; bi < coords.length; bi++) {
-                  minLng = Math.min(minLng, coords[bi][0]); maxLng = Math.max(maxLng, coords[bi][0]);
-                  minLat = Math.min(minLat, coords[bi][1]); maxLat = Math.max(maxLat, coords[bi][1]);
-                }
-                return [maxLng - minLng, maxLat - minLat];
               }
 
               // --- Helper: add route sources + layers via map API ---

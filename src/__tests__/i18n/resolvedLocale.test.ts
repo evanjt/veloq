@@ -23,11 +23,6 @@ const locales = fs
   .map((file) => file.replace(/\.json$/, ''))
   .sort();
 
-function title(locale: string): string {
-  const bundle = resolvedLocale(locale);
-  return bundle.backup.deviceLibraryDifferentAccount;
-}
-
 const KEYS = ['activityRecorded', 'activityPr', 'activityFaster'] as const;
 
 const localesActivityNotificationTitleStrings = fs
@@ -135,14 +130,9 @@ interface DestructiveMessage {
 
 const DESTRUCTIVE_MESSAGES: DestructiveMessage[] = [
   {
-    key: 'backup.differentAccountMessage',
-    params: ['cachedAthleteId', 'count'],
-  },
-  {
     key: 'recording.resumePreviousMessage',
     params: ['startTime', 'duration'],
   },
-  { key: 'alerts.accountChangeMessage', params: ['cachedAthleteId'] },
   { key: 'alerts.accountChangeDemoMessage', params: ['cachedAthleteId'] },
   { key: 'namedCorridors.deleteConfirm', params: ['name'] },
   { key: 'sections.deleteSectionConfirm', params: ['name'] },
@@ -199,8 +189,6 @@ const DESTRUCTIVE_LABELS = [
   'alerts.signOut',
   'alerts.signOutTitle',
   'alerts.accountChangeContinue',
-  'backup.clearAndSync',
-  'backup.deviceLibraryDifferentAccount',
   'common.delete',
   'common.remove',
   'common.reset',
@@ -219,7 +207,6 @@ const DESTRUCTIVE_LABELS = [
   'settings.disconnectAndClearData',
   'settings.previewDiscard',
   'settings.signOut',
-  'settings.streamHistoryReset',
 ];
 
 const CONFIRMATION_NAMES: Record<string, RegExp[]> = {
@@ -325,20 +312,13 @@ const SPELLING = [
   'connectPage.activity.steps',
   'connectPage.table.colour',
   'connectPage.table.selectGroup',
+  'connectPage.labels.mergeConfirm',
   'connectPage.selectionExport.cancelled',
   'exerciseLabels.t_stabilization',
   'exerciseLabels.three_way_ankle_mobilization',
   'exerciseLabels.weighted_t_stabilization',
   'feed.notificationsTitle',
   'formZones.greyZone',
-  'insights.data.hrChange',
-  'insights.efficiencyTrend.body',
-  'insights.efficiencyTrend.changeBody',
-  'insights.efficiencyTrend.changeSubtitle_one',
-  'insights.efficiencyTrend.changeSubtitle_other',
-  'insights.efficiencyTrend.subtitle_one',
-  'insights.efficiencyTrend.subtitle_other',
-  'insights.line.efficiency',
   'licenses.footer',
   'licenses.intro',
   'licenses.sectionSpecialLicenses',
@@ -353,7 +333,6 @@ const SPELLING = [
   'recording.batteryOptNudge',
   'recording.splitAnnouncementKm',
   'recording.splitReachedKm',
-  'sections.aerobicEfficiencyDetail',
   'sensors.availability.poweredOffHintIos',
   'settings.customiseByActivity',
   'settings.previewKeepWarning',
@@ -890,6 +869,7 @@ const KEYSSyncErrorReasonStrings = [
   'internal',
   'engineClosed',
   'storageFull',
+  'permissionWithdrawn',
 ] as const;
 
 const localesSyncErrorReasonStrings = fs
@@ -1091,26 +1071,6 @@ const BARE_COUNT_ALLOWLIST: Record<string, string> = {
 
 const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;
 
-vaultDescribe('accountMismatchTitleIsStatement', () => {
-  /**
-   * Scenario: the account mismatch prompt is titled with a question about
-   * replacing the library, which reads as the choice its button makes.
-   *
-   * Expected behaviour: in every locale the title states that the library on the
-   * device belongs to another account, and asks nothing.
-   */
-
-  describe('backup.deviceLibraryDifferentAccount', () => {
-    it.each(locales)('%s states ownership and asks no question', (locale) => {
-      expect(title(locale)).not.toMatch(/[?？]/);
-    });
-
-    it('de-CH says the library belongs to another account', () => {
-      expect(title('de-CH')).toBe('D Bibliothek uf dem Grät ghört zu emene andere Konto');
-    });
-  });
-});
-
 vaultDescribe('activityNotificationTitleStrings', () => {
   /**
    * The enriched activity notification picks one of three titles. Two of them
@@ -1128,6 +1088,58 @@ vaultDescribe('activityNotificationTitleStrings', () => {
         expect(new Set(titles).size).toBe(KEYS.length);
       });
     });
+  });
+});
+
+/**
+ * The strings that credit Veloq for a figure it works out, shown in a library with no intervals.icu
+ * rows, each beside the intervals.icu line it replaces. A locale's line keeps the placeholders of
+ * that line, and names no intervals.icu.
+ */
+const VELOQ_CREDIT_PAIRS: [veloq: string, intervals: string][] = [
+  ['activity.explanations.trainingLoadVeloq', 'activity.explanations.trainingLoad'],
+  ['stats.decouplingProvenanceVeloq', 'stats.decouplingProvenance'],
+  ['insights.explanation.sourcesVeloq', 'insights.explanation.sources'],
+  ['insights.explanation.sourcesVeloqGarmin', 'insights.explanation.sourcesGarmin'],
+  ['insights.methodology.ftpEstimationVeloq', 'insights.methodology.ftpEstimation'],
+  ['insights.stalePr.methodologyVeloq', 'insights.stalePr.methodology'],
+  ['insights.milestoneSheet.powerSummaryVeloq', 'insights.milestoneSheet.powerSummary'],
+];
+
+const placeholdersOf = (text: string) =>
+  [...text.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1]).sort();
+
+vaultDescribe('Veloq credit lines', () => {
+  /**
+   * Scenario: a library with no intervals.icu rows shows figures Veloq worked out on the phone. The
+   * copy beside them named intervals.icu as the calculator, so an athlete read a false credit.
+   *
+   * Expected behaviour: every locale holds a Veloq line for each intervals.icu line it replaces,
+   * with the same placeholders, and no Veloq line names intervals.icu.
+   */
+
+  it('has a non-empty line in every locale, with the placeholders of the line it replaces', () => {
+    const problems: string[] = [];
+    for (const locale of locales) {
+      const bundle = resolvedLocale(locale) as unknown as Record<string, unknown>;
+      for (const [veloq, intervals] of VELOQ_CREDIT_PAIRS) {
+        const line = getValueAtPath(bundle, veloq);
+        const original = getValueAtPath(bundle, intervals);
+        if (typeof line !== 'string' || line.trim() === '') {
+          problems.push(`${locale} ${veloq} is missing`);
+          continue;
+        }
+        if (typeof original === 'string') {
+          if (JSON.stringify(placeholdersOf(line)) !== JSON.stringify(placeholdersOf(original))) {
+            problems.push(`${locale} ${veloq} has different placeholders from ${intervals}`);
+          }
+        }
+        if (line.includes('intervals.icu')) {
+          problems.push(`${locale} ${veloq} names intervals.icu`);
+        }
+      }
+    }
+    expect(problems).toEqual([]);
   });
 });
 
@@ -1911,18 +1923,17 @@ vaultDescribe('signInReassurance', () => {
 
   describe('sign-in warnings preserve the keep path', () => {
     it('tells a Danish athlete that signing in to the other account keeps the library', () => {
-      expect(da.alerts.accountChangeMessage).not.toMatch(/i stedet for at beholde/);
-      expect(da.alerts.accountChangeMessage).toMatch(/den konto for at beholde dem/);
+      expect(da.alerts.accountChangeDemoMessage).not.toMatch(/i stedet for at beholde/);
+      expect(da.alerts.accountChangeDemoMessage).toMatch(/den konto først for at beholde dem/);
     });
 
-    it.each([
-      'accountChangeMessage',
-      'accountChangeDemoMessage',
-      'accountChangeUnknownDemoMessage',
-    ] as const)('addresses a German athlete as du and names the other account in %s', (key) => {
-      expect(deDE.alerts[key]).not.toMatch(/\bSie\b|diesem Konto/);
-      expect(deDE.alerts[key]).toMatch(/dem anderen Konto/);
-    });
+    it.each(['accountChangeDemoMessage', 'accountChangeUnknownDemoMessage'] as const)(
+      'addresses a German athlete as du and names the other account in %s',
+      (key) => {
+        expect(deDE.alerts[key]).not.toMatch(/\bSie\b|diesem Konto/);
+        expect(deDE.alerts[key]).toMatch(/dem anderen Konto/);
+      }
+    );
 
     it('addresses the athlete as du when signing out and deleting local data', () => {
       expect(deDE.alerts.disconnectAndClearMessage).toMatch(/\bdich\b/);
@@ -2401,18 +2412,6 @@ describe('translations', () => {
           );
         });
         expect(bare).toEqual([]);
-      }
-    );
-  });
-
-  // The Linked devices switch's description is read before the feature is turned on, so it names the reach the link has.
-
-  describe('Linked devices reach', () => {
-    vaultTest(
-      'en-GB says the linked browser works on the same Wi-Fi and on most other networks',
-      () => {
-        const blurb = getValueAtPath(referenceLocale(), 'experimental.remoteLink.blurb');
-        expect(blurb).toEqual(expect.stringContaining('most other networks'));
       }
     );
   });

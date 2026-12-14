@@ -60,7 +60,7 @@ afterEach(() => {
 });
 
 describe('useWellnessCoverage', () => {
-  it('answers the coverage of the thirty days back to today that the month range draws', async () => {
+  it('answers the coverage of the thirty days ending today that the month range draws', async () => {
     engine.getWellnessDays.mockReturnValue({
       days: [],
       coverage: RangeCoverage.Empty,
@@ -72,7 +72,7 @@ describe('useWellnessCoverage', () => {
     await waitFor(() => expect(result.current).toBe(RangeCoverage.Empty));
     const today = new Date();
     const oldest = new Date(today);
-    oldest.setDate(oldest.getDate() - 30);
+    oldest.setDate(oldest.getDate() - 29);
     expect(engine.getWellnessDays).toHaveBeenCalledWith(
       formatLocalDate(oldest),
       formatLocalDate(today)

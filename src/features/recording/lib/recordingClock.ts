@@ -1,5 +1,6 @@
 import type { FfiStepBlock } from 'veloqrs';
 import type { RecordingMode, RecordingStatus, RecordingStreams } from '../types';
+import { calculateSpeed } from '@/shared/math';
 import type { PauseInterval } from './pausedTime';
 import {
   remainingMetres,
@@ -46,6 +47,40 @@ export function movingMsAt(state: ClockState, now: number): number {
   if (!startTime || status === 'idle') return 0;
   const end = status === 'stopped' ? (state.stopTime ?? now) : now;
   return Math.max(0, end - startTime - pausedMsAt(state, end));
+}
+
+export interface LiveFigures {
+  /** Metres recorded by the last fix. */
+  distance: number;
+  /** Moving seconds on the clock, which keeps running while no fix arrives. */
+  movingSeconds: number;
+  /** Metres per second over the moving clock. */
+  avgSpeed: number;
+  /** Moving seconds since the last lap press. */
+  lapTime: number;
+}
+
+/**
+ * The figures the screen, the notification and the Live Activity share. Time is
+ * `movingMsAt` on every surface, so a stretch with no fix counts on all of them.
+ */
+export function liveFigures(
+  state: ClockState & {
+    streams: Pick<RecordingStreams, 'distance'>;
+    laps?: readonly { movingEndTime: number }[];
+  },
+  now: number
+): LiveFigures {
+  const { distance: series } = state.streams;
+  const distance = series[series.length - 1] ?? 0;
+  const movingSeconds = movingMsAt(state, now) / 1000;
+  const lastLap = state.laps?.[state.laps.length - 1];
+  return {
+    distance,
+    movingSeconds,
+    avgSpeed: calculateSpeed(distance, movingSeconds),
+    lapTime: Math.max(0, movingSeconds - (lastLap?.movingEndTime ?? 0)),
+  };
 }
 
 type WorkoutClockState = ClockState & {

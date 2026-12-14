@@ -119,6 +119,9 @@ export function phoneAddressText({ address, port }: PhoneAddress): string {
 /** How long a direct connection has to open before the page counts the address as failed. */
 export const DIRECT_LIMIT_MS = 3_000;
 
+/** How long Unlink waits for the phone to answer that it dropped this browser before the page forgets anyway. */
+export const UNLINK_WAIT_MS = 5_000;
+
 /** How long a pairing at the kept address waits after a failed dial before it dials again. */
 export const PAIRING_REDIAL_MS = 1_000;
 

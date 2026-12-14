@@ -392,7 +392,9 @@ vaultDescribe('storeShotList', () => {
       const shot = shotAt('03-map');
       const closeTap = FLOW.lastIndexOf('activity-popup-close', shot);
       expect(closeTap).toBeGreaterThan(at('regional-map-ready'));
-      expect(FLOW.slice(closeTap, shot)).toMatch(/assertNotVisible:\s*\n\s+id: "activity-popup"/);
+      expect(FLOW.slice(closeTap, shot)).toMatch(
+        /assertNotVisible:\s*\n\s+id: "activity-popup-view-details"/
+      );
     });
 
     it('frames the map on the Valais ride rather than the library default', () => {

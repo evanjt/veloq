@@ -767,8 +767,26 @@ pub struct FfiWellnessDay {
     /// the API sent no per-sport breakdown for.
     pub sport_load: Vec<FfiSportLoad>,
     /// `veloq` for a day whose fitness, fatigue and ramp rate Veloq folded
-    /// from its own loads, absent for a day intervals.icu served.
+    /// from its own loads, `intervals+veloq` for a served day that also holds
+    /// Veloq's share of the rides intervals.icu does not serve, absent for a
+    /// day intervals.icu served alone.
     pub source: Option<String>,
+    /// The source each group of this day's figures came from. Absent where
+    /// the day holds none of the group, and for load Veloq computed, which
+    /// `load_computed` says.
+    pub load_source: Option<crate::persistence::library_sources::FfiSourceKind>,
+    pub hrv_source: Option<crate::persistence::library_sources::FfiSourceKind>,
+    pub resting_hr_source: Option<crate::persistence::library_sources::FfiSourceKind>,
+    pub weight_source: Option<crate::persistence::library_sources::FfiSourceKind>,
+    pub sleep_source: Option<crate::persistence::library_sources::FfiSourceKind>,
+    /// Body fat, steps and VO2max travel with their own groups; this names
+    /// the body fat's source.
+    pub body_source: Option<crate::persistence::library_sources::FfiSourceKind>,
+    /// What the day's HRV was measured by (`rmssd`, `sdnn`). Absent when the
+    /// source names none.
+    pub hrv_method: Option<String>,
+    /// Whether the day's load is Veloq's own, folded from its activities.
+    pub load_computed: bool,
 }
 
 /// The stored wellness days of a window and whether the window was pulled.

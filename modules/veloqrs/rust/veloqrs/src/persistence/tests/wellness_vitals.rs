@@ -1,10 +1,11 @@
-//! The vitals a Garmin key serves, written into the wellness days.
+//! The vitals a Garmin key serves, stored as Garmin's own wellness days.
 //!
-//! Expected behaviour: a day's resting heart rate, HRV, weight and sleep are
-//! set and marked as Garmin's, steps, VO2max and body fat join its stored body
-//! under the names an intervals.icu body uses, and nothing else of the day
-//! moves: not the fitness series Veloq folded, not its mark, not the
-//! self-report. A day intervals.icu served keeps what it served.
+//! Expected behaviour: a day's resting heart rate, HRV, weight, sleep, steps,
+//! VO2max and body fat are kept as Garmin gave them, and the day shows each
+//! group from the first source that holds it: what intervals.icu served ahead
+//! of Garmin, Garmin ahead of a health platform, and the fitness series Veloq
+//! folded where no source gives a load. Garmin's figures never enter the
+//! served body.
 
 use super::*;
 use crate::net::garmin::wellness::GarminDay;
@@ -45,8 +46,10 @@ struct Day {
     sleep_secs: Option<i64>,
     sleep_score: Option<f64>,
     soreness: Option<i32>,
-    vitals_source: Option<String>,
     raw: Option<String>,
+    steps: Option<f64>,
+    vo2max: Option<f64>,
+    body_fat: Option<f64>,
 }
 
 fn read(engine: &PersistentEngine, date: &str) -> Day {
@@ -54,7 +57,7 @@ fn read(engine: &PersistentEngine, date: &str) -> Day {
         .db
         .query_row(
             "SELECT ctl, atl, ramp_rate, source, hrv, resting_hr, weight, sleep_secs,
-                    sleep_score, soreness, vitals_source, raw
+                    sleep_score, soreness, raw, steps, vo2max, body_fat
                FROM wellness WHERE date = ?1",
             params![date],
             |r| {
@@ -69,8 +72,10 @@ fn read(engine: &PersistentEngine, date: &str) -> Day {
                     sleep_secs: r.get(7)?,
                     sleep_score: r.get(8)?,
                     soreness: r.get(9)?,
-                    vitals_source: r.get(10)?,
-                    raw: r.get(11)?,
+                    raw: r.get(10)?,
+                    steps: r.get(11)?,
+                    vo2max: r.get(12)?,
+                    body_fat: r.get(13)?,
                 })
             },
         )
@@ -83,14 +88,18 @@ fn body(day: &Day) -> serde_json::Value {
 
 /// A day the fitness series Veloq folds has written, as it writes one.
 fn folded_day(engine: &PersistentEngine, date: &str) {
-    engine
-        .db
-        .execute(
-            "INSERT INTO wellness (date, ctl, atl, ramp_rate, source, soreness)
-             VALUES (?1, 61.5, 72.25, 3.5, 'veloq', 2)",
-            params![date],
-        )
-        .unwrap();
+    crate::persistence::wellness_store::write_computed_days(
+        &engine.db,
+        &[(
+            date.to_string(),
+            crate::persistence::wellness_store::Computed::Load {
+                ctl: 61.5,
+                atl: 72.25,
+                ramp_rate: 3.5,
+            },
+        )],
+    )
+    .unwrap();
 }
 
 #[test]
@@ -109,21 +118,16 @@ fn the_vitals_fill_a_folded_day_and_leave_its_fitness_series_and_mark() {
         (Some(61.5), Some(72.25), Some(3.5), Some("veloq")),
         "the fitness series and its mark are the engine's own"
     );
-    assert_eq!(
-        day.soreness,
-        Some(2),
-        "self-report is not Garmin's to clear"
-    );
     assert_eq!(day.hrv, Some(63.0));
     assert_eq!(day.resting_hr, Some(47.0));
     assert_eq!(day.weight, Some(71.5));
     assert_eq!(day.sleep_secs, Some(27_000));
     assert_eq!(day.sleep_score, Some(81.0));
-    assert_eq!(day.vitals_source.as_deref(), Some("garmin"));
-    let body = body(&day);
-    assert_eq!(body["steps"], 9_120.0);
-    assert_eq!(body["vo2max"], 56.0);
-    assert_eq!(body["bodyFat"], 14.2);
+    assert_eq!(
+        (day.steps, day.vo2max, day.body_fat),
+        (Some(9_120.0), Some(56.0), Some(14.2))
+    );
+    assert_eq!(day.raw, None, "Garmin's figures are not a served body");
 }
 
 #[test]
@@ -138,62 +142,91 @@ fn a_day_with_no_row_is_inserted_and_the_folded_series_still_fills_it() {
     assert_eq!(day.hrv, Some(63.0));
     assert_eq!((day.ctl, day.source), (None, None));
     assert!(
-        crate::persistence::fitness::curves_local::is_garmin_only(&engine.db).unwrap(),
+        crate::persistence::fitness::curves_local::holds_no_server_figures(&engine.db).unwrap(),
         "Garmin's vitals are not intervals.icu wellness: the library still folds its own series"
     );
 }
 
 #[test]
-fn a_stored_body_keeps_its_other_keys() {
+fn garmins_figures_stay_out_of_the_body_veloqs_eftp_sits_in() {
     let (_dir, mut engine) = engine();
-    engine
-        .db
-        .execute(
-            "INSERT INTO wellness (date, ctl, source, raw)
-             VALUES ('2025-03-04', 40.0, 'veloq', '{\"sportInfo\":[{\"type\":\"Ride\",\"load\":80,\"source\":\"veloq\"}]}')",
-            [],
-        )
-        .unwrap();
+    crate::persistence::wellness_store::write_computed_days(
+        &engine.db,
+        &[(
+            "2025-03-04".to_string(),
+            crate::persistence::wellness_store::Computed::Eftp(251.0),
+        )],
+    )
+    .unwrap();
 
     engine
         .store_garmin_vitals(&[garmin_day("2025-03-04")])
         .unwrap();
 
-    let body = body(&read(&engine, "2025-03-04"));
-    assert_eq!(body["sportInfo"][0]["load"], 80);
-    assert_eq!(body["steps"], 9_120.0);
+    let day = read(&engine, "2025-03-04");
+    let body = body(&day);
+    assert_eq!(body["sportInfo"][0]["eftp"], 251.0);
+    assert!(body.get("steps").is_none(), "{body}");
+    assert_eq!(day.steps, Some(9_120.0));
+}
+
+fn served_day(date: &str, hrv: Option<f64>, raw: Option<&str>) -> WellnessRow {
+    WellnessRow {
+        date: date.into(),
+        ctl: Some(55.0),
+        atl: Some(60.0),
+        ramp_rate: Some(1.0),
+        hrv,
+        resting_hr: Some(52.0),
+        weight: Some(80.0),
+        sleep_secs: Some(crate::WholeNumber(25_200)),
+        sleep_score: Some(70.0),
+        soreness: Some(1),
+        fatigue: None,
+        stress: None,
+        mood: None,
+        motivation: None,
+        raw: raw.map(str::to_string),
+    }
 }
 
 #[test]
 fn a_day_intervals_icu_served_keeps_its_vitals() {
     let (_dir, mut engine) = engine();
     engine
-        .upsert_wellness(&[WellnessRow {
-            date: "2025-03-04".into(),
-            ctl: Some(55.0),
-            atl: Some(60.0),
-            ramp_rate: Some(1.0),
-            hrv: Some(40.0),
-            resting_hr: Some(52.0),
-            weight: Some(80.0),
-            sleep_secs: Some(crate::WholeNumber(25_200)),
-            sleep_score: Some(70.0),
-            soreness: None,
-            fatigue: None,
-            stress: None,
-            mood: None,
-            motivation: None,
-            raw: Some("{\"id\":\"2025-03-04\",\"hrv\":40.0,\"steps\":5000}".into()),
-        }])
+        .upsert_wellness(&[served_day(
+            "2025-03-04",
+            Some(40.0),
+            Some("{\"id\":\"2025-03-04\",\"hrv\":40.0,\"steps\":5000}"),
+        )])
         .unwrap();
     let before = read(&engine, "2025-03-04");
 
-    let written = engine
+    engine
         .store_garmin_vitals(&[garmin_day("2025-03-04"), garmin_day("2025-03-05")])
         .unwrap();
 
-    assert_eq!(written, 1, "only the day intervals.icu did not serve");
-    assert_eq!(read(&engine, "2025-03-04"), before);
+    let after = read(&engine, "2025-03-04");
+    assert_eq!(
+        Day {
+            vo2max: before.vo2max,
+            body_fat: before.body_fat,
+            ..after
+        },
+        before,
+        "every group intervals.icu served shows as served"
+    );
+    let after = read(&engine, "2025-03-04");
+    assert_eq!(
+        after.steps,
+        Some(5_000.0),
+        "intervals.icu's steps come first"
+    );
+    assert_eq!(
+        (after.vo2max, after.body_fat),
+        (Some(56.0), Some(14.2)),
+        "a figure intervals.icu did not serve comes from Garmin"
+    );
     assert_eq!(read(&engine, "2025-03-05").hrv, Some(63.0));
 }
 
@@ -210,10 +243,7 @@ fn a_day_garmin_filled_is_filled_again_and_intervals_icu_takes_it_over() {
     engine.store_garmin_vitals(&[later]).unwrap();
     let day = read(&engine, "2025-03-04");
     assert_eq!(day.hrv, Some(66.0));
-    assert!(
-        body(&day).get("steps").is_none(),
-        "Garmin's day as it answers now"
-    );
+    assert_eq!(day.steps, None, "Garmin's day as it answers now");
 
     engine
         .upsert_wellness(&[WellnessRow {
@@ -235,7 +265,12 @@ fn a_day_garmin_filled_is_filled_again_and_intervals_icu_takes_it_over() {
         }])
         .unwrap();
     let day = read(&engine, "2025-03-04");
-    assert_eq!((day.hrv, day.vitals_source), (Some(41.0), None));
+    assert_eq!(day.hrv, Some(41.0));
+    assert_eq!(
+        day.resting_hr,
+        Some(47.0),
+        "Garmin still gives what intervals.icu does not"
+    );
 }
 
 #[test]
@@ -267,4 +302,38 @@ fn non_finite_figures_and_an_empty_batch_write_nothing() {
     let day = read(&engine, "2025-03-04");
     assert_eq!((day.hrv, day.weight), (None, None));
     assert_eq!(day.resting_hr, Some(47.0));
+}
+
+/// Scenario: a health platform measured a day's HRV as SDNN, then a Garmin key
+/// serves its own HRV for the same day.
+/// Expected behaviour: the day shows Garmin's HRV, which names no method, and
+/// never the platform's SDNN under Garmin's figure.
+#[test]
+fn garmin_over_an_sdnn_day_never_resolves_sdnn() {
+    let (_dir, mut engine) = engine();
+    engine
+        .upsert_health_platform_wellness(&[HealthPlatformDay {
+            date: "2025-03-04".into(),
+            hrv: Some(41.0),
+            hrv_method: Some("sdnn".into()),
+            resting_hr: None,
+            weight: None,
+            sleep_secs: None,
+        }])
+        .unwrap();
+
+    engine
+        .store_garmin_vitals(&[garmin_day("2025-03-04")])
+        .unwrap();
+
+    let (hrv, method): (Option<f64>, Option<String>) = engine
+        .db
+        .query_row(
+            "SELECT hrv, hrv_method FROM wellness WHERE date = '2025-03-04'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(hrv, Some(63.0));
+    assert_eq!(method, None, "Garmin's HRV under the platform's method");
 }

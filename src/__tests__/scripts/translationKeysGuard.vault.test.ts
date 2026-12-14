@@ -45,10 +45,28 @@ describe('the translation keys guard', () => {
     expect(result.output).not.toContain('kiln.fired');
   });
 
+  it('reads a call that wraps its key onto the next line, naming the key line', () => {
+    const result = check(
+      { kiln: { fired: 'Fired' } },
+      { 'src/Kiln.tsx': "const a = t(\n  'kiln.glazed',\n  'Glazed'\n);\n" }
+    );
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('kiln.glazed');
+    expect(result.output).toContain('src/Kiln.tsx:2');
+  });
+
   it('accepts a key held through its plural forms', () => {
     const result = check(
       { kiln: { pots_one: '{{count}} pot', pots_other: '{{count}} pots' } },
       { 'src/Kiln.tsx': "t('kiln.pots', { count: 2 });\n" }
+    );
+    expect(result.status).toBe(0);
+  });
+
+  it('accepts a key held through its ordinal forms', () => {
+    const result = check(
+      { kiln: { place_ordinal_one: '{{count}}st', place_ordinal_other: '{{count}}th' } },
+      { 'src/Kiln.tsx': "t('kiln.place', { count: 2, ordinal: true });\n" }
     );
     expect(result.status).toBe(0);
   });

@@ -107,3 +107,30 @@ fn accepting_the_same_id_twice_in_one_call_is_refused() {
     assert!(engine.accept_sections(&twice).is_err());
     assert_eq!(accepted_in_table(&engine), 0);
 }
+
+/// Scenario: a derived-data clear removes three rides that are members of
+/// carried sections.
+/// Expected behaviour: the registry is serialised once for the whole clear, and
+/// the stored blob already holds none of the removed rides.
+#[test]
+fn clearing_derived_data_writes_the_registry_once_without_the_removed_rides() {
+    let (mut engine, _) = engine_holding(3);
+    let rides: Vec<String> = (0..3).map(|k| format!("ride-{k}")).collect();
+    let writes_before = super::super::identity::registry_writes();
+
+    let cleared = engine.clear_derived().unwrap();
+
+    assert_eq!(cleared.activities_removed, 3);
+    assert!(
+        super::super::identity::registry_writes() - writes_before <= 1,
+        "one registry write for {} removed rides",
+        rides.len()
+    );
+    assert!(engine.section_identity_restore(), "the blob is stored");
+    for ride in &rides {
+        assert!(
+            !engine.section_identity_purge_activity_in_memory(ride),
+            "the stored registry still carries {ride}"
+        );
+    }
+}

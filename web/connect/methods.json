@@ -23,6 +23,17 @@
     },
     {
       "clock": [],
+      "doc": "Removes the asking browser from the phone's linked devices, with its pairing, its imports and its exports. The connection stays up long enough to carry the answer, and any later request on it is refused as not linked. A browser the phone has not linked is refused.",
+      "hold": null,
+      "item": null,
+      "name": "link.unlink",
+      "params": "FfiLinkNoAsk",
+      "reads": [],
+      "result": "FfiLinkWriteDone",
+      "write": true
+    },
+    {
+      "clock": [],
       "doc": "What moved in the library since a revision: the domains, and the items of each that changed or are gone. A client with no copy asks with an empty epoch and is told to reset with the current epoch and revision, as is one whose epoch is not this library's.",
       "hold": "live",
       "item": null,
@@ -1047,7 +1058,7 @@
     },
     {
       "clock": [],
-      "doc": "The recordings the signed-in athlete may see, newest first.",
+      "doc": "Every recording in the library, newest first.",
       "hold": "live",
       "item": null,
       "name": "recordings.list",
@@ -1058,7 +1069,7 @@
     },
     {
       "clock": [],
-      "doc": "One recording by id, or none when it is absent or held by another athlete.",
+      "doc": "One recording by id, or none when the library holds no such recording.",
       "hold": "live",
       "item": null,
       "name": "recordings.get",

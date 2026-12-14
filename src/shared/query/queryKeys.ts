@@ -92,6 +92,7 @@ export const queryKeys = {
 
   profile: {
     athlete: ['athlete'] as const,
+    fields: ['profileFields'] as const,
   },
 
   experimentalExamples: ['experimentalExamples'] as const,

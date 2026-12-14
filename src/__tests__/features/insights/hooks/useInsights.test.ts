@@ -5,7 +5,6 @@ import {
   computeInsightsFromData,
   fetchInsightsDataFromEngine,
 } from '@/features/insights/lib/computeInsightsData';
-import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { getEngine } from '@/shared/native/engine';
 import type { StalePrOpportunity } from 'veloqrs';
 import { generateStalePRInsights } from '@/features/insights/generators/stalePr';
@@ -28,8 +27,10 @@ jest.mock('@/shared/native/engine', () =>
   ])
 );
 
+let mockHasWellnessSource = true;
+
 jest.mock('@/features/wellness', () => ({
-  useHasWellnessSource: () => true,
+  useHasWellnessSource: () => mockHasWellnessSource,
   useWellness: () => ({ data: [] }),
 }));
 
@@ -49,11 +50,11 @@ jest.mock('@/features/insights/lib/computeInsightsData', () =>
   )
 );
 
-jest.mock('@/features/insights/lib/fingerprintStore', () =>
+jest.mock('@/features/insights/lib/insightFingerprint', () =>
   require('@/__tests__/__shared__/moduleVariants').variants(
-    '@/features/insights/lib/fingerprintStore',
+    '@/features/insights/lib/insightFingerprint',
     [
-      () => jest.requireActual('@/features/insights/lib/fingerprintStore'),
+      () => jest.requireActual('@/features/insights/lib/insightFingerprint'),
       () => ({
         readInsightFingerprint: jest.fn(async () => ''),
         writeInsightFingerprint: jest.fn(async () => {}),
@@ -69,22 +70,7 @@ const mockFetch = fetchInsightsDataFromEngine as jest.MockedFunction<
   typeof fetchInsightsDataFromEngine
 >;
 
-const mockCompute = computeInsightsFromData as jest.MockedFunction<typeof computeInsightsFromData>;
-
-const engine = { subscribe: jest.fn(() => () => {}) };
-
 let idle: IdleScheduler;
-
-let switchAtCompute: boolean[] = [];
-
-const lastExperimental = () => switchAtCompute.at(-1);
-
-async function settle() {
-  await act(() => {
-    jest.advanceTimersByTime(2000);
-  });
-  await act(() => idle.flush());
-}
 
 let announce: (() => void)[] = [];
 
@@ -149,90 +135,7 @@ describe('useInsights', () => {
   beforeAll(() => {
     useVariant('@/shared/native/engine', 0);
     useVariant('@/features/insights/lib/computeInsightsData', 0);
-    useVariant('@/features/insights/lib/fingerprintStore', 0);
-  });
-
-  /**
-   * Scenario: the Insights tab is open when the experimental switch flips. The
-   * experimental insights follow the switch, so the list has to be computed again.
-   * Expected behaviour: the computation runs with the switch as it stands, which
-   * it reads itself, and a flip recomputes the list with the new value.
-   */
-
-  /** The switch as each computation found it when it ran. */
-
-  describe('the insights computation and the experimental switch', () => {
-    beforeEach(() => {
-      jest.useFakeTimers();
-      jest.clearAllMocks();
-      mockGetEngine.mockReturnValue(engine as unknown as ReturnType<typeof getEngine>);
-      mockFetch.mockReturnValue({
-        insightsData: { sportTypes: [] },
-      } as unknown as ReturnType<typeof fetchInsightsDataFromEngine>);
-      idle = stubIdleScheduler('queued');
-      useDebugStore.setState({ experimentalFeatures: {} });
-      switchAtCompute = [];
-      mockCompute.mockImplementation(() => {
-        switchAtCompute.push(
-          useDebugStore.getState().experimentalFeatures.efficiencyTrends === true
-        );
-        return { insights: [], failed: false };
-      });
-    });
-
-    afterEach(() => {
-      idle.restore();
-      jest.useRealTimers();
-      useDebugStore.setState({ experimentalFeatures: {} });
-    });
-
-    it('computes without the experimental insights while the switch is off', async () => {
-      await renderHook(() => useInsights());
-      await act(() => idle.flush());
-
-      expect(mockCompute).toHaveBeenCalledTimes(1);
-      expect(lastExperimental()).toBe(false);
-    });
-
-    vaultIt('computes with them when the switch is on at the visit', async () => {
-      useDebugStore.setState({
-        experimentalFeatures: {
-          efficiencyTrends: true,
-          sectionCorrelations: true,
-          garminUpdate: true,
-        },
-      });
-      await renderHook(() => useInsights());
-      await act(() => idle.flush());
-
-      expect(lastExperimental()).toBe(true);
-    });
-
-    it('recomputes on each flip of the switch', async () => {
-      await renderHook(() => useInsights());
-      await act(() => idle.flush());
-      expect(lastExperimental()).toBe(false);
-
-      await act(() => {
-        useDebugStore.setState({
-          experimentalFeatures: {
-            efficiencyTrends: true,
-            sectionCorrelations: true,
-            garminUpdate: true,
-          },
-        });
-      });
-      await settle();
-      expect(mockCompute).toHaveBeenCalledTimes(2);
-      expect(lastExperimental()).toBe(true);
-
-      await act(() => {
-        useDebugStore.setState({ experimentalFeatures: {} });
-      });
-      await settle();
-      expect(mockCompute).toHaveBeenCalledTimes(3);
-      expect(lastExperimental()).toBe(false);
-    });
+    useVariant('@/features/insights/lib/insightFingerprint', 0);
   });
 
   /**
@@ -245,6 +148,44 @@ describe('useInsights', () => {
    */
 
   /** Engine announcements, held so the test can fire them like the engine does. */
+
+  describe('the form on the insights tab', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+      jest.clearAllMocks();
+      announce = [];
+      mockGetEngine.mockReturnValue(
+        engineInsightsSingleCompute as unknown as ReturnType<typeof getEngine>
+      );
+      mockFetch.mockReturnValue({
+        insightsData: {
+          sportTypes: [],
+          form: { formZone: 'fresh', formText: '+18', formAsPercent: false },
+        },
+      } as unknown as ReturnType<typeof fetchInsightsDataFromEngine>);
+      idle = stubIdleScheduler('queued');
+    });
+
+    afterEach(() => {
+      idle.restore();
+      jest.useRealTimers();
+      mockHasWellnessSource = true;
+    });
+
+    /**
+     * Scenario: a files-only library has no wellness source. Form is not a
+     * wellness reading, so the tab still shows the form the engine read.
+     *
+     * Expected behaviour: the form the engine read is on the tab.
+     */
+    it('is on the tab with no wellness source', async () => {
+      mockHasWellnessSource = false;
+      const hook = await renderHook(() => useInsights());
+      await act(() => idle.flush());
+
+      expect(hook.result.current.form).toMatchObject({ zone: 'fresh', asPercent: false });
+    });
+  });
 
   describe('the insights read on a tab visit', () => {
     beforeEach(() => {
@@ -329,7 +270,7 @@ vaultDescribe('useInsights', () => {
   beforeAll(() => {
     useVariant('@/shared/native/engine', 1);
     useVariant('@/features/insights/lib/computeInsightsData', 1);
-    useVariant('@/features/insights/lib/fingerprintStore', 1);
+    useVariant('@/features/insights/lib/insightFingerprint', 1);
   });
 
   /**

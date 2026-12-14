@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { getSetting, setSetting } from '@/shared/storage';
 import { EXPERIMENTAL_FEATURES, type ExperimentalFeatureKey } from '../lib/experimentalFeatures';
+import { safeJsonParse } from '@/shared/validation/validation';
 
 const DEBUG_MODE_KEY = 'veloq-debug-mode';
 /** The row holding the athlete's experimental choices. The engine reads it as `EXPERIMENTAL`. */
@@ -32,19 +33,24 @@ async function persistExperimental(features: ExperimentalChoices) {
  * The choices a stored row holds, and whether the row must be rewritten. A row written while a
  * master switch existed holds `enabled` beside the choices. A choice made under a master that was
  * off never showed anything, so it folds to off and the row is rewritten without the flag. A
- * choice for a feature that has since left the experimental page is dropped the same way.
+ * choice for a feature that has since left the experimental page is dropped the same way. A row
+ * that does not parse to an object reads as no choices and is rewritten clean.
  */
 export function experimentalFromStored(stored: string | null): {
   features: ExperimentalChoices;
   rewrite: boolean;
 } {
   if (!stored) return { features: {}, rewrite: false };
-  const parsed = JSON.parse(stored);
+  const parsed = safeJsonParse<{ enabled?: unknown; features?: Record<string, unknown> } | null>(
+    stored,
+    null
+  );
+  if (parsed === null || typeof parsed !== 'object') return { features: {}, rewrite: true };
   const retiredMaster = 'enabled' in parsed ? parsed.enabled === true : null;
   const features: ExperimentalChoices = {};
   const known = new Set<string>(EXPERIMENTAL_FEATURES.map((feature) => feature.key));
   let retiredChoice = false;
-  for (const [key, value] of Object.entries(parsed.features ?? {})) {
+  for (const [key, value] of Object.entries((parsed.features ?? {}) as Record<string, unknown>)) {
     if (typeof value !== 'boolean') continue;
     if (!known.has(key)) {
       retiredChoice = true;
@@ -76,7 +82,10 @@ export const useDebugStore = create<DebugState>((set, get) => ({
       const stored = await getSetting(DEBUG_MODE_KEY);
       set({ experimentalFeatures: await readExperimental() });
       if (stored) {
-        const parsed = JSON.parse(stored);
+        const parsed = safeJsonParse<{ enabled?: unknown; features?: Record<string, unknown> }>(
+          stored,
+          {}
+        );
         const enabled = parsed.enabled === true;
         set({
           unlocked: enabled,

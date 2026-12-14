@@ -52,6 +52,8 @@ const page = read('docs/privacy/index.html');
 
 const appJson = JSON.parse(read('app.json')).expo;
 
+const appDependencies: Record<string, string> = JSON.parse(read('package.json')).dependencies;
+
 type Lang = 'en' | 'es' | 'fr';
 
 const LANGS: Lang[] = ['en', 'es', 'fr'];
@@ -93,7 +95,8 @@ function declaredCapabilities(): Capability[] {
   if (plugins.includes('expo-camera')) found.push('camera');
   if (plugins.includes('expo-notifications') || androidPermissions.includes('POST_NOTIFICATIONS'))
     found.push('notifications');
-  if (plugins.includes('react-native-iap')) found.push('purchases');
+  // The purchase library carries no config plugin, so its shipped dependency is the declaration.
+  if ('react-native-iap' in appDependencies) found.push('purchases');
   return found;
 }
 

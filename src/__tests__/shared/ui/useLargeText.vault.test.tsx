@@ -5,6 +5,7 @@
  * cap itself still counts as normal text.
  */
 
+import { Dimensions } from 'react-native';
 import { renderHook } from '@testing-library/react-native';
 
 import { DENSE_TEXT_SCALE, useLargeText } from '@/shared/ui';
@@ -33,5 +34,13 @@ describe('useLargeText', () => {
     expect(await largeTextAt(1.31)).toBe(true);
     expect(await largeTextAt(2)).toBe(true);
     expect(await largeTextAt(3.57)).toBe(true);
+  });
+});
+
+describe('the Jest default text size', () => {
+  it('is the unscaled size, so layout tests measure ordinary text', () => {
+    const { fontScale } = jest.requireActual('react-native').Dimensions.get('window');
+    expect(fontScale).toBe(1);
+    expect(Dimensions.get('screen').fontScale).toBe(1);
   });
 });

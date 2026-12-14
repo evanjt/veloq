@@ -195,6 +195,22 @@ pub struct FfiLiveStrengthSet {
     pub side: Option<String>,
     pub warm_up: bool,
     pub done: bool,
+    /// The set has neither reps nor a duration, so there is nothing to tick until a value is
+    /// entered for it.
+    pub needs_value: bool,
+    /// The set's place among the exercise's working sets, from 1; none for a warm-up.
+    /// Unit: count.
+    pub working_no: Option<u32>,
+    /// The repetitions of the working set at the same place the last time the exercise was
+    /// done; none past the last time's count or with no last time.
+    /// Unit: count.
+    pub last_reps: Option<u32>,
+    /// The weight of that set, in the session's `weight_unit`, to one decimal.
+    /// Unit: varies.
+    pub last_display_weight: Option<f64>,
+    /// The duration of that set.
+    /// Unit: second.
+    pub last_duration_secs: Option<f64>,
 }
 
 /// One exercise of the live strength session, named and classed by the catalogue.
@@ -217,6 +233,18 @@ pub struct FfiLiveStrengthExercise {
     /// Unit: second.
     pub rest_secs: Option<u32>,
     pub sets: Vec<FfiLiveStrengthSet>,
+    /// Whole days since the exercise was last done; none for a first time.
+    /// Unit: day.
+    pub last_days_ago: Option<u32>,
+    /// Whether the sets take a weight: false for bodyweight equipment and for an exercise the
+    /// catalogue does not name, until a set carries a weight above zero.
+    pub weighted: bool,
+    /// Whether the sets are holds measured in time rather than repetitions.
+    pub timed: bool,
+    /// The rest that applies after a set of the exercise: its group's when the group has one,
+    /// else its own; none when the rest is off.
+    /// Unit: second.
+    pub rest_after_secs: Option<u32>,
 }
 
 /// The rest planned after a group of exercises.
@@ -227,6 +255,9 @@ pub struct FfiLiveStrengthGroup {
     pub group_no: u32,
     /// Unit: second.
     pub rest_secs: Option<u32>,
+    /// The rest that applies after a set of the group's first exercise; none when the rest is off.
+    /// Unit: second.
+    pub rest_after_secs: Option<u32>,
 }
 
 /// The strength session being recorded: the one read the recorder draws.
@@ -281,6 +312,10 @@ pub struct FfiLiveStrengthOutcome {
     /// For an exercise added with sets from an earlier session, the whole days since it.
     /// Unit: day.
     pub prefilled_days_ago: Option<u32>,
+    /// For a change to a set's value, the index of each set below the edited one, in the same
+    /// exercise, that the change carried to.
+    /// Unit: index.
+    pub carried_to: Vec<u32>,
 }
 
 /// What a change to the live session is.

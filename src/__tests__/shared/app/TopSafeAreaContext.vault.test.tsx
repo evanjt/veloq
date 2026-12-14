@@ -15,7 +15,6 @@ import { SyncErrorBanner } from '@/shared/ui/SyncErrorBanner';
 import { FloatingPillStack } from '@/shared/ui/FloatingPillStack';
 import { EngineInitBanner } from '@/shared/app/EngineInitBanner';
 import { spacing } from '@/theme';
-import { FfiSyncErrorReason } from '@/__tests__/__shared__/veloqrsStub';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('react-native-safe-area-context', () =>
@@ -118,8 +117,17 @@ jest.mock('@/shared/app', () =>
 
 let mockIsOnline = true;
 
-let mockHealth: { lastError: string | null; lastSuccessAt: string | null } = {
-  lastError: null,
+const FAILED = [{ kind: 1, reason: 3 }];
+
+let mockHealth: {
+  failed: typeof FAILED;
+  pausedUntilMs: null;
+  pausedSource: null;
+  lastSuccessAt: string | null;
+} = {
+  failed: [],
+  pausedUntilMs: null,
+  pausedSource: null,
   lastSuccessAt: null,
 };
 
@@ -132,8 +140,9 @@ const TOP_INSET = 47;
 let mockOffline = false;
 
 let mockHealthSyncPillClearsTopBanner = {
-  lastError: 'HTTP 503' as string | null,
-  lastErrorReason: FfiSyncErrorReason.Server as FfiSyncErrorReason | null,
+  failed: FAILED,
+  pausedUntilMs: null,
+  pausedSource: null,
   lastSuccessAt: null as string | null,
 };
 
@@ -194,7 +203,7 @@ describe('TopSafeAreaContext', () => {
     describe('TopSafeAreaProvider with a failing sync', () => {
       beforeEach(() => {
         mockIsOnline = true;
-        mockHealth = { lastError: null, lastSuccessAt: null };
+        mockHealth = { failed: [], pausedUntilMs: null, pausedSource: null, lastSuccessAt: null };
         useAuthStore.setState({
           isAuthenticated: true,
           isDemoMode: false,
@@ -203,7 +212,12 @@ describe('TopSafeAreaContext', () => {
       });
 
       it('reserves the top edge for the sync-error banner', async () => {
-        mockHealth = { lastError: 'HTTP 503', lastSuccessAt: null };
+        mockHealth = {
+          failed: FAILED,
+          pausedUntilMs: null,
+          pausedSource: null,
+          lastSuccessAt: null,
+        };
         const { result } = await renderHook(() => useTopSafeArea(), { wrapper });
 
         expect(result.current.activeBanner).toBe('syncError');
@@ -216,7 +230,9 @@ describe('TopSafeAreaContext', () => {
         async (hideDemoBanner) => {
           useAuthStore.setState({ isDemoMode: true, hideDemoBanner });
           mockHealth = {
-            lastError: 'No intervals.icu login stored',
+            failed: FAILED,
+            pausedUntilMs: null,
+            pausedSource: null,
             lastSuccessAt: null,
           };
           const { result } = await renderHook(() => useTopSafeArea(), { wrapper });
@@ -228,7 +244,12 @@ describe('TopSafeAreaContext', () => {
 
       it('gives the edge back to the screen when the floating offline pill replaces the error', async () => {
         mockIsOnline = false;
-        mockHealth = { lastError: 'HTTP 503', lastSuccessAt: null };
+        mockHealth = {
+          failed: FAILED,
+          pausedUntilMs: null,
+          pausedSource: null,
+          lastSuccessAt: null,
+        };
         const { result } = await renderHook(() => useTopSafeArea(), { wrapper });
 
         expect(result.current.activeBanner).toBeNull();
@@ -244,7 +265,12 @@ describe('TopSafeAreaContext', () => {
 
       it('shows nothing to a signed-out user', async () => {
         useAuthStore.setState({ isAuthenticated: false });
-        mockHealth = { lastError: 'HTTP 503', lastSuccessAt: null };
+        mockHealth = {
+          failed: FAILED,
+          pausedUntilMs: null,
+          pausedSource: null,
+          lastSuccessAt: null,
+        };
         const { result } = await renderHook(() => useTopSafeArea(), { wrapper });
 
         expect(result.current.activeBanner).toBeNull();
@@ -254,7 +280,7 @@ describe('TopSafeAreaContext', () => {
     describe('TopSafeAreaProvider with the notices outside the sync', () => {
       beforeEach(async () => {
         mockIsOnline = true;
-        mockHealth = { lastError: null, lastSuccessAt: null };
+        mockHealth = { failed: [], pausedUntilMs: null, pausedSource: null, lastSuccessAt: null };
         useAuthStore.setState({ isAuthenticated: true, isDemoMode: false, hideDemoBanner: false });
         await act(() => {
           useEngineStatus.setState({ initFailed: false });
@@ -309,8 +335,9 @@ describe('TopSafeAreaContext', () => {
       (getEngine as jest.Mock).mockReturnValue(engine);
       mockOffline = false;
       mockHealthSyncPillClearsTopBanner = {
-        lastError: 'HTTP 503',
-        lastErrorReason: FfiSyncErrorReason.Server,
+        failed: FAILED,
+        pausedUntilMs: null,
+        pausedSource: null,
         lastSuccessAt: null,
       };
       useAuthStore.setState({ isAuthenticated: true, isDemoMode: false });
@@ -356,8 +383,9 @@ describe('TopSafeAreaContext', () => {
         await laidOut('sync-error-banner', 96);
 
         mockHealthSyncPillClearsTopBanner = {
-          lastError: null,
-          lastErrorReason: null,
+          failed: [],
+          pausedUntilMs: null,
+          pausedSource: null,
           lastSuccessAt: null,
         };
         await rerender(tree());
@@ -367,8 +395,9 @@ describe('TopSafeAreaContext', () => {
 
       it('sits under the status bar when no banner is up', async () => {
         mockHealthSyncPillClearsTopBanner = {
-          lastError: null,
-          lastErrorReason: null,
+          failed: [],
+          pausedUntilMs: null,
+          pausedSource: null,
           lastSuccessAt: null,
         };
         await render(<FloatingPillStack />);

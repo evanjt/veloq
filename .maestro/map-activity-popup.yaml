@@ -1,6 +1,9 @@
 # Regional map activity popup. The markers are drawn into the map canvas, so
 # no step can tap one. The map tab takes the activity to open as a parameter.
 
+# The popup's own container is not an accessibility element on iOS, so the flow
+# waits on its details button, which is.
+
 appId: ${APP_ID}
 tags:
   - tier2
@@ -17,7 +20,7 @@ tags:
 
 - extendedWaitUntil:
     visible:
-      id: "activity-popup"
+      id: "activity-popup-view-details"
     timeout: 45000
 
 - assertVisible:
@@ -28,7 +31,7 @@ tags:
 - tapOn:
     id: "activity-popup-close"
 - assertNotVisible:
-    id: "activity-popup"
+    id: "activity-popup-view-details"
 
 # Reopening needs a fresh selection, so the link is followed again.
 - runFlow:
@@ -38,7 +41,7 @@ tags:
       TARGET: "map-screen"
 - extendedWaitUntil:
     visible:
-      id: "activity-popup"
+      id: "activity-popup-view-details"
     timeout: 15000
 
 - tapOn:

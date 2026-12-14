@@ -18,8 +18,15 @@
   gap: var(--web-space-md);
 }
 
+/* The map takes the height the charts beside it set, and is never shorter than its minimum or than it is wide. */
+#activity-side {
+  height: 100%;
+  grid-template-rows: minmax(min-content, 1fr);
+}
+
 #activity-map {
   position: relative;
+  aspect-ratio: 1 / 1;
   min-height: 27.5rem;
   overflow: hidden;
   border: var(--stroke-1) solid var(--colour-card-edge);

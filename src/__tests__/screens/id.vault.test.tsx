@@ -3,7 +3,7 @@ import { StyleSheet } from 'react-native';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 import RecordingDetailScreen from '@/app/recordings/[id]';
 import SensorSettingsScreen from '@/app/sensor-settings';
-import { getVisibleRecording } from '@/features/recording/lib/storage/recordingLibrary';
+import { getRecording } from '@/features/recording/lib/storage/recordingLibrary';
 import { useSensorStore } from '@/features/sensors';
 import { colors } from '@/theme';
 import { useVisibleRecording } from '@/features/recording/hooks/useRecordingLibrary';
@@ -116,7 +116,7 @@ jest.mock('@/features/recording/lib/storage/recordingLibrary', () =>
     '@/features/recording/lib/storage/recordingLibrary',
     [
       () => ({
-        getVisibleRecording: jest.fn(),
+        getRecording: jest.fn(),
         recordingFitExists: jest.fn(async () => true),
       }),
       () => jest.requireActual('@/features/recording/lib/storage/recordingLibrary'),
@@ -256,7 +256,7 @@ describe('filledTealActionLabels', () => {
    */
 
   it('draws the Upload now label, icon and ink on the teal fill', async () => {
-    (getVisibleRecording as jest.Mock).mockResolvedValue({
+    (getRecording as jest.Mock).mockResolvedValue({
       id: 'r1',
       kind: 'fit',
       fitPath: '/recordings/r1.fit',

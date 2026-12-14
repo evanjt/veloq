@@ -4,7 +4,7 @@
 //
 // Read: `t('a.b')`, `{ t }('a.b')` and a `connectPage.` key held in a table, in every `.ts` and
 // `.tsx` file under `src/` (outside tests, declarations and `src/i18n/`) and `web/connect/`. A key
-// counts as held when `src/i18n/locales/en-GB.json` has it, or has its `_one` or `_other` form.
+// counts as held when `src/i18n/locales/en-GB.json` has it, or has its `_one` or `_other` form, or its `_ordinal_other` form (an ordinal count).
 
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
@@ -40,13 +40,17 @@ export function isShippedSource(file) {
   );
 }
 
-/** The keys a line passes to `t`, in the shapes the app writes them. */
-export function keysOnLine(line) {
+/** The keys a source text passes to `t`, in the shapes the app writes them, each with the 1-based
+ * line its quote opens on. A call may wrap its key onto a later line than its `t(`. */
+export function keysInText(text) {
   const keys = [];
   for (const pattern of PATTERNS) {
-    for (const match of line.matchAll(pattern)) {
+    for (const match of text.matchAll(pattern)) {
       const key = match[1];
-      if (!key.startsWith('_') && !/^\d/.test(key) && key.includes('.')) keys.push(key);
+      if (key.startsWith('_') || /^\d/.test(key) || !key.includes('.')) continue;
+      const keyOffset = match.index + match[0].lastIndexOf(key);
+      const line = text.slice(0, keyOffset).split('\n').length;
+      keys.push({ key, line });
     }
   }
   return keys;
@@ -65,16 +69,12 @@ const held = flatten(JSON.parse(reference.toString('utf8')));
 const missing = new Map();
 for (const [file, bytes] of sources) {
   if (!isShippedSource(file)) continue;
-  bytes
-    .toString('utf8')
-    .split('\n')
-    .forEach((line, index) => {
-      for (const key of keysOnLine(line)) {
-        if (held.has(key) || held.has(`${key}_one`) || held.has(`${key}_other`)) continue;
-        if (!missing.has(key)) missing.set(key, []);
-        missing.get(key).push(`${file}:${index + 1}`);
-      }
-    });
+  for (const { key, line } of keysInText(bytes.toString('utf8'))) {
+    if (held.has(key) || held.has(`${key}_one`) || held.has(`${key}_other`)) continue;
+    if (held.has(`${key}_ordinal_other`)) continue;
+    if (!missing.has(key)) missing.set(key, []);
+    missing.get(key).push(`${file}:${line}`);
+  }
 }
 
 if (missing.size > 0) {

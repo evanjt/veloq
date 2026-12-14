@@ -17,6 +17,7 @@ import {
 const START = '2026-03-01T08:00:00.000Z';
 const END = '2026-03-01T08:10:00.000Z';
 const START_UNIX = Date.parse(START) / 1000; // true-instant: a fixture timestamp
+const START_MS = Date.parse(START); // true-instant: a fixture timestamp
 
 function at(secs: number): string {
   return new Date(Date.parse(START) + secs * 1000).toISOString(); // true-instant: a fixture timestamp
@@ -102,25 +103,69 @@ describe('readSessions', () => {
       startUnix: START_UNIX,
       endUnix: START_UNIX + 600,
       utcOffsetSecs: 3600,
-      heartRate: [{ unix: START_UNIX, value: 120 }],
-      power: [{ unix: START_UNIX, value: 210 }],
-      speed: [{ unix: START_UNIX, value: 7.5 }],
-      cadence: [{ unix: START_UNIX, value: 88 }],
-      laps: [{ startUnix: START_UNIX, elapsedSecs: 300, distance: 2500 }],
+      heartRate: [{ startMs: START_MS, value: 120 }],
+      power: [{ startMs: START_MS, value: 210 }],
+      speed: [{ startMs: START_MS, value: 7.5 }],
+      cadence: [{ startMs: START_MS, value: 88, recordType: 'CyclingPedalingCadence' }],
+      laps: [
+        {
+          startUnix: START_UNIX,
+          elapsedSecs: 300,
+          distance: 2500,
+          startMs: START_MS,
+          endMs: START_MS + 300_000,
+        },
+      ],
     });
     expect(s?.route).toEqual([
-      { unix: START_UNIX, lat: 46.5, lon: 7.25, altitude: 500 },
-      { unix: START_UNIX + 5, lat: 46.6, lon: 7.26 },
+      { timeMs: START_MS, lat: 46.5, lon: 7.25, altitude: 500 },
+      { timeMs: START_MS + 5_000, lat: 46.6, lon: 7.26 },
     ]);
   });
 
-  it('turns distance intervals into distance from the start', async () => {
+  it('keeps each distance interval as the library wrote it', async () => {
     const { api } = fakeApi();
     const [s] = (await createHealthConnectPlatform(api).readSessions({ includeRoute: true }))
       .sessions;
     expect(s?.distance).toEqual([
-      { unix: START_UNIX + 300, value: 2500 },
-      { unix: START_UNIX + 600, value: 4900 },
+      { startMs: START_MS, endMs: START_MS + 300_000, metres: 2500 },
+      { startMs: START_MS + 300_000, endMs: START_MS + 600_000, metres: 2400 },
+    ]);
+  });
+
+  it('carries the route accuracies, millisecond times, zone, data origin and device', async () => {
+    const { api, series } = fakeApi();
+    series.ExerciseSession = [
+      sessionRecord({
+        endZoneOffset: { totalSeconds: 7200 },
+        metadata: {
+          id: 'hc-1',
+          dataOrigin: 'com.example.recorder',
+          device: { manufacturer: 'Acme', model: 'Rider 9', type: 2 },
+        },
+        exerciseRoute: {
+          type: 'DATA',
+          route: [
+            {
+              time: new Date(Date.parse(START) + 500).toISOString(), // true-instant: a fixture timestamp
+              latitude: 46.5,
+              longitude: 7.25,
+              horizontalAccuracy: { inMeters: 3.5 },
+              verticalAccuracy: { inMeters: Number.NaN },
+            },
+          ],
+        },
+      }),
+    ];
+    const [s] = (await createHealthConnectPlatform(api).readSessions({ includeRoute: true }))
+      .sessions;
+    expect(s).toMatchObject({
+      endUtcOffsetSecs: 7200,
+      writingApp: 'com.example.recorder',
+      device: { manufacturer: 'Acme', model: 'Rider 9', kind: 'TYPE_PHONE' },
+    });
+    expect(s?.route).toEqual([
+      { timeMs: START_MS + 500, lat: 46.5, lon: 7.25, horizontalAccuracy: 3.5 },
     ]);
   });
 
@@ -132,7 +177,7 @@ describe('readSessions', () => {
     ];
     const [s] = (await createHealthConnectPlatform(api).readSessions({ includeRoute: true }))
       .sessions;
-    expect(s?.cadence).toEqual([{ unix: START_UNIX, value: 170 }]);
+    expect(s?.cadence).toEqual([{ startMs: START_MS, value: 170, recordType: 'StepsCadence' }]);
   });
 
   it('leaves the route out when it was not asked for or not consented to', async () => {

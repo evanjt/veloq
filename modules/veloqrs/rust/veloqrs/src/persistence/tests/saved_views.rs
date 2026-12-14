@@ -173,3 +173,34 @@ fn removing_a_view_closes_the_gap_and_the_last_removal_empties_the_list() {
     remove(&engine.db, &d.id).unwrap();
     assert!(list(&engine.db).unwrap().is_empty());
 }
+
+#[test]
+fn a_view_written_inside_an_open_write_transaction_is_undone_with_it() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    save(&engine.db, "Kept", "#/routes/1", 100).unwrap();
+
+    let outcome: rusqlite::Result<()> = crate::persistence::in_write_txn(&engine.db, || {
+        save(&engine.db, "Added", "#/routes/2", 110).unwrap();
+        rename(&engine.db, &list(&engine.db).unwrap()[0].id, "Renamed", 120).unwrap();
+        Err(rusqlite::Error::QueryReturnedNoRows)
+    });
+
+    assert!(outcome.is_err());
+    assert_eq!(names(&engine.db), ["Kept"]);
+}
+
+#[test]
+fn views_written_inside_an_open_write_transaction_commit_with_it() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    save(&engine.db, "First", "#/routes/1", 100).unwrap();
+
+    crate::persistence::in_write_txn(&engine.db, || {
+        save(&engine.db, "Second", "#/routes/2", 110).unwrap();
+        let id = list(&engine.db).unwrap()[0].id.clone();
+        remove(&engine.db, &id).unwrap();
+        Ok(())
+    })
+    .unwrap();
+
+    assert_eq!(names(&engine.db), ["Second"]);
+}

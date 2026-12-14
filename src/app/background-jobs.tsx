@@ -8,7 +8,6 @@ import {
   ElevationBackfillStatus,
   GarminPullRow,
   StreamBackfillRow,
-  StreamHistoryRow,
   SettingsCard,
 } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
@@ -27,7 +26,6 @@ function BackgroundJobsScreenContent() {
         <SettingsCard>
           <CutoverStatus />
           <ElevationBackfillStatus />
-          <StreamHistoryRow isDark={isDark} />
           <StreamBackfillRow isDark={isDark} />
           <GarminPullRow isDark={isDark} />
         </SettingsCard>

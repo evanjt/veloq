@@ -18,8 +18,6 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{LazyLock, Mutex};
 
-use serde::Deserialize;
-
 use crate::net::intervals::wire::{ListedActivity, ManualActivityBody};
 use crate::objects::observer::{Announcement, notify};
 use crate::objects::sync::{FfiCallKind, FfiCallOutcome};
@@ -96,8 +94,8 @@ impl FfiUploadResult {
 pub(crate) trait Uplink {
     /// The athlete whose credential the engine holds, `None` when it holds none.
     fn signed_in(&self) -> Option<String>;
-    /// Post the ride's FIT, streamed from its path.
-    fn send_file(&self, ride: &FfiRecordingEntry) -> FfiCallOutcome;
+    /// Post the ride's FIT, streamed from its path, under `external_id`.
+    fn send_file(&self, ride: &FfiRecordingEntry, external_id: &str) -> FfiCallOutcome;
     /// Post a manual entry's body.
     fn send_manual(&self, ride: &FfiRecordingEntry, body: ManualActivityBody) -> FfiCallOutcome;
     /// Set the effort on the activity the upload created.
@@ -107,12 +105,14 @@ pub(crate) trait Uplink {
     /// ride's owner `athlete`.
     fn read_back(&self, athlete: Option<&str>, intervals_id: &str) -> FfiCallOutcome;
     /// Look on intervals.icu for the activity an earlier attempt at the ride
-    /// may have created. `Ok` with an id is that activity, `Ok` with none says
-    /// the server holds none, and anything else is no answer.
+    /// may have created, which carries `external_id`. `Ok` with an id is that
+    /// activity, `Ok` with none says the server holds none, and anything else
+    /// is no answer.
     fn find_landed(
         &self,
         ride: &FfiRecordingEntry,
         manual: Option<&ManualActivityBody>,
+        external_id: &str,
     ) -> FfiCallOutcome;
 }
 
@@ -126,13 +126,13 @@ impl Uplink for Live {
         crate::objects::sync::signed_in_athlete()
     }
 
-    fn send_file(&self, ride: &FfiRecordingEntry) -> FfiCallOutcome {
+    fn send_file(&self, ride: &FfiRecordingEntry, external_id: &str) -> FfiCallOutcome {
         crate::runtime::block_on(crate::objects::sync::send_activity_file(
             ride.athlete_id.clone(),
             ride.fit_path.clone(),
             file_upload_name(ride),
             crate::objects::sync::UploadFields {
-                external_id: external_id_of(ride),
+                external_id: external_id.to_string(),
                 name: upload_name_of(ride),
                 description: ride.notes.clone(),
                 paired_event_id: ride.paired_event_id.map(crate::ffi_types::int_from_wire),
@@ -167,9 +167,10 @@ impl Uplink for Live {
         &self,
         ride: &FfiRecordingEntry,
         manual: Option<&ManualActivityBody>,
+        external_id: &str,
     ) -> FfiCallOutcome {
         let (oldest, newest) = search_window(ride, manual);
-        let (ride_id, manual) = (external_id_of(ride), manual.cloned());
+        let (ride_id, manual) = (external_id.to_string(), manual.cloned());
         crate::runtime::block_on(crate::objects::sync::find_landed_activity(
             ride.athlete_id.clone(),
             oldest,
@@ -188,11 +189,20 @@ pub(crate) const GARMIN_KIND: &str = "garmin";
 
 /// The external id the ride is uploaded under, which is how a look for it and
 /// intervals.icu's own import tell it apart. A Garmin original carries the
-/// Garmin id in the form the import links on; every other ride carries its id.
-fn external_id_of(ride: &FfiRecordingEntry) -> String {
-    match crate::persistence::origin::garmin_id_of_source_key(&ride.id) {
-        Some(garmin_id) if ride.kind == GARMIN_KIND => format!("garmin:{garmin_id}"),
-        _ => ride.id.clone(),
+/// Garmin id its live Garmin holder names, in the form the import links on,
+/// whatever key its row carries; every other ride carries its id.
+fn external_id_of(install: u64, ride: &FfiRecordingEntry) -> String {
+    let garmin_id = if ride.kind == GARMIN_KIND {
+        under(install, |e| {
+            crate::persistence::ride_sources::garmin_id_of(&e.db, &ride.id)
+        })
+        .flatten()
+    } else {
+        None
+    };
+    match garmin_id {
+        Some(garmin_id) => format!("garmin:{garmin_id}"),
+        None => ride.id.clone(),
     }
 }
 
@@ -276,53 +286,20 @@ fn search_window(
     (day_off(-1), day_off(1))
 }
 
-/// A manual entry's body as the entry screen stored it: the request's own
-/// field names, with the times in seconds as the screen measured them.
-#[derive(Deserialize)]
-struct StoredManualBody {
-    #[serde(rename = "type")]
-    activity_type: String,
-    name: String,
-    start_date_local: String,
-    elapsed_time: f64,
-    moving_time: Option<f64>,
-    distance: Option<f64>,
-    total_elevation_gain: Option<f64>,
-    average_heartrate: Option<f64>,
-    description: Option<String>,
-    trainer: Option<bool>,
-    commute: Option<bool>,
-}
-
-impl From<StoredManualBody> for ManualActivityBody {
-    fn from(stored: StoredManualBody) -> Self {
-        ManualActivityBody {
-            activity_type: stored.activity_type,
-            name: stored.name,
-            start_date_local: stored.start_date_local,
-            elapsed_time: stored.elapsed_time.round() as i64,
-            moving_time: stored.moving_time.map(|t| t.round() as i64),
-            distance: stored.distance,
-            total_elevation_gain: stored.total_elevation_gain,
-            average_heartrate: stored.average_heartrate,
-            description: stored.description,
-            trainer: stored.trainer.unwrap_or(false),
-            commute: stored.commute.unwrap_or(false),
-            external_id: None,
+/// The body a manual entry holds, `None` when the device cannot produce it. A
+/// file an earlier build left is read into its row first. It carries the
+/// ride's id as its external id.
+fn read_manual_body(install: u64, ride: &FfiRecordingEntry) -> Option<ManualActivityBody> {
+    under(install, |e| {
+        if e.manual_entry_of(ride).ok().flatten().is_none()
+            && let Some(file) = ride.streams_path.as_deref().map(Path::new)
+        {
+            crate::persistence::manual_entries::adopt_file(&e.db, ride, file);
         }
-    }
-}
-
-/// The body a manual entry holds, `None` when the device cannot produce it.
-/// It carries the ride's id as its external id.
-fn read_manual_body(ride: &FfiRecordingEntry) -> Option<ManualActivityBody> {
-    let path = recording_file(ride.streams_path.as_deref()?)?;
-    let text = std::fs::read_to_string(path).ok()?;
-    let stored: StoredManualBody = serde_json::from_str(&text).ok()?;
-    Some(ManualActivityBody {
-        external_id: Some(ride.id.clone()),
-        ..stored.into()
+        e.manual_entry_of(ride).ok().flatten()
     })
+    .flatten()
+    .map(|entry| ManualActivityBody::from_entry(&entry, &ride.id))
 }
 
 /// The app's documents directory, which the file names a row stores are
@@ -533,7 +510,7 @@ fn upload_ride_under(
 ) -> FfiUploadResult {
     use FfiUploadOutcome as O;
 
-    let Some(ride) = under(install, |e| e.get_recording(id))
+    let Some(ride) = under(install, |e| e.get_recording_as_sent(id))
         .and_then(Result::ok)
         .flatten()
     else {
@@ -573,7 +550,7 @@ fn upload_ride_under(
         FfiUploadResult::with(O::Missing, error.to_string())
     };
     let manual_body = if ride.kind == "manual" {
-        match read_manual_body(&ride) {
+        match read_manual_body(install, &ride) {
             Some(body) => Some(body),
             None => return missing("Manual entry body missing on device"),
         }
@@ -774,7 +751,8 @@ fn send_and_settle(
         .and_then(Result::ok)
         .flatten()
         .unwrap_or(true);
-    let looked = unsettled.then(|| uplink.find_landed(ride, manual_body.as_ref()));
+    let external_id = external_id_of(install, ride);
+    let looked = unsettled.then(|| uplink.find_landed(ride, manual_body.as_ref(), &external_id));
     let verdict = match &looked {
         Some(found) if found.kind == FfiCallKind::Ok && found.id.is_some() => {
             log::info!("veloqrs: [upload] {id} was already on intervals.icu, not sending it again");
@@ -796,7 +774,7 @@ fn send_and_settle(
                 let manual_for_look = manual_body.clone();
                 let answer = match manual_body {
                     Some(body) => uplink.send_manual(ride, body),
-                    None => uplink.send_file(ride),
+                    None => uplink.send_file(ride, &external_id),
                 };
                 // A success with no id says the server took the ride, not which
                 // activity it made, so the server is asked before the ride settles.
@@ -805,7 +783,11 @@ fn send_and_settle(
                 let mut verdict = classify(&answer);
                 let mut named_none = false;
                 if verdict == Verdict::Landed(None) {
-                    verdict = match classify(&uplink.find_landed(ride, manual_for_look.as_ref())) {
+                    verdict = match classify(&uplink.find_landed(
+                        ride,
+                        manual_for_look.as_ref(),
+                        &external_id,
+                    )) {
                         found @ Verdict::Landed(Some(_)) => found,
                         _ => {
                             named_none = true;
@@ -830,7 +812,7 @@ fn send_and_settle(
         Verdict::Landed(intervals_id) => {
             outcome(UploadTransition::Uploaded {
                 install: install_f,
-                intervals_activity_id: intervals_id.clone(),
+                upstream_ref: intervals_id.clone(),
             });
             if let Some(intervals_id) = intervals_id {
                 after_landing(install, ride, &intervals_id, uplink);
@@ -903,7 +885,7 @@ fn send_and_settle(
 fn after_landing(install: u64, ride: &FfiRecordingEntry, intervals_id: &str, uplink: &dyn Uplink) {
     // Read again: the save attaches the provisional key after it inserts the
     // ride, and the schedule can begin the ride in between.
-    let ride = &under(install, |e| e.get_recording(&ride.id))
+    let ride = &under(install, |e| e.get_recording_as_sent(&ride.id))
         .and_then(Result::ok)
         .flatten()
         .unwrap_or_else(|| ride.clone());
@@ -1032,6 +1014,11 @@ fn read_back_verdict(answer: &FfiCallOutcome) -> ReadBack {
 pub(crate) fn sweep(uplink: &dyn Uplink, now_ms: &dyn Fn() -> i64) -> bool {
     let install = crate::persistence::engine_install();
     let mut owed = false;
+    // Before the drain: an entry an earlier build kept as a file becomes a row.
+    if let Some(Err(err)) = under(install, |e| e.adopt_manual_files()) {
+        log::warn!("veloqrs: [upload] could not adopt manual entry files: {err}");
+        owed = true;
+    }
     let mut changed = reconcile_landed(install, &mut owed);
     // Read once: the requests below go under the credential held, so only that
     // athlete's rides are asked about, and with nobody signed in there is
@@ -1112,8 +1099,10 @@ pub(crate) fn offer_garmin_originals(
     queued
 }
 
+/// Every recording as its upload sends it: the athlete each names is the
+/// account its upload goes to.
 fn rows(install: u64) -> Vec<FfiRecordingEntry> {
-    under(install, |e| e.list_recordings())
+    under(install, |e| e.list_recordings_as_sent())
         .and_then(Result::ok)
         .unwrap_or_default()
 }
@@ -1183,13 +1172,16 @@ fn send_owed_efforts(install: u64, athlete: &str, uplink: &dyn Uplink, owed: &mu
 }
 
 /// Read every landed upload back. One the server has, owing nothing, is
-/// deleted with its files; one it answers 404 for parks with its files kept;
-/// anything else is not an answer and waits for the next sweep.
+/// confirmed, and its recording is deleted with its files once no upload of
+/// its ride is left unconfirmed; one it answers 404 for parks with its files
+/// kept; anything else is not an answer and waits for the next sweep.
 ///
 /// A ride whose provisional row has not taken the server's id is left until
 /// it has, since deleting the recording would lose the only record of the
 /// reconcile still owed. One still owing its effort is read back, so a
-/// vanished upload parks, but never deleted: the effort lives only on its row.
+/// vanished upload parks, but never confirmed: the effort lives only on its
+/// row. A confirmed upload is not read back again, and its recording stays
+/// while the ride is owed to another target.
 fn confirm_landed(
     install: u64,
     athlete: &str,
@@ -1208,9 +1200,30 @@ fn confirm_landed(
         let Some(intervals_id) = ride.intervals_activity_id.as_deref() else {
             continue;
         };
+        let confirm = || match under(install, |e| e.confirm_recording_upload(&ride.id, now_ms())) {
+            Some(Ok(may_go)) => may_go,
+            Some(Err(err)) => {
+                log::warn!(
+                    "veloqrs: [upload] could not confirm the upload of {}: {err}",
+                    ride.id
+                );
+                false
+            }
+            None => false,
+        };
+        if let Some(Ok(true)) = under(install, |e| e.recording_upload_confirmed(&ride.id)) {
+            if confirm() {
+                changed |= delete_confirmed(install, &ride.id);
+            }
+            continue;
+        }
         match read_back_verdict(&uplink.read_back(Some(athlete), intervals_id)) {
             ReadBack::Present if ride.rpe.is_some() && !ride.rpe_sent => {}
-            ReadBack::Present => changed |= delete_confirmed(install, &ride.id, athlete),
+            ReadBack::Present => {
+                if confirm() {
+                    changed |= delete_confirmed(install, &ride.id);
+                }
+            }
             ReadBack::Gone => {
                 let rejected = UploadTransition::Rejected {
                     install: install as f64,
@@ -1233,8 +1246,8 @@ fn confirm_landed(
 /// Delete a confirmed ride and then the files its row named. The row goes
 /// first: a file left behind by a failed removal is an orphan, while a row
 /// left pointing at a deleted file would read as a ride whose FIT went missing.
-fn delete_confirmed(install: u64, id: &str, athlete: &str) -> bool {
-    let Some(Ok(Some(ride))) = under(install, |e| e.delete_own_recording(id, Some(athlete))) else {
+fn delete_confirmed(install: u64, id: &str) -> bool {
+    let Some(Ok(Some(ride))) = under(install, |e| e.delete_recording(id)) else {
         return false;
     };
     for stored in std::iter::once(ride.fit_path.as_str()).chain(ride.streams_path.as_deref()) {

@@ -10,20 +10,24 @@
  * says so. Every other empty case reads as it did.
  */
 
-import { FfiSyncErrorReason, SyncState } from 'veloqrs';
+import { FfiSourceKind, FfiSyncErrorReason, SyncState, type FfiSourceFailure } from 'veloqrs';
 
 import { feedEmptyState } from '@/features/home/lib/feedEmptyState';
 
 const base = {
   storedCount: 0,
   syncState: SyncState.Idle as SyncState | undefined,
-  lastErrorReason: null as FfiSyncErrorReason | null,
+  failed: [] as FfiSourceFailure[],
   isError: false,
   isLoading: false,
   retryAtMs: null as number | null,
   hasFilter: false,
   engine: 'ready' as const,
 };
+
+function from(kind: FfiSourceKind, reason: FfiSyncErrorReason): FfiSourceFailure {
+  return { kind, reason };
+}
 
 describe('what an empty feed shows', () => {
   it('stands by while a first sync is filling an empty library', () => {
@@ -119,9 +123,12 @@ describe('why an empty library is empty', () => {
   });
 
   it('says the sync is paused when intervals.icu asked it to wait', () => {
-    expect(feedEmptyState({ ...base, lastErrorReason: FfiSyncErrorReason.RateLimited })).toBe(
-      'paused'
-    );
+    expect(
+      feedEmptyState({
+        ...base,
+        failed: [from(FfiSourceKind.Intervals, FfiSyncErrorReason.RateLimited)],
+      })
+    ).toBe('paused');
   });
 
   it('asks for a sign in when the engine has parked on a refused credential', () => {
@@ -129,17 +136,30 @@ describe('why an empty library is empty', () => {
   });
 
   it('asks for a sign in when the last sync was refused for its login', () => {
-    expect(feedEmptyState({ ...base, lastErrorReason: FfiSyncErrorReason.Unauthorized })).toBe(
-      'authExpired'
-    );
+    expect(
+      feedEmptyState({
+        ...base,
+        failed: [from(FfiSourceKind.Intervals, FfiSyncErrorReason.Unauthorized)],
+      })
+    ).toBe('authExpired');
   });
 
   it('says the sync failed when it settled with an error and stored nothing', () => {
-    expect(feedEmptyState({ ...base, lastErrorReason: FfiSyncErrorReason.Server })).toBe('failed');
+    expect(
+      feedEmptyState({
+        ...base,
+        failed: [from(FfiSourceKind.Intervals, FfiSyncErrorReason.Server)],
+      })
+    ).toBe('failed');
   });
 
   it('says the sync failed when it never reached intervals.icu', () => {
-    expect(feedEmptyState({ ...base, lastErrorReason: FfiSyncErrorReason.Network })).toBe('failed');
+    expect(
+      feedEmptyState({
+        ...base,
+        failed: [from(FfiSourceKind.Intervals, FfiSyncErrorReason.Network)],
+      })
+    ).toBe('failed');
   });
 
   it('stands by over a stale error once a new sync is running', () => {
@@ -147,7 +167,7 @@ describe('why an empty library is empty', () => {
       feedEmptyState({
         ...base,
         syncState: SyncState.Syncing,
-        lastErrorReason: FfiSyncErrorReason.Network,
+        failed: [from(FfiSourceKind.Intervals, FfiSyncErrorReason.Network)],
       })
     ).toBe('standby');
   });
@@ -156,7 +176,11 @@ describe('why an empty library is empty', () => {
     // The library may hold rows the read has not returned yet, and naming a
     // failure over them would flash a cause that is not true.
     expect(
-      feedEmptyState({ ...base, isLoading: true, lastErrorReason: FfiSyncErrorReason.Network })
+      feedEmptyState({
+        ...base,
+        isLoading: true,
+        failed: [from(FfiSourceKind.Intervals, FfiSyncErrorReason.Network)],
+      })
     ).toBe('skeletons');
   });
 
@@ -166,7 +190,7 @@ describe('why an empty library is empty', () => {
         ...base,
         storedCount: 12,
         syncState: SyncState.AuthExpired,
-        lastErrorReason: FfiSyncErrorReason.Unauthorized,
+        failed: [from(FfiSourceKind.Intervals, FfiSyncErrorReason.Unauthorized)],
       })
     ).toBe('none');
   });
@@ -177,8 +201,25 @@ describe('why an empty library is empty', () => {
         ...base,
         hasFilter: true,
         syncState: SyncState.Paused,
-        lastErrorReason: FfiSyncErrorReason.Network,
+        failed: [from(FfiSourceKind.Intervals, FfiSyncErrorReason.Network)],
       })
     ).toBe('empty');
+  });
+
+  it('reads a failed Garmin pull as a failure, not a refused intervals.icu login', () => {
+    const garmin = [from(FfiSourceKind.Garmin, FfiSyncErrorReason.Unauthorized)];
+    expect(feedEmptyState({ ...base, failed: garmin })).toBe('failed');
+  });
+
+  it('reads a Garmin-only library with no failure as empty', () => {
+    expect(feedEmptyState({ ...base })).toBe('empty');
+  });
+
+  it('reads a refused intervals.icu login beside a failed Garmin pull as a refused login', () => {
+    const both = [
+      from(FfiSourceKind.Garmin, FfiSyncErrorReason.Network),
+      from(FfiSourceKind.Intervals, FfiSyncErrorReason.Unauthorized),
+    ];
+    expect(feedEmptyState({ ...base, failed: both })).toBe('authExpired');
   });
 });

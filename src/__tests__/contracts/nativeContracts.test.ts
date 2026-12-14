@@ -2479,15 +2479,23 @@ const SETS: SetContract[] = [
   },
   ...(
     [
-      ['HealthSessionPayload', 'HealthSession'],
-      ['HealthSamplePayload', 'HealthSample'],
-      ['HealthLapPayload', 'HealthLap'],
+      // The engine's `samples` is the joined shape, which the reader no longer sends, the
+      // store holds no zone offset for a workout's end, and a lap's distance is worked out
+      // by the engine from the series.
+      ['HealthSessionPayload', 'HealthSession', ['samples', 'endUtcOffsetSecs']],
+      ['HealthDevicePayload', 'HealthDevice', []],
+      ['HealthRoutePointPayload', 'HealthRoutePoint', []],
+      ['HealthReadingPayload', 'HealthReading', []],
+      ['HealthCadencePayload', 'HealthCadenceReading', []],
+      ['HealthDistancePayload', 'HealthDistance', []],
+      ['HealthLapPayload', 'HealthLap', ['distance']],
     ] as const
-  ).map(([swift, rust]) => ({
-    agree: `every field of the Apple Health ${swift} Swift encodes is a ${rust} field the engine reads`,
+  ).map(([swift, rust, unsent]) => ({
+    agree: `every field of the Apple Health ${swift} Swift encodes is a ${rust} field the engine reads, and every ${rust} field but ${unsent.join(', ') || 'none'} is sent`,
     mode: 'equal' as const,
     a: () => healthPayloadFields(swift),
-    b: () => healthSessionFields(rust),
+    b: () =>
+      healthSessionFields(rust).filter((field) => !(unsent as readonly string[]).includes(field)),
   })),
   {
     agree: 'every sport word the Apple Health reader writes is one the engine maps to a sport',

@@ -30,6 +30,12 @@ fn a_synced_upload_that_disappears_can_retry_without_another_local_copy() {
         [],
     )
     .unwrap();
+    conn.execute(
+        "INSERT INTO ride_uploads (activity_id, target, state, upstream_ref, linked)
+         VALUES ('local-recording', 'intervals', 'uploaded', 'i-old', 1)",
+        [],
+    )
+    .unwrap();
 
     assert!(engine.record_upload("local-recording", "i-old").unwrap());
     let canonical = engine
@@ -59,14 +65,21 @@ fn a_synced_upload_that_disappears_can_retry_without_another_local_copy() {
 
     let landed = UploadTransition::Uploaded {
         install: 0.0,
-        intervals_activity_id: Some("i-new".to_string()),
+        upstream_ref: Some("i-new".to_string()),
     };
     for transition in [UploadTransition::Requeue, UploadTransition::Begin, landed] {
         let answer = engine.transition_recording("r1", &transition, 0).unwrap();
         assert!(answer.applied, "{transition:?} was refused: {answer:?}");
     }
-    assert!(engine.record_upload(&canonical, "i-new").unwrap());
-    engine.set_recording_reconciled("r1").unwrap();
+    // The landing linked the stored row in the same write, so there is
+    // nothing left for a reconcile to write.
+    assert!(
+        engine
+            .get_recording("r1")
+            .unwrap()
+            .unwrap()
+            .engine_reconciled
+    );
     assert!(!engine.record_upload(&canonical, "i-new").unwrap());
     assert_eq!(engine.activity_count(), 1);
     assert_eq!(
@@ -109,8 +122,13 @@ fn a_kept_provisional_duplicate_leaves_the_recording_unreconciled() {
         .unwrap();
     let conn = Connection::open(&path).unwrap();
     conn.execute(
-        "UPDATE activities SET intervals_id = CASE id WHEN 'server' THEN 'i-9' END
-         WHERE id IN ('prov', 'server')",
+        "DELETE FROM ride_sources WHERE activity_id = 'prov' AND kind = 'intervals'",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+         VALUES ('server', 'intervals', 'i-9', 0)",
         [],
     )
     .unwrap();

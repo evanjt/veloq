@@ -6,9 +6,10 @@
 //! `persistence::strength_live`, so a phone and a linked browser that edit at
 //! once each see the other's change whole or not at all.
 
-use super::error::{VeloqError, with_engine, with_reader};
 use super::strength::StrengthManager;
+use crate::error::{VeloqError, with_engine, with_reader};
 use crate::persistence::PersistentEngine;
+use crate::persistence::exercise_usage::{LastTime, last_time};
 use crate::persistence::strength_live::{LiveEdit, LiveError, LiveOutcome, StartFrom, read_live};
 use crate::persistence::strength_saved::{
     SavedError, SavedWorkout, removed_workouts, saved_workouts,
@@ -26,6 +27,7 @@ use crate::{
     FfiStrengthStartData, FfiStrengthStartGroup, FfiStrengthStartKind,
 };
 use rusqlite::Connection;
+use std::collections::HashMap;
 
 const SECONDS_PER_DAY: i64 = 86_400;
 
@@ -43,6 +45,12 @@ impl From<LiveError> for VeloqError {
                 msg: error.to_string(),
             },
             LiveError::LiveSessionExists => VeloqError::Busy {
+                msg: error.to_string(),
+            },
+            LiveError::SetDone => VeloqError::Refused {
+                msg: error.to_string(),
+            },
+            LiveError::InvalidValue | LiveError::NothingToRecord => VeloqError::ParseError {
                 msg: error.to_string(),
             },
             LiveError::Sql(msg) => VeloqError::database(msg),
@@ -74,70 +82,127 @@ pub(crate) fn done_volume(exercise: &FfiLiveStrengthExercise, unit: WeightUnit) 
     display_weight(kilograms, unit)
 }
 
+/// The live session as a screen reads it. Each distinct exercise asks `last_time` once, with
+/// `now` the workout's start, else its creation, so a read repeated later gives the same days.
 pub(crate) fn session_to_ffi(
     session: &StrengthSession,
     unit: WeightUnit,
-) -> FfiLiveStrengthSession {
-    FfiLiveStrengthSession {
+    conn: &Connection,
+) -> rusqlite::Result<FfiLiveStrengthSession> {
+    let now = session.started_at.unwrap_or(session.created_at);
+    let mut seen: HashMap<(u16, Option<u16>), Option<LastTime>> = HashMap::new();
+    for exercise in &session.exercises {
+        let key = (exercise.exercise_category, exercise.exercise_name);
+        if let std::collections::hash_map::Entry::Vacant(slot) = seen.entry(key) {
+            slot.insert(last_time(conn, key.0, key.1, now)?);
+        }
+    }
+    let exercises = session
+        .exercises
+        .iter()
+        .enumerate()
+        .map(|(index, exercise)| {
+            let key = (exercise.exercise_category, exercise.exercise_name);
+            let last = seen.get(&key).and_then(Option::as_ref);
+            let entry = exercise
+                .exercise_name
+                .and_then(|name| catalogue::lookup(exercise.exercise_category, name));
+            let any_reps = exercise.sets.iter().any(|set| set.reps.is_some());
+            let any_duration = exercise.sets.iter().any(|set| set.duration_secs.is_some());
+            let any_weight = exercise
+                .sets
+                .iter()
+                .any(|set| set.weight_kg.is_some_and(|kg| kg > 0.0));
+            let mut working = 0_u32;
+            let sets = exercise
+                .sets
+                .iter()
+                .map(|set| {
+                    let working_no = (!set.warm_up).then(|| {
+                        working += 1;
+                        working
+                    });
+                    let before = working_no
+                        .and_then(|no| last.and_then(|last| last.sets.get(no as usize - 1)));
+                    FfiLiveStrengthSet {
+                        reps: set.reps,
+                        weight_kg: set.weight_kg,
+                        display_weight: set.weight_kg.map(|kg| display_weight(kg, unit)),
+                        duration_secs: set.duration_secs,
+                        side: set.side.clone(),
+                        warm_up: set.warm_up,
+                        done: set.done,
+                        needs_value: set.reps.is_none() && set.duration_secs.is_none(),
+                        working_no,
+                        last_reps: before.and_then(|set| set.reps),
+                        last_display_weight: before
+                            .and_then(|set| set.weight_kg)
+                            .map(|kg| display_weight(kg, unit)),
+                        last_duration_secs: before.and_then(|set| set.duration_secs),
+                    }
+                })
+                .collect();
+            FfiLiveStrengthExercise {
+                category: exercise.exercise_category,
+                name: exercise.exercise_name,
+                label_key: entry.map_or_else(String::new, |e| e.label_key.to_string()),
+                display_name: crate::strength::muscles::exercise_display_name(
+                    exercise.exercise_category,
+                    exercise.exercise_name,
+                ),
+                equipment: entry.map_or("other", |e| e.equipment.slug()).to_string(),
+                one_sided: entry.is_some_and(|e| e.one_sided),
+                group_no: exercise.group_no,
+                rest_secs: exercise.rest_secs,
+                sets,
+                last_days_ago: last.map(|last| last.days_ago),
+                weighted: any_weight
+                    || entry.is_some_and(|e| e.equipment != catalogue::Equipment::Bodyweight),
+                timed: !any_reps
+                    && (any_duration
+                        || catalogue::is_hold(exercise.exercise_category, exercise.exercise_name)),
+                rest_after_secs: session.rest_secs_after(index as u32),
+            }
+        })
+        .collect();
+    Ok(FfiLiveStrengthSession {
         id: session.id.clone(),
         weight_unit: unit,
         begun: session.started_at.is_some(),
         started_at: session.started_at.map(|at| at as f64),
-        exercises: session
-            .exercises
-            .iter()
-            .map(|exercise| {
-                let entry = exercise
-                    .exercise_name
-                    .and_then(|name| catalogue::lookup(exercise.exercise_category, name));
-                FfiLiveStrengthExercise {
-                    category: exercise.exercise_category,
-                    name: exercise.exercise_name,
-                    label_key: entry.map_or_else(String::new, |e| e.label_key.to_string()),
-                    display_name: crate::strength::muscles::exercise_display_name(
-                        exercise.exercise_category,
-                        exercise.exercise_name,
-                    ),
-                    equipment: entry.map_or("other", |e| e.equipment.slug()).to_string(),
-                    one_sided: entry.is_some_and(|e| e.one_sided),
-                    group_no: exercise.group_no,
-                    rest_secs: exercise.rest_secs,
-                    sets: exercise
-                        .sets
-                        .iter()
-                        .map(|set| FfiLiveStrengthSet {
-                            reps: set.reps,
-                            weight_kg: set.weight_kg,
-                            display_weight: set.weight_kg.map(|kg| display_weight(kg, unit)),
-                            duration_secs: set.duration_secs,
-                            side: set.side.clone(),
-                            warm_up: set.warm_up,
-                            done: set.done,
-                        })
-                        .collect(),
-                }
-            })
-            .collect(),
+        exercises,
         groups: session
             .groups
             .iter()
             .map(|group| FfiLiveStrengthGroup {
                 group_no: group.group_no,
                 rest_secs: group.rest_secs,
+                rest_after_secs: session
+                    .exercises
+                    .iter()
+                    .position(|exercise| exercise.group_no == Some(group.group_no))
+                    .map_or(group.rest_secs, |first| {
+                        session.rest_secs_after(first as u32)
+                    }),
             })
             .collect(),
         current_exercise: session.current_exercise,
         current_set: session.current_set,
         rest_started_at: session.rest_started_at.map(|at| at as f64),
         notes: session.notes.clone(),
-    }
+    })
 }
 
-fn outcome_to_ffi(outcome: LiveOutcome, unit: WeightUnit) -> FfiLiveStrengthOutcome {
-    FfiLiveStrengthOutcome {
-        session: session_to_ffi(&outcome.session, unit),
+fn outcome_to_ffi(
+    outcome: LiveOutcome,
+    unit: WeightUnit,
+    conn: &Connection,
+) -> rusqlite::Result<FfiLiveStrengthOutcome> {
+    Ok(FfiLiveStrengthOutcome {
+        session: session_to_ffi(&outcome.session, unit, conn)?,
         prefilled_days_ago: outcome.prefilled_days_ago,
-    }
+        carried_to: outcome.carried_to,
+    })
 }
 
 fn missing(kind: FfiLiveEditKind, field: &str) -> VeloqError {
@@ -346,8 +411,8 @@ pub(crate) fn edit_session(
     let change = live_edit(edit, unit)?;
     engine
         .edit_live_strength_session(&change, now)
-        .map(|outcome| outcome_to_ffi(outcome, unit))
         .map_err(VeloqError::from)
+        .and_then(|outcome| outcome_to_ffi(outcome, unit, &engine.db).map_err(database))
 }
 
 /// One heart rate reading for the live session. True when it was kept: a
@@ -393,10 +458,12 @@ fn start_session(
                     },
                 })?,
         };
-    Ok(session_to_ffi(
+    session_to_ffi(
         &started,
         engine.athlete_weight_unit().map_err(database)?,
-    ))
+        &engine.db,
+    )
+    .map_err(database)
 }
 
 #[uniffi::export]
@@ -420,8 +487,9 @@ impl StrengthManager {
         with_reader(|conn| {
             let unit = athlete_weight_unit_on(conn).map_err(database)?;
             read_live(conn)
-                .map(|found| found.as_ref().map(|session| session_to_ffi(session, unit)))
-                .map_err(database)
+                .map_err(database)?
+                .map(|session| session_to_ffi(&session, unit, conn).map_err(database))
+                .transpose()
         })?
     }
 
@@ -437,7 +505,7 @@ impl StrengthManager {
     }
 
     /// Start the live session from nothing, a session, a library activity or a
-    /// saved workout, prepared with nothing done. Refused while one is live.
+    /// saved workout, begun at `now` with nothing done. Refused while one is live.
     fn start_live_strength_session(
         &self,
         kind: FfiStrengthStartKind,
@@ -459,10 +527,12 @@ impl StrengthManager {
         with_engine(|engine| {
             let started =
                 engine.start_live_strength_session(&StartFrom::Plan(lines), now as i64)?;
-            Ok(session_to_ffi(
+            session_to_ffi(
                 &started,
                 engine.athlete_weight_unit().map_err(database)?,
-            ))
+                &engine.db,
+            )
+            .map_err(database)
         })?
     }
 
@@ -477,8 +547,8 @@ impl StrengthManager {
     }
 
     /// Keep one heart rate reading, taken at `now` epoch seconds, on the live
-    /// session. Answers whether it was kept; a reading with no begun session
-    /// live, or that is no heart rate, is dropped.
+    /// session. Answers whether it was kept; a reading with no live session,
+    /// one stored before its start began it, or that is no heart rate, is dropped.
     fn record_live_heart_rate(&self, bpm: u32, now: f64) -> Result<bool, VeloqError> {
         with_engine(|engine| record_heart_rate(engine, bpm, now as i64))?
     }
@@ -500,6 +570,8 @@ mod tests {
     const NOW: i64 = 1_800_000_000;
     const BENCH: (u16, u16) = (0, 1);
     const ROW: (u16, u16) = (23, 2);
+    const SIT_UP: (u16, u16) = (27, 37);
+    const PLANK: (u16, u16) = (19, 43);
 
     fn engine() -> (TempDir, PersistentEngine) {
         let dir = TempDir::new().unwrap();
@@ -550,6 +622,299 @@ mod tests {
         engine.store_exercise_sets(id, sets).unwrap();
     }
 
+    fn live_read(engine: &PersistentEngine) -> FfiLiveStrengthSession {
+        let session = engine.live_strength_session().unwrap().unwrap();
+        session_to_ffi(&session, WeightUnit::Kilogram, &engine.db).unwrap()
+    }
+
+    fn apply(engine: &PersistentEngine, edit: LiveEdit) {
+        engine.edit_live_strength_session(&edit, NOW).unwrap();
+    }
+
+    /// Add the exercise, and a first set when it comes with none.
+    fn add_exercise(engine: &PersistentEngine, exercise: (u16, u16)) {
+        apply(
+            engine,
+            LiveEdit::AddExercise {
+                category: exercise.0,
+                name: Some(exercise.1),
+            },
+        );
+        let index = engine
+            .live_strength_session()
+            .unwrap()
+            .unwrap()
+            .exercises
+            .len() as u32
+            - 1;
+        let sets = live_read(engine).exercises[index as usize].sets.len();
+        if sets == 0 {
+            apply(
+                engine,
+                LiveEdit::AddSet {
+                    exercise: index,
+                    after: None,
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn each_set_reads_last_time_s_figure_by_working_set_index() {
+        let (_dir, engine) = engine();
+        watch_session(
+            &engine,
+            "earlier",
+            NOW - 3 * DAY,
+            &[
+                logged(0, BENCH, 10, 40.0),
+                logged(1, BENCH, 8, 45.0),
+                logged(2, BENCH, 6, 50.0),
+            ],
+        );
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        add_exercise(&engine, BENCH);
+        apply(
+            &engine,
+            LiveEdit::AddSet {
+                exercise: 0,
+                after: None,
+            },
+        );
+
+        let read = live_read(&engine);
+        let lift = &read.exercises[0];
+        assert_eq!(lift.last_days_ago, Some(3));
+        let last: Vec<_> = lift
+            .sets
+            .iter()
+            .map(|set| (set.working_no, set.last_reps, set.last_display_weight))
+            .collect();
+        assert_eq!(
+            last,
+            [
+                (Some(1), Some(10), Some(40.0)),
+                (Some(2), Some(8), Some(45.0)),
+                (Some(3), Some(6), Some(50.0)),
+                (Some(4), None, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_bodyweight_lift_reads_unweighted_until_a_set_carries_weight() {
+        let (_dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        add_exercise(&engine, SIT_UP);
+        add_exercise(&engine, BENCH);
+        apply(
+            &engine,
+            LiveEdit::AddExercise {
+                category: 60_000,
+                name: None,
+            },
+        );
+        apply(
+            &engine,
+            LiveEdit::AddSet {
+                exercise: 2,
+                after: None,
+            },
+        );
+        let read = live_read(&engine);
+        assert_eq!(read.exercises[0].equipment, "bodyweight");
+        assert!(!read.exercises[0].weighted);
+        assert!(read.exercises[1].weighted);
+        assert!(!read.exercises[2].weighted);
+        assert_eq!(read.exercises[0].last_days_ago, None);
+
+        apply(
+            &engine,
+            LiveEdit::SetWeight {
+                exercise: 0,
+                set: 0,
+                value: Some(10.0),
+            },
+        );
+        apply(
+            &engine,
+            LiveEdit::SetWeight {
+                exercise: 2,
+                set: 0,
+                value: Some(10.0),
+            },
+        );
+        let read = live_read(&engine);
+        assert!(read.exercises[0].weighted);
+        assert!(read.exercises[2].weighted);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_first_time_plank_reads_timed() {
+        let (_dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        add_exercise(&engine, PLANK);
+        add_exercise(&engine, BENCH);
+        let read = live_read(&engine);
+        assert!(read.exercises[0].timed);
+        assert!(!read.exercises[1].timed);
+
+        apply(
+            &engine,
+            LiveEdit::SetReps {
+                exercise: 0,
+                set: 0,
+                value: Some(5),
+            },
+        );
+        assert!(!live_read(&engine).exercises[0].timed);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_lift_with_durations_and_no_reps_reads_timed() {
+        let (_dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        add_exercise(&engine, BENCH);
+        apply(
+            &engine,
+            LiveEdit::SetDuration {
+                exercise: 0,
+                set: 0,
+                value: Some(30.0),
+            },
+        );
+        assert!(live_read(&engine).exercises[0].timed);
+        apply(
+            &engine,
+            LiveEdit::SetReps {
+                exercise: 0,
+                set: 0,
+                value: Some(8),
+            },
+        );
+        assert!(!live_read(&engine).exercises[0].timed);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn warm_ups_take_no_working_number() {
+        let (_dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        add_exercise(&engine, BENCH);
+        for _ in 0..2 {
+            apply(
+                &engine,
+                LiveEdit::AddSet {
+                    exercise: 0,
+                    after: None,
+                },
+            );
+        }
+        assert_eq!(live_read(&engine).exercises[0].sets.len(), 3);
+        apply(
+            &engine,
+            LiveEdit::SetWarmUp {
+                exercise: 0,
+                set: 0,
+                warm_up: true,
+            },
+        );
+        let numbers: Vec<_> = live_read(&engine).exercises[0]
+            .sets
+            .iter()
+            .map(|set| set.working_no)
+            .collect();
+        assert_eq!(numbers, [None, Some(1), Some(2)]);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_lift_added_mid_workout_reads_its_last_time() {
+        let (_dir, engine) = engine();
+        watch_session(
+            &engine,
+            "earlier",
+            NOW - 5 * DAY,
+            &[logged(0, ROW, 12, 30.0)],
+        );
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        add_exercise(&engine, BENCH);
+        assert_eq!(live_read(&engine).exercises[0].last_days_ago, None);
+        add_exercise(&engine, ROW);
+        let read = live_read(&engine);
+        assert_eq!(read.exercises[1].last_days_ago, Some(5));
+        assert_eq!(read.exercises[1].sets[0].last_reps, Some(12));
+        assert_eq!(read.exercises[0].last_days_ago, None);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_rest_that_applies_is_the_groups_else_the_lifts_and_none_when_off() {
+        let (_dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        add_exercise(&engine, BENCH);
+        add_exercise(&engine, ROW);
+        add_exercise(&engine, SIT_UP);
+        apply(
+            &engine,
+            LiveEdit::Group {
+                exercise: 1,
+                onto: 0,
+            },
+        );
+        apply(
+            &engine,
+            LiveEdit::ExerciseRest {
+                exercise: 0,
+                secs: Some(60),
+            },
+        );
+        apply(
+            &engine,
+            LiveEdit::ExerciseRest {
+                exercise: 2,
+                secs: Some(45),
+            },
+        );
+        let group = live_read(&engine).exercises[0].group_no.unwrap();
+        apply(
+            &engine,
+            LiveEdit::GroupRest {
+                group_no: group,
+                secs: Some(120),
+            },
+        );
+        let read = live_read(&engine);
+        assert_eq!(read.exercises[0].rest_after_secs, Some(120));
+        assert_eq!(read.exercises[1].rest_after_secs, Some(120));
+        assert_eq!(read.exercises[2].rest_after_secs, Some(45));
+        assert_eq!(read.groups[0].rest_after_secs, Some(120));
+        apply(
+            &engine,
+            LiveEdit::ExerciseRest {
+                exercise: 2,
+                secs: None,
+            },
+        );
+        assert_eq!(live_read(&engine).exercises[2].rest_after_secs, None);
+    }
+
     #[test]
     fn an_edit_that_lacks_a_field_its_kind_reads_is_refused_naming_it() {
         let refused =
@@ -583,6 +948,90 @@ mod tests {
                 direction: -1
             }
         );
+    }
+
+    #[test]
+    fn a_set_with_nothing_to_record_needs_a_value_and_its_tick_is_a_refusal() {
+        let (_dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        add_exercise(&engine, BENCH);
+        assert!(live_read(&engine).exercises[0].sets[0].needs_value);
+
+        let mut tick = edit(FfiLiveEditKind::CompleteSet);
+        tick.exercise = Some(0);
+        tick.set = Some(0);
+        let refused = edit_session(&engine, &tick, NOW).unwrap_err();
+        assert!(
+            matches!(&refused, VeloqError::ParseError { msg } if msg.contains("no reps or time")),
+            "{refused:?}"
+        );
+        assert!(!live_read(&engine).exercises[0].sets[0].done);
+
+        let mut reps = edit(FfiLiveEditKind::SetReps);
+        reps.exercise = Some(0);
+        reps.set = Some(0);
+        reps.value = Some(8.0);
+        let outcome = edit_session(&engine, &reps, NOW).unwrap();
+        assert!(!outcome.session.exercises[0].sets[0].needs_value);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_change_answers_the_index_of_each_set_it_carried_to() {
+        let (_dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        add_exercise(&engine, BENCH);
+        apply(
+            &engine,
+            LiveEdit::AddSet {
+                exercise: 0,
+                after: None,
+            },
+        );
+
+        let mut reps = edit(FfiLiveEditKind::SetReps);
+        reps.exercise = Some(0);
+        reps.set = Some(0);
+        reps.value = Some(8.0);
+        let outcome = edit_session(&engine, &reps, NOW).unwrap();
+        assert_eq!(outcome.carried_to, vec![1]);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_zero_count_or_a_negative_weight_is_refused_and_the_set_keeps_its_value() {
+        let (_dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        add_exercise(&engine, BENCH);
+
+        let mut reps = edit(FfiLiveEditKind::SetReps);
+        reps.exercise = Some(0);
+        reps.set = Some(0);
+        reps.value = Some(8.0);
+        edit_session(&engine, &reps, NOW).unwrap();
+
+        reps.value = Some(0.0);
+        assert!(matches!(
+            edit_session(&engine, &reps, NOW),
+            Err(VeloqError::ParseError { .. })
+        ));
+
+        let mut weight = edit(FfiLiveEditKind::SetWeight);
+        weight.exercise = Some(0);
+        weight.set = Some(0);
+        weight.value = Some(-5.0);
+        assert!(matches!(
+            edit_session(&engine, &weight, NOW),
+            Err(VeloqError::ParseError { .. })
+        ));
+        assert_eq!(live_read(&engine).exercises[0].sets[0].reps, Some(8));
+        assert_eq!(live_read(&engine).exercises[0].sets[0].weight_kg, None);
     }
 
     #[test]
@@ -660,7 +1109,7 @@ mod tests {
         assert_eq!(started.exercises.len(), 2);
         assert_eq!(started.exercises[0].equipment, "barbell");
         assert_eq!(started.exercises[0].sets.len(), 2);
-        assert!(!started.begun);
+        assert!(started.begun);
         assert!(start_data(&engine.db, NOW).unwrap().live);
 
         let mut plus = edit(FfiLiveEditKind::AddSet);
@@ -668,7 +1117,7 @@ mod tests {
         plus.set = Some(0);
         let outcome = engine
             .edit_live_strength_session(&live_edit(&plus, WeightUnit::Kilogram).unwrap(), NOW)
-            .map(|outcome| outcome_to_ffi(outcome, WeightUnit::Kilogram))
+            .map(|outcome| outcome_to_ffi(outcome, WeightUnit::Kilogram, &engine.db).unwrap())
             .unwrap();
         assert_eq!(outcome.session.exercises[0].sets.len(), 3);
 
@@ -678,7 +1127,7 @@ mod tests {
         step.value = Some(-1.0);
         let outcome = engine
             .edit_live_strength_session(&live_edit(&step, WeightUnit::Kilogram).unwrap(), NOW)
-            .map(|outcome| outcome_to_ffi(outcome, WeightUnit::Kilogram))
+            .map(|outcome| outcome_to_ffi(outcome, WeightUnit::Kilogram, &engine.db).unwrap())
             .unwrap();
         let weights: Vec<_> = outcome.session.exercises[0]
             .sets
@@ -689,15 +1138,10 @@ mod tests {
     }
 
     #[test]
-    fn a_reading_after_begin_reaches_the_saved_session_and_its_fit_rows() {
+    fn a_reading_after_start_reaches_the_saved_session_and_its_fit_rows() {
         let (_dir, engine) = engine();
         engine
             .start_live_strength_session(&StartFrom::Blank, NOW)
-            .unwrap();
-        assert!(!record_heart_rate(&engine, 100, NOW + 1).unwrap());
-
-        engine
-            .edit_live_strength_session(&LiveEdit::Begin, NOW)
             .unwrap();
         assert!(record_heart_rate(&engine, 100, NOW + 1).unwrap());
         assert!(record_heart_rate(&engine, 120, NOW + 2).unwrap());
@@ -758,7 +1202,7 @@ mod tests {
             &[logged(0, BENCH, 10, 40.0), logged(1, BENCH, 10, 40.0)],
         );
         engine
-            .set_setting("veloq-resolved-unit-system", "imperial")
+            .set_setting("veloq-unit-preference", "imperial")
             .unwrap();
         let started = start_session(
             &engine,
@@ -801,7 +1245,7 @@ mod tests {
         assert!((set.weight_kg.unwrap() - 61.234_9).abs() < 1e-3);
 
         engine
-            .set_setting("veloq-resolved-unit-system", "metric")
+            .set_setting("veloq-unit-preference", "metric")
             .unwrap();
         let metric = edit_session(&engine, &entered, NOW).unwrap();
         assert_eq!(metric.session.weight_unit, WeightUnit::Kilogram);
@@ -835,5 +1279,42 @@ mod tests {
             start_session(&engine, FfiStrengthStartKind::Blank, None, NOW + 1),
             Err(VeloqError::Busy { .. })
         ));
+    }
+
+    #[test]
+    fn selecting_a_done_set_through_the_recorder_is_refused_and_changes_nothing() {
+        let (_dir, engine) = engine();
+        start_session(&engine, FfiStrengthStartKind::Blank, None, NOW).unwrap();
+        for change in [
+            LiveEdit::AddExercise {
+                category: BENCH.0,
+                name: Some(BENCH.1),
+            },
+            LiveEdit::AddSet {
+                exercise: 0,
+                after: None,
+            },
+            LiveEdit::SetReps {
+                exercise: 0,
+                set: 0,
+                value: Some(8),
+            },
+            LiveEdit::CompleteSet {
+                exercise: 0,
+                set: 0,
+            },
+        ] {
+            engine.edit_live_strength_session(&change, NOW + 1).unwrap();
+        }
+        let before = engine.live_strength_session().unwrap();
+
+        let mut select = edit(FfiLiveEditKind::SelectSet);
+        select.exercise = Some(0);
+        select.set = Some(0);
+        assert!(matches!(
+            edit_session(&engine, &select, NOW + 2),
+            Err(VeloqError::Refused { .. })
+        ));
+        assert_eq!(engine.live_strength_session().unwrap(), before);
     }
 }

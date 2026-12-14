@@ -229,6 +229,30 @@ jest.mock('@/features/recording', () =>
   ])
 );
 
+// The picker imports its gate and its permission read from their own modules rather than through
+// the barrel, so the gating suite stands them in there too.
+jest.mock('@/features/recording/hooks/useCanRecord', () =>
+  require('../__shared__/moduleVariants').variants('@/features/recording/hooks/useCanRecord', [
+    () => jest.requireActual('@/features/recording/hooks/useCanRecord'),
+    () => ({ useCanRecord: () => mockCanRecord() }),
+  ])
+);
+
+jest.mock('@/features/recording/components/RecordingGate', () =>
+  require('../__shared__/moduleVariants').variants(
+    '@/features/recording/components/RecordingGate',
+    [
+      () => jest.requireActual('@/features/recording/components/RecordingGate'),
+      () => ({
+        RecordingGate: (props: object) => {
+          mockGate(props);
+          return null;
+        },
+      }),
+    ]
+  )
+);
+
 jest.mock('@/features/recording/components/RecordingMap', () =>
   require('../__shared__/moduleVariants').variants('@/features/recording/components/RecordingMap', [
     () => ({
@@ -367,6 +391,8 @@ describe('recordEntryScreen', () => {
     useVariant('@/shared/app/sheetRequest', 0);
     useVariant('expo-router', 0);
     useVariant('@/features/recording', 0);
+    useVariant('@/features/recording/hooks/useCanRecord', 0);
+    useVariant('@/features/recording/components/RecordingGate', 0);
     useVariant('@/features/recording/components/RecordingMap', 0);
     useVariant('@/shared/app/useAthlete', 0);
     useVariant('@/features/recording/hooks/useLocationPermission', 0);
@@ -1126,6 +1152,8 @@ describe('recordingPermissionHydration', () => {
     useVariant('@/shared/app/sheetRequest', 1);
     useVariant('expo-router', 1);
     useVariant('@/features/recording', 1);
+    useVariant('@/features/recording/hooks/useCanRecord', 0);
+    useVariant('@/features/recording/components/RecordingGate', 0);
     useVariant('@/features/recording/components/RecordingMap', 1);
     useVariant('@/shared/app/useAthlete', 1);
     useVariant('@/features/recording/hooks/useLocationPermission', 1);
@@ -1235,6 +1263,16 @@ describe('recordingPermissionHydration', () => {
 
   describe('the screens act on the difference', () => {
     const CHECKING = { canRecord: false, reason: 'checking' as const };
+
+    beforeAll(() => {
+      useVariant('@/features/recording/hooks/useCanRecord', 1);
+      useVariant('@/features/recording/components/RecordingGate', 1);
+    });
+
+    afterAll(() => {
+      useVariant('@/features/recording/hooks/useCanRecord', 0);
+      useVariant('@/features/recording/components/RecordingGate', 0);
+    });
 
     beforeEach(() => {
       useRecordingStore.getState().reset();

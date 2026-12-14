@@ -25,6 +25,7 @@ import type {
   FfiPackImport,
   FfiPackOffer,
   FfiPackRun,
+  FfiWellnessRun,
   FfiBackupKey,
   FfiRecordRestoreResult,
   FfiStorageShortfall,
@@ -710,6 +711,11 @@ class EngineClient implements DelegateHost {
     return this.timed('packManifestName', () => generated.packManifestName(seal));
   }
 
+  /** The name of the wellness object a library sealed under `seal` keeps at a carrier. */
+  wellnessObjectName(seal: FfiSeal): string {
+    return this.timed('wellnessObjectName', () => generated.wellnessObjectName(seal));
+  }
+
   /** The same data key under a new recovery key, every other wrap kept. */
   rewrapBackupKey(seal: FfiSeal, recoveryKey: string): FfiSeal {
     return this.timed('rewrapBackupKey', () => generated.rewrapBackupKey(seal, recoveryKey));
@@ -759,10 +765,26 @@ class EngineClient implements DelegateHost {
   }
 
   /**
-   * Record that the destinations in `took` hold a staged pack object, and mark
-   * its month carried once no destination in `missed`, the others the run
-   * reached, lacks it. `name` is the object's name as the run staged it, and
-   * marks nothing when the state holds no pack under that name.
+   * Seal the library's wellness rows into one object in `stagingDir`, off the
+   * JS thread, when `chosen`, the athlete's choice of the wellness scope,
+   * holds. Unchanged rows stage nothing. A stopped run rejects with
+   * `Cancelled` and stages nothing.
+   */
+  async runWellnessBackup(
+    stagingDir: string,
+    seal: FfiSeal,
+    chosen: boolean
+  ): Promise<FfiWellnessRun> {
+    if (!this.ready) throw new Error('Engine not initialised');
+    return this.engine.runWellnessBackup(stagingDir, seal, chosen);
+  }
+
+  /**
+   * Record that the destinations in `took` hold a staged object, and mark it
+   * carried once no destination in `missed`, the others the run reached,
+   * lacks it: a pack's month, or the wellness object. `name` is the object's
+   * name as the run staged it, and marks nothing when the state holds no
+   * object under that name.
    */
   markPackCarried(name: string, took: string[], missed: string[]): void {
     if (!this.ready) throw new Error('Engine not initialised');
@@ -860,6 +882,31 @@ class EngineClient implements DelegateHost {
     const result = await this.engine.importPack(path, seal);
     if (result.stored > 0) this.notifyAll('activities', 'groups', 'sections', 'sync');
     return result;
+  }
+
+  /**
+   * Place the rows of the sealed activity object at `path`, the recorded
+   * strength sessions, after the record they were written with, answering the
+   * rows placed. An object that does not authenticate is refused whole and
+   * writes nothing.
+   */
+  async importActivityObject(path: string, seal: FfiSeal): Promise<number> {
+    if (!this.ready) throw new Error('Engine not initialised');
+    const placed = await this.engine.importActivityObject(path, seal);
+    if (placed > 0) this.notifyAll('activities');
+    return placed;
+  }
+
+  /**
+   * Write back the wellness rows of the sealed object at `path` and resolve
+   * the days they hold, answering the rows written. An object that does not
+   * authenticate is refused whole and writes nothing.
+   */
+  async importWellness(path: string, seal: FfiSeal): Promise<number> {
+    if (!this.ready) throw new Error('Engine not initialised');
+    const written = await this.engine.importWellness(path, seal);
+    if (written > 0) this.notifyAll('sync');
+    return written;
   }
 
   /**

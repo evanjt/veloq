@@ -499,10 +499,11 @@ fn the_printed_form_change_is_in_percentage_points_under_the_percentage_setting(
         },
         sparklines(),
     );
-    let ctx = FfiWidgetContext {
+    let d = FfiWidgetSnapshotData {
         form_as_percent: true,
-        ..context()
+        ..d
     };
+    let ctx = context();
     assert_close(
         compose(&d, &ctx, clock()).metrics.form.delta_vs_yesterday,
         10.0,
@@ -522,10 +523,11 @@ fn the_printed_form_change_is_absent_under_the_percentage_setting_when_the_basel
         },
         sparklines(),
     );
-    let ctx = FfiWidgetContext {
+    let d = FfiWidgetSnapshotData {
         form_as_percent: true,
-        ..context()
+        ..d
     };
+    let ctx = context();
     assert_eq!(
         compose(&d, &ctx, clock()).metrics.form.delta_vs_yesterday,
         None

@@ -16,8 +16,9 @@ import { render } from '@testing-library/react-native';
 import { FIT_MIN_FONT_SCALE, FitText } from '@/shared/ui/FitText';
 import { NameText } from '@/shared/ui/NameText';
 import { columnsAtTextScale } from '@/shared/ui/useLargeText';
-import { StatCard } from '@/features/activity/components/stats/StatCard';
+import { InsightfulStats } from '@/features/activity/components/stats/InsightfulStats';
 import { DataFieldGrid } from '@/features/recording/components/DataFieldGrid';
+import { activityRecord } from '@/__tests__/__shared__/activityRecord';
 
 const mockDimensions = jest.fn();
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
@@ -96,36 +97,40 @@ describe('columnsAtTextScale', () => {
   });
 });
 
-async function statCardWidth() {
-  const tree = await render(
-    <StatCard
-      stat={{
-        title: 'Distance',
-        value: '44.2',
-        unit: 'km',
-        icon: 'map-marker-distance',
-      }}
-      isDark={false}
-      onPress={() => {}}
-    />
-  );
-  return widthOf(tree.getByRole('button').props.style);
+const ride = activityRecord({
+  id: 'fit-ride',
+  sportType: 'Ride',
+  name: 'Ride',
+  startDateLocal: '2026-09-05T08:00:00',
+  movingTime: 5400,
+  avgHr: 152,
+});
+
+/** The width the stats list gives each of its rows, a share of the list. */
+async function statRowWidth() {
+  const tree = await render(<InsightfulStats activity={ride} />);
+  const row = tree.getAllByTestId('stat-row')[0];
+  let node = row.parent;
+  while (node && widthOf(node.props.style) === undefined) node = node.parent;
+  return node ? widthOf(node.props.style) : undefined;
 }
 
-describe('the activity stats grid', () => {
-  it('lays three cards to a row at the default size', async () => {
+// The stats are label and value rows in two columns at the default size, not a three-column grid
+// of cards.
+describe('the activity stats list', () => {
+  it('lays two rows to a line at the default size', async () => {
     windowAt(1);
-    expect(perRow(await statCardWidth())).toBe(3);
+    expect(perRow(await statRowWidth())).toBe(2);
   });
 
-  it('lays two or fewer to a row at double text on a 360 wide window', async () => {
+  it('lays two or fewer to a line at double text on a 360 wide window', async () => {
     windowAt(2);
-    expect(perRow(await statCardWidth())).toBeLessThanOrEqual(2);
+    expect(perRow(await statRowWidth())).toBeLessThanOrEqual(2);
   });
 
-  it('lays one to a row past double', async () => {
+  it('lays one to a line past double', async () => {
     windowAt(3);
-    expect(perRow(await statCardWidth())).toBe(1);
+    expect(perRow(await statRowWidth())).toBe(1);
   });
 });
 

@@ -6,8 +6,9 @@
  */
 
 import React from 'react';
-import { LayoutAnimation, StyleSheet } from 'react-native';
-import { fireEvent, render, within } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+import { ReduceMotion } from 'react-native-reanimated';
+import { act, fireEvent, render, within } from '@testing-library/react-native';
 import { DashPathEffect, Line, RoundedRect } from '@shopify/react-native-skia';
 
 import { PerformanceChartPanel } from '@/features/routes/components/section/PerformanceChartPanel';
@@ -22,8 +23,7 @@ import type {
   FfiSectionLapCurves,
   FfiSplitSummary,
 } from 'veloqrs';
-import { colourTokens, PERFORMANCE_PLOT_HEIGHT } from '@/theme';
-import * as reduceMotion from '@/shared/ui/reduceMotion';
+import { colourTokens, duration, PERFORMANCE_PLOT_HEIGHT } from '@/theme';
 import { layoutViews } from '@/__tests__/__shared__/layoutViews';
 import {
   chooseView,
@@ -805,20 +805,32 @@ describe('PerformanceChartPanel under three counted attempts', () => {
 });
 
 describe('PerformanceChartPanel height transition', () => {
-  let configureNext: jest.SpyInstance;
-  beforeEach(() => {
-    configureNext = jest.spyOn(LayoutAnimation, 'configureNext').mockImplementation(() => {});
-    jest.spyOn(reduceMotion, 'isReduceMotionOn').mockReturnValue(false);
-  });
-  afterEach(() => jest.restoreAllMocks());
+  // The panel's height change is a layout transition carried by the panel while a view switch the
+  // athlete made is in flight, and dropped once the transition's length has passed.
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  const transitionOf = (tree: Pick<Awaited<ReturnType<typeof render>>, 'getByTestId'>) =>
+    tree.getByTestId('performance-chart-panel').props.layout as
+      { reduceMotionV?: ReduceMotion } | undefined;
+
+  async function letTransitionEnd() {
+    await act(async () => {
+      jest.advanceTimersByTime(duration.exit);
+    });
+  }
 
   vaultIt('arms the transition once for a view chosen from the menu', async () => {
     const tree = await render(panel({ curves: forwardCurves(false) }));
+    expect(transitionOf(tree)).toBeUndefined();
 
     await chooseView(tree, 'histogram');
-    expect(configureNext).toHaveBeenCalledTimes(1);
+    expect(transitionOf(tree)).toBeDefined();
+    await letTransitionEnd();
+    expect(transitionOf(tree)).toBeUndefined();
+
     await chooseView(tree, 'delta');
-    expect(configureNext).toHaveBeenCalledTimes(2);
+    expect(transitionOf(tree)).toBeDefined();
   });
 
   vaultIt('arms the transition once when Compare is pressed', async () => {
@@ -826,11 +838,14 @@ describe('PerformanceChartPanel height transition', () => {
       panel({ curves: forwardCurves(false), highlightedActivityId: 'act-0' })
     );
     await chooseView(tree, 'delta');
-    configureNext.mockClear();
+    await letTransitionEnd();
+    expect(transitionOf(tree)).toBeUndefined();
 
     await fireEvent.press(tree.getByTestId('selected-attempt-compare'));
 
-    expect(configureNext).toHaveBeenCalledTimes(1);
+    expect(transitionOf(tree)).toBeDefined();
+    await letTransitionEnd();
+    expect(transitionOf(tree)).toBeUndefined();
   });
 
   vaultIt('arms nothing for a range change or the fallback to over time', async () => {
@@ -839,7 +854,7 @@ describe('PerformanceChartPanel height transition', () => {
     );
     await chooseView(tree, 'delta');
     await layoutViews(tree, 400, 300);
-    configureNext.mockClear();
+    await letTransitionEnd();
 
     await tree.rerender(
       panel({
@@ -848,21 +863,22 @@ describe('PerformanceChartPanel height transition', () => {
         chartData: CHART_DATA.slice(),
       })
     );
+    expect(transitionOf(tree)).toBeUndefined();
     await tree.rerender(panel({ highlightedActivityId: 'act-0' }));
 
     expect(shownView(tree)).toBe('scatter');
-    expect(configureNext).not.toHaveBeenCalled();
+    expect(transitionOf(tree)).toBeUndefined();
   });
 
-  vaultIt('arms nothing with reduce motion on', async () => {
-    jest.spyOn(reduceMotion, 'isReduceMotionOn').mockReturnValue(true);
+  vaultIt('follows the system reduce motion setting', async () => {
     const tree = await render(
       panel({ curves: forwardCurves(false), highlightedActivityId: 'act-0' })
     );
 
     await chooseView(tree, 'delta');
+    expect(transitionOf(tree)?.reduceMotionV).toBe(ReduceMotion.System);
+    await letTransitionEnd();
     await fireEvent.press(tree.getByTestId('selected-attempt-compare'));
-
-    expect(configureNext).not.toHaveBeenCalled();
+    expect(transitionOf(tree)?.reduceMotionV).toBe(ReduceMotion.System);
   });
 });

@@ -265,7 +265,7 @@ fn run_pass(install: u64) -> usize {
 /// for Route Matching. The count reads through the pool, so an empty queue
 /// costs one query and no thread. It is safe to ask at every open.
 pub fn start_backfill() -> FfiStartOutcome {
-    match crate::objects::error::with_reader(owed_count) {
+    match crate::error::with_reader(owed_count) {
         Ok(Ok(0)) => return FfiStartOutcome::NotOwed,
         Ok(Ok(_)) => {}
         _ => return FfiStartOutcome::NotReady,
@@ -294,35 +294,7 @@ pub(crate) fn in_connection_write_txn<T>(
     conn: &Connection,
     work: impl FnOnce(&Connection) -> SqlResult<T>,
 ) -> SqlResult<T> {
-    let nested = !conn.is_autocommit();
-    conn.execute_batch(if nested {
-        "SAVEPOINT climb_bests_write"
-    } else {
-        "BEGIN IMMEDIATE"
-    })?;
-    match work(conn) {
-        Ok(value) => {
-            if nested {
-                if let Err(error) = conn.execute_batch("RELEASE SAVEPOINT climb_bests_write") {
-                    let _ = conn.execute_batch(
-                        "ROLLBACK TO SAVEPOINT climb_bests_write; RELEASE SAVEPOINT climb_bests_write",
-                    );
-                    return Err(error);
-                }
-            } else {
-                super::commit_write_txn(conn)?;
-            }
-            Ok(value)
-        }
-        Err(error) => {
-            let _ = conn.execute_batch(if nested {
-                "ROLLBACK TO SAVEPOINT climb_bests_write; RELEASE SAVEPOINT climb_bests_write"
-            } else {
-                "ROLLBACK"
-            });
-            Err(error)
-        }
-    }
+    super::in_write_txn(conn, || work(conn))
 }
 
 #[cfg(test)]

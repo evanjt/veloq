@@ -6,8 +6,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 
 import { EmptyState, ScreenSafeAreaView, signalColor } from '@/shared/ui';
-import { SettingsScreen } from '@/features/settings';
-import { settingsStyles } from '@/features/settings/components/settingsStyles';
+import { SettingsScreen, settingsStyles } from '@/features/settings';
 import { Icon } from '@/shared/ui/Icon';
 import { Stack } from '@/shared/ui/Stack';
 import { Button, ToggleButton } from '@/shared/ui/Button';

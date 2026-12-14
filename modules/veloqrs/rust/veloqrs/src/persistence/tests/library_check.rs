@@ -40,13 +40,23 @@ fn library(dir: &std::path::Path) -> String {
     path
 }
 
-fn overwrite_middle_page(path: &str) {
-    overwrite_page(path, None);
+/// A leaf page of `activity_streams`, counted from zero, taken from the page
+/// statistics so a schema change cannot move it onto another table.
+fn stream_leaf_page(path: &str) -> u64 {
+    let conn = Connection::open(path).unwrap();
+    let page: i64 = conn
+        .query_row(
+            "SELECT pageno FROM dbstat WHERE name = 'activity_streams' AND pagetype = 'leaf'
+             ORDER BY pageno LIMIT 1 OFFSET 20",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    u64::try_from(page - 1).unwrap()
 }
 
-/// Overwrite one page with noise: `target_page` counted from zero, the middle
-/// of the file when `None`.
-fn overwrite_page(path: &str, target_page: Option<u64>) {
+/// Overwrite one page with noise: `target_page` counted from zero.
+fn overwrite_page(path: &str, target_page: u64) {
     use std::io::{Seek, SeekFrom, Write};
     let (page_size, pages) = {
         let conn = Connection::open(path).unwrap();
@@ -59,7 +69,8 @@ fn overwrite_page(path: &str, target_page: Option<u64>) {
         (size as u64, count as u64)
     };
     assert!(pages > 20, "the library spans many pages");
-    let target = target_page.unwrap_or(pages / 2);
+    let target = target_page;
+    assert!(target < pages, "the page lies inside the file");
     let noise: Vec<u8> = (0..page_size).map(|i| (i * 31 + 7) as u8 ^ 0xA5).collect();
     let mut file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
     file.seek(SeekFrom::Start(target * page_size)).unwrap();
@@ -70,7 +81,7 @@ fn overwrite_page(path: &str, target_page: Option<u64>) {
 fn a_page_of_noise_is_recorded_as_damage_and_reaches_the_library_status() {
     let dir = tempfile::tempdir().unwrap();
     let path = library(dir.path());
-    overwrite_middle_page(&path);
+    overwrite_page(&path, stream_leaf_page(&path));
 
     let conn = Connection::open(&path).unwrap();
     let check = run_check(&conn, &path).expect("the check ran");
@@ -169,19 +180,8 @@ fn a_read_of_a_damaged_page_records_the_damage_without_waiting_for_the_schedule(
     let _serial = serial_global_state();
     let dir = tempfile::tempdir().unwrap();
     let path = library(dir.path());
-    let leaf = {
-        let conn = Connection::open(&path).unwrap();
-        let page: i64 = conn
-            .query_row(
-                "SELECT pageno FROM dbstat WHERE name = 'activity_streams' AND pagetype = 'leaf'
-                 ORDER BY pageno LIMIT 1 OFFSET 20",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        u64::try_from(page - 1).unwrap()
-    };
-    overwrite_page(&path, Some(leaf));
+    let leaf = stream_leaf_page(&path);
+    overwrite_page(&path, leaf);
     crate::persistence::read_pool::bind(&path);
 
     let error = read_every_stream(&path);

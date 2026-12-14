@@ -68,8 +68,12 @@ interface Fixture {
 const SCOPED_GATES = `#!/bin/sh
 code=0
 ./scripts/check-merge-format.sh || code=1
+./scripts/merge-battery.sh || code=1
 exit $code
 `;
+
+/** The battery's other gates, which judge the whole tree rather than the landed range. */
+const PASSING_GATE = '#!/bin/sh\nexit 0\n';
 
 function fixture(): Fixture {
   const box = realpathSync(mkdtempSync(join(tmpdir(), 'landed-range-')));
@@ -79,8 +83,12 @@ function fixture(): Fixture {
 
   copy(root, 'scripts/check-merge-format.sh', 0o755);
   copy(root, 'scripts/format-scope.sh', 0o755);
+  copyFileSync(join(REPO, 'scripts/merge-gates.sh'), join(root, 'scripts/merge-battery.sh'));
+  chmodSync(join(root, 'scripts/merge-battery.sh'), 0o755);
   write(root, {
     'scripts/merge-gates.sh': SCOPED_GATES,
+    'scripts/typecheck.sh': PASSING_GATE,
+    'scripts/check-no-private-data.sh': PASSING_GATE,
     'src/base.ts': 'export const base = 1;\n',
     'modules/veloqrs/android/src/main/java/example/Widget.kt': 'class Widget {}\n',
     '.gitignore': 'node_modules\n',
@@ -236,16 +244,43 @@ describe('landedRangeGates', () => {
       said = land(fx, LANDING);
     }, 120_000);
 
-    vaultIt('runs the suite whose file the landing touched', () => {
-      expect(ran(fx)).toMatch(/cargo nextest run .*--test app/);
+    // The battery runs no engine test: CI and the canary do. What it keeps for a landing that
+    // touches the engine is the library compile, judged on the landed range.
+    vaultIt('compiles the engine when the landing carries a Rust suite', () => {
+      const own = fixture();
+      land(own, { [`${CRATE}/tests/lap_time_backfill_scope.rs`]: '#[test]\nfn scope() {}\n' });
+      expect(ran(own)).toMatch(/^cargo check -p veloqrs$/m);
     });
 
-    vaultIt('runs the schema suites a migration maps to', () => {
-      expect(ran(fx)).toMatch(/--test migration(?:\s|$)/);
+    vaultIt('compiles the engine when the landing carries only a migration', () => {
+      const own = fixture();
+      land(own, { [`${CRATE}/src/migrations/031_example.sql`]: 'SELECT 1;\n' });
+      expect(ran(own)).toMatch(/^cargo check -p veloqrs$/m);
     });
 
+    vaultIt('compiles no engine for a landing that carries no Rust', () => {
+      const own = fixture();
+      land(own, { 'src/landed.ts': TIDY });
+      expect(ran(own)).not.toMatch(/cargo/);
+    });
+
+    // The merge battery runs no suite. The landing gate's Jest lane does, over the same range.
     vaultIt('hands the landed TypeScript to jest', () => {
-      expect(ran(fx)).toMatch(/npx jest .*src\/landed\.ts/);
+      const own = fixture();
+      const base = git(own.root, own.env, 'rev-parse', 'HEAD').trim();
+      git(own.root, own.env, 'checkout', '-q', '-b', 'branch');
+      write(own.root, LANDING);
+      copy(own.root, 'scripts/land-jest.sh', 0o755);
+      git(own.root, own.env, 'add', '-A');
+      git(own.root, own.env, 'commit', '-q', '--no-verify', '-m', 'branch');
+
+      spawnSync('sh', ['scripts/land-jest.sh', '--vault'], {
+        cwd: own.root,
+        env: { ...gitFreeEnv(own.env), VELOQ_MERGE_BASE: base },
+        encoding: 'utf8',
+      });
+
+      expect(ran(own)).toMatch(/npx jest .*src\/landed\.ts/);
     });
 
     vaultIt('names the unformatted file the landing carried', () => {
@@ -460,8 +495,11 @@ vaultDescribe('mergeFormatScope', () => {
 
     it('runs the merge-scoped check in the commit hook, over the staged paths', () => {
       expect(readFileSync(join(REPO, '.husky/pre-commit'), 'utf8')).toMatch(
-        /check-merge-format\.sh/
+        /commit-gates\.sh --staged/
       );
+      const gates = readFileSync(join(REPO, 'scripts/commit-gates.sh'), 'utf8');
+      const staged = gates.slice(gates.indexOf('--staged)'), gates.indexOf(';;'));
+      expect(staged).toMatch(/check-merge-format\.sh/);
     });
 
     it('leaves a plain audit run checking the whole tree, for a commit and for CI', () => {

@@ -113,47 +113,65 @@ pub(crate) fn day_load(date: &str, loads: &[Option<f64>]) -> crate::FfiDayLoad {
 }
 
 /// One effort over a section or a route: its time, its average heart rate,
-/// the distance it covered and the day it was taken.
+/// the distance it covered, the day it was taken and its average power where
+/// it carries one.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Effort {
     pub(crate) time_secs: f64,
     pub(crate) avg_hr: f64,
     pub(crate) distance_meters: f64,
     pub(crate) date: i64,
+    pub(crate) avg_power: Option<f64>,
 }
 
-/// Aerobic efficiency over one sport's efforts on one piece of ground: heart
-/// rate per unit of speed for each effort, oldest first, and its regression.
-///
-/// A section hands in its complete traversals and a route its counted
-/// attempts, so the two pages draw one series by one rule. Fewer than three
-/// efforts with a plausible pace is no trend.
-/// The smallest modelled change in the cost of a given speed over the whole
-/// window that an efficiency trend calls, as a fraction of the mean cost.
+/// The smallest modelled change in heart rate at the reference load over the
+/// whole window that an efficiency trend calls, as a fraction of the mean
+/// heart rate.
 const MIN_EFFICIENCY_CHANGE: f64 = 0.02;
 
-/// Fewest efforts an efficiency trend takes a direction from.
-const MIN_EFFICIENCY_DIRECTION_EFFORTS: usize = 5;
+/// Fewest efforts an efficiency trend takes a direction from, counted after
+/// the effort-length floor.
+pub(crate) const MIN_EFFICIENCY_DIRECTION_EFFORTS: usize = 8;
 
 /// Fewest efforts an efficiency trend exists at all.
 pub(crate) const MIN_EFFICIENCY_EFFORTS: usize = 3;
 
+/// Shortest effort, in seconds, whose average heart rate is read: a shorter
+/// one is still rising to its steady state.
+const MIN_EFFICIENCY_EFFORT_SECS: f64 = 180.0;
+
+/// Heart rate at a matched load over one sport's efforts on one piece of
+/// ground, oldest first.
+///
+/// Effort mean heart rate is regressed on the day and on speed together (on
+/// power for rides whose efforts carry it), so the day coefficient is the
+/// change in heart rate at one load rather than a change in how fast the
+/// efforts were ridden or run. Each point's `hr_at_reference_pace` is its
+/// heart rate moved to the mean load by that fit. A section hands in its
+/// complete traversals and a route its counted attempts, so the two pages
+/// draw one series by one rule. Efforts under 180 s are left out, and a
+/// direction needs eight of what remains.
+///
+/// Buchheit, *Front Physiol* 5:73 (2014); Lamberts and Lambert, *J Strength
+/// Cond Res* 23:1005 (2009).
 pub(crate) fn efficiency_trend(
     subject_id: &str,
     sport_type: &str,
     subject_name: &str,
     efforts: &[Effort],
 ) -> Option<crate::FfiEfficiencyTrend> {
-    // Need at least 3 data points for a meaningful trend
-    if efforts.len() < MIN_EFFICIENCY_EFFORTS {
-        return None;
+    struct Measured {
+        date: f64,
+        pace_secs_per_km: f64,
+        avg_hr: f64,
+        avg_power: Option<f64>,
     }
-
-    // Build efficiency points
-    let mut points: Vec<crate::FfiEfficiencyPoint> = efforts
+    let mut measured: Vec<Measured> = efforts
         .iter()
         .filter_map(|effort| {
-            // Pace over the distance the effort covered
+            if effort.time_secs < MIN_EFFICIENCY_EFFORT_SECS || !effort.avg_hr.is_finite() {
+                return None;
+            }
             let distance_km = effort.distance_meters / 1000.0;
             if distance_km <= 0.0 {
                 return None;
@@ -163,83 +181,98 @@ pub(crate) fn efficiency_trend(
             if !(60.0..=1800.0).contains(&pace_secs_per_km) {
                 return None;
             }
-            // Heart rate per unit of speed. Dividing by seconds per km
-            // had pace the wrong way up: a slower effort carries more
-            // seconds per km, so the same heart rate over a slower effort
-            // read as a lower cost and the card called it an adaptation.
-            let hr_pace_ratio = effort.avg_hr * pace_secs_per_km;
-            Some(crate::FfiEfficiencyPoint {
+            Some(Measured {
                 date: effort.date as f64,
                 pace_secs_per_km,
                 avg_hr: effort.avg_hr,
-                hr_pace_ratio,
+                avg_power: effort.avg_power.filter(|w| w.is_finite() && *w > 0.0),
             })
         })
         .collect();
-
-    if points.len() < MIN_EFFICIENCY_EFFORTS {
+    if measured.len() < MIN_EFFICIENCY_EFFORTS {
         return None;
     }
-    points.sort_by(|a, b| a.date.total_cmp(&b.date));
+    measured.sort_by(|a, b| a.date.total_cmp(&b.date));
 
-    // Linear regression on hr_pace_ratio over time
-    // x = days since first effort, y = hr_pace_ratio
-    let first_date = points[0].date;
-    let regression_points: Vec<(f64, f64)> = points
+    // A ride matches on power over the efforts that carry it; every other
+    // effort set, and a ride with too few power readings, matches on speed.
+    let powered = measured.iter().filter(|m| m.avg_power.is_some()).count();
+    let on_power = crate::sport::is_cycling(sport_type) && powered >= MIN_EFFICIENCY_EFFORTS;
+    if on_power {
+        measured.retain(|m| m.avg_power.is_some());
+    }
+    let load = |m: &Measured| -> f64 {
+        if on_power {
+            m.avg_power.unwrap_or_default()
+        } else {
+            1000.0 / m.pace_secs_per_km
+        }
+    };
+
+    let first_date = measured[0].date;
+    let count = measured.len();
+    let time_range_days = (measured[count - 1].date - first_date) / 86400.0;
+    let rows: Vec<(f64, f64, f64)> = measured
         .iter()
-        .map(|p| {
-            let days = (p.date - first_date) / 86400.0;
-            (days, p.hr_pace_ratio)
+        .map(|m| ((m.date - first_date) / 86400.0, load(m), m.avg_hr))
+        .collect();
+
+    // Heart rate on day and load together; a series whose load never varies
+    // is the day-only regression.
+    let (change, load_coefficient) = match crate::trend::adjusted_slope(&rows) {
+        Some((change, coefficient)) => (Some(change), coefficient),
+        None => {
+            let day_only: Vec<(f64, f64)> = rows.iter().map(|(d, _, hr)| (*d, *hr)).collect();
+            (crate::trend::slope_change(&day_only), 0.0)
+        }
+    };
+
+    let mean_load = rows.iter().map(|r| r.1).sum::<f64>() / count as f64;
+    let mean_hr = rows.iter().map(|r| r.2).sum::<f64>() / count as f64;
+    let points: Vec<crate::FfiEfficiencyPoint> = measured
+        .iter()
+        .zip(&rows)
+        .map(|(m, (_, x, hr))| crate::FfiEfficiencyPoint {
+            date: m.date,
+            pace_secs_per_km: m.pace_secs_per_km,
+            avg_hr: m.avg_hr,
+            avg_power: m.avg_power,
+            hr_at_reference_pace: hr - load_coefficient * (x - mean_load),
         })
         .collect();
 
-    let change = crate::trend::slope_change(&regression_points);
-    let slope = change.map_or(0.0, |c| c.size);
+    let efforts_needed = MIN_EFFICIENCY_DIRECTION_EFFORTS.saturating_sub(count) as u32;
+    let hr_change_bpm = change.map_or(0.0, |c| c.size * time_range_days);
+    let hr_change_interval_bpm = change.map_or(0.0, |c| {
+        let margin = crate::trend::t_critical_95(c.dof) * c.std_error * time_range_days;
+        if margin.is_finite() { margin } else { 0.0 }
+    });
 
-    // Time range in days
-    let time_range_days = regression_points.last().map(|(x, _)| *x).unwrap_or(0.0);
-
-    // The ratio is heart rate times seconds per km, so heart rate at a
-    // given pace is the ratio divided by it: at the mean pace, HR change
-    // is slope / mean_pace over the window. It is the ratio's own movement
-    // restated in beats, not a measured heart rate delta, so an effort set
-    // that only changed pace still moves it. A card states the direction
-    // of this modelled change after the regression clears its threshold.
-    let mean_pace: f64 =
-        points.iter().map(|p| p.pace_secs_per_km).sum::<f64>() / points.len() as f64;
-    let hr_change_bpm = slope * time_range_days / mean_pace;
-
-    // A direction only when the slope's interval excludes zero, judged
-    // against the scatter of these efforts around their own fit, and when
-    // the modelled change over the whole window is more than two per cent of
-    // the mean cost. A fixed rate per day ignored the scatter, so a week of
-    // wind crossed it, and a real change over a season never did.
-    let mean_ratio: f64 = points.iter().map(|p| p.hr_pace_ratio).sum::<f64>() / points.len() as f64;
+    // A direction only when the interval excludes zero and the change over
+    // the whole window is more than two per cent of the mean heart rate.
     let floor_per_day = if time_range_days > 0.0 {
-        MIN_EFFICIENCY_CHANGE * mean_ratio / time_range_days
+        MIN_EFFICIENCY_CHANGE * mean_hr / time_range_days
     } else {
         f64::INFINITY
     };
     let verdict = match change {
-        Some(change) if points.len() >= MIN_EFFICIENCY_DIRECTION_EFFORTS => {
+        Some(change) if efforts_needed == 0 => {
             crate::trend::classify_estimate(&change, floor_per_day)
         }
         _ => 0,
     };
-    // A falling cost is the improvement.
+    // A falling heart rate at the same load is drawn as the lower value.
     let direction = match verdict {
         -1 => crate::EfficiencyDirection::Improving,
         1 => crate::EfficiencyDirection::Worsening,
         _ => crate::EfficiencyDirection::Flat,
     };
 
-    // The newest matched effort against the mean of the series it belongs
-    // to. One ratio per effort is the only spread there is, and the ranker
-    // reads the distance rather than the ratios.
-    let effort_count = points.len() as u32;
-    let ratios: Vec<f64> = points.iter().map(|p| p.hr_pace_ratio).collect();
-    let signal_delta = crate::signal::mean(&ratios).and_then(|mean| {
-        crate::signal::signal_delta(*ratios.last().expect("points is not empty"), mean, &ratios)
+    // The newest effort against the mean of the series it belongs to, on
+    // heart rate at the reference load.
+    let moved: Vec<f64> = points.iter().map(|p| p.hr_at_reference_pace).collect();
+    let signal_delta = crate::signal::mean(&moved).and_then(|mean| {
+        crate::signal::signal_delta(*moved.last().expect("points is not empty"), mean, &moved)
     });
 
     Some(crate::FfiEfficiencyTrend {
@@ -247,10 +280,17 @@ pub(crate) fn efficiency_trend(
         sport_type: sport_type.to_string(),
         section_name: subject_name.to_string(),
         points,
-        trend_slope: slope,
         direction,
         hr_change_bpm,
-        effort_count,
+        hr_change_interval_bpm,
+        reference_pace_secs_per_km: if on_power {
+            None
+        } else {
+            Some(1000.0 / mean_load)
+        },
+        reference_power_watts: if on_power { Some(mean_load) } else { None },
+        effort_count: count as u32,
+        efforts_needed,
         signal_delta,
     })
 }
@@ -316,7 +356,7 @@ pub(crate) mod pooled {
         let efforts = efficiency_effort_clause();
         let mut stmt = conn
             .prepare(&format!(
-                "SELECT sa.lap_time, sa.avg_hr, sa.distance_meters, am.date, sa.direction
+                "SELECT sa.lap_time, sa.avg_hr, sa.distance_meters, am.date, sa.avg_power, sa.direction
                  FROM section_activities sa
                  JOIN activity_metrics am ON sa.activity_id = am.activity_id
                  LEFT JOIN sections s ON s.id = sa.section_id
@@ -343,8 +383,9 @@ pub(crate) mod pooled {
                         avg_hr: row.get(1)?,
                         distance_meters: row.get(2)?,
                         date: row.get(3)?,
+                        avg_power: row.get(4)?,
                     },
-                    row.get(4)?,
+                    row.get(5)?,
                 ))
             })
             .map_err(|e| {

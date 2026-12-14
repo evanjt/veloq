@@ -4,6 +4,7 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
+import { useAuthStore } from '@/shared/app/AuthStore';
 import { navigateTo } from '@/shared/app/navigation';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 
@@ -58,6 +59,7 @@ export function RecordingGate({
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
   const errorText = isDark ? darkColors.errorText : colors.errorText;
   const signedOut = reason === 'not_signed_in';
+  const enterFilesMode = useAuthStore((state) => state.enterFilesMode);
 
   return (
     <View style={styles.gate} testID={signedOut ? 'recording-gate-signin' : 'recording-gate-scope'}>
@@ -75,12 +77,20 @@ export function RecordingGate({
         {signedOut ? t('recording.signInDescription') : t('recording.writePermissionLocalOnly')}
       </Text>
       {signedOut ? (
-        <Button
-          testID="recording-gate-signin-action"
-          onPress={() => navigateTo('/login')}
-          label={t('recording.signInAction')}
-          variant="ghost"
-        />
+        <>
+          <Button
+            testID="recording-gate-start-without-account"
+            onPress={enterFilesMode}
+            label={t('login.startWithoutAccount')}
+            variant="secondary"
+          />
+          <Button
+            testID="recording-gate-signin-action"
+            onPress={() => navigateTo('/login')}
+            label={t('recording.signInAction')}
+            variant="ghost"
+          />
+        </>
       ) : (
         <>
           <GrantAccessButton

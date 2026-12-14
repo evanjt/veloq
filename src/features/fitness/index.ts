@@ -18,7 +18,6 @@ export {
   useFitnessWindow,
   useValueWhileActive,
 } from './hooks';
-export { getISOWeekNumber } from './lib/weekWindow';
 
 export type { FtpSeriesPoint } from './lib/ftpTrendView';
 

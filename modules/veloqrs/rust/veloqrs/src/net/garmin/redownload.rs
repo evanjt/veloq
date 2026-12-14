@@ -7,9 +7,8 @@
 //! refuses or answers with something that is not a FIT file, leaves the ride as
 //! it was and says so.
 
-use crate::persistence::origin::garmin_id_of_source_key;
 use crate::persistence::originals::{keep_original, original_of};
-use crate::persistence::ride_sources::GARMIN;
+use crate::persistence::ride_sources::{GARMIN, garmin_id_of};
 use rusqlite::{Connection, OptionalExtension, params};
 
 /// Where the original of a Garmin activity can be had again.
@@ -35,23 +34,6 @@ pub enum Redownloaded {
     Refused(String),
 }
 
-/// The Garmin activity id of the ride `key`: the one its key was minted from, or
-/// the one a linked Garmin source names.
-fn garmin_id_of(conn: &Connection, key: &str) -> rusqlite::Result<Option<i64>> {
-    if let Some(id) = garmin_id_of_source_key(key) {
-        return Ok(Some(id));
-    }
-    let named: Option<String> = conn
-        .prepare_cached(
-            "SELECT upstream_ref FROM ride_sources WHERE activity_id = ?1 AND kind = ?2",
-        )?
-        .query_row(params![key, GARMIN], |row| row.get(0))
-        .optional()?;
-    Ok(named
-        .and_then(|id| id.parse::<i64>().ok())
-        .filter(|id| *id > 0))
-}
-
 /// Replace the damaged original of `key` with a fresh download from `source`.
 ///
 /// # Errors
@@ -73,7 +55,7 @@ pub fn redownload_original(
     if original_of(conn, key)?.is_some() {
         return Ok(Redownloaded::Intact);
     }
-    let Some(garmin_id) = garmin_id_of(conn, key)? else {
+    let Some(garmin_id) = garmin_id_of(conn, key) else {
         return Ok(Redownloaded::NotServed);
     };
     let fit = match source.original(garmin_id) {

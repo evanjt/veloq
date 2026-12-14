@@ -421,16 +421,14 @@ fn trim_recording(
     if fixes.is_empty() {
         return Some((recording, false));
     }
-    let outside = |i: &usize| {
-        super::haversine_distance_meters(
-            streams.latitude[*i],
-            streams.longitude[*i],
-            trim.home_lat,
-            trim.home_lng,
-        ) > trim.radius_m
+    let at = |i: usize| (streams.latitude[i], streams.longitude[i]);
+    let (start, end) = trim.centres(at(fixes[0]), at(fixes[fixes.len() - 1]));
+    let outside = |i: usize, (lat, lng): (f64, f64)| {
+        let (here_lat, here_lng) = at(i);
+        super::haversine_distance_meters(here_lat, here_lng, lat, lng) > trim.radius_m
     };
-    let first = fixes.iter().copied().find(outside)?;
-    let last = fixes.iter().copied().rfind(outside)?;
+    let first = fixes.iter().copied().find(|&i| outside(i, start))?;
+    let last = fixes.iter().copied().rfind(|&i| outside(i, end))?;
     let kept_fixes = fixes
         .iter()
         .filter(|&&i| (first..=last).contains(&i))
@@ -489,18 +487,43 @@ pub(crate) fn activity_fit_file_from(
     let Some(recording) = recording else {
         return Ok(ActivityFit::NoRows);
     };
-    let recording = match PrivacyTrim::from_connection(conn)? {
-        None => recording,
+    let (recording, cut) = match PrivacyTrim::from_connection(conn)? {
+        None => (recording, false),
         Some(trim) => match trim_recording(&trim, recording) {
-            Some((kept, _)) => kept,
+            Some(trimmed) => trimmed,
             None => return Ok(ActivityFit::TrimmedAway),
         },
     };
     let name = activity_name(conn, activity_id)?.unwrap_or_else(|| activity_id.to_string());
+    // A kept FIT original is the file as the device wrote it. It is exported as it is unless the
+    // privacy trim cut the track, and then only the rebuilt, trimmed file is safe to hand out.
+    let content = match kept_fit_original(conn, activity_id) {
+        Some(original) if !cut => original,
+        _ => recording.to_fit(),
+    };
     Ok(ActivityFit::Ready(FitCourseFile {
         filename: format!("{}.fit", gpx_file_stem(&name)),
-        content: recording.to_fit(),
+        content,
     }))
+}
+
+/// The bytes of the original `activity_id` keeps when it is a FIT file that passes its digest.
+fn kept_fit_original(conn: &rusqlite::Connection, activity_id: &str) -> Option<Vec<u8>> {
+    let format: String = conn
+        .query_row(
+            "SELECT format FROM ride_originals WHERE activity_id = ?1",
+            [activity_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten()?;
+    if format != "fit" {
+        return None;
+    }
+    super::originals::original_of(conn, activity_id)
+        .ok()
+        .flatten()
 }
 
 /// Which export files an activity can be written to, read from the rows the two writers read.
@@ -1079,8 +1102,10 @@ fn open_export_connection(db_path: &str) -> Result<rusqlite::Connection, String>
 /// output does not move and a section's geometry on the device is unchanged.
 #[derive(Debug, Clone, Copy)]
 pub struct PrivacyTrim {
-    pub home_lat: f64,
-    pub home_lng: f64,
+    /// Where the athlete lives. `None` is a home that was chosen and is not
+    /// held here, as after a restore: the trim then fails closed and cuts
+    /// around where each track itself starts and stops.
+    pub home: Option<(f64, f64)>,
     /// Metres. Zero is off, which is exactly the behaviour before this existed.
     pub radius_m: f64,
 }
@@ -1125,14 +1150,31 @@ impl PrivacyTrim {
             number(super::settings_keys::EXPORT_HOME_LAT)?,
             number(super::settings_keys::EXPORT_HOME_LNG)?,
         );
-        let (Some(home_lat), Some(home_lng)) = (home_lat, home_lng) else {
-            return Ok(None);
+        let home = match (home_lat, home_lng) {
+            (Some(lat), Some(lng)) => Some((lat, lng)),
+            _ => {
+                // A home that was chosen and is not held leaves no door to
+                // cut around, and an export that went out whole would give it
+                // away, so the ends of each track stand in for it.
+                let chosen = read(super::settings_keys::EXPORT_HOME_CHOSEN)
+                    .map_err(|e| format!("Failed to read the export privacy settings: {}", e))?
+                    .is_some();
+                if !chosen {
+                    return Ok(None);
+                }
+                None
+            }
         };
-        Ok(Some(Self {
-            home_lat,
-            home_lng,
-            radius_m,
-        }))
+        Ok(Some(Self { home, radius_m }))
+    }
+
+    /// The point each end is cut around: the home for both, or with no home
+    /// the track's own first and last fix.
+    fn centres(&self, first: (f64, f64), last: (f64, f64)) -> ((f64, f64), (f64, f64)) {
+        match self.home {
+            Some(home) => (home, home),
+            None => (first, last),
+        }
     }
 
     /// The track as it should be exported, or `None` when trimming leaves too
@@ -1155,13 +1197,17 @@ impl PrivacyTrim {
             .collect();
         let points = finite.as_slice();
 
-        let inside = |p: &GpsPoint| {
-            super::haversine_distance_meters(p.latitude, p.longitude, self.home_lat, self.home_lng)
-                <= self.radius_m
+        let (head, tail) = (points.first()?, points.last()?);
+        let (start, end) = self.centres(
+            (head.latitude, head.longitude),
+            (tail.latitude, tail.longitude),
+        );
+        let outside = |p: &GpsPoint, (lat, lng): (f64, f64)| {
+            super::haversine_distance_meters(p.latitude, p.longitude, lat, lng) > self.radius_m
         };
 
-        let first = points.iter().position(|p| !inside(p))?;
-        let last = points.iter().rposition(|p| !inside(p))?;
+        let first = points.iter().position(|p| outside(p, start))?;
+        let last = points.iter().rposition(|p| outside(p, end))?;
         let kept = &points[first..=last];
         (kept.len() >= MIN_EXPORTABLE_POINTS).then(|| kept.to_vec())
     }
@@ -1309,8 +1355,7 @@ mod privacy_trim_tests {
 
     fn trim(radius_m: f64) -> PrivacyTrim {
         PrivacyTrim {
-            home_lat: HOME_LAT,
-            home_lng: HOME_LNG,
+            home: Some((HOME_LAT, HOME_LNG)),
             radius_m,
         }
     }
@@ -1495,8 +1540,7 @@ mod privacy_trim_tests {
             .expect("read")
             .expect("trim");
         assert_eq!(trim.radius_m, 200.0);
-        assert_eq!(trim.home_lat, 46.2333);
-        assert_eq!(trim.home_lng, 7.36);
+        assert_eq!(trim.home, Some((46.2333, 7.36)));
     }
 
     #[test]
@@ -2168,6 +2212,41 @@ mod export_connection_and_single_file_tests {
             activity_gpx_file_from(&engine.db, "never-synced").expect("read"),
             ActivityGpx::NoTrack
         ));
+    }
+
+    /// Scenario: a restore brought the radius and the marker that a home was
+    /// chosen, but not the home.
+    ///
+    /// Expected behaviour: the track still leaves with both ends cut by the
+    /// radius, around where the ride itself starts and stops. Disregarding
+    /// the home turns the trim off, and setting it again trims around it.
+    #[test]
+    fn a_marked_home_with_none_stored_trims_both_ends_by_the_radius() {
+        let dir = TempDir::new().unwrap();
+        let mut engine = engine(&dir);
+        climbing_ride(&mut engine, "door-ride");
+        engine
+            .set_setting("__export_privacy_radius_m", "100")
+            .unwrap();
+        engine.set_setting("__export_home_chosen", "1").unwrap();
+
+        let points = |engine: &PersistentEngine| {
+            let ActivityGpx::Ready(file) =
+                activity_gpx_file_from(&engine.db, "door-ride").expect("read")
+            else {
+                panic!("expected a file");
+            };
+            file.content.matches("<trkpt").count()
+        };
+        assert_eq!(points(&engine), 3);
+
+        crate::persistence::settings::disregard_export_home_on(&engine.db).unwrap();
+        assert_eq!(engine.get_setting("__export_home_chosen").unwrap(), None);
+        assert_eq!(points(&engine), 8);
+
+        engine.set_setting("__export_home_chosen", "1").unwrap();
+        set_home(&engine, 100.0);
+        assert_eq!(points(&engine), 3);
     }
 
     #[test]

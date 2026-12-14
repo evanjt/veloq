@@ -30,6 +30,7 @@ fn series(kind: &str, data: Vec<Option<f64>>) -> StreamDto {
         kind: kind.to_string(),
         data,
         data2: None,
+        lists: None,
     }
 }
 

@@ -235,6 +235,7 @@ pub(crate) fn seeded_global_engine() -> TempDir {
                 )
                 .expect("metadata");
         }
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
     })
     .expect("engine");
     tmp
@@ -380,7 +381,7 @@ const WRITER_HOLD_LIMIT: Duration = Duration::from_secs(30);
 /// The saved route list, read through the pool the way the route screens
 /// read it. It is the one owner's read, `routes::pooled::all_groups`.
 pub(crate) fn saved_route_groups() -> Vec<crate::FfiRouteGroup> {
-    crate::objects::error::with_reader(crate::persistence::routes::pooled::all_groups)
+    crate::error::with_reader(crate::persistence::routes::pooled::all_groups)
         .unwrap()
         .into_iter()
         .map(crate::FfiRouteGroup::from)

@@ -90,12 +90,12 @@ export {
   DataCacheSection,
   AccountConnectionsSection,
   SourcesList,
+  WellnessConnectorOrder,
   DisplaySettings,
   PurposeChooser,
   ElevationBackfillStatus,
   GarminPullRow,
   StreamBackfillRow,
-  StreamHistoryRow,
   EditScreensRow,
   DebugScreen,
   DeveloperRows,
@@ -139,3 +139,4 @@ export type { TileCacheBudgetSheetInput } from './lib/tileCacheBudgetSheet';
 export { PURPOSES, writePurpose } from './lib/purposes';
 export type { ThresholdEditorInput } from './lib/thresholdEditor';
 export { LicensesScreen } from './components/LicensesScreen';
+export { useAppStorageBytes } from './hooks/useAppStorageBytes';

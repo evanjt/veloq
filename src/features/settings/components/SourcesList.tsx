@@ -3,13 +3,20 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { FfiSourceKind, FfiSourceScheme, settings, type FfiLibrarySourceEntry } from 'veloqrs';
+import {
+  FfiSourceKind,
+  FfiSourceRun_Tags,
+  FfiSourceScheme,
+  settings,
+  type FfiLibrarySourceEntry,
+} from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import type { LibrarySourceKind } from '@/shared/app/storedSession';
 import { setLoginEntrySection } from '@/shared/app/loginEntrySection';
 import { navigateTo } from '@/shared/app/navigation';
+import { openGarminConnector } from '../lib/openGarminConnector';
 import { useOAuthLogin } from '@/features/auth';
 import {
   APPLE_HEALTH_AVAILABLE,
@@ -22,7 +29,8 @@ import {
   pullHealthConnect,
   requestHealthConnectAccess,
 } from '@/features/health';
-import { formatDateTime } from '@/shared/format/format';
+import { formatClockOrDate, formatDateTime } from '@/shared/format/format';
+import { syncErrorLine } from '@/shared/format/syncErrorReason';
 import { Button, InlineNotice } from '@/shared/ui';
 import { confirmAction } from '@/shared/ui/dialog';
 import { RowDivider } from '@/shared/ui/RowGroup';
@@ -30,7 +38,7 @@ import { SwitchRow } from '@/shared/ui/SwitchRow';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { SettingsCard } from './SettingsCard';
 
-const KIND_IDS: Record<FfiSourceKind, LibrarySourceKind> = {
+export const KIND_IDS: Record<FfiSourceKind, LibrarySourceKind> = {
   [FfiSourceKind.Intervals]: 'intervals',
   [FfiSourceKind.Garmin]: 'garmin',
   [FfiSourceKind.Files]: 'files',
@@ -52,7 +60,7 @@ function addableKinds(): FfiSourceKind[] {
   ];
 }
 
-function kindName(t: TFunction, kind: FfiSourceKind): string {
+export function kindName(t: TFunction, kind: FfiSourceKind): string {
   switch (kind) {
     case FfiSourceKind.Intervals:
       return t('sources.kind.intervals');
@@ -66,6 +74,24 @@ function kindName(t: TFunction, kind: FfiSourceKind): string {
       return t('sources.kind.appleHealth');
     default:
       return t('sources.kind.phone');
+  }
+}
+
+/**
+ * The state a row shows: removed, or the run the engine reports for a connected
+ * source. A source that is only idle reads as connected.
+ */
+function sourceState(t: TFunction, source: FfiLibrarySourceEntry): string {
+  if (!source.enabled) return t('sources.removed');
+  switch (source.run.tag) {
+    case FfiSourceRun_Tags.Running:
+      return t('sources.syncing');
+    case FfiSourceRun_Tags.Paused:
+      return t('sources.pausedUntil', {
+        time: formatClockOrDate(source.run.inner.resumesAtMs),
+      });
+    default:
+      return t('sources.connected');
   }
 }
 
@@ -123,7 +149,7 @@ export function SourcesList() {
   const addSource = useCallback(
     (kind: FfiSourceKind) => {
       if (kind === FfiSourceKind.Intervals) void handleOAuthLogin();
-      else if (kind === FfiSourceKind.Garmin) navigateTo('/garmin-connector');
+      else if (kind === FfiSourceKind.Garmin) openGarminConnector();
       else if (kind === FfiSourceKind.HealthConnect) {
         requestHealthConnectAccess()
           .then((granted) => {
@@ -212,7 +238,7 @@ export function SourcesList() {
                     {kindName(t, source.kind)}
                   </Text>
                   <Text style={[styles.detail, { color: muted }]} testID={`source-state-${id}`}>
-                    {source.enabled ? t('sources.connected') : t('sources.removed')}
+                    {sourceState(t, source)}
                   </Text>
                   {scheme ? (
                     <Text style={[styles.detail, { color: muted }]} testID={`source-scheme-${id}`}>
@@ -226,9 +252,9 @@ export function SourcesList() {
                       })}
                     </Text>
                   ) : null}
-                  {source.lastError ? (
+                  {source.enabled && source.lastErrorReason ? (
                     <Text style={[styles.detail, { color: muted }]} testID={`source-error-${id}`}>
-                      {source.lastError}
+                      {syncErrorLine(t, source.kind, source.lastErrorReason)}
                     </Text>
                   ) : null}
                   {source.enabled &&

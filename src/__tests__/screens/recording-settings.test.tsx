@@ -460,6 +460,46 @@ describe('recordingSettingsWritePermission', () => {
   });
 });
 
+describe('recordingUploadSource', () => {
+  beforeAll(() => {
+    useVariant('@tanstack/react-query', 0);
+    useVariant('veloqrs', 0);
+    useVariant('react-i18next', 1);
+    useVariant('@/shared/app', 0);
+    useVariant('@/shared/app/navigation', 0);
+    useVariant('@/features/recording/hooks/usePermissionUpgrade', 2);
+    useVariant('@/features/recording', 0);
+    useVariant('@/shared/storage', 0);
+  });
+
+  /**
+   * Scenario: a files library has no intervals.icu account to send a ride to, so its
+   * recordings are kept on the device whatever the switches say.
+   *
+   * Expected behaviour: the Upload card and its switches are not drawn, as the recordings
+   * screens offer no upload for that source. An intervals.icu session still draws them.
+   */
+
+  beforeEach(() => {
+    useAuthStore.setState({ authMethod: 'oauth' });
+    useRecordingPreferences.setState({ autoUploadEnabled: true });
+  });
+
+  it('draws no Upload card in a files session', async () => {
+    useAuthStore.setState({ authMethod: 'files' });
+    const view = await render(<RecordingSettingsScreen />);
+    expect(view.queryByTestId('settings-upload-card')).toBeNull();
+    expect(view.queryByTestId('settings-auto-upload')).toBeNull();
+    expect(view.queryByTestId('settings-strength-summary')).toBeNull();
+  });
+
+  it('draws the Upload card in an intervals.icu session', async () => {
+    const view = await render(<RecordingSettingsScreen />);
+    const card = view.getByTestId('settings-upload-card');
+    expect(within(card).getByTestId('settings-auto-upload')).toBeTruthy();
+  });
+});
+
 describe('recordingUploadStrengthSummary', () => {
   beforeAll(() => {
     useVariant('@tanstack/react-query', 1);

@@ -123,6 +123,8 @@ export function queryOf(view: SectionsView, at = 0): Query {
       ...query.sectionFilters,
       recentRecordDays: view.recent,
       recentRecordMinOutings: view.recent > 0 ? insightsParamsFor(true).recentPrMinOutings : 0,
+      onlyWellnessLinks: false,
+      markWellnessLinks: false,
     },
   };
 }

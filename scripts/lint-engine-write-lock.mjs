@@ -57,8 +57,8 @@ const EXEMPT = ['modules/veloqrs/rust/veloqrs/src/persistence/mod.rs'];
 const counts = {};
 for (const [rel, bytes] of treeSources(ROOT, [relative(ROOT, SRC)])) {
   if (!rel.endsWith('.rs')) continue;
-  // Sibling test modules seed the engine under the write lock.
-  if (EXEMPT.includes(rel) || rel.includes('/tests/')) continue;
+  // Sibling test modules, a `tests/` directory or a `tests.rs`, seed the engine under the write lock.
+  if (EXEMPT.includes(rel) || rel.includes('/tests/') || rel.endsWith('/tests.rs')) continue;
   const hits = (withoutTestItems(bytes.toString('utf8')).match(TAKE) || []).length;
   if (hits > 0) counts[rel] = hits;
 }

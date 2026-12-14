@@ -8,3 +8,4 @@ export { ActivityHeatmap } from './ActivityHeatmap';
 export { SeasonComparison } from './SeasonComparison';
 export { DecouplingChart } from './DecouplingChart';
 export { CurveFreshnessLine } from './CurveFreshnessLine';
+export { RangePartlyDownloadedNote } from './RangePartlyDownloadedNote';

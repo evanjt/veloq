@@ -17,7 +17,7 @@ import {
   themedStyles,
   type Palette,
 } from '@/theme';
-import { calendarDays, carriedLoads } from '@/features/wellness/lib/calendarDays';
+import { calendarDays, carriedLoads } from '@/features/wellness';
 import { formatShortDate } from '@/shared/format/format';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { ComponentErrorBoundary, EmptyState, StatTile, Txt } from '@/shared/ui';
@@ -25,6 +25,7 @@ import { useLibraryOrigin, type LibraryOrigin } from '@/shared/app/source/useLib
 import {
   ChartCanvas,
   ChartCrosshair,
+  ChartDot,
   ChartKey,
   chartStroke,
   CurveArea,
@@ -88,6 +89,8 @@ interface ChartDataPoint {
   formText: string | null;
   /** Fitness points a week as the wellness row logs it, null when it logs none. */
   rampRate: number | null;
+  /** True when the day's figures hold Veloq's own work, drawn as a dot on the fitness line. */
+  holdsVeloq: boolean;
 }
 
 // The bottom tick label centres on the floor; the card's date axis runs under its last lane.
@@ -182,6 +185,7 @@ export const FitnessChart = React.memo(function FitnessChart({
         formZone: day.formZone ?? null,
         formText: day.formText ?? null,
         rampRate: day.rampRate ?? null,
+        holdsVeloq: day.source?.includes('veloq') ?? false,
       });
     });
 
@@ -190,6 +194,12 @@ export const FitnessChart = React.memo(function FitnessChart({
       yScale: fittedAxis(lines, { baseline: 'zero', intervals: Y_INTERVALS }),
     };
   }, [data]);
+
+  // The first day whose figures hold Veloq's own work, named in the legend.
+  const veloqFrom = useMemo(
+    () => calendarDays(data).find((day) => day.source?.includes('veloq'))?.id ?? null,
+    [data]
+  );
 
   // What a screen reader hears and the Show data sheet lists: the lines drawn, day by day.
   const reading = useMemo<ChartReadingSource>(() => {
@@ -326,6 +336,7 @@ export const FitnessChart = React.memo(function FitnessChart({
                 layout="inline"
                 size="sm"
                 figures="tabular"
+                chartText
                 label={t('metrics.fitness')}
                 value={fitnessText}
                 keyColor={chartColors.fitness}
@@ -342,6 +353,7 @@ export const FitnessChart = React.memo(function FitnessChart({
                 layout="inline"
                 size="sm"
                 figures="tabular"
+                chartText
                 label={t('metrics.fatigue')}
                 value={fatigueText}
                 keyColor={chartColors.fatigue}
@@ -358,6 +370,7 @@ export const FitnessChart = React.memo(function FitnessChart({
                 layout="inline"
                 size="sm"
                 figures="tabular"
+                chartText
                 label={t('metrics.form')}
                 value={formText}
                 keyColor={formZone ? formZoneColor(formZone, isDark) : undefined}
@@ -381,6 +394,22 @@ export const FitnessChart = React.memo(function FitnessChart({
                 </Txt>
               </Txt>
             ) : null}
+            {veloqFrom != null && (
+              <ChartKey
+                isDark={isDark}
+                testID="fitness-legend-veloq"
+                entries={[
+                  {
+                    kind: 'swatch',
+                    color: chartColors.fitness,
+                    label: t('fitnessScreen.veloqFiguresLegend', {
+                      date: formatShortDate(veloqFrom),
+                    }),
+                    labelTestID: 'fitness-veloq-figures',
+                  },
+                ]}
+              />
+            )}
             {/* The eFTP key shows only on a day the plot marks, naming the change. */}
             {markerChanges.length > 0 && (
               <ChartKey
@@ -443,6 +472,18 @@ export const FitnessChart = React.memo(function FitnessChart({
                             <CurveLine points={points.fatigue} color={chartColors.fatigue} />
                           </>
                         ) : null}
+                        {visibleLines.fitness
+                          ? chartData.map((d, idx) =>
+                              d.holdsVeloq ? (
+                                <ChartDot
+                                  key={d.date}
+                                  x={points.fitness[idx].x}
+                                  y={points.fitness[idx].y}
+                                  color={chartColors.fitness}
+                                />
+                              ) : null
+                            )
+                          : null}
                         {markerIndices.map((idx) => (
                           <TriangleMark
                             key={chartData[idx].date}

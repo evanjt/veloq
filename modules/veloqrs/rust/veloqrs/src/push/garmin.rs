@@ -18,7 +18,7 @@ use std::time::Duration;
 use crate::net::garmin::wire::ListedActivity;
 use crate::net::intervals::wire::ActivityRecord;
 use crate::objects::garmin_key::{GARMIN_KEY, hold_garmin_key_if_absent};
-use crate::persistence::origin::{garmin_id_named, garmin_id_of_source_key, garmin_source_key};
+use crate::persistence::origin::{garmin_id_named, garmin_source_key};
 
 /// How long the Garmin step may wait on Garmin, token exchange and download
 /// together. The handler has seconds, not minutes: an Android worker is
@@ -87,7 +87,11 @@ pub(super) fn complete(
     if !record.is_held_back() {
         return Step::NotApplicable;
     }
-    if garmin_id_of_source_key(key).is_some() {
+    let stored_as_garmin = crate::persistence::with_persistent_engine_for(install, |engine| {
+        crate::persistence::ride_sources::garmin_id_of(&engine.db, key).is_some()
+    })
+    .unwrap_or(false);
+    if stored_as_garmin {
         return Step::Completed {
             key: key.to_string(),
         };

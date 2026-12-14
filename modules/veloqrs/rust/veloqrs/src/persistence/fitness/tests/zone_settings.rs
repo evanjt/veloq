@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::persistence::PersistentEngine;
+use crate::persistence::fitness::sport_settings::{ThresholdField, set_threshold_override};
 
 fn with_sport_settings(engine: &PersistentEngine) {
     engine
@@ -138,6 +139,42 @@ fn the_live_reader_bands_by_the_athletes_heart_rate_zones() {
         crate::persistence::screens::hr_zone_for_sport(&engine.db, "GravelRide", 168.0),
         Some(5),
         "a sport of the same family shares the athlete's zones"
+    );
+}
+
+#[test]
+fn the_live_reader_bands_against_the_max_heart_rate_the_athlete_set() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let day = 86_400;
+    let march = 1_773_000_000;
+    set_threshold_override(
+        &engine.db,
+        "Ride",
+        ThresholdField::MaxHr,
+        Some(172.0),
+        chrono::DateTime::from_timestamp(march, 0).map(|d| d.date_naive()),
+    )
+    .unwrap();
+    set_threshold_override(
+        &engine.db,
+        "Ride",
+        ThresholdField::MaxHr,
+        Some(200.0),
+        chrono::DateTime::from_timestamp(march + 60 * day, 0).map(|d| d.date_naive()),
+    )
+    .unwrap();
+    let at = |bpm, when| crate::persistence::screens::hr_zone_at(&engine.db, "Ride", bpm, when);
+    assert_eq!(at(165.0, march + day), Some(5), "165 is above 90 % of 172");
+    assert_eq!(at(150.0, march + day), Some(4));
+    assert_eq!(
+        at(165.0, march + 61 * day),
+        Some(4),
+        "a figure set for a later date does not apply to an earlier day"
+    );
+    assert_eq!(
+        crate::persistence::screens::hr_zone_for_sport(&engine.db, "Ride", 165.0),
+        Some(4),
+        "now is after the later figure"
     );
 }
 

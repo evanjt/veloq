@@ -71,6 +71,12 @@ function findImplBlockEnd(lines: string[], startLine: number): number {
   return lines.length - 1;
 }
 
+// The visibility in front of an export's `fn`, any form of it. `#[uniffi::export]`
+// exports every function in its item whatever the Rust visibility, so a
+// `pub(super) fn` is on the surface as much as a `pub fn`.
+const VISIBILITY = String.raw`(?:pub(?:\s*\([^)]*\))?\s+)?`;
+const FN_DECL = new RegExp(String.raw`^${VISIBILITY}(?:async\s+)?fn\s+\w`);
+
 /** A function signature starting at `startLine`, or null when it is not one. */
 function parseFnDecl(
   lines: string[],
@@ -85,7 +91,9 @@ function parseFnDecl(
 
   // An async export resolves to a promise in TypeScript, recorded as the awaited type.
   const match = signature.match(
-    /(?:pub\s+)?(?:async\s+)?fn\s+(\w+)\s*(?:<[^>]*>)?\s*\(([\s\S]*?)\)(?:\s*->\s*([^{;]+?))?\s*[{;]/
+    new RegExp(
+      String.raw`${VISIBILITY}(?:async\s+)?fn\s+(\w+)\s*(?:<[^>]*>)?\s*\(([\s\S]*?)\)(?:\s*->\s*([^{;]+?))?\s*[{;]`
+    )
   );
   if (!match) return null;
 
@@ -159,7 +167,7 @@ function extractExportsFromFile(filePath: string, srcDir: string): FfiExport[] {
       for (let j = declStart + 1; j < implEnd; j++) {
         const trimmed = lines[j].trim();
         if (trimmed.startsWith('//')) continue;
-        if (!/^(?:pub\s+)?(?:async\s+)?fn\s+\w/.test(trimmed)) continue;
+        if (!FN_DECL.test(trimmed)) continue;
 
         const decl = parseFnDecl(lines, j);
         if (!decl) continue;
@@ -178,7 +186,7 @@ function extractExportsFromFile(filePath: string, srcDir: string): FfiExport[] {
       continue;
     }
 
-    if (/^(?:pub\s+)?(?:async\s+)?fn\s+\w/.test(firstDeclLine)) {
+    if (FN_DECL.test(firstDeclLine)) {
       const decl = parseFnDecl(lines, declStart);
       if (!decl) continue;
       exports.push({

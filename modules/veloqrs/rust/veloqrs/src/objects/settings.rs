@@ -1,4 +1,5 @@
-use super::error::{VeloqError, engine_refused, with_engine, with_reader};
+use crate::error::{VeloqError, engine_refused, with_engine, with_reader};
+use crate::persistence::library_sources::{FfiSourceKind, FfiSourceRun};
 use std::sync::Arc;
 
 /// One key and the value to store under it.
@@ -25,6 +26,12 @@ fn with_settings_writer<T>(
         .map_err(|error| VeloqError::database(format!("{}", error)))
 }
 
+fn with_settings_writer_checked<T>(
+    write: impl FnOnce(&rusqlite::Connection) -> Result<T, VeloqError>,
+) -> Result<T, VeloqError> {
+    crate::persistence::settings_conn::with_settings_conn(write).ok_or_else(engine_refused)?
+}
+
 fn write_setting_and_start(
     key: &str,
     value: &str,
@@ -47,12 +54,44 @@ impl SettingsManager {
         Arc::new(Self { _private: () })
     }
 
-    /// The stored athlete profile, typed, or none when none is stored or its
-    /// body is not JSON.
+    /// The athlete's profile, resolved: the name, sex and birth date the
+    /// athlete set, else the first source's, over the stored intervals.icu
+    /// body. None when there is no body and no field resolves.
     fn get_athlete_profile(
         &self,
     ) -> Result<Option<crate::persistence::settings::AthleteProfile>, VeloqError> {
-        with_reader(crate::persistence::settings::athlete_profile)
+        with_reader(crate::persistence::profile::athlete_profile)
+    }
+
+    /// Each profile field with what the athlete set and the sourced value
+    /// that answers without it, for the profile editor.
+    fn profile_fields(
+        &self,
+    ) -> Result<Vec<crate::persistence::profile::FfiProfileFieldEntry>, VeloqError> {
+        with_reader(crate::persistence::profile::profile_fields)
+    }
+
+    /// Set the athlete's own value of a profile field, or clear it with
+    /// `None` so the sourced value answers again. Sex takes `M` or `F`, a
+    /// birth date `YYYY-MM-DD` no later than today; anything else, or a blank
+    /// value, is refused and nothing is written.
+    fn set_profile_field(
+        &self,
+        field: crate::persistence::profile::FfiProfileField,
+        value: Option<String>,
+    ) -> Result<(), VeloqError> {
+        let today = chrono::Local::now().date_naive();
+        let now = chrono::Utc::now().timestamp();
+        with_settings_writer(|conn| {
+            Ok(crate::persistence::profile::set_profile_field(
+                conn,
+                field,
+                value.as_deref(),
+                today,
+                now,
+            ))
+        })?
+        .map_err(|msg| VeloqError::ParseError { msg })
     }
 
     fn set_athlete_profile(&self, json: String) -> Result<(), VeloqError> {
@@ -96,8 +135,18 @@ impl SettingsManager {
     fn library_sources(
         &self,
     ) -> Result<Vec<crate::persistence::library_sources::FfiLibrarySourceEntry>, VeloqError> {
-        with_reader(crate::persistence::library_sources::list)?
-            .map_err(|e| VeloqError::database(format!("{e}")))
+        sources_with_runs()
+    }
+
+    /// What the connected sources say together: whether any runs, when the
+    /// earliest paused one resumes, and which failed and why. Every status
+    /// surface reads this rather than one source's own state.
+    fn library_state(
+        &self,
+    ) -> Result<crate::persistence::library_sources::FfiLibraryState, VeloqError> {
+        Ok(crate::persistence::library_sources::library_state(
+            &sources_with_runs()?,
+        ))
     }
 
     /// Whether a connected source serves wellness, and which. With none, every
@@ -110,14 +159,15 @@ impl SettingsManager {
     }
 
     /// Connect a source to the library, or say again how it signs in. A
-    /// removed source is connected again on the same row. Returns whether
-    /// anything changed.
+    /// removed source is connected again on the same row. A different account
+    /// than the source held replaces it: the rides the first account brought
+    /// stay, and the answer says how many. Returns what changed.
     fn add_library_source(
         &self,
         kind: crate::persistence::library_sources::FfiSourceKind,
         scheme: Option<crate::persistence::library_sources::FfiSourceScheme>,
         account_ref: Option<String>,
-    ) -> Result<bool, VeloqError> {
+    ) -> Result<crate::persistence::library_sources::FfiSourceAdd, VeloqError> {
         let now = chrono::Utc::now().timestamp();
         with_settings_writer(|conn| {
             crate::persistence::library_sources::add(
@@ -130,14 +180,73 @@ impl SettingsManager {
         })
     }
 
-    /// Disconnect a source from the library. Every row it brought stays.
-    /// Returns whether a connected source was removed.
+    /// Stamp a source the phone's own health store feeds with how its read
+    /// ended: no reason is a success, a reason is a failure. A source the
+    /// engine pulls is refused.
+    fn stamp_source(
+        &self,
+        kind: crate::persistence::library_sources::FfiSourceKind,
+        reason: Option<crate::objects::sync::FfiSyncErrorReason>,
+    ) -> Result<(), VeloqError> {
+        let now = chrono::Utc::now().timestamp();
+        with_settings_writer_checked(|conn| {
+            crate::persistence::library_sources::stamp_platform_source(conn, kind, reason, now)
+        })
+    }
+
+    /// Disconnect a source from the library. The source is stopped first: the
+    /// intervals.icu credential and the Garmin key the engine holds are
+    /// forgotten, so no run starts on a removed source. Every ride, activity
+    /// and day it brought stays; the profile values and dated thresholds it
+    /// supplied go with it. Answers whether a connected source was removed,
+    /// how many rides it left with no connected holder and which kinds are
+    /// still connected.
     fn remove_library_source(
         &self,
         kind: crate::persistence::library_sources::FfiSourceKind,
-    ) -> Result<bool, VeloqError> {
+    ) -> Result<crate::persistence::library_sources::FfiSourceRemoval, VeloqError> {
+        use crate::persistence::library_sources::FfiSourceKind;
         let now = chrono::Utc::now().timestamp();
-        with_settings_writer(|conn| crate::persistence::library_sources::remove(conn, kind, now))
+        match kind {
+            FfiSourceKind::Intervals => crate::objects::sync::clear_credentials_from_native(),
+            FfiSourceKind::Garmin => crate::objects::garmin_key::clear_garmin_key(),
+            _ => {}
+        }
+        with_settings_writer(|conn| {
+            crate::persistence::library_sources::remove_source(conn, kind, now)
+        })
+    }
+
+    /// The connected connectors that serve wellness in the athlete's order,
+    /// the first winning where two give the same figure, and the connector
+    /// wellness comes from alone when one was chosen.
+    fn wellness_connectors(
+        &self,
+    ) -> Result<crate::persistence::wellness_order::FfiWellnessConnectors, VeloqError> {
+        with_reader(crate::persistence::wellness_order::connectors)?
+            .map_err(|e| VeloqError::database(format!("{e}")))
+    }
+
+    /// Store the athlete's connector order and the connector wellness comes
+    /// from alone, none to let the order decide, and resolve every wellness
+    /// day again. The resolve runs on a blocking thread, since it reads every
+    /// day the library holds.
+    async fn set_wellness_connectors(
+        &self,
+        order: Vec<FfiSourceKind>,
+        exclusive: Option<FfiSourceKind>,
+    ) -> Result<(), VeloqError> {
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                with_settings_writer(|conn| {
+                    crate::persistence::wellness_order::set_connectors(conn, &order, exclusive)
+                })
+            })
+            .await
+            .unwrap_or_else(|e| {
+                log::warn!("veloqrs: [SettingsManager] the wellness resolve thread died: {e}");
+                Err(VeloqError::NotInitialized)
+            })
     }
 
     /// The threshold figures of each offered sport, each with its source, and
@@ -497,17 +606,10 @@ impl SettingsManager {
         })?
     }
 
-    /// Set the stream retention window in days, then evict what now falls
-    /// outside it. Zero keeps everything.
-    fn set_stream_retention_days(&self, days: f64) -> Result<(), VeloqError> {
-        let days = crate::ffi_types::int_from_wire(days);
-        with_engine(|e| {
-            e.set_stream_retention_days(days)
-                .map_err(|e| VeloqError::database(format!("{}", e)))
-        })??;
-        crate::net::stream_backfill::release_autostart_hold();
-        crate::net::stream_backfill::autostart_stream_backfill();
-        Ok(())
+    /// Let the export home go, with the marker that one was chosen and the
+    /// radius, so the export trim is off.
+    fn disregard_export_home(&self) -> Result<(), VeloqError> {
+        with_settings_writer(crate::persistence::settings::disregard_export_home_on)
     }
 
     /// Delete a single user preference.
@@ -562,6 +664,103 @@ mod tests {
         })
         .unwrap();
         assert_eq!(starts, 1);
+    }
+
+    /// Expected behaviour: the Garmin name goes with the Garmin source when
+    /// the athlete disconnects it, and the profile falls back to what is left,
+    /// here nothing, since this library has no intervals.icu body.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn removing_the_garmin_source_takes_its_name_out_of_the_profile() {
+        use crate::persistence::library_sources::{FfiSourceKind, FfiSourceScheme};
+
+        let _guard = serial_global_state();
+        let _tmp = init_global_engine("garmin_name_removed.db");
+        let settings = SettingsManager::new();
+        settings
+            .add_library_source(
+                FfiSourceKind::Garmin,
+                Some(FfiSourceScheme::PersonalKey),
+                None,
+            )
+            .unwrap();
+        let account = crate::objects::garmin_account::GarminAccount {
+            display_name: Some("Invented Athlete".into()),
+            account_id: None,
+        };
+        let written = crate::persistence::settings_conn::with_settings_conn(|conn| {
+            crate::objects::garmin_account::record_name(conn, &account, 2)
+        })
+        .unwrap()
+        .unwrap();
+        assert!(written);
+        assert_eq!(
+            settings
+                .get_athlete_profile()
+                .unwrap()
+                .and_then(|profile| profile.name)
+                .as_deref(),
+            Some("Invented Athlete")
+        );
+
+        settings
+            .remove_library_source(FfiSourceKind::Garmin)
+            .unwrap();
+        assert_eq!(settings.get_athlete_profile().unwrap(), None);
+    }
+
+    /// Expected behaviour: removing intervals.icu stops the source in the
+    /// engine, so no credential is left for a run to start on.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn removing_intervals_clears_the_engine_credential() {
+        use crate::persistence::library_sources::{FfiSourceKind, FfiSourceScheme};
+
+        let _guard = serial_global_state();
+        let _tmp = init_global_engine("intervals_removed.db");
+        let _credentials = crate::objects::sync::test_credentials();
+        let settings = SettingsManager::new();
+        settings
+            .add_library_source(
+                FfiSourceKind::Intervals,
+                Some(FfiSourceScheme::ApiKey),
+                Some("i4242".into()),
+            )
+            .unwrap();
+        assert!(crate::objects::sync::credentials_held());
+
+        let answer = settings
+            .remove_library_source(FfiSourceKind::Intervals)
+            .unwrap();
+
+        assert!(answer.removed);
+        assert!(!crate::objects::sync::credentials_held());
+    }
+
+    /// Expected behaviour: removing Garmin forgets the key the engine holds.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn removing_garmin_clears_the_engine_key() {
+        use crate::persistence::library_sources::{FfiSourceKind, FfiSourceScheme};
+
+        let _guard = serial_global_state();
+        let _tmp = init_global_engine("garmin_key_removed.db");
+        let settings = SettingsManager::new();
+        settings
+            .add_library_source(
+                FfiSourceKind::Garmin,
+                Some(FfiSourceScheme::PersonalKey),
+                None,
+            )
+            .unwrap();
+        crate::objects::garmin_key::hold_garmin_key("invented-key");
+        assert!(crate::objects::garmin_key::GARMIN_KEY.client().is_some());
+
+        settings
+            .remove_library_source(FfiSourceKind::Garmin)
+            .unwrap();
+
+        assert!(crate::objects::garmin_key::GARMIN_KEY.client().is_none());
     }
 
     #[test]
@@ -821,24 +1020,6 @@ mod tests {
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn stream_retention_defaults_to_keeping_everything_and_zero_says_so() {
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("settings.db");
-        let settings = SettingsManager::new();
-
-        // The FFI carries "keep everything" as zero, which is also what the
-        // athlete sets to ask for it.
-        let read = || settings.cache_screen_data().unwrap();
-        assert_eq!(read().stream_retention_days, 0.0);
-        assert_eq!(read().stream_store_bytes, 0.0);
-        settings.set_stream_retention_days(30.0).unwrap();
-        assert_eq!(read().stream_retention_days, 30.0);
-        settings.set_stream_retention_days(0.0).unwrap();
-        assert_eq!(read().stream_retention_days, 0.0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_empty_library_offers_no_export_home_and_previews_nothing() {
         let _guard = serial_global_state();
         let _tmp = init_global_engine("settings.db");
@@ -920,3 +1101,50 @@ mod tests {
 #[cfg(test)]
 #[path = "tests/settings_pooled.rs"]
 mod settings_pooled_tests;
+
+/// Where the intervals.icu sync stands, as a source's run.
+fn intervals_run(status: &crate::objects::sync::FfiSyncStatus) -> FfiSourceRun {
+    use crate::objects::sync::SyncState;
+    match (status.state, status.retry_at_ms) {
+        (SyncState::Syncing, _) => FfiSourceRun::Running,
+        (_, Some(resumes_at_ms)) => FfiSourceRun::Paused { resumes_at_ms },
+        _ => FfiSourceRun::Idle,
+    }
+}
+
+/// Every source the library has had, each with its run read from the sync
+/// service and the Garmin pull.
+fn sources_with_runs()
+-> Result<Vec<crate::persistence::library_sources::FfiLibrarySourceEntry>, VeloqError> {
+    let mut sources = with_reader(crate::persistence::library_sources::list)?
+        .map_err(|e| VeloqError::database(format!("{e}")))?;
+    fill_runs(&mut sources);
+    Ok(sources)
+}
+
+/// Sets each source's run from the sync service and the Garmin pull.
+pub(crate) fn fill_runs(
+    sources: &mut [crate::persistence::library_sources::FfiLibrarySourceEntry],
+) {
+    let intervals = crate::objects::sync::sync_status();
+    let garmin = crate::net::garmin::pull::state();
+    for source in sources {
+        source.run = match source.kind {
+            FfiSourceKind::Intervals => intervals_run(&intervals),
+            FfiSourceKind::Garmin => garmin_run(&garmin),
+            _ => FfiSourceRun::Idle,
+        };
+    }
+}
+
+/// Where the Garmin pull stands, as a source's run.
+fn garmin_run(state: &crate::net::garmin::pull::PullState) -> FfiSourceRun {
+    use crate::net::garmin::pull::PullState;
+    match state {
+        PullState::Running => FfiSourceRun::Running,
+        PullState::Paused { until } => FfiSourceRun::Paused {
+            resumes_at_ms: until.timestamp_millis() as f64,
+        },
+        PullState::Idle | PullState::Done | PullState::Stopped(_) => FfiSourceRun::Idle,
+    }
+}

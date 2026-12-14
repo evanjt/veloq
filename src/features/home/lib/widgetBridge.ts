@@ -9,7 +9,6 @@
 import { requireOptionalNativeModule } from 'expo';
 
 import { i18n } from '@/i18n';
-import { formAsPercent } from '@/shared/app/FormPreferenceStore';
 import { getIsMetric } from '@/shared/app/UnitPreferenceStore';
 import { runWhenIdle, type Cancel } from '@/shared/async/runWhenIdle';
 import { debug } from '@/shared/debug/debug';
@@ -112,7 +111,6 @@ function gatherCurrentSnapshot(now?: Date): WidgetSnapshotPayload | null {
   return gatherWidgetSnapshot({
     locale: i18n.language,
     isMetric: getIsMetric(),
-    formAsPercent: formAsPercent(),
     now,
     translate: (key) => t(key, { interpolation: { skipOnVariables: true } }),
     translateInsight: i18n.t as unknown as TFunc,

@@ -5,8 +5,8 @@
 //! track, takes intervals.icu's id, takes intervals.icu's body when it is
 //! served and keeps its own when it is a stub. More than one candidate naming
 //! the id links nothing, and a linked row is never offered to the upload. A
-//! copy that does not name the id is never linked, whatever its start, sport
-//! and length.
+//! copy naming another Garmin id is never linked, whatever its start, sport and
+//! length, and one naming none is linked by the same ride.
 
 use super::*;
 use crate::fit_synthetic::outdoor_ride;
@@ -270,21 +270,127 @@ fn the_form_an_upload_writes_names_the_garmin_id_too() {
     }
 }
 
+/// Scenario: intervals.icu holds the ride from another device, so its copy
+/// names no Garmin id and is not a Garmin import, and that device may have
+/// recorded a few seconds more.
+///
+/// Expected behaviour: the copy of the same start and sport is the ride,
+/// whatever its length, and the two are one row under the original's key in
+/// either order.
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_activity_without_the_garmin_id_is_not_linked_whatever_its_start_and_length() {
+fn a_copy_naming_no_garmin_id_joins_the_original_of_the_same_ride() {
     let cases = [
         (
-            "the same start, sport and length",
+            "the same length",
             served("i500", json!(null), "2026-03-14T09:00:00", 30),
-        ),
-        (
-            "a start 3 minutes later",
-            served("i500", json!(null), "2026-03-14T09:03:00", 30),
         ),
         (
             "a length a fifth longer",
             served("i500", json!(null), "2026-03-14T09:00:00", 36),
+        ),
+    ];
+    for order in BOTH {
+        for (name, raw) in &cases {
+            let at = format!("{order:?}, {name}");
+            let (_dir, engine, key) = library(order, &[("i500", raw.clone())]);
+
+            assert_one_row(&engine, &key, "i500", &at);
+        }
+    }
+}
+
+/// Expected behaviour: a copy naming another Garmin id is another ride, however
+/// close its start, and stays a row of its own in either order.
+#[test]
+fn a_copy_naming_another_garmin_id_at_the_same_start_is_a_ride_of_its_own() {
+    for order in BOTH {
+        let at = format!("{order:?}");
+        let page = [(
+            "i500",
+            served("i500", json!("24686966099"), "2026-03-14T09:00:00", 30),
+        )];
+        let (_dir, engine, key) = library(order, &page);
+
+        assert_eq!(engine.intervals_id(&key), None, "{at}");
+        assert!(engine.get_activity_body("i500").is_some(), "{at}");
+    }
+}
+
+/// A file of the synthetic ride, stored as the import stores it, with the
+/// Garmin original of `garmin_id` arriving after it and joining its row.
+fn file_row_holding_the_original(engine: &mut PersistentEngine, garmin_id: i64) -> String {
+    use crate::net::garmin::ingest::{Kept, prepare_file, settle};
+    use crate::persistence::origin::file_source_key;
+    let fit = outdoor_ride().to_fit();
+    let key = file_source_key(&fit);
+    settle(engine, &key, Kept::Nowhere, &fit, prepare_file(&key, &fit)).expect("file stored");
+    ingest_into(engine, false, &listed(garmin_id), &fit).expect("original placed");
+    key
+}
+
+fn stored_keys(engine: &PersistentEngine) -> Vec<String> {
+    let mut stmt = engine
+        .db
+        .prepare("SELECT activity_id FROM activity_bodies ORDER BY activity_id")
+        .unwrap();
+    stmt.query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// Scenario: a file of the ride is stored and the Garmin original joins its
+/// row, then intervals.icu's copy names that Garmin id with a start minutes
+/// from the file's.
+///
+/// Expected behaviour: the id decides, so the copy joins the file row however
+/// far its start is, and a copy naming another id does not.
+#[test]
+fn a_copy_naming_the_garmin_id_a_file_row_holds_joins_that_row() {
+    let (_dir, mut engine) = engine();
+    let row = file_row_holding_the_original(&mut engine, GARMIN_ID);
+    assert_eq!(
+        stored_keys(&engine),
+        vec![row.clone()],
+        "the original joined"
+    );
+
+    sync_page(
+        &mut engine,
+        &[(
+            "i500",
+            served("i500", json!("24686966034"), "2026-03-14T09:05:00", 30),
+        )],
+    );
+
+    assert_eq!(stored_keys(&engine), vec![row.clone()]);
+    assert_eq!(engine.intervals_id(&row).as_deref(), Some("i500"));
+    assert_eq!(
+        engine.activity_id_for_intervals_id("i500").as_deref(),
+        Some(row.as_str())
+    );
+
+    sync_page(
+        &mut engine,
+        &[(
+            "i501",
+            served("i501", json!("24686966099"), "2026-03-14T09:00:00", 30),
+        )],
+    );
+    assert_eq!(
+        stored_keys(&engine),
+        vec!["i501".to_string(), row.clone()],
+        "another Garmin id is another ride"
+    );
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn an_activity_of_another_start_sport_or_garmin_id_is_not_linked() {
+    let cases = [
+        (
+            "a start 3 minutes later",
+            served("i500", json!(null), "2026-03-14T09:03:00", 30),
         ),
         (
             "another Garmin ride at the same time",
@@ -599,7 +705,7 @@ fn the_repair_pass_merges_a_pair_a_library_already_holds() {
         &mut engine,
         &[(
             "i500",
-            served("i500", json!(null), "2026-03-14T09:00:20", 30),
+            served("i500", json!("24686966099"), "2026-03-14T09:00:20", 30),
         )],
     );
     assert_eq!(engine.intervals_id(&key), None);
@@ -607,7 +713,8 @@ fn the_repair_pass_merges_a_pair_a_library_already_holds() {
         .db
         .execute(
             "UPDATE activity_bodies
-             SET raw = json_set(raw, '$.source', 'GARMIN_CONNECT', '$.external_id', ?1)
+             SET raw = json_set(raw, '$.type', 'Ride', '$.source', 'GARMIN_CONNECT',
+                                '$.external_id', ?1)
              WHERE activity_id = 'i500'",
             params![FILENAME_FORM],
         )
@@ -616,4 +723,44 @@ fn the_repair_pass_merges_a_pair_a_library_already_holds() {
     assert_eq!(engine.link_unlinked_garmin_originals().unwrap(), 1);
     assert_one_row(&engine, &key, "i500", "after the repair");
     assert_eq!(engine.link_unlinked_garmin_originals().unwrap(), 0);
+}
+
+/// A file of the synthetic ride, stored under its key, with its Garmin
+/// original kept under that row and held by it as an ingest joining the two
+/// would leave them.
+fn file_row_with_its_garmin_original(engine: &mut PersistentEngine, garmin_id: i64) -> String {
+    use crate::net::garmin::ingest::{Kept, prepare_file, settle};
+    use crate::persistence::origin::file_source_key;
+    use crate::persistence::originals::keep_original;
+    use crate::persistence::ride_sources::{GARMIN, record};
+    let fit = outdoor_ride().to_fit();
+    let key = file_source_key(&fit);
+    settle(engine, &key, Kept::Nowhere, &fit, prepare_file(&key, &fit)).expect("file stored");
+    keep_original(&engine.db, &key, GARMIN, "fit", &fit, 1).expect("original kept");
+    record(&engine.db, &key, GARMIN, "", &garmin_id.to_string(), 1).expect("holder noted");
+    key
+}
+
+/// Scenario: the Garmin original of a ride is kept under a file's row, and no
+/// intervals.icu activity holds it yet.
+///
+/// Expected behaviour: the row is the unlinked original of its Garmin id, so
+/// the upload is offered it under that id as a Garmin row is.
+#[test]
+fn a_garmin_original_held_by_a_file_row_is_unlinked_under_its_garmin_id() {
+    let (_dir, mut engine) = engine();
+    let row = file_row_with_its_garmin_original(&mut engine, GARMIN_ID);
+    assert_eq!(
+        crate::persistence::ride_sources::garmin_id_of(&engine.db, &row),
+        Some(GARMIN_ID),
+        "the file's row holds the Garmin id"
+    );
+
+    let unlinked = unlinked_originals(&engine.db).unwrap();
+    let named: Vec<(&str, i64)> = unlinked
+        .iter()
+        .map(|u| (u.key.as_str(), u.garmin_id))
+        .collect();
+    assert_eq!(named, vec![(row.as_str(), GARMIN_ID)]);
+    assert_eq!(originals_to_offer(&engine.db).unwrap(), vec![row]);
 }

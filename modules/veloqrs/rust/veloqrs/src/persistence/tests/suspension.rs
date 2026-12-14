@@ -19,7 +19,7 @@ use super::{
     begin_write, entered_background, is_suspended, prepare_for_suspension, resume_after_suspension,
     resume_for_wake, write_or_defer,
 };
-use crate::objects::error::{VeloqError, with_engine};
+use crate::error::{VeloqError, with_engine};
 use crate::persistence::sections::conditioning::detection_suspended;
 use crate::persistence::{PERSISTENT_ENGINE, with_persistent_engine};
 use crate::test_globals::{init_global_engine, serial_global_state};

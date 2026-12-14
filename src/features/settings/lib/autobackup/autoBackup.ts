@@ -32,6 +32,7 @@ import { debug } from '@/shared/debug/debug';
 import type { BackupBackend, BackupEntry } from './backends/types';
 import { backupCarriers } from './backends/carriers';
 import { removePlainBackups } from './backends/plainBackups';
+import { resumeConsentedOwedPacks } from './owedPackTrigger';
 import { forgetOwedPackOffer } from '@/features/settings/lib/backup/owedPackLedger';
 import { forgetBackupFolder } from './backends/folderBackend';
 import { forgetGoogleDrive } from './backends/googleDriveBackend';
@@ -45,10 +46,12 @@ import {
   carriersOwedObjects,
   carryOwedObjects,
   carryStagedPacks,
+  carryStagedWellness,
   forgetOwedObjects,
   ridePackStagingUri,
 } from './ridePacks';
 import { repairFromCarrierPacks } from './packRepair';
+import { wellnessScopeChosen } from './backupScopes';
 import { zipFingerprint, type ZipFingerprint } from './zipFingerprint';
 import { readBackCopyUri } from '@/shared/storage/cacheFiles';
 import { TIME } from '@/shared/app/time';
@@ -440,7 +443,8 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
  * a library with a backup key has packs. A ride's damaged track or series is
  * first restored from the packs the carriers that took the record hold. Those
  * carriers then receive the new packs, and every other carrier that is on is
- * owed them.
+ * owed them. The wellness object follows the packs the same way, when the
+ * athlete chose the wellness scope.
  */
 async function carryRidePacks(
   engine: NonNullable<ReturnType<typeof getEngine>>,
@@ -471,6 +475,18 @@ async function carryRidePacks(
     );
   } catch (error) {
     log.warn('Carrying the ride packs failed:', errorMessage(error));
+  }
+  if (libraryMoved() || !wellnessScopeChosen()) return;
+  try {
+    await carryStagedWellness(
+      (dir, sealed) => engine.runWellnessBackup(plainPath(dir), sealed, true),
+      seal,
+      recipients,
+      absent,
+      () => !libraryMoved()
+    );
+  } catch (error) {
+    log.warn('Carrying the wellness object failed:', errorMessage(error));
   }
 }
 
@@ -569,6 +585,7 @@ async function isRadioUp(): Promise<boolean> {
  * Only backs up if auto-backup is enabled and enough time has passed.
  */
 export function onSyncComplete(): void {
+  resumeConsentedOwedPacks().catch(() => {});
   performBackup().catch(() => {});
 }
 
@@ -604,6 +621,7 @@ export function onAppForeground(): void {
  * Runs only while a copy is still owed.
  */
 export function onBackupReconnect(): void {
+  resumeConsentedOwedPacks().catch(() => {});
   if (!anythingOwedDue()) return;
   performBackup().catch(() => {});
 }

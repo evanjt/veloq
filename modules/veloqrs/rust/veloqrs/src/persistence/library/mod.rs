@@ -3,4 +3,5 @@
 
 pub mod check;
 pub(crate) mod export;
+pub(crate) mod identity;
 pub mod sources;

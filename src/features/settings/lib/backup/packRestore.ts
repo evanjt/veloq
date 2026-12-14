@@ -4,11 +4,15 @@
  *
  * `findPackOffer` reads the carrier's manifest and says how many rides and
  * bytes a restore would fetch, before anything moves. `runPackRestore` then
- * fetches each pack, newest month first, and has the engine store its rides.
+ * fetches the activity object the manifest lists, the recorded strength
+ * sessions the record no longer carries, and has the engine place its rows
+ * after the record's. It then fetches each pack, newest month first, and has
+ * the engine store its rides.
  * The engine skips a ride the library already holds, so a restore that stopped
  * and runs again finishes rather than duplicating. A pack that fails
  * authentication is reported by month and skipped, and a carrier that stops
- * answering ends the run with the months still owed.
+ * answering ends the run with the months still owed. Once the packs are in,
+ * the wellness object the carrier holds is fetched and its rows written back.
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
@@ -23,6 +27,9 @@ export interface PackRestoreEngine {
   packManifestName(seal: FfiSeal): string;
   readPackOffer(path: string, seal: FfiSeal): Promise<FfiPackOffer>;
   importPack(path: string, seal: FfiSeal): Promise<FfiPackImport>;
+  wellnessObjectName(seal: FfiSeal): string;
+  importWellness(path: string, seal: FfiSeal): Promise<number>;
+  importActivityObject(path: string, seal: FfiSeal): Promise<number>;
 }
 
 type Carrier = Pick<BackupBackend, 'listObjects' | 'fetchObject'>;
@@ -74,6 +81,18 @@ export interface PackRestoreSummary {
   refusedMonths: string[];
   /** Months not reached because the carrier stopped answering, owed to the next run. */
   owedMonths: string[];
+  /**
+   * What became of the activity object the manifest lists: its rows placed,
+   * none listed, refused by the engine, or not fetched because the carrier did
+   * not answer, which owes the offer to the next run.
+   */
+  activity: 'restored' | 'absent' | 'refused' | 'owed';
+  /**
+   * What became of the wellness object: its rows written back, none held by
+   * the carrier, refused by the engine, or not reached because the run stopped
+   * or the carrier did not answer.
+   */
+  wellness: 'restored' | 'absent' | 'refused' | 'owed';
 }
 
 export interface PackRestoreProgress {
@@ -101,7 +120,14 @@ export async function runPackRestore(
     refused: 0,
     refusedMonths: [],
     owedMonths: [],
+    activity: 'absent',
+    wellness: 'owed',
   };
+  if (offer.activity) {
+    summary.activity = isCancelled?.()
+      ? 'owed'
+      : await restoreActivity(engine, carrier, seal, offer.activity.name, files);
+  }
   const total = offer.packs.length;
   for (const [at, pack] of offer.packs.entries()) {
     if (isCancelled?.()) {
@@ -129,5 +155,65 @@ export async function runPackRestore(
     }
     onProgress?.({ packsDone: at + 1, packsTotal: total, stored: summary.stored });
   }
+  if (summary.owedMonths.length > 0 || isCancelled?.()) return summary;
+  summary.wellness = await restoreWellness(engine, carrier, seal, files);
   return summary;
+}
+
+/** Fetch the activity object the manifest names and have the engine place its rows. */
+async function restoreActivity(
+  engine: PackRestoreEngine,
+  carrier: Carrier,
+  seal: FfiSeal,
+  name: string,
+  files: StagedFiles
+): Promise<PackRestoreSummary['activity']> {
+  const uri = await files.uri(name);
+  try {
+    try {
+      await carrier.fetchObject(name, plainPath(uri));
+    } catch {
+      return 'owed';
+    }
+    try {
+      await engine.importActivityObject(plainPath(uri), seal);
+      return 'restored';
+    } catch {
+      return 'refused';
+    }
+  } finally {
+    await files.remove(uri);
+  }
+}
+
+/** Fetch the wellness object the carrier holds and have the engine write its rows back. */
+async function restoreWellness(
+  engine: PackRestoreEngine,
+  carrier: Carrier,
+  seal: FfiSeal,
+  files: StagedFiles
+): Promise<PackRestoreSummary['wellness']> {
+  const name = engine.wellnessObjectName(seal);
+  try {
+    const listed = await carrier.listObjects(name);
+    if (!listed.some((object) => object.name === name)) return 'absent';
+  } catch {
+    return 'owed';
+  }
+  const uri = await files.uri(name);
+  try {
+    try {
+      await carrier.fetchObject(name, plainPath(uri));
+    } catch {
+      return 'owed';
+    }
+    try {
+      await engine.importWellness(plainPath(uri), seal);
+      return 'restored';
+    } catch {
+      return 'refused';
+    }
+  } finally {
+    await files.remove(uri);
+  }
 }

@@ -6,7 +6,6 @@ import { create } from 'zustand';
 import { getMaxPlausibleSpeed } from '@/features/recording/lib/sportCategoryDetector';
 import type { PauseInterval } from '@/features/recording/lib/pausedTime';
 import { getRecordingMode } from '@/features/recording/lib/recordingModes';
-import { summariseLap } from '@/features/recording/lib/savedLaps';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
 import {
   advance,
@@ -504,21 +503,14 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
     const elapsed = (now - startTime) / 1000;
     const movingElapsed = (now - startTime - pausedDuration) / 1000;
     const lastLap = laps[laps.length - 1];
-    const lapStart = lastLap ? lastLap.endTime : 0;
-    const lapMovingStart = lastLap ? lastLap.movingEndTime : 0;
-
-    const lap = summariseLap(
-      streams,
-      {
-        index: laps.length,
-        startTime: lapStart,
-        endTime: elapsed,
-        startIndex: lastLap ? lastLap.endIndex + 1 : 0,
-        endIndex: streams.time.length - 1,
-        movingEndTime: movingElapsed,
-      },
-      lapMovingStart
-    );
+    const lap: RecordingLap = {
+      index: laps.length,
+      startTime: lastLap ? lastLap.endTime : 0,
+      endTime: elapsed,
+      startIndex: lastLap ? lastLap.endIndex + 1 : 0,
+      endIndex: streams.time.length - 1,
+      movingEndTime: movingElapsed,
+    };
 
     set({ laps: [...laps, lap] });
   },

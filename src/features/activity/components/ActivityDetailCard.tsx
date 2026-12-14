@@ -535,9 +535,7 @@ export function ActivityDetailCard({
           onRetry={refreshDetail}
         />
       ) : null}
-      {detail?.heldBack ? (
-        <ActivityHeldBackNotice activityId={id} heldBack={detail.heldBack} />
-      ) : null}
+      {detail?.heldBack ? <ActivityHeldBackNotice activityId={id} stub={detail.stub} /> : null}
       {detail && (detail.lostTrack || detail.lostSeries.length > 0 || detail.originalUnreadable) ? (
         <ActivityLostPartsNotice
           activityId={id}
@@ -614,6 +612,7 @@ export function ActivityDetailCard({
             powerZones={detail?.powerZones}
             provenance={detail?.provenance}
             heldBack={detail?.heldBack}
+            intervalsId={detail?.intervalsId}
             blocks={detail?.blocks}
             onLayoutChanged={refreshDetail}
             transitionSettled={transitionSettled}

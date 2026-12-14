@@ -15,6 +15,8 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert } from 'react-native';
 
+import { adoptStoredDetectionSwitch } from '@/features/routes';
+
 import {
   SignInRequiredError,
   checkRecordBackup,
@@ -204,6 +206,14 @@ jest.mock('@/features/settings/stores/NotificationPromptStore', () => ({
   initialiseNotificationPrompt: jest.fn().mockResolvedValue(undefined),
   useNotificationPrompt: { getState: () => ({ reset: jest.fn() }) },
 }));
+jest.mock('@/features/routes', () => ({
+  initialiseRouteSettings: jest.fn(() =>
+    jest.requireActual('@/features/routes/stores/RouteSettingsStore').initialiseRouteSettings()
+  ),
+  adoptStoredDetectionSwitch: jest.fn(() =>
+    jest.requireActual('@/features/routes/stores/RouteSettingsStore').adoptStoredDetectionSwitch()
+  ),
+}));
 jest.mock('@/shared/app/SupportStore', () => ({
   initialiseSupportStore: jest.fn().mockResolvedValue(undefined),
 }));
@@ -366,6 +376,11 @@ describe('record backup import', () => {
       expect(await AsyncStorage.getItem(key)).toBe(restored);
     }
   );
+
+  it('adopts the restored detection switch after restoring a record zip', async () => {
+    await restoreRecordBackup('content://picked/backup.zip');
+    expect(adoptStoredDetectionSwitch).toHaveBeenCalledTimes(1);
+  });
 
   it('mirrors restored preferences for the next signed-out launch', async () => {
     mockEngine.getSetting.mockImplementation((key: string) =>
@@ -768,6 +783,12 @@ describe('paused record import', () => {
     await resumeRecordImport();
 
     expect(queryClient.invalidateQueries).toHaveBeenCalledWith();
+  });
+
+  it('adopts the restored detection switch when placing a paused import', async () => {
+    mockEngine.getUnplacedBackupRecords.mockResolvedValueOnce(PAUSED);
+    await resumeRecordImport();
+    expect(adoptStoredDetectionSwitch).toHaveBeenCalledTimes(1);
   });
 
   it('mirrors notification preferences when placing a paused import', async () => {

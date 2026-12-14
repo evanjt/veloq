@@ -40,6 +40,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::persistence::PersistentEngine;
 use crate::persistence::codec;
+use crate::persistence::kept_ids::kept_route_floor;
 use tracematch::RouteGroup;
 
 /// `identity_state.key` for the route registry blob.
@@ -145,8 +146,11 @@ pub(crate) fn restore_identity(conn: &Connection) -> Option<RouteIdentity> {
 /// those groups. The reconcile covers the crash window between the group commit
 /// and the registry write, where a stale blob's counter sits BELOW an `r_<n>`
 /// already live as a group PK and the next mint would collide with it.
+///
+/// Either way the counter stays past every id a restore recorded, so a mint
+/// never gives a recorded route's id to other ground.
 pub(crate) fn load_identity(conn: &Connection, groups: &[RouteGroup]) -> RouteIdentity {
-    match restore_identity(conn) {
+    let mut state = match restore_identity(conn) {
         Some(mut state) => {
             let floor = max_adopted_route_ordinal(groups);
             if state.ordinal < floor {
@@ -155,7 +159,9 @@ pub(crate) fn load_identity(conn: &Connection, groups: &[RouteGroup]) -> RouteId
             state
         }
         None => reseed_identity(groups),
-    }
+    };
+    state.ordinal = state.ordinal.max(kept_route_floor(conn));
+    state
 }
 
 /// Which committed route catalogue `conn` holds, zero before the first group write.
@@ -268,11 +274,37 @@ impl PersistentEngine {
         new_groups: Vec<RouteGroup>,
         chosen: &HashSet<String>,
     ) -> (Vec<RouteGroup>, HashMap<String, String>) {
+        let floor = kept_route_floor(&self.db);
+        self.route_identity.ordinal = self.route_identity.ordinal.max(floor);
         self.route_identity.remap(prior, new_groups, chosen)
     }
 }
 
 impl RouteIdentity {
+    /// Whether the registry holds `id` as a live route's id.
+    pub(crate) fn holds(&self, id: &str) -> bool {
+        self.first_seen.contains_key(id)
+    }
+
+    /// Carry the route under `from` on as `to`, keeping its seniority.
+    pub(crate) fn rekey(&mut self, from: &str, to: &str) {
+        if let Some(seniority) = self.first_seen.remove(from) {
+            self.first_seen.insert(to.to_string(), seniority);
+        }
+    }
+
+    /// A fresh `r_<n>` past `floor` that `taken` does not hold.
+    pub(crate) fn mint_past(&mut self, floor: u64, taken: &BTreeSet<String>) -> String {
+        self.ordinal = self.ordinal.max(floor);
+        loop {
+            self.ordinal += 1;
+            let id = format!("r_{}", self.ordinal);
+            if !taken.contains(&id) {
+                return id;
+            }
+        }
+    }
+
     /// Remap a freshly-grouped catalogue (`new_groups`, still carrying churning
     /// UF-root ids and the grouping's own representatives) onto stable ids,
     /// matching each group to a prior by member-set overlap. A carry inherits the

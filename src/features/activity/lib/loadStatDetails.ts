@@ -23,8 +23,11 @@ interface LoadDetailInput {
   fitnessImpact?: ActivityFitnessImpact | null | undefined;
   trimp?: number | null | undefined;
   strainScore?: number | null | undefined;
-  /** A Garmin-only library has no strain, which only intervals.icu supplies. */
-  fromGarmin?: boolean | undefined;
+  /**
+   * Set for a ride with no intervals.icu page, which has no strain to show, since
+   * only intervals.icu supplies it. Left unset for a figure list that is not a ride.
+   */
+  unlinkedRide?: boolean | undefined;
 }
 
 /**
@@ -56,7 +59,7 @@ const present = (rows: (LoadDetailRow | null)[]): LoadDetailRow[] =>
  * fitness, fatigue and form, in the words of the day's group.
  */
 export function loadStatGroups(input: LoadDetailInput, t: TFunction): LoadDetailGroup[] {
-  const { wellness, fitnessImpact, trimp, strainScore, fromGarmin = false } = input;
+  const { wellness, fitnessImpact, trimp, strainScore, unlinkedRide = false } = input;
   const needsIntervals = t('activity.stats.needsIntervals');
 
   const day = present([
@@ -73,7 +76,7 @@ export function loadStatGroups(input: LoadDetailInput, t: TFunction): LoadDetail
     trimp ? { label: t('activity.stats.trimp'), value: `${Math.round(trimp)}` } : null,
     strainScore
       ? { label: t('activity.stats.strain'), value: `${Math.round(strainScore)}` }
-      : fromGarmin
+      : unlinkedRide
         ? { label: t('activity.stats.strain'), value: needsIntervals }
         : null,
     fitnessImpact

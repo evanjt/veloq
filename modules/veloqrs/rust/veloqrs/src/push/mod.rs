@@ -379,10 +379,11 @@ pub fn record_activity_detail(
     let date = crate::objects::sync::start_date_to_timestamp(record.start_date_local.as_deref())
         .ok_or_else(|| format!("the body of {activity_id} carries no start date"))?;
     let census = crate::net::types::ActivityCensusEntry::from(&record);
-    let owner = engine
-        .get_setting(crate::persistence::settings_keys::ATHLETE_ID)
-        .map_err(|e| e.to_string())?
-        .filter(|_| !census.id.is_empty());
+    let owner = crate::persistence::library::identity::account_of(
+        &engine.db,
+        crate::persistence::library::sources::FfiSourceKind::Intervals,
+    )
+    .filter(|_| !census.id.is_empty());
     let moved = engine
         .store_pushed_activity_detail(owner.as_deref(), activity_id, date, body, &census)
         .map_err(|e| e.to_string())?;
@@ -677,13 +678,7 @@ fn activity_push_run(
     // The upstream id is a read, so it comes off the pool rather than the
     // engine lock, which a sync page may be holding.
     let stored = crate::persistence::read_pool::with_read_conn(|conn| {
-        conn.query_row(
-            "SELECT intervals_id FROM activities WHERE id = ?",
-            [library_key],
-            |row| row.get::<_, Option<String>>(0),
-        )
-        .ok()
-        .flatten()
+        crate::persistence::ride_sources::intervals_ref_of(conn, library_key)
     })
     .flatten();
     let upstream =
@@ -948,9 +943,10 @@ fn store_pushed_detail(
         return Ok(None);
     }
     let taken = crate::persistence::with_persistent_engine_for(install, |engine| {
-        let owner = engine
-            .get_setting(crate::persistence::settings_keys::ATHLETE_ID)
-            .map_err(|e| e.to_string())?;
+        let owner = crate::persistence::library::identity::account_of(
+            &engine.db,
+            crate::persistence::library::sources::FfiSourceKind::Intervals,
+        );
         if owner.as_deref() != Some(incoming_athlete_id) {
             return Ok::<_, String>(None);
         }
@@ -2054,9 +2050,7 @@ mod tests {
 
     fn stamp_library_owner(athlete_id: &str) {
         crate::persistence::with_persistent_engine(|engine| {
-            engine
-                .set_setting(crate::persistence::settings_keys::ATHLETE_ID, athlete_id)
-                .expect("the stamp");
+            engine.sign_in_for_test(athlete_id).expect("the stamp");
         })
         .expect("the engine");
     }
@@ -2099,6 +2093,47 @@ mod tests {
         .expect("stored");
 
         assert_eq!(stored.detail.name, "Evening Run");
+        assert_eq!(metrics_rows("i9"), 1);
+    }
+
+    /// Scenario: the library's intervals.icu source was removed after the
+    /// launch stamp named it, and a push arrives for that account.
+    ///
+    /// Expected behaviour: nothing is stored, and connecting the same account
+    /// again stores the push.
+    #[test]
+    fn a_library_without_the_intervals_source_refuses_the_push() {
+        let _guard = serial_global_state();
+        let _tmp = crate::test_globals::seeded_global_engine();
+        stamp_library_owner("i1");
+        crate::persistence::with_persistent_engine(|engine| {
+            crate::persistence::library::sources::remove(
+                &engine.db,
+                crate::persistence::library::sources::FfiSourceKind::Intervals,
+                2,
+            )
+            .expect("removed");
+        })
+        .expect("the engine");
+        crate::objects::clear_test_credentials();
+        crate::objects::set_credentials_from_native("api_key", "secret", "i1").expect("credential");
+        let body = detail_body("i9", "Evening Run", Some("2026-09-17T18:30:00"));
+        let push = || {
+            store_pushed_detail(
+                crate::persistence::engine_install(),
+                "i1",
+                "i9",
+                &body,
+                PUSH_READIES_ACTIVITY,
+            )
+            .expect("no error")
+        };
+
+        assert!(push().is_none());
+        assert_eq!(metrics_rows("i9"), 0);
+
+        stamp_library_owner("i1");
+        assert!(push().is_some());
         assert_eq!(metrics_rows("i9"), 1);
     }
 

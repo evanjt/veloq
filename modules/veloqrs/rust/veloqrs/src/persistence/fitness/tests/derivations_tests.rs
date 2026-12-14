@@ -638,7 +638,7 @@ fn the_efficiency_trend_is_taken_per_sport() {
         let (sport, lap_time, hr) = if i < 6 {
             ("Run", 300.0, 150.0)
         } else {
-            ("Ride", 120.0, 140.0)
+            ("Ride", 200.0, 140.0)
         };
         let id = format!("e{i}");
         engine
@@ -682,7 +682,7 @@ fn the_efficiency_trend_is_taken_per_sport() {
 }
 
 /// Scenario: a 1 km section ridden six times its own way at 300 s/km and
-/// 150 bpm, with three later rides the other way at 150 s/km and 140 bpm
+/// 150 bpm, with three later rides the other way at 200 s/km and 140 bpm
 /// among them. Pooled, the reverse rides' lower cost reads as improving.
 ///
 /// Expected behaviour: the trend is taken in the latest complete
@@ -715,7 +715,7 @@ fn the_efficiency_trend_is_taken_in_the_latest_direction() {
         .unwrap();
     let insert = |i: usize| {
         let (direction, lap_time, hr) = if matches!(i, 3 | 5 | 7 | 9) {
-            ("reverse", 150.0, 140.0)
+            ("reverse", 200.0, 140.0)
         } else {
             ("same", 300.0, 150.0)
         };
@@ -755,7 +755,7 @@ fn the_efficiency_trend_is_taken_in_the_latest_direction() {
         super::pooled::section_efficiency_trend(&engine.db, "s1", "Ride", "Hill", 1000.0, i64::MIN)
             .expect("four reverse efforts make a trend");
     assert_eq!(trend.effort_count, 4);
-    assert!(trend.points.iter().all(|p| p.pace_secs_per_km == 150.0));
+    assert!(trend.points.iter().all(|p| p.pace_secs_per_km == 200.0));
 }
 
 /// Scenario: five weekly efforts at a constant 150 bpm over one 1 km

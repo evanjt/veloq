@@ -17,7 +17,17 @@ interface OwnerInputs {
  */
 function recordingOwnerFor({ authMethod, athleteId }: OwnerInputs): string | null {
   if (athleteId) return athleteId;
-  if (authMethod !== 'files' || !isEngineReady()) return null;
+  if (authMethod !== 'files') return null;
+  return ownLibraryId();
+}
+
+/**
+ * The library's own id, whatever account is signed in, or null when the
+ * library is not open. Rides stamped with it are the ones an intervals.icu
+ * sign-in adopts.
+ */
+export function ownLibraryId(): string | null {
+  if (!isEngineReady()) return null;
   try {
     return settings.getSetting(LIBRARY_ID_SETTING) || null;
   } catch {

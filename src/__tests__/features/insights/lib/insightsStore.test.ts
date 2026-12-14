@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   readInsightFingerprint,
   writeInsightFingerprint,
-} from '@/features/insights/lib/fingerprintStore';
+} from '@/features/insights/lib/insightFingerprint';
 import {
   useInsightsStore,
   initialiseInsightsStore,

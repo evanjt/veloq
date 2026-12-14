@@ -241,7 +241,7 @@ vaultDescribe('connectPageRoutesDetail', () => {
           },
         }),
         'forward',
-        { efficiency: false, correlations: false }
+        { correlations: false }
       );
       expect(panels.years.map((row) => row.year)).toEqual([2026, 2025, 2024]);
       expect(panels.years.map((row) => row.record)).toEqual([false, true, false]);
@@ -262,7 +262,6 @@ vaultDescribe('connectPageRoutesDetail', () => {
         performance({ curves: { splitStepM: 100, forward: set, reverse: null } }),
         'forward',
         {
-          efficiency: false,
           correlations: false,
         }
       );
@@ -275,7 +274,6 @@ vaultDescribe('connectPageRoutesDetail', () => {
           performance({ curves: { splitStepM: 100, forward: set, reverse: null } }),
           'reverse',
           {
-            efficiency: false,
             correlations: false,
           }
         ).splits
@@ -292,6 +290,9 @@ vaultDescribe('connectPageRoutesDetail', () => {
             strength: 'moderate',
             fasterWhen: 'higher',
             largestN: 20,
+            reading: 'none',
+            attemptsNeeded: null,
+            demoted: false,
             result: { mover: { r: 0.3, n: 20, low: 0.1, high: 0.5 } },
           },
           {
@@ -301,6 +302,9 @@ vaultDescribe('connectPageRoutesDetail', () => {
             strength: 'strong',
             fasterWhen: 'lower',
             largestN: 20,
+            reading: 'none',
+            attemptsNeeded: null,
+            demoted: false,
             result: { mover: { r: -0.6, n: 20, low: -0.8, high: -0.2 } },
           },
           {
@@ -310,6 +314,9 @@ vaultDescribe('connectPageRoutesDetail', () => {
             strength: 'none',
             fasterWhen: null,
             largestN: 20,
+            reading: 'none',
+            attemptsNeeded: null,
+            demoted: false,
             result: { inconclusive: { r: 0.02, n: 20, low: -0.4, high: 0.4 } },
           },
           {
@@ -319,6 +326,9 @@ vaultDescribe('connectPageRoutesDetail', () => {
             strength: 'none',
             fasterWhen: null,
             largestN: 20,
+            reading: 'none',
+            attemptsNeeded: null,
+            demoted: false,
             result: { tooFew: { n: 2 } },
           },
           {
@@ -328,6 +338,9 @@ vaultDescribe('connectPageRoutesDetail', () => {
             strength: 'none',
             fasterWhen: null,
             largestN: 0,
+            reading: 'none',
+            attemptsNeeded: null,
+            demoted: false,
             result: { mover: { r: 0.9, n: 9, low: 0.5, high: 1 } },
           },
         ],
@@ -339,10 +352,10 @@ vaultDescribe('connectPageRoutesDetail', () => {
           points: [],
         },
       });
-      const off = panelsOf(read, 'forward', { efficiency: false, correlations: false });
+      const off = panelsOf(read, 'forward', { correlations: false });
       expect(off.movesWith).toBeNull();
-      expect(off.efficiency).toBeNull();
-      const on = panelsOf(read, 'forward', { efficiency: true, correlations: true });
+      expect(off.efficiency).toMatchObject({ sportType: 'Run', effortCount: 12 });
+      const on = panelsOf(read, 'forward', { correlations: true });
       expect(on.movesWith?.map((row) => row.variable)).toEqual([
         'ctl',
         'hrv',
@@ -353,16 +366,48 @@ vaultDescribe('connectPageRoutesDetail', () => {
         strength: 'strong',
         fasterWhen: 'lower',
         largestN: 20,
+        reading: 'none',
+        attemptsNeeded: null,
+        demoted: false,
       });
       expect(on.efficiency).toMatchObject({
         sportType: 'Run',
-        direction: 'improving',
         effortCount: 12,
       });
     });
 
+    it('carries the efficiency trend as the engine sent it, with no direction word', () => {
+      const read = performance({
+        efficiencyTrend: {
+          sectionId: 'section-0',
+          sportType: 'Run',
+          sectionName: 'Lap section',
+          points: [],
+          direction: 'improving',
+          hrChangeBpm: -5.1,
+          hrChangeIntervalBpm: 6.7,
+          referencePaceSecsPerKm: 368,
+          referencePowerWatts: null,
+          effortCount: 12,
+          effortsNeeded: 0,
+          signalDelta: null,
+        },
+      });
+      const { efficiency } = panelsOf(read, 'forward', { correlations: false });
+      expect(efficiency).toEqual({
+        sportType: 'Run',
+        referencePaceSecsPerKm: 368,
+        referencePowerWatts: null,
+        hrChangeBpm: -5.1,
+        hrChangeIntervalBpm: 6.7,
+        effortCount: 12,
+        effortsNeeded: 0,
+      });
+      expect(efficiency).not.toHaveProperty('direction');
+    });
+
     it('gives no panel and no error for a read that carries nothing', () => {
-      const empty = panelsOf(performance({}), 'forward', { efficiency: true, correlations: true });
+      const empty = panelsOf(performance({}), 'forward', { correlations: true });
       expect(empty).toEqual({ years: [], splits: [], movesWith: [], efficiency: null });
     });
 
@@ -370,13 +415,12 @@ vaultDescribe('connectPageRoutesDetail', () => {
       const settings = (features: object) => ({
         values: [{ key: 'veloq-experimental', value: JSON.stringify({ features }) }],
       });
-      expect(experimentalPanels(undefined)).toEqual({ efficiency: false, correlations: false });
-      expect(
-        experimentalPanels(settings({ efficiencyTrends: true, sectionCorrelations: true }) as never)
-      ).toEqual({ efficiency: true, correlations: true });
+      expect(experimentalPanels(undefined)).toEqual({ correlations: false });
       expect(experimentalPanels(settings({ sectionCorrelations: true }) as never)).toEqual({
-        efficiency: false,
         correlations: true,
+      });
+      expect(experimentalPanels(settings({ efficiencyTrends: true }) as never)).toEqual({
+        correlations: false,
       });
     });
 

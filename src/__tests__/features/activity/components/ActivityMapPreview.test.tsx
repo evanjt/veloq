@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, render, waitFor } from '@testing-library/react-native';
 import { ActivityMapPreview } from '@/features/activity/components/ActivityMapPreview';
-import { CARD_FIT_INSET } from '@/features/activity/lib/cardLayout';
+import { CARD_FIT_INSET, CARD_FIT_INSET_CLEAR } from '@/features/activity/lib/cardLayout';
 import type { FeedCard } from '@/types';
 import { calculateTerrainCamera } from '@/features/maps/lib/cameraAngle';
 import { getEngine } from '@/shared/native/engine';
@@ -10,7 +10,7 @@ import { MapPreferencesProvider, useMapPreferences } from '@/features/settings';
 import { forgetCameraOverrides } from '@/features/maps/lib/storage/terrainCameraOverrides';
 import type { TerrainCamera } from '@/features/maps/lib/cameraAngle';
 import { emitSnapshotComplete } from '@/features/maps/lib/terrainSnapshotEvents';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, Dimensions } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { setVisibleRange } from '@/features/activity/lib/previewRange';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -720,20 +720,38 @@ describe('ActivityMapPreview', () => {
         }
       );
 
-      vaultIt('asks for a render fitted to the inset the card crops', async () => {
-        mockTerrain3DMode = 'always';
-        const requestSnapshot = jest.fn();
-        const snapshotRef = {
-          current: { requestSnapshot, retryFailed: jest.fn(), holdForScroll: jest.fn() },
-        };
+      // The card draws its header and stats over the map up to the dense text cap, and outside
+      // it past the cap, so only past the cap does the inset leave out their clearance.
+      vaultIt.each([
+        ['at the default text size', 1, CARD_FIT_INSET],
+        ['past the dense text cap', 2, CARD_FIT_INSET_CLEAR],
+      ])('asks for a render fitted to the inset the card crops %s', async (_, fontScale, inset) => {
+        const realGet = Dimensions.get.bind(Dimensions);
+        const atScale = { ...realGet('window'), fontScale };
+        const window = jest
+          .spyOn(Dimensions, 'get')
+          .mockImplementation((dim) => (dim === 'window' ? atScale : realGet(dim)));
+        try {
+          mockTerrain3DMode = 'always';
+          const requestSnapshot = jest.fn();
+          const snapshotRef = {
+            current: { requestSnapshot, retryFailed: jest.fn(), holdForScroll: jest.fn() },
+          };
 
-        await render(
-          <ActivityMapPreview activity={activity} snapshotRef={snapshotRef} snapshotReady={true} />
-        );
+          await render(
+            <ActivityMapPreview
+              activity={activity}
+              snapshotRef={snapshotRef}
+              snapshotReady={true}
+            />
+          );
 
-        expect(requestSnapshot).toHaveBeenCalledWith(
-          expect.objectContaining({ fitInset: CARD_FIT_INSET })
-        );
+          expect(requestSnapshot).toHaveBeenCalledWith(
+            expect.objectContaining({ fitInset: inset })
+          );
+        } finally {
+          window.mockRestore();
+        }
       });
 
       vaultIt(

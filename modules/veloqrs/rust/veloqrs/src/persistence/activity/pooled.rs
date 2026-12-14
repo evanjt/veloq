@@ -238,13 +238,40 @@ pub(crate) fn census_owed_count(
     )
 }
 
-/// Whether the library's rows come from Garmin's originals alone: no
-/// intervals.icu athlete is signed in (an empty id), or the identity is a
-/// `garmin:` one. Such a library has no census, so its reads count the
-/// `src-garmin-` rows and judge ranges by how far the backfill has got.
-fn is_garmin_library(athlete_id: &str) -> bool {
-    athlete_id.is_empty()
-        || athlete_id.starts_with(crate::persistence::origin::GARMIN_LIBRARY_PREFIX)
+/// Which rows a library's reads count, decided once from the sources the
+/// library holds. An intervals.icu athlete names a census. A Garmin-only
+/// sign-in, or a connected Garmin source with no athlete, names the Garmin
+/// rows, which have no census and are judged by how far the backfill has got.
+/// A library with no remote source holds what it stores and owes nothing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LibraryKind<'a> {
+    Census(&'a str),
+    Garmin,
+    Held,
+}
+
+/// The kind of the library signed in as `athlete_id`, which is empty when no
+/// intervals.icu credential is held.
+fn library_kind<'a>(conn: &Connection, athlete_id: &'a str) -> LibraryKind<'a> {
+    if athlete_id.starts_with(crate::persistence::origin::GARMIN_LIBRARY_PREFIX) {
+        return LibraryKind::Garmin;
+    }
+    if !athlete_id.is_empty() {
+        return LibraryKind::Census(athlete_id);
+    }
+    match crate::persistence::library_sources::is_enabled(
+        conn,
+        crate::persistence::library_sources::FfiSourceKind::Garmin,
+    ) {
+        Ok(true) => LibraryKind::Garmin,
+        Ok(false) => LibraryKind::Held,
+        // A read that failed answers as Garmin, which owes ranges rather than
+        // claiming them.
+        Err(e) => {
+            log::warn!("veloqrs: [library] garmin source read failed: {}", e);
+            LibraryKind::Garmin
+        }
+    }
 }
 
 /// The Garmin checkpoint `key` as a day.
@@ -263,16 +290,18 @@ fn garmin_backfill_done(conn: &Connection) -> bool {
     crate::net::garmin::pull::checkpoint(conn, crate::net::garmin::pull::BACKFILL_DONE).is_some()
 }
 
-/// The Garmin rows stored, and those with a track.
-fn garmin_library_coverage(conn: &Connection) -> LibraryCoverage {
-    let prefix = crate::persistence::origin::GARMIN_KEY_PREFIX;
+/// Every stored body, or with `garmin` only those a Garmin source holds, and
+/// those with a track.
+fn bodies_coverage(conn: &Connection, garmin: bool) -> LibraryCoverage {
     let counted = conn.query_row(
         "SELECT COUNT(*),
                 COUNT(*) FILTER (WHERE EXISTS (
                     SELECT 1 FROM gps_tracks t WHERE t.activity_id = b.activity_id))
          FROM activity_bodies b
-         WHERE substr(b.activity_id, 1, ?1) = ?2",
-        params![prefix.len() as i64, prefix],
+         WHERE NOT ?1 OR EXISTS (
+             SELECT 1 FROM ride_sources g
+             WHERE g.activity_id = b.activity_id AND g.kind = 'garmin')",
+        params![garmin],
         |row| Ok((row.get::<_, u32>(0)?, row.get::<_, u32>(1)?)),
     );
     match counted {
@@ -283,10 +312,15 @@ fn garmin_library_coverage(conn: &Connection) -> LibraryCoverage {
             tracks_stored: tracks,
         },
         Err(e) => {
-            log::warn!("veloqrs: [garmin] library coverage read failed: {}", e);
+            log::warn!("veloqrs: [library] library coverage read failed: {}", e);
             LibraryCoverage::default()
         }
     }
+}
+
+/// The Garmin rows stored, and those with a track.
+pub(crate) fn garmin_library_coverage(conn: &Connection) -> LibraryCoverage {
+    bodies_coverage(conn, true)
 }
 
 /// A range of a Garmin library is judged only where the backfill has
@@ -301,12 +335,12 @@ fn garmin_range_coverage(conn: &Connection, oldest: &str, newest: &str) -> Range
     if !reached {
         return RangeCoverage::NotFetched;
     }
-    let prefix = crate::persistence::origin::GARMIN_KEY_PREFIX;
     let inside: SqlResult<i64> = conn.query_row(
         "SELECT COUNT(*) FROM activity_bodies b
-         WHERE substr(b.activity_id, 1, ?1) = ?2
-           AND date(b.date, 'unixepoch') BETWEEN date(?3) AND date(?4)",
-        params![prefix.len() as i64, prefix, oldest, newest],
+         WHERE EXISTS (SELECT 1 FROM ride_sources g
+                       WHERE g.activity_id = b.activity_id AND g.kind = 'garmin')
+           AND date(b.date, 'unixepoch') BETWEEN date(?1) AND date(?2)",
+        params![oldest, newest],
         |row| row.get(0),
     );
     match inside {
@@ -319,18 +353,71 @@ fn garmin_range_coverage(conn: &Connection, oldest: &str, newest: &str) -> Range
     }
 }
 
+/// A range of a library with no remote source. Nothing is owed, so the range
+/// is loaded where a stored body sits in it and empty where the library holds
+/// bodies but none there. A library holding nothing at all has not been pulled
+/// from anywhere, so the range stays not fetched.
+fn held_range_coverage(conn: &Connection, oldest: &str, newest: &str) -> RangeCoverage {
+    let is_day = |day: &str| chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").is_ok();
+    if !is_day(oldest) || !is_day(newest) {
+        return RangeCoverage::NotFetched;
+    }
+    let counted: SqlResult<(i64, i64)> = conn.query_row(
+        "SELECT COUNT(*) FILTER (WHERE date(b.date, 'unixepoch') BETWEEN date(?1) AND date(?2)),
+                COUNT(*)
+         FROM activity_bodies b",
+        params![oldest, newest],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    );
+    match counted {
+        Ok((inside, stored)) => held_answer(stored > 0, inside > 0),
+        Err(e) => {
+            log::warn!("veloqrs: [library] range coverage read failed: {}", e);
+            RangeCoverage::NotFetched
+        }
+    }
+}
+
+/// What a library with no remote source answers for a range: nothing is owed,
+/// so an empty range is empty and only a library holding no bodies at all is
+/// not fetched.
+fn held_answer(holds_any: bool, holds_inside: bool) -> RangeCoverage {
+    match (holds_any, holds_inside) {
+        (false, _) => RangeCoverage::NotFetched,
+        (true, false) => RangeCoverage::Empty,
+        (true, true) => RangeCoverage::Loaded,
+    }
+}
+
+/// [`held_range_coverage`] over a period bounded to the second, both ends
+/// inclusive, in the local wall time the bodies keep.
+fn held_period_coverage(conn: &Connection, start: i64, end: i64) -> RangeCoverage {
+    let counted: SqlResult<(bool, bool)> = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM activity_bodies b WHERE b.date BETWEEN ?1 AND ?2),
+                EXISTS(SELECT 1 FROM activity_bodies)",
+        params![start, end],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    );
+    match counted {
+        Ok((inside, stored)) => held_answer(stored, inside),
+        Err(e) => {
+            log::warn!("veloqrs: [library] period coverage read failed: {}", e);
+            RangeCoverage::NotFetched
+        }
+    }
+}
+
 pub(crate) fn range_coverage(
     conn: &Connection,
     athlete_id: &str,
     oldest: &str,
     newest: &str,
 ) -> RangeCoverage {
-    if is_garmin_library(athlete_id) {
-        return garmin_range_coverage(conn, oldest, newest);
-    }
-    if athlete_id.is_empty() {
-        return RangeCoverage::NotFetched;
-    }
+    let athlete_id = match library_kind(conn, athlete_id) {
+        LibraryKind::Census(athlete_id) => athlete_id,
+        LibraryKind::Garmin => return garmin_range_coverage(conn, oldest, newest),
+        LibraryKind::Held => return held_range_coverage(conn, oldest, newest),
+    };
     let counted: SqlResult<(i64, i64)> = conn.query_row(
         &format!(
             "SELECT COUNT(*), COUNT(*) FILTER (WHERE {owed})
@@ -407,15 +494,16 @@ pub(crate) fn activity_window_oldest_on(
     today: chrono::NaiveDate,
 ) -> String {
     let default = (today - chrono::Duration::days(crate::objects::sync::ACTIVITY_DAYS)).to_string();
-    if is_garmin_library(athlete_id) {
-        return match garmin_backfill_reached(conn) {
-            Some(reached) if reached.to_string() < default => reached.to_string(),
-            _ => default,
-        };
-    }
-    if athlete_id.is_empty() {
-        return default;
-    }
+    let athlete_id = match library_kind(conn, athlete_id) {
+        LibraryKind::Census(athlete_id) => athlete_id,
+        LibraryKind::Garmin => {
+            return match garmin_backfill_reached(conn) {
+                Some(reached) if reached.to_string() < default => reached.to_string(),
+                _ => default,
+            };
+        }
+        LibraryKind::Held => return default,
+    };
     let stored: Option<String> = conn
         .query_row(
             "SELECT value FROM settings WHERE key = ?1",
@@ -446,12 +534,11 @@ pub(crate) fn activity_window_oldest_on(
 }
 
 pub(crate) fn library_coverage(conn: &Connection, athlete_id: &str) -> LibraryCoverage {
-    if is_garmin_library(athlete_id) {
-        return garmin_library_coverage(conn);
-    }
-    if athlete_id.is_empty() {
-        return LibraryCoverage::default();
-    }
+    let athlete_id = match library_kind(conn, athlete_id) {
+        LibraryKind::Census(athlete_id) => athlete_id,
+        LibraryKind::Garmin => return garmin_library_coverage(conn),
+        LibraryKind::Held => return bodies_coverage(conn, false),
+    };
     let window_oldest = activity_window_oldest(conn, athlete_id);
     let counted: SqlResult<LibraryCoverage> = conn.query_row(
         &format!(
@@ -504,7 +591,8 @@ pub(crate) fn gps_fetch_candidates(
     }
     let read = || -> SqlResult<Vec<crate::ffi::ActivitySportMapping>> {
         let mut stmt = conn.prepare(&format!(
-            "SELECT c.intervals_id,
+            concat!(
+                "SELECT c.intervals_id,
                     COALESCE(NULLIF(json_extract(b.raw, '$.type'), ''),
                              NULLIF(m.sport_type, ''),
                              {unknown}),
@@ -513,7 +601,9 @@ pub(crate) fn gps_fetch_candidates(
              JOIN activity_bodies b
                ON b.rowid = (SELECT b2.rowid FROM activity_bodies b2
                              WHERE b2.activity_id = c.intervals_id
-                                OR b2.intervals_id = c.intervals_id
+                                OR b2.activity_id = ",
+                crate::persistence::ride_sources::intervals_holder_sql!("c.intervals_id"),
+                "
                              LIMIT 1)
              LEFT JOIN activity_metrics m ON m.activity_id = b.activity_id
              WHERE c.athlete_id = ?1
@@ -522,7 +612,8 @@ pub(crate) fn gps_fetch_candidates(
                AND NOT {stored}
                AND c.start_date_local IS NOT NULL
                AND date(c.start_date_local) BETWEEN date(?2) AND date(?3)
-             ORDER BY c.start_date_local DESC, c.intervals_id",
+             ORDER BY c.start_date_local DESC, c.intervals_id"
+            ),
             settled_out = CENSUS_TRACK_SETTLED_OUT.as_str(),
             stored = CENSUS_TRACK_STORED,
             unknown = crate::sport::sql_list(&[crate::sport::UNKNOWN]),
@@ -587,17 +678,21 @@ pub(crate) fn given_up_tracks(conn: &Connection, athlete_id: &str) -> crate::Ffi
     }
     let read = || -> SqlResult<Vec<crate::FfiGivenUpTrack>> {
         let mut stmt = conn.prepare(&format!(
-            "SELECT c.intervals_id,
+            concat!(
+                "SELECT c.intervals_id,
                     COALESCE((SELECT json_extract(b.raw, '$.name')
                               FROM activity_bodies b
                               WHERE (b.activity_id = c.intervals_id
-                                     OR b.intervals_id = c.intervals_id)
+                                     OR b.activity_id = ",
+                crate::persistence::ride_sources::intervals_holder_sql!("c.intervals_id"),
+                ")
                                 AND json_valid(b.raw)
                               LIMIT 1), ''),
                     COALESCE(c.start_date_local, '')
              FROM activity_census c
              WHERE c.athlete_id = ?1 AND ({unavailable}) AND NOT ({refused})
-             ORDER BY c.start_date_local DESC, c.intervals_id",
+             ORDER BY c.start_date_local DESC, c.intervals_id"
+            ),
             unavailable = CENSUS_TRACK_UNAVAILABLE.as_str(),
             refused = super::CENSUS_TRACK_REFUSED,
         ))?;
@@ -707,34 +802,18 @@ pub(crate) fn activity_bodies(
         .collect())
 }
 
-/// The stored key that claims the intervals.icu id `intervals_id`, a
-/// tracked row ahead of a trackless one. None when no row claims it, and
-/// the caller then uses the id as the key.
+/// The stored key that claims the intervals.icu id `intervals_id`. None when
+/// no row claims it, and the caller then uses the id as the key.
 pub(crate) fn claiming_key(conn: &Connection, intervals_id: &str) -> Option<String> {
-    conn.query_row(
-        "SELECT id FROM activities WHERE intervals_id = ?1
-         UNION ALL
-         SELECT activity_id FROM activity_bodies WHERE intervals_id = ?1
-         LIMIT 1",
-        params![intervals_id],
-        |row| row.get::<_, String>(0),
-    )
-    .ok()
+    crate::persistence::ride_sources::intervals_holder(conn, intervals_id)
+        .ok()
+        .flatten()
 }
 
-/// The `intervals_id` stored for an activity, on its `activities` row or,
-/// for a trackless one, on its body. None for one the server has never
-/// named.
+/// The intervals.icu id `ride_sources` holds for an activity, whichever table
+/// holds its row. None for one the server has never named.
 pub(crate) fn stored_intervals_id(conn: &Connection, activity_id: &str) -> Option<String> {
-    conn.query_row(
-        "SELECT COALESCE(
-             (SELECT intervals_id FROM activities WHERE id = ?1),
-             (SELECT intervals_id FROM activity_bodies WHERE activity_id = ?1))",
-        params![activity_id],
-        |row| row.get::<_, Option<String>>(0),
-    )
-    .ok()
-    .flatten()
+    crate::persistence::ride_sources::intervals_ref_of(conn, activity_id)
 }
 
 /// The feed's read: the bodies matched and paged, each typed as the card
@@ -757,7 +836,13 @@ pub(crate) fn feed_card_page_with_key(
 ) -> rusqlite::Result<crate::FfiFeedCardsPage> {
     let mut cards = Vec::new();
     let (matched_count, has_more) = page_bodies(conn, query, |raw, key, web_id| {
-        match super::feed_card(&key, web_id, &raw, key_held) {
+        match super::feed_card(
+            || crate::persistence::ride_sources::garmin_id_of(conn, &key),
+            &key,
+            web_id,
+            &raw,
+            key_held,
+        ) {
             Some(mut card) => {
                 card.sync_failure =
                     crate::persistence::activity_sync_failures::of(conn, &key).unwrap_or_default();
@@ -1060,14 +1145,17 @@ fn page_bodies(
         .map_or(usize::MAX, |limit| first.saturating_add(limit as usize));
 
     let mut stmt = conn.prepare_cached(&format!(
-        "SELECT {prefix}, {columns},
-                b.activity_id, COALESCE(a.intervals_id, b.intervals_id),
+        concat!(
+            "SELECT {prefix}, {columns},
+                b.activity_id, ",
+            crate::persistence::ride_sources::intervals_ref_sql!("b.activity_id"),
+            ",
                 COALESCE(m.name, {name_body})
          FROM activity_bodies b
          LEFT JOIN activity_metrics m ON m.activity_id = b.activity_id
-         LEFT JOIN activities a ON a.id = b.activity_id
          WHERE b.date >= ?1 AND b.date <= ?2
-         ORDER BY {order}",
+         ORDER BY {order}"
+        ),
         prefix = crate::persistence::feed_match::FACT_PREFIX,
         columns = judge.columns(),
         name_body = "CASE WHEN json_valid(b.raw) THEN json_extract(b.raw, '$.name') END",
@@ -1161,9 +1249,13 @@ pub(crate) fn period_is_covered(conn: &Connection, start: i64, end: i64) -> bool
 /// second, both ends inclusive, in the local wall time
 /// `activity_metrics.date` keeps. A comparison of two periods asks this of
 /// each, so a total summed from part of a period is never set against a
-/// whole one.
+/// whole one. A library with no remote source is judged from the bodies it
+/// stores, as [`range_coverage`] judges it.
 pub(crate) fn period_coverage(conn: &Connection, start: i64, end: i64) -> RangeCoverage {
     let athlete = crate::persistence::stored_athlete_id(conn);
+    if library_kind(conn, &athlete) == LibraryKind::Held {
+        return held_period_coverage(conn, start, end);
+    }
     if athlete.is_empty() {
         return RangeCoverage::NotFetched;
     }

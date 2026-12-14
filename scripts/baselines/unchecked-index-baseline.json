@@ -19,7 +19,7 @@
   "src/features/routes/lib": 9,
   "src/features/sensors/lib": 13,
   "src/features/settings/components/whatsNew": 3,
-  "src/features/settings/lib": 2,
+  "src/features/settings/lib": 1,
   "src/features/settings/lib/backup": 1,
   "src/features/stats/components": 17,
   "src/features/stats/lib": 15,

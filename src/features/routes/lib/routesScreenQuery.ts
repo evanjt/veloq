@@ -20,6 +20,8 @@ export interface SectionHideFlags {
   auto: boolean;
   disabled: boolean;
   unaccepted: boolean;
+  /** Narrows the list to the sections whose wellness card can say something. */
+  wellnessLinks: boolean;
 }
 
 export const DEFAULT_SECTION_HIDE_FLAGS: SectionHideFlags = {
@@ -27,6 +29,7 @@ export const DEFAULT_SECTION_HIDE_FLAGS: SectionHideFlags = {
   auto: false,
   disabled: true,
   unaccepted: false,
+  wellnessLinks: false,
 };
 
 /** Whether the flags hide a kind of section the default shows, which narrows the list. */
@@ -71,7 +74,15 @@ export function sectionSortFor(option: SectionsSortOption): FfiSectionSort {
   }
 }
 
-export function sectionFiltersFor(hidden: SectionHideFlags): SectionHiddenFilters {
+/**
+ * The engine's filters for the flags. The wellness narrowing and the row marks
+ * are asked for only while the correlation card shows, so a library without it
+ * keeps the list read as it was.
+ */
+export function sectionFiltersFor(
+  hidden: SectionHideFlags,
+  wellnessShown = false
+): SectionHiddenFilters {
   return {
     hideCustom: hidden.custom,
     hideAuto: hidden.auto,
@@ -80,6 +91,8 @@ export function sectionFiltersFor(hidden: SectionHideFlags): SectionHiddenFilter
     onlyUnaccepted: false,
     recentRecordDays: 0,
     recentRecordMinOutings: 0,
+    onlyWellnessLinks: wellnessShown && hidden.wellnessLinks,
+    markWellnessLinks: wellnessShown,
   };
 }
 

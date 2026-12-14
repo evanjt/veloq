@@ -23,7 +23,6 @@ import { navigateTo } from '@/shared/app/navigation';
 import { Button, PressTarget, Row } from '@/shared/ui';
 import { colors, darkColors, spacing, typography } from '@/theme';
 
-import { ExperimentalOnly } from './ExperimentalOnly';
 import { useImportCollection, type ImportPreview } from '../hooks/useImportCollection';
 
 interface ImportCollectionProps {
@@ -160,15 +159,13 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
           disabled={busy}
           variant="secondary"
         />
-        <ExperimentalOnly feature="remoteLink">
-          <Button
-            testID="import-collection-link-browser"
-            label={t('filesSource.linkBrowserButton')}
-            onPress={() => navigateTo('/linked-devices')}
-            variant="secondary"
-            icon="laptop"
-          />
-        </ExperimentalOnly>
+        <Button
+          testID="import-collection-link-browser"
+          label={t('filesSource.linkBrowserButton')}
+          onPress={() => navigateTo('/linked-devices')}
+          variant="secondary"
+          icon="laptop"
+        />
         {keptFolder ? (
           <Button
             testID="import-collection-again"

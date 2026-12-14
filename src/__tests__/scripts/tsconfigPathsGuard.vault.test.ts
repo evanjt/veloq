@@ -93,3 +93,12 @@ it('accepts a directory, a wildcard, a file with an extension and an index file'
 it('accepts a config with no paths', () => {
   expect(runGuard(fixture({}, ['src/a.ts'])).status).toBe(0);
 });
+
+it('judges a target under node_modules by the install, which no index tracks', () => {
+  const root = fixture({ '@/pkg': ['node_modules/pkg/index.d.ts'] }, ['src/a.ts']);
+  expect(runGuard(root).status).toBe(1);
+
+  mkdirSync(join(root, 'node_modules/pkg'), { recursive: true });
+  writeFileSync(join(root, 'node_modules/pkg/index.d.ts'), 'export {};\n');
+  expect(runGuard(root).status).toBe(0);
+});

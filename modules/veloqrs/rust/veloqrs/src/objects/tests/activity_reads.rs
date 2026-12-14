@@ -86,16 +86,7 @@ fn test_feed_highlights_return_while_engine_writer_holds() {
                 [],
             )
             .unwrap();
-        crate::FfiActivityHighlightsBundle {
-            indicators: engine.get_activity_indicators(&["a1".into()]),
-            route_highlights: crate::persistence::fitness::derivations::pooled::route_highlights(
-                &engine.db,
-                &["a1".into()],
-            ),
-            new_ground: Vec::new(),
-            strength_cards: Vec::new(),
-            section_counts: Vec::new(),
-        }
+        crate::objects::activities::highlights_bundle(&engine.db, &["a1".into()])
     })
     .unwrap();
     assert_eq!(expected.indicators.len(), 1);
@@ -250,13 +241,12 @@ fn test_detail_track_returns_while_engine_writer_holds() {
 
 /// Scenario: a stored track is read for the bridge.
 ///
-/// Expected behaviour: the bytes that cross are the stream the store holds,
-/// less its frame (a five-byte header and a four-byte CRC-32 trailer the
-/// reader verifies and does not forward), rather than the track decoded and written again in a second
-/// codec at a precision the store never had.
+/// Expected behaviour: the bytes that cross are the wire stream of the track
+/// the store holds, which the client decodes. The store keeps the points at the
+/// precision received, and the wire stream is the 1e-6 degree encoding of them.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_stored_track_crosses_in_the_stored_stream() {
+fn test_stored_track_crosses_in_the_wire_stream() {
     let _serial = serial_global_state();
     let _dir = init_global_engine("track_crosses_as_stored.db");
     ActivityManager::new()
@@ -280,9 +270,10 @@ fn test_stored_track_crosses_in_the_stored_stream() {
             .unwrap()
     })
     .unwrap();
+    let points = crate::persistence::codec::deserialize_points(&stored).unwrap();
     assert_eq!(
         ActivityManager::new().get_gps_track("a1".into()).unwrap(),
-        stored[5..stored.len() - 4]
+        crate::persistence::codec::encode_polyline(&points)
     );
 }
 

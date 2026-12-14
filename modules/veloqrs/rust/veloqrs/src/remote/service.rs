@@ -193,6 +193,9 @@ impl Gate for EngineGate {
                 return serde_json::json!({ "id": parsed["id"], "error": refusal }).to_string();
             }
         }
+        if super::protocol::is_link(method) {
+            return super::protocol::answer_link(presented, request);
+        }
         if let Some(kind) = super::protocol::phone_kind(method) {
             return phone_answer(presented, &parsed, kind);
         }
@@ -204,7 +207,7 @@ impl Gate for EngineGate {
             if super::protocol::is_spool(method) {
                 return super::protocol::answer_spool(presented, request);
             }
-            return match crate::objects::error::with_engine(|engine| {
+            return match crate::error::with_engine(|engine| {
                 super::protocol::answer_write(engine, presented, request)
             }) {
                 Ok(answered) => answered.announce(),
@@ -313,9 +316,25 @@ impl Gate for EngineGate {
         if let Some(row) = row {
             let now = now();
             let _ = settings_conn::with_settings_conn(|conn| {
-                linked_devices::close_connection(conn, row, end_reason(reason), now)
+                linked_devices::close_connection(
+                    conn,
+                    row,
+                    recorded_end(reason, IN_FRONT.load(Ordering::Acquire)),
+                    now,
+                )
             });
         }
+    }
+}
+
+/// The word the history keeps for a connection that has ended. Out of front a
+/// connection lives only inside the window a wake was given, so one the phone
+/// did not end reads as that window ending: the page's side may hang up first
+/// when the system freezes the process before the phone's own deadline.
+fn recorded_end(reason: Option<DisconnectReason>, in_front: bool) -> &'static str {
+    match (reason, in_front) {
+        (None, false) => end_reason(Some(DisconnectReason::WindowClosed)),
+        _ => end_reason(reason),
     }
 }
 
@@ -605,8 +624,8 @@ fn confirm(accept: bool, granted: Option<Scopes>) -> Result<bool, String> {
 /// Unlink the device with row `id` and end its connection, if it has one.
 /// Written on the connection no engine lock stands in front of. Returns
 /// whether a device was removed.
-pub fn unlink(id: &str) -> Result<bool, crate::objects::error::VeloqError> {
-    use crate::objects::error::{VeloqError, engine_refused};
+pub fn unlink(id: &str) -> Result<bool, crate::error::VeloqError> {
+    use crate::error::{VeloqError, engine_refused};
     let (fingerprint, removed) = settings_conn::with_settings_conn(|conn| {
         let fingerprint = linked_devices::fingerprint_of(conn, id)?;
         linked_devices::remove(conn, id).map(|removed| (fingerprint, removed))
@@ -623,10 +642,28 @@ pub fn unlink(id: &str) -> Result<bool, crate::objects::error::VeloqError> {
     Ok(removed)
 }
 
+/// Remove the linked device that presented `fingerprint` and what it holds,
+/// and leave its connection up, so the answer to the request that asked
+/// reaches it. Returns whether a device was removed.
+pub fn unlink_browser(fingerprint: &str) -> Result<bool, String> {
+    let removed =
+        settings_conn::with_settings_conn(|conn| match linked_devices::id_of(conn, fingerprint)? {
+            Some(id) => linked_devices::remove(conn, &id),
+            None => Ok(false),
+        })
+        .ok_or_else(|| "engine not initialised".to_owned())?
+        .map_err(|error| error.to_string())?;
+    if removed {
+        forget(fingerprint);
+        super::wake_registry::kick();
+    }
+    Ok(removed)
+}
+
 /// End the connection of the device with row `id`, keeping its link. Returns
 /// whether the device exists.
-pub fn disconnect_device(id: &str) -> Result<bool, crate::objects::error::VeloqError> {
-    use crate::objects::error::{VeloqError, engine_refused};
+pub fn disconnect_device(id: &str) -> Result<bool, crate::error::VeloqError> {
+    use crate::error::{VeloqError, engine_refused};
     let fingerprint =
         settings_conn::with_settings_conn(|conn| linked_devices::fingerprint_of(conn, id))
             .ok_or_else(engine_refused)?
@@ -643,11 +680,8 @@ pub fn disconnect_device(id: &str) -> Result<bool, crate::objects::error::VeloqE
 /// imports in progress dropped, as removal does, and may connect again holding
 /// the narrower scope. Returns whether the device exists; a word that is not a
 /// scope is refused and nothing changes.
-pub fn set_device_scope(
-    id: &str,
-    words: &[String],
-) -> Result<bool, crate::objects::error::VeloqError> {
-    use crate::objects::error::{VeloqError, engine_refused};
+pub fn set_device_scope(id: &str, words: &[String]) -> Result<bool, crate::error::VeloqError> {
+    use crate::error::{VeloqError, engine_refused};
     let scope =
         Scopes::parse(words.iter().map(String::as_str)).ok_or_else(|| VeloqError::ParseError {
             msg: "not a scope".into(),
@@ -670,8 +704,8 @@ pub fn set_device_scope(
 }
 
 /// Give the device with row `id` a new name. Returns whether it exists.
-pub fn rename_device(id: &str, name: &str) -> Result<bool, crate::objects::error::VeloqError> {
-    use crate::objects::error::{VeloqError, engine_refused};
+pub fn rename_device(id: &str, name: &str) -> Result<bool, crate::error::VeloqError> {
+    use crate::error::{VeloqError, engine_refused};
     settings_conn::with_settings_conn(|conn| linked_devices::rename(conn, id, name))
         .ok_or_else(engine_refused)?
         .map_err(|error| VeloqError::database(error.to_string()))
@@ -1279,6 +1313,20 @@ mod tests {
     }
 
     #[test]
+    fn a_connection_the_page_ends_out_of_front_reads_as_the_window_ending() {
+        assert_eq!(recorded_end(None, false), "window_closed");
+        assert_eq!(recorded_end(None, true), "closed");
+        assert_eq!(
+            recorded_end(Some(DisconnectReason::Disconnected), false),
+            "disconnected"
+        );
+        assert_eq!(
+            recorded_end(Some(DisconnectReason::Background), false),
+            "backgrounded"
+        );
+    }
+
+    #[test]
     fn a_pasted_key_waits_for_the_phone_and_the_page_hears_only_the_status() {
         let _serial = crate::test_globals::serial_global_state();
         let key = "tkn-9876543210-zyxwvu";
@@ -1400,7 +1448,7 @@ mod tests {
             )
         );
         let (a, b) = ("sha-256 AA:AA", "sha-256 BB:BB");
-        let id = crate::objects::error::with_engine(|engine| {
+        let id = crate::error::with_engine(|engine| {
             let id = linked_devices::add(&engine.db, "Laptop", a, None, now()).unwrap();
             linked_devices::add(&engine.db, "Tablet", b, None, now()).unwrap();
             id
@@ -1425,7 +1473,7 @@ mod tests {
             peer.stop(DisconnectReason::Disconnected);
         }
         drop(peers);
-        let still_linked = crate::objects::error::with_engine(|engine| {
+        let still_linked = crate::error::with_engine(|engine| {
             linked_devices::is_pinned(&engine.db, a, now()).unwrap()
         })
         .unwrap();
@@ -1444,7 +1492,7 @@ mod tests {
         );
         let (old, recent) = ("sha-256 AA:AA", "sha-256 BB:BB");
         let lifetime = veloq_link::pairing::LINK_TTL_SECS;
-        crate::objects::error::with_engine(|engine| {
+        crate::error::with_engine(|engine| {
             let lapsed = now() - lifetime - 1;
             linked_devices::add(&engine.db, "Laptop", old, Some(b"one"), lapsed).unwrap();
             linked_devices::add(&engine.db, "Tablet", recent, Some(b"two"), now()).unwrap();
@@ -1477,7 +1525,7 @@ mod tests {
             1,
             "only the live link has a room"
         );
-        let marks = crate::objects::error::with_engine(|engine| {
+        let marks = crate::error::with_engine(|engine| {
             engine
                 .db
                 .prepare("SELECT item FROM link_marks WHERE gone = 1 ORDER BY item")
@@ -1503,7 +1551,7 @@ mod tests {
         }
         drop(peers);
         assert!(EngineGate.is_pinned(recent));
-        let rows = crate::objects::error::with_engine(|engine| {
+        let rows = crate::error::with_engine(|engine| {
             linked_devices::list(&engine.db, &[], now()).unwrap().len()
         })
         .unwrap();
@@ -1520,7 +1568,7 @@ mod tests {
                 path.to_str().unwrap().to_string()
             )
         );
-        let (id, other) = crate::objects::error::with_engine(|engine| {
+        let (id, other) = crate::error::with_engine(|engine| {
             (
                 linked_devices::add(&engine.db, "Laptop", "sha-256 AA:AA", None, now()).unwrap(),
                 linked_devices::add(&engine.db, "Tablet", "sha-256 BB:BB", None, now()).unwrap(),
@@ -1535,7 +1583,7 @@ mod tests {
             "a blank name is refused"
         );
 
-        let names = crate::objects::error::with_engine(|engine| {
+        let names = crate::error::with_engine(|engine| {
             linked_devices::list(&engine.db, &[], now())
                 .unwrap()
                 .into_iter()
@@ -1665,7 +1713,7 @@ mod tests {
         let live = "sha-256 AA:BB";
         let other = "sha-256 CC:DD";
         let lapsed = "sha-256 EE:FF";
-        crate::objects::error::with_engine(|engine| {
+        crate::error::with_engine(|engine| {
             linked_devices::add(&engine.db, "Live", live, Some(&[5; 32]), now()).unwrap();
             linked_devices::add(
                 &engine.db,
@@ -1697,7 +1745,7 @@ mod tests {
             None
         );
 
-        crate::objects::error::with_engine(|engine| {
+        crate::error::with_engine(|engine| {
             engine
                 .db
                 .execute("DELETE FROM linked_devices WHERE fingerprint = ?1", [live])
@@ -1718,7 +1766,7 @@ mod tests {
             )
         );
         let phone = pairing::fingerprint_of(&certificate().unwrap().certificate);
-        crate::objects::error::with_engine(|engine| {
+        crate::error::with_engine(|engine| {
             linked_devices::add(&engine.db, "Studio", "sha-256 AA:BB", Some(&[5; 32]), now())
                 .unwrap();
             linked_devices::add(&engine.db, "Laptop", "sha-256 CC:DD", Some(&[6; 32]), now())
@@ -1746,7 +1794,7 @@ mod tests {
                 path.to_str().unwrap().to_string()
             )
         );
-        crate::objects::error::with_engine(|engine| {
+        crate::error::with_engine(|engine| {
             engine
                 .db
                 .execute(
@@ -1763,7 +1811,7 @@ mod tests {
         .unwrap();
         let rename = r#"{"id":1,"method":"section.rename","params":{"id":"s_a","name":"Col"}}"#;
         let name = || {
-            crate::objects::error::with_engine(|engine| {
+            crate::error::with_engine(|engine| {
                 crate::persistence::sections::naming::pooled::all_section_names(&engine.db)
                     .remove("s_a")
             })
@@ -1793,7 +1841,7 @@ mod tests {
                 path.to_str().unwrap().to_string()
             )
         );
-        crate::objects::error::with_engine(|engine| {
+        crate::error::with_engine(|engine| {
             linked_devices::add(&engine.db, "Laptop", "sha-256 AA:BB", None, now()).unwrap();
         })
         .unwrap();
@@ -1826,7 +1874,7 @@ mod tests {
                 path.to_str().unwrap().to_string()
             )
         );
-        crate::objects::error::with_engine(|engine| {
+        crate::error::with_engine(|engine| {
             engine
                 .db
                 .execute(
@@ -1844,7 +1892,7 @@ mod tests {
         let rename = r#"{"id":1,"method":"section.rename","params":{"id":"s_a","name":"Col"}}"#;
         let feed = r#"{"id":2,"method":"feed.page","params":{"offset":0,"limit":5,"needle":""}}"#;
         let name = || {
-            crate::objects::error::with_engine(|engine| {
+            crate::error::with_engine(|engine| {
                 crate::persistence::sections::naming::pooled::all_section_names(&engine.db)
                     .remove("s_a")
             })
@@ -1911,7 +1959,7 @@ mod tests {
         begin_pairing(&spent).expect("the first scan opens a pairing");
         let proved = EngineGate.answer(browser, phone, &prove_request(browser, phone, [4u8; 32]));
         assert!(proved.contains("phoneProof"), "{proved}");
-        let held_as_secret: i64 = crate::objects::error::with_engine(|engine| {
+        let held_as_secret: i64 = crate::error::with_engine(|engine| {
             engine
                 .db
                 .query_row(
@@ -1974,7 +2022,7 @@ mod tests {
                 path.to_str().unwrap().to_string()
             )
         );
-        crate::objects::error::with_engine(|engine| {
+        crate::error::with_engine(|engine| {
             linked_devices::add(&engine.db, "Laptop", "sha-256 AA:BB", None, now()).unwrap();
             linked_devices::add(&engine.db, "Tablet", "sha-256 CC:DD", None, now()).unwrap();
         })
@@ -2084,10 +2132,9 @@ mod tests {
         assert!(proved.contains("phoneProof"), "{proved}");
         assert_eq!(pairing_request().as_deref(), Some("Laptop"));
         assert_eq!(confirm_pairing(true), Ok(true));
-        let id = crate::objects::error::with_engine(|engine| {
-            linked_devices::id_of(&engine.db, browser).unwrap()
-        })
-        .unwrap();
+        let id =
+            crate::error::with_engine(|engine| linked_devices::id_of(&engine.db, browser).unwrap())
+                .unwrap();
         id.expect("the accepted browser is stored")
     }
 
@@ -2164,6 +2211,79 @@ mod tests {
         assert!(!edit.contains("not permitted"), "{edit}");
         let read = ask(5, "settings.get", serde_json::json!({}));
         assert!(!read.contains("not permitted"), "{read}");
+    }
+
+    #[test]
+    fn a_linked_browser_unlinks_itself_and_leaves_the_others() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("unlink-self.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        let phone = "sha-256 BB:BB";
+        let (leaving, staying) = ("sha-256 AA:AA", "sha-256 DD:DD");
+        let leaving_id = link_by_pairing(leaving, phone, 31);
+        let staying_id = settings_conn::with_settings_conn(|conn| {
+            linked_devices::add(conn, "Desk", staying, None, now()).unwrap()
+        })
+        .unwrap();
+        let devices_of = || {
+            crate::error::with_engine(|engine| {
+                linked_devices::list(&engine.db, &[], now()).unwrap()
+            })
+            .unwrap()
+        };
+        assert_eq!(devices_of().len(), 2);
+
+        let ask = |browser: &str, id: u32| {
+            let request =
+                serde_json::json!({ "id": id, "method": "link.unlink", "params": {} }).to_string();
+            let answer = EngineGate.answer(browser, phone, &request);
+            serde_json::from_str::<serde_json::Value>(&answer).unwrap()
+        };
+        let answered = ask(leaving, 40);
+        assert!(answered["error"].is_null(), "{answered}");
+        assert_eq!(answered["result"]["ok"], true, "{answered}");
+
+        let left: Vec<String> = devices_of().into_iter().map(|device| device.id).collect();
+        assert_eq!(left, [staying_id.clone()]);
+        assert!(!left.contains(&leaving_id));
+        assert!(linked(staying));
+        assert!(!linked(leaving));
+
+        let again = ask(leaving, 41);
+        assert_eq!(again["error"], crate::remote::scope::NOT_LINKED, "{again}");
+        assert_eq!(devices_of().len(), 1);
+    }
+
+    #[test]
+    fn an_unlink_from_an_unlinked_browser_is_refused_and_removes_nothing() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("unlink-stranger.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        let (member, phone) = ("sha-256 AA:AA", "sha-256 BB:BB");
+        link_by_pairing(member, phone, 33);
+        let request = serde_json::json!({ "id": 7, "method": "link.unlink", "params": {} });
+        let reply = EngineGate.answer("sha-256 CC:CC", phone, &request.to_string());
+        let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(reply["error"], crate::remote::scope::NOT_LINKED, "{reply}");
+        assert!(linked(member));
+        let logged: i64 = crate::error::with_engine(|engine| {
+            engine
+                .db
+                .query_row("SELECT COUNT(*) FROM remote_writes", [], |row| row.get(0))
+                .unwrap()
+        })
+        .unwrap();
+        assert_eq!(logged, 0);
     }
 
     #[test]
@@ -2332,10 +2452,9 @@ mod tests {
         assert_eq!(confirm_pairing(false), Ok(false));
         assert!(!linked(denied));
         assert!(!EngineGate.is_pinned(denied));
-        let rows = crate::objects::error::with_engine(|engine| {
-            linked_devices::id_of(&engine.db, denied).unwrap()
-        })
-        .unwrap();
+        let rows =
+            crate::error::with_engine(|engine| linked_devices::id_of(&engine.db, denied).unwrap())
+                .unwrap();
         assert_eq!(rows, None, "a denied script leaves no row");
     }
 
@@ -2512,7 +2631,7 @@ mod tests {
         let import = begun["importId"].as_u64().unwrap() as u32;
         let spool = dir.path().join("imports").join(format!("{digest}.part"));
 
-        crate::objects::error::with_engine(|engine| {
+        crate::error::with_engine(|engine| {
             linked_devices::remove(&engine.db, &id).unwrap();
         })
         .unwrap();

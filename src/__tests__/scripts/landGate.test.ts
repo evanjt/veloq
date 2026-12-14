@@ -150,6 +150,7 @@ describe('landGateBound', () => {
   describe('land gate bounds its other steps', () => {
     it('kills a hung link-file regeneration and its children, and refuses the gate', () => {
       const { root, pidFile } = fixture();
+      cpSync(join(ROOT, 'scripts/gate-lane-time.sh'), join(root, 'scripts/gate-lane-time.sh'));
       write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
       chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
       write(root, 'scripts/lib/generated-files.txt', 'web/connect/methods.json\n');
@@ -304,7 +305,7 @@ busy() { i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; return 3; }
     expect(run.status).toBe(3);
     const [wall, cpu] = readFileSync(file, 'utf8').trim().split(' ').map(Number);
     expect(wall).toBeGreaterThan(0);
-    expect(cpu).toBeGreaterThan(0);
+    expect(cpu).toBeGreaterThan(wall / 2);
   });
 
   function summary(
@@ -350,6 +351,91 @@ busy() { i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; return 3; }
   it('names a lane with no time record', () => {
     const run = summary({ types: '100 200\n' }, '5', ['types', 'rust-tests']);
     expect(run.output).toContain('suite budget: missing: no time recorded for rust-tests');
+  });
+});
+
+/**
+ * Scenario: the canary ran no commit guard and no rustfmt, so a head failing either reached the
+ * remote CI as its first judge.
+ * Expected behaviour: the canary and the plain gate both list a `guards` lane, and a failing
+ * commit guard fails the canary with `--- gate: guards failed`.
+ */
+
+describe('landing gate lanes', () => {
+  function lanes(root: string, paths: string, args: string[] = []): string[] {
+    return spawnSync('sh', ['scripts/land-gate.sh', ...args, '--list-lanes'], {
+      cwd: root,
+      env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '', VELOQ_LAND_PATHS: paths },
+      encoding: 'utf8',
+      timeout: 60_000,
+    }).stdout.split('\n');
+  }
+
+  it.each(['src/a.ts', 'src/b.tsx', 'scripts/c.mjs'])(
+    'plans no vault lane when the landing changes only %s',
+    (path) => {
+      const { root } = fixture();
+      expect(lanes(root, path)).not.toContain('vault');
+    }
+  );
+
+  it('plans no vault lane beside a Rust path either', () => {
+    const { root } = fixture();
+    expect(lanes(root, 'src/a.ts\nmodules/veloqrs/rust/veloqrs/src/lib.rs')).not.toContain('vault');
+  });
+});
+
+describe('canary guards lane', () => {
+  function run(root: string, args: string[]) {
+    return spawnSync('sh', ['scripts/land-gate.sh', ...args], {
+      cwd: root,
+      env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '' },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+  }
+
+  it('lists the lane in the canary and in the plain gate, beside types', () => {
+    const { root } = fixture();
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    expect(run(root, ['--canary', '--list-lanes']).stdout.split('\n')).toContain('guards');
+    const plain = run(root, ['--list-lanes']).stdout.split('\n');
+    expect(plain).toContain('types');
+    expect(plain).toContain('guards');
+  });
+
+  it('fails the canary and names the lane when a commit guard fails', () => {
+    const { root } = fixture();
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    write(
+      root,
+      'scripts/run-guards.mjs',
+      "console.log('guard: forbidden thing'); process.exit(process.argv.join(' ').includes('--set commit') ? 1 : 0);\n"
+    );
+    cpSync(join(ROOT, 'scripts/gate-lane-time.sh'), join(root, 'scripts/gate-lane-time.sh'));
+    write(root, 'scripts/gate-lane-summary.mjs', '');
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+    const result = run(root, ['--canary']);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}${result.stderr}`).toContain('--- gate: guards failed');
+  });
+
+  it('fails the plain gate and names the lane when a commit guard fails', () => {
+    const { root } = fixture();
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    write(
+      root,
+      'scripts/run-guards.mjs',
+      "console.log('guard: forbidden thing'); process.exit(process.argv.join(' ').includes('--set commit') ? 1 : 0);\n"
+    );
+    cpSync(join(ROOT, 'scripts/gate-lane-time.sh'), join(root, 'scripts/gate-lane-time.sh'));
+    write(root, 'scripts/gate-lane-summary.mjs', '');
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+    const result = run(root, []);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}${result.stderr}`).toContain('--- gate: guards failed');
   });
 });
 

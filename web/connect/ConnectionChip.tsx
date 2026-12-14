@@ -35,6 +35,7 @@ const CHIP_LABELS: ParseKeys[] = [
     ...Object.values(STATUS),
     'connectPage.status.unsupported',
     'connectPage.status.phoneNeedsUpdate',
+    'connectPage.status.directOnly',
     'connectPage.sync.current',
     'connectPage.sync.syncing',
   ]),
@@ -66,7 +67,16 @@ export function ConnectionChip({
 }) {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
-  const { tone, label } = chipOf(state, failed, phoneLacks);
+  const [onlyDirect, setOnlyDirect] = useState(false);
+  // The switch lives in the session's keys, so it is read again whenever the link changes state.
+  useEffect(() => {
+    let alive = true;
+    void session.linkSettings().then((settings) => alive && setOnlyDirect(settings.directOnly));
+    return () => {
+      alive = false;
+    };
+  }, [session, state]);
+  const { tone, label } = chipOf(state, failed, phoneLacks, onlyDirect);
   const synced = !failed && !phoneLacks && (copy.asOf !== null || copy.running);
   // A copy's age is written relative to now, so the clock is read again each minute while one shows.
   const [tick, setTick] = useState(() => Date.now());

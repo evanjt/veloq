@@ -47,7 +47,7 @@ let hourCycleRead = false;
  * background. Undefined when the platform does not say, which leaves the
  * language's own default.
  */
-export function systemHourCycle(): 'h23' | 'h12' | undefined {
+function systemHourCycle(): 'h23' | 'h12' | undefined {
   if (!hourCycleRead) {
     hourCycleRead = true;
     hourCycle = readHourCycle();
@@ -190,12 +190,12 @@ export function formatSecondsValue(seconds: number): string {
 }
 
 /** Whole minutes in the locale's unit: "45 min". */
-export function formatMinutesValue(minutes: number): string {
+function formatMinutesValue(minutes: number): string {
   return durationUnit('units.minutesValue', { value: minutes });
 }
 
 /** Whole hours in the locale's unit: "2 h". */
-export function formatHoursValue(hours: number): string {
+function formatHoursValue(hours: number): string {
   return durationUnit('units.hoursValue', { value: hours });
 }
 

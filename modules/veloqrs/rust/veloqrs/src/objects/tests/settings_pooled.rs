@@ -75,23 +75,6 @@ fn test_get_athlete_profile_writer_held() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_stream_retention_days_writer_held() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("retention_under_writer.db");
-    let settings = SettingsManager::new();
-    assert_eq!(
-        read_while_writer_holds(|| settings.cache_screen_data().unwrap()).stream_retention_days,
-        0.0
-    );
-    settings.set_stream_retention_days(30.0).unwrap();
-    assert_eq!(
-        read_while_writer_holds(|| settings.cache_screen_data().unwrap()).stream_retention_days,
-        30.0
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_stream_store_bytes_writer_held_matches_locked() {
     let _guard = serial_global_state();
     let _tmp = init_global_engine("store_bytes_under_writer.db");

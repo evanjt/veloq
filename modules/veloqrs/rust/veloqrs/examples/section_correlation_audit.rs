@@ -19,8 +19,8 @@ use veloqrs::{FfiCorrelation, FfiSectionCorrelation};
 #[path = "tests/section_correlation_audit.rs"]
 mod tests;
 
-/// Complete pairs below which no estimate may appear.
-const FLOOR: u32 = 10;
+/// Complete pairs below which no estimate may appear: the engine's own floor.
+const FLOOR: u32 = veloqrs::persistence::sections::correlations::MIN_PAIRS as u32;
 
 fn db_path(value: Option<String>) -> Result<String, &'static str> {
     value

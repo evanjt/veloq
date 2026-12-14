@@ -599,17 +599,17 @@ describe('WellnessTrendsChart', () => {
         }
       );
 
-      vaultIt('shows the scrub hint before a scrub and not once one has started', async () => {
+      vaultIt('offers Show data under the rows before, during and after a scrub', async () => {
         const built = capturePans();
         await renderRowsWellnessRows();
-        expect(screen.getByTestId('wellness-explore-hint')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Show data' })).toBeTruthy();
 
         const pan = scrubPan(built);
         await scrub(pan, dayX(2));
-        expect(screen.queryByTestId('wellness-explore-hint')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Show data' })).toBeTruthy();
 
         await release(pan);
-        expect(screen.queryByTestId('wellness-explore-hint')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Show data' })).toBeTruthy();
       });
 
       it('prints the day reading and names the smoothed value the dot sits on while scrubbing', async () => {

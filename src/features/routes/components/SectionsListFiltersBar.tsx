@@ -9,6 +9,7 @@ type HiddenFilters = {
   auto: boolean;
   disabled: boolean;
   unaccepted: boolean;
+  wellnessLinks: boolean;
 };
 
 interface SectionsListFiltersBarProps {
@@ -18,6 +19,8 @@ interface SectionsListFiltersBarProps {
   trueDisabledCount: number;
   unacceptedAutoCount: number;
   acceptedAutoCount: number;
+  /** Whether the wellness link chip shows: only while the correlation card does. */
+  wellnessLinksOffered?: boolean | undefined;
 }
 
 /**
@@ -31,6 +34,7 @@ export function SectionsListFiltersBar({
   trueDisabledCount,
   unacceptedAutoCount,
   acceptedAutoCount,
+  wellnessLinksOffered = false,
 }: SectionsListFiltersBarProps) {
   const { t } = useTranslation();
 
@@ -58,6 +62,15 @@ export function SectionsListFiltersBar({
           label={t('sections.acceptedOnly')}
           selected={hiddenFilters.unaccepted}
           onPress={() => onFilterPress('unaccepted')}
+        />
+      )}
+      {wellnessLinksOffered && (
+        <ToggleButton
+          testID="sections-filter-wellness-links"
+          icon="heart-pulse"
+          label={t('sections.wellnessLinks')}
+          selected={hiddenFilters.wellnessLinks}
+          onPress={() => onFilterPress('wellnessLinks')}
         />
       )}
     </View>

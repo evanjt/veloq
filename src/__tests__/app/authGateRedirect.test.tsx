@@ -83,10 +83,8 @@ jest.mock('@/shared/app/NetworkContext', () => ({
   useIsOnline: () => true,
 }));
 
-const mockPrompt = jest.fn();
 jest.mock('@/features/auth', () => ({
   ...jest.requireActual('@/features/auth/lib/launchIdentity'),
-  promptAccountMismatch: () => mockPrompt(),
   getCachedAthleteId: async () => mockEngineHolder.engine?.getSetting('__athlete_id') ?? null,
   getLibraryId: jest.requireActual('@/features/auth/lib/accountChange').getLibraryId,
   nameLibrary: jest.requireActual('@/features/auth/lib/accountChange').nameLibrary,
@@ -107,8 +105,7 @@ const mockAdoptOwnerless = jest.fn(async (_athleteId: string | null) => undefine
 const mockAdoptOwnerlessRecordings = jest.fn(async (_athleteId: string | null) => undefined);
 jest.mock('@/features/recording', () =>
   require('../__shared__/recordingBarrelStub').withRecordingOverrides({
-    adoptOwnerlessRecordings: async (libraryAthlete: () => Promise<string | null>) =>
-      mockAdoptOwnerlessRecordings(await libraryAthlete()),
+    adoptOwnerlessRecordings: async () => mockAdoptOwnerlessRecordings(null),
     adoptOwnerlessRecordingBackup: async (libraryAthlete: () => Promise<string | null>) =>
       mockAdoptOwnerless(await libraryAthlete()),
     settleOwnerlessAdoptions: jest.fn(async () => undefined),
@@ -178,7 +175,6 @@ beforeEach(() => {
   } as never);
   mockEngineHolder.engine = engine();
   mockEngineHolder.path = '/data/routes.db';
-  mockPrompt.mockReturnValue(new Promise<boolean>(() => {}));
   useWhatsNewStore.getState().setRestoreOffer(null);
   signedIn();
 });
@@ -190,13 +186,12 @@ it('redirects once the identity is settled, and stamps it', async () => {
   expect(stamped(mockEngineHolder.engine)).toBe(true);
 });
 
-it('holds the redirect while the athlete is asked whose library it is', async () => {
+it("redirects over another athlete's library without wiping or asking", async () => {
   mockEngineHolder.engine = engine({ getSetting: jest.fn(() => 'i-other') });
   await render(<AuthGate>{null}</AuthGate>);
 
-  await waitFor(() => expect(mockPrompt).toHaveBeenCalled());
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(mockDismissTo).not.toHaveBeenCalledWith('/');
+  await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
+  expect(mockEngineHolder.engine?.clear).not.toHaveBeenCalled();
 });
 
 it('writes the whole library to the stored-count mirror, not the GPS-backed set', async () => {
@@ -209,7 +204,7 @@ it('writes the whole library to the stored-count mirror, not the GPS-backed set'
   expect(rememberStoredActivityCount).toHaveBeenCalledWith(7);
 });
 
-it("asks before wiping another athlete's library whose activities have no GPS", async () => {
+it("keeps another athlete's library whose activities have no GPS", async () => {
   mockEngineHolder.engine = engine({
     getSetting: heldBy('i-other'),
     getActivityCount: jest.fn(() => 0),
@@ -218,7 +213,7 @@ it("asks before wiping another athlete's library whose activities have no GPS", 
   });
   await render(<AuthGate>{null}</AuthGate>);
 
-  await waitFor(() => expect(mockPrompt).toHaveBeenCalled());
+  await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
   expect(mockEngineHolder.engine?.clear).not.toHaveBeenCalled();
 });
 
@@ -249,9 +244,9 @@ it('redirects when there is no engine at all', async () => {
   await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
 });
 
-it("deletes the other athlete's decisions zip when launch wipes their empty library", async () => {
+it('deletes the decisions zip when launch wipes leftover demo fixtures', async () => {
   mockEngineHolder.engine = engine({
-    getSetting: heldBy('i-other'),
+    getSetting: heldBy('demo'),
     getActivityCount: jest.fn(() => 0),
     getStats: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
     launchData: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
@@ -272,9 +267,9 @@ it("deletes the other athlete's decisions zip when launch wipes their empty libr
   expect(stamped(mockEngineHolder.engine)).toBe(true);
 });
 
-it("stamps an older build's ownerless library recordings for the library's athlete before any wipe", async () => {
+it("adopts an older build's queued recordings before any wipe", async () => {
   mockEngineHolder.engine = engine({
-    getSetting: heldBy('i-other'),
+    getSetting: heldBy('demo'),
     getActivityCount: jest.fn(() => 0),
     getStats: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
     launchData: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
@@ -282,15 +277,15 @@ it("stamps an older build's ownerless library recordings for the library's athle
   await render(<AuthGate>{null}</AuthGate>);
 
   await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
-  expect(mockAdoptOwnerlessRecordings).toHaveBeenCalledWith('i-other');
-  const [stamped] = mockAdoptOwnerlessRecordings.mock.invocationCallOrder;
+  expect(mockAdoptOwnerlessRecordings).toHaveBeenCalled();
+  const [adopted] = mockAdoptOwnerlessRecordings.mock.invocationCallOrder;
   const [wiped] = mockEngineHolder.engine!.clear.mock.invocationCallOrder;
-  expect(stamped).toBeLessThan(wiped);
+  expect(adopted).toBeLessThan(wiped);
 });
 
 it("hands an older build's ownerless crash backup to the library's athlete before any wipe", async () => {
   mockEngineHolder.engine = engine({
-    getSetting: heldBy('i-other'),
+    getSetting: heldBy('demo'),
     getActivityCount: jest.fn(() => 0),
     getStats: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
     launchData: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
@@ -298,7 +293,7 @@ it("hands an older build's ownerless crash backup to the library's athlete befor
   await render(<AuthGate>{null}</AuthGate>);
 
   await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
-  expect(mockAdoptOwnerless).toHaveBeenCalledWith('i-other');
+  expect(mockAdoptOwnerless).toHaveBeenCalledWith('demo');
   const [adopted] = mockAdoptOwnerless.mock.invocationCallOrder;
   const [wiped] = mockEngineHolder.engine!.clear.mock.invocationCallOrder;
   expect(adopted).toBeLessThan(wiped);
@@ -482,15 +477,16 @@ describe('a sign-in from the login screen', () => {
     expect(mounts).toBe(1);
   });
 
-  it('holds the way in while the athlete is asked whose library it is', async () => {
+  it("lands on the Feed once over another athlete's library, without a question", async () => {
     mockEngineHolder.engine = engine({ getSetting: jest.fn(() => 'i-other') });
     jest.mocked(validateCredentials).mockResolvedValue({ kind: FfiCallKind.Ok, id: 'i1' } as never);
     await renderLogin();
 
     await act(() => screen.apiKey('a-valid-key'));
 
-    await waitFor(() => expect(mockPrompt).toHaveBeenCalled());
+    await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
     await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
-    expect(toFeed()).toBe(0);
+    expect(toFeed()).toBe(1);
+    expect(mockEngineHolder.engine?.clear).not.toHaveBeenCalled();
   });
 });

@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use crate::net::upload_recording::{Verdict, classify};
 use crate::objects::observer::{Announcement, notify};
 use crate::objects::sync::{FfiCallKind, FfiCallOutcome};
-use crate::persistence::origin::garmin_import_id;
+use crate::persistence::origin::{garmin_import_id_or_linked, is_garmin_import_source};
 
 /// The directory under the documents directory the previous files sit in.
 const SWAP_DIR: &str = "garmin-swap";
@@ -163,6 +163,9 @@ pub(crate) trait SwapLink {
     fn reread(&self, id: &str);
     /// The activity as the phone stores it, as JSON. Reads no network.
     fn stored_json(&self, id: &str) -> Option<String>;
+    /// The Garmin id the Garmin holder of the activity's ride names, `None`
+    /// when the ride has no such holder. Reads no network.
+    fn linked_garmin_id(&self, id: &str) -> Option<i64>;
     /// What a check of the activity found, as [`remember`] wrote it.
     fn remembered(&self, id: &str) -> Option<String>;
     /// Keep what a check found. An empty value forgets it.
@@ -262,7 +265,7 @@ impl SwapLink for Live {
     }
 
     fn stored_json(&self, id: &str) -> Option<String> {
-        crate::objects::error::with_reader(|conn| {
+        crate::error::with_reader(|conn| {
             conn.query_row(
                 "SELECT raw FROM activity_bodies WHERE activity_id = ?1",
                 [id],
@@ -274,8 +277,20 @@ impl SwapLink for Live {
         .flatten()
     }
 
+    fn linked_garmin_id(&self, id: &str) -> Option<i64> {
+        crate::error::with_reader(|conn| {
+            let key = crate::persistence::ride_sources::intervals_holder(conn, id)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| id.to_string());
+            crate::persistence::ride_sources::garmin_id_of(conn, &key)
+        })
+        .ok()
+        .flatten()
+    }
+
     fn remembered(&self, id: &str) -> Option<String> {
-        crate::objects::error::with_reader(|conn| {
+        crate::error::with_reader(|conn| {
             crate::persistence::settings::setting_from(conn, &check_key(id))
                 .ok()
                 .flatten()
@@ -318,18 +333,25 @@ struct Import {
 }
 
 /// What a stored activity body makes of the card: a stub, and whether Garmin's
-/// file can fill it.
+/// file can fill it. `linked` reads the Garmin id of the ride's Garmin holder,
+/// asked only for a Garmin import whose `external_id` names none. A Garmin
+/// import with no id from either is `NoKey`, since its source is Garmin and
+/// there is nothing to update from.
 pub(crate) fn stub_verdict(
     body: &crate::net::intervals::wire::ActivityRecord,
     key_held: bool,
+    linked: impl FnOnce() -> Option<i64>,
 ) -> FfiStubVerdict {
     if !body.is_held_back() {
         return FfiStubVerdict::NotStub;
     }
-    match garmin_import_id(body.source.as_deref(), body.external_id.as_deref()) {
-        None => FfiStubVerdict::OtherSource,
+    let source = body.source.as_deref();
+    let id = garmin_import_id_or_linked(source, body.external_id.as_deref(), linked);
+    match id {
         Some(_) if key_held => FfiStubVerdict::GarminUpdatable,
         Some(_) => FfiStubVerdict::NoKey,
+        None if is_garmin_import_source(source) => FfiStubVerdict::NoKey,
+        None => FfiStubVerdict::OtherSource,
     }
 }
 
@@ -339,11 +361,12 @@ fn intervals_edited(value: &serde_json::Value) -> Option<bool> {
     value.get("icu_intervals_edited").and_then(|v| v.as_bool())
 }
 
-fn import_of(activity_json: &str) -> Option<Import> {
+fn import_of(link: &dyn SwapLink, id: &str, activity_json: &str) -> Option<Import> {
     let value: serde_json::Value = serde_json::from_str(activity_json).ok()?;
-    let garmin_id = garmin_import_id(
+    let garmin_id = garmin_import_id_or_linked(
         value.get("source")?.as_str(),
         value.get("external_id")?.as_str(),
+        || link.linked_garmin_id(id),
     )?;
     let held_back =
         serde_json::from_value::<crate::net::intervals::wire::ActivityRecord>(value.clone())
@@ -402,7 +425,7 @@ pub(crate) fn matched(link: &dyn SwapLink, id: &str) -> Option<FfiGarminMatch> {
     if previous_file(link, id).is_some_and(|p| p.is_file()) {
         return Some(kept.found);
     }
-    let import = import_of(&link.stored_json(id)?)?;
+    let import = import_of(link, id, &link.stored_json(id)?)?;
     (kept.analysed == import.analysed).then_some(kept.found)
 }
 
@@ -422,7 +445,7 @@ pub(crate) fn state(link: &dyn SwapLink, id: &str) -> FfiSwapState {
     let Some(json) = link.stored_json(id) else {
         return FfiSwapState::Hidden;
     };
-    let Some(import) = import_of(&json) else {
+    let Some(import) = import_of(link, id, &json) else {
         return FfiSwapState::Hidden;
     };
     // A stub has no file to compare, and Garmin's original is what the athlete
@@ -447,7 +470,7 @@ pub(crate) fn check(link: &dyn SwapLink, id: &str) -> FfiSwapState {
     let Ok(json) = link.activity_json(id) else {
         return state(link, id);
     };
-    let Some(import) = import_of(&json) else {
+    let Some(import) = import_of(link, id, &json) else {
         return FfiSwapState::Hidden;
     };
     if import.held_back {
@@ -676,7 +699,7 @@ fn swap(link: &dyn SwapLink, id: &str) -> FfiSwapResult {
     let Ok(json) = link.activity_json(id) else {
         return failed("the activity could not be read from intervals.icu");
     };
-    let Some(import) = import_of(&json) else {
+    let Some(import) = import_of(link, id, &json) else {
         return FfiSwapResult::bare(FfiSwapOutcome::NotEligible);
     };
     // A stub whose file intervals.icu serves anyway is a served activity.
@@ -725,7 +748,7 @@ fn swap(link: &dyn SwapLink, id: &str) -> FfiSwapResult {
     {
         return failed(format!("could not make room for the earlier file: {e}"));
     }
-    if let Err(e) = crate::atomic_file::write_atomically(&kept, &current) {
+    if let Err(e) = crate::atomic_file::write_durably(&kept, &current) {
         return failed(format!("could not keep the earlier file: {e}"));
     }
     let result = post_and_verify(
@@ -781,6 +804,11 @@ pub(crate) fn undo(link: &dyn SwapLink, id: &str) -> FfiSwapResult {
     let Ok(earlier) = std::fs::read(&kept) else {
         return failed("the earlier file could not be read from the device");
     };
+    // A file that is empty or no FIT would replace intervals.icu's file with
+    // nothing the athlete can use, so it is never sent.
+    if earlier.is_empty() || crate::fit::inspect(&earlier).is_err() {
+        return failed("the earlier file on the device is damaged, so the undo was not sent");
+    }
     let edited = match edited_now(link, id) {
         Ok(edited) => edited,
         Err(reason) => {

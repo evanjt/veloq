@@ -37,6 +37,25 @@ describe('formatPaceText', () => {
   });
 });
 
+describe('swim threshold pace', () => {
+  it('stores 2:00 per 100 m as metres per second', () => {
+    expect(parsePaceText('2:00', true, true)).toBeCloseTo(100 / 120, 4);
+  });
+
+  it('stores a pace per 100 yd over 91.44 m, not 100 m, for an imperial athlete', () => {
+    expect(parsePaceText('1:50', false, true)).toBeCloseTo(91.44 / 110, 4);
+  });
+
+  it('reads a stored swim speed back as the per-100 minutes and seconds entered', () => {
+    expect(formatPaceText(parsePaceText('1:35', true, true)!, true, true)).toBe('1:35');
+    expect(formatPaceText(0.83, true, true)).toBe('2:00');
+  });
+
+  it('does not read a per-kilometre pace as a per-100 m pace', () => {
+    expect(formatPaceText(0.83, true)).toBe('20:05');
+  });
+});
+
 describe('readEffectiveDay', () => {
   vaultIt('takes today for an empty field', () => {
     expect(readEffectiveDay('  ', '2026-06-17')).toBe('2026-06-17');

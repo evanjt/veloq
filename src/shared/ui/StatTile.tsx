@@ -65,6 +65,11 @@ export interface StatTileProps {
   figures?: 'proportional' | 'tabular';
   /** A text-grade colour the value is keyed to, such as a sport's; the primary text otherwise. */
   valueColor?: string | undefined;
+  /**
+   * The tile reads a chart, so its label takes the 12 px chart caption and never the
+   * smaller label role.
+   */
+  chartText?: boolean;
   /** The tile is one button, and its label is drawn as the action. */
   onPress?: (() => void) | undefined;
   disabled?: boolean;
@@ -137,6 +142,7 @@ export function StatTile({
   layout = 'stacked',
   align = 'start',
   figures = 'proportional',
+  chartText = false,
   valueColor,
   keyColor,
   keyTestID,
@@ -197,7 +203,7 @@ export function StatTile({
   const labelText = (
     <Txt
       dense
-      role="label"
+      role={chartText ? 'caption' : 'label'}
       tone="secondary"
       style={[
         layout === 'stacked' && keyColor === undefined && styles.stackedLabel,

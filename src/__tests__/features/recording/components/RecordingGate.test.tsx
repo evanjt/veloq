@@ -158,3 +158,18 @@ describe('a ride recorded past the warning', () => {
     expect(useUploadPermissionStore.getState().recordingWithoutScope).toBe(false);
   });
 });
+
+describe('the no-account gate', () => {
+  afterEach(() => {
+    useAuthStore.setState({ authMethod: null, isAuthenticated: false, athleteId: null });
+  });
+
+  it('starts a files library in place, so the ride has somewhere to go', async () => {
+    useAuthStore.setState({ authMethod: null, isAuthenticated: false, athleteId: null });
+    const tree = await render(<RecordingGate reason="not_signed_in" onGrantAccess={jest.fn()} />);
+
+    await fireEvent.press(tree.getByTestId('recording-gate-start-without-account'));
+
+    expect(useAuthStore.getState().authMethod).toBe('files');
+  });
+});

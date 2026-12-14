@@ -1,26 +1,40 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { FfiWeightUnit } from 'veloqrs';
 import type { LiveStrengthEdit, FfiLiveStrengthExercise, FfiLiveStrengthSet } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
-import { Button } from '@/shared/ui/Button';
 import { ABSENT } from '@/shared/format/absent';
 import { Icon } from '@/shared/ui/Icon';
 import { IconButton } from '@/shared/ui/IconButton';
-import { TextField } from '@/shared/ui/TextField';
-import { colors, darkColors, iconSize, layout, opacity, spacing, typography } from '@/theme';
+import { markedRowStyle } from '@/shared/ui/Card';
+import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
+import { Txt } from '@/shared/ui/Txt';
+import { colors, darkColors, iconSize, layout, slopToMinTapTarget, spacing, stroke } from '@/theme';
 
-import { StrengthStepper } from './StrengthStepper';
+import {
+  holdClock,
+  STRENGTH_SET_GAP,
+  STRENGTH_SET_HEIGHT,
+  strengthSetColumns,
+  type StrengthSetColumnKey,
+} from '../lib/strengthSetColumns';
 
 const SIDES = ['left', 'right', 'both'] as const;
+
+/** The drawn size of the set chip and of a value field, inside their column's hit area. */
+const CHIP_SIZE = 32;
+const FIELD_HEIGHT = 36;
+/** The drawn size of the tick. */
+const TICK_SIZE = 40;
 
 /** A hold is timed: it has a duration and no reps. */
 function isTimed(set: FfiLiveStrengthSet): boolean {
   return set.durationSecs != null && set.reps == null;
 }
+
+type Field = 'weight' | 'reps' | 'time';
 
 interface StrengthSetRowProps {
   exerciseIndex: number;
@@ -34,12 +48,15 @@ interface StrengthSetRowProps {
   edit: (change: LiveStrengthEdit) => void;
   /** Tick or untick the set; the screen decides what follows a tick. */
   toggleDone: () => void;
+  /** A tap on a reading: open the set editor on that field. */
+  editValue: (field: Field) => void;
 }
 
 /**
- * One set: its number, reps and weight (or a duration for a hold) each with a stepper, a tick, a
- * plus that copies the set below it, and a more menu for side, warm-up and removal. Every control
- * sends one edit and draws what the engine answers.
+ * One set on one line: its chip, its weight, its reps or time and a tick, on the grid of
+ * `strengthSetColumns`. The figures are fields that open the set editor; the chip opens the menu of
+ * the set. The row is one element for a screen reader, a checkbox, with the editor and the menu as
+ * its actions. Next, to do and done are states of the one row.
  */
 export function StrengthSetRow({
   exerciseIndex,
@@ -50,247 +67,280 @@ export function StrengthSetRow({
   current,
   edit,
   toggleDone,
+  editValue,
 }: StrengthSetRowProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
   const [menuOpen, setMenuOpen] = useState(false);
-  const [typed, setTyped] = useState<string | null>(null);
-  const [typedRefused, setTypedRefused] = useState(false);
   const id = `strength-set-${exerciseIndex}-${setIndex}`;
   const where = { exercise: exerciseIndex, set: setIndex };
   const n = setIndex + 1;
-  const step = (kind: 'StepReps' | 'StepWeight' | 'StepDuration') => (direction: 1 | -1) =>
-    edit({ kind, ...where, value: direction });
-  const weightKey =
-    weightUnit === FfiWeightUnit.Pound
-      ? 'strength.recorder.weightLb'
-      : 'strength.recorder.weightKg';
-  const unitLabel = t(weightKey, { value: '' }).trim();
-  const confirmTyped = () => {
-    const entered = Number((typed ?? '').trim().replace(',', '.'));
-    if ((typed ?? '').trim() === '' || !Number.isFinite(entered) || entered < 0) {
-      setTypedRefused(true);
-      return;
-    }
-    edit({ kind: 'SetWeightEntered', ...where, value: entered });
-    setTyped(null);
-    setTypedRefused(false);
-  };
-  const openKeypad = () => {
-    setTypedRefused(false);
-    setTyped((open) => (open == null ? String(set.displayWeight ?? '') : null));
-  };
+  const timed = isTimed(set);
+  const valueField: Field = timed ? 'time' : 'reps';
+  const width = (key: StrengthSetColumnKey) =>
+    strengthSetColumns({ timed, unit: weightUnit }).find((column) => column.key === key)?.width ??
+    STRENGTH_SET_HEIGHT;
+
+  const pound = weightUnit === FfiWeightUnit.Pound;
+  const bodyweight = !exercise.weighted;
+  const weightText = bodyweight
+    ? t('strength.recorder.bodyweightShort')
+    : set.displayWeight == null
+      ? ABSENT
+      : t(pound ? 'strength.recorder.weightLb' : 'strength.recorder.weightKg', {
+          value: set.displayWeight,
+        });
+  const weightSpoken = bodyweight
+    ? t('strength.recorder.bodyweightSpoken')
+    : set.displayWeight == null
+      ? ABSENT
+      : t(pound ? 'strength.recorder.weightSpokenLb' : 'strength.recorder.weightSpokenKg', {
+          count: set.displayWeight,
+        });
+  const valueText = timed
+    ? holdClock(set.durationSecs ?? 0)
+    : set.reps == null
+      ? ABSENT
+      : String(set.reps);
+  const valueLabel = t(timed ? 'strength.recorder.setFieldTime' : 'strength.recorder.setFieldReps');
+  const rowLabel = t('strength.recorder.setRowLabel', {
+    exercise: exercise.displayName,
+    n,
+    weight: `${t('strength.recorder.setFieldWeight')} ${weightSpoken}`,
+    reading: `${valueLabel} ${valueText}`,
+    state: t(set.done ? 'strength.recorder.stateDone' : 'strength.recorder.stateNotDone'),
+  });
+
+  const tick = () => (set.needsValue ? editValue(valueField) : toggleDone());
+
+  const entries: MenuPopupAction[] = [
+    {
+      key: 'warm-up',
+      testID: `${id}-warm-up`,
+      label: t('strength.recorder.warmUp'),
+      checked: set.warmUp,
+      onPress: () => edit({ kind: 'SetWarmUp', ...where, flag: !set.warmUp }),
+    },
+    ...(exercise.oneSided
+      ? SIDES.map((side) => ({
+          key: side,
+          testID: `${id}-side-${side}`,
+          label: t(
+            side === 'left'
+              ? 'strength.recorder.sideLeft'
+              : side === 'right'
+                ? 'strength.recorder.sideRight'
+                : 'strength.recorder.sideBoth'
+          ),
+          checked: set.side === side,
+          onPress: () =>
+            edit({ kind: 'SetSide', ...where, ...(set.side === side ? {} : { text: side }) }),
+        }))
+      : []),
+    ...(set.done
+      ? []
+      : [
+          {
+            key: 'select',
+            testID: `${id}-select`,
+            label: t('strength.recorder.doNext', { n }),
+            onPress: () => edit({ kind: 'SelectSet', ...where }),
+          },
+        ]),
+    {
+      key: 'add',
+      testID: `${id}-add`,
+      label: t('strength.recorder.addSet', { n }),
+      onPress: () => edit({ kind: 'AddSet', exercise: exerciseIndex, set: setIndex }),
+    },
+    {
+      key: 'remove',
+      testID: `${id}-remove`,
+      label: t('strength.recorder.removeSet'),
+      destructive: true,
+      onPress: () => edit({ kind: 'RemoveSet', ...where }),
+    },
+  ];
+
+  const tickStyle = set.done
+    ? undefined
+    : {
+        borderColor: current ? palette.actionPrimary : palette.border,
+        borderWidth: stroke.two,
+      };
 
   return (
-    <View testID={id}>
-      <View
-        style={[
-          styles.row,
-          current && { backgroundColor: palette.fillNeutral },
-          set.done && styles.done,
-        ]}
-      >
-        <View style={styles.number}>
-          <Button
-            testID={`${id}-select`}
-            variant="ghost"
-            size="sm"
-            label={String(n)}
-            accessibilityLabel={t('strength.recorder.doNext', { n })}
-            onPress={() => edit({ kind: 'SelectSet', ...where })}
-          />
-          {set.warmUp ? (
-            <Text style={[styles.tag, { color: palette.textSecondary }]}>
-              {t('strength.recorder.warmUp')}
-            </Text>
-          ) : null}
-        </View>
-
-        <View style={styles.steppers}>
-          {isTimed(set) ? (
-            <StrengthStepper
-              testID={`${id}-duration`}
-              label={t('strength.recorder.whatDuration')}
-              incrementLabel={t('strength.recorder.increase', {
-                what: t('strength.recorder.whatDuration'),
-              })}
-              decrementLabel={t('strength.recorder.decrease', {
-                what: t('strength.recorder.whatDuration'),
-              })}
-              reading={t('strength.recorder.seconds', { value: set.durationSecs ?? 0 })}
-              onStep={step('StepDuration')}
-            />
-          ) : (
-            <StrengthStepper
-              testID={`${id}-reps`}
-              label={t('strength.recorder.whatReps')}
-              incrementLabel={t('strength.recorder.increase', {
-                what: t('strength.recorder.whatReps'),
-              })}
-              decrementLabel={t('strength.recorder.decrease', {
-                what: t('strength.recorder.whatReps'),
-              })}
-              reading={String(set.reps ?? ABSENT)}
-              onStep={step('StepReps')}
-            />
-          )}
-          {isTimed(set) ? null : (
-            <StrengthStepper
-              testID={`${id}-weight`}
-              label={t('strength.recorder.whatWeight')}
-              incrementLabel={t('strength.recorder.increase', {
-                what: t('strength.recorder.whatWeight'),
-              })}
-              decrementLabel={t('strength.recorder.decrease', {
-                what: t('strength.recorder.whatWeight'),
-              })}
-              reading={
-                set.displayWeight == null ? ABSENT : t(weightKey, { value: set.displayWeight })
-              }
-              onStep={step('StepWeight')}
-              onReadingPress={openKeypad}
-            />
-          )}
-        </View>
-
-        <View style={styles.actions}>
-          <IconButton
-            testID={`${id}-done`}
-            compact
-            variant={set.done ? 'primary' : 'secondary'}
-            accessibilityLabel={t(
-              set.done ? 'strength.recorder.markNotDone' : 'strength.recorder.markDone',
-              {
-                n,
-              }
-            )}
-            accessibilityState={{ checked: set.done }}
-            onPress={toggleDone}
+    <View
+      testID={id}
+      accessible
+      accessibilityRole="checkbox"
+      accessibilityLabel={rowLabel}
+      accessibilityState={{ checked: set.done }}
+      accessibilityActions={[
+        { name: 'editWeight', label: t('strength.recorder.editWeight') },
+        {
+          name: 'editReps',
+          label: t(timed ? 'strength.recorder.editTime' : 'strength.recorder.editReps'),
+        },
+        { name: 'setOptions', label: t('strength.recorder.setOptions') },
+      ]}
+      onAccessibilityAction={(event) => {
+        const name = event.nativeEvent.actionName;
+        if (name === 'editWeight') editValue('weight');
+        else if (name === 'editReps') editValue(valueField);
+        else if (name === 'setOptions') setMenuOpen(true);
+        else if (name === 'activate') tick();
+      }}
+      style={[
+        styles.row,
+        current && !set.done && markedRowStyle,
+        set.done && { backgroundColor: palette.successBg, borderRadius: layout.borderRadiusSm },
+      ]}
+    >
+      <View style={[styles.column, { width: width('set') }]}>
+        <MenuPopup
+          title={t('strength.recorder.moreOnSet', { n })}
+          entries={entries}
+          visible={menuOpen}
+          onDismiss={() => setMenuOpen(false)}
+          closeOnSelect
+        >
+          <Pressable
+            testID={`${id}-chip`}
+            accessible={false}
+            importantForAccessibility="no"
+            onPress={() => setMenuOpen(true)}
+            style={styles.chipHit}
           >
-            <Icon
-              name="check"
-              size={iconSize.sm}
-              color={set.done ? palette.textOnFill : palette.textSecondary}
-            />
-          </IconButton>
-          <IconButton
-            testID={`${id}-add`}
-            compact
-            variant="ghost"
-            accessibilityLabel={t('strength.recorder.addSet', { n })}
-            onPress={() => edit({ kind: 'AddSet', exercise: exerciseIndex, set: setIndex })}
-          >
-            <Icon name="plus" size={iconSize.sm} color={palette.textSecondary} />
-          </IconButton>
-          <IconButton
-            testID={`${id}-more`}
-            compact
-            variant="ghost"
-            selected={menuOpen}
-            accessibilityLabel={t('strength.recorder.moreOnSet', { n })}
-            onPress={() => setMenuOpen((open) => !open)}
-          >
-            <Icon name="dots-horizontal" size={iconSize.sm} color={palette.textSecondary} />
-          </IconButton>
-        </View>
+            <View
+              style={[
+                styles.chip,
+                { backgroundColor: set.warmUp ? palette.warningBg : palette.fillNeutral },
+              ]}
+            >
+              <Txt dense role="bodyCompactBold" tone={set.warmUp ? 'primary' : 'secondary'}>
+                {set.workingNo == null ? t('strength.recorder.warmUpShort') : String(set.workingNo)}
+              </Txt>
+            </View>
+          </Pressable>
+        </MenuPopup>
       </View>
 
-      {typed != null ? (
-        <View style={styles.menu}>
-          <TextField
-            testID={`${id}-weight-entry`}
-            label={t('strength.recorder.enterWeight')}
-            unit={unitLabel}
-            value={typed}
-            onChangeText={(text) => {
-              setTyped(text);
-              setTypedRefused(false);
-            }}
-            error={typedRefused ? t('strength.recorder.weightInvalid') : null}
-            keyboardType="decimal-pad"
-            autoFocus
-            selectTextOnFocus
-            onSubmitEditing={confirmTyped}
-          />
-          <Button
-            testID={`${id}-weight-confirm`}
-            size="sm"
-            label={t('strength.recorder.setWeight')}
-            onPress={confirmTyped}
-          />
-        </View>
-      ) : null}
+      <ValueField
+        testID={`${id}-weight`}
+        width={width('weight')}
+        text={weightText}
+        muted={bodyweight}
+        fill={palette.fillNeutral}
+        onPress={() => editValue('weight')}
+      />
+      <ValueField
+        testID={`${id}-${timed ? 'duration' : 'reps'}`}
+        width={width('value')}
+        text={valueText}
+        label={`${valueLabel} ${valueText}`}
+        fill={palette.fillNeutral}
+        onPress={() => editValue(valueField)}
+      />
 
-      {menuOpen ? (
-        <View style={styles.menu}>
-          <Button
-            testID={`${id}-warm-up`}
-            size="sm"
-            variant={set.warmUp ? 'primary' : 'secondary'}
-            label={t('strength.recorder.warmUp')}
-            onPress={() => edit({ kind: 'SetWarmUp', ...where, flag: !set.warmUp })}
+      <View style={[styles.column, { width: width('done') }]}>
+        <IconButton
+          testID={`${id}-done`}
+          round={TICK_SIZE}
+          variant="secondary"
+          {...(set.done ? { ground: palette.successFill, ink: palette.textOnBright } : {})}
+          style={tickStyle}
+          accessibilityLabel={t(
+            set.done ? 'strength.recorder.markNotDone' : 'strength.recorder.markDone',
+            { n }
+          )}
+          accessibilityState={{ checked: set.done }}
+          onPress={tick}
+        >
+          <Icon
+            name="check"
+            size={iconSize.sm}
+            color={
+              set.done
+                ? palette.textOnBright
+                : current
+                  ? palette.actionPrimary
+                  : palette.textSecondary
+            }
           />
-          {exercise.oneSided
-            ? SIDES.map((side) => (
-                <Button
-                  key={side}
-                  testID={`${id}-side-${side}`}
-                  size="sm"
-                  variant={set.side === side ? 'primary' : 'secondary'}
-                  label={t(
-                    side === 'left'
-                      ? 'strength.recorder.sideLeft'
-                      : side === 'right'
-                        ? 'strength.recorder.sideRight'
-                        : 'strength.recorder.sideBoth'
-                  )}
-                  onPress={() =>
-                    edit({
-                      kind: 'SetSide',
-                      ...where,
-                      ...(set.side === side ? {} : { text: side }),
-                    })
-                  }
-                />
-              ))
-            : null}
-          <Button
-            testID={`${id}-remove`}
-            size="sm"
-            variant="ghost"
-            label={t('strength.recorder.removeSet')}
-            onPress={() => {
-              setMenuOpen(false);
-              edit({ kind: 'RemoveSet', ...where });
-            }}
-          />
-        </View>
-      ) : null}
+        </IconButton>
+      </View>
     </View>
+  );
+}
+
+function ValueField({
+  testID,
+  width,
+  text,
+  label,
+  muted = false,
+  fill,
+  onPress,
+}: {
+  testID: string;
+  width: number;
+  text: string;
+  label?: string;
+  muted?: boolean;
+  fill: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      testID={testID}
+      accessible={false}
+      importantForAccessibility="no"
+      {...(label === undefined ? {} : { accessibilityLabel: label })}
+      hitSlop={slopToMinTapTarget(FIELD_HEIGHT)}
+      onPress={onPress}
+      style={[styles.field, { width, backgroundColor: fill }]}
+    >
+      <Txt
+        dense
+        testID={`${testID}-text`}
+        role="bodyCompactBold"
+        tone={muted ? 'secondary' : 'primary'}
+        numberOfLines={1}
+      >
+        {text}
+      </Txt>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    borderRadius: layout.borderRadiusMd,
+    height: STRENGTH_SET_HEIGHT,
+    gap: STRENGTH_SET_GAP,
   },
-  done: { opacity: opacity.dim },
-  number: { alignItems: 'center', justifyContent: 'center' },
-  tag: { ...typography.caption },
-  steppers: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, flexShrink: 1 },
-  actions: { flexDirection: 'row', gap: spacing.xs, marginLeft: 'auto' },
-  menu: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    paddingBottom: spacing.sm,
+  column: { alignItems: 'center', justifyContent: 'center' },
+  chipHit: {
+    width: STRENGTH_SET_HEIGHT,
+    height: STRENGTH_SET_HEIGHT,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chip: {
+    width: CHIP_SIZE,
+    height: CHIP_SIZE,
+    borderRadius: layout.borderRadiusFull,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  field: {
+    height: FIELD_HEIGHT,
+    borderRadius: layout.borderRadiusMd,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xs,
   },
 });

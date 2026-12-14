@@ -211,7 +211,15 @@ export function LinkPane({ session }: { session: Session }) {
             onChange={(directOnly) => void save({ ...draft, directOnly })}
           />
         </div>
-        <p className="note">{t('connectPage.settings.link.directOnlyNote')}</p>
+        {draft.directOnly ? (
+          <Alert tone="info" id="link-direct-only-notice">
+            {t('connectPage.settings.link.directOnlyOn')}
+          </Alert>
+        ) : (
+          <p className="note" id="link-direct-only-note">
+            {t('connectPage.settings.link.directOnlyOff')}
+          </p>
+        )}
       </details>
     </div>
   );

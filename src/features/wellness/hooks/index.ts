@@ -11,6 +11,8 @@ export {
   useWellnessGeneration,
   useWellnessCoverage,
   useFormZoneEdges,
+  useFormScale,
+  formDisplayChanged,
   timeRangeToDays,
   type TimeRange,
 } from './useWellness';

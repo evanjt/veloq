@@ -129,6 +129,12 @@ pub enum EntryKind {
     /// other lacks, numbered from 1 in the order the library lists them.
     #[serde(rename = "extra-original.fit")]
     ExtraOriginalFit(u16),
+    /// A GPX file held beside the ride's original, numbered with the other extras.
+    #[serde(rename = "extra-original.gpx")]
+    ExtraOriginalGpx(u16),
+    /// A TCX file held beside the ride's original, numbered with the other extras.
+    #[serde(rename = "extra-original.tcx")]
+    ExtraOriginalTcx(u16),
     /// The recording as a GPX file, for a ride whose kept original is one. A
     /// pack written before this kind holds every original as `original.fit`.
     #[serde(rename = "original.gpx")]
@@ -136,6 +142,10 @@ pub enum EntryKind {
     /// The recording as a TCX file, for a ride whose kept original is one.
     #[serde(rename = "original.tcx")]
     OriginalTcx,
+    /// A session read from a health store, as the JSON the engine kept it in.
+    /// It is not a FIT file and no FIT decoder reads it.
+    #[serde(rename = "original.health.json")]
+    OriginalHealth,
 }
 
 impl EntryKind {
@@ -146,19 +156,47 @@ impl EntryKind {
             EntryKind::StreamsBin => "streams.bin".to_string(),
             EntryKind::ActivityFit => "activity.fit".to_string(),
             EntryKind::ExtraOriginalFit(n) => format!("original-{n}.fit"),
+            EntryKind::ExtraOriginalGpx(n) => format!("original-{n}.gpx"),
+            EntryKind::ExtraOriginalTcx(n) => format!("original-{n}.tcx"),
             EntryKind::OriginalGpx => "original.gpx".to_string(),
             EntryKind::OriginalTcx => "original.tcx".to_string(),
+            EntryKind::OriginalHealth => "original.health.json".to_string(),
         }
     }
 
-    /// The kind that holds a ride's original of `format` (`fit`, `gpx` or
-    /// `tcx`), and `None` for a format a pack has no entry for.
+    /// The kind that holds a ride's original of `format` (`fit`, `gpx`,
+    /// `tcx` or `health`), and `None` for a format a pack has no entry for.
     #[must_use]
     pub fn original_of_format(format: &str) -> Option<EntryKind> {
         match format {
             "fit" => Some(EntryKind::OriginalFit),
             "gpx" => Some(EntryKind::OriginalGpx),
             "tcx" => Some(EntryKind::OriginalTcx),
+            "health" => Some(EntryKind::OriginalHealth),
+            _ => None,
+        }
+    }
+
+    /// The kind that holds the `n`th file beside a ride's original, of `format`
+    /// (`fit`, `gpx` or `tcx`), and `None` for a format a pack has no entry for.
+    #[must_use]
+    pub fn extra_of_format(format: &str, n: u16) -> Option<EntryKind> {
+        match format {
+            "fit" => Some(EntryKind::ExtraOriginalFit(n)),
+            "gpx" => Some(EntryKind::ExtraOriginalGpx(n)),
+            "tcx" => Some(EntryKind::ExtraOriginalTcx(n)),
+            _ => None,
+        }
+    }
+
+    /// The number and format of the file an entry holds beside the original,
+    /// `None` for the entries that are not such a file.
+    #[must_use]
+    pub fn extra_original(self) -> Option<(u16, &'static str)> {
+        match self {
+            EntryKind::ExtraOriginalFit(n) => Some((n, "fit")),
+            EntryKind::ExtraOriginalGpx(n) => Some((n, "gpx")),
+            EntryKind::ExtraOriginalTcx(n) => Some((n, "tcx")),
             _ => None,
         }
     }
@@ -171,7 +209,12 @@ impl EntryKind {
             EntryKind::OriginalFit => Some("fit"),
             EntryKind::OriginalGpx => Some("gpx"),
             EntryKind::OriginalTcx => Some("tcx"),
-            EntryKind::StreamsBin | EntryKind::ActivityFit | EntryKind::ExtraOriginalFit(_) => None,
+            EntryKind::OriginalHealth => Some("health"),
+            EntryKind::StreamsBin
+            | EntryKind::ActivityFit
+            | EntryKind::ExtraOriginalFit(_)
+            | EntryKind::ExtraOriginalGpx(_)
+            | EntryKind::ExtraOriginalTcx(_) => None,
         }
     }
 
@@ -243,11 +286,25 @@ pub struct ManifestPack {
     pub keys: Vec<String>,
 }
 
+/// The activity object as the manifest lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManifestObject {
+    /// The object's name at the destination, which carries its key id.
+    pub name: String,
+    /// The object's length in bytes.
+    pub bytes: u64,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ManifestFile {
     format: u16,
     packs: Vec<ManifestPack>,
+    /// The activity object, left out when the library holds no activity rows
+    /// beside its rides, and by a build that wrote none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    activity: Option<ManifestObject>,
 }
 
 /// A manifest read back.
@@ -255,6 +312,8 @@ struct ManifestFile {
 pub struct Manifest {
     pub key_id: [u8; KEY_ID_LEN],
     pub packs: Vec<ManifestPack>,
+    /// The activity object the packs go with, when one was written.
+    pub activity: Option<ManifestObject>,
 }
 
 impl ManifestPack {
@@ -338,6 +397,22 @@ pub fn manifest_name(key_id: &[u8; KEY_ID_LEN]) -> String {
     format!("veloq-packs-{}.manifest.sealed", base32_lower(key_id))
 }
 
+/// The name of the object holding the wellness rows for the library whose data
+/// key is `key_id`. There is one per library, replaced when its rows change.
+#[must_use]
+pub fn wellness_name(key_id: &[u8; KEY_ID_LEN]) -> String {
+    format!("veloq-wellness-{}.sealed", base32_lower(key_id))
+}
+
+/// The name of the object holding the activity rows a record names (the
+/// recorded strength sessions) for the library whose data key is `key_id`.
+/// There is one per library, replaced when its rows change, and the manifest
+/// lists it.
+#[must_use]
+pub fn activity_name(key_id: &[u8; KEY_ID_LEN]) -> String {
+    format!("veloq-activity-{}.sealed", base32_lower(key_id))
+}
+
 /// A ride key is a directory name inside the zip, so it names one level of it.
 pub(crate) fn check_key(key: &str) -> Result<(), PackError> {
     let bad = key.is_empty()
@@ -353,7 +428,7 @@ pub(crate) fn check_key(key: &str) -> Result<(), PackError> {
 
 /// Seal under the data key alone: the header carries the key id and the
 /// derivation the key file's wraps share, and no wrap.
-fn seal_bare(
+pub(super) fn seal_bare(
     plaintext: &[u8],
     kind: Kind,
     sealing: &Sealing,
@@ -455,7 +530,7 @@ fn check_kinds(key: &str, kinds: &[EntryKind]) -> Result<(), PackError> {
 
 /// A header's kind, read before anything is authenticated, so a file of
 /// another kind is refused without its payload being touched.
-fn require_kind(bytes: &[u8], wanted: Kind) -> Result<(), PackError> {
+pub(super) fn require_kind(bytes: &[u8], wanted: Kind) -> Result<(), PackError> {
     let found = header(bytes)?.kind;
     if found == wanted {
         Ok(())
@@ -464,7 +539,11 @@ fn require_kind(bytes: &[u8], wanted: Kind) -> Result<(), PackError> {
     }
 }
 
-fn read_limited(source: impl Read, limit: u64, what: &str) -> Result<Vec<u8>, PackError> {
+pub(super) fn read_limited(
+    source: impl Read,
+    limit: u64,
+    what: &str,
+) -> Result<Vec<u8>, PackError> {
     let mut bytes = Vec::new();
     source
         .take(limit + 1)
@@ -575,6 +654,20 @@ fn check_listing(key_id: &[u8; KEY_ID_LEN], packs: &[ManifestPack]) -> Result<()
     Ok(())
 }
 
+/// The activity object a listing names is the one its key gives.
+fn check_activity(
+    key_id: &[u8; KEY_ID_LEN],
+    activity: Option<&ManifestObject>,
+) -> Result<(), PackError> {
+    match activity {
+        Some(object) if object.name != activity_name(key_id) => invalid(format!(
+            "{} is not the name of the activity object",
+            object.name
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Seal the listing of a destination's packs.
 ///
 /// # Errors
@@ -585,10 +678,28 @@ pub fn write_manifest(
     sealing: &Sealing,
     rng: &mut dyn Randomness,
 ) -> Result<Vec<u8>, PackError> {
+    write_manifest_with(packs, None, sealing, rng)
+}
+
+/// Seal the listing of a destination's packs and the activity object that
+/// goes with them.
+///
+/// # Errors
+///
+/// Fails on a listing that contradicts itself, an activity object named for
+/// another key, or when sealing does.
+pub fn write_manifest_with(
+    packs: &[ManifestPack],
+    activity: Option<&ManifestObject>,
+    sealing: &Sealing,
+    rng: &mut dyn Randomness,
+) -> Result<Vec<u8>, PackError> {
     check_listing(&sealing.key_id, packs)?;
+    check_activity(&sealing.key_id, activity)?;
     let file = ManifestFile {
         format: MANIFEST_FORMAT_VERSION,
         packs: packs.to_vec(),
+        activity: activity.cloned(),
     };
     let json = serde_json::to_vec(&file).map_err(|e| PackError::Invalid(e.to_string()))?;
     seal_bare(&json, Kind::Manifest, sealing, rng)
@@ -611,9 +722,11 @@ pub fn read_manifest(bytes: &[u8], dek: &Dek) -> Result<Manifest, PackError> {
     }
     let key_id = opened.sealing.key_id;
     check_listing(&key_id, &file.packs)?;
+    check_activity(&key_id, file.activity.as_ref())?;
     Ok(Manifest {
         key_id,
         packs: file.packs,
+        activity: file.activity,
     })
 }
 

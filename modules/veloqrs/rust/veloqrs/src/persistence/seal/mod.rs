@@ -1,6 +1,7 @@
 //! The sealed container: one file format for everything the engine writes
 //! encrypted, a record backup, a month pack of rides and the manifest that
-//! lists the packs (`pack`).
+//! lists the packs (`pack`), the library's wellness rows (`wellness`) and the
+//! activity rows a record names (`activity`).
 //!
 //! This module is the one owner of the container and of its two primitives,
 //! Argon2id and AES-256-GCM, the way `remote::digest` owns SHA-256. Nothing
@@ -24,8 +25,9 @@
 //! Argon2id. A role is wrapped at most once. A wrap is bound to the key id and its role as
 //! associated data, and the whole header is the payload's associated data, so
 //! an edit to any field fails authentication before a byte of payload is read.
-//! A pack and a manifest are sealed under the DEK alone and carry no wrap: the
-//! wraps live in the key file, and a record of the same key id holds them too.
+//! A pack, a manifest and a wellness object are sealed under the DEK alone and
+//! carry no wrap: the wraps live in the key file, and a record of the same key
+//! id holds them too.
 //!
 //! A typed secret, a PIN or a recovery key, is hashed as its UTF-8 bytes in
 //! Unicode normal form C with nothing trimmed (`secret_bytes`), so a composed
@@ -51,6 +53,8 @@
 //! The fixtures under `tests/fixtures/sealed/` hold one archive per version and
 //! `sealed_vectors_from_every_version_open` fails when one stops opening.
 
+#[cfg(not(veloq_unseal))]
+pub mod activity;
 mod aead;
 mod backup_key;
 mod layout;
@@ -64,6 +68,8 @@ mod platform;
 pub mod ride_bytes;
 #[cfg(not(veloq_unseal))]
 pub mod ride_fit;
+#[cfg(not(veloq_unseal))]
+pub mod wellness;
 
 use argon2::{Algorithm, Argon2, Params, Version};
 use zeroize::Zeroizing;

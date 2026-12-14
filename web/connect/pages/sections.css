@@ -40,13 +40,6 @@
   margin: var(--web-space-xs) 0 var(--web-space-sm);
 }
 
-#sections-names .row-thumb {
-  display: inline-flex;
-  width: 1.5rem;
-  height: 1.5rem;
-  color: var(--sport-other);
-}
-
 #sections-page .filter-bar {
   display: flex;
   flex-wrap: wrap;

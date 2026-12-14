@@ -50,6 +50,16 @@ export function decodeStoredAltitude(altitude: unknown, samples: number): number
 }
 
 /**
+ * Stored speed back to one sample per fix, NaN where the sensor gave none. JSON
+ * writes NaN as null, and a null left in the stream is written to the FIT as a
+ * real 0 m/s, so a missing reading must come back as NaN.
+ */
+export function decodeStoredSpeed(speed: unknown, samples: number): number[] {
+  if (!Array.isArray(speed)) return Array.from({ length: samples }, () => NaN);
+  return speed.map((v) => (typeof v === 'number' ? v : NaN));
+}
+
+/**
  * Stored power back to one sample per fix. From version 3 a missing reading is
  * null and 0 is a 0 W reading. Earlier files recorded both as 0, so there a 0
  * is no reading. A file with no power stream reads as all missing.
@@ -138,6 +148,7 @@ function parseBackup(value: unknown): RecordingBackup | null {
   backup.streams = {
     ...backup.streams,
     altitude: decodeStoredAltitude(backup.streams.altitude, backup.streams.time.length),
+    speed: decodeStoredSpeed(backup.streams.speed, backup.streams.time.length),
     power: decodeStoredPower(
       backup.streams.power,
       backup.streams.time.length,
@@ -344,6 +355,41 @@ export async function loadRecordingBackup(
 }
 
 /**
+ * Moves every ride set aside beside `source` into the next free set-aside slots
+ * beside `target`, keeping their order, so the adopting athlete is offered them
+ * after the ride at the main path.
+ */
+async function moveSetAsideRides(source: string, target: string, to: string): Promise<void> {
+  let next = 0;
+  for (let slot = 0; slot < MAX_SET_ASIDE; slot++) {
+    const aside = preservedPath(source, slot);
+    if (!(await FileSystem.getInfoAsync(aside)).exists) continue;
+    while (
+      next < MAX_SET_ASIDE &&
+      (await FileSystem.getInfoAsync(preservedPath(target, next))).exists
+    ) {
+      next++;
+    }
+    if (next >= MAX_SET_ASIDE) {
+      log.warn('Every set-aside slot of the adopting athlete is taken, keeping the rest');
+      return;
+    }
+    const data = safeJsonParse<Record<string, unknown> | null>(
+      await FileSystem.readAsStringAsync(aside),
+      null
+    );
+    if (data === null || typeof data !== 'object') {
+      log.warn('A set-aside ride is unreadable, keeping it where it is');
+      continue;
+    }
+    const dest = preservedPath(target, next);
+    await FileSystem.writeAsStringAsync(`${dest}.tmp`, JSON.stringify({ ...data, athleteId: to }));
+    await replaceFile(`${dest}.tmp`, dest);
+    await FileSystem.deleteAsync(aside, { idempotent: true });
+  }
+}
+
+/**
  * Moves an interrupted ride's backup from the identity that recorded it to the
  * one that adopted its library, so the resume prompt still finds it. An
  * identity that already holds a backup of its own keeps it, and the old file
@@ -364,6 +410,7 @@ export async function adoptRecordingBackup(from: string, to: string): Promise<vo
       );
       await replaceFile(`${target}.tmp`, target);
       await FileSystem.deleteAsync(source, { idempotent: true });
+      await moveSetAsideRides(source, target, to);
     } catch (error) {
       log.warn('Failed to move recording backup to the adopting athlete:', error);
     }

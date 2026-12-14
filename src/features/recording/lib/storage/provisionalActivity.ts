@@ -1,5 +1,7 @@
 /**
- * The engine row a recording gets at save time, under a key the device minted.
+ * The engine row a recording gets at save time, under a key the device minted,
+ * or the row another source already stored the ride under, which the engine
+ * joins it to.
  *
  * The key never moves. An upload that lands writes the intervals.icu id beside
  * it, and the sync matches on that column rather than storing the ride twice.
@@ -8,7 +10,7 @@
 import { activities, engine } from 'veloqrs';
 
 import { debug } from '@/shared/debug/debug';
-import { getStoredCredentials } from '@/shared/app/AuthStore';
+import { recordingOwnerId } from '@/shared/app/recordingOwner';
 import { epochMsToStartDateLocal, startDateLocalToEpochSeconds } from '@/shared/time/startDate';
 import {
   attachEngineActivity,
@@ -21,8 +23,9 @@ const log = debug.create('Recording');
 
 /**
  * The recording as an intervals.icu body, which is what the feed reads. For a
- * ride with a FIT the engine replaces the elapsed time and top speed with the
- * file's session totals; a manual entry keeps its one duration for both times.
+ * ride with a FIT the engine replaces the elapsed time, moving time, distance,
+ * ascent, average heart rate and top speed with the file's session totals; a
+ * manual entry keeps its one duration for both times.
  */
 export function buildProvisionalBody(entry: RecordingLibraryEntry, activityId: string): Activity {
   const seconds = entry.durationSeconds;
@@ -44,7 +47,8 @@ export function buildProvisionalBody(entry: RecordingLibraryEntry, activityId: s
 }
 
 /**
- * Write the recording into the engine and answer the key it was written under.
+ * Write the recording into the engine and answer the key it was written under,
+ * which is another source's row when that source already stored the ride.
  * Null when nothing was written: the FIT and the index are the durable copy,
  * so a failure here delays the ride rather than losing it, and
  * `replayProvisionalWrites` tries again at the next launch.
@@ -66,14 +70,14 @@ export async function writeProvisionalActivity(
   try {
     const body = buildProvisionalBody(entry, activityId);
     const fitPath = entry.kind === 'fit' && entry.fitPath ? entry.fitPath : undefined;
-    const saved = await activities.saveProvisionalActivity(activityId, fitPath, {
+    const stored = await activities.saveProvisionalActivity(activityId, fitPath, {
       activityId,
       date: startDateLocalToEpochSeconds(body.start_date_local) ?? 0,
       raw: JSON.stringify(body),
     });
-    if (!saved) return null;
-    log.log(`Provisional row ${activityId} for recording ${entry.id}`);
-    return activityId;
+    if (!stored) return null;
+    log.log(`Row ${stored} for recording ${entry.id}`);
+    return stored;
   } catch (err) {
     log.warn(`Could not write a provisional row for ${entry.id}: ${String(err)}`);
     return null;
@@ -100,11 +104,11 @@ export async function writeProvisionalActivity(
  */
 export async function replayProvisionalWrites(): Promise<number> {
   if (!engine.ready) return 0;
-  const signedIn = getStoredCredentials().athleteId;
+  const owner = recordingOwnerId();
   const owed = (await listRecordings()).filter(
     (entry) =>
       (!entry.engineActivityId || !activities.hasActivity(entry.engineActivityId)) &&
-      (!entry.athleteId || entry.athleteId === signedIn) &&
+      (!entry.athleteId || entry.athleteId === owner) &&
       (entry.uploadStatus !== 'uploaded' || !!entry.intervalsActivityId)
   );
   let written = 0;

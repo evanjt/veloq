@@ -366,7 +366,7 @@
             <strong>Credentials</strong>. Encrypted (SecureStore), retained until you disconnect
           </li>
           <li data-i18n="localStorage.item2">
-            <strong>Activity data</strong>. Activities and GPS tracks are kept until you sign out or delete app data. Sensor streams (heart rate, power, cadence) are kept for the window chosen in Settings: 30, 90, 180 or 365 days, or everything, which is the default. Nothing deletes an activity by age
+            <strong>Activity data</strong>. Activities and GPS tracks are kept until you sign out or delete app data. Sensor streams (heart rate, power, cadence) are kept for every activity. Nothing deletes an activity or its streams by age
           </li>
           <li data-i18n="localStorage.item3">
             <strong>Preferences</strong>. Theme, map settings, retained until you clear app data
@@ -433,7 +433,7 @@
           <li data-i18n="thirdParty.cloudflare.item6">It keeps no request log. It reports only faults (a refused push, a failed call to intervals.icu or the push service, a refused sign-in or webhook, an internal error), each as a kind and a code, with no push token, athlete ID, link ID or address. Logging is off by default, so those reports are readable only in a live log while the developer is watching it. When the developer turns logging on for a while to find a fault, Cloudflare keeps these fault lines for its log retention period, after which they lapse.The one other output is a capture of one athlete's webhook deliveries, which a developer switches on for a while and which is off unless set</li>
         </ul>
 
-        <h3 data-i18n="thirdParty.link.title">Linked browser (experimental, off until you turn it on)</h3>
+        <h3 data-i18n="thirdParty.link.title">Linked browser</h3>
         <ul>
           <li data-i18n="thirdParty.link.item1">The link relay at auth.veloq.fit/link/ passes only the offer, answer, candidate and bye messages that connect your phone and the browser, and tells the phone when the browser has joined. The server keeps no log and no payload, and counts requests per address in a counter for 60 seconds</li>
           <li data-i18n="thirdParty.link.item2">On a connection that goes through the relay, the phone and the browser each ask a STUN server (stun.cloudflare.com) for their public address. It learns that address and never receives data. A direct connection asks no STUN server</li>
@@ -607,7 +607,7 @@
           "localStorage.title": "Local Storage",
           "localStorage.intro": "Data is stored on your device:",
           "localStorage.item1": "<strong>Credentials</strong>. Encrypted (SecureStore), retained until you disconnect",
-          "localStorage.item2": "<strong>Activity data</strong>. Activities and GPS tracks are kept until you sign out or delete app data. Sensor streams (heart rate, power, cadence) are kept for the window chosen in Settings: 30, 90, 180 or 365 days, or everything, which is the default. Nothing deletes an activity by age",
+          "localStorage.item2": "<strong>Activity data</strong>. Activities and GPS tracks are kept until you sign out or delete app data. Sensor streams (heart rate, power, cadence) are kept for every activity. Nothing deletes an activity or its streams by age",
           "localStorage.item3": "<strong>Preferences</strong>. Theme, map settings, retained until you clear app data",
           "backup.title": "Backups",
           "backup.intro": "Automatic backup is off until you turn it on. When it is on, a backup is written to each of these places that applies:",
@@ -651,7 +651,7 @@
           "thirdParty.cloudflare.item4": "Records each webhook event handled (athlete ID, event type, activity ID, event time) for 5 minutes, so a re-delivered event is not pushed twice",
           "thirdParty.cloudflare.item5": "Does not store access tokens",
           "thirdParty.cloudflare.item6": "It keeps no request log. It reports only faults (a refused push, a failed call to intervals.icu or the push service, a refused sign-in or webhook, an internal error), each as a kind and a code, with no push token, athlete ID, link ID or address. Logging is off by default, so those reports are readable only in a live log while the developer is watching it. When the developer turns logging on for a while to find a fault, Cloudflare keeps these fault lines for its log retention period, after which they lapse.The one other output is a capture of one athlete's webhook deliveries, which a developer switches on for a while and which is off unless set",
-          "thirdParty.link.title": "Linked browser (experimental, off until you turn it on)",
+          "thirdParty.link.title": "Linked browser",
           "thirdParty.link.item1": "The link relay at auth.veloq.fit/link/ passes only the offer, answer, candidate and bye messages that connect your phone and the browser, and tells the phone when the browser has joined. The server keeps no log and no payload, and counts requests per address in a counter for 60 seconds",
           "thirdParty.link.item2": "On a connection that goes through the relay, the phone and the browser each ask a STUN server (stun.cloudflare.com) for their public address. It learns that address and never receives data. A direct connection asks no STUN server",
           "thirdParty.link.item3": "Your training data travels end to end between the phone and the browser and reaches no server of ours",
@@ -736,7 +736,7 @@
           "localStorage.title": "Almacenamiento Local",
           "localStorage.intro": "Los datos se almacenan en tu dispositivo:",
           "localStorage.item1": "<strong>Credenciales</strong>. Encriptadas (SecureStore), retenidas hasta que te desconectes",
-          "localStorage.item2": "<strong>Datos de actividad</strong>. Las actividades y los tracks GPS se conservan hasta que cierres sesión o borres los datos de la app. Los flujos de sensores (frecuencia cardíaca, potencia, cadencia) se conservan durante el periodo elegido en Ajustes: 30, 90, 180 o 365 días, o todo, que es el valor por defecto. Nada elimina una actividad por antigüedad",
+          "localStorage.item2": "<strong>Datos de actividad</strong>. Las actividades y los tracks GPS se conservan hasta que cierres sesión o borres los datos de la app. Los flujos de sensores (frecuencia cardíaca, potencia, cadencia) se conservan para todas las actividades. Nada elimina una actividad ni sus flujos por antigüedad",
           "localStorage.item3": "<strong>Preferencias</strong>. Tema, configuración del mapa, retenidos hasta que borres los datos de la app",
           "backup.title": "Copias de Seguridad",
           "backup.intro": "La copia de seguridad automática está desactivada hasta que la actives. Cuando está activada, se escribe una copia en cada uno de estos lugares que corresponda:",
@@ -780,7 +780,7 @@
           "thirdParty.cloudflare.item4": "Registra cada evento de webhook procesado (ID de atleta, tipo de evento, ID de actividad, hora del evento) durante 5 minutos, para no enviar dos veces un evento reenviado",
           "thirdParty.cloudflare.item5": "No almacena tokens de acceso",
           "thirdParty.cloudflare.item6": "No guarda ningún registro de solicitudes. Solo informa de fallos (un envío push rechazado, una llamada fallida a intervals.icu o al servicio push, un inicio de sesión o un webhook rechazado, un error interno), cada uno como un tipo y un código, sin token push, ID de atleta, ID de enlace ni dirección. El registro está desactivado por defecto, así que esos informes solo se pueden leer en un registro en directo mientras el desarrollador lo está mirando. Cuando el desarrollador activa el registro durante un tiempo para encontrar un fallo, Cloudflare conserva estas líneas de fallo durante su período de retención de registros, y después caducan.La única otra salida es una captura de los webhooks de un atleta, que un desarrollador activa durante un tiempo y que está desactivada salvo que se configure",
-          "thirdParty.link.title": "Navegador vinculado (experimental, desactivado hasta que lo actives)",
+          "thirdParty.link.title": "Navegador vinculado",
           "thirdParty.link.item1": "El relé de enlace en auth.veloq.fit/link/ solo transmite los mensajes de oferta, respuesta, candidatos y cierre que conectan tu teléfono y el navegador, y avisa al teléfono cuando el navegador se une. El servidor no guarda registro ni contenido, y cuenta las solicitudes por dirección en un contador durante 60 segundos",
           "thirdParty.link.item2": "En una conexión que pasa por el relé, el teléfono y el navegador piden cada uno a un servidor STUN (stun.cloudflare.com) su dirección pública. Solo conoce esa dirección y nunca recibe datos. Una conexión directa no usa ningún servidor STUN",
           "thirdParty.link.item3": "Tus datos de entrenamiento viajan de extremo a extremo entre el teléfono y el navegador y no llegan a ningún servidor nuestro",
@@ -865,7 +865,7 @@
           "localStorage.title": "Stockage Local",
           "localStorage.intro": "Les données sont stockées sur votre appareil :",
           "localStorage.item1": "<strong>Identifiants</strong>. Chiffrés (SecureStore), conservés jusqu'à déconnexion",
-          "localStorage.item2": "<strong>Données d'activité</strong>. Les activités et les traces GPS sont conservées jusqu'à votre déconnexion ou la suppression des données de l'app. Les flux de capteurs (fréquence cardiaque, puissance, cadence) sont conservés pendant la durée choisie dans les Réglages : 30, 90, 180 ou 365 jours, ou tout, ce qui est le réglage par défaut. Rien ne supprime une activité selon son ancienneté",
+          "localStorage.item2": "<strong>Données d'activité</strong>. Les activités et les traces GPS sont conservées jusqu'à votre déconnexion ou la suppression des données de l'app. Les flux de capteurs (fréquence cardiaque, puissance, cadence) sont conservés pour toutes les activités. Rien ne supprime une activité ni ses flux selon leur ancienneté",
           "localStorage.item3": "<strong>Préférences</strong>. Thème, paramètres de carte, conservés jusqu'à effacement des données",
           "backup.title": "Sauvegardes",
           "backup.intro": "La sauvegarde automatique est désactivée tant que vous ne l'activez pas. Activée, une sauvegarde est écrite dans chacun de ces emplacements qui s'applique :",
@@ -909,7 +909,7 @@
           "thirdParty.cloudflare.item4": "Enregistre chaque événement webhook traité (ID d'athlète, type d'événement, ID d'activité, heure de l'événement) pendant 5 minutes, pour qu'un événement renvoyé ne soit pas notifié deux fois",
           "thirdParty.cloudflare.item5": "Ne stocke pas les jetons d'accès",
           "thirdParty.cloudflare.item6": "Il ne conserve aucun journal des requêtes. Il ne signale que les pannes (un envoi push refusé, un appel échoué à intervals.icu ou au service push, une connexion ou un webhook refusé, une erreur interne), chacune sous la forme d'un type et d'un code, sans jeton push, identifiant d'athlète, identifiant de liaison ni adresse. La journalisation est désactivée par défaut : ces signalements ne sont lisibles que dans un journal en direct pendant que le développeur le surveille. Lorsque le développeur active la journalisation pendant un temps pour trouver une panne, Cloudflare conserve ces lignes de panne pendant sa période de rétention des journaux, après quoi elles expirent.La seule autre sortie est une capture des webhooks d'un athlète, qu'un développeur active pendant un temps et qui reste désactivée tant qu'elle n'est pas configurée",
-          "thirdParty.link.title": "Navigateur lié (expérimental, désactivé tant que vous ne l'activez pas)",
+          "thirdParty.link.title": "Navigateur lié",
           "thirdParty.link.item1": "Le relais de liaison à auth.veloq.fit/link/ ne transmet que les messages d'offre, de réponse, de candidats et de fermeture qui relient votre téléphone et le navigateur, et prévient le téléphone lorsque le navigateur rejoint la liaison. Le serveur ne conserve ni journal ni contenu, et compte les requêtes par adresse dans un compteur pendant 60 secondes",
           "thirdParty.link.item2": "Sur une connexion passant par le relais, le téléphone et le navigateur demandent chacun leur adresse publique à un serveur STUN (stun.cloudflare.com). Il ne connaît que cette adresse et ne reçoit jamais de données. Une connexion directe n'utilise aucun serveur STUN",
           "thirdParty.link.item3": "Vos données d'entraînement circulent de bout en bout entre le téléphone et le navigateur et n'atteignent aucun de nos serveurs",

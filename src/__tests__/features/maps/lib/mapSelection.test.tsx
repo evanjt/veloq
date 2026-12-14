@@ -260,7 +260,7 @@ jest.mock('@/shared/native/engine', () =>
     [
       () => jest.requireActual('@/shared/native/engine'),
       () => ({
-        getEngine: () => mockEngine,
+        getEngine: () => mockEngineHandle ?? mockEngine,
         isEngineReady: () => true,
       }),
     ],
@@ -456,6 +456,8 @@ const demoRead: FfiSectionPerformanceData = {
       familySize: 0,
       strength: 'none',
       largestN: 0,
+      reading: 'none',
+      demoted: false,
     } as unknown as FfiSectionPerformanceData['correlations'][number],
   ],
   correlationFloor: 8,
@@ -499,10 +501,11 @@ const demoRead: FfiSectionPerformanceData = {
         date: a.date,
         paceSecsPerKm,
         avgHr: a.avgHr ?? 0,
-        hrPaceRatio: (a.avgHr ?? 0) / paceSecsPerKm,
+        hrAtReferencePace: (a.avgHr ?? 0) / paceSecsPerKm,
       };
     }),
-    trendSlope: -1,
+    hrChangeIntervalBpm: 2,
+    effortsNeeded: 0,
     direction: EfficiencyDirection.Improving,
     hrChangeBpm: -2,
     effortCount: withHr.length,
@@ -588,6 +591,12 @@ const ONE_BEST_EFFORT = {
   isRecord: true,
   estimated: false,
 };
+
+/**
+ * A handle standing in for the engine, so a read the card shares under the engine that answered
+ * it is not carried into a case that changes what the engine answers.
+ */
+let mockEngineHandle: object | null = null;
 
 const mockEngine = {
   subscribe: () => () => {},
@@ -677,7 +686,6 @@ const SHARED: SharedElement[] = [
     section: 'performance-controls',
     route: 'performance-controls',
   },
-  { element: 'sport menu', section: 'section-sport', route: 'section-sport' },
   { element: 'range menu', section: 'section-time-range', route: 'section-time-range' },
   { element: 'view menu', section: 'chart-view', route: 'chart-view' },
   {
@@ -691,6 +699,53 @@ const SHARED: SharedElement[] = [
     route: 'route-card-date-line',
   },
 ];
+
+/** The read with some of its rides logged as a second sport, so each page offers a sport menu. */
+const withSecondSport = (read: FfiSectionPerformanceData): FfiSectionPerformanceData => ({
+  ...read,
+  sportCounts: [...read.sportCounts, { sportType: 'VirtualRide', count: 2 }],
+});
+
+/** The read with its latest ride also taken the other way, so both directions hold attempts. */
+const withReverseAttempt = (read: FfiSectionPerformanceData): FfiSectionPerformanceData => {
+  const latest = read.chartData.points[read.chartData.points.length - 1]!;
+  return {
+    ...read,
+    performances: {
+      ...read.performances!,
+      reverseStats: {
+        avgTime: latest.sectionTime,
+        avgSpeed: latest.speed,
+        lastActivity: latest.activityDate,
+        count: 1,
+        outsideBandCount: 0,
+      },
+    },
+    chartData: {
+      ...read.chartData,
+      points: [
+        ...read.chartData.points,
+        { ...latest, lapId: `${latest.lapId}-back`, direction: 'reverse', isBest: false },
+      ],
+      hasReverseRuns: true,
+    },
+  };
+};
+
+/** Opens a page over the reads `transform` gives, then puts the plain reads back. */
+async function withReads<T>(
+  transform: (read: FfiSectionPerformanceData) => FfiSectionPerformanceData,
+  body: () => Promise<T>
+): Promise<T> {
+  mockEngine.getSectionDetailPerformance.mockImplementation(() => transform(sectionRead));
+  mockEngine.getRouteDetailPerformance.mockImplementation(() => transform(demoRead));
+  try {
+    return await body();
+  } finally {
+    mockEngine.getSectionDetailPerformance.mockImplementation(() => sectionRead);
+    mockEngine.getRouteDetailPerformance.mockImplementation(() => demoRead);
+  }
+}
 
 interface SectionOnlyElement {
   element: string;
@@ -1046,11 +1101,10 @@ describe('sectionAndRoutePagesShareElements', () => {
   /** Elements that describe a section and not a whole route. */
 
   describe('the section page and the route page over one demo route', () => {
-    // The efficiency and wellness cards are experimental, drawn only with the developer switch on.
+    // The wellness card is experimental, drawn only with the developer switch on.
     beforeEach(() =>
       useDebugStore.setState({
         experimentalFeatures: {
-          efficiencyTrends: true,
           sectionCorrelations: true,
           garminUpdate: true,
         },
@@ -1114,6 +1168,19 @@ describe('sectionAndRoutePagesShareElements', () => {
 
       const routePage = await openPage('route');
       expect(routePage.queryByTestId(route)).not.toBeNull();
+    });
+
+    // One sport leaves nothing to choose and the Peek states it, so the menu is drawn only
+    // where the rides span more than one sport.
+    vaultIt('finds the sport menu on both pages once the rides span two sports', async () => {
+      await withReads(withSecondSport, async () => {
+        const sectionPage = await openPage('section');
+        expect(sectionPage.queryByTestId('section-sport')).not.toBeNull();
+        await sectionPage.unmount();
+
+        const routePage = await openPage('route');
+        expect(routePage.queryByTestId('section-sport')).not.toBeNull();
+      });
     });
 
     vaultIt.each(['section', 'route'] as const)(
@@ -1301,8 +1368,12 @@ describe('sectionAndRoutePagesShareElements', () => {
         .map((node) => String(node.props.testID));
 
     const read = mockEngine.getSectionDetailData.getMockImplementation()!;
+    beforeEach(() => {
+      mockEngineHandle = Object.create(mockEngine);
+    });
     const readPerformance = mockEngine.getSectionDetailPerformance.getMockImplementation()!;
     afterEach(() => {
+      mockEngineHandle = null;
       mockEngine.getSectionDetailData.mockImplementation(read);
       mockEngine.getSectionDetailPerformance.mockImplementation(readPerformance);
     });
@@ -1457,36 +1528,43 @@ describe('sectionAndRoutePagesShareElements', () => {
     vaultIt(
       'puts the sport, view and range menus in one row above the chart, with no heading',
       async () => {
-        const page = await openPage('section');
-        const controls = page.getByTestId('performance-controls');
+        await withReads(withSecondSport, async () => {
+          const page = await openPage('section');
+          const controls = page.getByTestId('performance-controls');
 
-        expect(within(controls).queryByTestId('section-sport')).not.toBeNull();
-        expect(within(controls).queryByTestId('section-time-range')).not.toBeNull();
-        expect(within(controls).queryByTestId('chart-view')).not.toBeNull();
-        expect(page.queryByText('sections.performanceOverTime')).toBeNull();
+          expect(within(controls).queryByTestId('section-sport')).not.toBeNull();
+          expect(within(controls).queryByTestId('section-time-range')).not.toBeNull();
+          expect(within(controls).queryByTestId('chart-view')).not.toBeNull();
+          expect(page.queryByText('sections.performanceOverTime')).toBeNull();
+        });
       }
     );
 
+    // The direction row is drawn only where both directions hold attempts.
     vaultIt("draws the direction's figures under the plot", async () => {
-      const page = await openPage('section');
-      const order = page.UNSAFE_root.findAll(
-        (node) =>
-          typeof node.type === 'string' &&
-          ['section-scatter-chart', 'stats-row-forward'].includes(node.props.testID)
-      ).map((node) => node.props.testID as string);
+      await withReads(withReverseAttempt, async () => {
+        const page = await openPage('section');
+        const order = page.UNSAFE_root.findAll(
+          (node) =>
+            typeof node.type === 'string' &&
+            ['section-scatter-chart', 'stats-row-forward'].includes(node.props.testID)
+        ).map((node) => node.props.testID as string);
 
-      expect(order[0]).toBe('section-scatter-chart');
-      expect(order).toContain('stats-row-forward');
+        expect(order[0]).toBe('section-scatter-chart');
+        expect(order).toContain('stats-row-forward');
+      });
     });
   });
 
   describe("a route sheet's rows above the chart", () => {
     vaultIt('puts the sport, view and range menus in one row above the chart', async () => {
-      const page = await openPage('route');
-      const controls = page.getByTestId('performance-controls');
+      await withReads(withSecondSport, async () => {
+        const page = await openPage('route');
+        const controls = page.getByTestId('performance-controls');
 
-      expect(within(controls).queryByTestId('section-sport')).not.toBeNull();
-      expect(within(controls).queryByTestId('section-time-range')).not.toBeNull();
+        expect(within(controls).queryByTestId('section-sport')).not.toBeNull();
+        expect(within(controls).queryByTestId('section-time-range')).not.toBeNull();
+      });
     });
   });
 });

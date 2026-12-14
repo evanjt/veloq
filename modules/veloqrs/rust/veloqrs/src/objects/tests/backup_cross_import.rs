@@ -18,7 +18,7 @@ use crate::test_globals::{init_global_engine, serial_global_state};
 fn export_of(athlete: &str, dir: &std::path::Path) -> String {
     let source = sampled();
     source.set_setting("units", "miles").unwrap();
-    source.set_setting("__athlete_id", athlete).unwrap();
+    source.sign_in_for_test(athlete).unwrap();
     export_sealed(&source, dir, "library.sealed.zip", None, &sealing())
         .to_str()
         .unwrap()
@@ -64,10 +64,7 @@ fn the_same_athlete_opens_an_encrypted_export_with_the_recovery_key() {
     let checked = checked.expect("the check refused the athlete's own export");
     assert!(checked.names_account);
     assert!(checked.sealed);
-    assert_eq!(
-        checked.settings, 2,
-        "the units setting and the athlete stamp"
-    );
+    assert_eq!(checked.settings, 1, "the units setting");
     assert_eq!(written_by_check, (0, None), "the check wrote");
     let imported = imported.expect("the import refused the athlete's own export");
     assert_eq!(imported.form, ArchiveForm::Encrypted);

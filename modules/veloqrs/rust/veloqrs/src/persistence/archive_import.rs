@@ -7,7 +7,9 @@
 //!   `record.json`, and each ride is `rides/<key>/streams.bin`.
 //! - an entry ending `.sealed`: an encrypted library export, the objects a backup
 //!   carrier holds. The record is the entry whose container says it is one, and
-//!   the rest are packs and the manifest that lists them.
+//!   the rest are packs, the manifest that lists them, the activity object and
+//!   the wellness object. The activity object's rows are restored with the
+//!   record, after its own.
 //! - a lone `record.json`, or a sealed container: a record backup.
 //! - anything else: recordings, left to the file import.
 //!
@@ -15,6 +17,11 @@
 //! (`store_packed_ride`), so the ride is the same row it was before the export
 //! and importing the archive again stores nothing. Only a ride entry that holds
 //! no rows goes through the file import, one recording at a time.
+//!
+//! The wellness rows come back from the wellness object of an encrypted export,
+//! or from the table files of the wellness scope in a decrypted one, once the
+//! rides are stored. The days they hold are resolved after the rides' own
+//! figures are derived.
 
 use std::fs::File;
 use std::io::Read;
@@ -22,10 +29,15 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-use super::record_backup::{OpenedRecord, read_record_file, read_record_file_with_platform_key};
+use super::record_backup::{
+    OpenedRecord, RecordPayload, read_record_file, read_record_file_with_platform_key,
+};
+use super::seal::activity::read_activity;
 use super::seal::pack::{ENTRY_LIMIT, EntryKind, PackRide, RideEntry, check_key, read_manifest};
 use super::seal::pack_restore::{PackImport, store_pack, store_ride};
+use super::seal::wellness::{Cell, TableRows, place_wellness, resolve_restored, restore_wellness};
 use super::seal::{Kind, PlatformKey, Sealing, header};
+use super::tables::{BackupScope, scope_rows_of};
 
 /// The most bytes of a container read to learn its kind: the header's
 /// longest allowed length and the bytes around it.
@@ -166,6 +178,26 @@ pub(crate) fn sealed_record_object<R: std::io::Read + std::io::Seek>(
     read_head(archive, index, limit)
 }
 
+/// The activity rows of an encrypted export, from its activity object, or
+/// `None` for an export written before the object or of a library with none.
+///
+/// # Errors
+///
+/// Fails when the zip cannot be read or the object does not open under the
+/// record's data key.
+fn sealed_activity(path: &Path, sealing: &Sealing) -> Result<Option<RecordPayload>, String> {
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+    let Some(index) = sealed_entries(&mut archive)
+        .into_iter()
+        .find_map(|(index, _, kind)| (kind == Some(Kind::Activity)).then_some(index))
+    else {
+        return Ok(None);
+    };
+    let bytes = read_head(&mut archive, index, ENTRY_LIMIT)?;
+    read_activity(&bytes, &sealing.dek).map(Some)
+}
+
 /// The key an archive is opened with.
 #[derive(Clone, Copy)]
 pub(crate) enum ArchiveKey<'a> {
@@ -198,11 +230,20 @@ pub(crate) fn prepare(path: &Path, key: ArchiveKey<'_>) -> Result<Prepared, Stri
         return Ok(Prepared { form, record: None });
     }
     let text = path.to_str().ok_or("The file's path is not readable")?;
-    let record = match key {
+    let mut record = match key {
         ArchiveKey::None => read_record_file(text, None),
         ArchiveKey::Secret(secret) => read_record_file(text, Some(secret)),
         ArchiveKey::Platform(key) => read_record_file_with_platform_key(text, key),
     }?;
+    if form == ArchiveForm::Encrypted
+        && let Some(sealing) = &record.sealing
+        && let Some(activity) = sealed_activity(path, sealing)?
+    {
+        // The recorded sessions are placed after the record they go with.
+        record.payload.entries.extend(activity.entries);
+        record.payload.upstream_ids.extend(activity.upstream_ids);
+        record.payload.rides.extend(activity.rides);
+    }
     Ok(Prepared {
         form,
         record: Some(record),
@@ -303,12 +344,13 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
         let base = format!("rides/{}", ride.key);
         let rows = read_entry(archive, &format!("{base}/streams.bin"), ENTRY_LIMIT);
         let original = read_entry(archive, &format!("{base}/original.fit"), ENTRY_LIMIT);
-        // A GPX or TCX original is not a FIT file: it is stored as the ride's
+        // A GPX, TCX or health original is not a FIT file: it is stored as the ride's
         // original under its own format when the rows are there, and read as a
         // recording when they are missing.
         let other_original = [
             ("gpx", EntryKind::OriginalGpx),
             ("tcx", EntryKind::OriginalTcx),
+            ("health.json", EntryKind::OriginalHealth),
         ]
         .into_iter()
         .find_map(|(ext, kind)| {
@@ -337,14 +379,15 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
                         bytes,
                     });
                     for n in 1..=u16::MAX {
-                        let name = format!("{base}/original-{n}.fit");
-                        let Ok(Some(bytes)) = read_entry(archive, &name, ENTRY_LIMIT) else {
+                        let found = ["fit", "gpx", "tcx"].into_iter().find_map(|ext| {
+                            let name = format!("{base}/original-{n}.{ext}");
+                            let bytes = read_entry(archive, &name, ENTRY_LIMIT).ok().flatten()?;
+                            Some((EntryKind::extra_of_format(ext, n)?, bytes))
+                        });
+                        let Some((kind, bytes)) = found else {
                             break;
                         };
-                        entries.push(RideEntry {
-                            kind: EntryKind::ExtraOriginalFit(n),
-                            bytes,
-                        });
+                        entries.push(RideEntry { kind, bytes });
                     }
                 }
                 let packed = PackRide {
@@ -369,9 +412,11 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
                 // original or else the one built from the rows, is all there is.
                 let (name, bytes) = match original {
                     Ok(Some(bytes)) => (format!("{base}/original.fit"), Some(bytes)),
-                    _ if other_original.is_some() => other_original
-                        .map(|(name, _, bytes)| (name, Some(bytes)))
-                        .unwrap_or_default(),
+                    _ if matches!(&other_original, Some((_, kind, _)) if *kind != EntryKind::OriginalHealth) => {
+                        other_original
+                            .map(|(name, _, bytes)| (name, Some(bytes)))
+                            .unwrap_or_default()
+                    }
                     _ => {
                         let name = format!("{base}/activity.fit");
                         let bytes = read_entry(archive, &name, ENTRY_LIMIT).ok().flatten();
@@ -387,7 +432,89 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
             (Err(_), _) => done.refused += 1,
         }
     }
+    place_wellness(conn, &wellness_table_files(archive)?)?;
     Ok(done)
+}
+
+/// The rows of each wellness-scope table a decrypted export holds as a table
+/// file, `tables/<name>.jsonl` with its blob columns in `tables/<name>.bin`.
+fn wellness_table_files<R: std::io::Read + std::io::Seek>(
+    archive: &mut zip::ZipArchive<R>,
+) -> Result<Vec<TableRows>, String> {
+    let mut tables = Vec::new();
+    let mut names: Vec<&str> = scope_rows_of(BackupScope::Wellness)
+        .into_iter()
+        .map(|(name, _, _)| name)
+        .collect();
+    names.dedup();
+    for name in names {
+        let Some(lines) = read_entry(archive, &format!("tables/{name}.jsonl"), ENTRY_LIMIT)? else {
+            continue;
+        };
+        let blobs =
+            read_entry(archive, &format!("tables/{name}.bin"), ENTRY_LIMIT)?.unwrap_or_default();
+        let mut table = TableRows {
+            name: name.to_string(),
+            columns: Vec::new(),
+            rows: Vec::new(),
+        };
+        for line in lines.split(|b| *b == b'\n').filter(|line| !line.is_empty()) {
+            let row: serde_json::Map<String, serde_json::Value> =
+                serde_json::from_slice(line).map_err(|e| format!("tables/{name}.jsonl: {e}"))?;
+            for column in row.keys() {
+                if !table.columns.contains(column) {
+                    table.columns.push(column.clone());
+                    for earlier in &mut table.rows {
+                        earlier.push(None);
+                    }
+                }
+            }
+            let cells = table
+                .columns
+                .iter()
+                .map(|column| {
+                    row.get(column)
+                        .map_or(Ok(None), |v| cell_of_json(v, &blobs))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            table.rows.push(cells);
+        }
+        tables.push(table);
+    }
+    Ok(tables)
+}
+
+/// A value of a table file as the cell it was stored as: a whole number as an
+/// integer, any other number as a real, a blob by the bytes it names.
+fn cell_of_json(value: &serde_json::Value, blobs: &[u8]) -> Result<Option<Cell>, String> {
+    use base64::Engine;
+    use serde_json::Value;
+    Ok(match value {
+        Value::Null => None,
+        Value::Number(n) => match (n.as_i64(), n.as_f64()) {
+            (Some(n), _) => Some(Cell::Integer(n)),
+            (None, Some(n)) => Some(Cell::Real(format!("{:016x}", n.to_bits()))),
+            (None, None) => return Err(format!("{n} is not a stored number")),
+        },
+        Value::String(text) => Some(Cell::Text(text.clone())),
+        Value::Bool(_) | Value::Array(_) => {
+            return Err("a table file holds a value no column stores".to_string());
+        }
+        Value::Object(object) => {
+            let span = object
+                .get("blob")
+                .and_then(|blob| Some((blob.get("offset")?.as_u64()?, blob.get("len")?.as_u64()?)))
+                .ok_or("a table file holds a value no column stores")?;
+            let start = usize::try_from(span.0).map_err(|e| e.to_string())?;
+            let end = start
+                .checked_add(usize::try_from(span.1).map_err(|e| e.to_string())?)
+                .filter(|end| *end <= blobs.len())
+                .ok_or("a blob reaches past its table's blob file")?;
+            Some(Cell::Blob(
+                base64::engine::general_purpose::STANDARD.encode(&blobs[start..end]),
+            ))
+        }
+    })
 }
 
 /// Store each pack of an encrypted export under its data key. A pack the
@@ -414,6 +541,12 @@ fn import_encrypted<R: std::io::Read + std::io::Seek>(
     }
     let mut done = RideImport::default();
     let mut seen: Vec<&str> = Vec::new();
+    for (index, _, kind) in &entries {
+        if *kind == Some(Kind::Wellness) {
+            let bytes = read_head(archive, *index, ENTRY_LIMIT)?;
+            restore_wellness(conn, &bytes, &sealing.dek)?;
+        }
+    }
     for (index, name, kind) in &entries {
         if *kind != Some(Kind::Pack) {
             continue;
@@ -470,6 +603,7 @@ pub(crate) fn import_rides(
     // count.
     if !matches!(prepared.form, ArchiveForm::Files | ArchiveForm::Record) {
         super::seal::pack_restore::derive_restored(conn, stored.stored)?;
+        resolve_restored(conn)?;
     }
     Ok(stored)
 }

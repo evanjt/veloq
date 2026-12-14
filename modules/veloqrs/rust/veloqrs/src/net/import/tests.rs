@@ -988,8 +988,11 @@ fn body_keys(install: u64) -> Vec<(String, Option<String>)> {
     test_engine(install, |e| {
         let mut stmt =
             e.db.prepare(
-                "SELECT b.activity_id, COALESCE(a.intervals_id, b.intervals_id)
-                 FROM activity_bodies b LEFT JOIN activities a ON a.id = b.activity_id
+                "SELECT b.activity_id, (SELECT upstream_ref FROM ride_sources
+                                         WHERE activity_id = b.activity_id AND kind = 'intervals'
+                                           AND upstream_ref <> b.activity_id
+                                         ORDER BY first_seen, rowid LIMIT 1)
+                 FROM activity_bodies b
                  ORDER BY b.activity_id",
             )
             .unwrap();
@@ -1042,7 +1045,9 @@ fn a_synced_page_links_to_the_file_row_of_the_same_ride() {
     assert_eq!(name, "Server i501");
     let owed = test_engine(install, |e| {
         e.db.query_row(
-            "SELECT COUNT(*) FROM activities WHERE id LIKE 'src-%' AND intervals_id IS NULL",
+            "SELECT COUNT(*) FROM activities a WHERE a.id LIKE 'src-%'
+               AND NOT EXISTS (SELECT 1 FROM ride_sources s
+                               WHERE s.activity_id = a.id AND s.kind = 'intervals')",
             [],
             |row| row.get::<_, i64>(0),
         )

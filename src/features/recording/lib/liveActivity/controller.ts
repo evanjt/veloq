@@ -2,6 +2,7 @@ import type { ActivityType } from '@/types';
 import { i18n } from '@/i18n';
 import { formatDistance } from '@/shared/format/format';
 import { getIsMetric } from '@/shared/app/UnitPreferenceStore';
+import { liveFigures } from '@/features/recording/lib/recordingClock';
 import { movingMsAt, useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { getSportCategory } from '@/features/recording/lib/sportCategoryDetector';
 import { formatRecordingSpeed } from '@/features/recording/lib/formatRecordingSpeed';
@@ -43,10 +44,8 @@ function composeState(now: number, endedLabel?: string): LiveActivityContentStat
   if (!startTime || (endedLabel === undefined ? !live : status !== 'stopped')) return null;
 
   const isMetric = getIsMetric();
-  const distance = streams.distance[streams.distance.length - 1] ?? 0;
+  const { distance, avgSpeed } = liveFigures(state, now);
   const movingMs = movingMsAt(state, now);
-  const movingS = Math.max(1, movingMs / 1000);
-  const avgSpeed = distance / movingS;
 
   return buildContentState({
     status,

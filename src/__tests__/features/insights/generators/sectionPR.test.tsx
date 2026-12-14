@@ -344,9 +344,10 @@ describe('insightHistory', () => {
           date: day * DAY,
           paceSecsPerKm: 240,
           avgHr: 150,
-          hrPaceRatio: 36000 - index * 100,
+          hrAtReferencePace: 36000 - index * 100,
         })),
-        trendSlope: -100,
+        hrChangeIntervalBpm: 2,
+        effortsNeeded: 0,
         direction: 0,
         hrChangeBpm: -5,
         effortCount: 6,
@@ -654,20 +655,21 @@ describe('insightHistory', () => {
       expect(printedEdges(byTime.supportingData?.history)).toEqual({ top: '2 h', bottom: '0 s' });
     });
 
-    vaultIt('prints the efficiency scale in heart rate times pace', () => {
+    vaultIt('prints the efficiency scale in bpm', () => {
       const [card] = generateEfficiencyTrendInsights(
         [
           {
             sectionId: 'ridge',
             sectionName: 'Ridge',
             sportType: 'Ride',
-            points: [35900, 35800, 35700, 35750, 35850, 35800].map((hrPaceRatio, index) => ({
+            points: [159, 158, 157, 157.5, 158.5, 158].map((hrAtReferencePace, index) => ({
               date: (index + 1) * DAY,
               paceSecsPerKm: 240,
               avgHr: 150,
-              hrPaceRatio,
+              hrAtReferencePace,
             })),
-            trendSlope: -100,
+            hrChangeIntervalBpm: 2,
+            effortsNeeded: 0,
             direction: 0,
             hrChangeBpm: -5,
             effortCount: 6,
@@ -677,8 +679,8 @@ describe('insightHistory', () => {
         t
       );
       expect(printedEdges(card.supportingData?.history)).toEqual({
-        top: '35900 units.bpmSecondsPerKm',
-        bottom: '35700 units.bpmSecondsPerKm',
+        top: '159 bpm',
+        bottom: '157 bpm',
       });
     });
   });
@@ -775,7 +777,8 @@ describe('sectionPrInsightLines', () => {
         sectionName: 'Quarry Lane',
         sportType: 'Run',
         points: [],
-        trendSlope: -0.0004,
+        hrChangeIntervalBpm: 2,
+        effortsNeeded: 0,
         direction: 0,
         hrChangeBpm: -6.2,
         effortCount: 6,
@@ -794,16 +797,14 @@ describe('sectionPrInsightLines', () => {
       expect(insight.line).toMatch(/[-−]6 bpm/);
     });
 
-    it('signs a rise once when efficiency worsens', () => {
+    it('signs a rise once when heart rate at the matched pace rose', () => {
       const [insight] = generateEfficiencyTrendInsights(
-        [trend({ direction: 2, hrChangeBpm: 6.2, trendSlope: 0.0004 })],
+        [trend({ direction: 2, hrChangeBpm: 6.2 })],
         Date.now(),
         tSectionPrInsightLines
       );
 
       expect(insight.title).toContain('+6 bpm');
-      expect(insight.subtitle).not.toContain('bpm');
-      expect(insight.body).not.toContain('bpm');
       expect(`${insight.title}${insight.subtitle}${insight.body}`).not.toContain('++');
     });
 
@@ -958,10 +959,11 @@ describe('sectionPrSport', () => {
           sectionName: 'Quarry Lane',
           sportType: 'Run',
           points: [
-            { date: NOW_S - 3 * DAY_S, hrPaceRatio: 150 },
-            { date: NOW_S - DAY_S, hrPaceRatio: 146 },
+            { date: NOW_S - 3 * DAY_S, hrAtReferencePace: 150 },
+            { date: NOW_S - DAY_S, hrAtReferencePace: 146 },
           ],
-          trendSlope: -0.0004,
+          hrChangeIntervalBpm: 2,
+          effortsNeeded: 0,
           direction: 0,
           hrChangeBpm: -6.2,
           effortCount: 6,
@@ -980,7 +982,7 @@ describe('sectionPrSport', () => {
 
       vaultIt('does not print the modelled heart rate change again when efficiency worsens', () => {
         const [insight] = generateEfficiencyTrendInsights(
-          [trend({ direction: 2, hrChangeBpm: 6.2, trendSlope: 0.0004 })],
+          [trend({ direction: 2, hrChangeBpm: 6.2 })],
           NOW,
           t
         );

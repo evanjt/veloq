@@ -1,5 +1,5 @@
-use super::error::VeloqError;
 use crate::basemap;
+use crate::error::VeloqError;
 use std::sync::Arc;
 
 /// The basemap tile store's FFI surface.

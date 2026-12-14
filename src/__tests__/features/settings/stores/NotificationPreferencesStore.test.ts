@@ -45,7 +45,7 @@ jest.mock('@/features/settings/lib/notifications/pushTokenRegistration', () =>
 jest.mock('@/shared/app/AuthStore', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/app/AuthStore', [
     () => ({
-      useAuthStore: { getState: () => ({ athleteId: 'i12345' }) },
+      useAuthStore: { getState: () => ({ athleteId: 'i12345', authMethod: 'oauth' }) },
     }),
     () => ({
       useAuthStore: { getState: () => mockAuth },
@@ -76,7 +76,10 @@ const mockUnregisterNotificationPreferencesStorePendingUnregisterSurvivesSignOut
   .fn()
   .mockResolvedValue(false);
 
-const mockAuth: { athleteId: string | null } = { athleteId: 'i12345' };
+const mockAuth: { athleteId: string | null; authMethod: string } = {
+  athleteId: 'i12345',
+  authMethod: 'oauth',
+};
 
 function signOut() {
   mockAuth.athleteId = null;

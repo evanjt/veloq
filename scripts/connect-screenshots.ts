@@ -158,6 +158,11 @@ export const ROUTES: Record<string, Capture> = {
       until: has('#create-section'),
     },
   },
+  // The edit panel open over the page: name, type, description and effort, each with its source.
+  'activity-edit': {
+    hash: `#/activity/${SHOWN_ACTIVITY}?edit=1`,
+    ready: `${has('#activity-edit')} && document.querySelectorAll('#activity-tiles li').length > 3`,
+  },
   'activity-charts': {
     hash: `#/activity/${SHOWN_ACTIVITY}`,
     ready: `document.querySelectorAll('#activity-lanes .lane').length > 2`,

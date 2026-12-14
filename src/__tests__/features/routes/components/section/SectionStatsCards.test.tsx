@@ -742,7 +742,7 @@ describe('SectionStatsCards', () => {
 
           const title = tree.getByTestId('section-calendar-header-title');
           expect(title.props.accessibilityRole).toBe('header');
-          expect(title.props.children).toBe('By year');
+          expect(title.props.children).toBe('All efforts');
         });
 
         vaultIt("names what each month's count counts", async () => {

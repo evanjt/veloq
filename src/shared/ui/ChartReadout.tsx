@@ -54,6 +54,7 @@ export function ChartReadout({ items, align = 'end', flush = false, testID }: Ch
           layout="stacked"
           size="sm"
           figures="tabular"
+          chartText
           label={item.label}
           value={item.value}
           unit={item.unit}

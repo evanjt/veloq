@@ -572,10 +572,10 @@ fn project(engine: &PersistentEngine, key: &str, session: &StrengthSession) -> S
 pub(crate) fn athlete_weight_unit_on(
     conn: &Connection,
 ) -> SqlResult<crate::strength::weight::WeightUnit> {
-    let system = crate::persistence::settings::setting_from(conn, "veloq-resolved-unit-system")?;
-    Ok(crate::strength::weight::WeightUnit::for_system(
-        system.as_deref(),
-    ))
+    let system = crate::persistence::settings::unit_system_on(conn);
+    Ok(crate::strength::weight::WeightUnit::for_system(Some(
+        system,
+    )))
 }
 
 /// The FIT file of the session stored under `id`, weights in the athlete's unit, read on any
@@ -680,14 +680,19 @@ impl PersistentEngine {
             let target =
                 crate::persistence::activities::pooled::claiming_key(&self.db, intervals_id)
                     .unwrap_or_else(|| intervals_id.to_string());
-            self.rehome_session(&id, &target, intervals_id)
+            self.rehome_session(&id, &target, Some(intervals_id))
         })
     }
 
     /// Move one finished session to the key its ride is stored under, with
     /// the id the server gave it, and write its sets under that key in place
     /// of those under the old one.
-    fn rehome_session(&self, id: &str, target: &str, intervals_id: &str) -> SqlResult<bool> {
+    fn rehome_session(
+        &self,
+        id: &str,
+        target: &str,
+        intervals_id: Option<&str>,
+    ) -> SqlResult<bool> {
         let Some(mut session) = read_session(&self.db, id)? else {
             return Ok(false);
         };
@@ -697,10 +702,12 @@ impl PersistentEngine {
             crate::persistence::strength::delete_exercise_sets(&self.db, old)?;
         }
         session.activity_key = Some(target.to_string());
-        session.intervals_id = Some(intervals_id.to_string());
+        if let Some(intervals_id) = intervals_id {
+            session.intervals_id = Some(intervals_id.to_string());
+        }
         self.db.execute(
             "UPDATE strength_sessions SET activity_key = ?1, intervals_id = ?2 WHERE id = ?3",
-            params![target, intervals_id, id],
+            params![target, session.intervals_id, id],
         )?;
         project(self, target, &session)?;
         Ok(true)
@@ -714,7 +721,7 @@ impl PersistentEngine {
         &self,
         from: &str,
         to: &str,
-        intervals_id: &str,
+        intervals_id: Option<&str>,
     ) -> SqlResult<()> {
         let ids: Vec<String> = self
             .db

@@ -1668,7 +1668,28 @@ mod fitness_milestone {
     fn test_fitness_milestone_imperial_run_notification() {
         let engine = engine_with_rides(&[("run", "Run", RIDE_DATE + 3_600)]);
         engine
-            .set_setting("veloq-resolved-unit-system", "imperial")
+            .set_setting("veloq-unit-preference", "imperial")
+            .unwrap();
+        engine.save_pace_snapshot("Run", 4.00, None, None, RIDE_DATE - 7 * DAY, 42);
+        engine.save_pace_snapshot("Run", 4.10, None, None, RIDE_DATE + 1_800, 42);
+
+        let highlight = fitness_milestone_pooled(&engine.db, "run").unwrap();
+        assert_eq!(
+            crate::notifications::notification_for(&highlight, "Morning Run", &super::english())
+                .body,
+            "Pace improved 10s/mi - Morning Run"
+        );
+    }
+
+    /// Scenario: the athlete's intervals.icu body says feet, the choice is `auto`, and
+    /// no resolved row was ever written.
+    ///
+    /// Expected behaviour: the pace reads per mile.
+    #[test]
+    fn the_notification_pace_unit_follows_the_profile_on_auto() {
+        let engine = engine_with_rides(&[("run", "Run", RIDE_DATE + 3_600)]);
+        engine
+            .set_athlete_profile(r#"{"measurement_preference":"feet"}"#)
             .unwrap();
         engine.save_pace_snapshot("Run", 4.00, None, None, RIDE_DATE - 7 * DAY, 42);
         engine.save_pace_snapshot("Run", 4.10, None, None, RIDE_DATE + 1_800, 42);
@@ -1686,7 +1707,7 @@ mod fitness_milestone {
     fn test_fitness_milestone_imperial_swim_notification() {
         let engine = engine_with_rides(&[("swim", "Swim", RIDE_DATE + 3_600)]);
         engine
-            .set_setting("veloq-resolved-unit-system", "imperial")
+            .set_setting("veloq-unit-preference", "imperial")
             .unwrap();
         engine.save_pace_snapshot("Swim", 1.00, None, None, RIDE_DATE - 7 * DAY, 42);
         engine.save_pace_snapshot("Swim", 1.05, None, None, RIDE_DATE + 1_800, 42);

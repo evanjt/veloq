@@ -1,5 +1,5 @@
 use super::engine::InFlight;
-use super::error::{VeloqError, with_engine, with_reader};
+use crate::error::{VeloqError, with_engine, with_reader};
 use crate::persistence::sections::lap_curves::pooled::CurveRead;
 use std::sync::Arc;
 

@@ -284,4 +284,23 @@ export * from './star';
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  // Scenario: a `jest.mock` factory spreads `jest.requireActual` of a module and overrides one
+  // name. The spread forwards the module unchanged, so it reads no name, and an export nothing
+  // else reads is named.
+  it('names an export a jest.mock factory only forwards through a requireActual spread', () => {
+    const root = fixtureUnusedExportsGuard({
+      'src/lib/m.ts': `export const a = 1;\nexport const b = 2;\n`,
+      'src/app/app.ts': `import { a } from '../lib/m';\nvoid a;\n`,
+      'src/__tests__/app.test.ts': `jest.mock('../lib/m', () => ({\n  ...jest.requireActual('../lib/m'),\n  a: jest.fn(),\n}));\n`,
+    });
+    try {
+      const { status, output } = runGuardUnusedExportsGuard(root);
+      expect(status).toBe(1);
+      expect(output).toMatch(/src\/lib\/m\.ts:2 b/);
+      expect(output).not.toMatch(/src\/lib\/m\.ts:1 a/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

@@ -204,6 +204,26 @@ fn anchor_columns(reference: Option<&(String, u32, u32, bool)>) -> Option<(&str,
     reference.map(|(id, start, end, _)| (id.as_str(), *start, end.saturating_sub(1)))
 }
 
+/// How a line write treats the columns naming the activity the line was cut from.
+pub(super) enum SourceAnchor<'a> {
+    /// The row's anchor stays.
+    Keep,
+    /// The anchor becomes this activity and inclusive range, or clears.
+    Set(Option<(&'a str, u32, u32)>),
+}
+
+/// What a line write changes besides the line itself.
+pub(super) struct LineWrite<'a> {
+    /// The row's user-defined flag, or `None` to leave it.
+    pub is_user_defined: Option<bool>,
+    /// Drop the backup of the athlete's first line.
+    pub clear_backup: bool,
+    /// The geometry source the line now carries.
+    pub source: &'a str,
+    pub anchor: SourceAnchor<'a>,
+    pub updated_at: &'a str,
+}
+
 impl PersistentEngine {
     /// The reference a section stores, when it is whole and its range is exactly as long as
     /// the line the row holds now.
@@ -388,22 +408,77 @@ impl PersistentEngine {
             .flatten()
     }
 
-    /// Rewrite the profile columns from the line the row holds: gain, loss,
-    /// grades, straightness and class. The lift flag is the detector's verdict
-    /// on the line's own pass, and an edit does not re-run that, so it stays.
-    /// Every writer of a section's line calls this after its UPDATE.
-    pub(super) fn write_line_profile(
+    /// Write a section's line in one statement: the cached line and its
+    /// length and bounds, the reference triple and its direction, the
+    /// geometry source, the stamp, and the profile the line measures (gain,
+    /// loss, grades, straightness and class). The lift flag is the detector's
+    /// verdict on the line's own pass, and an edit does not re-run that, so
+    /// it stays. Every writer of a section's line goes through here, so a
+    /// line is never stored without its profile, bounds or triple.
+    pub(super) fn write_section_line(
         &self,
         section_id: &str,
         line: &[GpsPoint],
+        reference: Option<(&str, u32, u32, bool)>,
+        write: LineWrite<'_>,
     ) -> rusqlite::Result<()> {
-        let (_, profile) = measure(line);
+        let (distance, profile) = measure(line);
+        let bounds = tracematch::geo_utils::compute_bounds(line);
+        let (set_anchor, anchor) = match write.anchor {
+            SourceAnchor::Keep => (false, None),
+            SourceAnchor::Set(anchor) => (true, anchor),
+        };
         self.db.execute(
             "UPDATE sections SET
-                elevation_gain_m = ?, avg_grade_percent = ?, elevation_loss_m = ?,
-                max_grade_percent = ?, straightness = ?, klass = ?
+                polyline_json = ?,
+                polyline_blob = ?,
+                distance_meters = ?,
+                is_user_defined = COALESCE(?, is_user_defined),
+                original_polyline_blob = CASE WHEN ? THEN NULL ELSE original_polyline_blob END,
+                original_polyline_json = CASE WHEN ? THEN NULL ELSE original_polyline_json END,
+                updated_at = ?,
+                source_activity_id = CASE WHEN ? THEN ? ELSE source_activity_id END,
+                start_index = CASE WHEN ? THEN ? ELSE start_index END,
+                end_index = CASE WHEN ? THEN ? ELSE end_index END,
+                representative_activity_id = COALESCE(?, representative_activity_id),
+                rep_start_index = ?,
+                rep_end_index = ?,
+                rep_reversed = ?,
+                geometry_source = ?,
+                bounds_min_lat = ?,
+                bounds_max_lat = ?,
+                bounds_min_lng = ?,
+                bounds_max_lng = ?,
+                elevation_gain_m = ?,
+                avg_grade_percent = ?,
+                elevation_loss_m = ?,
+                max_grade_percent = ?,
+                straightness = ?,
+                klass = ?
              WHERE id = ?",
             params![
+                crate::persistence::codec::NO_POLYLINE_JSON,
+                crate::persistence::codec::serialize_track_points(line),
+                distance,
+                write.is_user_defined,
+                write.clear_backup,
+                write.clear_backup,
+                write.updated_at,
+                set_anchor,
+                anchor.map(|(id, _, _)| id),
+                set_anchor,
+                anchor.map(|(_, start, _)| start),
+                set_anchor,
+                anchor.map(|(_, _, end)| end),
+                reference.map(|(id, _, _, _)| id),
+                reference.map(|(_, start, _, _)| start),
+                reference.map(|(_, _, end, _)| end),
+                reference.is_some_and(|(_, _, _, reversed)| reversed),
+                write.source,
+                bounds.min_lat,
+                bounds.max_lat,
+                bounds.min_lng,
+                bounds.max_lng,
                 profile.elevation_gain_m,
                 profile.avg_grade_percent,
                 profile.elevation_loss_m,
@@ -465,66 +540,31 @@ impl PersistentEngine {
             (id, start, end, reversed)
         });
 
-        let distance = calculate_route_distance(&trimmed);
-
         self.back_up_original_line(section_id, &polyline)?;
 
         // Compute new bounds and distance
-        let bounds = tracematch::geo_utils::compute_bounds(&trimmed);
-        let trimmed_blob = crate::persistence::codec::serialize_track_points(&trimmed);
         let updated_at = super::stamp_now();
 
         // The trim promotes the row to user-defined, which hides it from
         // corridor resolution, so a resolved name lands on the row first.
         self.adopt_corridor_name(section_id);
 
-        let (rep_id, rep_start, rep_end, rep_reversed, source) = triple_columns(reference.as_ref());
-
-        // Update section
-        self.db
-            .execute(
-                "UPDATE sections SET
-                    polyline_json = ?,
-                    polyline_blob = ?,
-                    distance_meters = ?,
-                    is_user_defined = 1,
-                    updated_at = ?,
-                    source_activity_id = ?,
-                    start_index = ?,
-                    end_index = ?,
-                    representative_activity_id = COALESCE(?, representative_activity_id),
-                    rep_start_index = ?,
-                    rep_end_index = ?,
-                    rep_reversed = ?,
-                    geometry_source = ?,
-                    bounds_min_lat = ?,
-                    bounds_max_lat = ?,
-                    bounds_min_lng = ?,
-                    bounds_max_lng = ?
-                 WHERE id = ?",
-                params![
-                    crate::persistence::codec::NO_POLYLINE_JSON,
-                    trimmed_blob,
-                    distance,
-                    updated_at,
-                    anchor.as_ref().map(|(id, _, _)| id.as_str()),
-                    anchor.as_ref().map(|(_, s, _)| *s),
-                    anchor.as_ref().map(|(_, _, e)| *e),
-                    rep_id,
-                    rep_start,
-                    rep_end,
-                    rep_reversed,
-                    source,
-                    bounds.min_lat,
-                    bounds.max_lat,
-                    bounds.min_lng,
-                    bounds.max_lng,
-                    section_id
-                ],
-            )
-            .map_err(|e| format!("Failed to update section: {}", e))?;
-        self.write_line_profile(section_id, &trimmed)
-            .map_err(|e| format!("Failed to update the section's profile: {e}"))?;
+        let (_, _, _, _, source) = triple_columns(reference.as_ref());
+        self.write_section_line(
+            section_id,
+            &trimmed,
+            reference
+                .as_ref()
+                .map(|(id, start, end, reversed)| (id.as_str(), *start, *end, *reversed)),
+            LineWrite {
+                is_user_defined: Some(true),
+                clear_backup: false,
+                source,
+                anchor: SourceAnchor::Set(anchor.as_ref().map(|(id, s, e)| (id.as_str(), *s, *e))),
+                updated_at: &updated_at,
+            },
+        )
+        .map_err(|e| format!("Failed to update section: {e}"))?;
 
         // Re-match activities against the new polyline; a custom section
         // rescans the library, an auto one re-cuts the rides it holds.
@@ -635,65 +675,28 @@ impl PersistentEngine {
             });
 
         // Recompute distance and bounds
-        let distance = calculate_route_distance(&original);
-        let bounds = tracematch::geo_utils::compute_bounds(&original);
         let updated_at = super::stamp_now();
 
         // Custom sections are always user-defined; auto sections revert to algorithm-defined
         let is_user_defined = if section_type == "custom" { 1 } else { 0 };
 
-        let original_blob = crate::persistence::codec::serialize_track_points(&original);
         let reference = self.reference_of_line(section_id, &original);
-        let (rep_id, rep_start, rep_end, rep_reversed, source) = triple_columns(reference.as_ref());
-
-        // Restore polyline and clear original backup
-        self.db
-            .execute(
-                "UPDATE sections SET
-                    polyline_json = ?,
-                    polyline_blob = ?,
-                    original_polyline_blob = NULL,
-                    original_polyline_json = NULL,
-                    distance_meters = ?,
-                    is_user_defined = ?,
-                    updated_at = ?,
-                    source_activity_id = ?,
-                    start_index = ?,
-                    end_index = ?,
-                    representative_activity_id = COALESCE(?, representative_activity_id),
-                    rep_start_index = ?,
-                    rep_end_index = ?,
-                    rep_reversed = ?,
-                    geometry_source = ?,
-                    bounds_min_lat = ?,
-                    bounds_max_lat = ?,
-                    bounds_min_lng = ?,
-                    bounds_max_lng = ?
-                 WHERE id = ?",
-                params![
-                    crate::persistence::codec::NO_POLYLINE_JSON,
-                    original_blob,
-                    distance,
-                    is_user_defined,
-                    updated_at,
-                    anchor.as_ref().map(|(id, _, _)| id.as_str()),
-                    anchor.as_ref().map(|(_, s, _)| *s),
-                    anchor.as_ref().map(|(_, _, e)| *e),
-                    rep_id,
-                    rep_start,
-                    rep_end,
-                    rep_reversed,
-                    source,
-                    bounds.min_lat,
-                    bounds.max_lat,
-                    bounds.min_lng,
-                    bounds.max_lng,
-                    section_id
-                ],
-            )
-            .map_err(|e| format!("Failed to restore section bounds: {}", e))?;
-        self.write_line_profile(section_id, &original)
-            .map_err(|e| format!("Failed to update the section's profile: {e}"))?;
+        let (_, _, _, _, source) = triple_columns(reference.as_ref());
+        self.write_section_line(
+            section_id,
+            &original,
+            reference
+                .as_ref()
+                .map(|(id, start, end, reversed)| (id.as_str(), *start, *end, *reversed)),
+            LineWrite {
+                is_user_defined: Some(is_user_defined == 1),
+                clear_backup: true,
+                source,
+                anchor: SourceAnchor::Set(anchor.as_ref().map(|(id, s, e)| (id.as_str(), *s, *e))),
+                updated_at: &updated_at,
+            },
+        )
+        .map_err(|e| format!("Failed to restore section bounds: {e}"))?;
 
         if is_user_defined == 0 {
             self.return_row_name_to_intent(section_id)?;
@@ -781,9 +784,6 @@ impl PersistentEngine {
             self.recreate_retired_section(section_id, version, &polyline, reference.as_ref())?;
         }
 
-        let distance = calculate_route_distance(&polyline);
-        let bounds = tracematch::geo_utils::compute_bounds(&polyline);
-        let blob = crate::persistence::codec::serialize_track_points(&polyline);
         let updated_at = super::stamp_now();
         // A version whose range cannot rebuild it carries its own line, and
         // the row says so, or the line reads as a cache of a slice it is not.
@@ -802,49 +802,21 @@ impl PersistentEngine {
             (false, false) => crate::persistence::sections::SOURCE_CONSENSUS,
         };
         let anchor = anchor_columns(reference.as_ref());
-        self.db
-            .execute(
-                "UPDATE sections SET
-                    polyline_json = ?,
-                    polyline_blob = ?,
-                    distance_meters = ?,
-                    updated_at = ?,
-                    source_activity_id = ?,
-                    start_index = ?,
-                    end_index = ?,
-                    representative_activity_id = COALESCE(?, representative_activity_id),
-                    rep_start_index = ?,
-                    rep_end_index = ?,
-                    rep_reversed = ?,
-                    geometry_source = ?,
-                    bounds_min_lat = ?,
-                    bounds_max_lat = ?,
-                    bounds_min_lng = ?,
-                    bounds_max_lng = ?
-                 WHERE id = ?",
-                params![
-                    crate::persistence::codec::NO_POLYLINE_JSON,
-                    blob,
-                    distance,
-                    updated_at,
-                    anchor.map(|(id, _, _)| id),
-                    anchor.map(|(_, s, _)| s),
-                    anchor.map(|(_, _, e)| e),
-                    reference.as_ref().map(|(id, _, _, _)| id.as_str()),
-                    reference.as_ref().map(|(_, s, _, _)| *s),
-                    reference.as_ref().map(|(_, _, e, _)| *e),
-                    reference.as_ref().is_some_and(|(_, _, _, r)| *r),
-                    source,
-                    bounds.min_lat,
-                    bounds.max_lat,
-                    bounds.min_lng,
-                    bounds.max_lng,
-                    section_id
-                ],
-            )
-            .map_err(|e| format!("Failed to revert section: {}", e))?;
-        self.write_line_profile(section_id, &polyline)
-            .map_err(|e| format!("Failed to update the section's profile: {e}"))?;
+        self.write_section_line(
+            section_id,
+            &polyline,
+            reference
+                .as_ref()
+                .map(|(id, start, end, reversed)| (id.as_str(), *start, *end, *reversed)),
+            LineWrite {
+                is_user_defined: None,
+                clear_backup: false,
+                source,
+                anchor: SourceAnchor::Set(anchor),
+                updated_at: &updated_at,
+            },
+        )
+        .map_err(|e| format!("Failed to revert section: {e}"))?;
 
         let departed = self.rebuild_section_junctions(section_id, &polyline)?;
 
@@ -1400,7 +1372,6 @@ impl PersistentEngine {
         // A line that ran against this ride keeps running the way it did, so its start stays put.
         let reversed = runs_against(&self.db, section_id, activity_id)?;
         let new_polyline = expanded_line(&track, activity_id, reversed, start_index, end_index)?;
-        let distance = calculate_route_distance(&new_polyline);
 
         if !self.has_original_bounds(section_id) {
             let current = self.stored_section_polyline(section_id)?;
@@ -1408,58 +1379,24 @@ impl PersistentEngine {
         }
 
         // Compute new bounds and distance
-        let bounds = tracematch::geo_utils::compute_bounds(&new_polyline);
         let updated_at = super::stamp_now();
-        let polyline_blob = crate::persistence::codec::serialize_track_points(&new_polyline);
 
         // The same promotion as a trim, so the same handoff of the name.
         self.adopt_corridor_name(section_id);
 
-        // Update section
-        self.db
-            .execute(
-                "UPDATE sections SET
-                    polyline_json = ?,
-                    polyline_blob = ?,
-                    distance_meters = ?,
-                    is_user_defined = 1,
-                    updated_at = ?,
-                    source_activity_id = ?,
-                    start_index = ?,
-                    end_index = ?,
-                    representative_activity_id = COALESCE(?, representative_activity_id),
-                    rep_start_index = ?,
-                    rep_end_index = ?,
-                    rep_reversed = ?,
-                    geometry_source = ?,
-                    bounds_min_lat = ?,
-                    bounds_max_lat = ?,
-                    bounds_min_lng = ?,
-                    bounds_max_lng = ?
-                 WHERE id = ?",
-                params![
-                    crate::persistence::codec::NO_POLYLINE_JSON,
-                    polyline_blob,
-                    distance,
-                    updated_at,
-                    activity_id,
-                    start_index,
-                    end_index,
-                    activity_id,
-                    start_index,
-                    end_index + 1,
-                    reversed,
-                    crate::persistence::sections::SOURCE_EXACT,
-                    bounds.min_lat,
-                    bounds.max_lat,
-                    bounds.min_lng,
-                    bounds.max_lng,
-                    section_id
-                ],
-            )
-            .map_err(|e| format!("Failed to update section: {}", e))?;
-        self.write_line_profile(section_id, &new_polyline)
-            .map_err(|e| format!("Failed to update the section's profile: {e}"))?;
+        self.write_section_line(
+            section_id,
+            &new_polyline,
+            Some((activity_id, start_index, end_index + 1, reversed)),
+            LineWrite {
+                is_user_defined: Some(true),
+                clear_backup: false,
+                source: crate::persistence::sections::SOURCE_EXACT,
+                anchor: SourceAnchor::Set(Some((activity_id, start_index, end_index))),
+                updated_at: &updated_at,
+            },
+        )
+        .map_err(|e| format!("Failed to update section: {e}"))?;
 
         // Re-match activities against new polyline
         let departed = self.rebuild_section_junctions(section_id, &new_polyline)?;
@@ -1572,6 +1509,18 @@ impl PersistentEngine {
             .stored_section_polyline(section_id)
             .map_err(|e| format!("Failed to read section {}: {}", section_id, e))?;
         self.rescan_section_junctions(section_id, &line, &sport_type)
+            .map(|_| ())
+    }
+
+    /// Match the library's rides against a section's line, for a section
+    /// placed from a record whose rides are already stored.
+    pub(crate) fn rescan_section_rides(
+        &mut self,
+        section_id: &str,
+        polyline: &[GpsPoint],
+        sport_type: &str,
+    ) -> Result<(), String> {
+        self.rescan_section_junctions(section_id, polyline, sport_type)
             .map(|_| ())
     }
 
@@ -1801,38 +1750,18 @@ impl PersistentEngine {
             Some((new_id.as_str(), start, end, reversed)),
         )?;
 
-        let bounds = tracematch::geo_utils::compute_bounds(&polyline);
-        let blob = crate::persistence::codec::serialize_track_points(&polyline);
-        let distance = calculate_route_distance(&polyline);
-        self.db.execute(
-            "UPDATE sections SET
-                 polyline_json = ?, polyline_blob = ?, distance_meters = ?,
-                 updated_at = ?, source_activity_id = ?, start_index = ?, end_index = ?,
-                 representative_activity_id = ?, rep_start_index = ?, rep_end_index = ?,
-                 rep_reversed = ?, geometry_source = 'exact',
-                 bounds_min_lat = ?, bounds_max_lat = ?, bounds_min_lng = ?, bounds_max_lng = ?
-             WHERE id = ?",
-            params![
-                crate::persistence::codec::NO_POLYLINE_JSON,
-                blob,
-                distance,
-                super::stamp_now(),
-                new_id,
-                start,
-                end - 1,
-                new_id,
-                start,
-                end,
-                reversed,
-                bounds.min_lat,
-                bounds.max_lat,
-                bounds.min_lng,
-                bounds.max_lng,
-                section_id
-            ],
+        self.write_section_line(
+            section_id,
+            &polyline,
+            Some((new_id.as_str(), start, end, reversed)),
+            LineWrite {
+                is_user_defined: None,
+                clear_backup: false,
+                source: crate::persistence::sections::SOURCE_EXACT,
+                anchor: SourceAnchor::Set(Some((new_id.as_str(), start, end - 1))),
+                updated_at: &super::stamp_now(),
+            },
         )?;
-
-        self.write_line_profile(section_id, &polyline)?;
         let details = serde_json::json!({
             "from": vanished_activity_id,
             "to": new_id,
@@ -2413,6 +2342,58 @@ mod tests {
             is_lift: true,
             ..tracematch::enrich(&line, calculate_route_distance(&line))
         }
+    }
+
+    #[test]
+    fn write_section_line_sets_line_profile_bounds_and_triple_together() {
+        let engine = engine_with_stale_profile(12);
+        let ride = hill(12);
+        engine
+            .write_section_line(
+                "s1",
+                &ride,
+                Some(("a2", 3, 15, true)),
+                LineWrite {
+                    is_user_defined: Some(true),
+                    clear_backup: false,
+                    source: crate::persistence::sections::SOURCE_EXACT,
+                    anchor: SourceAnchor::Set(Some(("a2", 3, 14))),
+                    updated_at: "2026-01-02T03:04:05Z",
+                },
+            )
+            .unwrap();
+        let row: (String, i64, i64, bool, String, bool, i64, i64, f64) = engine
+            .db
+            .query_row(
+                "SELECT representative_activity_id, rep_start_index, rep_end_index, rep_reversed,
+                        geometry_source, is_user_defined, start_index, end_index, bounds_max_lat
+                 FROM sections WHERE id = 's1'",
+                [],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                        r.get(7)?,
+                        r.get(8)?,
+                    ))
+                },
+            )
+            .unwrap();
+        assert_eq!(row.0, "a2");
+        assert_eq!((row.1, row.2, row.3), (3, 15, true));
+        assert_eq!(row.4, "exact");
+        assert!(row.5);
+        assert_eq!((row.6, row.7), (3, 14));
+        assert!((row.8 - ride[11].latitude).abs() < 1e-9);
+        let stored = stored_profile(&engine);
+        let want = profile_of_stored_line(&engine);
+        assert_eq!(stored.elevation_gain_m, want.elevation_gain_m);
+        assert_eq!(stored.elevation_loss_m, want.elevation_loss_m);
     }
 
     fn make_profile_stale(engine: &PersistentEngine) {

@@ -13,7 +13,7 @@ fn test_backfill_counts_writer_held() {
         let status = get_routes_status_data();
         assert_eq!(status.stream_remaining, Some(0));
         assert_eq!(status.elevation_remaining, Some(0));
-        let stream = crate::objects::error::with_reader(|conn| {
+        let stream = crate::error::with_reader(|conn| {
             crate::persistence::streams::pooled::backfill_remaining(
                 conn,
                 crate::net::stream_backfill::STREAM_ATTEMPT_LIMIT,
@@ -63,7 +63,7 @@ fn test_status_read_prices_the_owed_queue_at_rest() {
     assert_eq!(empty.stream_remaining, Some(0));
     assert_eq!(empty.stream_remaining_bytes, Some(0.0));
 
-    crate::objects::error::with_engine(|e| {
+    crate::error::with_engine(|e| {
         for (id, secs) in [("a", 600), ("b", 1800)] {
             e.db.execute(
                 "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date)
@@ -85,6 +85,7 @@ fn test_status_read_prices_the_owed_queue_at_rest() {
             )
             .unwrap();
         }
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&e.db);
     })
     .expect("seed");
 

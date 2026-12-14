@@ -910,3 +910,20 @@ fn a_parked_runs_late_finish_leaves_the_next_runs_slot_held() {
     assert_eq!(svc.snapshot().state, SyncState::Idle);
     assert!(svc.claim_slot().is_ok());
 }
+
+/// Scenario: a run ends on a refusal that sets a time to ask again.
+///
+/// Expected behaviour: it is paused and stamps no error on its source; a time
+/// already past, or none, is a failure that is stamped.
+#[test]
+fn a_run_with_a_pending_time_is_paused_and_one_without_is_not() {
+    let now = chrono::Utc::now();
+    let ahead = Some(now + chrono::Duration::seconds(30));
+    let behind = Some(now - chrono::Duration::seconds(30));
+
+    assert!(run_is_paused(ahead, None, None, now));
+    assert!(run_is_paused(None, ahead, None, now));
+    assert!(run_is_paused(None, None, ahead, now));
+    assert!(!run_is_paused(None, None, None, now));
+    assert!(!run_is_paused(behind, behind, behind, now));
+}

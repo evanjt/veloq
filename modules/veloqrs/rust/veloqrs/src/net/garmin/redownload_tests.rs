@@ -16,6 +16,12 @@ impl OriginalSource for Serves {
     }
 }
 
+/// Note that the ride `key` holds the Garmin activity `garmin_id`, as the pull
+/// notes it when it stores the original.
+fn held_by_garmin(engine: &PersistentEngine, key: &str, garmin_id: &str) {
+    crate::persistence::ride_sources::record(&engine.db, key, "garmin", "", garmin_id, 1).unwrap();
+}
+
 fn damaged(key: &str, fit: &[u8]) -> PersistentEngine {
     let engine = PersistentEngine::in_memory().expect("engine");
     keep_original(&engine.db, key, "garmin", "fit", fit, 1).unwrap();
@@ -35,6 +41,7 @@ fn a_damaged_garmin_original_is_downloaded_again() {
     let fit = crate::fit::recorded_ride_fit();
     let key = "src-garmin-4242";
     let engine = damaged(key, &fit);
+    held_by_garmin(&engine, key, "4242");
 
     let outcome = redownload_original(&engine.db, key, &Serves(Ok(Some(fit.clone()))), 9).unwrap();
 
@@ -47,6 +54,7 @@ fn a_refused_download_leaves_the_ride_unchanged_and_says_so() {
     let fit = crate::fit::recorded_ride_fit();
     let key = "src-garmin-4242";
     let engine = damaged(key, &fit);
+    held_by_garmin(&engine, key, "4242");
 
     let refused = redownload_original(&engine.db, key, &Serves(Err("offline".into())), 9).unwrap();
     let none = redownload_original(&engine.db, key, &Serves(Ok(None)), 9).unwrap();
@@ -88,7 +96,7 @@ fn an_intact_original_is_not_downloaded() {
 fn a_linked_ride_names_its_garmin_activity_through_its_source_row() {
     let fit = crate::fit::recorded_ride_fit();
     let engine = damaged("i123", &fit);
-    crate::persistence::ride_sources::record(&engine.db, "i123", "garmin", "4242", 1).unwrap();
+    crate::persistence::ride_sources::record(&engine.db, "i123", "garmin", "", "4242", 1).unwrap();
 
     let outcome =
         redownload_original(&engine.db, "i123", &Serves(Ok(Some(fit.clone()))), 9).unwrap();

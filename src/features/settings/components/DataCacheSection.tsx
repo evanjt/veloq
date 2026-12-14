@@ -24,7 +24,7 @@ import { engineErrorKey } from '@/shared/native/engineError';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { offlineConfirmMessage } from '../lib/offlineConfirmCopy';
-import { useAppStorageStore } from '../stores/AppStorageStore';
+import { useAppStorageTotal } from '../hooks/useAppStorageBytes';
 import { CacheManagementPanel } from './CacheManagementPanel';
 import { StorageStatsPanel } from './StorageStatsPanel';
 import { confirmAction, inform } from '@/shared/ui/dialog';
@@ -110,10 +110,9 @@ export function DataCacheSection() {
     readBasemapTileSizes().then(setBasemapTiles);
   }, []);
 
-  // The app total is the shared store the settings hub row reads too, so the
+  // The app total is the shared total the settings hub row reads too, so the
   // headline and the hub print one figure. Zero until it has answered.
-  const appStorageBytes = useAppStorageStore((state) => state.bytes);
-  const refreshAppStorage = useAppStorageStore((state) => state.refresh);
+  const { bytes: appStorageBytes, refresh: refreshAppStorage } = useAppStorageTotal();
   const [routesSize, setRoutesSize] = useState(0);
 
   // Fetch cache sizes on mount and when caches change

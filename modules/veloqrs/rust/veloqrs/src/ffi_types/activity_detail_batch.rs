@@ -123,12 +123,21 @@ pub struct FfiActivityDetailData {
     /// A pool swim's lengths, rests, SWOLF and per-stroke totals. None for
     /// every sport but `Swim`.
     pub pool_swim: Option<FfiPoolSwim>,
+    /// The beat intervals of the stored original's `hrv` messages, in file
+    /// order. A slot the device left unset is None, so a gap stays a gap.
+    /// Empty when the original holds none, is not a FIT file or is not kept.
+    /// Unit: second.
+    pub hrv_beat_intervals: Vec<Option<f64>>,
     /// The fault the last sync met readying this activity, which the screen
     /// marks with a retry. None when its last readying was clean.
     pub sync_failure: Option<crate::persistence::activity_sync_failures::ActivitySyncFailure>,
     /// Set when intervals.icu holds this activity but does not serve it to
     /// apps, which is why its figures are empty. None for a served activity.
     pub held_back: Option<crate::persistence::activity_held_back::ActivityHeldBack>,
+    /// What the engine makes of the activity as a stub, with the Garmin key's
+    /// presence judged: the update, the connector, or nothing. NotStub for a
+    /// served activity.
+    pub stub: crate::net::garmin_swap::FfiStubVerdict,
     /// Whether the stored track failed its check and no original or source
     /// holds it, so the ride has no line it can draw.
     pub lost_track: bool,
@@ -326,10 +335,17 @@ pub enum FfiCadenceUnit {
 pub enum FfiMaxHrSource {
     /// The top bound of the activity's own heart rate zones.
     ActivityZones,
+    /// The max HR the athlete set by hand for the activity's sport, on its date.
+    AthleteSet,
     /// The `max_hr` of the athlete's sport settings for the activity's type.
     SportSettings,
+    /// The max HR the athlete's own activity files carry for the sport, on its date.
+    File,
     /// Neither carries one, so the value is the engine's default.
     Default,
+    /// The max HR another connected source, such as a Garmin account, gave
+    /// for the sport, on its date.
+    Connector,
 }
 
 /// An activity's contribution against a rest day, before display rounding.

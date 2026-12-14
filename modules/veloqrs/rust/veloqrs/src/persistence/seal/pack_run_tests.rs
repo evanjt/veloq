@@ -768,3 +768,80 @@ fn a_run_that_gathers_a_damaged_original_marks_the_ride_lost() {
     run(&engine, dir.path(), &sealing);
     assert_eq!(original_lost_since(&engine.db, "a").unwrap(), None);
 }
+
+/// Scenario: a library holding a recorded strength session is sealed run after
+/// run, and then the session is deleted.
+///
+/// Expected behaviour: the first run stages the activity object and the
+/// manifest lists it, a run on the unchanged library stages it again only when
+/// the key changes, and once no session is left the manifest lists none and
+/// the run names the old object as removed.
+#[test]
+fn the_activity_object_is_staged_when_its_rows_change_and_dropped_when_they_go() {
+    use crate::persistence::seal::pack::activity_name;
+    let engine = seeded();
+    engine
+        .db
+        .execute_batch(
+            "INSERT INTO strength_sessions (id, kind, created_at) VALUES ('lift', 'finished', 1);
+             INSERT INTO strength_session_heart_rate (session_id, at, bpm) VALUES ('lift', 5, 90);",
+        )
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"one");
+    let name = activity_name(&sealing.key_id);
+    let listed = |sealing: &Sealing| {
+        read_manifest(
+            &std::fs::read(dir.path().join(manifest_name(&sealing.key_id))).unwrap(),
+            &sealing.dek,
+        )
+        .unwrap()
+        .activity
+        .map(|object| object.name)
+    };
+
+    let first = run(&engine, dir.path(), &sealing);
+    assert!(
+        names(&first).contains(&name.as_str()),
+        "{:?}",
+        names(&first)
+    );
+    assert_eq!(
+        names(&first).last(),
+        Some(&manifest_name(&sealing.key_id).as_str())
+    );
+    assert_eq!(listed(&sealing), Some(name.clone()));
+
+    let again = run(&engine, dir.path(), &sealing);
+    assert!(
+        !names(&again).contains(&name.as_str()),
+        "{:?}",
+        names(&again)
+    );
+    assert_eq!(listed(&sealing), Some(name.clone()));
+
+    engine
+        .db
+        .execute("UPDATE strength_session_heart_rate SET bpm = 91", [])
+        .unwrap();
+    let changed = run(&engine, dir.path(), &sealing);
+    assert!(names(&changed).contains(&name.as_str()));
+
+    let mut other = cheap_sealing(b"one");
+    other.key_id = [9; KEY_ID_LEN];
+    let rekeyed = run(&engine, dir.path(), &other);
+    assert!(names(&rekeyed).contains(&activity_name(&other.key_id).as_str()));
+    assert!(rekeyed.removed.contains(&name), "{:?}", rekeyed.removed);
+
+    engine
+        .db
+        .execute_batch("DELETE FROM strength_session_heart_rate; DELETE FROM strength_sessions;")
+        .unwrap();
+    let gone = run(&engine, dir.path(), &other);
+    assert_eq!(listed(&other), None);
+    assert!(
+        gone.removed.contains(&activity_name(&other.key_id)),
+        "{:?}",
+        gone.removed
+    );
+}

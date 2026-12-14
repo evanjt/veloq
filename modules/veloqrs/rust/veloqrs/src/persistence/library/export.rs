@@ -26,13 +26,13 @@
 //! lists what the archive holds.
 //!
 //! A ride's rows entry is already deflated, so it is stored as it is. A kept
-//! original is held as a deflate stream, and its entry is that stream copied
-//! across: nothing is compressed twice.
+//! original or file held as a deflate stream has its entry copied across as
+//! that stream. One held as columns is deflated once for its entry.
 //!
 //! **Encrypted** is one zip of stored entries holding exactly the objects a
 //! backup carrier holds, written by the writers a carrier's objects come from:
-//! the sealed record, one sealed pack per month of rides and the sealed
-//! manifest. Nothing plain is in it, and it has no `library.json`: a reader
+//! the sealed record of the metadata, one sealed pack per month of rides, the
+//! sealed activity object, the sealed manifest and the sealed wellness object. Nothing plain is in it, and it has no `library.json`: a reader
 //! tells the two forms apart by the listing, never by the file's name. It
 //! needs the backup key, and without one it is refused before anything is
 //! written. It reads and writes no backup state, so it works on a library that
@@ -47,16 +47,20 @@ use serde_json::{Map, Value, json};
 
 use crate::persistence::export::{BulkExportProgress, held_read};
 use crate::persistence::originals::{
-    StoredOriginal, extra_stored_originals_of, stored_original_of,
+    StoredOriginal, extra_files_of, extra_stored_originals_of, original_format_of,
+    stored_original_of,
 };
 use crate::persistence::record_backup::{
-    RECORD_TEMP_PREFIX, collect_record_payload, sealed_record_bytes,
+    RECORD_TEMP_PREFIX, RecordScope, collect_record_payload, collect_record_payload_for,
+    sealed_record_bytes,
 };
 use crate::persistence::schema::SUPPORTED_SCHEMA_VERSION;
+use crate::persistence::seal::pack::wellness_name;
 use crate::persistence::seal::pack_run::{RideWindow, seal_objects};
 use crate::persistence::seal::ride_bytes::{
     PACKED_RIDE_TABLES, activity_recording_of, exported_rows,
 };
+use crate::persistence::seal::wellness::{wellness_rows, write_wellness};
 use crate::persistence::seal::{OsRandom, Sealing};
 use crate::persistence::sql::{column_names, has_column, table_exists};
 use crate::persistence::tables::{TableClass, declared_tables};
@@ -299,12 +303,13 @@ fn list_rides(
     let ride_tables = ride_tables(conn)?;
     let mut statement = conn
         .prepare(&format!(
-            "SELECT b.activity_id, b.date, b.intervals_id, o.source, {RIDE_SPORT_SQL}
+            "SELECT b.activity_id, b.date, {linked}, o.source, {RIDE_SPORT_SQL}
                  FROM activity_bodies b
                  LEFT JOIN ride_originals o ON o.activity_id = b.activity_id
                  LEFT JOIN activities a ON a.id = b.activity_id
                  WHERE (?1 IS NULL OR b.date >= ?1) AND (?2 IS NULL OR b.date <= ?2)
-                 ORDER BY b.date, b.activity_id"
+                 ORDER BY b.date, b.activity_id",
+            linked = crate::persistence::ride_sources::intervals_ref_sql!("b.activity_id"),
         ))
         .map_err(sql)?;
     let rows = statement
@@ -328,16 +333,14 @@ fn list_rides(
         // An original that no longer matches its digest is not listed, so the
         // index says what the archive holds, and the ride is named as unreadable.
         let original = match kept_from {
-            Some(_) => stored_original_of(conn, &key)
-                .map_err(sql)?
-                .map(|kept| kept.format),
+            Some(_) => original_format_of(conn, &key).map_err(sql)?,
             None => None,
         };
         let extras = if original.is_some() {
-            extra_stored_originals_of(conn, &key)
+            extra_files_of(conn, &key)
                 .map_err(sql)?
                 .into_iter()
-                .map(|extra| extra.format)
+                .map(|(format, _)| format)
                 .collect()
         } else {
             Vec::new()
@@ -445,7 +448,7 @@ pub fn estimate_library_export(
         }
     }
     for (key, size) in
-        held_read(|| keyed_sizes(conn, "SELECT activity_id, LENGTH(body) FROM ride_originals"))?
+        held_read(|| keyed_sizes(conn, "SELECT activity_id, raw_len FROM ride_originals"))?
     {
         if let Some(total) = bytes.get_mut(key.as_str()) {
             *total += size;
@@ -454,7 +457,7 @@ pub fn estimate_library_export(
     for (key, size) in held_read(|| {
         keyed_sizes(
             conn,
-            "SELECT activity_id, LENGTH(body) FROM ride_original_extras",
+            "SELECT activity_id, raw_len FROM ride_original_extras",
         )
     })? {
         if let Some(total) = bytes.get_mut(key.as_str()) {
@@ -702,7 +705,7 @@ fn unreadable_of(rides: &[RideListing]) -> Vec<UnreadableOriginal> {
 }
 
 /// The `library.json` index: what the archive holds and the options it was written under.
-fn index_of(rides: &[RideListing], options: LibraryExportOptions) -> Value {
+fn index_of(rides: &[RideListing], options: LibraryExportOptions, trim_on: bool) -> Value {
     let listed: Vec<Value> = rides
         .iter()
         .map(|r| {
@@ -717,13 +720,23 @@ fn index_of(rides: &[RideListing], options: LibraryExportOptions) -> Value {
             listed
         })
         .collect();
-    json!({
+    let mut index = json!({
         "format": LIBRARY_EXPORT_FORMAT,
         "schemaVersion": SUPPORTED_SCHEMA_VERSION,
         "writtenAt": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
         "options": { "since": options.since, "until": options.until, "form": "decrypted" },
         "rides": listed,
-    })
+    });
+    // The archive holds each ride whole, so a reader who set a home to keep
+    // out of what they share is told that this file is not covered by it.
+    if trim_on {
+        index["ridesTrimmed"] = Value::Bool(false);
+        index["privacyNote"] = Value::String(
+            "The export privacy trim is on, and the rides in this archive are not trimmed."
+                .to_string(),
+        );
+    }
+    index
 }
 
 fn write_decrypted(
@@ -742,6 +755,8 @@ fn write_decrypted(
     let tables = held_read(|| library_tables(conn))?;
 
     stop_if_cancelled(progress)?;
+    let trim_on =
+        held_read(|| crate::persistence::export::PrivacyTrim::from_connection(conn))?.is_some();
     let record = held_read(|| collect_record_payload(conn))?;
     zip.start_file("record.json", deflated).map_err(io)?;
     serde_json::to_writer(&mut zip, &record).map_err(io)?;
@@ -832,7 +847,7 @@ fn write_decrypted(
     }
 
     zip.start_file("library.json", deflated).map_err(io)?;
-    serde_json::to_writer(&mut zip, &index_of(&rides, options)).map_err(io)?;
+    serde_json::to_writer(&mut zip, &index_of(&rides, options, trim_on)).map_err(io)?;
 
     let file = zip.finish().map_err(io)?;
     file.sync_all().map_err(io)?;
@@ -870,7 +885,9 @@ fn write_encrypted(
     let mut rng = OsRandom;
 
     stop_if_cancelled(progress)?;
-    let record = held_read(|| collect_record_payload(conn))?;
+    // The metadata alone, as a carrier holds it: the recorded sessions are
+    // in the activity object beside the packs.
+    let record = held_read(|| collect_record_payload_for(conn, RecordScope::Whole))?;
     let sealed = sealed_record_bytes(&record, sealing, &mut rng, scratch.path())?;
     zip.start_file(SEALED_RECORD_ENTRY, stored).map_err(io)?;
     std::io::Write::write_all(&mut zip, &sealed).map_err(io)?;
@@ -894,6 +911,13 @@ fn write_encrypted(
             std::io::Write::write_all(&mut zip, bytes).map_err(io)
         },
     )?;
+
+    stop_if_cancelled(progress)?;
+    let wellness = held_read(|| wellness_rows(conn))?;
+    let object = write_wellness(&wellness, sealing, &mut rng).map_err(io)?;
+    zip.start_file(wellness_name(&sealing.key_id), stored)
+        .map_err(io)?;
+    std::io::Write::write_all(&mut zip, &object).map_err(io)?;
 
     let file = zip.finish().map_err(io)?;
     file.sync_all().map_err(io)?;
@@ -1018,7 +1042,7 @@ fn write_table(
 ) -> Result<LibraryExportResult, String> {
     let figure = |column: &str, path: &str| format!("COALESCE({column}, {})", body_number(path));
     let query = format!(
-        "SELECT b.activity_id, b.date, b.intervals_id, o.source, {RIDE_SPORT_SQL},
+        "SELECT b.activity_id, b.date, {linked}, o.source, {RIDE_SPORT_SQL},
                 COALESCE(m.name, a.name, {name}),
                 {distance}, {moving}, {elapsed}, {gain}, {avg_hr}, {max_hr},
                 {avg_power}, {normalised}, {load}, {ftp}
@@ -1028,6 +1052,7 @@ fn write_table(
          LEFT JOIN activity_metrics m ON m.activity_id = b.activity_id
          WHERE (?1 IS NULL OR b.date >= ?1) AND (?2 IS NULL OR b.date <= ?2)
          ORDER BY b.date, b.activity_id",
+        linked = crate::persistence::ride_sources::intervals_ref_sql!("b.activity_id"),
         name = body_number("$.name"),
         distance = figure("m.distance", "$.distance"),
         moving = figure("m.moving_time", "$.moving_time"),

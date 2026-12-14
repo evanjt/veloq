@@ -526,16 +526,14 @@ fn a_corrupt_signature_yields_no_signature_at_all() {
     assert!(fresh.get_signature("a2").is_none());
 }
 
-/// Scenario: a signature is stored after the move to the quantised codec, the
-/// second of the stores that moved.
+/// Scenario: a signature is stored in the track container.
 ///
-/// Expected behaviour: the row carries the quantised container, not postcard,
-/// and reads back on the grid. Roughly 3 B/point against postcard's 25, so the
+/// Expected behaviour: the row carries the exact track container, not postcard. Roughly 3 B/point against postcard's 25, so the
 /// assertion is on the size as well as on the tag: a writer that fell back
 /// would still round-trip and would still be wrong.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_stored_signature_is_written_in_the_quantised_container() {
+fn a_stored_signature_is_written_in_the_track_container() {
     let mut s = setup();
     s.add("a1", track(400, true));
 
@@ -544,8 +542,8 @@ fn a_stored_signature_is_written_in_the_quantised_container() {
     let blob = s.signature_blob("a1");
     let stored = veloqrs::persistence::codec::deserialize_points(&blob).expect("decode");
     assert_eq!(
-        blob[0], 0xC2,
-        "the signature blob is not the checked polyline tag"
+        blob[0], 0xC5,
+        "the signature blob is not the exact track tag"
     );
     assert!(!stored.is_empty(), "the fixture stored no signature points");
     let postcard = veloqrs::persistence::codec::serialize_points(&stored).expect("postcard");
@@ -628,29 +626,20 @@ fn for_each_track_holds_one_track_at_a_time() {
     );
 }
 
-/// Scenario: a track is stored and read back after the move to the quantised
-/// codec.
+/// Scenario: a track is stored and read back, with coordinates finer than
+/// 1e-6 degrees and an elevation finer than 0.1 m.
 ///
-/// Expected behaviour: a 6-decimal coordinate survives exactly, and anything
-/// finer is rounded to the grid rather than kept. The store has one encoding,
-/// so this is the guarantee, not an accident of what was written last.
+/// Expected behaviour: every value reads back as received. The store has one
+/// encoding, so this is the guarantee, not an accident of what was written last.
 #[test]
-fn a_stored_track_reads_back_on_the_quantisation_grid() {
+fn a_stored_track_reads_back_as_received() {
     let mut s = setup();
-    s.add(
-        "a1",
-        vec![
-            pt(46.123456, 7.654321, Some(1234.5)),
-            pt(46.1234561_7, 7.6543214_2, Some(1234.56)),
-        ],
-    );
+    let received = vec![
+        pt(46.123456, 7.654321, Some(1234.5)),
+        pt(46.1234561_7, 7.6543214_2, Some(1234.56)),
+    ];
+    s.add("a1", received.clone());
 
     let read = s.engine.tracks_batch(&["a1".to_string()]);
-    assert_eq!(
-        read[0].1,
-        TrackRead::Present(vec![
-            pt(46.123456, 7.654321, Some(1234.5)),
-            pt(46.123456, 7.654321, Some(1234.6)),
-        ])
-    );
+    assert_eq!(read[0].1, TrackRead::Present(received));
 }

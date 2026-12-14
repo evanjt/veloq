@@ -23,7 +23,6 @@ import { queryKeys } from '@/shared/query/queryKeys';
 import { feedCard } from '@/__tests__/__shared__/feedCard';
 import { NO_STATED_FORM } from '@/__tests__/__shared__/noStatedForm';
 import { useAthlete } from '@/shared/app/useAthlete';
-import { useFormPreference } from '@/shared/app/FormPreferenceStore';
 import { useWellness, useWellnessForDate } from '@/features/wellness/hooks/useWellness';
 import { usePowerCurve } from '@/features/stats/hooks/usePowerCurve';
 import { usePaceCurve } from '@/features/stats/hooks/usePaceCurve';
@@ -59,7 +58,7 @@ jest.mock('@/shared/app/UnitPreferenceStore', () =>
       () => jest.requireActual('@/shared/app/UnitPreferenceStore'),
       () => {
         const state = {
-          setIntervalsPreferences: (prefs: unknown) => mockSetIntervalsPreferences(prefs),
+          setResolvedFromProfile: (profile: unknown) => mockSetResolvedFromProfile(profile),
         };
         return { useUnitPreference: (selector: (s: unknown) => unknown) => selector(state) };
       },
@@ -106,7 +105,7 @@ async function reconnect(rerender: (props: object) => Promise<void> | void): Pro
   await act(async () => await new Promise((resolve) => setTimeout(resolve, 0)));
 }
 
-const mockSetIntervalsPreferences = jest.fn();
+const mockSetResolvedFromProfile = jest.fn();
 
 const engineEngineBackedProfile = {
   getAthleteProfile: jest.fn(),
@@ -512,7 +511,6 @@ describe('engineBackedProfile', () => {
     engineEngineBackedProfile.getAthleteProfile.mockReturnValue(null);
     engineEngineBackedProfile.getWellnessDays.mockReturnValue(stored([]));
     useAuthStore.setState({ isAuthenticated: true });
-    useFormPreference.getState().reset();
   });
 
   afterEach(() => {
@@ -520,11 +518,13 @@ describe('engineBackedProfile', () => {
   });
 
   describe('useAthlete', () => {
-    it("lifts the units and the form denominator off the engine's profile", async () => {
+    it("hands the engine's resolved unit system to the store with the profile", async () => {
       const profile = {
         id: 'i1',
         name: 'Demo',
         measurementPreference: 'feet',
+        unitSystem: 'imperial',
+        unitSystemSource: 'intervals.icu',
         formAsPercent: true,
       };
       engineEngineBackedProfile.getAthleteProfile.mockReturnValue(profile);
@@ -533,34 +533,17 @@ describe('engineBackedProfile', () => {
 
       await waitFor(() => expect(result.current.data).not.toBeUndefined());
       expect(result.current.data).toEqual(profile);
-      expect(mockSetIntervalsPreferences).toHaveBeenCalledWith({ measurementPreference: 'feet' });
-      expect(useFormPreference.getState().formAsPercent).toBe(true);
+      expect(mockSetResolvedFromProfile).toHaveBeenCalledWith(profile);
     });
 
-    it('reads any measurement preference but feet as metres', async () => {
-      engineEngineBackedProfile.getAthleteProfile.mockReturnValue({
-        id: 'i1',
-        measurementPreference: 'yards',
-      });
-
-      await renderHook(() => useAthlete(), { wrapper });
-
-      await waitFor(() =>
-        expect(mockSetIntervalsPreferences).toHaveBeenCalledWith({
-          measurementPreference: 'meters',
-        })
-      );
-    });
-
-    vaultIt('leaves the preferences unset when the profile carries none', async () => {
+    vaultIt('passes a profile that names no unit system on as it is', async () => {
       engineEngineBackedProfile.getAthleteProfile.mockReturnValue({ id: 'i1', name: 'Demo' });
 
       const { result } = await renderHook(() => useAthlete(), { wrapper });
 
       await waitFor(() => expect(result.current.data?.name).toBe('Demo'));
       expect(result.current.data?.name).toBe('Demo');
-      expect(mockSetIntervalsPreferences).not.toHaveBeenCalled();
-      expect(useFormPreference.getState().formAsPercent).toBeNull();
+      expect(mockSetResolvedFromProfile).toHaveBeenCalledWith({ id: 'i1', name: 'Demo' });
     });
 
     vaultIt('reads as absent when nothing has been synced', async () => {

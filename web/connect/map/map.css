@@ -164,7 +164,8 @@
   width: max-content;
   max-width: calc(100% - 2 * var(--map-inset));
   max-height: calc(
-    100% - var(--map-inset) - var(--map-credit-bottom, var(--map-inset)) - var(--map-button) - 2.75rem - var(--map-inset)
+    100% - var(--map-inset) - var(--map-credit-bottom, var(--map-inset)) - var(--map-button) -
+      2.75rem - var(--map-inset)
   );
   overflow-y: auto;
 }
@@ -715,4 +716,52 @@
 .map-pane:focus-visible {
   outline: var(--focus-width) solid var(--colour-focus-ring);
   outline-offset: calc(-1 * var(--focus-width));
+}
+
+/* A trace on its basemap outside a full map: a list row's square, or the preview pane's. The
+   ground is set on the element, so a trace waiting for its image is already on its base. */
+.trace-map {
+  display: block;
+  flex: none;
+  overflow: hidden;
+  aspect-ratio: 1;
+  border-radius: var(--web-radius-sm);
+}
+
+.trace-map[data-size='row'] {
+  inline-size: 1.5rem;
+}
+
+.trace-map[data-size='pane'] {
+  inline-size: min(100%, 12rem);
+  border-radius: var(--web-radius-md);
+}
+
+.trace-image,
+.trace-bare {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.trace-casing,
+.trace-line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.trace-start,
+.trace-end {
+  stroke-width: 0.5;
+}
+
+.trace-figure {
+  margin: 0 0 var(--web-space-sm);
+}
+
+.trace-credit {
+  margin-block-start: var(--web-space-xs);
+  font-size: var(--web-type-caption-size);
+  color: var(--colour-text-secondary);
 }

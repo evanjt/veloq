@@ -18,7 +18,7 @@ impl PersistentEngine {
     /// writes and what the feed reads. It is keyed by the local key, which for
     /// an activity this device uploaded is not the server's id, so the census
     /// id is matched against the key directly and through
-    /// `activities.intervals_id`. Reading `activities` alone would answer
+    /// the holder `ride_sources` names. Reading `activities` alone would answer
     /// "missing" for every synced activity whose track was never downloaded,
     /// which is most of them.
     ///

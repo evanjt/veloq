@@ -98,6 +98,8 @@ export const layout = {
   // Material's 640 dp cap on a modal bottom sheet, so a sheet and the screen
   // under it share one width.
   maxContentWidth: 640,
+  // A key or stepper button the set editor draws large enough to hit between sets.
+  largeControl: 56,
   // The map's layers menu: a row's padding, two glyphs and their gaps (96)
   // plus a 144 label column, which holds two sport names of the activity
   // legend on one line. The line keys are swatches with no caption, so the

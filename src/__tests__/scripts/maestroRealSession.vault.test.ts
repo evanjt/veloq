@@ -40,7 +40,7 @@ interface Trace {
 
 class FlowFailed extends Error {}
 
-const DIALOGS = ['Open', 'Not Now', 'Done', 'Skip', 'Close'];
+const DIALOGS = ['Open', 'Don.t allow', 'Not Now', 'Done', 'Skip', 'Close'];
 
 /** A real account, in front, with debug mode on and a recording prompt showing. */
 function realSession(): Session {
@@ -97,8 +97,28 @@ function parse(file: string): { header: Record<string, unknown>; body: Command[]
   return { header, body };
 }
 
+/**
+ * A `when: true:` script, evaluated over the variables the callers passed down. A script that
+ * reads something the dry-run does not hold, such as a `runScript` output, is taken to hold, so
+ * the step it guards gets the chance to act.
+ */
+function scriptHolds(script: unknown, env: Record<string, string>): boolean {
+  const source = String(script);
+  const match = /^\$\{([\s\S]*)\}$/.exec(source.trim());
+  if (!match) return source !== 'false';
+  try {
+    return Boolean(
+      new Function(...Object.keys(env), `return (${match[1]});`)(...Object.values(env))
+    );
+  } catch {
+    return true;
+  }
+}
+
 class DryRun {
   readonly trace: Trace = { taps: [], inputs: [] };
+
+  private env: Record<string, string> = {};
 
   constructor(
     private readonly session: Session,
@@ -107,6 +127,7 @@ class DryRun {
 
   private holds(condition: Record<string, unknown>): boolean {
     if ('platform' in condition && condition.platform !== 'Android') return false;
+    if ('true' in condition && !scriptHolds(condition.true, this.env)) return false;
     if ('visible' in condition && !this.session.visible(selector(condition.visible))) return false;
     if ('notVisible' in condition && this.session.visible(selector(condition.notVisible))) {
       return false;
@@ -174,20 +195,31 @@ class DryRun {
           file?: string;
           when?: Record<string, unknown>;
           commands?: Command[];
+          env?: Record<string, unknown>;
         };
         if (nested.when && !this.holds(nested.when)) return;
-        if (nested.file) {
-          // A nested flow names its own files relative to where it sits.
-          const file = path.join(this.dir, nested.file);
-          const outer = this.dir;
-          this.dir = path.dirname(file);
-          try {
-            this.run(parse(file).body);
-          } finally {
-            this.dir = outer;
-          }
+        // A nested flow sees the variables its caller passed, and they end with it.
+        const callerEnv = this.env;
+        this.env = { ...callerEnv };
+        for (const [name, value] of Object.entries(nested.env ?? {})) {
+          this.env[name] = String(value);
         }
-        if (nested.commands) this.run(nested.commands);
+        try {
+          if (nested.file) {
+            // A nested flow names its own files relative to where it sits.
+            const file = path.join(this.dir, nested.file);
+            const outer = this.dir;
+            this.dir = path.dirname(file);
+            try {
+              this.run(parse(file).body);
+            } finally {
+              this.dir = outer;
+            }
+          }
+          if (nested.commands) this.run(nested.commands);
+        } finally {
+          this.env = callerEnv;
+        }
         return;
       }
       case 'repeat': {

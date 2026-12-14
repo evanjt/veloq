@@ -1127,7 +1127,7 @@ const ATTEMPTS: [Attempt; 6] = [
         sport: "Ride",
         days_ago: 5,
         distance: 1500.0,
-        moving_time: 250,
+        moving_time: 268,
         match_percentage: 70.0,
         excluded: false,
     },
@@ -1325,9 +1325,14 @@ fn route_performance_ranges_the_chart_and_bests_and_keeps_the_calendar() {
         .engine
         .route_detail_performance("loop", 30, Some("Ride"), None);
 
-    assert_eq!(
-        chart_ids(&ranged.chart_data.points),
-        vec!["ride_new", "ride_long"]
+    assert_eq!(chart_ids(&ranged.chart_data.points), vec!["ride_new"]);
+    assert!(
+        ranged
+            .lap_records
+            .iter()
+            .flat_map(|r| &r.laps)
+            .any(|lap| lap.activity_id == "ride_long"),
+        "the attempt left off the chart stays in the lap records"
     );
     assert!(ranged.chart_data.points.iter().all(|p| !p.is_best));
     let best = ranged.performances.best_forward_record.as_ref().unwrap();
@@ -1515,20 +1520,28 @@ fn route_performance_carries_the_efficiency_trend_of_its_counted_attempts() {
         .map(|p| p.activity_date)
         .collect();
     assert_eq!(dates.len(), 4);
-    let points: Vec<(f64, f64, f64, f64)> = trend
+    let points: Vec<(f64, f64, f64)> = trend
         .points
         .iter()
-        .map(|p| (p.date, p.pace_secs_per_km, p.avg_hr, p.hr_pace_ratio))
+        .map(|p| (p.date, p.pace_secs_per_km, p.avg_hr))
         .collect();
     // Each attempt covered a kilometre, so its pace is its moving time.
-    let expected: Vec<(f64, f64, f64, f64)> = counted
+    let expected: Vec<(f64, f64, f64)> = counted
         .iter()
         .zip(&dates)
-        .map(|((_, _, time, hr), date)| (*date, *time, *hr, hr * time))
+        .map(|((_, _, time, hr), date)| (*date, *time, *hr))
         .collect();
     assert_eq!(points, expected);
-    // Heart rate and pace both fell, so a given speed cost less.
-    assert!(trend.trend_slope < 0.0);
+    // Four efforts are short of the eight a direction needs, and each is
+    // drawn at the reference pace.
+    assert_eq!(trend.efforts_needed, 4);
+    assert!(trend.reference_pace_secs_per_km.is_some());
+    assert!(
+        trend
+            .points
+            .iter()
+            .all(|p| p.hr_at_reference_pace.is_finite())
+    );
 
     // A range filters the trend as it filters the chart: 35 days hold the
     // three newest counted rides, and a week holds none.
@@ -1539,10 +1552,9 @@ fn route_performance_carries_the_efficiency_trend_of_its_counted_attempts() {
         .efficiency_trend
         .expect("three counted Ride attempts in range");
     assert_eq!(ranged_trend.effort_count, 3);
-    assert_eq!(
-        format!("{:?}", ranged_trend.points),
-        format!("{:?}", &trend.points[1..])
-    );
+    let ranged_dates: Vec<f64> = ranged_trend.points.iter().map(|p| p.date).collect();
+    let all_dates: Vec<f64> = trend.points.iter().map(|p| p.date).collect();
+    assert_eq!(ranged_dates, all_dates[1..]);
     let week = s
         .engine
         .route_detail_performance("loop", 7, Some("Ride"), None);
@@ -1568,7 +1580,7 @@ fn route_efficiency_trend_is_taken_in_the_latest_direction() {
     let _serial_state = crate::serial_state();
     let reverse = |id, days_ago| HeartAttempt {
         direction: "reverse",
-        ..ride(id, days_ago, 150, Some(140))
+        ..ride(id, days_ago, 200, Some(140))
     };
     let mut attempts = vec![
         ride("same_a", 90, 300, Some(150)),
@@ -1601,7 +1613,7 @@ fn route_efficiency_trend_is_taken_in_the_latest_direction() {
         .efficiency_trend
         .expect("four reverse attempts carry heart rate");
     assert_eq!(trend.effort_count, 4);
-    assert!(trend.points.iter().all(|p| p.pace_secs_per_km == 150.0));
+    assert!(trend.points.iter().all(|p| p.pace_secs_per_km == 200.0));
 }
 
 #[test]
@@ -1719,7 +1731,6 @@ fn insights_params() -> veloqrs::FfiInsightsParams {
         efficiency_min_hr_change_bpm: 1,
         efficiency_limit: 2,
         efficiency_min_efforts: 3,
-        efficiency_declining_min_efforts: 5,
         strength_month: veloqrs::FfiTimestampRange {
             start_ts: (now - 28 * 86_400) as f64,
             end_ts: now as f64,

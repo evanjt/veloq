@@ -8,6 +8,7 @@ import { garminAutoSwapStoppedNotice } from '@/features/activity/lib/garminSwapN
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
+import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { useAthlete } from '@/shared/app/useAthlete';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { Badge, Button, InlineNotice, StatusLine, TextField } from '@/shared/ui';
@@ -25,7 +26,6 @@ import {
   GARMIN_FORUM_THREAD,
   GARMIN_KEY_PAGE,
   connectGarminKey,
-  disconnectGarmin,
   garminDuplicateWarning,
   readGarminAccount,
   readGarminChoices,
@@ -72,12 +72,15 @@ export function GarminConnector() {
   const { upgradePermissions, error: upgradeError, offersApiKey } = usePermissionUpgrade();
   const apiKey = useSwitchToApiKey();
   const writeAccessMissing = useWriteAccessMissing();
-  // With no intervals.icu account there is nothing to read its Garmin switches
-  // from, no write permission to ask for and no copy of a ride to replace, and
-  // the key is the session, so only signing out removes it.
+  // With no intervals.icu account there are no Garmin switches to read, no write
+  // permission to ask for and no copy of a ride to replace.
   const authMethod = useAuthStore((state) => state.authMethod);
+  const removeSource = useAuthStore((state) => state.removeSource);
   const links = sourceFor({ authMethod })?.links ?? null;
   const garminOnly = sourceFor({ authMethod })?.id === 'garmin';
+  // The intro and its forum thread are about intervals.icu's Garmin change, so they
+  // are shown only while an intervals.icu account is connected.
+  const { intervals: intervalsConnected } = useLibraryOrigin();
 
   const [connected, setConnected] = useState(false);
   const [keyNeeded, setKeyNeeded] = useState(false);
@@ -142,16 +145,16 @@ export function GarminConnector() {
 
   const disconnect = useCallback(async () => {
     try {
-      await disconnectGarmin();
+      await removeSource('garmin');
     } catch {
-      // Every step has run. The read below shows which of them left the key or a choice behind.
+      // A step that failed may have left the key or a choice behind. The read below shows which.
     } finally {
       setStatus(null);
       setAccount(undefined);
       setSaveFailed(false);
     }
     await reloadHeld();
-  }, [reloadHeld]);
+  }, [removeSource, reloadHeld]);
 
   const askDisconnect = useCallback(() => {
     confirmAction({
@@ -230,7 +233,7 @@ export function GarminConnector() {
 
   return (
     <SettingsCard>
-      {garminOnly ? null : (
+      {intervalsConnected ? (
         <>
           <View style={styles.content}>
             <Text style={[styles.text, secondary]}>{t('garmin.intro')}</Text>
@@ -243,20 +246,18 @@ export function GarminConnector() {
           </View>
           <RowDivider />
         </>
-      )}
+      ) : null}
       {connected ? (
         <View style={styles.content}>
           <StatusLine tone="success" message={connectedLine}>
             <Text style={{ color: palette.textPrimary }}>{connectedLine}</Text>
           </StatusLine>
-          {garminOnly ? null : (
-            <Button
-              label={t('garmin.disconnect')}
-              variant="destructive"
-              onPress={askDisconnect}
-              testID="garmin-disconnect"
-            />
-          )}
+          <Button
+            label={t('garmin.disconnect')}
+            variant="destructive"
+            onPress={askDisconnect}
+            testID="garmin-disconnect"
+          />
         </View>
       ) : (
         <View style={styles.content}>

@@ -17,7 +17,6 @@ import { PaperProvider } from 'react-native-paper';
 import type { FfiSectionPerformanceData } from 'veloqrs';
 import { sectionCardInHost } from '../__shared__/sectionCardInHost';
 import { viewOffered } from '../__shared__/performanceViewMenu';
-import { useDebugStore } from '@/features/settings/light';
 
 const SectionDetailScreen = sectionCardInHost();
 
@@ -305,11 +304,12 @@ describe('section page efficiency card', () => {
     sectionName: 'Quarry climb',
     sportType: 'Ride',
     points: [
-      { date: NOW - 3 * DAY, paceSecsPerKm: 300, avgHr: 150, hrPaceRatio: 450 },
-      { date: NOW - 2 * DAY, paceSecsPerKm: 300, avgHr: 148, hrPaceRatio: 440 },
-      { date: NOW - DAY, paceSecsPerKm: 300, avgHr: 146, hrPaceRatio: 430 },
+      { date: NOW - 3 * DAY, paceSecsPerKm: 300, avgHr: 150, hrAtReferencePace: 450 },
+      { date: NOW - 2 * DAY, paceSecsPerKm: 300, avgHr: 148, hrAtReferencePace: 440 },
+      { date: NOW - DAY, paceSecsPerKm: 300, avgHr: 146, hrAtReferencePace: 430 },
     ],
-    trendSlope: -10,
+    hrChangeIntervalBpm: 2,
+    effortsNeeded: 0,
     direction: 0,
     hrChangeBpm: -4,
     effortCount: 3,
@@ -330,10 +330,7 @@ describe('section page efficiency card', () => {
     };
   });
 
-  afterEach(() => useDebugStore.setState({ experimentalFeatures: {} }));
-
-  vaultIt('draws the efficiency card under best efforts while its switch is on', async () => {
-    useDebugStore.setState({ experimentalFeatures: { efficiencyTrends: true } });
+  vaultIt('draws the efficiency card under best efforts, unlabelled', async () => {
     const screen = await openSection();
 
     const order = testIdsInOrder(screen.toJSON());
@@ -341,12 +338,6 @@ describe('section page efficiency card', () => {
     const efficiency = order.indexOf('section-efficiency-card');
     expect(efforts).toBeGreaterThan(-1);
     expect(efficiency).toBeGreaterThan(efforts);
-  });
-
-  vaultIt('draws the efficiency card nowhere while its switch is off', async () => {
-    const screen = await openSection();
-
-    expect(screen.getByTestId('section-best-efforts')).toBeTruthy();
-    expect(screen.queryByTestId('section-efficiency-card')).toBeNull();
+    expect(screen.queryByTestId('section-efficiency-experimental')).toBeNull();
   });
 });

@@ -1,0 +1,163 @@
+/**
+ * Scenario: a lifter taps a set's number in the live strength list and edits it in a sheet.
+ *
+ * Expected behaviour: a stepper tap reaches the engine at once, typed digits reach it once when
+ * the sheet closes, whichever way it closes, and the sheet settles so the list re-reads.
+ */
+import React from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import type { FfiLiveStrengthSession } from 'veloqrs';
+
+import StrengthSetSheet from '@/app/sheets/strength-set';
+import { openSheet } from '@/shared/app/sheetRequest';
+
+jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
+
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+let mockParams: { request?: string } = {};
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  router: {
+    push: (...a: unknown[]) => mockPush(...a),
+    canGoBack: () => true,
+    back: () => mockBack(),
+  },
+  useLocalSearchParams: () => mockParams,
+}));
+
+jest.mock('@expo/vector-icons', () =>
+  require('@/__tests__/__shared__/setupStandIns').vectorIconsStandIn()
+);
+
+jest.mock('react-i18next', () => ({
+  ...jest.requireActual('react-i18next'),
+  useTranslation: () => ({
+    t: (key: string, params?: Record<string, unknown>) =>
+      params ? `${key}:${Object.values(params).join(',')}` : key,
+    i18n: { language: 'en-GB' },
+  }),
+}));
+
+const { strength } = jest.requireMock('veloqrs') as { strength: Record<string, jest.Mock> };
+
+function liveSession(
+  set: Record<string, unknown>,
+  exercise: Record<string, unknown> = {}
+): FfiLiveStrengthSession {
+  return {
+    id: 'live-1',
+    weightUnit: 0,
+    begun: true,
+    exercises: [
+      {
+        category: 0,
+        name: 1,
+        labelKey: 'bench_press',
+        displayName: 'Bench Press',
+        equipment: 'barbell',
+        oneSided: false,
+        weighted: true,
+        timed: false,
+        sets: [{ warmUp: false, done: false, needsValue: false, ...set }],
+        ...exercise,
+      },
+    ],
+    groups: [],
+    currentExercise: 0,
+    currentSet: 0,
+    notes: [],
+  } as unknown as FfiLiveStrengthSession;
+}
+
+async function open(session: FfiLiveStrengthSession, field: 'weight' | 'reps' | 'time' = 'reps') {
+  strength.getLiveStrengthSession.mockReturnValue(session);
+  strength.editLiveStrengthSession.mockReturnValue({ session, carriedTo: [] });
+  const result = openSheet('sheets/strength-set', { exercise: 0, set: 0, field });
+  mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
+  const view = await render(<StrengthSetSheet />);
+  return { result, view };
+}
+
+const type = (...keys: string[]) => {
+  for (const key of keys) fireEvent.press(screen.getByTestId(`strength-set-key-${key}`));
+};
+
+const edits = () => strength.editLiveStrengthSession.mock.calls.map((call) => call[0]);
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  Object.values(strength).forEach((mock) => mock.mockReset());
+});
+
+describe('strength set sheet', () => {
+  it('sends one SetReps of 12 on Done and settles selected', async () => {
+    const { result } = await open(liveSession({ reps: 8, weightKg: 40, displayWeight: 40 }));
+    type('1', '2');
+    expect(edits()).toEqual([]);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-set-done'));
+    });
+    expect(edits()).toEqual([
+      expect.objectContaining({ kind: 'SetReps', exercise: 0, set: 0, value: 12 }),
+    ]);
+    await expect(result).resolves.toEqual({ kind: 'selected', value: true });
+  });
+
+  it('sends a stepper tap at once', async () => {
+    await open(liveSession({ reps: 8, weightKg: 40, displayWeight: 40 }), 'weight');
+    fireEvent.press(screen.getByTestId('strength-set-plus'));
+    expect(edits()).toEqual([
+      expect.objectContaining({ kind: 'StepWeight', exercise: 0, set: 0, value: 1 }),
+    ]);
+  });
+
+  it('sends one SetReps of 60 when closed by Back after typing 6, 0', async () => {
+    const { result, view } = await open(liveSession({ reps: 8, weightKg: 40, displayWeight: 40 }));
+    type('6', '0');
+    await act(async () => {
+      view.unmount();
+    });
+    expect(edits()).toEqual([
+      expect.objectContaining({ kind: 'SetReps', exercise: 0, set: 0, value: 60 }),
+    ]);
+    await expect(result).resolves.toEqual({ kind: 'cancelled' });
+  });
+
+  it('keeps the sheet open with the field error when the engine refuses on Done', async () => {
+    const { result } = await open(liveSession({ reps: 8, weightKg: 40, displayWeight: 40 }));
+    strength.editLiveStrengthSession.mockImplementation(() => {
+      throw new Error('refused');
+    });
+    type('9');
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-set-done'));
+    });
+    expect(screen.getByTestId('strength-set-error')).toBeTruthy();
+    expect(mockBack).not.toHaveBeenCalled();
+    let settled = false;
+    result.then(() => (settled = true));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+  });
+
+  it('sends typed digits when the field is switched, once', async () => {
+    await open(liveSession({ reps: 8, weightKg: 40, displayWeight: 40 }));
+    type('5');
+    fireEvent.press(screen.getByTestId('strength-set-field-weight'));
+    expect(edits()).toEqual([
+      expect.objectContaining({ kind: 'SetReps', exercise: 0, set: 0, value: 5 }),
+    ]);
+  });
+
+  it('types a held time from the right, 1, 3, 0 reading 1:30', async () => {
+    await open(liveSession({ durationSecs: 30 }, { weighted: false, timed: true }), 'time');
+    type('1', '3', '0');
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-set-done'));
+    });
+    expect(edits()).toEqual([
+      expect.objectContaining({ kind: 'SetDuration', exercise: 0, set: 0, value: 90 }),
+    ]);
+  });
+});

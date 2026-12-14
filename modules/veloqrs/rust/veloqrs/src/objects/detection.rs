@@ -1,5 +1,5 @@
-use super::error::{VeloqError, with_engine, with_reader};
 use super::start::{FfiStartOutcome, FfiStartResult};
+use crate::error::{VeloqError, with_engine, with_reader};
 use crate::persistence::attempts::{Claim, ClaimGuard, JobKey, Release, now_ms};
 use crate::persistence::persistent_engine_ffi::SECTION_DETECTION_HANDLE;
 use crate::persistence::sections::DetectionRefusal;
@@ -1076,7 +1076,7 @@ impl DetectionManager {
     /// counted against the persisted processed set, and it is what a resting
     /// row on the jobs screen rests on.
     pub fn awaiting_count(&self) -> Result<u32, VeloqError> {
-        let owed = crate::objects::error::with_reader(
+        let owed = crate::error::with_reader(
             crate::persistence::sections::pooled::activities_awaiting_detection,
         )?
         .map_err(|e| VeloqError::database(format!("{}", e)))?;

@@ -8,10 +8,8 @@
 //! athlete's connector order; [`PRECEDENCE`] is the default.
 //!
 //! Pure: no connection, no clock. A resolved day's `updated_at` is the newest
-//! stamp among the rows it used, so resolving again with nothing changed
-//! gives the same stamp.
-
-#![cfg_attr(not(test), expect(dead_code, reason = "the wellness writers call it"))]
+//! stamp among the rows it used, or among every row of a day no row gives a
+//! value, so resolving again with nothing changed gives the same stamp.
 
 use serde_json::Value;
 
@@ -42,6 +40,14 @@ impl Source {
             Source::Files => FfiSourceKind::Files.as_str(),
             Source::Veloq => "veloq",
         }
+    }
+}
+
+impl Source {
+    /// The connector kind a stored word names, `None` for Veloq's own
+    /// computed figures and for a word this build does not know.
+    pub(crate) fn kind_of_word(word: Option<&str>) -> Option<FfiSourceKind> {
+        word.and_then(FfiSourceKind::parse)
     }
 }
 
@@ -96,6 +102,16 @@ pub(crate) const PRECEDENCE: &[(Group, &[Source])] = &[
     (Group::SelfReport, &[Source::Intervals]),
 ];
 
+/// The connector order an athlete who never reordered has: the default of
+/// every group's [`PRECEDENCE`] read as one list.
+pub(crate) const DEFAULT_CONNECTORS: [Source; 5] = [
+    Source::Intervals,
+    Source::Garmin,
+    Source::HealthConnect,
+    Source::AppleHealth,
+    Source::Files,
+];
+
 /// The order sources are tried in, per group.
 #[derive(Debug, Clone)]
 pub(crate) struct Order(Vec<(Group, Vec<Source>)>);
@@ -112,6 +128,32 @@ impl Default for Order {
 }
 
 impl Order {
+    /// The order the athlete's connector list gives. Each group tries the
+    /// connectors it takes in the listed order, those the list leaves out
+    /// after them in the default order. Veloq's own figures stay last
+    /// whatever the list. `exclusive` takes the connector's rows alone, so a
+    /// group that connector does not serve resolves empty, Veloq's own
+    /// figures aside.
+    pub(crate) fn from_connectors(connectors: &[Source], exclusive: Option<Source>) -> Self {
+        let groups = PRECEDENCE.iter().map(|(group, defaults)| {
+            let takes = |s: &Source| *s != Source::Veloq && defaults.contains(s);
+            let mut sources: Vec<Source> = Vec::new();
+            for s in connectors.iter().chain(defaults.iter()) {
+                if takes(s) && !sources.contains(s) {
+                    sources.push(*s);
+                }
+            }
+            if let Some(only) = exclusive {
+                sources.retain(|s| *s == only);
+            }
+            if defaults.contains(&Source::Veloq) {
+                sources.push(Source::Veloq);
+            }
+            (*group, sources)
+        });
+        Order(groups.collect())
+    }
+
     /// The sources tried for `group`, first to last.
     pub(crate) fn of(&self, group: Group) -> &[Source] {
         self.0
@@ -121,6 +163,10 @@ impl Order {
     }
 
     /// This order with `group` tried in `sources` instead.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the athlete's connector order calls it")
+    )]
     pub(crate) fn with(mut self, group: Group, sources: &[Source]) -> Self {
         match self.0.iter_mut().find(|(g, _)| *g == group) {
             Some(entry) => entry.1 = sources.to_vec(),
@@ -199,7 +245,8 @@ pub(crate) struct ResolvedDay {
     /// The intervals.icu body, with Veloq's cycling eFTP entry when eFTP
     /// resolves to Veloq.
     pub raw: Option<String>,
-    /// The newest `updated_at` among the rows the day used.
+    /// The newest `updated_at` among the rows the day used, or among all of
+    /// them when it used none.
     pub updated_at: i64,
 }
 
@@ -341,12 +388,17 @@ pub(crate) fn resolve_day(day: &DaySources, order: &Order) -> Option<ResolvedDay
     }
     out.self_report_from = from(at);
 
-    if let Some(i) = rows
-        .iter()
-        .position(|r| r.source == Source::Intervals && r.raw.is_some())
+    // intervals.icu's row is the day as served, its body and its empty values
+    // included, so the day is as new as that row even where it gave no group.
+    if let Some(i) = rows.iter().position(|r| r.source == Source::Intervals)
         && !used.contains(&i)
     {
         used.push(i);
+    }
+    // A day only empty rows hold uses none of them, and is as new as the
+    // newest, so its stamp never comes from the clock.
+    if used.is_empty() {
+        used.extend(0..rows.len());
     }
     out.updated_at = used.iter().map(|&i| rows[i].updated_at).max().unwrap_or(0);
     Some(out)

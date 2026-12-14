@@ -1,0 +1,192 @@
+//! The order the athlete gives the library's connectors, and the one
+//! connector they may take wellness from alone.
+//!
+//! The one owner of both. They are two settings the record backup carries:
+//! the connectors in order, and the connector wellness comes from only.
+//! `wellness_resolve` is given the result as its [`Order`]; changing either
+//! resolves every wellness day again from the rows each source holds, so
+//! switching back gives back the days it had.
+
+use rusqlite::{Connection, Result as SqlResult};
+
+use super::library::sources::{self, FfiSourceKind};
+use super::settings::setting_from;
+use super::wellness_resolve::{DEFAULT_CONNECTORS, Order, Source};
+use super::wellness_store::{in_savepoint, resolve_all};
+
+/// The connectors in the athlete's order, a JSON list of source words.
+pub(crate) const ORDER_KEY: &str = "__wellness_connector_order";
+/// The one connector wellness comes from, as its source word. Absent when
+/// the order decides.
+pub(crate) const EXCLUSIVE_KEY: &str = "__wellness_exclusive";
+
+/// The connectors the athlete orders and the one they chose, as the settings
+/// screen shows them.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiWellnessConnectors {
+    /// The connected connectors that serve wellness, the first winning where
+    /// two give the same figure.
+    pub order: Vec<FfiSourceKind>,
+    /// The connector wellness comes from alone, none when the order decides.
+    pub exclusive: Option<FfiSourceKind>,
+}
+
+/// The connector a source kind is, none for a kind that serves no wellness.
+fn connector(kind: FfiSourceKind) -> Option<Source> {
+    match kind {
+        FfiSourceKind::Intervals => Some(Source::Intervals),
+        FfiSourceKind::Garmin => Some(Source::Garmin),
+        FfiSourceKind::HealthConnect => Some(Source::HealthConnect),
+        FfiSourceKind::AppleHealth => Some(Source::AppleHealth),
+        FfiSourceKind::Files => Some(Source::Files),
+        FfiSourceKind::Phone => None,
+    }
+}
+
+fn kind_of(source: Source) -> Option<FfiSourceKind> {
+    DEFAULT_CONNECTORS
+        .contains(&source)
+        .then(|| FfiSourceKind::parse(source.as_str()))
+        .flatten()
+}
+
+fn stored_order(conn: &Connection) -> SqlResult<Vec<Source>> {
+    let words: Vec<String> = setting_from(conn, ORDER_KEY)?
+        .and_then(|json| serde_json::from_str(&json).ok())
+        .unwrap_or_default();
+    let mut order: Vec<Source> = Vec::new();
+    for source in words
+        .iter()
+        .filter_map(|word| FfiSourceKind::parse(word))
+        .filter_map(connector)
+    {
+        if !order.contains(&source) {
+            order.push(source);
+        }
+    }
+    Ok(order)
+}
+
+/// The exclusive connector, when it is still connected. One that was removed
+/// would leave every day empty, so it reads as none.
+fn stored_exclusive(conn: &Connection) -> SqlResult<Option<FfiSourceKind>> {
+    let Some(kind) = setting_from(conn, EXCLUSIVE_KEY)?
+        .as_deref()
+        .and_then(FfiSourceKind::parse)
+    else {
+        return Ok(None);
+    };
+    Ok((connector(kind).is_some() && sources::is_enabled(conn, kind)?).then_some(kind))
+}
+
+/// The order the resolver tries sources in.
+pub(crate) fn resolver_order(conn: &Connection) -> SqlResult<Order> {
+    let exclusive = stored_exclusive(conn)?.and_then(connector);
+    Ok(Order::from_connectors(&stored_order(conn)?, exclusive))
+}
+
+/// The order a library's sources answer a threshold in before the athlete
+/// gives one: intervals.icu, Garmin, the files, then the phone's.
+const THRESHOLD_DEFAULT: [FfiSourceKind; 6] = [
+    FfiSourceKind::Intervals,
+    FfiSourceKind::Garmin,
+    FfiSourceKind::Files,
+    FfiSourceKind::Phone,
+    FfiSourceKind::HealthConnect,
+    FfiSourceKind::AppleHealth,
+];
+
+/// The sources in the order a threshold is taken from them: the athlete's
+/// connector order, then every kind it leaves out in the default order. A
+/// removed source keeps its place, since its figures went with it. A failed
+/// read answers the default order.
+pub(crate) fn threshold_order(conn: &Connection) -> Vec<FfiSourceKind> {
+    let stored = stored_order(conn).unwrap_or_else(|e| {
+        log::warn!("veloqrs: [thresholds] connector order read failed: {e}");
+        Vec::new()
+    });
+    let mut order: Vec<FfiSourceKind> = Vec::new();
+    for kind in stored
+        .into_iter()
+        .filter_map(kind_of)
+        .chain(THRESHOLD_DEFAULT)
+    {
+        if !order.contains(&kind) {
+            order.push(kind);
+        }
+    }
+    order
+}
+
+/// The connected connectors in the athlete's order, which later ones follow
+/// in the default order, and the exclusive choice.
+pub fn connectors(conn: &Connection) -> SqlResult<FfiWellnessConnectors> {
+    let stored = stored_order(conn)?;
+    let ranked: Vec<Source> = stored
+        .iter()
+        .chain(DEFAULT_CONNECTORS.iter())
+        .copied()
+        .collect();
+    let mut order: Vec<FfiSourceKind> = Vec::new();
+    for source in ranked {
+        if let Some(kind) = kind_of(source)
+            && !order.contains(&kind)
+            && sources::is_enabled(conn, kind)?
+        {
+            order.push(kind);
+        }
+    }
+    Ok(FfiWellnessConnectors {
+        order,
+        exclusive: stored_exclusive(conn)?,
+    })
+}
+
+/// Write one setting inside the savepoint the caller holds, which the
+/// settings writer's own transaction could not nest in.
+fn write(conn: &Connection, key: &str, value: &str) -> SqlResult<()> {
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at)
+         VALUES (?1, ?2, strftime('%s', 'now'))
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+                                        updated_at = excluded.updated_at",
+        [key, value],
+    )?;
+    Ok(())
+}
+
+/// Store the athlete's order and choice, and resolve every wellness day
+/// again. A kind that serves no wellness is left out, and a choice that is
+/// not connected is cleared.
+pub fn set_connectors(
+    conn: &Connection,
+    order: &[FfiSourceKind],
+    exclusive: Option<FfiSourceKind>,
+) -> SqlResult<()> {
+    let words: Vec<&str> = order
+        .iter()
+        .filter(|kind| connector(**kind).is_some())
+        .map(|kind| kind.as_str())
+        .collect();
+    let json = serde_json::to_string(&words)
+        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    let exclusive = match exclusive {
+        Some(kind) if connector(kind).is_some() && sources::is_enabled(conn, kind)? => Some(kind),
+        _ => None,
+    };
+    in_savepoint(conn, "wellness_connectors", |conn| {
+        write(conn, ORDER_KEY, &json)?;
+        match exclusive {
+            Some(kind) => write(conn, EXCLUSIVE_KEY, kind.as_str())?,
+            None => {
+                conn.execute("DELETE FROM settings WHERE key = ?1", [EXCLUSIVE_KEY])?;
+            }
+        }
+        resolve_all(conn).map(|_| ())
+    })
+}
+
+#[cfg(test)]
+#[path = "tests/wellness_order.rs"]
+mod tests;

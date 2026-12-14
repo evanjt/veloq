@@ -120,11 +120,20 @@ impl Pass {
 }
 
 /// Whether the ride's stored track and series were read from its kept
-/// original: a row keyed on its source or recorded here was stored from it, and
-/// a synced row whose file's track stood in for the download holds the file's.
+/// original: a ride a file, Garmin or the phone holds, with an original kept,
+/// was stored from it, and a synced row whose file's track stood in for the
+/// download holds the file's.
 fn parts_from_original(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
-    use crate::persistence::origin::{LOCAL_KEY_PREFIX, SOURCE_KEY_PREFIX};
-    if id.starts_with(SOURCE_KEY_PREFIX) || id.starts_with(LOCAL_KEY_PREFIX) {
+    use crate::persistence::ride_sources::{FILE, GARMIN, PHONE};
+    let held_with_original: bool = conn
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM ride_sources rs
+                             WHERE rs.activity_id = ?1 AND rs.gone_at IS NULL
+                               AND rs.kind IN (?2, ?3, ?4))
+                AND EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = ?1)",
+        )?
+        .query_row(params![id, FILE, GARMIN, PHONE], |row| row.get(0))?;
+    if held_with_original {
         return Ok(true);
     }
     Ok(conn
@@ -241,6 +250,7 @@ fn from_pack(
                     kind: kind.clone(),
                     data,
                     data2: None,
+                    lists: None,
                 },
             )
         }
@@ -527,7 +537,7 @@ pub fn start_pass() -> crate::objects::FfiStartOutcome {
 fn spawn_pass() -> crate::objects::FfiStartOutcome {
     use crate::objects::FfiStartOutcome;
     use std::sync::atomic::Ordering;
-    let owed = crate::objects::error::with_reader(|conn| {
+    let owed = crate::error::with_reader(|conn| {
         Ok::<_, rusqlite::Error>(
             part_repairs::owed_count(conn)? > 0
                 || part_repairs::has_notes(conn)
@@ -577,7 +587,7 @@ fn spawn_pass() -> crate::objects::FfiStartOutcome {
         RUNNING.store(false, Ordering::SeqCst);
         // A note taken after the last batch wrote its notes found the pass
         // running and started nothing, so it is picked up here.
-        let noted = crate::objects::error::with_reader(|conn| {
+        let noted = crate::error::with_reader(|conn| {
             Ok::<_, rusqlite::Error>(part_repairs::has_notes(conn))
         });
         if matches!(noted, Ok(Ok(true))) && crate::persistence::engine_install() == install {

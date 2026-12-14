@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { Chart } from '../charts/Chart';
 import { zoneColour } from '../charts/colours';
 import { settledNow } from '../fitness';
-import { totalClock, dayText, plainNumber } from '../format';
+import { totalClock, dayText, monthText, plainNumber } from '../format';
 import { go } from '../router';
 import { THRESHOLDS_SCREEN } from '../settings';
 import { Reading } from '../shell/StatePanes';
@@ -130,7 +130,7 @@ function Body({
   choices: ZonesChoices;
   window: Window;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [opened, setOpened] = useState<number | null>(null);
   const count = Math.max(series.names.length, ...series.buckets.map((b) => b.seconds.length), 0);
   if (count === 0) return <NoZones />;
@@ -140,14 +140,7 @@ function Body({
   );
   const share = choices.mode === 'share';
   const categories = series.buckets.map((bucket) =>
-    choices.bucket === 'month'
-      ? new Date(bucket.startTs * 1000).toLocaleDateString(i18n.language, {
-          // true-instant: wall-clock digits stored as UTC, read in UTC
-          month: 'short',
-          year: 'numeric',
-          timeZone: 'UTC',
-        })
-      : dayText(bucket.startTs)
+    choices.bucket === 'month' ? monthText(bucket.startTs) : dayText(bucket.startTs)
   );
   const bucketName = t(
     choices.bucket === 'month' ? 'connectPage.zones.month' : 'connectPage.zones.week'

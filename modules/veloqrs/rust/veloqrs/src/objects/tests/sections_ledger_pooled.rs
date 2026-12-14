@@ -29,7 +29,7 @@ fn test_section_raw_writer_held() {
     let (_tmp, sections) = empty_engine("section_reference_under_writer.db");
     let _ = &sections;
     let row = read_while_writer_holds(|| {
-        super::super::error::with_reader(|conn| {
+        crate::error::with_reader(|conn| {
             crate::persistence::sections::queries::pooled::section_raw(conn, "s1")
         })
         .unwrap()
@@ -189,7 +189,7 @@ fn test_ledger_reads_match_the_engine() {
     let _guard = serial_global_state();
     let (_tmp, sections, id) = seeded_catalogue();
 
-    let pooled_line = super::super::error::with_reader(|conn| {
+    let pooled_line = crate::error::with_reader(|conn| {
         crate::persistence::sections::pooled::section_polyline(conn, &id)
     })
     .unwrap();
@@ -197,7 +197,7 @@ fn test_ledger_reads_match_the_engine() {
     let locked_line = crate::with_persistent_engine(|e| e.get_section_polyline(&id)).unwrap();
     assert_eq!(pooled_line, locked_line);
 
-    let pooled_row = super::super::error::with_reader(|conn| {
+    let pooled_row = crate::error::with_reader(|conn| {
         crate::persistence::sections::queries::pooled::section_raw(conn, &id)
     })
     .unwrap()

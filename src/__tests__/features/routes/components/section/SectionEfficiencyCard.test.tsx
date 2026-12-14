@@ -30,7 +30,7 @@ function point(ratio: number, date = 1) {
     date,
     paceSecsPerKm: 240,
     avgHr: 150,
-    hrPaceRatio: ratio,
+    hrAtReferencePace: ratio,
   };
 }
 
@@ -40,7 +40,8 @@ function trend(overrides: Partial<EfficiencyTrend> = {}): EfficiencyTrend {
     sectionName: 'Church Hill',
     sportType: 'Ride',
     points: [point(0.64, DAY), point(0.62, 2 * DAY), point(0.59, 3 * DAY)],
-    trendSlope: -0.0004,
+    hrChangeIntervalBpm: 2,
+    effortsNeeded: 0,
     direction: 0,
     hrChangeBpm: -6.2,
     effortCount: 3,
@@ -84,7 +85,7 @@ vaultIt('titles the card as a heading', async () => {
   expect(getByRole('header', { name: 'sections.aerobicEfficiency' })).toBeTruthy();
 });
 
-it('hands the sparkline every effort at its date, a lower ratio drawn higher', async () => {
+it('hands the sparkline every effort at its date, a lower heart rate drawn higher', async () => {
   const { UNSAFE_getByProps } = await render(
     <SectionEfficiencyCard
       trend={trend({ points: [point(0.64, 0), point(0.62, DAY), point(0.59, 31 * DAY)] })}
@@ -149,27 +150,37 @@ describe.each([false, true])('an improving trend, dark %s', (isDark) => {
     expect(series).not.toBe(verdictColor('positive', isDark));
   });
 
-  it('states the verdict in words on a badge', async () => {
+  it('states the measured change on the badge, not a judgement of it', async () => {
     const tree = await drawn();
 
-    expect(tree.getByTestId('section-efficiency-verdict')).toHaveTextContent(
-      'sections.efficiencyVerdictImproving'
-    );
+    expect(tree.getByTestId('section-efficiency-verdict')).toHaveTextContent('-6 bpm');
   });
 });
 
 it.each([
-  [1, 'sections.efficiencyVerdictFlat'],
-  [2, 'sections.efficiencyVerdictWorsening'],
-])('states direction %s on the badge as %s', async (direction, word) => {
+  [1, -1.2, 'sections.efficiencyVerdictFlat'],
+  [2, 6.2, '+6 bpm'],
+])('states direction %s on the badge as %s', async (direction, hrChangeBpm, word) => {
   const { getByTestId } = await render(
-    <SectionEfficiencyCard trend={trend({ direction })} isDark={false} />
+    <SectionEfficiencyCard trend={trend({ direction, hrChangeBpm })} isDark={false} />
   );
 
   expect(getByTestId('section-efficiency-verdict')).toHaveTextContent(word);
 });
 
-it('prints the lowest and highest ratio and says a lower ratio is drawn higher', async () => {
+it('says how many more efforts it needs and draws no badge while it has too few', async () => {
+  const { getByTestId, queryByTestId } = await render(
+    <SectionEfficiencyCard trend={trend({ direction: 1, effortsNeeded: 2 })} isDark={false} />
+  );
+
+  expect(getByTestId('section-efficiency-detail').props.children).toBe(
+    'sections.aerobicEfficiencyTooFew:2'
+  );
+  expect(queryByTestId('section-efficiency-verdict')).toBeNull();
+  expect(getByTestId('section-efficiency-chart')).toBeTruthy();
+});
+
+it('prints the lowest and highest heart rate and says a lower one is drawn higher', async () => {
   const { getByTestId } = await render(
     <SectionEfficiencyCard
       trend={trend({ points: [point(141.4, DAY), point(150.6, 2 * DAY), point(138.2, 3 * DAY)] })}

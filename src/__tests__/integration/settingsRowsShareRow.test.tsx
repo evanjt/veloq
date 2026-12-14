@@ -187,12 +187,17 @@ describe('chevrons on the settings screens', () => {
     expectOnlyRowChevrons(await render(<RecordingSettingsScreen />), 1);
   });
 
-  vaultIt('draws the shared chevron on the data field tile slot rows', async () => {
+  // The data fields are drawn as the recording screen's tile grid rather than as a list of rows,
+  // and a tile wears no chevron.
+  vaultIt('draws no chevron on the data field tile grid, each cell a full tap target', async () => {
     const tree = await render(<RecordingDataFieldsScreen />);
-    const tileSlots = tree.queryAllByTestId(/^settings-tile-(?!remove-)/).length;
-    const addRows = tree.queryAllByTestId(/^settings-add-/).length;
-    expect(tileSlots).toBeGreaterThan(0);
-    expectOnlyRowChevrons(tree, tileSlots + addRows);
+    const cells = [
+      ...tree.queryAllByTestId(/^settings-tile-(?!remove-)/),
+      ...tree.queryAllByTestId(/^settings-add-/),
+    ];
+    expect(cells.length).toBeGreaterThan(0);
+    for (const cell of cells) expect(rootStyle(cell).minHeight).toBe(layout.minTapTarget);
+    expectOnlyRowChevrons(tree, 0);
   });
 
   vaultIt(

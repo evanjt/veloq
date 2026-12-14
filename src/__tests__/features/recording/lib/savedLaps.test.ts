@@ -5,10 +5,11 @@
  *
  * Expected behaviour: store laps are moved onto the saved window and clipped at its
  * edges, and a closing lap is added after the last press, or the one lap over the
- * whole ride when none was pressed.
+ * whole ride when none was pressed. The engine's writer summarises each lap from
+ * the samples its bounds name.
  */
 
-import { rebaseLaps, summariseLap, withClosingLap } from '@/features/recording/lib/savedLaps';
+import { rebaseLaps, withClosingLap } from '@/features/recording/lib/savedLaps';
 import type { RecordingLap, RecordingStreams } from '@/types';
 
 const EMPTY_STREAMS: RecordingStreams = {
@@ -34,35 +35,9 @@ function pressed(overrides: Partial<RecordingLap>): RecordingLap {
     startIndex: 0,
     endIndex: 0,
     movingEndTime: 0,
-    distance: 0,
-    avgSpeed: 0,
-    avgHeartrate: null,
-    avgPower: null,
-    avgCadence: null,
     ...overrides,
   };
 }
-
-describe('summariseLap', () => {
-  const bounds = {
-    index: 0,
-    startTime: 0,
-    endTime: 10,
-    startIndex: 1,
-    endIndex: 1,
-    movingEndTime: 10,
-  };
-
-  it('divides the lap distance by its moving time', () => {
-    const streams = makeStreams({ time: [0, 10], distance: [0, 100] });
-    expect(summariseLap(streams, bounds, 0).avgSpeed).toBe(10);
-  });
-
-  it.each([NaN, Infinity])('reads zero speed for a lap whose distance is %p', (distance) => {
-    const streams = makeStreams({ time: [0, 10], distance: [0, distance] });
-    expect(summariseLap(streams, bounds, 0).avgSpeed).toBe(0);
-  });
-});
 
 describe('withClosingLap', () => {
   it('adds a lap from the last press to the end, over moving time', () => {
@@ -78,9 +53,6 @@ describe('withClosingLap', () => {
           endTime: 10,
           endIndex: 1,
           movingEndTime: 10,
-          distance: 100,
-          avgSpeed: 10,
-          avgHeartrate: 130,
         }),
       ],
       10
@@ -94,9 +66,6 @@ describe('withClosingLap', () => {
       startIndex: 2,
       endIndex: 3,
       movingEndTime: 20,
-      distance: 100,
-      avgSpeed: 10,
-      avgHeartrate: 160,
     });
   });
 
@@ -109,20 +78,18 @@ describe('withClosingLap', () => {
       startIndex: 0,
       endIndex: 1,
       movingEndTime: 10,
-      distance: 100,
-      avgSpeed: 10,
     });
   });
 
   it('writes one empty lap for a recording with no sample', () => {
     const laps = withClosingLap(EMPTY_STREAMS, [], 0);
     expect(laps).toHaveLength(1);
-    expect(laps[0]).toMatchObject({ startTime: 0, endTime: 0, distance: 0, avgSpeed: 0 });
+    expect(laps[0]).toMatchObject({ startTime: 0, endTime: 0, startIndex: 0, endIndex: -1 });
   });
 
   it('adds nothing when the last press is at the end of the ride', () => {
     const streams = makeStreams({ time: [0, 10], distance: [0, 100] });
-    const last = pressed({ endTime: 10, endIndex: 1, movingEndTime: 10, distance: 100 });
+    const last = pressed({ endTime: 10, endIndex: 1, movingEndTime: 10 });
     expect(withClosingLap(streams, [last], 0)).toEqual([last]);
   });
 
@@ -130,7 +97,6 @@ describe('withClosingLap', () => {
     const streams = makeStreams({ time: [0, 10], distance: [0, 100] });
     const [lap] = withClosingLap(streams, [], 50);
     expect(lap?.movingEndTime).toBe(0);
-    expect(lap?.avgSpeed).toBe(0);
   });
 });
 
@@ -138,7 +104,7 @@ describe('rebaseLaps', () => {
   it('keeps the first lap at its original end after a 25-second first fix', () => {
     const streams = makeStreams({ time: [0, 575], distance: [0, 1000] });
     const rebased = rebaseLaps(
-      [pressed({ endTime: 600, endIndex: 1, movingEndTime: 600, distance: 1000 })],
+      [pressed({ endTime: 600, endIndex: 1, movingEndTime: 600 })],
       streams,
       25,
       0,
@@ -147,13 +113,7 @@ describe('rebaseLaps', () => {
     const [lap] = withClosingLap(streams, rebased, 0);
 
     expect(rebased).toHaveLength(1);
-    expect(lap).toMatchObject({
-      startTime: 0,
-      endTime: 575,
-      avgHeartrate: null,
-      avgPower: null,
-      avgCadence: null,
-    });
+    expect(lap).toMatchObject({ startTime: 0, endTime: 575, startIndex: 0, endIndex: 1 });
   });
 
   it.each([
@@ -162,37 +122,31 @@ describe('rebaseLaps', () => {
       from: 0,
       to: 4,
       expectedEnds: [35, 40],
-      expectedDistances: [150, 150],
       expectedIndices: [
         [0, 2],
         [3, 3],
       ],
-      expectedHeartRates: [140, 160],
     },
     {
       base: 65,
       from: 3,
       to: 5,
       expectedEnds: [25],
-      expectedDistances: [100],
       expectedIndices: [[0, 1]],
-      expectedHeartRates: [160],
     },
     {
       base: 45,
       from: 2,
       to: 4,
       expectedEnds: [15, 20],
-      expectedDistances: [0, 150],
       expectedIndices: [
         [0, 0],
         [1, 1],
       ],
-      expectedHeartRates: [null, 160],
     },
   ])(
     'rebases and clips saved laps at $base seconds',
-    ({ base, from, to, expectedEnds, expectedDistances, expectedIndices, expectedHeartRates }) => {
+    ({ base, from, to, expectedEnds, expectedIndices }) => {
       const original = makeStreams({
         time: [25, 35, 45, 65, 90],
         distance: [0, 100, 150, 300, 400],
@@ -219,11 +173,6 @@ describe('rebaseLaps', () => {
           startIndex,
           endIndex,
           movingEndTime: endTime,
-          distance: 999,
-          avgSpeed: 999,
-          avgHeartrate: 999,
-          avgPower: 999,
-          avgCadence: 999,
         });
 
       const rebased = rebaseLaps(
@@ -237,8 +186,7 @@ describe('rebaseLaps', () => {
 
       const closed = withClosingLap(streams, rebased, 0);
       expect(closed.map((l) => l.endTime)).toEqual(expectedEnds);
-      expect(closed.map((l) => l.distance)).toEqual(expectedDistances);
-      expect(closed.map((l) => l.avgHeartrate)).toEqual(expectedHeartRates);
+      expect(closed.map((l) => [l.startIndex, l.endIndex])).toEqual(expectedIndices);
       expect(closed.at(-1)?.endTime).toBe(streams.time.at(-1));
       expect(closed.every((l) => l.startTime >= 0)).toBe(true);
     }
@@ -247,7 +195,7 @@ describe('rebaseLaps', () => {
   it('clips pauses crossing the trim and lap boundaries', () => {
     const streams = makeStreams({ time: [0, 10, 20, 40], distance: [0, 100, 200, 300] });
     const rebased = rebaseLaps(
-      [pressed({ endTime: 40, endIndex: 2, movingEndTime: 20, distance: 200, avgSpeed: 10 })],
+      [pressed({ endTime: 40, endIndex: 2, movingEndTime: 20 })],
       streams,
       20,
       0,
@@ -260,6 +208,5 @@ describe('rebaseLaps', () => {
 
     const moving = closed.map((l, i) => l.movingEndTime - (closed[i - 1]?.movingEndTime ?? 0));
     expect(moving).toEqual([10, 15]);
-    expect(closed.map((l) => Math.round(l.avgSpeed * 1000))).toEqual([20000, 6667]);
   });
 });

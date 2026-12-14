@@ -46,6 +46,10 @@ import {
 import { parse, write } from '../../../web/connect/router';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
+jest.mock('@/features/routes/hooks/useWellnessLinksShown', () => ({
+  useWellnessLinksShown: () => false,
+}));
+
 jest.mock('react-i18next', () =>
   require('../__shared__/moduleVariants').variants('react-i18next', [
     () => require('../__shared__/i18nMock').keysWithValues(),
@@ -327,7 +331,13 @@ async function sections(over: SectionsOver = {}) {
       searchQuery=""
       onSearchChange={jest.fn()}
       hiddenFilters={
-        over.hiddenFilters ?? { custom: false, auto: false, disabled: true, unaccepted: false }
+        over.hiddenFilters ?? {
+          custom: false,
+          auto: false,
+          disabled: true,
+          unaccepted: false,
+          wellnessLinks: false,
+        }
       }
       onHiddenFiltersChange={onHiddenFiltersChange}
       unacceptedAutoCount={over.unacceptedAutoCount ?? 0}
@@ -648,7 +658,13 @@ describe('catalogueListHeader', () => {
       const { onHiddenFiltersChange } = await sections({
         removedSectionCount: 2,
         customSectionCount: 1,
-        hiddenFilters: { custom: true, auto: false, disabled: false, unaccepted: false },
+        hiddenFilters: {
+          custom: true,
+          auto: false,
+          disabled: false,
+          unaccepted: false,
+          wellnessLinks: false,
+        },
       });
 
       expect(screen.getByTestId('sections-filters')).toHaveTextContent('routes.filtersCount');
@@ -659,6 +675,7 @@ describe('catalogueListHeader', () => {
         auto: false,
         disabled: true,
         unaccepted: false,
+        wellnessLinks: false,
       });
     });
 
@@ -910,7 +927,13 @@ vaultDescribe('RoutesListKeysOnly', () => {
         <PaperProvider>
           <SectionsListFiltersBar
             customCount={2}
-            hiddenFilters={{ custom: false, auto: false, disabled: true, unaccepted: false }}
+            hiddenFilters={{
+              custom: false,
+              auto: false,
+              disabled: true,
+              unaccepted: false,
+              wellnessLinks: false,
+            }}
             onFilterPress={onFilterPress}
             trueDisabledCount={1}
             unacceptedAutoCount={1}

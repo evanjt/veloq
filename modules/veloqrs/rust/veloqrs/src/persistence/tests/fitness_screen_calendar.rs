@@ -81,9 +81,7 @@ fn windows() -> FfiFitnessScreenWindows {
 fn library() -> PersistentEngine {
     let mut engine = PersistentEngine::in_memory().unwrap();
     // A window held back past the heatmap's cap, so the calendar draws the cap.
-    engine
-        .set_setting(crate::persistence::settings_keys::ATHLETE_ID, "i1")
-        .unwrap();
+    engine.sign_in_for_test("i1").unwrap();
     engine.record_activity_window("i1", "2024-01-01").unwrap();
     engine
         .set_activity_metrics(vec![
@@ -570,9 +568,7 @@ fn span_read(engine: &PersistentEngine) -> crate::FfiFitnessScreenData {
 /// An engine signed in to the athlete, holding activities back to `oldest`.
 fn signed_in(oldest: &str) -> PersistentEngine {
     let engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .set_setting(crate::persistence::settings_keys::ATHLETE_ID, ATHLETE)
-        .unwrap();
+    engine.sign_in_for_test(ATHLETE).unwrap();
     engine.record_activity_window(ATHLETE, oldest).unwrap();
     engine
 }
@@ -769,6 +765,18 @@ fn store_rows(engine: &mut PersistentEngine, rows: &[(&str, &str)]) {
         .unwrap();
 }
 
+/// Stored bodies with their metrics and no account, as demo mode seeds them.
+fn store_held_rows(engine: &mut PersistentEngine, rows: &[(&str, &str)]) {
+    let ts = |d: &str| day(d) + 9 * 3_600;
+    let bodies: Vec<_> = rows
+        .iter()
+        .map(|(id, d)| (id.to_string(), ts(d), "{}".to_string()))
+        .collect();
+    engine.upsert_activity_bodies_with_metrics(&bodies).unwrap();
+    let metrics = rows.iter().map(|(id, d)| at(id, d, 9, 3_600)).collect();
+    engine.set_activity_metrics(metrics).unwrap();
+}
+
 /// A signed-in engine whose census names `rows`, none of them downloaded.
 fn census_of(rows: &[(&str, &str)]) -> PersistentEngine {
     let mut engine = signed_in("2024-01-01");
@@ -899,6 +907,37 @@ fn no_stored_athlete_answers_not_fetched_and_no_trend() {
     assert!(no_trend(&week));
 }
 
+/// A library with no account owes nothing, so the week it holds no rides in
+/// is empty, not waiting on a download. Demo mode is such a library.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_library_with_no_account_answers_a_week_it_holds_nothing_of_as_empty() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    store_held_rows(&mut engine, &LAST_WEEK);
+
+    let week = week_read(&engine);
+
+    assert_eq!(week.previous_coverage, crate::RangeCoverage::Loaded);
+    assert_eq!(week.current_coverage, crate::RangeCoverage::Empty);
+    assert_eq!(week.current_stats.count, 0);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_library_with_no_account_compares_two_weeks_it_holds_whole() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    store_held_rows(&mut engine, &LAST_WEEK);
+    store_held_rows(&mut engine, &THIS_WEEK);
+
+    let week = week_read(&engine);
+
+    assert_eq!(week.current_coverage, crate::RangeCoverage::Loaded);
+    assert_eq!(week.previous_coverage, crate::RangeCoverage::Loaded);
+    let count = week.count.as_ref().expect("both weeks are whole");
+    assert_eq!(count.glyph, "↓");
+    assert_eq!(count.percent, Some(25));
+}
+
 // The season card's year and months to date. Today is Tuesday 3 March 2026.
 
 const LAST_YEAR: [(&str, &str); 3] = [
@@ -995,11 +1034,14 @@ fn insert_row(engine: &PersistentEngine, id: &str, intervals_id: Option<&str>) {
     engine
         .db
         .execute(
-            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, intervals_id)
-             VALUES (?1, 'Ride', 0, 0, 0, 0, ?2)",
-            rusqlite::params![id, intervals_id],
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+             VALUES (?1, 'Ride', 0, 0, 0, 0)",
+            rusqlite::params![id],
         )
         .unwrap();
+    if let Some(intervals_id) = intervals_id {
+        crate::persistence::ride_sources::link_intervals(&engine.db, id, intervals_id, 0).unwrap();
+    }
 }
 
 fn uncounted(engine: &PersistentEngine) -> u32 {

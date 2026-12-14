@@ -1,4 +1,8 @@
-import { initialiseDebugStore, useDebugStore } from '@/features/settings/stores/DebugStore';
+import {
+  experimentalFromStored,
+  initialiseDebugStore,
+  useDebugStore,
+} from '@/features/settings/stores/DebugStore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   useWhatsNewStore,
@@ -139,6 +143,15 @@ vaultDescribe('remainingStores', () => {
    * Each test dirties the shared singleton first, then reads a store built from a fresh
    * module registry, so what is asserted is the declaration and not leftover state.
    */
+
+  describe('experimentalFromStored', () => {
+    it.each(['{not json', '{"features":', '5', 'null', '"text"'])(
+      'reads a corrupt row %s as no choices and rewrites it',
+      (row) => {
+        expect(experimentalFromStored(row)).toEqual({ features: {}, rewrite: true });
+      }
+    );
+  });
 
   describe('declared defaults', () => {
     function freshState(path: string, hookName: string): Record<string, unknown> {
@@ -388,6 +401,22 @@ vaultDescribe('remainingStores', () => {
           expect(useWhatsNewStore.getState().tourState).toBeNull();
         });
       });
+    });
+  });
+});
+
+describe('experimentalFromStored', () => {
+  it.each(['{not json', '{"features":', 'null', '7'])(
+    'reads a stored row of %s as no choices, rewritten clean',
+    (stored) => {
+      expect(experimentalFromStored(stored)).toEqual({ features: {}, rewrite: true });
+    }
+  );
+
+  it('drops a choice for a feature that has left the experimental page, and rewrites the row', () => {
+    expect(experimentalFromStored('{"features":{"remoteLink":true}}')).toEqual({
+      features: {},
+      rewrite: true,
     });
   });
 });

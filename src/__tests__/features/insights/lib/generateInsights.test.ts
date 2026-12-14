@@ -2213,13 +2213,14 @@ describe('insightSectionSportIdentity', () => {
         sectionId: SECTION,
         sectionName: 'Cedar Hill',
         sportType,
-        points: [0.64, 0.62, 0.59, 0.58].map((hrPaceRatio) => ({
+        points: [0.64, 0.62, 0.59, 0.58].map((hrAtReferencePace) => ({
           date: 1,
           paceSecsPerKm: 240,
           avgHr: 150,
-          hrPaceRatio,
+          hrAtReferencePace,
         })),
-        trendSlope: -0.0004,
+        hrChangeIntervalBpm: 2,
+        effortsNeeded: 0,
         direction: EfficiencyDirection.Improving,
         hrChangeBpm: -6.2,
         effortCount: 12,

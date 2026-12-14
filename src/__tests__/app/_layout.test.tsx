@@ -185,7 +185,12 @@ jest.mock('@/shared/native/useSyncHealth', () =>
     [
       () => jest.requireActual('@/shared/native/useSyncHealth'),
       () => ({
-        useSyncHealth: () => ({ lastError: null, lastSuccessAt: null }),
+        useSyncHealth: () => ({
+          failed: [],
+          pausedUntilMs: null,
+          pausedSource: null,
+          lastSuccessAt: null,
+        }),
       }),
     ],
     1

@@ -381,6 +381,10 @@ describe('connectWebTokens', () => {
       readJson('src/theme/colourRoles.json')
     )[OUT_CSS];
 
+    it('gives the data table a dense row token the stylesheet reads', () => {
+      expect(css).toContain('--web-size-row-dense: 1.75rem;');
+    });
+
     it('loads a face at every weight the web type scale names', () => {
       const loaded = [...css.matchAll(/@font-face \{[^}]*font-weight: (\d+);/g)].map((m) =>
         Number(m[1])

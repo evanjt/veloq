@@ -48,6 +48,7 @@ fn library(ids: &[&str]) -> TempDir {
             .map(|(i, id)| (id.to_string(), line(i as f64 * 0.01, POINTS), "Ride".into()))
             .collect();
         engine.add_activities_batch(batch).expect("add activities");
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
     })
     .expect("engine");
     tmp
@@ -185,7 +186,8 @@ fn owed_time(ids: &[&str]) -> Vec<String> {
 
 use rusqlite::OptionalExtension;
 
-const STOCKED: [&str; 9] = [
+const STOCKED: [&str; 10] = [
+    "altitude",
     "cadence",
     "distance",
     "ga_velocity",
@@ -324,37 +326,6 @@ fn a_time_series_out_of_step_with_the_coordinates_is_left_owed() {
     assert_eq!(series_kinds("i1"), STOCKED, "the aligned series still land");
     assert_eq!(time_points("i1"), None, "a misaligned clock is not stored");
     assert_eq!(owed_time(&["i1"]), vec!["i1".to_string()]);
-    drain_detection();
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_activity_outside_the_retention_window_is_asked_for_elevation_alone() {
-    let _serial = serial_global_state();
-    let _tmp = library(&["i1"]);
-    // Undated, so outside any bounded window.
-    with_persistent_engine(|e| e.set_stream_retention_days(30))
-        .expect("engine")
-        .expect("window set");
-    let server = MockServer::start();
-    let narrow = server.mock(|when, then| {
-        when.method(GET)
-            .path("/activity/i1/streams.json")
-            .query_param("types", ELEVATION_STREAM_TYPES);
-        then.status(200).json_body(altitude_only(POINTS));
-    });
-    let wide = server.mock(|when, then| {
-        when.method(GET)
-            .path("/activity/i1/streams.json")
-            .query_param("types", DEFAULT_STREAM_TYPES);
-        then.status(200)
-            .json_body(wide_body(&line(0.0, POINTS), POINTS));
-    });
-
-    run_elevation_backfill(&transport(&server), "1");
-
-    narrow.assert_calls(1);
-    wide.assert_calls(0);
     drain_detection();
 }
 
@@ -587,11 +558,14 @@ mod equivalence {
             engine
                 .db
                 .execute(
-                    "INSERT INTO activities (id, intervals_id, sport_type, min_lat, max_lat, min_lng, max_lng)
-                     VALUES ('indoor', 'indoor', 'VirtualRide', 0, 0, 0, 0)",
+                    "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+                     VALUES ('indoor', 'VirtualRide', 0, 0, 0, 0)",
                     [],
                 )
                 .expect("indoor activity");
+            crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+            crate::persistence::ride_sources::link_intervals(&engine.db, "indoor", "indoor", 0)
+                .expect("indoor link");
         })
         .expect("engine");
         tmp

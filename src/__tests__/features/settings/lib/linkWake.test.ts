@@ -198,11 +198,11 @@ describe('linkWake', () => {
   /**
    * Scenario: a linked browser asks this phone to wake, by a push that names a
    * wake id and a kind and no athlete. The phone derives the link's room from
-   * the id and decides, from the switch and whether Veloq is in front, whether
-   * to rejoin the room, sync, post the fallback notification or do nothing.
+   * the id and decides, from whether Veloq is in front, whether to rejoin the
+   * room, sync, post the fallback notification or do nothing.
    *
-   * Expected behaviour: an id no live link derives and a switch that is off
-   * change nothing; in front a wake rejoins whatever its kind; out of front a
+   * Expected behaviour: an id no live link derives changes nothing; in front a
+   * wake rejoins whatever its kind; out of front a
    * quiet wake syncs and posts nothing, and a visible one posts one notification
    * per link, replaced by a repeat.
    */
@@ -210,20 +210,20 @@ describe('linkWake', () => {
   /** What the iPhone's App Group module was asked, in order. */
 
   describe('wakeAction', () => {
-    const live = { room: ROOM, enabled: true };
+    const live = { room: ROOM };
 
     it('ignores a wake no live link derives, whatever else holds', () => {
       for (const inFront of [true, false]) {
         for (const kind of ['quiet', 'visible'] as const) {
-          expect(wakeAction({ room: null, enabled: true, inFront, kind })).toBe('ignore');
+          expect(wakeAction({ room: null, inFront, kind })).toBe('ignore');
         }
       }
     });
 
-    it('ignores every wake while the switch is off', () => {
+    it('acts on a live link wake in front or out, whatever the kind', () => {
       for (const inFront of [true, false]) {
         for (const kind of ['quiet', 'visible'] as const) {
-          expect(wakeAction({ room: ROOM, enabled: false, inFront, kind })).toBe('ignore');
+          expect(wakeAction({ room: ROOM, inFront, kind })).not.toBe('ignore');
         }
       }
     });
@@ -243,7 +243,6 @@ describe('linkWake', () => {
     function deps(overrides: Partial<LinkWakeDeps> = {}): LinkWakeDeps {
       return {
         wakeRoom: jest.fn((id: string) => (id === 'live-id' ? ROOM : null)),
-        enabled: jest.fn(() => true),
         inFront: jest.fn(() => false),
         rejoin: jest.fn(),
         sync: jest.fn(async () => false),
@@ -290,14 +289,6 @@ describe('linkWake', () => {
     it('joins and posts nothing for an id no link derives', async () => {
       const d = deps();
       await handleLinkWake({ id: 'stranger', kind: 'visible' }, d);
-      expect(d.rejoin).not.toHaveBeenCalled();
-      expect(d.notify).not.toHaveBeenCalled();
-      expect(d.sync).not.toHaveBeenCalled();
-    });
-
-    it('does nothing with the switch off', async () => {
-      const d = deps({ enabled: jest.fn(() => false) });
-      await handleLinkWake({ id: 'live-id', kind: 'visible' }, d);
       expect(d.rejoin).not.toHaveBeenCalled();
       expect(d.notify).not.toHaveBeenCalled();
       expect(d.sync).not.toHaveBeenCalled();
@@ -452,7 +443,7 @@ describe('linkWake', () => {
         id === 'live-id' ? ROOM : undefined
       );
       jest.spyOn(nativeEngine, 'isEngineReady').mockReturnValue(true);
-      useDebugStore.setState({ isLoaded: true, experimentalFeatures: { remoteLink: true } });
+      useDebugStore.setState({ isLoaded: true });
       (AppState as { currentState: string }).currentState = 'background';
     });
 
@@ -481,7 +472,7 @@ describe('linkWake', () => {
       expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith(`link-wake-${ROOM}`);
     });
 
-    it('on Android opens the library a cold start left closed, then reads the switch, before it looks up the room', async () => {
+    it('on Android opens the library a cold start left closed, before it looks up the room', async () => {
       (Platform as { OS: string }).OS = 'android';
       const order: string[] = [];
       jest.spyOn(nativeEngine, 'isEngineReady').mockReturnValue(false);
@@ -495,14 +486,6 @@ describe('linkWake', () => {
         return true;
       });
       useAuthStore.setState({ athleteId: 'i1', isAuthenticated: true, isLoading: false });
-      useDebugStore.setState({
-        isLoaded: false,
-        experimentalFeatures: {},
-        initialise: async () => {
-          order.push('switch');
-          useDebugStore.setState({ isLoaded: true, experimentalFeatures: { remoteLink: true } });
-        },
-      });
       (remote.wakeRoom as jest.Mock).mockImplementation(() => {
         order.push('room');
         return ROOM;
@@ -511,7 +494,7 @@ describe('linkWake', () => {
       await run({ id: 'live-id', kind: 'quiet' }, Date.now());
 
       expect(open).toHaveBeenCalledWith(expect.anything(), '/data/files/routes.db');
-      expect(order).toEqual(['open', 'switch', 'room']);
+      expect(order).toEqual(['open', 'room']);
       expect(serveWake).toHaveBeenCalledTimes(1);
     });
 
@@ -553,7 +536,7 @@ describe('linkWake', () => {
         if (!mockAppGroupCalls.includes('resume')) throw new Error('the engine is suspended');
         return id === 'live-id' ? ROOM : undefined;
       });
-      useDebugStore.setState({ isLoaded: true, experimentalFeatures: { remoteLink: true } });
+      useDebugStore.setState({ isLoaded: true });
       serveWake.mockImplementation(async () => {
         mockAppGroupCalls.push('serve');
         return true;

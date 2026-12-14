@@ -4,6 +4,7 @@ import {
   recordedLanes,
 } from '../../../web/connect/charts/ActivityLanes';
 import type { ChartData } from '../../../web/connect/chart';
+import { setUnitSystem } from '../../../web/connect/format';
 
 const unitOf = (unit: Parameters<typeof lanesFor>[0], key: string) =>
   lanesFor(unit).find((lane) => lane.key === key)?.unit;
@@ -85,5 +86,51 @@ describe('connectRecordingLanes', () => {
     vaultIt('turns nothing off when four or fewer lanes exist', () => {
       expect(defaultOffLanes(['altitude', 'watts']).size).toBe(0);
     });
+  });
+});
+
+describe('lanes in the imperial unit system', () => {
+  afterEach(() => setUnitSystem('metric'));
+
+  /**
+   * Scenario: an athlete who reads miles has the chart's lanes drawn in the
+   * distance axis' unit system.
+   *
+   * Expected behaviour: speed reads mph, pace and GAP min/mi, elevation ft and
+   * temperature °F, with values converted; GAP is written as minutes and
+   * seconds in either system.
+   */
+  it('names and converts the speed, pace, gap, elevation and temperature lanes', () => {
+    setUnitSystem('imperial');
+    const lane = (key: string) => lanesFor(undefined).find((l) => l.key === key)!;
+    expect(lane('velocity').unit).toBe('mph');
+    expect(lane('velocity').convert?.(10)).toBeCloseTo(22.369, 2);
+    expect(lane('pace').unit).toBe('min/mi');
+    expect(lane('pace').convert?.(5)).toBeCloseTo(8.047, 2);
+    expect(lane('gap').unit).toBe('min/mi');
+    expect(lane('altitude').unit).toBe('ft');
+    expect(lane('altitude').convert?.(100)).toBeCloseTo(328.084, 2);
+    expect(lane('temp').unit).toBe('°F');
+    expect(lane('temp').convert?.(20)).toBeCloseTo(68, 5);
+  });
+
+  it('writes a gap as minutes and seconds in both systems', () => {
+    expect(
+      lanesFor(undefined)
+        .find((l) => l.key === 'gap')
+        ?.format?.(5.4)
+    ).toBe('5:24');
+    setUnitSystem('imperial');
+    expect(
+      lanesFor(undefined)
+        .find((l) => l.key === 'gap')
+        ?.format?.(5.4)
+    ).toBe('5:24');
+  });
+
+  it('keeps metric units when the system is metric', () => {
+    expect(unitOf(undefined, 'velocity')).toBe('km/h');
+    expect(unitOf(undefined, 'pace')).toBe('min/km');
+    expect(unitOf(undefined, 'altitude')).toBe('m');
   });
 });

@@ -13,7 +13,6 @@ fn context() -> FfiWidgetContext {
     FfiWidgetContext {
         locale: "en-GB".to_string(),
         is_metric: true,
-        form_as_percent: true,
         strings: [
             ("metrics.form", "Form"),
             ("systemSurfaces.spoken.tonePositive", "Positive"),
@@ -67,6 +66,9 @@ fn store_today_form() {
     })
     .expect("the engine");
     crate::with_persistent_engine(|engine| {
+        engine
+            .set_setting("veloq-form-display", "percent")
+            .expect("the setting");
         engine
             .upsert_wellness(&[WellnessRow {
                 date: crate::persistence::wellness::today_iso(),

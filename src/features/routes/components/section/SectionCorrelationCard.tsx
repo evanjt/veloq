@@ -119,7 +119,9 @@ export function SectionCorrelationCard({
               {label}
             </Txt>
             <Txt {...(inconclusive ? MUTED : PRIMARY)} style={styles.strengthCell}>
-              {t(STRENGTH_LABEL_KEYS[row.strength] as never)}
+              {row.reading === 'too_few_to_tell' && row.attemptsNeeded !== undefined
+                ? t('sections.correlationTooFewToTell', { n: row.attemptsNeeded })
+                : t(STRENGTH_LABEL_KEYS[row.strength] as never)}
             </Txt>
             <Txt {...MUTED} style={styles.directionCell}>
               {row.fasterWhen === 'higher'
@@ -140,6 +142,7 @@ export function SectionCorrelationCard({
                 low: formatDecimal(low, 2),
                 high: formatDecimal(high, 2),
               })}
+              {row.demoted ? `. ${t('sections.correlationNotHeldAfterAdjustment')}` : ''}
             </Txt>
           ) : null}
         </View>

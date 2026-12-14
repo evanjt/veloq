@@ -14,7 +14,7 @@
   "about": {
     "dataAttribution": "Atribuição de dados",
     "developer": "Desenvolvedor",
-    "description": "Análise de treino dos seus dados do intervals.icu no celular: atividades, mapas, gráficos, fitness e forma.",
+    "description": "Análise de treino dos dados que você conecta, no celular: atividades, mapas, gráficos, fitness e forma.",
     "disclaimer": "Veloq é um projeto independente de código aberto. Não é afiliado, endossado ou conectado ao intervals.icu de nenhuma forma.",
     "intervalsApiTerms": "Termos da API do intervals.icu",
     "intervalsPrivacy": "Política de privacidade do intervals.icu",
@@ -69,6 +69,7 @@
       "activityEftp": "O eFTP é a estimativa do modelo de potência do intervals.icu para esta atividade.",
       "power": "Potência média em watts.",
       "trainingLoad": "O intervals.icu calcula a carga de treino a partir da potência, da frequência cardíaca ou do ritmo, conforme os dados da atividade e as suas configurações de esporte. Ela pondera a duração pela intensidade relativa ao seu limiar.",
+      "trainingLoadVeloq": "O Veloq calcula a carga de treino no celular a partir da potência, da frequência cardíaca ou do ritmo, conforme os dados da atividade. Ela pondera a duração pela intensidade relativa ao seu limiar.",
       "yourForm": "Sua Forma (TSB) neste dia. Este é um valor diário baseado no seu treino geral, não específico desta atividade. TSB = Condicionamento (CTL) menos Fadiga (ATL).",
       "speed": "Velocidade média e máxima como o intervals.icu as salvou para esta atividade.",
       "pace": "Ritmo médio e mais rápido como o intervals.icu os salvou para esta atividade.",
@@ -155,7 +156,7 @@
     "zoneMaxFromActivity": "Máx. das zonas {{value}} bpm, esta atividade",
     "zoneMaxFromSettings": "Máx. das zonas {{value}} bpm, configurações do esporte",
     "zoneMaxDefault": "Sem FC máx. definida, as zonas presumem {{value}} bpm",
-    "zoneMaxDefaultHint": "Defina sua FC máx. nas configurações do esporte no intervals.icu",
+    "zoneMaxDefaultHint": "Defina sua FC máx. nas configurações de limiares do Veloq",
     "prBadge": "RP",
     "chartAverage": "média",
     "gainStat": "↑ {{value}}",
@@ -322,6 +323,8 @@
     "signOut": "Sair",
     "signOutMessage": "Sua biblioteca, nomes e configurações continuam neste celular. Entre novamente para sincronizar.",
     "signOutFilesMessage": "Sua biblioteca, suas pedaladas e configurações continuam neste celular. Comece sem conta para abri-la novamente.",
+    "signOutKeepsLibraryMessage": "O intervals.icu é removido deste celular. Sua biblioteca e as outras fontes continuam abertas. Adicione o intervals.icu de novo em Fontes.",
+    "signOutKeepsLibraryGarminMessage": "O Garmin é removido deste celular. Sua biblioteca e as outras fontes continuam abertas. Adicione o Garmin de novo em Fontes.",
     "disconnectOffline": "Você está offline. As duas formas de voltar precisam de rede, então você não conseguirá entrar até ela voltar.",
     "signOutTitle": "Sair?",
     "leaveDemoTitle": "Sair da demo?",
@@ -330,7 +333,6 @@
     "failedToClear": "Falha ao limpar cache. Tente novamente.",
     "failedToDisconnect": "Falha ao desconectar. Tente novamente.",
     "accountChangeTitle": "Conta diferente detectada",
-    "accountChangeMessage": "Este dispositivo tem dados em cache de outra conta ({{cachedAthleteId}}). Fazer login com uma conta diferente excluirá permanentemente esses dados. Volte e faça login nessa conta para mantê-los.",
     "accountChangeDemoMessage": "Este dispositivo tem dados em cache de outra conta ({{cachedAthleteId}}). Continuar no modo demo excluirá permanentemente esses dados. Volte e faça login nessa conta primeiro para mantê-los.",
     "unnamedLibraryMessage_one": "Este dispositivo guarda uma biblioteca com {{count}} atividade que não indica nenhuma conta. Se for sua, mantenha-a e ela será sincronizada com esta conta. Caso contrário, exclua-a.",
     "unnamedLibraryMessage_other": "Este dispositivo guarda uma biblioteca com {{count}} atividades que não indica nenhuma conta. Se for sua, mantenha-a e ela será sincronizada com esta conta. Caso contrário, exclua-a.",
@@ -349,6 +351,8 @@
       "deleted": "Excluído para sempre:",
       "kept": "Fica neste celular:",
       "activities": "Atividades sincronizadas da sua conta e suas trilhas GPS",
+      "garminActivities": "Atividades da Garmin e suas trilhas GPS, quando a chave pessoal da Garmin for digitada novamente",
+      "phoneActivities": "Atividades e suas trilhas GPS, que existem apenas neste celular",
       "importedActivities": "Atividades importadas de arquivos",
       "wellness": "Bem-estar e condicionamento",
       "detectedSections": "Trechos e rotas encontrados nas suas atividades",
@@ -364,7 +368,10 @@
       "notificationChoices": "Escolhas de notificações",
       "mapChoices": "Ajustes de mapa salvos para atividades específicas",
       "recordings": "Atividades gravadas neste celular"
-    }
+    },
+    "accountReplacedTitle": "Biblioteca mantida de outra conta",
+    "accountReplacedMessage_one": "A biblioteca manteve {{count}} atividade da outra conta. Ela fica neste celular e não é mais atualizada a partir do intervals.icu. Você pode apagar a biblioteca em Configurações.",
+    "accountReplacedMessage_other": "A biblioteca manteve {{count}} atividades da outra conta. Elas ficam neste celular e não são mais atualizadas a partir do intervals.icu. Você pode apagar a biblioteca em Configurações."
   },
   "attribution": {
     "demoData": "O modo demo utiliza trajetos de atividade reais. Utilizados com permissão do autor.",
@@ -434,10 +441,6 @@
     "backupDifferentAccount": "Este backup pertence a outra conta. Entre nessa conta para restaurá-lo.",
     "backupMissing": "O arquivo de backup está vazio ou não existe.",
     "readerUnavailable": "A leitura de backups não está disponível neste dispositivo.",
-    "deviceLibraryDifferentAccount": "A biblioteca deste dispositivo pertence a outra conta",
-    "differentAccountMessage_one": "Este dispositivo tem {{count}} atividade de outra conta ({{cachedAthleteId}}). Apagar e sincronizar a excluirá permanentemente. Para mantê-la, cancele e faça login nessa conta.",
-    "differentAccountMessage_other": "Este dispositivo tem {{count}} atividades de outra conta ({{cachedAthleteId}}). Apagar e sincronizar as excluirá permanentemente. Para mantê-las, cancele e faça login nessa conta.",
-    "clearAndSync": "Apagar e sincr.",
     "unplacedReadError": "Não foi possível carregar os registros que aguardam posicionamento.",
     "importPaused": "Uma importação parou antes de terminar, e nada dela foi aplicado. Ela será retomada automaticamente na próxima abertura do app.",
     "importPausedError": "Não foi possível concluir a importação, que continua pausada. Nada dela foi aplicado.",
@@ -492,8 +495,9 @@
     "restoreDatedBackup": "Restaurar backup de {{date}}",
     "recordRestored": "Dados restaurados. As atividades serão sincronizadas novamente.",
     "recordRestoredGarmin": "Dados restaurados. As atividades serão colocadas à medida que o Garmin as fornecer.",
-    "exportHomeLeftOut": "Este backup não incluía seu local de casa para a privacidade da exportação, que fica desativada até você defini-lo de novo.",
+    "exportHomeLeftOut": "Este backup indica que você definiu um local de casa para a privacidade da exportação, mas não o inclui. As exportações omitem o início e o fim de cada atividade até você defini-lo de novo ou ignorá-lo.",
     "setExportHome": "Definir casa",
+    "disregardExportHome": "Ignorar",
     "unplacedRecords_one": "{{count}} item do backup ainda aguarda para ser restaurado.",
     "unplacedRecords_other": "{{count}} itens do backup ainda aguardam para ser restaurados.",
     "namesNotRestored_one": "{{count}} nome de rota não foi restaurado, porque a rota dele foi unida a outra.",
@@ -704,18 +708,19 @@
       "title": "A sincronização não está passando",
       "lastSynced": "Última sincronização {{when}}",
       "neverSynced": "Nenhuma sincronização concluída",
-      "paused": "O intervals.icu pausou os downloads até {{time}}",
+      "paused": "O {{source}} pausou os downloads até {{time}}",
       "pausedDetail": "Tudo neste dispositivo funciona",
       "reason": {
-        "unauthorized": "O intervals.icu recusou seu login",
-        "rateLimited": "O intervals.icu pediu uma pausa, a sincronização está esperando",
-        "server": "O intervals.icu devolveu algo que o app não conseguiu usar",
-        "network": "Não foi possível acessar o intervals.icu",
+        "unauthorized": "O {{source}} recusou seu login",
+        "rateLimited": "O {{source}} pediu uma pausa, a sincronização está esperando",
+        "server": "O {{source}} devolveu algo que o app não conseguiu usar",
+        "network": "Não foi possível acessar o {{source}}",
         "storage": "Não foi possível ler nem gravar um arquivo deste aparelho",
-        "notConfigured": "Nenhum login do intervals.icu esta salvo neste aparelho",
+        "notConfigured": "Nenhum login do {{source}} esta salvo neste aparelho",
         "internal": "A sincronização parou por um motivo que o app não sabe nomear",
         "engineClosed": "A sincronização parou porque a biblioteca foi fechada no meio",
-        "storageFull": "Este aparelho ficou sem espaço, então a sincronização não conseguiu salvar o que baixou"
+        "storageFull": "Este aparelho ficou sem espaço, então a sincronização não conseguiu salvar o que baixou",
+        "permissionWithdrawn": "Uma permissão usada para ler esta fonte foi retirada nas configurações do aparelho"
       }
     },
     "tracksMissing": {
@@ -971,7 +976,8 @@
       "emptyBody": "As atividades vêm da sua conta do intervals.icu ou de uma gravação feita aqui.",
       "record": "Gravar uma atividade",
       "emptyBodyGarmin": "As atividades vêm da sua conta Garmin ou de uma gravação feita aqui.",
-      "emptyBodyLocal": "As atividades vêm de arquivos que você importa ou de uma gravação feita aqui."
+      "emptyBodyLocal": "As atividades vêm de arquivos que você importa ou de uma gravação feita aqui.",
+      "importFiles": "Importar arquivos"
     },
     "noActivitiesFor": "Nenhuma atividade para {{filters}}",
     "searchPlaceholder": "Buscar atividades…",
@@ -1040,7 +1046,8 @@
     "importsCounted_other": "A forma física, a fadiga e a forma incluem {{count}} pedaladas importadas que o intervals.icu não tem, com a carga calculada neste celular.",
     "importsNotCounted_one": "{{count}} pedalada importada é mostrada como pedalada, mas fica de fora da forma física, da fadiga, da forma e das curvas, que o intervals.icu calcula com o que tem.",
     "importsNotCounted_other": "{{count}} pedaladas importadas são mostradas como pedaladas, mas ficam de fora da forma física, da fadiga, da forma e das curvas, que o intervals.icu calcula com o que tem.",
-    "methodGarmin": "Os arquivos do Garmin não trazem carga de treino, então o Veloq calcula a carga de cada pedal neste celular, e condicionamento, fadiga e forma são calculados a partir dessas cargas."
+    "methodGarmin": "Os arquivos do Garmin não trazem carga de treino, então o Veloq calcula a carga de cada pedal neste celular, e condicionamento, fadiga e forma são calculados a partir dessas cargas.",
+    "veloqFiguresLegend": "Calculado pelo Veloq a partir de {{date}}"
   },
   "formZones": {
     "transition": "Transição",
@@ -1143,6 +1150,7 @@
       "metricGain": "Ganho de {{metric}}",
       "prTime": "Tempo do PR",
       "methodology": "Mostrado para uma seção feita pelo menos {{visits}} vezes e não nos últimos {{days}} dias, quando sua forma atual está pelo menos {{gain}} acima da do dia em que o PR foi definido. São mostradas até {{max}}, as mais visitadas primeiro. No ciclismo a forma é o eFTP, a estimativa do intervals.icu a partir da sua curva de potência. Na corrida é a velocidade crítica e na natação a CSS, ambas a partir da sua curva de ritmo.",
+      "methodologyVeloq": "Mostrado para uma seção feita pelo menos {{visits}} vezes e não nos últimos {{days}} dias, quando sua forma atual está pelo menos {{gain}} acima da do dia em que o PR foi definido. São mostradas até {{max}}, as mais visitadas primeiro. No ciclismo a forma é o eFTP, a estimativa do Veloq a partir da sua curva de potência. Na corrida é a velocidade crítica e na natação a CSS, ambas a partir da sua curva de ritmo.",
       "metricCyclingEftp": "eFTP de ciclismo",
       "metricSwimCss": "CSS de natação",
       "metricRunningCriticalSpeed": "Velocidade crítica de corrida",
@@ -1188,9 +1196,10 @@
       "hrvDescription": "Os 7 dias de calendário que terminam hoje, com pelo menos cinco leituras de VFC. A média da metade mais antiga é comparada com a da metade mais recente. Uma variação só conta quando seu intervalo de 95 %, calculado a partir da dispersão das suas leituras, exclui o zero e é maior do que meio desvio-padrão dessa dispersão e 2 % da média mais antiga. Qualquer variação menor é lida como estável. Uma janela estável ainda é lida como em queda quando as duas últimas leituras caem em dias consecutivos, a segunda é mais baixa, fica abaixo da média da janela e o par passa no mesmo teste em relação às leituras anteriores.",
       "periodComparisonRestDay": "Compara a semana passada com sua média de 4 semanas quando a semana atual ainda não tem atividades.",
       "ftpEstimation": "Compara seu eFTP diário mais recente com o valor de 30 dias atrás. O eFTP é a estimativa do intervals.icu a partir da sua curva de potência, não a configuração de FTP da sua conta.",
+      "ftpEstimationVeloq": "Compara seu eFTP diário mais recente com o valor de 30 dias atrás. O eFTP é a estimativa do Veloq a partir da sua curva de potência, não a configuração de FTP da sua conta.",
       "criticalSpeedDescription": "Compara sua velocidade crítica mais recente, da curva de ritmo de 42 dias, com o valor mais recente dos últimos 90 dias que difira em mais de 0,02 m/s. A mudança é mostrada como ritmo.",
-      "efficiencyDescription": "Acompanha a frequência cardíaca média multiplicada pelo ritmo nos esforços correspondentes da seção, como uma tendência por mínimos quadrados ao longo do tempo. Uma direção só é mostrada quando o intervalo de 95 % da tendência exclui o zero e a mudança ajustada é maior que 2 % da média. Um valor em queda significa menos batimentos por km: frequência cardíaca mais baixa, ritmo mais rápido ou ambos.",
-      "efficiencyFormula": "{{quantity}} ({{unit}}) = frequência cardíaca média × ritmo (segundos por km)",
+      "efficiencyDescription": "Regride a frequência cardíaca média de cada esforço sobre o dia e a velocidade em conjunto (sobre a potência nas saídas de bicicleta cujos esforços a têm), de modo que a alteração é a frequência cardíaca a um ritmo e não uma alteração na rapidez dos esforços. Os esforços com menos de 3 minutos ficam de fora. Só é mostrada uma direção a partir de 8 esforços, quando o intervalo de 95 % exclui o zero e a alteração excede 2 % da frequência cardíaca média. O ajuste não conhece o clima, por isso dentro de um ano uma estação pode ler-se como uma alteração. Uma seção atravessada cedo em uma atividade e tarde em outra se lê com alguns batimentos de diferença. Os trabalhos publicados medem a frequência cardíaca a uma carga fixa num teste padrão, não em esforços livres. Fontes: Buchheit, Front Physiol 5:73 (2014); Lamberts e Lambert, J Strength Cond Res 23:1005 (2009); Shushan et al., Sports Med Open 9:21 (2023).",
+      "efficiencyFormula": "{{quantity}} ({{unit}}) = frequência cardíaca ao ritmo igualado, de um ajuste de mínimos quadrados da frequência cardíaca média dos esforços ao dia e à velocidade",
       "route": "Conta as tentativas numa rota, num desporto e numa direção, que têm tempo, não estão excluídas, não são parciais e estão dentro da faixa de distância da rota. Um recorde é a mais rápida delas, feita recentemente. Uma tendência compara a mediana das últimas três com as três anteriores, a partir de seis tentativas.",
       "hrvSourceGarmin": "A VFC é a média noturna do Garmin, uma leitura por noite.",
       "hrvSourceIntervals": "As leituras de VFC vêm do intervals.icu."
@@ -1208,7 +1217,10 @@
       "efforts": "Esforços",
       "fourWeekAvgTss": "Média de 4 semanas",
       "ftpHistory": "Histórico de eFTP",
-      "hrChange": "Variação modelada ao ritmo médio",
+      "hrChange": "Variação da frequência cardíaca em um ritmo igualado",
+      "hrChangeInterval": "Intervalo de 95 %",
+      "referencePace": "Ritmo igualado",
+      "referencePower": "Potência igualada",
       "hrvSevenDay": "HRV (7 dias)",
       "improvement": "Melhoria",
       "lastWeek": "Semana passada",
@@ -1220,7 +1232,6 @@
       "samePointLastWeek": "Mesmo ponto da semana passada",
       "sevenDayAvg": "Média de 7 dias",
       "thisWeek": "Esta semana",
-      "trendSlope": "Inclinação da tendência",
       "weeklyLoad": "Carga semanal",
       "latestHrvOvernight": "Última VFC noturna"
     },
@@ -1258,23 +1269,21 @@
       },
       "sourcesLabel": "Fontes",
       "sources": "Os tempos, a frequência cardíaca e a potência vêm das suas atividades, e o eFTP, a velocidade crítica e a VFC do intervals.icu, com o método e os dados de cada card em “{{howCalculated}}”.",
+      "sourcesVeloq": "Os tempos, a frequência cardíaca e a potência vêm das suas atividades, e o eFTP e a velocidade crítica são calculados pelo Veloq no celular, com o método e os dados de cada card em “{{howCalculated}}”.",
       "strengthTitle": "Entendendo a força",
-      "sourcesGarmin": "Tempos, frequência cardíaca e potência vêm das suas atividades, e a VFC é a média noturna do Garmin, com o método e os dados de cada cartão em “{{howCalculated}}”."
+      "sourcesGarmin": "Tempos, frequência cardíaca e potência vêm das suas atividades, e a VFC é a média noturna do Garmin, com o método e os dados de cada cartão em “{{howCalculated}}”.",
+      "sourcesVeloqGarmin": "Tempos, frequência cardíaca e potência vêm das suas atividades, e o eFTP e a velocidade crítica são calculados pelo Veloq no celular, e a VFC é a média noturna do Garmin, com o método e os dados de cada cartão em “{{howCalculated}}”."
     },
     "aboutRanking": "Os cards são ordenados pelo quão recentes são, pelo quanto fogem do seu habitual, pelo quanto mudaram e com que frequência você repete a seção.",
     "efficiencyTrend": {
       "seriesLabel": "{{quantity}}, da passagem mais antiga à mais recente",
-      "quantity": "Frequência cardíaca × ritmo",
-      "title": "Eficiência melhorando em {{name}}",
-      "changeTitle": "Eficiência em {{name}}: {{hrChange}} bpm",
-      "changeSubtitle_one": "Estimado no ritmo médio em {{count}} passagem",
-      "changeSubtitle_other": "Estimado no ritmo médio em {{count}} passagens",
-      "changeBody": "Em {{name}}, o produto da frequência cardíaca pelo ritmo aumentou ao longo de passagens repetidas. No ritmo médio é um valor estimado. A frequência medida pode diferir.",
-      "subtitle_one": "Modelado no ritmo médio em {{count}} esforço",
-      "subtitle_other": "Modelado no ritmo médio em {{count}} esforços",
-      "body": "Em {{name}}, a frequência cardíaca por ritmo melhorou ao longo de esforços repetidos. No seu ritmo médio isso é um valor modelado, e sua frequência cardíaca em si pode não ter mudado.",
-      "sheetHeading": "Comparação de esforços correspondentes",
-      "sheetBody": "Compara frequência cardíaca por ritmo nos esforços repetidos desta seção, ao longo do tempo. Só são contados os esforços com frequência cardíaca e ritmo.",
+      "quantity": "Frequência cardíaca a um ritmo igualado",
+      "title": "Frequência cardíaca a {{reference}} em {{name}}: {{hrChange}} bpm",
+      "subtitle_one": "{{count}} esforço, intervalo de 95 % ±{{interval}} bpm",
+      "subtitle_other": "{{count}} esforços, intervalo de 95 % ±{{interval}} bpm",
+      "body": "A frequência cardíaca de cada esforço é levada a {{reference}} por um ajuste ao dia e ao ritmo do esforço (a potência nos pedais). O ajuste não conhece o clima.",
+      "sheetHeading": "Frequência cardíaca a um ritmo igualado",
+      "sheetBody": "Compara a frequência cardíaca no mesmo ritmo, ou na mesma potência de pedal, em esforços repetidos de pelo menos 3 minutos nesta seção, ao longo do tempo.",
       "sheetMeta": "Abra a seção para ver os esforços."
     },
     "strengthBalance": {
@@ -1334,6 +1343,7 @@
     "milestoneSheet": {
       "powerHeading": "Sobre esta mudança do eFTP",
       "powerSummary": "Seu eFTP diário é a estimativa do intervals.icu a partir da sua curva de potência, comparada com o valor do dia anterior mostrado.",
+      "powerSummaryVeloq": "Seu eFTP diário é a estimativa do Veloq a partir da sua curva de potência, comparada com o valor do dia anterior mostrado.",
       "runHeading": "Sobre esta mudança na velocidade crítica",
       "runSummary": "A velocidade crítica vem da sua curva de ritmo de 42 dias. O valor anterior é o mais recente nos 90 dias que difere em mais de 0,02 m/s.",
       "swimHeading": "Sobre esta mudança na velocidade crítica de natação",
@@ -1401,7 +1411,7 @@
       "stalePrGroup_one": "{{count}} PR feito com forma menor",
       "stalePrGroup_many": "{{count}} de PRs feitos com forma menor",
       "stalePrGroup_other": "{{count}} PRs feitos com forma menor",
-      "efficiency": "FC modelada {{change}} ao ritmo médio em {{name}}",
+      "efficiency": "Frequência cardíaca {{change}} a {{reference}} em {{name}}",
       "sectionChanged": {
         "recut": "{{name}} recortado",
         "split": "{{name}} dividido em vários trechos",
@@ -1434,12 +1444,12 @@
   },
   "login": {
     "apiKeyConnect": "Conectar com Chave de API",
-    "apiKeyDescription": "Para modo local.",
+    "apiKeyDescription": "Sua chave de API conecta esta biblioteca à sua conta do intervals.icu.",
     "apiKeyPlaceholder": "Cole sua chave de API aqui",
     "apiKeyRequired": "A chave de API é obrigatória",
     "connecting": "Conectando…",
     "connectionFailed": "Falha na conexão. Verifique sua chave de API e tente novamente.",
-    "createAccount": "Criar Conta",
+    "createAccount": "Criar conta intervals.icu",
     "startWithoutAccount": "Começar sem conta",
     "disclaimer": "Veloq não é afiliado ao intervals.icu",
     "getApiKey": "Obter sua chave de API",
@@ -1478,7 +1488,12 @@
     "useGarminOnly": "Usar só com Garmin",
     "garminOnlyDescription": "Não é preciso ter uma conta intervals.icu. O Veloq traz suas atividades do Garmin com uma chave Garmin.",
     "garminOnlyConnect": "Conectar com chave Garmin",
-    "garminNoAccount": "O Garmin aceitou a chave, mas não disse a quem ela pertence, então não é possível guardar uma biblioteca para ela."
+    "garminNoAccount": "O Garmin aceitou a chave, mas não disse a quem ela pertence, então não é possível guardar uma biblioteca para ela.",
+    "importFromComputer": "Importar do seu computador",
+    "compareIntervalsTitle": "Com intervals.icu",
+    "compareIntervalsBody": "Os novos pedais chegam ao celular, com bem-estar, os números do servidor e sincronização automática, dentro dos limites de requisições.",
+    "compareLocalTitle": "Só neste celular",
+    "compareLocalBody": "Tudo fica no celular, sem conta e sem limites. O celular serve seus dados a uma página web e a uma API."
   },
   "mapScreen": {
     "loadingActivities": "Carregando atividades…",
@@ -1575,6 +1590,7 @@
     "groupColourBy": "Cor por",
     "groupBase": "Mapa base",
     "groupTerrain": "Terreno",
+    "resetStyle": "Usar o estilo de mapa do celular",
     "keyBy": {
       "power": "Zonas de potência",
       "heartrate": "Zonas de frequência cardíaca",
@@ -1666,6 +1682,7 @@
       "enable": "Ativar notificações",
       "requiresOAuth": "Para ativar notificações, desconecte e reconecte usando o fluxo de login OAuth em vez de uma chave de API pessoal.",
       "requiresIntervals": "As notificações precisam de uma conta intervals.icu, e esta biblioteca não tem nenhuma conectada.",
+      "requiresRideSource": "Os avisos chegam com uma fonte que envia treinos, como uma conexão Garmin.",
       "requiresSignIn": "As notificações precisam de um login no intervals.icu.",
       "privacyHint": "Armazena um token push e ID de atleta no nosso servidor (expira em 30 dias). Veja veloq.fit/privacy",
       "sectionPr": "Recordes pessoais",
@@ -1914,7 +1931,7 @@
     "batteryOptOpenSettings": "Corrigir",
     "writeScopeNotGranted": "A permissão de escrita não foi concedida",
     "signInRequired": "Entre para gravar",
-    "signInDescription": "A gravação precisa da sua conta intervals.icu, para o treino ter onde ficar.",
+    "signInDescription": "A gravação precisa de uma biblioteca, para o treino ter onde ficar.",
     "signInAction": "Entrar",
     "recordAnyway": "Gravar mesmo assim",
     "writePermissionLocalOnly": "A gravação funciona sem isso. A atividade fica neste dispositivo até você autorizar o envio.",
@@ -1949,6 +1966,7 @@
     },
     "recentTypes": "Recentes",
     "caloriesMethod": "Estimadas a partir da frequência cardíaca média com um sensor, com uma idade presumida de {{age}} anos; caso contrário, a partir do esporte e do tempo em movimento.",
+    "caloriesMethodProfileAge": "Estimadas a partir da frequência cardíaca média com um sensor e da sua idade; caso contrário, a partir do esporte e do tempo em movimento.",
     "caloriesDefaultWeight": "Seu perfil não tem peso, então são considerados {{weight}}.",
     "savedLocallyNoUploadGarmin": "Pedal salvo neste dispositivo. Nada o envia."
   },
@@ -2164,17 +2182,18 @@
     "routesCountLabel_other": "{{count}} rotas",
     "sectionNamePlaceholder": "Nome do trecho",
     "sectionNotFound": "Trecho não encontrado",
-    "aerobicEfficiency": "Eficiência aeróbica",
-    "aerobicEfficiencyDetail": "{{efforts}} passagens comparáveis, variação modelada de {{hrChange}} bpm no ritmo médio",
+    "aerobicEfficiency": "Frequência cardíaca a um ritmo igualado",
+    "aerobicEfficiencyDetail": "Frequência cardíaca a {{reference}}: {{hrChange}} bpm em {{efforts}} esforços, intervalo de 95 % ±{{interval}} bpm",
+    "aerobicEfficiencyDetailFlat": "Frequência cardíaca a {{reference}}: sem alteração clara em {{efforts}} esforços, intervalo de 95 % ±{{interval}} bpm",
+    "aerobicEfficiencyTooFew_one": "Poucos para concluir, faltam {{count}} esforço",
+    "aerobicEfficiencyTooFew_other": "Poucos para concluir, faltam {{count}} esforços",
     "aerobicEfficiencyCaption": "{{quantity}}, da passagem mais antiga à mais recente",
     "aerobicEfficiencyInverted": "Mais baixo é desenhado mais alto: menos frequência cardíaca para o ritmo",
     "aerobicEfficiencySpoken": "{{title}}, {{efforts}} passagens comparáveis",
-    "efficiencyVerdictImproving": "Melhorando",
     "efficiencyVerdictFlat": "Sem mudança clara",
-    "efficiencyVerdictWorsening": "Piorando",
     "correlationTitle": "Bem-estar e velocidade",
     "correlationMethod": "Como a sua velocidade aqui acompanha o bem-estar do dia, a partir de {{floor}} tentativas ou mais.",
-    "correlationStatistics": "r de Pearson entre a velocidade por volta e o valor de bem-estar do dia, com intervalo de 95%. Uma conexão só aparece quando o intervalo não inclui zero e o resultado se mantém depois do ajuste pelas outras variáveis testadas nessa direção.",
+    "correlationStatistics": "r de Pearson entre a velocidade por volta e o valor de bem-estar do dia, com intervalo de 95%. A data de cada tentativa é mantida fixa, então uma deriva comum ao longo das estações não conta. Uma conexão só aparece quando o intervalo não inclui zero e o resultado se mantém depois do ajuste pelas outras variáveis testadas nessa direção.",
     "correlationFamily_one": "Ajustado por Holm em {{count}} variável",
     "correlationFamily_many": "Ajustado por Holm em {{count}} de variáveis",
     "correlationFamily_other": "Ajustado por Holm em {{count}} variáveis",
@@ -2183,6 +2202,8 @@
     "correlationFigures": "r {{r}}, n {{n}}, de {{low}} a {{high}}",
     "correlationShowRaw": "Mostrar valores brutos",
     "correlationNoClearLink": "Sem relação clara",
+    "correlationTooFewToTell": "Poucos dados para concluir, são necessárias mais tentativas: cerca de {{n}}",
+    "correlationNotHeldAfterAdjustment": "Não se manteve após o ajuste pelas outras variáveis testadas",
     "correlationStrengthVeryWeak": "Muito fraca",
     "correlationStrengthWeak": "Fraca",
     "correlationStrengthModerate": "Moderada",
@@ -2229,7 +2250,6 @@
     "traversalsCount_many": "{{count}} de travessias",
     "traversalsCount_other": "{{count}} travessias",
     "bestTime": "melhor {{time}}",
-    "calendarTitle": "Por ano",
     "rematchActivities": "Associar atividades novamente",
     "similarNearbyCount_one": "{{count}} trecho semelhante próximo",
     "similarNearbyCount_many": "{{count}} de trechos semelhantes próximos",
@@ -2264,6 +2284,8 @@
     "unflagLift": "Remover a marca de teleférico?",
     "unflagLiftConfirm": "O detector marcou este trecho como teleférico. A marca não pode ser restaurada.",
     "latestIsRecord": "Seu melhor tempo aqui foi o último",
+    "wellnessLinks": "Vínculos com o bem-estar",
+    "wellnessLinkFound": "Vínculo com o bem-estar encontrado",
     "trendingFaster": "Tendência de tempos mais rápidos",
     "trendingSlower": "Tendência de tempos mais lentos",
     "renameFailedTitle": "Não foi possível salvar o nome",
@@ -2296,6 +2318,7 @@
     "description": "Cada valor é o definido aqui; se não houver, o das configurações do esporte; se não, o mais recente dos arquivos de atividade. Um valor definido aqui vale a partir do dia escolhido, hoje por padrão, e os treinos anteriores mantêm o valor com que foram avaliados. Deixe um campo vazio para usar esses.",
     "cycling": "Ciclismo",
     "running": "Corrida",
+    "swimming": "Natação",
     "profile": "Perfil",
     "fields": {
       "ftp": "FTP",
@@ -2304,11 +2327,16 @@
       "maxHr": "Frequência cardíaca máxima",
       "restingHr": "Frequência cardíaca de repouso",
       "weightKg": "Peso",
-      "thresholdPace": "Ritmo limiar"
+      "thresholdPace": "Ritmo limiar",
+      "name": "Nome",
+      "sex": "Sexo",
+      "birthDate": "Data de nascimento",
+      "model": "Dias de forma e fadiga"
     },
     "source": {
       "athlete": "Definido por você",
       "sportSettings": "Das configurações do esporte",
+      "profile": "Do perfil",
       "file": "Dos arquivos de atividade",
       "athleteFrom": "Definido por você, desde {{day}}"
     },
@@ -2335,7 +2363,25 @@
     "zoneSource": {
       "default": "Padrão do Veloq"
     },
-    "zonesInvalid": "Digite o limite superior de cada zona, acima de zero e acima do anterior, separados por vírgulas"
+    "zonesInvalid": "Digite o limite superior de cada zona, acima de zero e acima do anterior, separados por vírgulas",
+    "profileHeading": "Sobre você",
+    "clear": "Limpar",
+    "invalidSex": "Digite M ou F",
+    "invalidBirthDate": "Digite um dia como AAAA-MM-DD que não seja futuro",
+    "invalidProfile": "Não foi possível salvar o valor",
+    "invalidDays": "Digite os dias de forma e depois de fadiga, como inteiros acima de zero, por exemplo 42, 7",
+    "sexHint": "M ou F",
+    "birthDateHint": "Dia como AAAA-MM-DD",
+    "days": "dias",
+    "daysHint": "Dias de forma, depois de fadiga",
+    "profileSource": {
+      "intervals": "De intervals.icu",
+      "garmin": "De Garmin",
+      "files": "Dos seus arquivos de atividade",
+      "phone": "Deste telefone",
+      "healthConnect": "Do Health Connect",
+      "appleHealth": "Do Apple Saúde"
+    }
   },
   "settings": {
     "offlineRow": {
@@ -2353,7 +2399,7 @@
     "overridesSet_other": "{{count}} definidas",
     "overridesNone": "Nenhuma definida",
     "dark": "Escuro",
-    "dataSourcesDescription": "Os dados de atividade e bem-estar vêm do intervals.icu, que sincroniza com as plataformas abaixo.",
+    "dataSourcesDescription": "Os dados de atividade e bem-estar vêm das fontes que você conecta.",
     "dateRange": "Intervalo de datas",
     "default": "Padrão",
     "mixed": "Misto",
@@ -2433,15 +2479,6 @@
     "syncStop": "Parar",
     "syncStopping": "Parando…",
     "system": "Sistema",
-    "streamHistory": "Histórico de séries",
-    "streamHistoryDays_one": "{{count}} dia",
-    "streamHistoryDays_many": "{{count}} de dias",
-    "streamHistoryDays_other": "{{count}} dias",
-    "streamHistoryAll": "Tudo",
-    "streamHistoryReset": "Redefinir",
-    "streamHistoryNarrowTitle": "Apagar o histórico de séries mais antigo?",
-    "streamHistoryNarrowBody": "As séries salvas de atividades com mais de {{window}} serão apagadas deste dispositivo, incluindo frequência cardíaca, potência e cadência. Baixar de novo usa o limite diário de requisições do intervals.icu.",
-    "streamHistoryNarrowConfirm": "Apagar séries antigas",
     "streamBackfill": "Séries ausentes",
     "streamBackfillOwed_one": "{{count}} atividade",
     "streamBackfillOwed_other": "{{count}} atividades",
@@ -2463,6 +2500,11 @@
     "tileCacheUsedOfBudget": "{{used}} de {{budget}} usados",
     "tileCacheUsedOfBudgetAtLeast": "Pelo menos {{used}} de {{budget}} usados",
     "title": "Configurações",
+    "formDisplay": "Forma",
+    "formDisplayAbsolute": "Absoluta",
+    "formDisplayAuto": "Auto",
+    "formDisplayAutoHint": "Usa o perfil do intervals.icu: {{setting}}. Sem perfil, a forma aparece em valor absoluto.",
+    "formDisplayPercent": "Porcentagem",
     "units": "Unidades",
     "unitsAuto": "Automático",
     "unitsAutoHint": "Usa as configurações regionais do dispositivo",
@@ -2657,7 +2699,10 @@
     "debugModeDescription": "Mostrar diagnósticos internos nas páginas de detalhes",
     "developerDashboardDescription": "Estatísticas do motor, desempenho FFI, memória",
     "experimentalFeatures": "Recursos experimentais",
-    "experimentalDashboardDescription": "Ative ou desative cada recurso experimental e abra-o"
+    "experimentalDashboardDescription": "Ative ou desative cada recurso experimental e abra-o",
+    "editProfile": "Editar perfil",
+    "computedFigures": "Números de forma física próprios do Veloq",
+    "computedFiguresDescription": "O Veloq calcula a forma física, a fadiga e a forma das pedaladas que o intervals.icu não tem, e de uma biblioteca sem conta no intervals.icu. Desative para mostrar apenas o que o intervals.icu fornece."
   },
   "stats": {
     "activities": "Atividades",
@@ -2674,6 +2719,7 @@
     "completePowerActivities": "Complete atividades com potência para ver a tendência do FTP",
     "decouplingExplanation": "O desacoplamento mede a deriva cardíaca: quanto a frequência cardíaca sobe em relação à potência durante um esforço sustentado.",
     "decouplingProvenance": "Calculado pelo intervals.icu",
+    "decouplingProvenanceVeloq": "Calculado pelo Veloq no celular",
     "estimatedFtp": "FTP estimado",
     "fromDaysAgo_one": "de {{count}} dia atrás",
     "fromDaysAgo_many": "de {{count}} de dias atrás",
@@ -2736,7 +2782,7 @@
     "noEffortData": "Sem dados de melhores marcas disponíveis",
     "curveFetched": "Da última sincronização, {{date}}",
     "curveNotDownloaded": "Ainda não baixado",
-    "thresholdInputsMissing": "Nenhum LTHR nas suas configurações de corrida do intervals.icu e ainda sem curva de ritmo",
+    "thresholdInputsMissing": "Nenhum LTHR nas configurações de limiares do Veloq e ainda sem curva de ritmo",
     "paceCurve": "Curva de ritmo",
     "powerCurve": "Curva de potência",
     "swimPaceCurve": "Curva de ritmo natação",
@@ -2789,7 +2835,6 @@
   "units": {
     "loadValue": "{{value}} carga",
     "bpm": "bpm",
-    "bpmSecondsPerKm": "bpm·s/km",
     "kcal": "kcal",
     "ms": "ms",
     "watts": "W",
@@ -3019,8 +3064,8 @@
     "epleyMethod": "Epley: peso × (1 + repetições / 30). Sem estimativa acima de 10 repetições.",
     "female": "feminino",
     "male": "masculino",
-    "bodyTypeDefault": "Tipo de corpo apresentado como <type>{{bodyType}}</type>, o valor por omissão, porque o teu perfil intervals.icu não tem sexo definido.",
-    "bodyTypeFromProfile": "Tipo de corpo apresentado como <type>{{bodyType}}</type>, do teu perfil intervals.icu.",
+    "bodyTypeDefault": "Tipo de corpo apresentado como <type>{{bodyType}}</type>, o valor padrão, porque nenhum sexo está definido.",
+    "bodyTypeFromProfile": "Tipo de corpo apresentado como <type>{{bodyType}}</type>, do seu perfil.",
     "muscleSource": "Os grupos musculares de cada tipo de exercício vêm do <source>free-exercise-db</source>, um conjunto de dados de exercícios de domínio público.",
     "durationLabel": "Duração",
     "setsLabel": "Séries",
@@ -3145,6 +3190,8 @@
       "addExercise": "Adicionar exercício",
       "cancel": "Cancelar",
       "finish": "Terminar",
+      "saveWorkout": "Salvar treino",
+      "backToWorkout": "Voltar ao treino",
       "discard": "Descartar sessão",
       "discardTitle": "Descartar esta sessão?",
       "discardMessage": "Todas as séries dela serão perdidas.",
@@ -3161,15 +3208,36 @@
       "sideBoth": "Ambos",
       "weightKg": "{{value}} kg",
       "weightLb": "{{value}} lb",
-      "enterWeight": "Digitar o peso",
-      "setWeight": "Definir o peso",
-      "weightInvalid": "Digite um peso igual ou superior a zero",
-      "seconds": "{{value}} s",
+      "setTitle": "{{exercise}} · Série {{n}}",
+      "setRest": "Descanso {{time}}",
+      "setLastTime": "Da última vez {{value}}",
+      "setFieldWeight": "Peso",
+      "setFieldReps": "Repetições",
+      "setFieldTime": "Tempo",
+      "setAddWeight": "Adicionar peso",
+      "columnSet": "Série",
+      "columnWeightKg": "Peso (kg)",
+      "columnWeightLb": "Peso (lb)",
+      "columnDone": "Feita",
+      "bodyweightShort": "PC",
+      "bodyweightSpoken": "Peso corporal",
+      "weightSpokenKg_one": "{{count}} quilograma",
+      "weightSpokenKg_other": "{{count}} quilogramas",
+      "weightSpokenLb_one": "{{count}} libra",
+      "weightSpokenLb_other": "{{count}} libras",
+      "setRowLabel": "{{exercise}}, série {{n}}, {{weight}}, {{reading}}, {{state}}",
+      "stateDone": "feita",
+      "stateNotDone": "não feita",
+      "editWeight": "Editar peso",
+      "editReps": "Editar repetições",
+      "editTime": "Editar tempo",
+      "setOptions": "Opções da série",
+      "warmUpShort": "A",
+      "setValueRefused": "Esse valor não foi aceito",
+      "setBackspace": "Apagar o último dígito",
+      "setDecimal": "Separador decimal",
       "increase": "Aumentar {{what}}",
       "decrease": "Diminuir {{what}}",
-      "whatReps": "as repetições",
-      "whatWeight": "o peso",
-      "whatDuration": "a duração",
       "noSets": "Ainda sem séries",
       "prefilled_one": "Séries de há {{count}} d",
       "prefilled_many": "Séries de há {{count}} d",
@@ -3386,7 +3454,7 @@
     "kind_pr_rebased": "Recorde recalculado para o início e o fim atuais do trecho.",
     "kind_baseline": "Registrado de uma versão anterior do app",
     "kind_algorithm_changed": "Redesenhado por uma atualização do app",
-    "kind_reference_reanchored": "Redesenhado a partir de outro treino, porque o original não está mais no intervals.icu.",
+    "kind_reference_reanchored": "Redesenhado a partir de outro treino, porque o original não está mais na sua biblioteca.",
     "kind_reference_anchored": "Traçado colocado em uma atividade que você fez",
     "kind_reference_anchored_in_place": "Vinculado à atividade de onde veio o traçado",
     "kind_name_released": "O nome dele passou para outra seção",
@@ -3719,10 +3787,6 @@
     "previewNote": "São prévias iniciais e ainda não estão concluídas. Ao ativar uma delas, você aceita que os dados dela possam ser apagados em uma atualização futura.",
     "open": "Abrir",
     "noExample": "Nada na sua biblioteca mostra isso ainda.",
-    "efficiencyTrends": {
-      "title": "Tendências de eficiência",
-      "blurb": "A frequência cardíaca no mesmo ritmo ao longo dos seus esforços, mostrada como destaque e na página do trecho. Difícil de ler: a direção pode contradizer a frequência cardíaca."
-    },
     "sectionCorrelations": {
       "title": "Correlações do trecho",
       "blurb": "Como as leituras de bem-estar se relacionam com a sua velocidade em um trecho. Com um número típico de tentativas, só pode dizer que não há uma ligação clara."
@@ -3734,10 +3798,6 @@
     "climbingBests": {
       "title": "Melhores subidas",
       "blurb": "Sua velocidade de subida mais alta em cada janela, de 15 segundos a 20 minutos, em metros por hora (VAM) e em W/kg, a potência necessária para erguer só o peso do seu corpo. O Veloq calcula isso no seu celular a partir dos dados de altitude do intervals.icu. O intervals.icu não fornece melhores subidas por conta própria. Só contam atividades com elevação corrigida."
-    },
-    "remoteLink": {
-      "title": "Dispositivos vinculados",
-      "blurb": "Navegue pelas atividades deste celular no navegador de um computador, enquanto o Veloq estiver aberto. Funciona na mesma rede Wi-Fi e na maioria das outras redes, e seus dados vão direto do celular para o navegador. Vincule o navegador escaneando um código e gerencie em Ajustes."
     }
   },
   "remoteLink": {
@@ -3864,7 +3924,8 @@
       "update": "Atualize o Veloq no celular",
       "reload": "Recarregue a página",
       "unsupported": "Não compatível",
-      "phoneNeedsUpdate": "O celular precisa de uma atualização"
+      "phoneNeedsUpdate": "O celular precisa de uma atualização",
+      "directOnly": "Aguardando o celular, somente direto"
     },
     "unsupported": "Este navegador não consegue se vincular ao celular. Tente uma versão atual do Chrome, Edge ou Firefox.",
     "notice": {
@@ -3893,6 +3954,8 @@
       "collapse": "Recolher a barra lateral",
       "expand": "Expandir a barra lateral",
       "breadcrumb": "Trilha de navegação",
+      "backLabel": "Voltar",
+      "backTo": "Voltar para {{list}}",
       "search": "Buscar",
       "account": "Conta",
       "skipToContent": "Ir para o conteúdo"
@@ -3923,7 +3986,10 @@
       "untitled": "Desvincular este navegador?",
       "body": "Esta página vai precisar de uma nova leitura do Veloq no seu telefone para se conectar de novo. Nada no telefone é apagado.",
       "confirm": "Desvincular",
-      "cancel": "Cancelar"
+      "cancel": "Cancelar",
+      "alsoPhone": "Remover este navegador do telefone também",
+      "phoneKeeps": "Caso contrário, o telefone mantém este navegador em Dispositivos vinculados até você removê-lo lá ou o vínculo expirar.",
+      "phoneAway": "O telefone não está conectado, então não pode ser avisado agora. Ele esquece este navegador quando o vínculo expirar, ou você pode removê-lo em Dispositivos vinculados no telefone."
     },
     "link": {
       "retry": "Tentar novamente"
@@ -4159,8 +4225,11 @@
       "maxHr": "Frequência cardíaca máxima {{bpm}} bpm, a partir de {{source}}",
       "maxHrSource": {
         "activityZones": "as zonas desta atividade",
+        "athleteSet": "um valor que você definiu",
         "sportSettings": "as configurações do esporte",
-        "default": "o valor predefinido"
+        "file": "arquivos de atividade que você importou",
+        "default": "o valor predefinido",
+        "connector": "uma fonte conectada"
       },
       "provenance": {
         "intervals": "Sincronizada a partir do intervals.icu",
@@ -4440,7 +4509,12 @@
         "source": {
           "athlete": "Digitado aqui",
           "sportSettings": "Configurações de esporte do intervals.icu",
+          "profile": "Perfil do intervals.icu",
           "file": "Arquivos de atividade",
+          "garmin": "Garmin",
+          "phone": "Gravado neste celular",
+          "healthConnect": "Health Connect",
+          "appleHealth": "Apple Health",
           "default": "Predefinição do Veloq",
           "athleteFrom": "Definido aqui, desde {{day}}"
         },
@@ -4492,7 +4566,8 @@
         "found": "Celulares encontrados nesta rede:",
         "badAddress": "Informe um endereço e uma porta, por exemplo 192.0.2.10:29170.",
         "directOnly": "Conectar somente diretamente",
-        "directOnlyNote": "A página nunca contata o servidor auxiliar do Veloq e não alcançará o telefone a partir de outra rede.",
+        "directOnlyOff": "Ative para parar de usar o servidor auxiliar do Veloq. A página então alcança o telefone somente na mesma rede.",
+        "directOnlyOn": "O servidor auxiliar do Veloq não é usado. Só é possível uma conexão direta com o telefone nesta rede.",
         "ownHostNote": "Esta página é servida de um endereço diferente do site do Veloq. Um navegador guarda seu vínculo por endereço, então esta começa sem vínculo e precisa ser vinculada ao telefone de novo.",
         "inUse": {
           "none": "Não conectado",
@@ -5167,9 +5242,6 @@
       "correlation": "Correlação",
       "pairs": "Pares",
       "efficiency": "Tendência de eficiência",
-      "improving": "A melhorar",
-      "flat": "Estável",
-      "worsening": "A piorar",
       "hrChange": "Variação da frequência cardíaca",
       "efforts": "Esforços",
       "experimental": "Experimental",
@@ -5296,6 +5368,8 @@
       "personalKey": "Chave pessoal"
     },
     "connected": "Conectado",
+    "syncing": "Sincronizando",
+    "pausedUntil": "Pausado até {{time}}",
     "removed": "Removido",
     "lastSuccess": "Última resposta {{when}}",
     "useOAuth": "Usar OAuth no lugar",
@@ -5305,6 +5379,17 @@
     "removeMessage": "Cada pedalada e cada dado que ela trouxe continua na biblioteca. Ela deixa de adicionar novos.",
     "add": "Adicionar {{name}}",
     "wellnessTitle": "Bem-estar do Apple Saúde",
-    "wellnessDescription": "Lê a frequência cardíaca em repouso, a VFC e o sono para os seus dias de bem-estar."
+    "wellnessDescription": "Lê a frequência cardíaca em repouso, a VFC e o sono para os seus dias de bem-estar.",
+    "wellnessOrder": {
+      "title": "Ordem do bem-estar",
+      "rule": "Quando dois conectores dão o mesmo valor para um dia, vale o que está mais acima.",
+      "saving": "Atualizando todos os dias de bem-estar…",
+      "failed": "Não foi possível salvar a ordem. A ordem salva é exibida.",
+      "moveUp": "Subir",
+      "moveDown": "Descer",
+      "moveUpNamed": "Subir {{name}}",
+      "moveDownNamed": "Descer {{name}}",
+      "only": "Usar o bem-estar só deste conector"
+    }
   }
 }

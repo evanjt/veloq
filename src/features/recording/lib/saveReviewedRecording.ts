@@ -2,7 +2,6 @@ import type { TFunction } from 'i18next';
 import { FfiUploadOutcome, type FfiUploadResult } from 'veloqrs';
 
 import { rebaseLaps } from '@/features/recording/lib/savedLaps';
-import { epochMsToStartDateLocal } from '@/shared/time/startDate';
 import { debug } from '@/shared/debug/debug';
 import { engineErrorKey } from '@/shared/native/engineError';
 import type { PauseInterval } from '@/features/recording/lib/pausedTime';
@@ -227,14 +226,18 @@ export async function saveReviewedRecording(
       // the answer as the save, so offline it existed nowhere at all.
       const manualStart = startTime ?? Date.now();
       const entry = await effects.saveRecording({
-        manualBody: {
-          type,
+        manualEntry: {
+          sport: type,
           name,
-          start_date_local: epochMsToStartDateLocal(manualStart),
-          elapsed_time: summary.duration,
-          distance: summary.distance > 0 ? summary.distance : undefined,
-          average_heartrate: summary.avgHeartrate ?? undefined,
-          description: notes || undefined,
+          startTime: manualStart,
+          // The wall clock the athlete read, as the engine posts it.
+          utcOffsetSeconds: -new Date(manualStart).getTimezoneOffset() * 60,
+          elapsedSeconds: summary.duration,
+          ...(summary.distance > 0 && { distanceMeters: summary.distance }),
+          ...(summary.avgHeartrate != null && { avgHeartrate: summary.avgHeartrate }),
+          ...(notes && { description: notes }),
+          trainer: false,
+          commute: false,
         },
         activityType: type,
         name,

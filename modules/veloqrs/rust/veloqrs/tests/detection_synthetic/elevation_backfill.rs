@@ -1839,12 +1839,14 @@ fn moved_streams(count: usize) -> serde_json::Value {
 }
 
 /// Keep the pass to the elevation ask. A track the stream pass owes its
-/// series is asked for the whole series set instead, and the seeded
-/// activities, dated in 2023, are outside a thirty-day window.
+/// series is asked for the whole series set instead, unless the athlete has
+/// stopped the stream pass.
 fn asked_for_elevation_alone() {
-    with_persistent_engine(|engine| engine.set_stream_retention_days(30))
-        .expect("engine")
-        .expect("window set");
+    with_persistent_engine(|engine| {
+        engine.set_setting(veloqrs::net::stream_backfill::STREAM_HOLD_KEY, "held")
+    })
+    .expect("engine")
+    .expect("stop recorded");
 }
 
 fn stored_track(id: &str) -> Vec<GpsPoint> {

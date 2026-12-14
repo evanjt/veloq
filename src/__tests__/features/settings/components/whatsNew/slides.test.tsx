@@ -6,6 +6,7 @@ import { resolvedLocale } from '@/__tests__/i18n/resolvedLocale';
 import {
   WHATS_NEW_SLIDES,
   getAllSlides,
+  getSlidesSince,
   getTutorialSlidesFor,
 } from '@/features/settings/components/whatsNew/slides';
 import { resolveShowMeRoute, type TourLibrary } from '@/features/settings/lib/tour/tourShowMe';
@@ -18,6 +19,7 @@ import {
 import { SectionPerformanceSlide } from '@/features/settings/components/whatsNew/SectionPerformanceSlide';
 import { RoutesSlide } from '@/features/settings/components/whatsNew/RoutesSlide';
 import { layoutViews } from '@/__tests__/__shared__/layoutViews';
+import { EXPERIMENTAL_FEATURES } from '@/features/settings/lib/experimentalFeatures';
 import { InsightsSlide } from '@/features/settings/components/whatsNew/InsightsSlide';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -337,6 +339,77 @@ describe('slides', () => {
         unmount();
       }
     });
+  });
+
+  describe("What's New 0.5.0", () => {
+    const TITLES = [
+      'whatsNew.v050.garminSignInTitle',
+      'whatsNew.v050.strengthTitle',
+      'whatsNew.v050.libraryTitle',
+      'whatsNew.v050.linkedBrowserTitle',
+      'whatsNew.v050.pointSheetTitle',
+      'whatsNew.v050.courseTitle',
+    ];
+
+    it('introduces the release to an athlete upgrading from 0.4.1, in release-note order', () => {
+      expect(getSlidesSince('0.4.1').map((s) => s.titleKey)).toEqual(TITLES);
+    });
+
+    it('names no feature that is still behind the experimental switch', () => {
+      const switched = EXPERIMENTAL_FEATURES.map((f) => f.key as string);
+      for (const slide of WHATS_NEW_SLIDES['0.5.0']) {
+        expect(switched).not.toContain(slide.experimental);
+      }
+    });
+
+    it('draws a picture under every slide', () => {
+      const bare = WHATS_NEW_SLIDES['0.5.0'].filter(
+        (s) => !Object.prototype.hasOwnProperty.call(s, 'Component')
+      );
+      expect(bare.map((s) => s.titleKey)).toEqual([]);
+    });
+
+    it('offers no Show Me into a screen with nothing in it', () => {
+      const offered = WHATS_NEW_SLIDES['0.5.0']
+        .filter((slide) => resolveShowMeRoute(slide, EMPTY_LIBRARY) !== undefined)
+        .map((slide) => slide.titleKey);
+      expect(offered).toEqual([
+        'whatsNew.v050.strengthTitle',
+        'whatsNew.v050.libraryTitle',
+        'whatsNew.v050.linkedBrowserTitle',
+      ]);
+    });
+
+    vaultIt('renders a picture for each slide', async () => {
+      for (const slide of WHATS_NEW_SLIDES['0.5.0']) {
+        const { Component } = slide;
+        const { getByTestId, unmount } = await render(React.createElement(Component));
+        expect(getByTestId('tour-release-picture')).toBeTruthy();
+        unmount();
+      }
+    });
+
+    vaultIt.each(fs.readdirSync(LOCALES_DIR).map((file) => file.replace('.json', '')))(
+      'is translated in %s',
+      (locale) => {
+        const bundle = resolvedLocale(locale);
+        const reference = resolvedLocale('en-GB');
+        const keys = WHATS_NEW_SLIDES['0.5.0'].flatMap((s) => [
+          s.titleKey,
+          s.bodyKey,
+          ...(s.showMeTip ? [s.showMeTip] : []),
+        ]);
+        for (const key of keys) {
+          const value = lookup(bundle, key);
+          expect(`${locale} ${key} ${typeof value}`).toBe(`${locale} ${key} string`);
+          if (!ENGLISH.test(locale)) {
+            expect(`${locale} ${key} ${value as string}`).not.toBe(
+              `${locale} ${key} ${lookup(reference, key) as string}`
+            );
+          }
+        }
+      }
+    );
   });
 
   describe('Show Me over the library the first run sees', () => {

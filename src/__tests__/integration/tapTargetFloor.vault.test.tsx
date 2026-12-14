@@ -114,6 +114,7 @@ describe('tap-target floor', () => {
           auto: false,
           disabled: false,
           unaccepted: false,
+          wellnessLinks: false,
         }}
         onFilterPress={jest.fn()}
         trueDisabledCount={1}

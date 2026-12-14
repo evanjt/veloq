@@ -98,3 +98,38 @@ fn the_library_reads_by_year_and_source() {
     assert_eq!(status.total.stream_bytes, 2.0);
     assert!(status.total.original_bytes > 0.0);
 }
+
+#[test]
+fn the_library_names_each_source_with_its_reason_and_the_sum() {
+    use crate::objects::sync::FfiSyncErrorReason;
+    use crate::persistence::library_sources::{FfiSourceKind, FfiSourceRun, add, stamp_error};
+    let engine = PersistentEngine::in_memory().unwrap();
+    add(&engine.db, FfiSourceKind::Intervals, None, None, 1).unwrap();
+    add(&engine.db, FfiSourceKind::Garmin, None, None, 1).unwrap();
+    stamp_error(
+        &engine.db,
+        FfiSourceKind::Garmin,
+        FfiSyncErrorReason::Unauthorized,
+    )
+    .unwrap();
+
+    let status = library_status(&engine.db).unwrap();
+    let garmin = status
+        .sources
+        .iter()
+        .find(|entry| entry.kind == FfiSourceKind::Garmin)
+        .unwrap();
+    assert_eq!(
+        garmin.last_error_reason,
+        Some(FfiSyncErrorReason::Unauthorized)
+    );
+    let intervals = status
+        .sources
+        .iter()
+        .find(|entry| entry.kind == FfiSourceKind::Intervals)
+        .unwrap();
+    assert_eq!(intervals.last_error_reason, None);
+    assert_eq!(intervals.run, FfiSourceRun::Idle);
+    assert_eq!(status.state.failed.len(), 1);
+    assert_eq!(status.state.failed[0].kind, FfiSourceKind::Garmin);
+}

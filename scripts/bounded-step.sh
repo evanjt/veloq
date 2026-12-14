@@ -10,15 +10,15 @@
 group=
 bounded_reap() {
   [ -n "$group" ] || return 0
-  kill -TERM -- "-$group" 2>/dev/null || return 0
+  kill -s TERM -- "-$group" 2>/dev/null || return 0
   # A signal is delivered after the kill returns, and a tool may ignore it, so the group is
   # waited on for two seconds and then killed outright: the caller exits with nothing of it left.
   reaped=0
-  while kill -0 -- "-$group" 2>/dev/null && [ "$reaped" -lt 20 ]; do
+  while kill -s 0 -- "-$group" 2>/dev/null && [ "$reaped" -lt 20 ]; do
     sleep 0.1
     reaped=$((reaped + 1))
   done
-  kill -KILL -- "-$group" 2>/dev/null || true
+  kill -s KILL -- "-$group" 2>/dev/null || true
 }
 
 run_step() {

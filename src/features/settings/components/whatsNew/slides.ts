@@ -183,6 +183,69 @@ const CHANGES: WhatsNewSlideDefinition = {
   },
 };
 
+const GARMIN_SIGN_IN: WhatsNewSlideDefinition = {
+  titleKey: 'whatsNew.v050.garminSignInTitle',
+  bodyKey: 'whatsNew.v050.garminSignInBody',
+  icon: 'watch-variant',
+  get Component() {
+    return require('./ReleasePictures').GarminSignInPicture;
+  },
+};
+
+const STRENGTH_RECORDING: WhatsNewSlideDefinition = {
+  titleKey: 'whatsNew.v050.strengthTitle',
+  bodyKey: 'whatsNew.v050.strengthBody',
+  icon: 'arm-flex-outline',
+  showMeRoute: '/record',
+  showMeTip: 'whatsNew.v050.strengthTip',
+  get Component() {
+    return require('./ReleasePictures').StrengthPicture;
+  },
+};
+
+const LIBRARY_FILES: WhatsNewSlideDefinition = {
+  titleKey: 'whatsNew.v050.libraryTitle',
+  bodyKey: 'whatsNew.v050.libraryBody',
+  icon: 'database-export-outline',
+  showMeRoute: '/backup-export',
+  showMeTip: 'whatsNew.v050.libraryTip',
+  get Component() {
+    return require('./ReleasePictures').LibraryPicture;
+  },
+};
+
+const LINKED_BROWSER: WhatsNewSlideDefinition = {
+  titleKey: 'whatsNew.v050.linkedBrowserTitle',
+  bodyKey: 'whatsNew.v050.linkedBrowserBody',
+  icon: 'monitor-cellphone',
+  showMeRoute: '/linked-devices',
+  showMeTip: 'whatsNew.v050.linkedBrowserTip',
+  get Component() {
+    return require('./ReleasePictures').LinkedBrowserPicture;
+  },
+};
+
+const POINT_SHEET: WhatsNewSlideDefinition = {
+  titleKey: 'whatsNew.v050.pointSheetTitle',
+  bodyKey: 'whatsNew.v050.pointSheetBody',
+  icon: 'gesture-tap',
+  showMeRoute: '/',
+  showMeTip: 'whatsNew.v050.pointSheetTip',
+  showMeWhen: 'hasActivities',
+  get Component() {
+    return require('./ReleasePictures').PointSheetPicture;
+  },
+};
+
+const FIT_COURSE: WhatsNewSlideDefinition = {
+  titleKey: 'whatsNew.v050.courseTitle',
+  bodyKey: 'whatsNew.v050.courseBody',
+  icon: 'map-marker-path',
+  get Component() {
+    return require('./ReleasePictures').CoursePicture;
+  },
+};
+
 /**
  * Version → slides registry. Modal only shows if the current version has entries.
  * Future releases just add a new key here.
@@ -231,6 +294,14 @@ export const WHATS_NEW_SLIDES: Record<string, WhatsNewSlideDefinition[]> = {
     BACKUP,
   ],
   '0.4.0': [NOTIFICATIONS, GARMIN, RECORDING, LOOK, MAPS_WIDGETS, SECTIONS_REBUILT, CHANGES],
+  '0.5.0': [
+    GARMIN_SIGN_IN,
+    STRENGTH_RECORDING,
+    LIBRARY_FILES,
+    LINKED_BROWSER,
+    POINT_SHEET,
+    FIT_COURSE,
+  ],
 };
 
 /**

@@ -174,6 +174,8 @@ struct ZoneBasis<'a> {
     settings: &'a SportSettings,
     /// The bpm edges the athlete set by hand for the sport, empty when none.
     athlete_hr: &'a [f64],
+    /// The max HR the thresholds hold for the sport on the event's day.
+    max_hr: Option<f64>,
     sport: &'a str,
     refs: PlanReferences,
 }
@@ -325,7 +327,13 @@ fn step_zone(step: &Value, basis: &ZoneBasis) -> Option<u32> {
             let bpm = midpoint(step.get("_hr"))
                 .filter(|b| *b > 0.0)
                 .or_else(|| absolute_reading(hr, &["bpm"], ("%lthr", lthr)))?;
-            super::screens::hr_zone_in(basis.settings, basis.athlete_hr, basis.sport, bpm)
+            super::screens::hr_zone_in(
+                basis.settings,
+                basis.athlete_hr,
+                basis.max_hr,
+                basis.sport,
+                bpm,
+            )
         })
         .map(|zone| zone.min(TOP_ZONE))
 }
@@ -401,6 +409,10 @@ fn walk(
     }
 }
 
+/// The athlete's hand-set bpm zone edges and the max HR the thresholds hold,
+/// for a sport on a day.
+type AthleteHr = (Vec<f64>, Option<f64>);
+
 /// A workout's steps as the flat list the athlete follows and the step bar
 /// beside it. Repeats expand in order, a repeat with no count runs once, and
 /// a step with no text, duration, distance or target is no line. A rest line
@@ -410,6 +422,7 @@ fn expand_plan(
     doc: &Value,
     settings: &SportSettings,
     athlete_hr: &[f64],
+    max_hr: Option<f64>,
     sport: &str,
 ) -> (Vec<FfiPlanLine>, Vec<FfiStepBlock>) {
     let (mut lines, mut bar) = (Vec::new(), Vec::new());
@@ -419,6 +432,7 @@ fn expand_plan(
     let basis = ZoneBasis {
         settings,
         athlete_hr,
+        max_hr,
         sport,
         refs: PlanReferences {
             ftp: positive(doc.get("ftp")),
@@ -454,7 +468,7 @@ fn plan_target(raw: Option<&str>) -> Option<FfiPlanTarget> {
 fn planned_event(
     raw: &str,
     settings: &SportSettings,
-    athlete_hr: &dyn Fn(&str) -> Vec<f64>,
+    athlete_hr: &dyn Fn(&str, &str) -> AthleteHr,
 ) -> Option<FfiPlannedEvent> {
     let event: Value = serde_json::from_str(raw).ok()?;
     let id = event.get("id").and_then(|id| {
@@ -471,7 +485,8 @@ fn planned_event(
     let category = category(text("category"));
     let (lines, bar) = match (category, event.get("workout_doc")) {
         (FfiPlannedCategory::Workout, Some(doc)) => {
-            expand_plan(doc, settings, &athlete_hr(&sport), &sport)
+            let (bounds, max_hr) = athlete_hr(&sport, &day);
+            expand_plan(doc, settings, &bounds, max_hr, &sport)
         }
         _ => (Vec::new(), Vec::new()),
     };
@@ -540,8 +555,18 @@ pub(crate) mod pooled {
         Ok(bodies
             .iter()
             .filter_map(|raw| {
-                planned_event(raw, &settings, &|sport| {
-                    crate::persistence::fitness::zone_settings::athlete_hr_bounds(conn, sport)
+                planned_event(raw, &settings, &|sport, day| {
+                    let at = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
+                        .ok()
+                        .and_then(|d| d.and_hms_opt(0, 0, 0))
+                        .map_or_else(
+                            || chrono::Utc::now().timestamp(),
+                            |d| d.and_utc().timestamp(),
+                        );
+                    (
+                        crate::persistence::fitness::zone_settings::athlete_hr_bounds(conn, sport),
+                        crate::persistence::screens::threshold_max_hr(conn, sport, at),
+                    )
                 })
             })
             .collect())
@@ -687,8 +712,8 @@ mod tests {
         let mut body = body;
         body["id"] = json!(9100);
         body["start_date_local"] = json!("2026-01-02T00:00:00");
-        planned_event(&body.to_string(), &SportSettings::default(), &|_| {
-            Vec::new()
+        planned_event(&body.to_string(), &SportSettings::default(), &|_, _| {
+            (Vec::new(), None)
         })
         .unwrap()
     }
@@ -741,7 +766,7 @@ mod tests {
     }
 
     fn expand(doc: Value) -> Vec<FfiPlanLine> {
-        expand_plan(&doc, &SportSettings::default(), &[], "Ride").0
+        expand_plan(&doc, &SportSettings::default(), &[], None, "Ride").0
     }
 
     fn texts(lines: &[FfiPlanLine]) -> Vec<(FfiPlanLineKind, &str)> {
@@ -749,7 +774,14 @@ mod tests {
     }
 
     fn bar(doc: Value, settings: &str, sport: &str) -> Vec<FfiStepBlock> {
-        expand_plan(&doc, &SportSettings::parse(Some(settings)), &[], sport).1
+        expand_plan(
+            &doc,
+            &SportSettings::parse(Some(settings)),
+            &[],
+            None,
+            sport,
+        )
+        .1
     }
 
     fn zones(blocks: &[FfiStepBlock]) -> Vec<Option<u32>> {
@@ -970,6 +1002,7 @@ mod tests {
             super::super::screens::hr_zone_in(
                 &SportSettings::parse(Some(RIDE_ZONES)),
                 &[],
+                None,
                 "Ride",
                 bpm,
             )
@@ -989,7 +1022,13 @@ mod tests {
             {"duration":600,"hr":{"start":90,"end":100,"units":"%lthr"}},
             {"duration":600,"pace":{"start":300,"end":310,"units":"secs/km"}}]});
         let settings = r#"[{"types":["Run"],"lthr":160,"hr_zones":[120,140,150,160,170,180,190]}]"#;
-        let (lines, blocks) = expand_plan(&doc, &SportSettings::parse(Some(settings)), &[], "Run");
+        let (lines, blocks) = expand_plan(
+            &doc,
+            &SportSettings::parse(Some(settings)),
+            &[],
+            None,
+            "Run",
+        );
         // 95 % of 160 bpm is 152 bpm, zone 4.
         assert_eq!(zones(&blocks), vec![Some(4), None]);
         assert_eq!(
@@ -1048,7 +1087,7 @@ mod tests {
                         "target":target,"workout_doc":{"steps":[{"text":"A","duration":60}]}})
                 .to_string(),
                 &settings,
-                &|_| Vec::new(),
+                &|_, _| (Vec::new(), None),
             )
             .unwrap()
         };
@@ -1084,24 +1123,23 @@ mod tests {
             planned_event(
                 r#"{"start_date_local":"2026-01-02T00:00:00"}"#,
                 &settings,
-                &|_| Vec::new()
+                &|_, _| (Vec::new(), None)
             )
             .is_none()
         );
         assert!(
-            planned_event(
-                r#"{"id":4,"start_date_local":7}"#,
-                &settings,
-                &|_| Vec::new()
-            )
+            planned_event(r#"{"id":4,"start_date_local":7}"#, &settings, &|_, _| (
+                Vec::new(),
+                None
+            ))
             .is_none()
         );
-        assert!(planned_event("{", &settings, &|_| Vec::new()).is_none());
+        assert!(planned_event("{", &settings, &|_, _| (Vec::new(), None)).is_none());
         assert_eq!(
             planned_event(
                 r#"{"id":"42","start_date_local":"2026-01-02T00:00:00"}"#,
                 &settings,
-                &|_| Vec::new()
+                &|_, _| (Vec::new(), None)
             )
             .unwrap()
             .id,

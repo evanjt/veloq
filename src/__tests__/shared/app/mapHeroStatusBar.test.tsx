@@ -3,7 +3,7 @@
  * mounted and frozen, so a status bar entry it mounted outlives its focus and carries white
  * glyphs onto a light screen pushed on top of it.
  *
- * Expected behaviour: the entry exists only while its screen is mockFocused, carries the owner's
+ * Expected behaviour: the entry exists only while its screen is focused, carries the owner's
  * style for the hero and scrolled states, and leaves when the screen loses focus.
  */
 
@@ -37,9 +37,10 @@ describe('MapHeroStatusBar', () => {
     mockFocused = true;
   });
 
-  vaultIt('asks for light glyphs over the hero in either theme', async () => {
+  // The map follows the app theme and no shade band is drawn over it, so the glyphs are the theme's.
+  vaultIt("asks for the theme's glyphs over the hero in either theme", async () => {
     await render(<MapHeroStatusBar scrolledPastHero={false} isDark={false} />);
-    expect(entryStyle()).toBe('light');
+    expect(entryStyle()).toBe('dark');
     await screen.rerender(<MapHeroStatusBar scrolledPastHero={false} isDark />);
     expect(entryStyle()).toBe('light');
   });

@@ -21,6 +21,7 @@ import type {
   FfiActivityPreview as ActivityPagePreview,
   FfiActivityHeldBack,
   FfiActivityProvenance,
+  FfiStubVerdict,
   FfiActivityEdits,
   Section as NativeSection,
   SectionEncounter,
@@ -92,6 +93,8 @@ export interface ActivityDetailBundle {
   syncFailure: FfiActivitySyncFailure | null;
   /** Set when intervals.icu holds this activity but does not serve it to apps; null for a served one */
   heldBack: FfiActivityHeldBack | null;
+  /** The engine's verdict on the stub, with the Garmin key judged; NotStub for a served one */
+  stub: FfiStubVerdict;
   /** Whether the stored track failed its check and nothing holds it again */
   lostTrack: boolean;
   /** The kinds of the stored series that failed their check and nothing holds again */
@@ -187,6 +190,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       poolSwim: result.poolSwim ?? null,
       syncFailure: result.syncFailure ?? null,
       heldBack: result.heldBack ?? null,
+      stub: result.stub,
       lostTrack: result.lostTrack,
       lostSeries: result.lostSeries,
       originalUnreadable: result.originalUnreadable,

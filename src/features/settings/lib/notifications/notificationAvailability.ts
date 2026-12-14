@@ -7,7 +7,8 @@ type NotificationAction = 'signIn';
 type NotificationNoticeKey =
   | 'notifications.settings.requiresSignIn'
   | 'notifications.settings.requiresOAuth'
-  | 'notifications.settings.requiresIntervals';
+  | 'notifications.settings.requiresIntervals'
+  | 'notifications.settings.requiresRideSource';
 
 interface NotificationAvailability {
   /** The i18n key of the reason push is not possible, or null when it is possible. */
@@ -23,8 +24,9 @@ interface NotificationAvailability {
  * The source is the capability owner's answer from `sourceFor`, so no second
  * rule about push lives here. The reason copy follows the sign-in and the
  * library: a personal API key is told to sign in with OAuth, a library with an
- * intervals.icu account connected is told the same, and any other library is
- * told to connect one. Demo is not signed in to an account at all, so its reason
+ * intervals.icu account connected is told the same, a files library is told
+ * alerts come with a source that sends rides, and any other library is told to
+ * connect an account. Demo is not signed in to an account at all, so its reason
  * is the sign-in itself, with the action that starts it.
  */
 export function notificationAvailability({
@@ -43,13 +45,15 @@ export function notificationAvailability({
       showCategories: false,
     };
   }
-  if (source?.can.push !== true) {
+  if (source?.can.localNotify !== true) {
     const personalKey = source?.scheme === 'apiKey';
     return {
       notice:
         personalKey || intervalsOrigin
           ? 'notifications.settings.requiresOAuth'
-          : 'notifications.settings.requiresIntervals',
+          : source?.scheme === 'files'
+            ? 'notifications.settings.requiresRideSource'
+            : 'notifications.settings.requiresIntervals',
       action: null,
       showCategories: false,
     };

@@ -296,13 +296,16 @@ describe('the card menu on Android', () => {
   vaultIt('marks the map styles and 3D terrain checked by their state', async () => {
     await renderMenu(true);
 
-    expect(screen.getByLabelText('settings.dark').props.accessibilityState).toEqual({
-      checked: true,
-    });
-    expect(screen.getByLabelText('settings.light').props.accessibilityState).toEqual({
-      checked: false,
-    });
-    expect(screen.getByLabelText('Relief').props.accessibilityState).toEqual({ checked: true });
+    // A pressable row reports every state key, unset ones as undefined, so a row is read for the
+    // three a screen reader would announce.
+    const stateOf = (label: string) => {
+      const { checked, selected, disabled } = screen.getByLabelText(label).props
+        .accessibilityState as { checked?: boolean; selected?: boolean; disabled?: boolean };
+      return { checked, selected: selected ?? false, disabled: disabled ?? false };
+    };
+    expect(stateOf('settings.dark')).toEqual({ checked: true, selected: false, disabled: false });
+    expect(stateOf('settings.light')).toEqual({ checked: false, selected: false, disabled: false });
+    expect(stateOf('Relief')).toEqual({ checked: true, selected: false, disabled: false });
   });
 
   vaultIt('keeps screen-reader focus inside the open menu', async () => {

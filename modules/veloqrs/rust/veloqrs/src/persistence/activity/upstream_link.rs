@@ -5,11 +5,11 @@ use super::*;
 /// The intervals.icu id a web link may name for a stored activity, or None
 /// when intervals.icu holds no page for it.
 ///
-/// `stored` is the `intervals_id` column. A demo row is seeded here and the
-/// ingest writes its own key into that column, so the column alone would name
+/// `stored` is the id `ride_sources` holds. A demo row is seeded here and the
+/// ingest records its own key as that id, so the stored id alone would name
 /// a page that does not exist. A row the device minted has no page until an
 /// upload answers with the server's id. Every other row came from
-/// intervals.icu, so its key is that id when the column is empty.
+/// intervals.icu, so its key is that id when none is stored.
 pub fn intervals_web_id(key: &str, stored: Option<&str>) -> Option<String> {
     let origin = origin_of(key);
     if origin == ActivityOrigin::Demo {
@@ -66,6 +66,67 @@ pub fn mint_local_activity_id() -> String {
     format!("local-{hi:016x}{lo:016x}")
 }
 
+/// The stored row other than `activity_id` that holds the intervals.icu id
+/// `intervals_id`, however the sync stored it: claimed by a tracked row,
+/// claimed by a trackless one, or a trackless one keyed by the server's id
+/// because nothing claimed it then.
+pub(crate) fn synced_copy_of(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+    intervals_id: &str,
+) -> SqlResult<Option<String>> {
+    conn.query_row(
+        "SELECT activity_id FROM ride_sources
+         WHERE kind = 'intervals' AND upstream_ref = ?1 AND activity_id != ?2
+         UNION ALL
+         SELECT activity_id FROM activity_bodies
+         WHERE activity_id = ?1 AND activity_id != ?2
+         LIMIT 1",
+        params![intervals_id, activity_id],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+/// Link a ride's stored row to the intervals.icu id, under the account the
+/// library's intervals.icu source names. True when the link is new, and a
+/// `tracked` row then has its retired elevation asked for again.
+pub(crate) fn write_intervals_link(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+    intervals_id: &str,
+    tracked: bool,
+) -> SqlResult<bool> {
+    let changed = super::super::ride_sources::link_intervals(
+        conn,
+        activity_id,
+        intervals_id,
+        crate::clock::Clock::now().now_seconds,
+    )?;
+    if changed && tracked {
+        reopen_retired_elevation(conn, activity_id)?;
+    }
+    Ok(changed)
+}
+
+/// Ask upstream again for the elevation of a ride that was just linked. It
+/// was retired while no id named the ride, so the silence was ours, and the
+/// count starts over.
+pub(crate) fn reopen_retired_elevation(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+) -> SqlResult<usize> {
+    conn.execute(
+        "UPDATE gps_tracks SET elevation_state = ?, elevation_attempts = 0
+         WHERE activity_id = ? AND elevation_state = ?",
+        params![
+            ELEVATION_STATE_UNKNOWN,
+            activity_id,
+            ELEVATION_STATE_UNREACHABLE
+        ],
+    )
+}
+
 impl PersistentEngine {
     /// Record an upload answer, removing a provisional duplicate if sync already stored it.
     ///
@@ -83,31 +144,17 @@ impl PersistentEngine {
                 [activity_id],
                 |row| row.get(0),
             )?;
-            let provisional: bool = self.db.query_row(
-                if tracked {
-                    "SELECT EXISTS(SELECT 1 FROM activities WHERE id = ? AND intervals_id IS NULL)"
-                } else {
-                    "SELECT EXISTS(SELECT 1 FROM activity_bodies
-                     WHERE activity_id = ? AND intervals_id IS NULL)"
-                },
+            let stored: bool = self.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM activity_bodies WHERE activity_id = ?1)",
                 [activity_id],
                 |row| row.get(0),
             )?;
+            let provisional = (tracked || stored)
+                && super::super::ride_sources::intervals_ref_of(&self.db, activity_id).is_none();
             // The server's copy, however the sync stored it: claimed by a
             // tracked row, claimed by a trackless one, or a trackless one
             // keyed by the server's id because nothing claimed it then.
-            let synced: Option<String> = self
-                .db
-                .query_row(
-                    "SELECT id FROM activities WHERE intervals_id = ?1 AND id != ?2
-                     UNION ALL
-                     SELECT activity_id FROM activity_bodies
-                     WHERE (intervals_id = ?1 OR activity_id = ?1) AND activity_id != ?2
-                     LIMIT 1",
-                    params![intervals_id, activity_id],
-                    |row| row.get(0),
-                )
-                .optional()?;
+            let synced = synced_copy_of(&self.db, activity_id, intervals_id)?;
             if provisional && let Some(synced) = synced {
                 if !self.release_section_references(activity_id, Some(&synced)) {
                     log::info!(
@@ -121,34 +168,21 @@ impl PersistentEngine {
                 self.remove_uploaded_duplicate(activity_id, &synced, intervals_id)?;
                 return Ok(true);
             }
-            let changed = if tracked {
-                let changed = self.db.execute(
-                    "UPDATE activities SET intervals_id = ? WHERE id = ? AND intervals_id IS NULL",
-                    params![intervals_id, activity_id],
+            if !provisional {
+                crate::persistence::commit_write_txn(&self.db)?;
+                return Ok(false);
+            }
+            let changed = write_intervals_link(&self.db, activity_id, intervals_id, tracked)?;
+            if changed {
+                crate::persistence::ride_uploads::mark_linked(
+                    &self.db,
+                    activity_id,
+                    crate::persistence::ride_uploads::INTERVALS,
+                    intervals_id,
                 )?;
-                if changed > 0 {
-                    // Retired while no id named the ride, so the silence was
-                    // ours. Now upstream can be asked, and the count starts over.
-                    self.db.execute(
-                        "UPDATE gps_tracks SET elevation_state = ?, elevation_attempts = 0
-                         WHERE activity_id = ? AND elevation_state = ?",
-                        params![
-                            ELEVATION_STATE_UNKNOWN,
-                            activity_id,
-                            ELEVATION_STATE_UNREACHABLE
-                        ],
-                    )?;
-                }
-                changed
-            } else {
-                self.db.execute(
-                    "UPDATE activity_bodies SET intervals_id = ?
-                     WHERE activity_id = ? AND intervals_id IS NULL",
-                    params![intervals_id, activity_id],
-                )?
-            };
+            }
             crate::persistence::commit_write_txn(&self.db)?;
-            Ok(changed > 0)
+            Ok(changed)
         })();
         if result.is_err() {
             crate::persistence::rollback_write_txn(&self.db);
@@ -169,13 +203,21 @@ impl PersistentEngine {
         intervals_id: &str,
     ) -> SqlResult<()> {
         let result: SqlResult<()> = (|| {
-            self.db.execute(
-                "UPDATE recordings SET engine_activity_id = ? WHERE engine_activity_id = ?",
-                params![synced_id, activity_id],
+            // The upload follows the ride to the key that survives it, and is
+            // linked there, since that row already carries the id.
+            crate::persistence::ride_uploads::rekey(&self.db, activity_id, synced_id)?;
+            crate::persistence::ride_uploads::mark_linked(
+                &self.db,
+                synced_id,
+                crate::persistence::ride_uploads::INTERVALS,
+                intervals_id,
             )?;
-            self.rehome_sessions_held_by(activity_id, synced_id, intervals_id)?;
-            super::super::activity_edits::rehome(&self.db, activity_id, synced_id)?;
-            super::super::activity_labels::rehome(&self.db, activity_id, synced_id)?;
+            super::super::ride_rows::move_athlete_rows(
+                self,
+                activity_id,
+                synced_id,
+                Some(intervals_id),
+            )?;
             let memory = self.remove_activity_rows(activity_id)?;
             self.commit_activity_removal(memory)
         })();
@@ -216,29 +258,23 @@ impl PersistentEngine {
                 crate::persistence::commit_write_txn(&self.db)?;
                 return Ok(None);
             }
-            self.db.execute(
-                "UPDATE recordings SET engine_activity_id = ? WHERE engine_activity_id = ?",
-                params![kept, copy],
+            // The upload follows the ride to the key that survives it, and is
+            // linked there, since that row already carries the id.
+            crate::persistence::ride_uploads::rekey(&self.db, copy, kept)?;
+            crate::persistence::ride_uploads::mark_linked(
+                &self.db,
+                kept,
+                crate::persistence::ride_uploads::INTERVALS,
+                intervals_id,
             )?;
-            self.rehome_sessions_held_by(copy, kept, intervals_id)?;
-            super::super::activity_edits::rehome(&self.db, copy, kept)?;
-            super::super::activity_labels::rehome(&self.db, copy, kept)?;
+            super::super::ride_rows::move_athlete_rows(self, copy, kept, Some(intervals_id))?;
             let memory = self.remove_activity_rows(copy)?;
-            let tracked: bool = self.db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM activities WHERE id = ?)",
-                [kept],
-                |row| row.get(0),
-            )?;
-            if tracked {
-                self.db.execute(
-                    "UPDATE activities SET intervals_id = ? WHERE id = ? AND intervals_id IS NULL",
-                    params![intervals_id, kept],
-                )?;
-            } else {
-                self.db.execute(
-                    "UPDATE activity_bodies SET intervals_id = ?
-                     WHERE activity_id = ? AND intervals_id IS NULL",
-                    params![intervals_id, kept],
+            if super::super::ride_sources::intervals_ref_of(&self.db, kept).is_none() {
+                super::super::ride_sources::link_intervals(
+                    &self.db,
+                    kept,
+                    intervals_id,
+                    crate::clock::Clock::now().now_seconds,
                 )?;
             }
             let metrics = match served {
@@ -304,16 +340,17 @@ impl PersistentEngine {
         }
         let placeholders = question_marks(activity_ids.len());
         let sql = format!(
-            "SELECT activity_id, intervals_id FROM activity_bodies
-             WHERE intervals_id IS NOT NULL AND activity_id IN ({placeholders})
-             UNION ALL
-             SELECT id, intervals_id FROM activities
-             WHERE intervals_id IS NOT NULL AND id IN ({placeholders})"
+            "SELECT activity_id, upstream_ref FROM ride_sources
+             WHERE kind = ?1 AND activity_id IN ({placeholders})
+             ORDER BY first_seen DESC, rowid DESC"
         );
         let Ok(mut stmt) = self.db.prepare(&sql) else {
             return out;
         };
-        let params = rusqlite::params_from_iter(activity_ids.iter().chain(activity_ids.iter()));
+        let params = rusqlite::params_from_iter(
+            std::iter::once(super::super::ride_sources::INTERVALS)
+                .chain(activity_ids.iter().map(String::as_str)),
+        );
         if let Ok(rows) = stmt.query_map(params, |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         }) {
@@ -348,20 +385,8 @@ impl PersistentEngine {
         intervals_ids: &[String],
     ) -> SqlResult<std::collections::HashMap<String, String>> {
         let mut out = std::collections::HashMap::new();
-        let mut trackless = self
-            .db
-            .prepare_cached("SELECT activity_id FROM activity_bodies WHERE intervals_id = ?1")?;
-        let mut tracked = self
-            .db
-            .prepare_cached("SELECT id FROM activities WHERE intervals_id = ?1")?;
         for id in intervals_ids {
-            let key = tracked
-                .query_row([id], |row| row.get::<_, String>(0))
-                .optional()?
-                .or(trackless
-                    .query_row([id], |row| row.get::<_, String>(0))
-                    .optional()?);
-            if let Some(key) = key {
+            if let Some(key) = super::super::ride_sources::intervals_holder(&self.db, id)? {
                 out.insert(id.clone(), key);
             }
         }
@@ -404,16 +429,15 @@ impl PersistentEngine {
             return Ok(false);
         };
         crate::persistence::begin_write_txn(&self.db)?;
-        let dropped = drop_trackless_copy(&self.db, copy_id, claimed)
-            .and_then(|dropped| self.db.execute_batch("COMMIT").map(|()| dropped));
-        match dropped {
-            Ok(true) => {
-                self.activity_metrics.remove(copy_id);
-            }
-            Ok(false) => {}
-            Err(_) => {
+        let dropped = match drop_trackless_copy(&self.db, copy_id, claimed) {
+            Ok(dropped) => crate::persistence::commit_write_txn(&self.db).map(|()| dropped),
+            Err(error) => {
                 crate::persistence::rollback_write_txn(&self.db);
+                Err(error)
             }
+        };
+        if let Ok(true) = dropped {
+            self.activity_metrics.remove(copy_id);
         }
         dropped
     }
@@ -427,17 +451,15 @@ impl PersistentEngine {
             return Ok(out);
         }
         let placeholders = question_marks(intervals_ids.len());
-        // A trackless row keeps its id on its body. The tracked rows come
-        // second, so a server id both claim resolves to the row with the track.
         let sql = format!(
-            "SELECT intervals_id, activity_id FROM activity_bodies
-             WHERE intervals_id IN ({placeholders})
-             UNION ALL
-             SELECT intervals_id, id FROM activities
-             WHERE intervals_id IN ({placeholders})"
+            "SELECT upstream_ref, activity_id FROM ride_sources
+             WHERE kind = ?1 AND upstream_ref IN ({placeholders})"
         );
         let mut stmt = self.db.prepare(&sql)?;
-        let params = rusqlite::params_from_iter(intervals_ids.iter().chain(intervals_ids.iter()));
+        let params = rusqlite::params_from_iter(
+            std::iter::once(super::super::ride_sources::INTERVALS)
+                .chain(intervals_ids.iter().map(String::as_str)),
+        );
         let rows = stmt.query_map(params, |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;

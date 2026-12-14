@@ -1,8 +1,9 @@
-use super::error::{VeloqError, with_engine, with_reader};
+use crate::error::{VeloqError, with_engine, with_reader};
 use crate::net::upload_recording::{
     FfiUploadOutcome, FfiUploadResult, Live, set_files_root, upload_ride,
 };
 use crate::persistence::FfiRecordingEntry;
+use crate::persistence::manual_entries::FfiManualEntry;
 use crate::persistence::recordings::pooled;
 use std::sync::Arc;
 
@@ -32,7 +33,7 @@ pub enum FfiStrengthFinish {
 /// over when it starts one. Once
 /// intervals.icu reads a landed upload back, the upload worker's sweep deletes
 /// the row and both files; a recording the athlete deletes from the library
-/// goes through `delete_own_recording`, and TypeScript deletes its files.
+/// goes through `delete_recording`, and TypeScript deletes its files.
 #[derive(uniffi::Object)]
 pub struct RecordingManager {
     pub(crate) _private: (),
@@ -52,6 +53,17 @@ impl RecordingManager {
         with_engine(|e| e.insert_recording(&entry).map_err(db))?
     }
 
+    /// Add a manual recording with the values the athlete typed, in one write.
+    /// Returns whether a row was written. The entry outlives the recording, so
+    /// the typed values stay once the upload is confirmed and the row is gone.
+    fn add_manual_recording(
+        &self,
+        entry: FfiRecordingEntry,
+        manual: FfiManualEntry,
+    ) -> Result<bool, VeloqError> {
+        with_engine(|e| e.insert_manual_recording(&entry, &manual).map_err(db))?
+    }
+
     /// Every recording, newest first.
     fn list_recordings(&self) -> Result<Vec<FfiRecordingEntry>, VeloqError> {
         with_reader(|conn| pooled::list(conn).map_err(db))?
@@ -61,30 +73,9 @@ impl RecordingManager {
         with_reader(|conn| pooled::recording(conn, &id).map_err(db))?
     }
 
-    /// Every recording the signed-in athlete may see, newest first: their own
-    /// and the unstamped ones, never another athlete's held rides.
-    fn list_visible_recordings(
-        &self,
-        athlete_id: Option<String>,
-    ) -> Result<Vec<FfiRecordingEntry>, VeloqError> {
-        with_reader(|conn| pooled::list_visible(conn, athlete_id.as_deref()).map_err(db))?
-    }
-
-    /// One recording, `None` when it is stamped with another athlete.
-    fn get_visible_recording(
-        &self,
-        id: String,
-        athlete_id: Option<String>,
-    ) -> Result<Option<FfiRecordingEntry>, VeloqError> {
-        with_reader(|conn| pooled::recording_visible(conn, &id, athlete_id.as_deref()).map_err(db))?
-    }
-
-    /// Recordings intervals.icu does not hold yet, among those the signed-in
-    /// athlete may see.
-    fn unuploaded_visible_count(&self, athlete_id: Option<String>) -> Result<u32, VeloqError> {
-        with_reader(|conn| {
-            pooled::unuploaded_visible_count(conn, athlete_id.as_deref()).map_err(db)
-        })?
+    /// Recordings intervals.icu does not hold yet.
+    fn unuploaded_count(&self) -> Result<u32, VeloqError> {
+        with_reader(|conn| pooled::unuploaded_count(conn).map_err(db))?
     }
 
     /// Remember the engine key the recording was written under. A ride whose
@@ -105,18 +96,6 @@ impl RecordingManager {
     /// theirs, unstamped ones included. Returns how many were held.
     fn hold_other_athletes(&self, athlete_id: String) -> Result<u32, VeloqError> {
         with_engine(|e| e.hold_recordings_of_other_athletes(&athlete_id).map_err(db))?
-    }
-
-    /// Name the library's athlete on every ride that has none. Returns how
-    /// many were named.
-    fn stamp_ownerless(&self, athlete_id: String) -> Result<u32, VeloqError> {
-        with_engine(|e| e.stamp_ownerless_recordings(&athlete_id).map_err(db))?
-    }
-
-    /// A sign-in adopted a library named for another identity: its rides take
-    /// the new one. Returns how many moved.
-    fn adopt_identity(&self, from: String, to: String) -> Result<u32, VeloqError> {
-        with_engine(|e| e.adopt_recordings_identity(&from, &to).map_err(db))?
     }
 
     /// After an OAuth write upgrade, the upgrading athlete's permission-blocked
@@ -218,6 +197,18 @@ impl RecordingManager {
         recording.to_fit()
     }
 
+    /// A recording's figures over any window of its samples, built once from
+    /// its streams so the review's trim drag reads each window with one call
+    /// that carries only its two ends.
+    fn recording_window(
+        &self,
+        streams: crate::fit_recording::FfiRecordingStreams,
+    ) -> Arc<RecordingWindow> {
+        Arc::new(RecordingWindow {
+            windows: crate::fit::recording_window::StreamWindows::new(&streams),
+        })
+    }
+
     /// The pace a live recording shows for a speed in metres per second, and
     /// the seconds behind it. Pure arithmetic over its arguments, called once a
     /// second per figure on screen.
@@ -230,18 +221,33 @@ impl RecordingManager {
         crate::live_pace::live_pace(meters_per_second, activity_type.as_deref(), is_metric)
     }
 
-    /// Remove one recording the signed-in athlete may see, handing back the
-    /// row so the caller can delete the files it names. A row stamped with
-    /// another athlete is left in place and answers `None`.
-    fn delete_own_recording(
+    /// Remove one recording, handing back the row so the caller can delete
+    /// the files it names. An id with no row answers `None`.
+    fn delete_recording(&self, id: String) -> Result<Option<FfiRecordingEntry>, VeloqError> {
+        with_engine(|e| e.delete_recording(&id).map_err(db))?
+    }
+}
+
+/// One recording's streams, held for the figures of any window of them. Built
+/// once by [`RecordingManager::recording_window`]; each window is then one
+/// `summary` call.
+#[derive(uniffi::Object)]
+pub struct RecordingWindow {
+    windows: crate::fit::recording_window::StreamWindows,
+}
+
+#[uniffi::export]
+impl RecordingWindow {
+    /// The elevation gain and the mean heart rate, power and cadence over the
+    /// samples `start..=end`. The means come from running sums and the gain
+    /// replays only the window, so a call costs the same wherever the window
+    /// sits in the ride.
+    pub fn summary(
         &self,
-        id: String,
-        athlete_id: Option<String>,
-    ) -> Result<Option<FfiRecordingEntry>, VeloqError> {
-        with_engine(|e| {
-            e.delete_own_recording(&id, athlete_id.as_deref())
-                .map_err(db)
-        })?
+        start: u32,
+        end: u32,
+    ) -> crate::fit::recording_window::FfiRecordingWindowSummary {
+        self.windows.summary(start as usize, end as usize)
     }
 }
 

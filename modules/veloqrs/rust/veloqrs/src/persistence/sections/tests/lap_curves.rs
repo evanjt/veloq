@@ -1524,6 +1524,7 @@ mod stored {
                     kind: "heartrate".into(),
                     data: samples,
                     data2: None,
+                    lists: None,
                 }],
             )
             .expect("stored heart rate");

@@ -192,7 +192,7 @@ impl PersistentEngine {
     /// state every newly detected section is in until ranking has run.
     pub(crate) fn write_rank(&mut self, ranked: Vec<RankedSection>) -> SqlResult<()> {
         let unflagged_lifts = self.unflagged_lift_ids()?;
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         let mut applied: Vec<(usize, RankedSection)> = Vec::with_capacity(ranked.len());
         {
             let mut stmt = tx.prepare(&format!(

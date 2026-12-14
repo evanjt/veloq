@@ -239,7 +239,7 @@ fn run_pass(install: u64) {
         else {
             return;
         };
-        let measured = match crate::objects::error::with_reader(measure_library) {
+        let measured = match crate::error::with_reader(measure_library) {
             Ok(Ok(measured)) => measured,
             Ok(Err(error)) => {
                 log::warn!("veloqrs: [new-ground] measure failed: {error}");
@@ -263,7 +263,7 @@ fn run_pass(install: u64) {
             }
             None => return,
         }
-        match crate::objects::error::with_reader(owed_count) {
+        match crate::error::with_reader(owed_count) {
             Ok(Ok(0)) | Err(_) => return,
             Ok(Ok(_)) => {}
             Ok(Err(_)) => return,
@@ -300,7 +300,7 @@ pub fn start_pass() {
 }
 
 fn owed() -> bool {
-    matches!(crate::objects::error::with_reader(owed_count), Ok(Ok(count)) if count > 0)
+    matches!(crate::error::with_reader(owed_count), Ok(Ok(count)) if count > 0)
 }
 
 fn claim() -> bool {

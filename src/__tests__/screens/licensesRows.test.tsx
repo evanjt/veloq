@@ -94,3 +94,21 @@ vaultDescribe('licenseEntriesUnique', () => {
     );
   });
 });
+
+describe('licence data under a mocked maps barrel', () => {
+  /**
+   * Scenario: a test replaces the maps barrel with a stub that exports nothing.
+   *
+   * Expected behaviour: the licence data still loads and carries the map data
+   * entries, because it reads them from their own module.
+   */
+  it('loads the map data entries without the barrel export', () => {
+    jest.isolateModules(() => {
+      jest.doMock('@/features/maps', () => ({}));
+      const { LICENSE_DATA: data } = require('@/features/settings/lib/licences');
+      const mapSection = data.find((section: { entries: unknown[] }) => section.entries.length > 0);
+      expect(mapSection).toBeTruthy();
+    });
+    jest.dontMock('@/features/maps');
+  });
+});

@@ -33,14 +33,14 @@ pub(crate) mod repair;
 mod scan;
 
 use crate::net::garmin::ingest::{
-    IngestError, Ingested, Kept, Prepared, finish_batch, link_to_row, prepare_activity,
-    prepare_file_listed, same_ride, settle,
+    IngestError, Ingested, Kept, Prepared, finish_batch, link_to_row, place_file, prepare_activity,
+    prepare_file_listed, settle,
 };
 use crate::net::garmin::wire::ListedActivity;
 use crate::persistence::archive_import::{self, ArchiveForm};
 use crate::persistence::import_runs::{self, EntryRecord, FileFacts, Outcome, RunState};
 use crate::persistence::origin::{file_digest, file_source_key_of_digest};
-use crate::persistence::ride_identity::Existing;
+use crate::persistence::ride_door::Placed;
 use crate::poison::Recover;
 use std::collections::HashMap;
 use std::ops::ControlFlow;
@@ -173,7 +173,7 @@ pub fn progress_now() -> Snapshot {
         return Snapshot::default();
     };
     if let Some(run_id) = snapshot.progress.run_id {
-        let read = crate::objects::error::with_reader(|conn| progress_of_run(conn, run_id));
+        let read = crate::error::with_reader(|conn| progress_of_run(conn, run_id));
         if let Ok(Ok(Some(progress))) = read {
             snapshot.progress = progress;
         }
@@ -551,7 +551,7 @@ pub(crate) fn confirm_as(
     };
     end_run(install, run_id, &ended);
     let whole_run = |progress: Progress| {
-        crate::objects::error::with_reader(|conn| progress_of_run(conn, run_id))
+        crate::error::with_reader(|conn| progress_of_run(conn, run_id))
             .ok()
             .and_then(Result::ok)
             .flatten()
@@ -891,7 +891,7 @@ impl Batch {
 /// Whether the library holds a row under `key`, read off the engine's lock.
 /// The store checks again, so this only spares the decode of a repeat.
 fn holds(key: &str) -> bool {
-    crate::objects::error::with_reader(|conn| {
+    crate::error::with_reader(|conn| {
         conn.query_row(
             "SELECT 1 FROM activity_bodies WHERE activity_id = ?1",
             [key],
@@ -905,7 +905,7 @@ fn holds(key: &str) -> bool {
 /// Whether the library holds a ride read from a file of this digest, under
 /// whichever row took it.
 fn holds_source(digest: &str) -> bool {
-    crate::objects::error::with_reader(|conn| {
+    crate::error::with_reader(|conn| {
         crate::persistence::ride_sources::file_is_settled(conn, digest).unwrap_or(false)
     })
     .unwrap_or(false)
@@ -916,7 +916,7 @@ fn holds_source(digest: &str) -> bool {
 /// of its bytes, so a repeat takes the refusal from that row, as a held ride is
 /// taken by its digest.
 fn refused_before(digest: &str) -> Option<import_runs::Seen> {
-    crate::objects::error::with_reader(|conn| import_runs::seen(conn, digest).ok().flatten())
+    crate::error::with_reader(|conn| import_runs::seen(conn, digest).ok().flatten())
         .ok()
         .flatten()
         .filter(|seen| seen.outcome == Outcome::NotActivity.token())
@@ -1101,13 +1101,13 @@ fn store_decoded(
         prepared,
     } = decoded;
     let mut ambiguous = false;
-    let stored = match same_ride(e, &prepared) {
-        Existing::One(row) => {
-            let known_as = (crate::persistence::ride_sources::FILE, digest.as_str());
-            link_to_row(e, &row, ORIGIN, &bytes, &prepared, known_as)
+    let file = crate::persistence::ride_sources::FILE;
+    let stored = match place_file(e, &prepared, file, &digest, &[]) {
+        Placed::Held(row) | Placed::Declared(row) | Placed::Same(row) => {
+            link_to_row(e, &row, ORIGIN, &bytes, &prepared, (file, digest.as_str()))
         }
-        found => {
-            ambiguous = matches!(found, Existing::Ambiguous(_));
+        Placed::New { rivals } => {
+            ambiguous = !rivals.is_empty();
             settle(e, &key, Kept::Table { source: ORIGIN }, &bytes, prepared)
         }
     };

@@ -6,7 +6,6 @@ import { DirectionLines } from '@/features/routes/components/section/DirectionLi
 import { SelectedAttemptCard } from '@/features/routes/components/section/SelectedAttemptCard';
 import type { CalendarSummary } from '@/features/routes/components/section/SectionStatsCards';
 import { CalendarBody } from '@/features/routes/screens/DetailCalendarCard';
-import { useDebugStore } from '@/features/settings/light';
 import type { PerformanceDataPoint } from '@/types';
 import { StyleSheet, Text } from 'react-native';
 import { spacing } from '@/theme';
@@ -239,9 +238,8 @@ describe('routeTimeBasis', () => {
     beforeAll(async () => {
       await initialiseI18n('en-AU');
     });
-    afterEach(() => useDebugStore.setState({ experimentalFeatures: {} }));
 
-    it('draws the efficiency card on a route calendar only while its switch is on', () => {
+    it('draws the efficiency card on a route calendar', () => {
       const base = {
         subject: 'route' as const,
         performance: {
@@ -257,17 +255,11 @@ describe('routeTimeBasis', () => {
         days: 90,
         Scroll: ({ children }: { children: React.ReactNode }) => <>{children}</>,
       };
-      const off = render(<CalendarBody {...base} />);
-      expect(off.queryByTestId('section-efficiency-card')).toBeNull();
-      off.unmount();
-
-      useDebugStore.setState({ experimentalFeatures: { efficiencyTrends: true } });
       const on = render(<CalendarBody {...base} />);
       expect(on.getByTestId('section-efficiency-card')).toBeTruthy();
     });
 
-    it('leaves the efficiency card to the section card, even while its switch is on', () => {
-      useDebugStore.setState({ experimentalFeatures: { efficiencyTrends: true } });
+    it('leaves the efficiency card to the section card', () => {
       const section = render(
         <CalendarBody
           subject="section"

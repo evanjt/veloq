@@ -1,4 +1,4 @@
-import { FfiSyncErrorReason, SyncState } from 'veloqrs';
+import { FfiSourceKind, FfiSyncErrorReason, SyncState, type FfiSourceFailure } from 'veloqrs';
 
 import type { EngineReadState } from '@/shared/native/useEngineSubscription';
 
@@ -19,9 +19,9 @@ interface FeedEmptyInput {
   storedCount: number;
   /** The engine's own sync state, or undefined before the first read. */
   syncState: SyncState | undefined;
-  /** Why the engine's last sync failed, or null when it settled clean. */
-  lastErrorReason: FfiSyncErrorReason | null;
-  /** When the engine's cooldown ends, or null when none holds. */
+  /** The connected sources whose last run failed, from the library's sum. */
+  failed: readonly FfiSourceFailure[];
+  /** When the earliest paused source resumes, or null when none is paused. */
   retryAtMs: number | null;
   isError: boolean;
   /** Whether the activities query has yet to answer. */
@@ -42,8 +42,8 @@ interface FeedEmptyInput {
  *
  * A first sync that stopped short is not an empty account either: the
  * activities are on intervals.icu and the sync did not bring them. A pause, a
- * refused login and a failure each say so, read from the engine's state and
- * its classified reason, and only a sync that settled clean over nothing
+ * refused login and a failure each say so, read from the library's sum of its
+ * sources, which names the source that failed, and only a sync that settled clean over nothing
  * leaves the library empty.
  *
  * The filter is what separates "nothing has arrived yet" from "nothing matches
@@ -58,7 +58,7 @@ interface FeedEmptyInput {
 export function feedEmptyState({
   storedCount,
   syncState,
-  lastErrorReason,
+  failed,
   retryAtMs,
   isError,
   isLoading,
@@ -72,16 +72,17 @@ export function feedEmptyState({
   if (!hasFilter && syncState === SyncState.Syncing) return 'standby';
   if (isLoading) return 'skeletons';
   if (hasFilter) return 'empty';
-  if (syncState === SyncState.AuthExpired || lastErrorReason === FfiSyncErrorReason.Unauthorized) {
-    return 'authExpired';
-  }
+  const refusedLogin = failed.some(
+    (f) => f.kind === FfiSourceKind.Intervals && f.reason === FfiSyncErrorReason.Unauthorized
+  );
+  if (syncState === SyncState.AuthExpired || refusedLogin) return 'authExpired';
   if (
     syncState === SyncState.Paused ||
     retryAtMs !== null ||
-    lastErrorReason === FfiSyncErrorReason.RateLimited
+    failed.some((f) => f.reason === FfiSyncErrorReason.RateLimited)
   ) {
     return 'paused';
   }
-  if (lastErrorReason !== null) return 'failed';
+  if (failed.length > 0) return 'failed';
   return 'empty';
 }

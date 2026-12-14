@@ -68,6 +68,11 @@ export interface InsightInputData {
   hrvTrend?: HrvTrend | null;
   /** The source that serves the library's wellness, which the HRV card names. */
   hrvSource?: WellnessSourceKind;
+  /**
+   * Whether the library holds intervals.icu rows. Without them the eFTP lines credit Veloq, which
+   * works the figure out on the phone. Absent reads as held, the copy the library has always had.
+   */
+  intervalsServed?: boolean;
   /** Stale-PR opportunities, already excluding the sections `recentPRs` covers. */
   stalePrOpportunities?: StalePrOpportunity[];
   chronicPeriod?: PeriodStats | null;
@@ -228,7 +233,8 @@ export function generateInsights(
         data.swimPaceTrend,
         now,
         t,
-        data.isMetric
+        data.isMetric,
+        data.intervalsServed ?? true
       )
     )
   );
@@ -239,7 +245,13 @@ export function generateInsights(
   // second gate here could only hide a card it had already decided to show.
   candidates.push(
     ...safeRun('stalePR', () =>
-      generateStalePRInsights(data.stalePrOpportunities, t, now, data.isMetric)
+      generateStalePRInsights(
+        data.stalePrOpportunities,
+        t,
+        now,
+        data.isMetric,
+        data.intervalsServed ?? true
+      )
     )
   );
 
@@ -275,7 +287,9 @@ export function generateInsights(
   const efficiencyTrends = data.efficiencyTrends;
   if (efficiencyTrends && efficiencyTrends.length > 0) {
     candidates.push(
-      ...safeRun('efficiencyTrend', () => generateEfficiencyTrendInsights(efficiencyTrends, now, t))
+      ...safeRun('efficiencyTrend', () =>
+        generateEfficiencyTrendInsights(efficiencyTrends, now, t, data.isMetric ?? true)
+      )
     );
   }
 

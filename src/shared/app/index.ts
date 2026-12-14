@@ -14,9 +14,8 @@ export {
 } from './LanguageStore';
 export {
   useUnitPreference,
-  getIntervalsUnitSystem,
   type UnitPreference,
-  type IntervalsUnitPreferences,
+  type ResolvedUnitSystem,
 } from './UnitPreferenceStore';
 export { useNetwork, useIsOnline } from './NetworkContext';
 export { TopSafeAreaProvider, useTopSafeArea, useScreenSafeAreaEdges } from './TopSafeAreaContext';

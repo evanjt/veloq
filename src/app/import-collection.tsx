@@ -1,9 +1,8 @@
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
-import { settingsStyles } from '@/features/settings/components/settingsStyles';
 import { useTheme } from '@/shared/app';
-import { ImportCollection } from '@/features/settings';
+import { ImportCollection, settingsStyles } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function ImportCollectionScreenContent() {

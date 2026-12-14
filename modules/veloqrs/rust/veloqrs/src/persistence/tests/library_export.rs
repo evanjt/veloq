@@ -39,18 +39,21 @@ fn fit_file() -> Vec<u8> {
 fn seed_ride(db: &Connection, key: &str, intervals_id: Option<&str>, start: i64) {
     db.execute(
         "INSERT INTO activities
-            (id, intervals_id, sport_type, min_lat, max_lat, min_lng, max_lng,
+            (id, sport_type, min_lat, max_lat, min_lng, max_lng,
              created_at, start_date, name, distance_meters, duration_secs)
-         VALUES (?1, ?2, 'Ride', 46.2, 46.3, 7.3, 7.4, ?3, ?3, 'Lake loop', 42100.5, 5400)",
-        params![key, intervals_id, start],
+         VALUES (?1, 'Ride', 46.2, 46.3, 7.3, 7.4, ?2, ?2, 'Lake loop', 42100.5, 5400)",
+        params![key, start],
     )
     .unwrap();
     db.execute(
-        "INSERT INTO activity_bodies (activity_id, date, raw, intervals_id)
-         VALUES (?1, ?2, '{\"type\":\"Ride\"}', ?3)",
-        params![key, start, intervals_id],
+        "INSERT INTO activity_bodies (activity_id, date, raw)
+         VALUES (?1, ?2, '{\"type\":\"Ride\"}')",
+        params![key, start],
     )
     .unwrap();
+    if let Some(intervals_id) = intervals_id {
+        crate::persistence::ride_sources::link_intervals(db, key, intervals_id, start).unwrap();
+    }
 }
 
 fn seed_detail(db: &Connection, key: &str) {
@@ -123,7 +126,10 @@ pub(super) fn seeded() -> PersistentEngine {
     for day in ["2026-03-01", "2026-03-02"] {
         engine
             .db
-            .execute("INSERT INTO wellness (date, ctl) VALUES (?1, 42.0)", [day])
+            .execute(
+                "INSERT INTO wellness_intervals (date, ctl) VALUES (?1, 42.0)",
+                [day],
+            )
             .unwrap();
     }
 
@@ -228,7 +234,7 @@ fn the_index_lists_every_ride_and_each_entry_is_there() {
     for entry in [
         "library.json",
         "record.json",
-        "tables/wellness.jsonl",
+        "tables/wellness_intervals.jsonl",
         &format!("rides/{SYNCED}/streams.bin"),
         &format!("rides/{IMPORTED}/streams.bin"),
         &format!("rides/{IMPORTED}/original.fit"),
@@ -236,6 +242,22 @@ fn the_index_lists_every_ride_and_each_entry_is_there() {
         assert!(entries.contains(&entry.to_string()), "missing {entry}");
     }
     assert!(!entries.contains(&format!("rides/{SYNCED}/original.fit")));
+}
+
+#[test]
+fn the_index_says_the_rides_are_not_trimmed_only_while_the_trim_is_on() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let off = index(&export(&engine, dir.path(), "off.zip", all()));
+    assert!(off.get("ridesTrimmed").is_none());
+
+    engine
+        .set_setting("__export_privacy_radius_m", "200")
+        .unwrap();
+    engine.set_setting("__export_home_chosen", "1").unwrap();
+    let on = index(&export(&engine, dir.path(), "on.zip", all()));
+    assert_eq!(on["ridesTrimmed"], serde_json::Value::Bool(false));
+    assert!(on["privacyNote"].as_str().unwrap().contains("not trimmed"));
 }
 
 #[test]
@@ -272,6 +294,26 @@ fn the_original_is_copied_from_the_stored_body_not_compressed_again() {
 }
 
 #[test]
+fn a_columnar_original_is_exported_as_the_file_that_was_kept() {
+    let engine = seeded();
+    let fit = crate::fit::recorded_ride_fit().repeat(40);
+    keep_original(&engine.db, IMPORTED, "import", "fit", &fit, 1).unwrap();
+    let codec: String = engine
+        .db
+        .query_row(
+            "SELECT body_codec FROM ride_originals WHERE activity_id = ?1",
+            [IMPORTED],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(codec, "fit-columns");
+    let dir = tempfile::tempdir().unwrap();
+    let path = export(&engine, dir.path(), "all.zip", all());
+
+    assert_eq!(read(&path, &format!("rides/{IMPORTED}/original.fit")), fit);
+}
+
+#[test]
 fn the_record_carries_the_pin_and_the_table_file_its_two_rows() {
     let dir = tempfile::tempdir().unwrap();
     let path = export(&seeded(), dir.path(), "all.zip", all());
@@ -289,7 +331,7 @@ fn the_record_carries_the_pin_and_the_table_file_its_two_rows() {
         .iter()
         .any(|row| row["values"].to_string().contains("Hill repeat"));
     assert!(named, "the section's name is in the record");
-    let wellness = read(&path, "tables/wellness.jsonl");
+    let wellness = read(&path, "tables/wellness_intervals.jsonl");
     assert_eq!(String::from_utf8(wellness).unwrap().lines().count(), 2);
 }
 
@@ -401,7 +443,7 @@ fn a_start_date_keeps_the_rides_from_then_on_and_the_record_whole() {
             .any(|e| e.starts_with(&format!("rides/{SYNCED}/")))
     );
     assert!(entries.contains(&format!("rides/{IMPORTED}/streams.bin")));
-    assert!(entries.contains(&"tables/wellness.jsonl".to_string()));
+    assert!(entries.contains(&"tables/wellness_intervals.jsonl".to_string()));
     assert!(entries.contains(&"record.json".to_string()));
 }
 
@@ -1015,11 +1057,12 @@ fn opened(bytes: &[u8]) -> crate::persistence::seal::Opened {
     crate::persistence::seal::open_with_recovery_key(bytes, RECOVERY_KEY).unwrap()
 }
 
-/// Expected behaviour: one stored entry per object a carrier holds, every one
-/// sealed under the same key, none of them plain.
+/// Expected behaviour: one stored entry per object a carrier holds, the
+/// wellness object among them, every one sealed under the same key, none of
+/// them plain.
 #[test]
 fn an_encrypted_export_holds_the_sealed_objects_and_nothing_plain() {
-    use crate::persistence::seal::pack::{manifest_name, pack_name};
+    use crate::persistence::seal::pack::{manifest_name, pack_name, wellness_name};
     use crate::persistence::seal::{Kind, MAGIC};
 
     let dir = tempfile::tempdir().unwrap();
@@ -1035,6 +1078,7 @@ fn an_encrypted_export_holds_the_sealed_objects_and_nothing_plain() {
         pack_name(&sealing.key_id, november),
         pack_name(&sealing.key_id, december),
         manifest_name(&sealing.key_id),
+        wellness_name(&sealing.key_id),
     ];
     expected.sort();
     assert_eq!(entries, expected);
@@ -1058,6 +1102,9 @@ fn an_encrypted_export_holds_the_sealed_objects_and_nothing_plain() {
     assert_eq!(by_key.kind, Kind::Record);
     let mut inner = zip::ZipArchive::new(std::io::Cursor::new(by_key.plaintext)).unwrap();
     assert!(inner.by_name("record.json").is_ok());
+    let wellness = read(&path, &wellness_name(&sealing.key_id));
+    let wellness = crate::persistence::seal::open_with_dek(&wellness, sealing.dek.clone()).unwrap();
+    assert_eq!(wellness.kind, Kind::Wellness);
 }
 
 /// Expected behaviour: each pack gives back the bytes a backup would seal for
@@ -1126,7 +1173,7 @@ fn an_encrypted_export_leaves_the_pack_state_alone_and_works_on_a_library_never_
     one.sort();
     two.sort();
     assert_eq!(one, two, "a second export holds every month again");
-    assert_eq!(one.len(), 4);
+    assert_eq!(one.len(), 5);
 }
 
 /// Expected behaviour: a start date keeps the rides from then on, and the
@@ -1149,7 +1196,7 @@ fn an_encrypted_export_from_a_start_date_holds_only_the_later_months() {
         read_manifest(&read(&path, &manifest_name(&sealing.key_id)), &sealing.dek).unwrap();
     assert_eq!(manifest.packs.len(), 1);
     assert_eq!(manifest.packs[0].keys, vec!["ride-b".to_string()]);
-    assert_eq!(names(&path).len(), 3);
+    assert_eq!(names(&path).len(), 4);
 }
 
 /// Scenario: the encrypted form is asked for and the device holds no backup key.
@@ -1283,7 +1330,7 @@ fn a_sport_family_narrows_the_rides_and_leaves_the_record_whole() {
     let water = narrowed(&engine, dir.path(), "water.zip", &["Water"], &[]);
     assert_eq!(keys_of(&water), BTreeSet::from([SWUM.to_string()]));
     assert!(names(&water).contains(&"record.json".to_string()));
-    assert!(names(&water).contains(&"tables/wellness.jsonl".to_string()));
+    assert!(names(&water).contains(&"tables/wellness_intervals.jsonl".to_string()));
 
     let ride = narrowed(&engine, dir.path(), "ride.zip", &["Ride"], &[]);
     assert_eq!(
@@ -1544,6 +1591,75 @@ fn a_gpx_export_is_trimmed_by_the_privacy_radius_as_a_single_share_is() {
     assert_eq!(trimmed, gpx_points(single.content.as_bytes()));
 }
 
+fn set_privacy_home(engine: &PersistentEngine) {
+    let pairs: Vec<(String, String)> = [
+        (crate::persistence::settings_keys::EXPORT_HOME_LAT, "46.2"),
+        (crate::persistence::settings_keys::EXPORT_HOME_LNG, "7.35"),
+        (
+            crate::persistence::settings_keys::EXPORT_PRIVACY_RADIUS_M,
+            "250",
+        ),
+    ]
+    .iter()
+    .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+    .collect();
+    crate::persistence::settings::set_settings_on(&engine.db, &pairs).unwrap();
+}
+
+/// Scenario: a home and radius are set and the athlete exports the library as FIT.
+/// Expected behaviour: each FIT entry has fewer records than the stored ride and is
+/// byte for byte the file a single share writes.
+#[test]
+fn a_fit_export_is_trimmed_by_the_privacy_radius_as_a_single_share_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = two_rides_and_a_strength_session();
+    set_privacy_home(&engine);
+    let path = export(
+        &engine,
+        dir.path(),
+        "fit.zip",
+        with_form(LibraryExportForm::Fit),
+    );
+
+    let single =
+        match crate::persistence::export::activity_fit_file_from(&engine.db, "ride-a").unwrap() {
+            crate::persistence::export::ActivityFit::Ready(file) => file,
+            _ => panic!("ride-a has samples left after the trim"),
+        };
+    let entry = read(&path, "ride-a.fit");
+    let kept = crate::fit::parse_fit_activity(&entry)
+        .unwrap()
+        .samples
+        .len();
+    assert!(kept < 40, "{kept}");
+    assert_eq!(entry, single.content);
+}
+
+/// Scenario: a home and radius are set and the athlete exports the library decrypted.
+/// Expected behaviour: the archive is the athlete's own data, so `activity.fit` keeps
+/// every record, equal to the file built untrimmed from the rows, and a kept original
+/// is written byte for byte.
+#[test]
+fn a_decrypted_export_keeps_every_record_and_the_original_whole_under_a_privacy_radius() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sampled();
+    let original = fit_file();
+    keep_original(&engine.db, "ride-a", "import", "fit", &original, 1).unwrap();
+    set_privacy_home(&engine);
+    let path = export(&engine, dir.path(), "all.zip", all());
+
+    let built = read(&path, "rides/ride-a/activity.fit");
+    let activity = crate::fit::parse_fit_activity(&built).unwrap();
+    assert_eq!(activity.samples.len(), 40);
+    let untrimmed =
+        crate::persistence::seal::ride_bytes::activity_recording_of(&engine.db, "ride-a")
+            .unwrap()
+            .unwrap()
+            .to_fit();
+    assert_eq!(built, untrimmed);
+    assert_eq!(read(&path, "rides/ride-a/original.fit"), original);
+}
+
 #[test]
 fn a_fit_export_is_a_zip_of_one_fit_file_a_ride_with_samples() {
     let dir = tempfile::tempdir().unwrap();
@@ -1725,4 +1841,40 @@ fn an_export_that_finds_a_lost_original_marks_the_ride_until_the_file_is_back() 
     assert!(outcome.unreadable_originals.is_empty());
     assert!(names(&third).contains(&"rides/ride-a/original.fit".to_string()));
     assert_eq!(original_lost_since(&engine.db, "ride-a").unwrap(), None);
+}
+
+/// Scenario: a ride keeps a FIT original and one file held beside it.
+///
+/// Expected behaviour: the export compresses the FIT original once, for its
+/// archive entry, and copies the deflate file held beside it across without
+/// compressing it. The index and the pack read each format from the row
+/// without compressing either file.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn reading_the_format_of_kept_files_compresses_nothing() {
+    use crate::persistence::originals::deflate_calls;
+    use crate::persistence::seal::ride_bytes::packed_entries;
+
+    let engine = seeded();
+    let gpx = b"<gpx><trk/></gpx>".to_vec();
+    keep_fuller(&engine.db, IMPORTED, "import", "gpx", &gpx, 2).unwrap();
+
+    let before = deflate_calls();
+    let entries = packed_entries(&engine.db, IMPORTED).unwrap();
+    // The one compression is the ride's rows entry.
+    assert_eq!(deflate_calls() - before, 1);
+    assert_eq!(entries[0].1, fit_file());
+
+    let dir = tempfile::tempdir().unwrap();
+    let alone = seeded();
+    let before = deflate_calls();
+    export(&alone, dir.path(), "alone.zip", all());
+    let without_extra = deflate_calls() - before;
+    let before = deflate_calls();
+    let path = export(&engine, dir.path(), "all.zip", all());
+    assert_eq!(deflate_calls() - before, without_extra);
+    let rides = rides_in(&index(&path));
+    let imported = rides.iter().find(|(key, _)| key == IMPORTED).unwrap();
+    assert!(imported.1.contains(&"original.fit".to_string()));
+    assert!(imported.1.contains(&"original-1.gpx".to_string()));
 }

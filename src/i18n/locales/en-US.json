@@ -24,9 +24,9 @@
   "emptyState": {
     "syncError": {
       "reason": {
-        "unauthorized": "intervals.icu rejected your login",
-        "server": "intervals.icu sent back something the app couldn't use",
-        "network": "Couldn't reach intervals.icu",
+        "unauthorized": "{{source}} rejected your login",
+        "server": "{{source}} sent back something the app couldn't use",
+        "network": "Couldn't reach {{source}}",
         "storage": "A file on this device couldn't be read or written",
         "internal": "Sync stopped for a reason the app can't name"
       }
@@ -38,22 +38,7 @@
   "formZones": {
     "greyZone": "Gray zone"
   },
-  "insights": {
-    "data": {
-      "hrChange": "Modeled change at average pace"
-    },
-    "efficiencyTrend": {
-      "changeSubtitle_one": "Modeled at average pace over {{count}} effort",
-      "changeSubtitle_other": "Modeled at average pace over {{count}} efforts",
-      "changeBody": "On {{name}}, heart rate times pace increased across repeat efforts. That is modeled at your average pace. Measured heart rate may differ.",
-      "subtitle_one": "Modeled at average pace over {{count}} effort",
-      "subtitle_other": "Modeled at average pace over {{count}} efforts",
-      "body": "On {{name}}, heart rate times pace has improved across repeat efforts. That is modeled at your average pace, and your heart rate alone may not have changed."
-    },
-    "line": {
-      "efficiency": "Modeled HR {{change}} at average pace on {{name}}"
-    }
-  },
+  "insights": {},
   "licenses": {
     "footer": "Tap any license badge to view the full license text. Tap the link icon to visit the project repository.",
     "intro": "Veloq is built with open-source software. This screen lists the third-party libraries and their licenses.",
@@ -74,9 +59,7 @@
     "splitReachedKm": "Kilometer {{index}}",
     "batteryOptNudge": "Battery optimization on"
   },
-  "sections": {
-    "aerobicEfficiencyDetail": "{{efforts}} matched efforts, modeled change of {{hrChange}} bpm at average pace"
-  },
+  "sections": {},
   "settings": {
     "customiseByActivity": "Customize by activity type",
     "reanalyzeSections": "Reanalyze sections",
@@ -156,6 +139,9 @@
       "figure": {
         "normalisedPower": "Normalized power"
       }
+    },
+    "labels": {
+      "mergeConfirm": "{{to}} already exists. Every activity labeled {{from}} takes {{to}}, and {{from}} is gone."
     }
   },
   "exerciseLabels": {

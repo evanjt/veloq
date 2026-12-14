@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { RangeCoverage, sync } from 'veloqrs';
 
-import { formatLocalDate, addLocalDays } from '@/shared/time/localDay';
+import { trailingDays } from '@/shared/time/trailingWeeks';
 
 import { useEngineRead } from './useEngineSubscription';
 
@@ -22,9 +22,8 @@ import { useEngineRead } from './useEngineSubscription';
  * sync landing is exactly what turns `NotFetched` into one of the other two.
  */
 export function useRangeCoverage(days: number, enabled = true): RangeCoverage {
-  const today = new Date();
-  const start = addLocalDays(today, -days);
-  return useWindowCoverage(formatLocalDate(start), formatLocalDate(today), enabled);
+  const { oldest, newest } = trailingDays(days, new Date());
+  return useWindowCoverage(oldest, newest, enabled);
 }
 
 /**

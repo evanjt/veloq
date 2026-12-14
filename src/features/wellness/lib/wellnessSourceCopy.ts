@@ -10,6 +10,14 @@ import type { TFunction } from 'i18next';
 /** Which source serves wellness, as the copy keys on it. */
 export type WellnessSourceKind = 'garmin' | 'intervals' | 'appleHealth' | null;
 
+/** The copy kind a stored source stands for, none for a source with no wellness copy. */
+function kindOfSource(source: FfiSourceKind | undefined): WellnessSourceKind {
+  if (source === FfiSourceKind.Garmin) return 'garmin';
+  if (source === FfiSourceKind.Intervals) return 'intervals';
+  if (source === FfiSourceKind.AppleHealth) return 'appleHealth';
+  return null;
+}
+
 export function wellnessSourceKind(source: FfiWellnessSource | undefined): WellnessSourceKind {
   if (!source?.available) return null;
   if (source.kind === FfiSourceKind.Garmin) return 'garmin';
@@ -48,4 +56,35 @@ export function hrvShortLabel(kind: WellnessSourceKind, t: TFunction): string {
  */
 export function showsSelfReport(source: FfiWellnessSource | undefined): boolean {
   return source === undefined || source.selfReport;
+}
+
+/** What a day carries of where its HRV came from. */
+export interface DayHrvSource {
+  hrvSource?: FfiSourceKind | undefined;
+  hrvMethod?: string | undefined;
+}
+
+/** The kind a day's HRV came from, the library's when the day names none. */
+function dayHrvKind(day: DayHrvSource, library: WellnessSourceKind): WellnessSourceKind {
+  return kindOfSource(day.hrvSource) ?? library;
+}
+
+/**
+ * One day's HRV label. The method the day carries decides it: SDNN is its own
+ * measure and RMSSD is the plain HRV. A day with no method takes its source's
+ * label, so a Garmin day among intervals.icu days still reads as overnight.
+ */
+export function dayHrvLabel(day: DayHrvSource, library: WellnessSourceKind, t: TFunction): string {
+  if (day.hrvMethod === 'sdnn') return t('wellness.hrvSdnn');
+  if (day.hrvMethod === 'rmssd') return t('metrics.hrv');
+  return hrvLabel(dayHrvKind(day, library), t);
+}
+
+/** The line that names where one day's HRV came from. */
+export function dayHrvSourceLine(
+  day: DayHrvSource,
+  library: WellnessSourceKind,
+  t: TFunction
+): string | null {
+  return wellnessSourceLine(dayHrvKind(day, library), t);
 }

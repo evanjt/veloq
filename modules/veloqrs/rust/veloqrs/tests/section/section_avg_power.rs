@@ -50,6 +50,7 @@ fn watts() -> StreamDto {
         kind: "watts".into(),
         data: (0..60).map(|i| Some(100.0 + f64::from(i))).collect(),
         data2: None,
+        lists: None,
     }
 }
 

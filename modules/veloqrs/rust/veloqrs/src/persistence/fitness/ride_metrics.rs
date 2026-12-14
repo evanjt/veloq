@@ -1,15 +1,17 @@
 //! A ride's load, intensity, normalised power, zone times, efficiency factor and
 //! decoupling, worked out from its stored streams and the athlete's thresholds.
 
-use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
+use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params, params_from_iter};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::sport_settings::{SportSettings, thresholds_for};
-use super::zone_settings::{DEFAULT_POWER_ZONE_PERCENTS, ZoneKind, usable_bounds, zone_bounds};
+use super::sport_settings::{POWER_ZONE_OPEN_TOP_PERCENT, SportSettings, thresholds_for};
+use super::zone_settings::{
+    DEFAULT_POWER_ZONE_PERCENTS, ZoneKind, default_bounds, usable_bounds, zone_bounds,
+};
 use crate::objects::start::FfiStartOutcome;
-use crate::persistence::origin::SOURCE_KEY_PREFIX;
+use crate::persistence::origin::{LOCAL_KEY_PREFIX, SOURCE_KEY_PREFIX, prefix_range};
 use crate::persistence::{PersistentEngine, with_persistent_engine_for};
 
 /// One ride's samples: the second each was taken, and its power and heart rate.
@@ -36,8 +38,8 @@ pub(crate) struct Judged {
     /// [`DEFAULT_POWER_ZONE_PERCENTS`].
     pub power_zones: Vec<f64>,
     /// The upper edge of each heart rate zone in bpm, the athlete's or the
-    /// sport settings'. Empty bins by [`HR_ZONE_PERCENT`] of threshold heart
-    /// rate.
+    /// sport settings'. Empty bins by the default heart rate bands, which are
+    /// percents of `max_hr`.
     pub hr_zone_bpm: Vec<f64>,
 }
 
@@ -58,7 +60,15 @@ pub(crate) struct RideMetrics {
     pub training_load: Option<f64>,
     pub load_basis: Option<LoadBasis>,
     pub power_zone_seconds: Option<[u32; 7]>,
-    pub hr_zone_seconds: Option<[u32; 7]>,
+    /// One entry per heart rate zone: as many as the bands the ride was binned
+    /// against, so the default family gives five.
+    pub hr_zone_seconds: Option<Vec<u32>>,
+    /// The upper edge of each power zone as a percent of FTP that
+    /// `power_zone_seconds` was binned against, ending in the open top edge.
+    pub power_zone_percents: Option<Vec<f64>>,
+    /// The upper edge of each heart rate zone in bpm that `hr_zone_seconds`
+    /// was binned against.
+    pub hr_zone_bpm: Option<Vec<f64>>,
     pub efficiency_factor: Option<f64>,
     /// First half against second half, in percent.
     pub decoupling: Option<f64>,
@@ -71,14 +81,10 @@ const MAX_HOLD_SECONDS: f64 = 10.0;
 /// The window normalised power rolls its mean over, in seconds.
 const ROLLING_WINDOW: usize = 30;
 
-/// The zone slots a ride's zone times are stored in. A reading above more
-/// edges than that is counted in the last.
+/// The zone slots a ride's power zone times are stored in. A reading above more
+/// edges than that is counted in the last. Heart rate zone times have as many
+/// slots as their bands.
 const ZONE_SLOTS: usize = 7;
-
-/// The upper edge of heart rate zones 1 to 6 as a percent of threshold heart
-/// rate, used when neither the athlete nor the sport settings list heart rate
-/// zones in bpm. Zone 7 has none.
-const HR_ZONE_PERCENT: [f64; 6] = [80.0, 89.0, 93.0, 99.0, 102.0, 105.0];
 
 /// The steepness of the exponential weight a heart rate reserve fraction is
 /// given in the heart rate load.
@@ -157,14 +163,14 @@ fn efficiency(seconds: &[Second], watts: &[f64]) -> Option<f64> {
 /// The slot, from 0, that `value` falls in among edges given as percents of
 /// `reference`. An edge belongs to the zone below it, and a reading above every
 /// edge, or above the edges of more zones than there are slots, is the last.
-fn zone_of(value: f64, bounds_percent: &[f64], reference: f64) -> usize {
+fn zone_of(value: f64, bounds_percent: &[f64], reference: f64, slots: usize) -> usize {
     // Compared as value times 100 against percent times the reference, so a
     // reading that lands on a bound is not split by rounding.
     bounds_percent
         .iter()
         .take_while(|percent| value * 100.0 > **percent * reference)
         .count()
-        .min(ZONE_SLOTS - 1)
+        .min(slots - 1)
 }
 
 /// The load a heart rate stream earns against a threshold: each second is
@@ -186,6 +192,16 @@ fn heart_rate_load(seconds: &[Second], judged: &Judged) -> Option<f64> {
         .sum();
     let at_threshold = weight(threshold);
     (total > 0.0 && at_threshold > 0.0).then(|| total / (3600.0 * at_threshold) * 100.0)
+}
+
+/// Whether a sport's threshold pace scores a ride that has no heart rate: the
+/// sports the thresholds screen offers a pace for, matched by family so a
+/// trail run or an open-water swim is paced like its sport.
+fn scored_by_pace(sport: &str) -> bool {
+    let family = crate::sport::family_of(sport);
+    crate::persistence::screens::PACE_THRESHOLD_SPORTS
+        .iter()
+        .any(|paced| family.contains(paced))
 }
 
 /// The load a speed stream earns against a threshold pace: each second counts
@@ -248,24 +264,36 @@ pub(crate) fn compute(samples: &Samples, judged: &Judged) -> RideMetrics {
         };
         let mut zones = [0u32; ZONE_SLOTS];
         for w in &watts {
-            zones[zone_of(*w, bounds, ftp)] += 1;
+            zones[zone_of(*w, bounds, ftp, ZONE_SLOTS)] += 1;
         }
         out.power_zone_seconds = Some(zones);
+        let mut edges: Vec<f64> = bounds
+            .iter()
+            .copied()
+            .take_while(|p| *p < POWER_ZONE_OPEN_TOP_PERCENT)
+            .take(ZONE_SLOTS - 1)
+            .collect();
+        edges.push(POWER_ZONE_OPEN_TOP_PERCENT);
+        out.power_zone_percents = Some(edges);
     }
-    // Edges in bpm are percents of 100 bpm, so one comparison serves both.
+    // Edges in bpm are percents of 100 bpm, so one comparison serves both. The
+    // default bands are percents of max heart rate, the same family the ride
+    // screen draws, so the scorer and the screen bin one ride the same way.
+    let default_percent = default_bounds(ZoneKind::HeartRate);
     let hr_bins = if usable_bounds(&judged.hr_zone_bpm) {
         Some((judged.hr_zone_bpm.as_slice(), 100.0))
     } else {
-        positive(judged.threshold_hr).map(|threshold| (&HR_ZONE_PERCENT[..], threshold))
+        positive(judged.max_hr).map(|max| (default_percent.as_slice(), max))
     };
     if let Some((bounds, reference)) = hr_bins
         && seconds.iter().any(|s| s.heart_rate.is_some())
     {
-        let mut zones = [0u32; ZONE_SLOTS];
+        let mut zones = vec![0u32; bounds.len()];
         for hr in seconds.iter().filter_map(|s| s.heart_rate) {
-            zones[zone_of(hr, bounds, reference)] += 1;
+            zones[zone_of(hr, bounds, reference, bounds.len())] += 1;
         }
         out.hr_zone_seconds = Some(zones);
+        out.hr_zone_bpm = Some(bounds.iter().map(|b| b * reference / 100.0).collect());
     }
     if has_power {
         out.efficiency_factor = efficiency(&seconds, &watts);
@@ -294,7 +322,7 @@ pub(crate) const SOURCE_INTERVALS: &str = "intervals";
 /// The body keys a scored ride writes, which are the ones intervals.icu's own
 /// body names these figures by. Every one is cleared before a re-score, so a
 /// figure the streams no longer give does not outlive the others.
-pub(crate) const BODY_KEYS: [&str; 9] = [
+pub(crate) const BODY_KEYS: [&str; 11] = [
     "icu_training_load",
     "icu_intensity",
     "icu_ftp",
@@ -303,34 +331,47 @@ pub(crate) const BODY_KEYS: [&str; 9] = [
     "decoupling",
     "icu_zone_times",
     "icu_hr_zone_times",
+    "icu_power_zones",
+    "icu_hr_zones",
     "metrics_source",
 ];
 
-/// The rows the backfill owes work: a stored source row that intervals.icu
-/// does not serve, has power or heart rate streams and carries either no mark
-/// or a Veloq mark with no load, which a threshold set since may now give.
-const OWED_FROM_WHERE: &str = "FROM activity_metrics m
-     WHERE m.activity_id >= ?1 AND m.activity_id < 'src.'
-       AND NOT EXISTS (SELECT 1 FROM activities a
-                       WHERE a.id = m.activity_id AND a.intervals_id IS NOT NULL)
-       AND NOT EXISTS (SELECT 1 FROM activity_bodies b
-                       WHERE b.activity_id = m.activity_id AND b.intervals_id IS NOT NULL)
+/// The rows the backfill owes work: a stored row under a device or a source
+/// key that intervals.icu does not serve, has power or heart rate streams and
+/// carries either no mark or a Veloq mark with no load, which a threshold set
+/// since may now give. Binds the four bounds of [`owed_key_bounds`].
+const OWED_FROM_WHERE: &str = concat!(
+    "FROM activity_metrics m
+     WHERE ((m.activity_id >= ?1 AND m.activity_id < ?2)
+         OR (m.activity_id >= ?3 AND m.activity_id < ?4))
+       AND NOT ",
+    crate::persistence::ride_sources::intervals_linked_sql!("m.activity_id"),
+    "
        AND (m.metrics_source IS NULL
             OR (m.metrics_source = 'veloq' AND m.training_load IS NULL))
        AND EXISTS (SELECT 1 FROM activity_streams s
                    WHERE s.activity_id = m.activity_id
-                     AND s.kind IN ('watts', 'heartrate', 'velocity_smooth'))";
+                     AND s.kind IN ('watts', 'heartrate', 'velocity_smooth'))"
+);
 
 /// Rows scored under one hold of the engine lock.
 const PAGE: usize = 25;
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
+/// The key ranges the owed rows are read from: the device namespace's and the
+/// source namespace's, each as the lower and upper bound of [`prefix_range`].
+fn owed_key_bounds() -> [String; 4] {
+    let (local_from, local_to) = prefix_range(LOCAL_KEY_PREFIX);
+    let (source_from, source_to) = prefix_range(SOURCE_KEY_PREFIX);
+    [local_from, local_to, source_from, source_to]
+}
+
 /// How many rows the backfill owes work.
 pub(crate) fn owed_count(conn: &Connection) -> SqlResult<u64> {
     conn.query_row(
         &format!("SELECT COUNT(*) {OWED_FROM_WHERE}"),
-        params![SOURCE_KEY_PREFIX],
+        params_from_iter(owed_key_bounds()),
         |row| row.get::<_, i64>(0),
     )
     .map(|count| count.max(0) as u64)
@@ -397,7 +438,7 @@ fn roll_day_on_thread() {
 /// through the pool, so an empty queue costs one query and no thread. It is
 /// safe to ask at every open.
 pub fn start_backfill() -> FfiStartOutcome {
-    match crate::objects::error::with_reader(owed_count) {
+    match crate::error::with_reader(owed_count) {
         Ok(Ok(0)) => {
             roll_day_on_thread();
             return FfiStartOutcome::NotOwed;
@@ -503,8 +544,14 @@ fn scored_body(mut body: Value, m: &RideMetrics, ftp: Option<f64>) -> Value {
             .collect();
         map.insert("icu_zone_times".into(), Value::Array(zones));
     }
-    if let Some(zones) = m.hr_zone_seconds {
+    if let Some(edges) = &m.power_zone_percents {
+        map.insert("icu_power_zones".into(), json!(edges));
+    }
+    if let Some(zones) = &m.hr_zone_seconds {
         map.insert("icu_hr_zone_times".into(), json!(zones));
+    }
+    if let Some(edges) = &m.hr_zone_bpm {
+        map.insert("icu_hr_zones".into(), json!(edges));
     }
     map.insert("metrics_source".into(), json!(SOURCE_VELOQ));
     body
@@ -632,8 +679,8 @@ impl PersistentEngine {
         let hr_zones = zone_bounds(&self.db, &settings, &sport, ZoneKind::HeartRate);
         let judged = Judged {
             power_zones: zone_bounds(&self.db, &settings, &sport, ZoneKind::Power).upper,
-            // The default heart rate bands are percents, which this binning
-            // takes of threshold heart rate rather than of maximum.
+            // The default heart rate bands are percents of max heart rate, so
+            // `compute` bins them from `max_hr` and this stays empty for them.
             hr_zone_bpm: if hr_zones.source == crate::FfiZoneSource::Default {
                 Vec::new()
             } else {
@@ -643,8 +690,7 @@ impl PersistentEngine {
             threshold_hr: value(found.threshold_hr),
             max_hr: value(found.max_hr),
             resting_hr: value(found.resting_hr),
-            threshold_pace: crate::sport::family_of(&sport)
-                .contains(&"Run")
+            threshold_pace: scored_by_pace(&sport)
                 .then(|| value(found.threshold_pace))
                 .flatten(),
         };
@@ -731,7 +777,9 @@ impl PersistentEngine {
             .prepare(&format!(
                 "SELECT m.activity_id {OWED_FROM_WHERE} ORDER BY m.date DESC"
             ))?
-            .query_map(params![SOURCE_KEY_PREFIX], |row| row.get::<_, String>(0))?
+            .query_map(params_from_iter(owed_key_bounds()), |row| {
+                row.get::<_, String>(0)
+            })?
             .collect::<SqlResult<Vec<_>>>()?
             .into_iter()
             .filter(|id| !attempted.contains(id))

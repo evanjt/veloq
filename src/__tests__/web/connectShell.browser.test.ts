@@ -210,14 +210,21 @@ describeWithChromium('the connect page shell in a headless Chromium', () => {
         )
       ).toEqual([
         'Activities g f',
+        'Calendar g l',
         'Map g m',
         'Routes g r',
         'Sections g s',
-        'Recordings g d',
         'Fitness g t',
+        'Volume g v',
+        'Curves g u',
+        'Zones g z',
+        'Periods g p',
+        'Explore g e',
         'Insights g i',
         'Strength g x',
+        'Exercises g y',
         'Workouts g w',
+        'Library g b',
         'Settings g c',
       ]);
 

@@ -163,9 +163,10 @@ const styles = StyleSheet.create({
     flex: 0,
   },
   // One line a zone: it grows with large text rather than clipping, the range wrapping under the label.
+  // The row carries no vertical padding, so its time line sits inside the minimum height and the
+  // minimum sets the pitch.
   row: {
     minHeight: ROW_MIN_HEIGHT,
-    paddingVertical: spacing.xxs,
     gap: spacing.xsPlus,
   },
   // The zone's label and range share a line, the range wrapping under the label at large text.

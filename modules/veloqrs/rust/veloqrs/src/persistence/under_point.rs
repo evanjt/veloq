@@ -24,10 +24,10 @@ use tracematch::geo_utils::distance_to_segment;
 use super::codec::TrackRead;
 use super::line_simplify::{METRES_PER_DEGREE, Metres, simplify};
 use super::tiles::{HeatmapSource, heatmap_source, with_track_reader};
+use crate::error::VeloqError;
 use crate::ffi_types::{
     FfiActivitiesUnderPoint, FfiUnderPointActivity, FfiUnderPointGroup, FfiUnderPointKind,
 };
-use crate::objects::error::VeloqError;
 
 /// The most activities an answer lists across its groups.
 pub(crate) const MAX_ACTIVITIES: usize = 500;

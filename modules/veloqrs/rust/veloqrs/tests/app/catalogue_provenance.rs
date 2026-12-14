@@ -84,6 +84,7 @@ fn digest_is_stable_across_processes() {
     let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
         .args([
             "--exact",
+            "--include-ignored",
             "catalogue_provenance::digest_is_stable_across_processes",
             "--nocapture",
         ])

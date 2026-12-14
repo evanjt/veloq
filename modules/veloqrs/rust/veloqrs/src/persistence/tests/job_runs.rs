@@ -269,7 +269,7 @@ fn a_sign_out_takes_the_last_runs_with_the_library() {
 }
 
 /// Stores `count` activities that each owe a stream series: a track and the
-/// metrics the queue prices them by, dated inside the retention window.
+/// metrics the queue prices them by.
 fn owe_streams(engine: &PersistentEngine, count: u32) {
     engine.db.execute_batch("BEGIN").unwrap();
     for i in 0..count {
@@ -300,6 +300,7 @@ fn owe_streams(engine: &PersistentEngine, count: u32) {
             )
             .unwrap();
     }
+    crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
     engine.db.execute_batch("COMMIT").unwrap();
 }
 

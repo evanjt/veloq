@@ -2,10 +2,12 @@
  * Scenario: the link pane under settings is opened on the scripted demo phone, with direct
  * connection on as a fresh browser keeps it.
  *
- * Expected behaviour: the pane names the route in use, which is the relay on the demo phone; the
- * address field and the only-direct switch are disabled while the first switch is off; turning it
- * off disables both and clears only-direct; an address that does not parse shows the refusal and
- * one that parses clears it; a kept address the athlete removes leaves the list.
+ * Expected behaviour: the advanced group starts collapsed; the pane names the route in use, which is
+ * the relay on the demo phone; the address field and the only-direct switch are disabled while the
+ * first switch is off; turning it off disables both and clears only-direct; an address that does not
+ * parse shows the refusal and one that parses clears it; a kept address the athlete removes leaves
+ * the list; the only-direct note invites turning it on while it is off, and an info line says the
+ * helper server is not used while it is on, and that line stays after a reload.
  *
  * Runs with `npm run test:map-pages`, which needs a Chromium.
  */
@@ -82,6 +84,7 @@ describeWithChromium('the link pane in settings', () => {
     await connect.until(CONNECTED, TIMEOUT_MS);
     await connect.evaluate(`location.hash = '#/settings/link-settings'`);
     await connect.until(`document.querySelector('#link-direct') !== null`, TIMEOUT_MS);
+    expect(await connect.evaluate(`document.querySelector('#link-advanced').open`)).toBe(false);
     await connect.evaluate(`document.querySelector('#link-advanced').open = true`);
   }, TIMEOUT_MS);
 
@@ -103,6 +106,37 @@ describeWithChromium('the link pane in settings', () => {
       expect(await read('link-direct-only', 'checked')).toBe(false);
       await click('link-direct');
       await connect.until(`!document.querySelector('#link-address').disabled`, TIMEOUT_MS);
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'says whether the helper server is used, follows the only-direct switch and survives a reload',
+    async () => {
+      const notice = `document.querySelector('#link-direct-only-notice')`;
+      expect(
+        await connect.evaluate(`document.querySelector('#link-direct-only-note').textContent`)
+      ).toContain(
+        "Turn on to stop using Veloq's helper server. The page then reaches the phone only on the same network."
+      );
+      expect(await connect.evaluate(`${notice} === null`)).toBe(true);
+      await click('link-direct-only');
+      await connect.until(`${notice} !== null`, TIMEOUT_MS);
+      expect(await connect.evaluate(`${notice}.dataset.tone`)).toBe('info');
+      expect(await connect.evaluate(`${notice}.textContent`)).toContain(
+        "Veloq's helper server is not used. Only a direct connection to the phone on this network is possible."
+      );
+      expect(
+        await connect.evaluate(`document.querySelector('#link-direct-only-note') === null`)
+      ).toBe(true);
+      await connect.evaluate(`location.reload()`);
+      await connect.until(`${notice} !== null`, TIMEOUT_MS);
+      expect(await read('link-direct-only', 'checked')).toBe(true);
+      await click('link-direct-only');
+      await connect.until(`${notice} === null`, TIMEOUT_MS);
+      expect(
+        await connect.evaluate(`document.querySelector('#link-direct-only-note') !== null`)
+      ).toBe(true);
     },
     TIMEOUT_MS
   );
@@ -157,6 +191,40 @@ describeWithChromium('the link pane in settings', () => {
       await fill('link-address', '192.0.2.10:29170');
       await connect.evaluate(`document.querySelector('#link-address').blur()`);
       await connect.until(`document.querySelector('#link-address-notice') === null`, TIMEOUT_MS);
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'names the only-direct mode on the chip while the switch is on and the link waits',
+    async () => {
+      const status = `document.querySelector('#status').textContent`;
+      await click('link-direct-only');
+      await connect.until(
+        `document.querySelector('#link-direct-only-notice') !== null`,
+        TIMEOUT_MS
+      );
+      await connect.evaluate('window.__fake.channel.close()');
+      await connect.until(
+        `document.querySelector('#status[data-state="waiting"]') !== null`,
+        TIMEOUT_MS
+      );
+      await connect.until(`${status} === 'Waiting for your phone, direct only'`, TIMEOUT_MS);
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'leaves the chip at the plain waiting word while the switch is off',
+    async () => {
+      await connect.evaluate('window.__fake.channel.close()');
+      await connect.until(
+        `document.querySelector('#status[data-state="waiting"]') !== null`,
+        TIMEOUT_MS
+      );
+      expect(await connect.evaluate(`document.querySelector('#status').textContent`)).toBe(
+        'Waiting for your phone'
+      );
     },
     TIMEOUT_MS
   );

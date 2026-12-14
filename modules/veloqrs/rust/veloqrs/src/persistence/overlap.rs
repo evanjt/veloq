@@ -1,4 +1,4 @@
-use crate::objects::error::VeloqError;
+use crate::error::VeloqError;
 
 /// An R-tree over one polyline, so a run of comparisons against it builds the
 /// tree once. `compute_polyline_overlap` is the single-shot wrapper.

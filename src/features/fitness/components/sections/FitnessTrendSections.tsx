@@ -1,11 +1,12 @@
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import { Pressable, View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { Card, Stack, StatTile } from '@/shared/ui';
 import { ZoneDistributionChart, FTPTrendChart, DecouplingChart } from '@/features/stats';
 import { type DecouplingSource } from '@/features/activity';
 import { useTheme } from '@/shared/app';
+import { navigateTo } from '@/shared/app/navigation';
 import { type PrimarySport } from '@/features/fitness/stores';
 import { paceUnitLabel } from '@/shared/format/format';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
@@ -25,6 +26,7 @@ import type { ZoneDistribution } from '@/types';
 import type { FtpTrendView } from '../../lib/ftpTrendView';
 import { FfiThresholdPaceSource, type RangeCoverage, type ThresholdPace } from 'veloqrs';
 import { ABSENT } from '@/shared/format/absent';
+import { ChartCardSlotProvider, OfferedAction, useOfferedSlot } from '@/shared/ui/chartCardSlot';
 
 interface FitnessTrendSectionsProps {
   sportMode: PrimarySport;
@@ -69,6 +71,8 @@ export const FitnessTrendSections = React.memo(function FitnessTrendSections({
   const isMetric = useMetricSystem();
   // A headline number is text, so it takes the primary ink rather than a sport colour.
   const valueInk = themePalette(isDark).textPrimary;
+  // The eFTP card's one chart offers Show data to the card's header.
+  const eftpSlot = useOfferedSlot();
 
   return (
     <>
@@ -78,6 +82,7 @@ export const FitnessTrendSections = React.memo(function FitnessTrendSections({
           {sportMode === 'Cycling' && (
             <View style={styles.zoneSection}>
               <ZoneDistributionChart
+                testID="fitness-zones-power"
                 data={powerZones}
                 type="power"
                 periodLabel={t(PERIOD_LABEL_KEYS.short[timeRange] as never)}
@@ -87,6 +92,7 @@ export const FitnessTrendSections = React.memo(function FitnessTrendSections({
           )}
           <View style={sportMode === 'Cycling' ? styles.zoneSectionDivided : undefined}>
             <ZoneDistributionChart
+              testID="fitness-zones-hr"
               data={hrZones}
               type="hr"
               periodLabel={t(PERIOD_LABEL_KEYS.short[timeRange] as never)}
@@ -99,15 +105,22 @@ export const FitnessTrendSections = React.memo(function FitnessTrendSections({
       {/* Trends Section - eFTP (Cycling only) */}
       {sportMode === 'Cycling' && (
         <View style={styles.frame}>
-          <Card variant="flat" testID="fitness-section-trends" title={t('statsScreen.eFTPTrend')}>
-            <FTPTrendChart
-              data={eftpTrend?.series}
-              change={eftpTrend?.change}
-              glyph={eftpTrend?.glyph}
-              lookbackDays={eftpTrend?.lookbackDays}
-              height={chartHeight.detail}
-              coverage={eftpCoverage}
-            />
+          <Card
+            variant="flat"
+            testID="fitness-section-trends"
+            title={t('statsScreen.eFTPTrend')}
+            titleAccessory={<OfferedAction action={eftpSlot.action} />}
+          >
+            <ChartCardSlotProvider value={eftpSlot.slot}>
+              <FTPTrendChart
+                data={eftpTrend?.series}
+                change={eftpTrend?.change}
+                glyph={eftpTrend?.glyph}
+                lookbackDays={eftpTrend?.lookbackDays}
+                height={chartHeight.detail}
+                coverage={eftpCoverage}
+              />
+            </ChartCardSlotProvider>
           </Card>
         </View>
       )}
@@ -121,12 +134,15 @@ export const FitnessTrendSections = React.memo(function FitnessTrendSections({
             title={t('statsScreen.threshold')}
           >
             {!thresholdPace && !runLthr ? (
-              <Text
+              <Pressable
                 testID="fitness-threshold-empty"
-                style={[styles.thresholdEmpty, isDark && styles.thresholdLabelDark]}
+                accessibilityRole="button"
+                onPress={() => navigateTo('/athlete-thresholds')}
               >
-                {t('statsScreen.thresholdInputsMissing')}
-              </Text>
+                <Text style={[styles.thresholdEmpty, isDark && styles.thresholdLabelDark]}>
+                  {t('statsScreen.thresholdInputsMissing')}
+                </Text>
+              </Pressable>
             ) : (
               <Stack row justify="center">
                 <View style={styles.thresholdItem}>

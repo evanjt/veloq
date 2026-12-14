@@ -64,6 +64,20 @@ fn held(mut distance: Vec<f64>) -> Vec<f64> {
     distance
 }
 
+/// The first and last sample of a lap from `start` to `end` seconds. A lap's
+/// samples run from its start up to its end, the sample at the end itself left
+/// to the next lap so none is counted twice; the last lap keeps it. The last
+/// sample is `None` for a lap that holds none.
+fn sample_bounds(time: &[f64], start: f64, end: f64, last: bool) -> (u32, Option<u32>) {
+    let first = time.partition_point(|t| *t < start);
+    let past = time.partition_point(|t| if last { *t <= end } else { *t < end });
+    let end_index = past
+        .checked_sub(1)
+        .filter(|e| *e >= first)
+        .and_then(|e| u32::try_from(e).ok());
+    (u32::try_from(first).unwrap_or(u32::MAX), end_index)
+}
+
 fn laps(ride: &PackedRide, streams: &FfiRecordingStreams) -> Vec<FfiRecordingLap> {
     let Some(body) = ride
         .interval_body
@@ -80,22 +94,21 @@ fn laps(ride: &PackedRide, streams: &FfiRecordingStreams) -> Vec<FfiRecordingLap
     if found.len() < 2 {
         return Vec::new();
     }
+    let count = found.len();
     let mut moving = 0.0;
-    let mut out = Vec::with_capacity(found.len());
-    for lap in found {
+    let mut out = Vec::with_capacity(count);
+    for (n, lap) in found.into_iter().enumerate() {
         let (Some(start), Some(end)) = (lap.start_time, lap.end_time) else {
             return Vec::new();
         };
         moving += lap.moving_time.unwrap_or(end - start);
+        let (start_index, end_index) = sample_bounds(&streams.time, start, end, n + 1 == count);
         out.push(FfiRecordingLap {
             start_time: start,
             end_time: end,
             moving_end_time: moving,
-            distance: lap.distance.unwrap_or(0.0),
-            avg_speed: lap.average_speed.unwrap_or(0.0),
-            avg_heartrate: lap.average_heartrate,
-            avg_power: lap.average_watts,
-            avg_cadence: None,
+            start_index,
+            end_index,
         });
     }
     let last = streams.time.last().copied().unwrap_or(0.0);
@@ -162,7 +175,7 @@ pub fn activity_recording(ride: &PackedRide) -> Option<FfiRecordingFit> {
             .take(count)
             .collect(),
         cadence: column("cadence", true),
-        speed: column("velocity_smooth", true),
+        speed: column("velocity_smooth", false),
         distance: held(column("distance", false)),
         time,
     };
@@ -174,4 +187,24 @@ pub fn activity_recording(ride: &PackedRide) -> Option<FfiRecordingFit> {
         laps,
         paused_seconds: 0.0,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sample_bounds;
+
+    /// Scenario: a stored ride's laps are written into its exported file.
+    ///
+    /// Expected behaviour: each lap takes the samples from its start up to its
+    /// end, the sample on a shared boundary goes to the lap it opens, the last
+    /// lap keeps its end, and a lap between two samples holds none.
+    #[test]
+    fn each_sample_falls_in_one_lap() {
+        let time = [0.0, 5.0, 10.0, 15.0, 20.0];
+        assert_eq!(sample_bounds(&time, 0.0, 10.0, false), (0, Some(1)));
+        assert_eq!(sample_bounds(&time, 10.0, 20.0, true), (2, Some(4)));
+        assert_eq!(sample_bounds(&time, 10.0, 20.0, false), (2, Some(3)));
+        assert_eq!(sample_bounds(&time, 11.0, 14.0, false), (3, None));
+        assert_eq!(sample_bounds(&[], 0.0, 10.0, true), (0, None));
+    }
 }

@@ -168,7 +168,7 @@ fn build(db: &Path, rides: usize, points: usize, original_len: usize) {
         let file = original(&mut rng, original_len);
         keep_original(&tx, &id, "file", "fit", &file, date).unwrap();
         let digest = veloqrs::persistence::ride_sources::file_ref(&file);
-        veloqrs::persistence::ride_sources::record(&tx, &id, "file", &digest, date).unwrap();
+        veloqrs::persistence::ride_sources::record(&tx, &id, "file", "", &digest, date).unwrap();
         tx.execute(
             "INSERT OR REPLACE INTO ride_identity (activity_id, start_local, sport)
              VALUES (?1, ?2, 'Ride')",

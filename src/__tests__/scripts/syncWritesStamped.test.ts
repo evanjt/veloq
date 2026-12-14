@@ -5,8 +5,8 @@
  *
  * Expected behaviour: the guard fails naming the line of any write in the sync
  * service that takes the engine through an unstamped helper, whichever helper
- * it is. Stamped writes, reads, and the test modules at the foot of the file
- * pass.
+ * it is, in the module root or in any of its child modules. Stamped writes,
+ * reads, and the test modules at the foot of a file pass.
  */
 import { execFileSync } from 'child_process';
 import * as fs from 'fs';
@@ -17,13 +17,16 @@ import { gitFreeEnv } from '../__shared__/gitFixture';
 
 const GUARD = path.resolve(__dirname, '../../../scripts/lint-sync-writes-stamped.mjs');
 const SYNC = 'modules/veloqrs/rust/veloqrs/src/objects/sync.rs';
+const CHILD = 'modules/veloqrs/rust/veloqrs/src/objects/sync/passes.rs';
 
-function runGuard(source: string | null) {
+function runGuard(source: string | null, children: Record<string, string> = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'veloq-sync-stamped-'));
   try {
-    if (source !== null) {
-      fs.mkdirSync(path.dirname(path.join(root, SYNC)), { recursive: true });
-      fs.writeFileSync(path.join(root, SYNC), source);
+    const files: Record<string, string> = { ...children };
+    if (source !== null) files[SYNC] = source;
+    for (const [file, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), text);
     }
     const stdout = execFileSync('node', [GUARD, '--root', root], {
       encoding: 'utf8',
@@ -92,6 +95,25 @@ describe('lint-sync-writes-stamped', () => {
     const result = runGuard(source);
     expect(result.status).toBe(1);
     expect(result.output).toContain(`${SYNC}:7`);
+  });
+
+  it('fails a write in a child module of the sync service', () => {
+    const result = runGuard('mod passes;\n', {
+      [CHILD]: body(
+        'with_persistent_engine_blocking(move |engine| engine.upsert_rows(rows)).await;'
+      ),
+    });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(`${CHILD}:2`);
+  });
+
+  it('passes a stamped write in a child module of the sync service', () => {
+    const result = runGuard('mod passes;\n', {
+      [CHILD]: body(
+        'with_persistent_engine_blocking_for(install, move |engine| engine.upsert_rows(rows)).await;'
+      ),
+    });
+    expect(result.status).toBe(0);
   });
 
   it('fails when the sync service is missing rather than passing over nothing', () => {

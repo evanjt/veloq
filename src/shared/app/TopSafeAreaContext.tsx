@@ -46,8 +46,9 @@ export function TopSafeAreaProvider({
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const { offlineIndicator } = useNetwork();
   const offlineBannerShown = offlineIndicator !== 'none';
-  const { lastError, retryAtMs } = useSyncHealth();
-  const syncPaused = (retryAtMs ?? null) !== null;
+  const { failed, pausedUntilMs } = useSyncHealth();
+  const syncPaused = pausedUntilMs !== null;
+  const syncFailed = failed.length > 0;
   const engineInitFailed = useEngineStatus((s) => s.initFailed);
   const remoteConnected = useRemoteLinkStatus((s) => s.connected > 0 || s.transferUnderWay);
   const value = useMemo(() => {
@@ -57,7 +58,7 @@ export function TopSafeAreaProvider({
       isAuthenticated,
       isDemoMode,
       hideDemoBanner,
-      lastError: lastError ?? null,
+      syncFailed,
       syncPaused,
       engineInitFailed,
       remoteConnected,
@@ -83,7 +84,7 @@ export function TopSafeAreaProvider({
     hideDemoBanner,
     isAuthenticated,
     offlineBannerShown,
-    lastError,
+    syncFailed,
     syncPaused,
     engineInitFailed,
     remoteConnected,
@@ -106,7 +107,7 @@ export function useTopSafeArea(): TopSafeAreaContextValue {
  * Whether this banner carries the status-bar inset. Outside a provider, as in
  * a standalone render, it does.
  */
-export function useBannerPadsStatusBar(self: ShownBanner): boolean {
+function useBannerPadsStatusBar(self: ShownBanner): boolean {
   const context = useContext(TopSafeAreaContext);
   return padsStatusBar(context?.activeBanner, self);
 }

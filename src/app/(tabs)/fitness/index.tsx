@@ -43,9 +43,9 @@ import {
   ActivityHeatmap,
   SeasonComparison,
   WeeklySummary,
+  RangePartlyDownloadedNote,
   useCalendarPartlyDownloaded,
 } from '@/features/stats';
-import { RangePartlyDownloadedNote } from '@/features/stats/components/RangePartlyDownloadedNote';
 import { useTheme } from '@/shared/app';
 import { spacing, layout, chartHeight, themedStyles, type Palette } from '@/theme';
 
@@ -535,10 +535,10 @@ function FitnessScreenContent() {
     <StagedPage last={YEAR_STAGE}>
       {(stage) => (
         <>
+          {calendarShown.map((id) => calendarCards[id as keyof typeof calendarCards](stage))}
           {calendarPartial ? (
             <RangePartlyDownloadedNote testID="calendar-partial" style={styles.partialNote} />
           ) : null}
-          {calendarShown.map((id) => calendarCards[id as keyof typeof calendarCards](stage))}
           {hiddenFooter}
         </>
       )}

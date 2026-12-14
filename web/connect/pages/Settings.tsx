@@ -167,16 +167,24 @@ function SettingControls({ screen, reads }: { screen: string; reads: Readonly<Se
 function ScreenReadout({
   screen,
   reads,
+  connected,
   onUnlink,
 }: {
   screen: string;
   reads: Readonly<SettingsReads>;
-  onUnlink?: () => void;
+  connected: boolean;
+  onUnlink?: (alsoPhone: boolean) => void;
 }) {
   if (isPreferenceScreen(screen)) return <Preferences screen={screen} reads={reads} />;
   if (screen in SCREEN_SETTINGS) return <SettingControls screen={screen} reads={reads} />;
   if (screen === 'linked-devices') {
-    return <DevicesPane answer={reads['status.linkedDevices']} onUnlink={onUnlink} />;
+    return (
+      <DevicesPane
+        answer={reads['status.linkedDevices']}
+        connected={connected}
+        onUnlink={onUnlink}
+      />
+    );
   }
   return null;
 }
@@ -576,7 +584,12 @@ function SettingsBody({
         {shown.note ? <p className="note">{t(shown.note)}</p> : null}
         <SectionCard title={t(shown.title)}>
           {readsScreen(screen) ? (
-            <ScreenReadout screen={screen} reads={reads} onUnlink={transfer.session.unlink} />
+            <ScreenReadout
+              screen={screen}
+              reads={reads}
+              connected={transfer.snapshot.state.name === 'connected'}
+              onUnlink={transfer.session.unlink}
+            />
           ) : null}
         </SectionCard>
       </>

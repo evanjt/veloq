@@ -25,6 +25,7 @@ pub use super::intervals::wire::{
 /// `data2` is skipped when absent so a reconstruction is byte-shaped like a
 /// server response rather than carrying a null the wire never sends.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(from = "RawStreamDto")]
 pub struct StreamDto {
     #[serde(rename = "type")]
     pub kind: String,
@@ -32,6 +33,144 @@ pub struct StreamDto {
     pub data: Vec<Option<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data2: Option<Vec<Option<f64>>>,
+    /// The samples of a series whose every sample is a list of numbers (or
+    /// null), such as beat intervals. When set, `data` is empty and this holds
+    /// one entry per sample: null stays `None`, an empty list stays `Some([])`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lists: Option<Vec<Option<Vec<f64>>>>,
+}
+
+/// One sample as it arrives: a number, a null, a list of numbers, or a shape
+/// this parser has no form for.
+enum Sample {
+    Null,
+    Num(f64),
+    List(Vec<f64>),
+    Other,
+}
+
+impl<'de> Deserialize<'de> for Sample {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Sample;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a stream sample")
+            }
+            fn visit_unit<E>(self) -> Result<Sample, E> {
+                Ok(Sample::Null)
+            }
+            fn visit_none<E>(self) -> Result<Sample, E> {
+                Ok(Sample::Null)
+            }
+            fn visit_f64<E>(self, v: f64) -> Result<Sample, E> {
+                Ok(Sample::Num(v))
+            }
+            fn visit_i64<E>(self, v: i64) -> Result<Sample, E> {
+                Ok(Sample::Num(v as f64))
+            }
+            fn visit_u64<E>(self, v: u64) -> Result<Sample, E> {
+                Ok(Sample::Num(v as f64))
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<Sample, E> {
+                Ok(Sample::Other)
+            }
+            fn visit_str<E>(self, _: &str) -> Result<Sample, E> {
+                Ok(Sample::Other)
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Sample, A::Error> {
+                let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(64));
+                let mut numbers = true;
+                while let Some(m) = seq.next_element::<Sample>()? {
+                    match m {
+                        Sample::Num(v) => out.push(v),
+                        _ => numbers = false,
+                    }
+                }
+                Ok(if numbers {
+                    Sample::List(out)
+                } else {
+                    Sample::Other
+                })
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Sample, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(Sample::Other)
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+#[derive(Deserialize)]
+struct RawStreamDto {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    data: Vec<Sample>,
+    #[serde(default)]
+    data2: Option<Vec<Option<f64>>>,
+}
+
+impl From<RawStreamDto> for StreamDto {
+    /// A series of a shape this parser does not know comes back empty and is
+    /// logged, so it is dropped as an empty series is and the rest of the
+    /// answer is kept.
+    fn from(raw: RawStreamDto) -> Self {
+        let lists = raw.data.iter().any(|s| matches!(s, Sample::List(_)));
+        let unknown = raw.data.iter().any(|s| matches!(s, Sample::Other))
+            || (lists && raw.data.iter().any(|s| matches!(s, Sample::Num(_))));
+        if unknown {
+            log::warn!(
+                "[Streams] series {} has samples of a shape not stored, skipped",
+                raw.kind
+            );
+            return StreamDto {
+                kind: raw.kind,
+                data: Vec::new(),
+                data2: None,
+                lists: None,
+            };
+        }
+        if lists {
+            let lists = raw
+                .data
+                .into_iter()
+                .map(|s| match s {
+                    Sample::List(v) => Some(v),
+                    _ => None,
+                })
+                .collect();
+            return StreamDto {
+                kind: raw.kind,
+                data: Vec::new(),
+                data2: None,
+                lists: Some(lists),
+            };
+        }
+        let data = raw
+            .data
+            .into_iter()
+            .map(|s| match s {
+                Sample::Num(v) => Some(v),
+                _ => None,
+            })
+            .collect();
+        StreamDto {
+            kind: raw.kind,
+            data,
+            data2: raw.data2,
+            lists: None,
+        }
+    }
+}
+
+impl StreamDto {
+    /// How many samples the series carries, whichever shape they are.
+    pub fn sample_len(&self) -> usize {
+        self.lists.as_ref().map_or(self.data.len(), Vec::len)
+    }
 }
 
 /// One series whose sample count disagrees with the `latlng` index space. The
@@ -252,24 +391,39 @@ pub fn storable_series(raw: &[StreamDto]) -> Vec<StreamDto> {
         return Vec::new();
     };
 
-    raw.iter()
-        .filter(|s| !FROM_THE_TRACK.contains(&s.kind.as_str()))
+    let mut kept: Vec<StreamDto> = raw
+        .iter()
+        .filter(|s| !FROM_THE_TRACK.contains(&s.kind.as_str()) || is_altitude_form(&s.kind))
         // The drop that lets the reader's guard stay defensive rather than
         // load-bearing. Silent, it would also be the only evidence that a real
         // body ever arrives misaligned, so it says so on the way out.
         .filter(|s| {
-            let aligned = s.data.len() == mask.len();
+            let aligned = s.sample_len() == mask.len();
             if !aligned {
                 log::warn!(
                     "[Streams] series {} carries {} samples, the latlng index space covers {}, not stored",
                     s.kind,
-                    s.data.len(),
+                    s.sample_len(),
                     mask.len()
                 );
             }
             aligned
         })
         .filter_map(|s| {
+            if let Some(lists) = &s.lists {
+                let kept: Vec<Option<Vec<f64>>> = mask
+                    .iter()
+                    .zip(lists)
+                    .filter(|(keep, _)| **keep)
+                    .map(|(_, l)| l.clone())
+                    .collect();
+                return kept.iter().any(Option::is_some).then(|| StreamDto {
+                    kind: s.kind.clone(),
+                    data: Vec::new(),
+                    data2: None,
+                    lists: Some(kept),
+                });
+            }
             let data: Vec<Option<f64>> = mask
                 .iter()
                 .enumerate()
@@ -280,9 +434,29 @@ pub fn storable_series(raw: &[StreamDto]) -> Vec<StreamDto> {
                 kind: s.kind.clone(),
                 data,
                 data2: None,
+                lists: None,
             })
         })
-        .collect()
+        .collect();
+    drop_the_altitude_the_track_holds(&mut kept);
+    kept
+}
+
+fn is_altitude_form(kind: &str) -> bool {
+    kind == "altitude" || kind == "fixed_altitude"
+}
+
+/// The track keeps one elevation, the corrected series when it holds a sample
+/// and the recorded one otherwise (the rule `parse_streams` applies). The
+/// other form is the only altitude the store holds as a series: the recorded
+/// one beside a usable corrected one. With no usable corrected series the
+/// track holds the recorded one and nothing is left to store.
+fn drop_the_altitude_the_track_holds(kept: &mut Vec<StreamDto>) {
+    if kept.iter().any(|s| s.kind == "fixed_altitude") {
+        kept.retain(|s| s.kind != "fixed_altitude");
+    } else {
+        kept.retain(|s| s.kind != "altitude");
+    }
 }
 
 /// The series worth storing for an activity with no track, in the server's
@@ -306,24 +480,33 @@ pub fn trackless_series(raw: &[StreamDto]) -> Vec<StreamDto> {
     let kept: Vec<StreamDto> = raw
         .iter()
         .filter(|s| {
-            let aligned = s.data.len() == samples;
+            let aligned = s.sample_len() == samples;
             if !aligned {
                 log::warn!(
                     "[Streams] series {} carries {} samples, the time index covers {}, not stored",
                     s.kind,
-                    s.data.len(),
+                    s.sample_len(),
                     samples
                 );
             }
             aligned
         })
         .filter_map(|s| {
+            if let Some(lists) = &s.lists {
+                return lists.iter().any(Option::is_some).then(|| StreamDto {
+                    kind: s.kind.clone(),
+                    data: Vec::new(),
+                    data2: None,
+                    lists: Some(lists.clone()),
+                });
+            }
             let data: Vec<Option<f64>> =
                 s.data.iter().map(|v| v.filter(|v| v.is_finite())).collect();
             data.iter().any(Option::is_some).then(|| StreamDto {
                 kind: s.kind.clone(),
                 data,
                 data2: None,
+                lists: None,
             })
         })
         .collect();
@@ -508,15 +691,11 @@ impl From<&CensusRecord> for ActivityCensusEntry {
 }
 
 /// Whether an activity whose `stream_types` reads `types` carries a series the
-/// stream pass asks for and would store: anything in `DEFAULT_STREAM_TYPES`
-/// but `latlng`, which is the track, and `time`, which only indexes the rest.
+/// stream pass would store: any but `latlng`, which is the track, and `time`,
+/// which only indexes the rest. The stream pass asks for every series the
+/// server holds, so a name outside the asked list is stored too.
 pub fn carries_a_storable_series(types: &[String]) -> bool {
-    use crate::net::intervals::endpoints::DEFAULT_STREAM_TYPES;
-    types.iter().any(|kind| {
-        kind != "latlng"
-            && kind != "time"
-            && DEFAULT_STREAM_TYPES.split(',').any(|asked| asked == kind)
-    })
+    types.iter().any(|kind| kind != "latlng" && kind != "time")
 }
 
 #[cfg(test)]
@@ -544,21 +723,23 @@ mod tests {
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_series_the_stream_pass_does_not_ask_for_is_not_one_it_would_store() {
+    fn any_series_beyond_the_track_and_its_clock_is_one_the_pass_would_store() {
         let types = |kinds: &[&str]| kinds.iter().map(|k| k.to_string()).collect::<Vec<_>>();
 
         assert!(carries_a_storable_series(&types(&["time", "heartrate"])));
         assert!(carries_a_storable_series(&types(&["altitude"])));
         assert!(!carries_a_storable_series(&types(&["time", "latlng"])));
         assert!(
-            !carries_a_storable_series(&types(&["time", "an_unasked_series"])),
-            "a series the pass never asks for never arrives to be stored"
+            carries_a_storable_series(&types(&["time", "respiration"])),
+            "the pass asks for every held series, so a name it never listed arrives"
         );
         assert!(!carries_a_storable_series(&[]));
     }
 
     /// The writer drops every kind the reader rebuilds from the track, so a
-    /// kind added to the shared list is never stored and then never read.
+    /// kind added to the shared list is never stored and then never read. The
+    /// recorded altitude beside a corrected one is the exception: the track
+    /// holds the corrected form, so the recorded one is kept as a series.
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn storable_series_drops_every_kind_the_reader_rebuilds() {
@@ -566,6 +747,7 @@ mod tests {
             kind: kind.to_string(),
             data: vec![Some(1.0), Some(2.0)],
             data2: Some(vec![Some(3.0), Some(4.0)]),
+            lists: None,
         };
         let mut raw: Vec<StreamDto> = crate::persistence::streams::FROM_THE_TRACK
             .iter()
@@ -573,7 +755,28 @@ mod tests {
             .collect();
         raw.push(series("watts"));
         let kept: Vec<String> = storable_series(&raw).into_iter().map(|s| s.kind).collect();
-        assert_eq!(kept, vec!["watts".to_string()]);
+        assert_eq!(kept, vec!["altitude".to_string(), "watts".to_string()]);
+    }
+
+    /// With no usable corrected series the track holds the recorded altitude,
+    /// which is then not stored a second time.
+    #[test]
+    fn the_recorded_altitude_is_not_stored_when_the_track_holds_it() {
+        let raw = vec![
+            StreamDto {
+                kind: "latlng".to_string(),
+                data: vec![Some(1.0), Some(1.1)],
+                data2: Some(vec![Some(2.0), Some(2.1)]),
+                lists: None,
+            },
+            StreamDto {
+                kind: "altitude".to_string(),
+                data: vec![Some(5.0), Some(6.0)],
+                data2: None,
+                lists: None,
+            },
+        ];
+        assert!(storable_series(&raw).is_empty());
     }
 
     /// A misaligned series is dropped rather than stored, and the drop says
@@ -587,11 +790,13 @@ mod tests {
                 kind: "latlng".to_string(),
                 data: vec![Some(1.0), Some(1.1), Some(1.2)],
                 data2: Some(vec![Some(2.0), Some(2.1), Some(2.2)]),
+                lists: None,
             },
             StreamDto {
                 kind: "watts".to_string(),
                 data: (0..7).map(|i| Some(f64::from(i))).collect(),
                 data2: None,
+                lists: None,
             },
         ];
 

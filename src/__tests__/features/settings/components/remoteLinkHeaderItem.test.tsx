@@ -1,18 +1,16 @@
 /**
- * Scenario: the athlete is on Settings with the remote link switched on and a
- * browser linked, which is connected, waiting for it to connect, or not
- * reachable.
+ * Scenario: the athlete is on Settings with a browser linked, which is connected,
+ * waiting for it to connect, or not reachable.
  *
  * Expected behaviour: the title bar shows a dot in the state the link is in,
- * named in full for a screen reader. It is absent while the switch is off or
- * nothing is linked. A tap opens the linked browsers sheet.
+ * named in full for a screen reader. It is absent while nothing is linked. A tap
+ * opens the linked browsers sheet.
  */
 
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 
 import { RemoteLinkHeaderItem } from '@/features/settings/components/RemoteLinkHeaderItem';
-import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
 import { initialiseI18n, changeLanguage } from '@/i18n';
 
@@ -35,15 +33,7 @@ describe('RemoteLinkHeaderItem', () => {
   beforeEach(async () => {
     await changeLanguage('en-GB');
     mockOpenSheet.mockReset();
-    useDebugStore.setState({ experimentalFeatures: { remoteLink: true } });
     setStatus(0, 0, 0);
-  });
-
-  vaultIt('shows nothing while the remote link is switched off', () => {
-    useDebugStore.setState({ experimentalFeatures: {} });
-    setStatus(1, 1, 1);
-    const tree = render(<RemoteLinkHeaderItem />);
-    expect(tree.queryByTestId('remote-link-header-item')).toBeNull();
   });
 
   vaultIt('shows nothing while no browser is linked', () => {

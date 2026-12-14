@@ -105,6 +105,11 @@ export const webTokens: FlatTokenFile['web'] = {
       "usage": "List and table row height."
     },
     {
+      "name": "row-dense",
+      "value": "28px",
+      "usage": "Data table row height: the Connect listings (activities, sections, routes, recordings, exercises). Text stays at the small size; the row keeps a 24 px pointer target."
+    },
+    {
       "name": "control",
       "value": "30px",
       "usage": "Button, input and select height."

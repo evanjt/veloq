@@ -34,4 +34,5 @@ export {
   wipeListText,
   type WipeFate,
   type WipeLine,
+  type WipeSources,
 } from './wipeInventory';

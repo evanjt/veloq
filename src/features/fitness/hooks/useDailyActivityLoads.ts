@@ -2,8 +2,9 @@ import { useMemo } from 'react';
 import { fitness, type DayLoad } from 'veloqrs';
 
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
-import { formatLocalDate, addLocalDays } from '@/shared/time/localDay';
+import { formatLocalDate } from '@/shared/time/localDay';
 import { dayEndEpochSeconds, dayStartEpochSeconds } from '@/shared/time/startDate';
+import { trailingDays } from '@/shared/time/trailingWeeks';
 
 const NO_LOADS: DayLoad[] = [];
 
@@ -19,15 +20,11 @@ export function useDailyActivityLoads(days: number, enabled = true): DayLoad[] {
 
   return useMemo(() => {
     if (!enabled) return NO_LOADS;
-    const today = new Date();
-    const windowStart = addLocalDays(today, -days);
+    const { oldest, newest } = trailingDays(days, new Date());
     try {
       return (
         read(() =>
-          fitness.getDailyActivityLoads(
-            dayStartEpochSeconds(formatLocalDate(windowStart)),
-            dayEndEpochSeconds(formatLocalDate(today))
-          )
+          fitness.getDailyActivityLoads(dayStartEpochSeconds(oldest), dayEndEpochSeconds(newest))
         ) ?? NO_LOADS
       );
     } catch {

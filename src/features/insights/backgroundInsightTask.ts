@@ -407,7 +407,7 @@ export async function handleBackgroundInsightTask({
       const { ensureCredentialsHydrated, getStoredCredentials } = require('@/shared/app/AuthStore');
       await ensureCredentialsHydrated();
       const { athleteId, authMethod } = getStoredCredentials();
-      if (notificationsEnabled && athleteId && sourceFor({ authMethod })?.can.push) {
+      if (notificationsEnabled && athleteId && sourceFor({ authMethod })?.can.remotePush) {
         await refreshPushTokenRegistration(athleteId);
       }
     } catch {

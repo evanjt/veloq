@@ -90,6 +90,7 @@ const EXPECTED: Record<string, number[] | 'fitToContents'> = {
   'sheets/tile-cache-budget': 'fitToContents',
   'sheets/param-editor': 'fitToContents',
   'sheets/rename': 'fitToContents',
+  'sheets/strength-set': 'fitToContents',
   'sheets/threshold-editor': 'fitToContents',
   'sheets/recovery-key': [0.6, 1],
   'sheets/export-form': [0.6, 1],

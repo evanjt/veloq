@@ -86,8 +86,9 @@ fn a_row_the_device_keyed_is_found_by_the_id_it_gained() {
 
     let conn = Connection::open(&path).expect("reopen");
     conn.execute(
-        "UPDATE activities SET intervals_id = ? WHERE id = ?",
-        params!["i77", "local-abc"],
+        "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+         VALUES (?, 'intervals', ?, 0)",
+        params!["local-abc", "i77"],
     )
     .expect("the upload answers with the server's id");
     drop(conn);
@@ -112,8 +113,9 @@ fn a_re_ingest_leaves_a_recorded_server_id_alone() {
 
     let conn = Connection::open(&path).expect("reopen");
     conn.execute(
-        "UPDATE activities SET intervals_id = ? WHERE id = ?",
-        params!["i77", "local-abc"],
+        "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+         VALUES (?, 'intervals', ?, 0)",
+        params!["local-abc", "i77"],
     )
     .expect("record the server id");
     drop(conn);
@@ -505,6 +507,12 @@ mod trackless_provisional {
             params![LOCAL],
         )
         .unwrap();
+        conn.execute(
+            "INSERT INTO ride_uploads (activity_id, target, state, upstream_ref, linked) \
+             VALUES (?1, 'intervals', 'uploaded', 'i123', 0)",
+            params![LOCAL],
+        )
+        .unwrap();
 
         assert!(engine.record_upload(LOCAL, "i123").expect("reconcile"));
 
@@ -534,6 +542,12 @@ mod trackless_provisional {
              duration_seconds, distance_meters, created_at, upload_status, \
              intervals_activity_id, engine_activity_id) \
              VALUES ('r1', '', 'WeightTraining', 'Gym', 1, 3600, 0, 1, 'uploaded', 'i123', ?1)",
+            params![LOCAL],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ride_uploads (activity_id, target, state, upstream_ref, linked) \
+             VALUES (?1, 'intervals', 'uploaded', 'i123', 1)",
             params![LOCAL],
         )
         .unwrap();

@@ -71,6 +71,12 @@ jest.mock('@/shared/storage', () =>
   ])
 );
 
+let mockLibraryOrigin = { intervals: true, garmin: false };
+
+jest.mock('@/shared/app/source/useLibraryOrigin', () => ({
+  useLibraryOrigin: () => mockLibraryOrigin,
+}));
+
 jest.mock('@/shared/native/engine', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/native/engine', [
     () => ({
@@ -304,6 +310,25 @@ describe('ProfileAccountSection', () => {
       }
     });
 
+    it('lists a files library activities under what is deleted for good, not what comes back', async () => {
+      mockLibraryOrigin = { intervals: false, garmin: false };
+      try {
+        const { alert } = await openConfirm();
+        try {
+          const message = alert.mock.calls[0][1] ?? '';
+          const block = (heading: string) =>
+            message.split('\n\n').find((part) => part.startsWith(`${heading}\n`)) ?? '';
+          expect(block('alerts.wipeList.deleted')).toContain('• alerts.wipeList.phoneActivities');
+          expect(block('alerts.wipeList.returns')).not.toContain('alerts.wipeList.activities');
+          expect(message).not.toContain('alerts.wipeList.activities');
+        } finally {
+          alert.mockRestore();
+        }
+      } finally {
+        mockLibraryOrigin = { intervals: true, garmin: false };
+      }
+    });
+
     it('backs up first, then asks again without deleting anything', async () => {
       const { alert, clearCredentials } = await openConfirm();
       try {
@@ -414,6 +439,25 @@ vaultDescribe('ProfileAccountSection', () => {
     it('names the sign-in method without the protocol', async () => {
       await render(<ProfileAccountSection athlete={{ name: 'Rider' }} />);
       expect(screen.queryByText(/OAuth/)).toBeNull();
+    });
+  });
+
+  describe('without a photo', () => {
+    beforeEach(() => {
+      useAuthStore.setState({ authMethod: 'oauth', isDemoMode: false, athleteId: 'i1' });
+    });
+
+    it("draws the name's initials and the name, not the fallback", async () => {
+      await render(<ProfileAccountSection athlete={{ name: 'Ada Lovelace' }} />);
+      expect(screen.getByText('AL')).toBeTruthy();
+      expect(screen.getAllByText('Ada Lovelace').length).toBeGreaterThan(0);
+      expect(screen.queryByText('Athlete')).toBeNull();
+    });
+
+    it('names the athlete only when there is no name either', async () => {
+      await render(<ProfileAccountSection />);
+      expect(screen.getAllByText('Athlete').length).toBeGreaterThan(0);
+      expect(screen.queryByTestId('settings-profile-initials')).toBeNull();
     });
   });
 });

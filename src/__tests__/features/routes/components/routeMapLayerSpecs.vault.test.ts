@@ -7,6 +7,8 @@ import { deltaLineBands, type LineBand } from '@/features/maps/lib/deltaLineColo
 import { mapPalette } from '@/theme';
 import { EFFORT_HIT_LAYER_ID } from '@/features/routes/lib/effortAtTap';
 import { MAP_3D_SCALE } from '@/features/maps';
+import { endpointCasingRadius } from '@/features/maps/lib/endpointLayers';
+import { buildScrubLayers } from '@/features/routes/lib/scrubMarker';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -165,6 +167,23 @@ describe('routeMapTerrainWidths', () => {
       for (const [id, width] of Object.entries(flat)) {
         expect(tilted[id]).toBeCloseTo((width as number) * MAP_3D_SCALE);
       }
+    });
+
+    it('draws the endpoint and scrub markers at the terrain scale', () => {
+      const radius = (terrain: boolean, id: string) =>
+        (
+          buildRouteLayers({ ...args, terrain }).find((layer) => layer.id === id)!.paint as Record<
+            string,
+            unknown
+          >
+        )['circle-radius'];
+      expect(radius(true, 'endpoint-border')).toBe(endpointCasingRadius(MAP_3D_SCALE));
+      expect(radius(true, 'scrub-border')).toBe(
+        (buildScrubLayers(palette, MAP_3D_SCALE)[0].paint as Record<string, unknown>)[
+          'circle-radius'
+        ]
+      );
+      expect(radius(false, 'endpoint-border')).toBe(endpointCasingRadius(1));
     });
 
     it('leaves the flat widths as they were when no flag is given', () => {

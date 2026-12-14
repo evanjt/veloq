@@ -119,7 +119,7 @@ pub fn save(
 ) -> Result<SavedViewSaved, String> {
     let name = checked_name(name)?;
     checked_address(address)?;
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let tx = crate::persistence::WriteTxn::begin(conn).map_err(|e| e.to_string())?;
     let views = list(&tx)?;
     let id = if let Some(id) = holder_of(&views, &name, None) {
         tx.execute(
@@ -197,7 +197,7 @@ pub fn place(
 /// refused; the view's own name in another case is not.
 pub fn rename(conn: &Connection, id: &str, name: &str, now: i64) -> Result<SavedView, String> {
     let name = checked_name(name)?;
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let tx = crate::persistence::WriteTxn::begin(conn).map_err(|e| e.to_string())?;
     let views = list(&tx)?;
     if !views.iter().any(|view| view.id == id) {
         return Err("no such view".into());
@@ -226,7 +226,7 @@ pub fn rename(conn: &Connection, id: &str, name: &str, now: i64) -> Result<Saved
 /// and nothing else, so a list another browser changed meanwhile is refused
 /// rather than half applied.
 pub fn reorder(conn: &Connection, ids: &[String]) -> Result<(), String> {
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let tx = crate::persistence::WriteTxn::begin(conn).map_err(|e| e.to_string())?;
     let mut held: Vec<String> = list(&tx)?.into_iter().map(|view| view.id).collect();
     let mut asked: Vec<String> = ids.to_vec();
     held.sort();
@@ -247,7 +247,7 @@ pub fn reorder(conn: &Connection, ids: &[String]) -> Result<(), String> {
 /// Take a view out of the list, closing the gap it leaves in the order, and
 /// answer the name it had.
 pub fn remove(conn: &Connection, id: &str) -> Result<String, String> {
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let tx = crate::persistence::WriteTxn::begin(conn).map_err(|e| e.to_string())?;
     let name: Option<String> = tx
         .query_row("SELECT name FROM saved_views WHERE id = ?1", [id], |row| {
             row.get(0)

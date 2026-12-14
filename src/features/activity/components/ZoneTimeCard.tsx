@@ -1,10 +1,16 @@
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import { Pressable, View, StyleSheet } from 'react-native';
 import { chartHeight, spacing } from '@/theme';
 import { ZoneHistogram, type ZoneBand } from '@/shared/charts';
 import { ComponentErrorBoundary, ChartCard } from '@/shared/ui';
 import { Txt } from '@/shared/ui/Txt';
 import { formatDuration, formatDurationHuman } from '@/shared/format/format';
+
+/**
+ * A line under the header. One with `onPress` is a link to where the value is set,
+ * and a plain string only qualifies the reference.
+ */
+export type ZoneTimeNote = string | { text: string; onPress: () => void };
 
 /** One zone as the engine resolved it, in the unit the card's formatter prints. */
 interface ZoneTimeBand {
@@ -28,7 +34,7 @@ interface ZoneTimeCardProps {
   /** Keep the end of the header clear of a map sheet's close control, for the card's first chart */
   leadsCard?: boolean | undefined;
   /** Lines under the header that qualify the reference, such as an assumed default */
-  notes?: readonly string[] | undefined;
+  notes?: readonly ZoneTimeNote[] | undefined;
   /** The subtitle's label for the time spent in the zones */
   zoneTotalLabel: (duration: string) => string;
   bands: readonly ZoneTimeBand[];
@@ -81,11 +87,19 @@ export function ZoneTimeCard({
         >
           {notes != null && notes.length > 0 && (
             <View style={styles.notes}>
-              {notes.map((note) => (
-                <Txt key={note} role="caption" tone="secondary">
-                  {note}
-                </Txt>
-              ))}
+              {notes.map((note) =>
+                typeof note === 'string' ? (
+                  <Txt key={note} role="caption" tone="secondary">
+                    {note}
+                  </Txt>
+                ) : (
+                  <Pressable key={note.text} onPress={note.onPress} accessibilityRole="button">
+                    <Txt role="caption" tone="accent">
+                      {note.text}
+                    </Txt>
+                  </Pressable>
+                )
+              )}
             </View>
           )}
           <ZoneHistogram title={title} bands={histogram} />

@@ -127,6 +127,33 @@ const FEED_SPARKLINE_DAYS = 30;
 const PLACEHOLDER = ABSENT;
 
 /**
+ * The wellness readings a library with no wellness source does not show. Fitness
+ * and form are not among them.
+ */
+const WELLNESS_WITHHELD_WITHOUT_SOURCE = {
+  hrv: undefined,
+  hrvTrend: undefined,
+  hrvPrevious: undefined,
+  hrvPreviousDate: undefined,
+  rhr: undefined,
+  rhrTrend: undefined,
+  rhrPrevious: undefined,
+  rhrPreviousDate: undefined,
+  weight: undefined,
+  weightTrend: undefined,
+  weightPrevious: undefined,
+  weightPreviousDate: undefined,
+};
+
+/** The HRV and RHR series a library with no wellness source does not draw. */
+const SERIES_WITHHELD_WITHOUT_SOURCE = {
+  hrv: [],
+  hrvRead: [],
+  rhr: [],
+  rhrRead: [],
+};
+
+/**
  * Hook that provides all data needed for SummaryCard.
  *
  * When `precomputedCardData` is provided (from getStartupData), skips the
@@ -243,9 +270,10 @@ export function useSummaryCardData(
     // The engine judged these, so the card draws the glyph it was handed
     // rather than re-deciding what the move meant. A bundle from before the
     // field existed carries none, and reads as no library rather than throwing.
-    const w = hasWellnessSource
-      ? (cardData.wellness ?? defaults)
-      : (defaults as unknown as typeof cardData.wellness);
+    // Fitness and form are not wellness readings, so the bundle's values stand
+    // whatever the source. HRV, RHR and weight are, and are withheld without one.
+    const bundled = cardData.wellness ?? defaults;
+    const w = hasWellnessSource ? bundled : { ...bundled, ...WELLNESS_WITHHELD_WITHOUT_SOURCE };
 
     return {
       // What each arrow was judged against, as the engine read it, so the
@@ -447,20 +475,23 @@ export function useSummaryCardData(
   // the memo refreshes after each wellness sync and each pull-to-refresh.
   const readSparklines = useEngineRead([], [wellnessGeneration, refreshTick]);
   const sparklines = useMemo(() => {
-    if (!summaryCard.showSparkline || !hasWellnessSource) return null;
-    if (precomputedSparklines !== undefined) return precomputedSparklines;
-    // The feed's bundle has not answered: draw no series rather than read a second time.
-    if (awaitPrecomputed) return null;
-    return (
-      readSparklines(() => {
-        try {
-          return fitness.getWellnessSparklines(FEED_SPARKLINE_DAYS);
-        } catch {
-          // empty-on-error: sparklines under the card's headline numbers, which come from the startup bundle; the card draws without them.
-          return null;
-        }
-      }) ?? null
-    );
+    if (!summaryCard.showSparkline) return null;
+    const series = (() => {
+      if (precomputedSparklines !== undefined) return precomputedSparklines;
+      // The feed's bundle has not answered: draw no series rather than read a second time.
+      if (awaitPrecomputed) return null;
+      return (
+        readSparklines(() => {
+          try {
+            return fitness.getWellnessSparklines(FEED_SPARKLINE_DAYS);
+          } catch {
+            // empty-on-error: sparklines under the card's headline numbers, which come from the startup bundle; the card draws without them.
+            return null;
+          }
+        }) ?? null
+      );
+    })();
+    return series && !hasWellnessSource ? { ...series, ...SERIES_WITHHELD_WITHOUT_SOURCE } : series;
   }, [
     summaryCard.showSparkline,
     hasWellnessSource,

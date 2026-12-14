@@ -257,8 +257,6 @@ pub struct FfiInsightsParams {
     /// Minimum matched efforts before an efficiency trend counts
     /// Unit: count.
     pub efficiency_min_efforts: u32,
-    /// Unit: count.
-    pub efficiency_declining_min_efforts: u32,
     /// Trailing month the strength summary covers
     pub strength_month: FfiTimestampRange,
     /// Trailing weeks the strength summary covers

@@ -120,11 +120,12 @@ export function wranglerBindings(toml: string): string[] {
   for (const line of toml.split('\n')) {
     const table = line.match(/^\s*\[\[?\s*([^\]]+?)\s*\]\]?/);
     if (table) {
-      key = keyOf[table[1]];
+      key = keyOf[table[1] ?? ''];
       continue;
     }
     const value = key ? line.match(new RegExp(`^\\s*${key}\\s*=\\s*"([^"]+)"`)) : null;
-    if (value) names.push(value[1]);
+    const name = value?.[1];
+    if (name) names.push(name);
   }
   return names;
 }

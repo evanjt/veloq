@@ -20,12 +20,13 @@
 //!
 //! The classes are decidable rather than a matter of taste:
 //!
-//! - `Mirror` is a copy of something intervals.icu holds. A sync refills it,
-//!   no computation can. An activity imported from a file has no upstream
-//!   copy, so it is not a mirror row: no sync refills it, and the backup does
-//!   not carry it either, since the backup carries only what the athlete made
-//!   on top of the intervals.icu data, such as names, sections and pins. A
-//!   derived clear deletes only the rows `streams::CLEAR_DROPPABLE_SQL` names:
+//! - `Mirror` is a copy of what an upstream source holds (intervals.icu, a
+//!   Garmin key, a health platform). A sync refills it, no computation can.
+//!   An activity imported from a file has no upstream copy, so it is not a
+//!   mirror row: no sync refills it, and the backup does not carry it either,
+//!   since the backup carries only what the athlete made on top of the
+//!   intervals.icu data, such as names, sections and pins. A
+//!   derived clear deletes only the rows `ride_sources::CLEAR_DROPPABLE_SQL` names:
 //!   an imported or recorded activity is kept with its track, series and body,
 //!   even once linked to an intervals.icu page.
 //! - `Derived` is recomputable on device from mirror and record rows. Losing
@@ -50,8 +51,11 @@
 //! says which one each table it carries belongs to. The rule that decides it:
 //!
 //! - `Wellness`: a measurement of the athlete's body or recovery that is not
-//!   taken during an activity: the `wellness` table, the hand-set weight and
-//!   resting heart rate rows of `athlete_thresholds`, and `athlete_profile`.
+//!   taken during an activity: what each source served of a wellness day
+//!   (`wellness_intervals` and `wellness_upstream`), the weight and resting
+//!   heart rate rows of `athlete_thresholds`, the athlete's and every
+//!   source's, `athlete_profile`, and
+//!   the profile values in `profile_values`.
 //! - `Activity`: anything measured during an activity or computed by a server
 //!   from one: the activities and every table keyed by one, tracks, streams,
 //!   curves, recorded strength sessions with their exercises, sets, groups,
@@ -60,7 +64,8 @@
 //!   intents, history, pins, forced matches, exclusions, numbers, hidden
 //!   activities, edits, labels, saved views, sources, zone bounds, the training
 //!   thresholds, exercise corrections, saved strength workouts and the
-//!   athlete-written part of recordings.
+//!   athlete-written columns of recordings.
+//!   A recording's figures and a manual entry's body are `Activity`.
 //!
 //! Every `Record` and `Mirror` table declares a scope, and so does each other
 //! table a record backup names, for its record part. `Derived`, `Identity` and
@@ -73,7 +78,8 @@
 /// What a table holds, and therefore who may delete it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TableClass {
-    /// A copy of intervals.icu. Refilled by a sync.
+    /// A copy of what an upstream source holds (intervals.icu, a Garmin key,
+    /// a health platform). Refilled by a sync.
     Mirror,
     /// Recomputable on device. Losing it costs time, not information.
     Derived,
@@ -347,8 +353,13 @@ static TABLES: &[Table] = &[
     t(
         "activity_curves",
         Derived,
-        "each ride's best figure at the standard durations and distances, rebuilt from its streams",
+        "each ride's best figure at the standard durations and distances, rebuilt from its streams; a ride whose streams a retention prune removed travels with its rows, since nothing rebuilds them",
     ).feeds(&[item(Series, "activity_id")]),
+    t(
+        "kept_lap_means",
+        Mirror,
+        "the heart rate and power a lap averaged before a retention prune removed its series, which nothing refills",
+    ).feeds_none(),
     t(
         "curve_bodies",
         Mirror,
@@ -370,19 +381,29 @@ static TABLES: &[Table] = &[
     claimed(
         "ride_originals",
         Identity,
-        "the original file of a ride no connector can serve again, deflated, and when its body was first found failing its digest with nothing to restore it from; the athlete's own and salvaged on the device, but too large for the record backup, which carries it only once the backup reads `original_of`; a derived clear drops the original of a ride a connector serves again and keeps one an imported file supplied",
-        "ride_originals.source = 'file'",
+        "the original file of a ride no connector can serve again, deflated, and when its body was first found failing its digest with nothing to restore it from; the athlete's own and salvaged on the device, but too large for the record backup, which carries it only once the backup reads `original_of`; a derived clear drops the original of a ride a connector serves again and keeps one an imported file or a phone recording supplied",
+        "ride_originals.source IN ('file', 'recording')",
     ).feeds(&[item(Series, "activity_id")]),
     claimed(
         "ride_original_extras",
         Identity,
-        "the files of a ride set aside because the original holds a message or field they lack, or they hold one it lacks, deflated and keyed by digest; they follow the original, which a derived clear keeps when an imported file supplied it",
-        "EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = ride_original_extras.activity_id AND o.source = 'file')",
+        "the files of a ride set aside because the original holds a message or field they lack, or they hold one it lacks, deflated and keyed by digest; they follow the original, which a derived clear keeps when an imported file or a phone recording supplied it",
+        "EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = ride_original_extras.activity_id AND o.source IN ('file', 'recording'))",
+    ).feeds_none(),
+    t(
+        "manual_entries",
+        Record,
+        "what the athlete typed for an activity with no file, kept after intervals.icu has it, since the activity it became is rewritten by every sync",
+    ).feeds_none(),
+    t(
+        "original_absent",
+        Derived,
+        "the activities intervals.icu was asked for an original file and holds none for, so the fetch does not ask again; a derived clear empties it, and the next pass asks once more",
     ).feeds_none(),
     t(
         "ride_sources",
         Identity,
-        "every upstream a ride is known by: the intervals.icu id, the Garmin id, the digest of a file or the phone that recorded it, so a source linked into another ride's row is still known as held",
+        "every upstream a ride is known by: the intervals.icu id, the Garmin id, the digest of a file or the phone that recorded it, each under the account its source holds it under and stamped with when the source stopped serving it, so a source linked into another ride's row is still known as held, one id from two accounts is two holders, and the `ride_holders` view reads which holders are connected",
     ).feeds_none(),
     t(
         "ride_identity",
@@ -494,10 +515,11 @@ static TABLES: &[Table] = &[
         Derived,
         "which retired and current sections share ground, measured from their lines",
     ).feeds(&[domain(Sections)]),
-    t(
+    mixed(
         "route_groups",
         Derived,
         "grouping output, re-cut by every detect",
+        "the representative where `representative_chosen` is set, the ride the athlete picked as the route's reference",
     ).feeds(&[owner(Routes, "id")]),
     t(
         "route_group_sizes",
@@ -598,7 +620,12 @@ static TABLES: &[Table] = &[
         "recordings",
         Device,
         "rides this handset recorded, naming FIT files on its own disk",
-        "the name, notes, effort and paired workout the athlete wrote, and the keys that name the ride; the file paths and upload state stay",
+        "the name, notes, effort and paired workout the athlete wrote, the keys that name the ride, and the state and reference of its ride's intervals.icu upload; the file paths and retry state stay",
+    ).feeds(&[domain(Activities)]),
+    t(
+        "ride_uploads",
+        Device,
+        "where each ride is owed and where it has gone, one row per ride, target and account, with the retry state this handset's queue drives, kept after the target confirms the ride; a backup carries the state and reference of a recording's intervals.icu upload on its recording, and the retry state stays",
     ).feeds(&[domain(Activities)]),
     t(
         "heatmap_hidden_activities",
@@ -628,7 +655,14 @@ static TABLES: &[Table] = &[
     t(
         "athlete_thresholds",
         Record,
-        "the thresholds and profile figures the athlete set by hand, each from the day it holds",
+        "the thresholds and profile figures the athlete set by hand, each from the day it holds, \
+         and the dated figures each source gave, under that source",
+    ).feeds(&[domain(Settings)]),
+    t(
+        "profile_values",
+        Record,
+        "the name, sex and birth date the athlete set, and those a source other than \
+         intervals.icu supplied, one row per source and field",
     ).feeds(&[domain(Settings)]),
     t(
         "zone_settings",
@@ -763,7 +797,26 @@ static TABLES: &[Table] = &[
         Mirror,
         "the server's time series for a track",
     ).feeds(&[item(Series, "activity_id")]),
-    t("wellness", Mirror, "the wellness rows intervals.icu holds").feeds(&[item(Wellness, "date")]),
+    t(
+        "wellness",
+        Derived,
+        "each wellness day as it shows, resolved from what each source holds of it",
+    ).feeds(&[item(Wellness, "date")]),
+    t(
+        "wellness_computed",
+        Derived,
+        "the fitness series and eFTP Veloq works out of a day from the activities",
+    ).feeds_none(),
+    t(
+        "wellness_intervals",
+        Mirror,
+        "the wellness days intervals.icu holds, as it served them",
+    ).feeds_none(),
+    t(
+        "wellness_upstream",
+        Mirror,
+        "the wellness days a Garmin key, a health platform or a file holds, a row per day and source",
+    ).feeds_none(),
 ];
 
 /// What a backup scope holds. The athlete picks which of them a backup carries,
@@ -826,6 +879,15 @@ pub enum Scoping {
     /// table's own columns that holds for the rows in it. The entries
     /// partition the table.
     Split(&'static [(BackupScope, &'static str)]),
+    /// The rows stay whole and the columns divide: `keys` name the row and
+    /// travel in every scope, and each part lists the other columns of one
+    /// scope. A column the table's backup writes under a different name than
+    /// its own (a manual entry's body) is listed by the name the record gives
+    /// it.
+    Columns {
+        keys: &'static [&'static str],
+        parts: &'static [(BackupScope, &'static [&'static str])],
+    },
 }
 
 use BackupScope::{Activity, Metadata};
@@ -852,10 +914,45 @@ static SCOPES: &[(&str, Scoping)] = &[
     ("interval_bodies", Scoping::Whole(Activity)),
     ("pace_history", Scoping::Whole(Activity)),
     ("sport_settings", Scoping::Whole(Metadata)),
+    ("kept_lap_means", Scoping::Whole(Activity)),
     ("stream_bodies", Scoping::Whole(Activity)),
     ("time_streams", Scoping::Whole(Activity)),
-    ("wellness", Scoping::Whole(BackupScope::Wellness)),
-    ("recordings", Scoping::Whole(Metadata)),
+    ("wellness_intervals", Scoping::Whole(BackupScope::Wellness)),
+    ("wellness_upstream", Scoping::Whole(BackupScope::Wellness)),
+    (
+        "recordings",
+        Scoping::Columns {
+            keys: &["id", "athlete_id"],
+            parts: &[
+                (
+                    Metadata,
+                    &[
+                        "name",
+                        "notes",
+                        "rpe",
+                        "kind",
+                        "activity_type",
+                        "start_time",
+                        "paired_event_id",
+                        "upstream_ref",
+                        "state",
+                        "engine_reconciled",
+                    ],
+                ),
+                (
+                    Activity,
+                    &[
+                        "duration_seconds",
+                        "distance_meters",
+                        "elevation_gain",
+                        "avg_heartrate",
+                        "manual_body",
+                    ],
+                ),
+            ],
+        },
+    ),
+    ("manual_entries", Scoping::Whole(Metadata)),
     ("heatmap_hidden_activities", Scoping::Whole(Metadata)),
     ("activity_edits", Scoping::Whole(Metadata)),
     ("activity_labels", Scoping::Whole(Metadata)),
@@ -870,11 +967,13 @@ static SCOPES: &[(&str, Scoping)] = &[
             ),
         ]),
     ),
+    ("profile_values", Scoping::Whole(BackupScope::Wellness)),
     ("zone_settings", Scoping::Whole(Metadata)),
     ("saved_views", Scoping::Whole(Metadata)),
     ("exercise_set_corrections", Scoping::Whole(Metadata)),
     ("route_names", Scoping::Whole(Metadata)),
     ("route_numbers", Scoping::Whole(Metadata)),
+    ("route_groups", Scoping::Whole(Metadata)),
     ("section_activities", Scoping::Whole(Metadata)),
     ("activity_matches", Scoping::Whole(Metadata)),
     ("section_forced_matches", Scoping::Whole(Metadata)),
@@ -924,10 +1023,53 @@ pub fn record_rows_of(scope: BackupScope) -> Vec<(&'static str, String)> {
                     }
                 }
             }
+            Some(Scoping::Columns { parts, .. }) if parts.iter().any(|(s, _)| *s == scope) => {
+                out.push((table, filter.to_string()));
+            }
             _ => {}
         }
     }
     out
+}
+
+/// Every declared table holding rows of `scope`, each with the SQL condition
+/// naming those rows and, for a table that divides by column, the columns the
+/// scope carries, in the order of the declaration. Unlike [`record_rows_of`] it
+/// reads no object's list of tables, so it is what an object carrying a whole
+/// scope reads.
+pub fn scope_rows_of(scope: BackupScope) -> Vec<(&'static str, String, Option<Vec<&'static str>>)> {
+    let mut out = Vec::new();
+    for (table, scoping) in SCOPES {
+        match scoping {
+            Scoping::Whole(s) if *s == scope => out.push((*table, "1 = 1".to_string(), None)),
+            Scoping::Split(parts) => {
+                for (s, condition) in *parts {
+                    if *s == scope {
+                        out.push((*table, (*condition).to_string(), None));
+                    }
+                }
+            }
+            Scoping::Columns { parts, .. } if parts.iter().any(|(s, _)| *s == scope) => {
+                out.push((*table, "1 = 1".to_string(), record_columns_of(table, scope)));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The columns of `table` a backup of `scope` carries when the table divides
+/// by column, keys included, none when the scope holds no part of it, or `None` for a table that does not.
+pub fn record_columns_of(table: &str, scope: BackupScope) -> Option<Vec<&'static str>> {
+    let Some(Scoping::Columns { keys, parts }) = scoping_of(table) else {
+        return None;
+    };
+    let Some((_, names)) = parts.iter().find(|(s, _)| *s == scope) else {
+        return Some(Vec::new());
+    };
+    let mut columns = keys.to_vec();
+    columns.extend_from_slice(names);
+    Some(columns)
 }
 
 /// Every declaration, in schema order.

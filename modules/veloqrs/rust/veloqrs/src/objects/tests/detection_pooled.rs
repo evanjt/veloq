@@ -96,7 +96,7 @@ fn test_get_change_card_support_writer_held() {
     let _guard = serial_global_state();
     let _tmp = init_global_engine("change_card_under_writer.db");
     let pooled = read_while_writer_holds(|| {
-        crate::objects::error::with_reader(|conn| {
+        crate::error::with_reader(|conn| {
             crate::persistence::cutover::change_card_support_from(conn).unwrap()
         })
         .unwrap()

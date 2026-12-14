@@ -1,30 +1,25 @@
 /**
- * Account-change confirmation helper.
+ * What a sign-in or demo entry owes the library already on the device.
  *
- * The engine holds at most one account's data at a time. When a user signs
- * into a different account (or enters demo mode while real data is cached),
- * the cached data has to be wiped. We surface that as an explicit confirmation
- * so a deliberate "I'm switching accounts" gesture is required - never
- * silently destroy synced data.
+ * A real sign-in never deletes a library: another account's rides stay and the
+ * engine reports the change when the source is connected. Entering demo mode
+ * over a real library is the one wipe left, and it is confirmed first.
  */
 
 import { settings } from 'veloqrs';
 import { i18n } from '@/i18n';
 import { getEngine, isEngineReady } from '@/shared/native/engine';
-import { engineErrorKey } from '@/shared/native/engineError';
-import { DEMO_ATHLETE_ID, useAuthStore } from '@/shared/app/AuthStore';
+import { DEMO_ATHLETE_ID } from '@/shared/app/AuthStore';
+import { ownLibraryId } from '@/shared/app/recordingOwner';
 import { adoptsGarminLibrary } from '@/shared/app/storedSession';
 import {
   rememberCachedAthleteId,
   readCachedAthleteIdMirror,
   readLibraryIdMirror,
   rememberLibraryId,
-  wipeLibrary,
   wipeListText,
 } from '@/shared/storage';
-import { confirmAction, inform } from '@/shared/ui/dialog';
-
-export type AccountChangeKind = 'login' | 'demo';
+import { confirmAction } from '@/shared/ui/dialog';
 
 /**
  * Returns the cached athlete id, or null if the device holds no account data.
@@ -97,10 +92,15 @@ export async function nameLibrary(athleteId: string): Promise<void> {
     previous = undefined;
   }
   if (engine && previous && adoptsGarminLibrary(previous, athleteId)) {
-    // The rides recorded beside a Garmin library move with it, or the library
-    // hides them and the sign-in hold demotes them.
-    const { adoptRecordingsIdentity } = await import('@/features/recording');
-    await adoptRecordingsIdentity(previous, athleteId);
+    // The interrupted-ride backup recorded beside a Garmin library moves with it.
+    const { adoptRecordingBackups } = await import('@/features/recording');
+    await adoptRecordingBackups(previous, athleteId);
+  }
+  const libraryId = ownLibraryId();
+  if (libraryId && libraryId !== athleteId) {
+    // The interrupted-ride backup a files library kept under its own id belongs to this athlete now.
+    const { adoptFilesLibraryRecordings } = await import('@/features/recording');
+    await adoptFilesLibraryRecordings(athleteId);
   }
   settings.setSetting('__athlete_id', athleteId);
   await rememberCachedAthleteId(athleteId);
@@ -122,19 +122,15 @@ export type AccountChangeAction = 'keep' | 'adopt' | 'wipe' | 'confirm-then-wipe
 /**
  * The one rule three screens ask: the two login paths and `Try demo`.
  *
- * A library with its own id and no athlete id, which is what a library filled
- * from files is, belongs to no account yet, so the first source signed in
- * adopts it with nothing asked. A library named for a Garmin account is
- * adopted by an intervals.icu sign-in rather than wiped, whatever it holds:
- * the rides are the athlete's own. A Garmin sign-in over an intervals.icu
- * library is another account's change, whichever Garmin account the library
- * was once named for.
+ * A real account over any real library keeps it, whichever account the library
+ * was last synced for. A library with its own id and no athlete id, which is
+ * what a library filled from files is, belongs to no account yet, so the first
+ * source signed in adopts it with nothing asked.
  *
  * Demo fixtures are not an account. They are generated on demand and the demo
  * banner already discards them without asking, so a sign-in that has to clear
- * them asks nothing either. Try Demo is not a source, so it adopts nothing.
- * Anything else on disk is a real library and the user has to say so before
- * it goes.
+ * them asks nothing either. Try Demo is not a source, so it adopts nothing, and
+ * over a real library it asks before it wipes.
  */
 export function accountChangeAction(
   cachedAthleteId: string | null,
@@ -147,9 +143,8 @@ export function accountChangeAction(
   // A library the device cannot identify, as a closed engine with no mirror
   // leaves it, has only the count as evidence there is anything to lose.
   if (!cachedAthleteId) return storedActivityCount > 0 ? 'confirm-then-wipe' : 'keep';
-  if (adoptsGarminLibrary(cachedAthleteId, incomingAthleteId)) return 'adopt';
   if (cachedAthleteId === DEMO_ATHLETE_ID) return 'wipe';
-  return 'confirm-then-wipe';
+  return incomingAthleteId === DEMO_ATHLETE_ID ? 'confirm-then-wipe' : 'keep';
 }
 
 /**
@@ -161,43 +156,35 @@ export const UNNAMED_LIBRARY = '__unnamed__';
 interface ConfirmAccountChangeArgs {
   /** Identifier of the account currently cached, or `UNNAMED_LIBRARY`. */
   cachedAthleteId: string;
-  /** What we're switching to: another real account, or demo mode. */
-  incomingKind: AccountChangeKind;
 }
 
 /**
- * Asks in a Promise<boolean>. Resolves `true` if the user accepts the
- * destructive action (cached data will be wiped), `false` if they back out,
- * by Cancel or by dismissing the dialog.
+ * Asks before demo mode replaces a real library, in a Promise<boolean>.
+ * Resolves `true` if the user accepts the destructive action (cached data will
+ * be wiped), `false` if they back out, by Cancel or by dismissing the dialog.
  *
  * Use the result to gate a `clearAccountData(queryClient)` call. Do NOT
- * proceed with the login / demo entry on `false` - keep the caller on the
- * current screen.
+ * proceed with the demo entry on `false` - keep the caller on the current
+ * screen.
  */
 export function confirmAccountChange(args: ConfirmAccountChangeArgs): Promise<boolean> {
-  const { cachedAthleteId, incomingKind } = args;
+  const { cachedAthleteId } = args;
   const t = i18n.t.bind(i18n);
 
   const title = t('alerts.accountChangeTitle', {
     defaultValue: 'Different account detected',
   });
   const body =
-    cachedAthleteId === UNNAMED_LIBRARY && incomingKind === 'demo'
+    cachedAthleteId === UNNAMED_LIBRARY
       ? t('alerts.accountChangeUnknownDemoMessage', {
           defaultValue:
             'This device holds a library from another account. Continuing to demo mode will permanently delete it. To keep it, go back and sign in to that account first.',
         })
-      : incomingKind === 'demo'
-        ? t('alerts.accountChangeDemoMessage', {
-            cachedAthleteId,
-            defaultValue:
-              'This device has cached data for another account ({{cachedAthleteId}}). Continuing to demo mode will permanently delete that data. To keep it, go back and sign in to that account first.',
-          })
-        : t('alerts.accountChangeMessage', {
-            cachedAthleteId,
-            defaultValue:
-              'This device has cached data for another account ({{cachedAthleteId}}). Signing in as a different account permanently deletes it. To keep it, go back and sign in to that account.',
-          });
+      : t('alerts.accountChangeDemoMessage', {
+          cachedAthleteId,
+          defaultValue:
+            'This device has cached data for another account ({{cachedAthleteId}}). Continuing to demo mode will permanently delete that data. To keep it, go back and sign in to that account first.',
+        });
   const deleted = wipeListText('deleted', t);
   const continueLabel = t('alerts.accountChangeContinue', {
     defaultValue: 'Continue and delete',
@@ -213,72 +200,6 @@ export function confirmAccountChange(args: ConfirmAccountChangeArgs): Promise<bo
       destructive: true,
       onConfirm: () => resolve(true),
       onCancel: () => resolve(false),
-    });
-  });
-}
-
-interface PromptAccountMismatchArgs {
-  /** Whose data the engine holds, read from `__athlete_id`. */
-  storedAthleteId: string;
-  /** Who is signing in. */
-  credentialsAthleteId: string;
-  /** How many activities the library holds, which a Clear & Sync deletes. */
-  activityCount: number;
-}
-
-/**
- * The engine holds one athlete's library and another has signed in. Ask,
- * then clear on acceptance and hand the engine its new identity; on refusal
- * sign out, which returns the athlete to the login screen with the library
- * intact. Resolves whether the library was cleared.
- */
-export function promptAccountMismatch(args: PromptAccountMismatchArgs): Promise<boolean> {
-  const { storedAthleteId, credentialsAthleteId, activityCount } = args;
-  const t = i18n.t.bind(i18n);
-
-  const body = t('backup.differentAccountMessage', {
-    cachedAthleteId: storedAthleteId,
-    count: activityCount,
-    defaultValue:
-      'This device holds {{count}} activities from another account ({{cachedAthleteId}}). Clearing and syncing permanently deletes them. To keep them, cancel and sign in to that account instead.',
-  });
-  const deleted = wipeListText('deleted', t);
-
-  return new Promise((resolve) => {
-    confirmAction({
-      title: t('backup.deviceLibraryDifferentAccount', {
-        defaultValue: 'Library on this device belongs to another account',
-      }),
-      message: `${body}\n\n${deleted}`,
-      cancelLabel: t('common.cancel'),
-      onCancel: () => {
-        useAuthStore.getState().clearCredentials();
-        resolve(false);
-      },
-      confirmLabel: t('backup.clearAndSync', { defaultValue: 'Clear & sync' }),
-      destructive: true,
-      onConfirm: () => {
-        void (async () => {
-          // The wipe runs on a Rust thread and `clear` re-opens the handle
-          // after it, so the stamp has to follow it rather than race it.
-          try {
-            await wipeLibrary();
-          } catch (error) {
-            // Launch waits on this answer, so a failed wipe still has to
-            // give one. Signing out is Cancel's answer, and it leaves the
-            // library named for the athlete it still belongs to.
-            inform({
-              title: t('alerts.clearFailedTitle'),
-              message: t(engineErrorKey(error, 'alerts.failedToClear')),
-            });
-            useAuthStore.getState().clearCredentials();
-            resolve(false);
-            return;
-          }
-          await nameLibrary(credentialsAthleteId);
-          resolve(true);
-        })();
-      },
     });
   });
 }

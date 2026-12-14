@@ -30,7 +30,7 @@ describe('sourceRows', () => {
     });
     expect(rows.map((row) => row.id)).toEqual(['intervals', 'garmin', 'file']);
     expect(rows.find((row) => row.id === 'garmin')).toMatchObject({
-      state: 'keyNeeded',
+      state: { kind: 'connector', status: 'keyNeeded' },
       activities: 40,
     });
     expect(rows.find((row) => row.id === 'file')).toMatchObject({
@@ -47,5 +47,68 @@ describe('sourceRows', () => {
   it('keeps the account rows when no reads have answered', () => {
     const rows = sourceRows({ library: undefined, garmin: undefined, profile: undefined });
     expect(rows.map((row) => row.id)).toEqual(['intervals', 'garmin']);
+  });
+
+  describe('each row reads its own source', () => {
+    const entry = (kind: string, over: object = {}) => ({
+      kind,
+      scheme: null,
+      accountRef: null,
+      enabled: true,
+      addedAt: 1,
+      removedAt: null,
+      lastSuccessAt: null,
+      lastError: null,
+      lastErrorReason: null,
+      run: 'idle',
+      ...over,
+    });
+    const rowsOf = (sources: object[]) =>
+      sourceRows({
+        library: { bySource: [total('file', 3)], sources } as never,
+        garmin: { status: 'connected', account: '77', pull: null },
+        profile: { name: 'Sam' } as never,
+      });
+    const state = (rows: ReturnType<typeof sourceRows>, id: string) =>
+      rows.find((row) => row.id === id)?.state;
+
+    it('does not give the running intervals.icu sync to an idle Garmin row', () => {
+      const rows = rowsOf([entry('intervals', { run: 'running' }), entry('garmin')]);
+      expect(state(rows, 'intervals')).toEqual({ kind: 'running' });
+      expect(state(rows, 'garmin')).toEqual({ kind: 'connector', status: 'connected' });
+    });
+
+    it('puts a reason on the row of the source that failed and on no other', () => {
+      const rows = rowsOf([
+        entry('intervals'),
+        entry('garmin', { lastError: 'key_rejected', lastErrorReason: 'unauthorized' }),
+      ]);
+      expect(state(rows, 'garmin')).toEqual({ kind: 'reason', reason: 'unauthorized' });
+      expect(state(rows, 'intervals')).toEqual({ kind: 'connected' });
+    });
+
+    it('shows a paused source with the time it resumes', () => {
+      const rows = rowsOf([
+        entry('garmin', { run: { paused: { resumesAtMs: 1_700_000_000_000 } } }),
+      ]);
+      expect(state(rows, 'garmin')).toEqual({ kind: 'paused', resumesAtMs: 1_700_000_000_000 });
+    });
+
+    it('shows no reason for a removed source', () => {
+      const rows = rowsOf([
+        entry('garmin', {
+          enabled: false,
+          removedAt: 5,
+          lastError: 'x',
+          lastErrorReason: 'internal',
+        }),
+      ]);
+      expect(state(rows, 'garmin')).toEqual({ kind: 'connector', status: 'connected' });
+    });
+
+    it('gives a files row no sync state, whatever the other sources are doing', () => {
+      const rows = rowsOf([entry('intervals', { run: 'running' }), entry('files')]);
+      expect(state(rows, 'file')).toEqual({ kind: 'imported' });
+    });
   });
 });

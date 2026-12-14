@@ -107,8 +107,8 @@ fn a_withdrawn_track_keeps_the_claim_on_its_server_id() {
     let holders: i64 = engine
         .db
         .query_row(
-            "SELECT (SELECT COUNT(*) FROM activities WHERE intervals_id = 'i9')
-                  + (SELECT COUNT(*) FROM activity_bodies WHERE intervals_id = 'i9' OR activity_id = 'i9')",
+            "SELECT (SELECT COUNT(*) FROM ride_sources WHERE kind = 'intervals' AND upstream_ref = 'i9')
+                  + (SELECT COUNT(*) FROM activity_bodies WHERE activity_id = 'i9')",
             [],
             |r| r.get(0),
         )
@@ -117,10 +117,82 @@ fn a_withdrawn_track_keeps_the_claim_on_its_server_id() {
     let key: String = engine
         .db
         .query_row(
-            "SELECT activity_id FROM activity_bodies WHERE intervals_id = 'i9'",
+            "SELECT activity_id FROM ride_sources WHERE kind = 'intervals' AND upstream_ref = 'i9'",
             [],
             |r| r.get(0),
         )
         .unwrap();
     assert_eq!(key, "local-x");
+}
+
+/// Scenario: a ride read from a Garmin original has no track of its own and was
+/// linked to the server's page, which the census still lists. Its body is
+/// withdrawn so the next sync stores it again.
+///
+/// Expected behaviour: the ride keeps its link to the server's id, and the
+/// server's id still names the row.
+#[test]
+fn a_withdrawn_body_keeps_the_link_of_a_trackless_ride() {
+    let dir = TempDir::new().unwrap();
+    let mut engine = PersistentEngine::new(dir.path().join("routes.db").to_str().unwrap()).unwrap();
+    engine
+        .upsert_activity_bodies(&[(
+            "src-garmin-7".into(),
+            1_709_366_400,
+            r#"{"id":"src-garmin-7"}"#.into(),
+        )])
+        .unwrap();
+    crate::persistence::library_sources::add(
+        &engine.db,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
+        None,
+        None,
+        1,
+    )
+    .unwrap();
+    assert!(engine.record_upload("src-garmin-7", "i5").unwrap());
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_census (athlete_id, intervals_id, start_date_local, icu_sync_date)
+             VALUES ('athlete', 'i5', '2024-03-02T08:00:00', 'v1')",
+            [],
+        )
+        .unwrap();
+
+    assert!(engine.withdraw_body("src-garmin-7").unwrap());
+
+    assert_eq!(engine.intervals_id("src-garmin-7").as_deref(), Some("i5"));
+    assert_eq!(
+        engine.activity_id_for_intervals_id("i5").as_deref(),
+        Some("src-garmin-7")
+    );
+}
+
+/// Expected behaviour: a link written through the upload answer is a holder in
+/// `ride_sources`, whichever table carries the row, and linking the same ride
+/// twice leaves one holder.
+#[test]
+fn an_upload_answer_is_recorded_as_one_intervals_holder() {
+    let dir = TempDir::new().unwrap();
+    let mut engine = PersistentEngine::new(dir.path().join("routes.db").to_str().unwrap()).unwrap();
+    engine
+        .upsert_activity_bodies(&[(
+            "local-b".into(),
+            1_709_366_400,
+            r#"{"id":"local-b"}"#.into(),
+        )])
+        .unwrap();
+    assert!(engine.record_upload("local-b", "i11").unwrap());
+    assert!(!engine.record_upload("local-b", "i11").unwrap());
+
+    let holders: Vec<(String, String)> = engine
+        .db
+        .prepare("SELECT activity_id, upstream_ref FROM ride_sources WHERE kind = 'intervals'")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(holders, vec![("local-b".to_string(), "i11".to_string())]);
 }

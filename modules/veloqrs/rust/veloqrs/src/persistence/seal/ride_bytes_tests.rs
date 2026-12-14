@@ -32,19 +32,20 @@ pub(in crate::persistence::seal) fn seed_synced_ride(
     let db = &engine.db;
     db.execute(
         "INSERT INTO activities
-            (id, intervals_id, sport_type, min_lat, max_lat, min_lng, max_lng,
+            (id, sport_type, min_lat, max_lat, min_lng, max_lng,
              created_at, start_date, name, distance_meters, duration_secs)
-         VALUES (?1, ?1, 'Ride', 46.2, 46.3, 7.3, 7.4, 1700000000, 1699950000,
+         VALUES (?1, 'Ride', 46.2, 46.3, 7.3, 7.4, 1700000000, 1699950000,
                  'Lake loop', 42100.5, 5400)",
         params![key],
     )
     .unwrap();
     db.execute(
-        "INSERT INTO activity_bodies (activity_id, date, raw, intervals_id)
-         VALUES (?1, 1699950000, '{\"type\":\"Ride\",\"name\":\"Lake loop\"}', ?1)",
+        "INSERT INTO activity_bodies (activity_id, date, raw)
+         VALUES (?1, 1699950000, '{\"type\":\"Ride\",\"name\":\"Lake loop\"}')",
         params![key],
     )
     .unwrap();
+    crate::persistence::ride_sources::link_intervals(db, key, key, 1_700_000_000).unwrap();
     let points: Vec<tracematch::GpsPoint> = (0..50)
         .map(|i| tracematch::GpsPoint::new(46.2 + f64::from(i) * 0.001, 7.35))
         .collect();
@@ -207,6 +208,35 @@ fn the_standard_file_decodes_to_the_rides_points_and_start() {
     assert!((first.0 - 46.2).abs() < 1e-5 && (first.1 - 7.35).abs() < 1e-5);
     assert_eq!(activity.samples[1].heart_rate, Some(101.0));
     assert_eq!(activity.samples[49].timestamp - activity.start_unix, 49);
+}
+
+/// Scenario: a ride's speed stream has no sample at some indices. Expected
+/// behaviour: the rebuilt recording marks those indices as no reading rather
+/// than a speed of zero.
+#[test]
+fn a_speed_gap_is_no_reading_in_the_rebuilt_recording() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i102", "2023-11-14T10:05:00Z");
+    let samples: Vec<Option<f64>> = (0..50)
+        .map(|i| (i % 5 != 0).then(|| 2.0 + f64::from(i % 3)))
+        .collect();
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_streams (activity_id, kind, data, sample_count)
+             VALUES ('i102', 'velocity_smooth', ?1, 50)",
+            params![codec::encode_series(&samples, 100.0)],
+        )
+        .unwrap();
+
+    let recording = activity_recording_of(&engine.db, "i102")
+        .unwrap()
+        .expect("a recording");
+
+    let speed = &recording.streams.speed;
+    assert_eq!(speed.len(), 50);
+    assert!(speed[0].is_nan() && speed[5].is_nan());
+    assert!((speed[1] - 3.0).abs() < 1e-9);
 }
 
 /// Scenario: the ride's body names its UTC start and its wall-clock start two
@@ -470,6 +500,144 @@ fn a_ride_held_under_the_same_intervals_id_is_not_stored_a_second_time() {
     assert_eq!(count(&target, "activities"), 1);
 }
 
+fn health_session(engine: &PersistentEngine, key: &str, start: i64) {
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, ?2, ?3)",
+            params![key, start, r#"{"type":"Ride"}"#],
+        )
+        .unwrap();
+    crate::persistence::ride_sources::record(&engine.db, key, "health", "", "session-9", 1)
+        .unwrap();
+}
+
+fn sources_of(engine: &PersistentEngine, key: &str) -> Vec<(String, String)> {
+    let mut stmt = engine
+        .db
+        .prepare(
+            "SELECT kind, upstream_ref FROM ride_sources WHERE activity_id = ?1
+             ORDER BY kind, upstream_ref",
+        )
+        .unwrap();
+    stmt.query_map([key], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+#[test]
+fn a_packed_intervals_ride_joins_the_health_session_row_that_is_the_same_ride() {
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    crate::persistence::ride_sources::record(&source.db, "i100", "intervals", "", "i100", 1)
+        .unwrap();
+    let entries = packed_entries(&source.db, "i100").unwrap();
+    let ride = unpack_rows(rows_entry(&entries)).unwrap();
+
+    let target = engine();
+    health_session(&target, "src-health-1", 1_699_950_020);
+    let restored = restore_packed_ride(&target.db, &ride).unwrap();
+
+    assert_eq!(restored, Restored::Joined("src-health-1".to_string()));
+    assert_eq!(count(&target, "activity_bodies"), 1);
+    assert_eq!(count(&target, "activities"), 1);
+    assert_eq!(
+        sources_of(&target, "src-health-1"),
+        vec![
+            ("health".to_string(), "session-9".to_string()),
+            ("intervals".to_string(), "i100".to_string()),
+        ]
+    );
+    assert_eq!(count(&target, "activity_streams"), 3);
+    assert_eq!(count(&target, "gps_tracks"), 1);
+    let owner: String = target
+        .db
+        .query_row(
+            "SELECT activity_id FROM activity_streams LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(owner, "src-health-1");
+    let intervals_id: Option<String> = target
+        .db
+        .query_row(
+            "SELECT intervals_id FROM activity_bodies WHERE activity_id = 'src-health-1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(intervals_id.as_deref(), Some("i100"));
+}
+
+#[test]
+fn a_joined_row_keeps_every_part_it_already_holds() {
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    let entries = packed_entries(&source.db, "i100").unwrap();
+    let ride = unpack_rows(rows_entry(&entries)).unwrap();
+
+    let target = engine();
+    health_session(&target, "src-health-1", 1_699_950_020);
+    target
+        .db
+        .execute(
+            "INSERT INTO activity_streams (activity_id, kind, data, sample_count)
+             VALUES ('src-health-1', 'heartrate', x'01', 1)",
+            [],
+        )
+        .unwrap();
+    restore_packed_ride(&target.db, &ride).unwrap();
+
+    let held: Vec<u8> = target
+        .db
+        .query_row(
+            "SELECT data FROM activity_streams
+             WHERE activity_id = 'src-health-1' AND kind = 'heartrate'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(held, vec![1]);
+    assert_eq!(count(&target, "activity_streams"), 3);
+}
+
+#[test]
+fn a_packed_file_ride_joins_the_row_that_holds_its_file_digest() {
+    let source = engine();
+    seed_imported_ride(&source, "src-imp-1");
+    crate::persistence::ride_sources::record(&source.db, "src-imp-1", "file", "", "digest-1", 1)
+        .unwrap();
+    let entries = packed_entries(&source.db, "src-imp-1").unwrap();
+    let ride = unpack_rows(rows_entry(&entries)).unwrap();
+
+    let target = engine();
+    health_session(&target, "src-file-own", 1_699_900_000);
+    crate::persistence::ride_sources::record(&target.db, "src-file-own", "file", "", "digest-1", 1)
+        .unwrap();
+    let restored = restore_packed_ride(&target.db, &ride).unwrap();
+
+    assert_eq!(restored, Restored::Joined("src-file-own".to_string()));
+    assert_eq!(count(&target, "activity_bodies"), 1);
+    assert_eq!(count(&target, "activities"), 1);
+}
+
+#[test]
+fn a_packed_ride_ten_minutes_from_a_held_one_is_stored_under_its_own_key() {
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    let entries = packed_entries(&source.db, "i100").unwrap();
+    let ride = unpack_rows(rows_entry(&entries)).unwrap();
+
+    let target = engine();
+    health_session(&target, "src-health-1", 1_699_950_000 + 600);
+    let restored = restore_packed_ride(&target.db, &ride).unwrap();
+
+    assert_eq!(restored, Restored::Stored);
+    assert_eq!(count(&target, "activity_bodies"), 2);
+}
+
 #[test]
 fn a_ride_with_no_track_series_or_census_row_round_trips() {
     let source = engine();
@@ -582,6 +750,74 @@ fn the_exported_file_is_cut_where_the_gpx_is_cut_by_the_privacy_trim() {
     assert_eq!(activity.samples[47].timestamp - activity.start_unix, 47);
 }
 
+/// Scenario: a ride keeps its original FIT file. Expected behaviour: the export is that file's
+/// bytes unless the privacy trim cuts the track, and then it is the trimmed rebuilt file.
+fn seed_kept_original(engine: &PersistentEngine, key: &str, format: &str, bytes: &[u8]) {
+    crate::persistence::originals::keep_original(&engine.db, key, "import", format, bytes, 10)
+        .unwrap();
+}
+
+#[test]
+fn a_kept_fit_original_is_exported_as_its_own_bytes() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    let original = crate::fit::recorded_ride_fit();
+    seed_kept_original(&engine, "i100", "fit", &original);
+
+    let crate::persistence::export::ActivityFit::Ready(file) = exported_fit(&engine, "i100") else {
+        panic!("a ride with rows exports");
+    };
+
+    assert_eq!(file.content, original);
+    assert_eq!(file.filename, "Lake_loop.fit");
+}
+
+#[test]
+fn a_privacy_zone_that_touches_no_sample_keeps_the_original() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    let original = crate::fit::recorded_ride_fit();
+    seed_kept_original(&engine, "i100", "fit", &original);
+    export_privacy(&engine, 10.0, 10.0, 150.0);
+
+    let crate::persistence::export::ActivityFit::Ready(file) = exported_fit(&engine, "i100") else {
+        panic!("a ride with rows exports");
+    };
+
+    assert_eq!(file.content, original);
+}
+
+#[test]
+fn a_privacy_zone_over_the_track_exports_the_trimmed_rebuilt_file_not_the_original() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    let original = crate::fit::recorded_ride_fit();
+    seed_kept_original(&engine, "i100", "fit", &original);
+    export_privacy(&engine, 46.2, 7.35, 150.0);
+
+    let crate::persistence::export::ActivityFit::Ready(file) = exported_fit(&engine, "i100") else {
+        panic!("the trim leaves a track");
+    };
+
+    assert_ne!(file.content, original);
+    let activity = crate::fit::parse_fit_activity(&file.content).unwrap();
+    assert_eq!(activity.samples.len(), 48);
+}
+
+#[test]
+fn a_kept_original_that_is_not_a_fit_file_is_not_exported_as_one() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    let packed = packed_entries(&engine.db, "i100").unwrap();
+    seed_kept_original(&engine, "i100", "gpx", b"<gpx/>");
+
+    let crate::persistence::export::ActivityFit::Ready(file) = exported_fit(&engine, "i100") else {
+        panic!("a ride with rows exports");
+    };
+
+    assert_eq!(file.content, fit_entry(&packed));
+}
+
 #[test]
 fn a_trim_that_covers_the_whole_track_leaves_no_file() {
     let engine = engine();
@@ -665,14 +901,21 @@ fn a_ride_with_a_track_offers_both_and_an_absent_one_neither() {
 fn a_restored_ride_still_holds_the_sources_linked_into_it() {
     let source = engine();
     seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
-    crate::persistence::ride_sources::record(&source.db, "i100", "garmin", "424242", 1_700_000_000)
-        .unwrap();
+    crate::persistence::ride_sources::record(
+        &source.db,
+        "i100",
+        "garmin",
+        "",
+        "424242",
+        1_700_000_000,
+    )
+    .unwrap();
     let entries = packed_entries(&source.db, "i100").unwrap();
     let ride = unpack_rows(rows_entry(&entries)).unwrap();
 
     let target = engine();
     assert!(store_packed_ride(&target.db, &ride).unwrap());
-    assert!(crate::persistence::ride_sources::holds(&target.db, "garmin", "424242").unwrap());
+    assert!(crate::persistence::ride_sources::holds(&target.db, "garmin", "", "424242").unwrap());
     let first_seen: i64 = target
         .db
         .query_row(
@@ -684,6 +927,90 @@ fn a_restored_ride_still_holds_the_sources_linked_into_it() {
     assert_eq!(first_seen, 1_700_000_000);
 }
 
+/// The sources as a body written before holders carried an account reads them.
+fn as_packed_before_accounts(sources: &[SourceRow]) -> Vec<SourceRow> {
+    sources
+        .iter()
+        .map(|s| SourceRow {
+            account_ref: None,
+            gone_at: None,
+            ..s.clone()
+        })
+        .collect()
+}
+
+#[test]
+fn a_restored_ride_keeps_the_account_and_departure_of_each_holder() {
+    use crate::persistence::library_sources::{self, FfiSourceKind};
+    use crate::persistence::ride_sources::{FILE, INTERVALS, depart, holders_of, record};
+    let source = engine();
+    library_sources::add(&source.db, FfiSourceKind::Intervals, None, Some("a1"), 1).unwrap();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    record(&source.db, "i100", FILE, "", "c0ffee", 1_700_000_000).unwrap();
+    assert!(depart(&source.db, INTERVALS, "a1", "i100", 1_700_000_500).unwrap());
+    let entries = packed_entries(&source.db, "i100").unwrap();
+    let ride = unpack_rows(rows_entry(&entries)).unwrap();
+
+    let target = engine();
+    library_sources::add(&target.db, FfiSourceKind::Intervals, None, Some("a1"), 1).unwrap();
+    assert!(store_packed_ride(&target.db, &ride).unwrap());
+
+    let holders: Vec<(String, String, Option<i64>, bool)> = holders_of(&target.db, "i100")
+        .unwrap()
+        .into_iter()
+        .map(|h| (h.kind, h.account_ref, h.gone_at, h.connected))
+        .collect();
+    assert_eq!(
+        holders,
+        vec![
+            (FILE.to_string(), String::new(), None, true),
+            (
+                INTERVALS.to_string(),
+                "a1".to_string(),
+                Some(1_700_000_500),
+                false
+            ),
+        ]
+    );
+}
+
+#[test]
+fn rows_written_before_holders_carried_an_account_restore_under_the_library_account() {
+    use crate::persistence::library_sources::{self, FfiSourceKind};
+    use crate::persistence::ride_sources::holders_of;
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    crate::persistence::ride_sources::record(
+        &source.db,
+        "i100",
+        "garmin",
+        "",
+        "424242",
+        1_700_000_000,
+    )
+    .unwrap();
+    let ride = collect_ride(&source.db, "i100").unwrap().unwrap();
+    let body = postcard::to_extend(&PackedRideV4::from(&ride), vec![4u8]).unwrap();
+    let unpacked = unpack_rows(&deflate_rows(&body).unwrap()).unwrap();
+    assert!(
+        unpacked
+            .sources
+            .iter()
+            .all(|s| s.account_ref.is_none() && s.gone_at.is_none())
+    );
+
+    let target = engine();
+    library_sources::add(&target.db, FfiSourceKind::Garmin, None, Some("g9"), 1).unwrap();
+    assert!(store_packed_ride(&target.db, &unpacked).unwrap());
+    let garmin: Vec<(String, String)> = holders_of(&target.db, "i100")
+        .unwrap()
+        .into_iter()
+        .filter(|h| h.kind == "garmin")
+        .map(|h| (h.account_ref, h.upstream_ref))
+        .collect();
+    assert_eq!(garmin, vec![("g9".to_string(), "424242".to_string())]);
+}
+
 #[test]
 fn rows_written_before_the_body_time_was_carried_unpack_without_one() {
     let source = engine();
@@ -692,7 +1019,7 @@ fn rows_written_before_the_body_time_was_carried_unpack_without_one() {
     let legacy = PackedRideV2::from(&ride);
     let body = postcard::to_extend(&legacy, vec![2u8]).unwrap();
     let unpacked = unpack_rows(&deflate_rows(&body).unwrap()).unwrap();
-    assert_eq!(unpacked.sources, ride.sources);
+    assert_eq!(unpacked.sources, as_packed_before_accounts(&ride.sources));
     assert_eq!(unpacked.key, "i100");
     assert_eq!(
         unpacked.body.as_ref().map(|b| b.date),
@@ -814,13 +1141,20 @@ fn a_ride_with_none_of_those_rows_restores_none() {
 fn rows_written_before_the_extra_tables_were_carried_still_unpack_with_none() {
     let source = engine();
     seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
-    crate::persistence::ride_sources::record(&source.db, "i100", "garmin", "424242", 1_700_000_000)
-        .unwrap();
+    crate::persistence::ride_sources::record(
+        &source.db,
+        "i100",
+        "garmin",
+        "",
+        "424242",
+        1_700_000_000,
+    )
+    .unwrap();
     let ride = collect_ride(&source.db, "i100").unwrap().unwrap();
     let body = postcard::to_extend(&PackedRideV2::from(&ride), vec![2u8]).unwrap();
     let unpacked = unpack_rows(&deflate_rows(&body).unwrap()).unwrap();
     assert!(unpacked.tables.is_empty());
-    assert_eq!(unpacked.sources, ride.sources);
+    assert_eq!(unpacked.sources, as_packed_before_accounts(&ride.sources));
     assert_eq!(unpacked.census, ride.census);
 }
 
@@ -840,4 +1174,40 @@ fn rows_naming_a_table_that_holds_no_ride_rows_are_refused_and_write_nothing() {
         Err(RowsError::Damaged(_))
     ));
     assert_eq!(count(&target, "activities"), 0);
+}
+
+/// Scenario: a ride's intervals.icu link is held in `ride_sources`, and the
+/// track row beside it names nothing of its own.
+///
+/// Expected behaviour: the pack names the link on the track row, and a library
+/// that restores the pack holds the same link and finds the ride under it.
+#[test]
+fn a_ride_packs_the_link_held_in_ride_sources_and_a_restore_holds_it_again() {
+    let source = engine();
+    source
+        .db
+        .execute(
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+             VALUES ('local-sent', 'Ride', 0, 0, 0, 0)",
+            [],
+        )
+        .unwrap();
+    crate::persistence::ride_sources::link_intervals(&source.db, "local-sent", "i300", 5).unwrap();
+    let entries = packed_entries(&source.db, "local-sent").unwrap();
+    let ride = unpack_rows(rows_entry(&entries)).unwrap();
+    assert_eq!(
+        ride.activity
+            .as_ref()
+            .and_then(|a| a.intervals_id.as_deref()),
+        Some("i300")
+    );
+
+    let target = engine();
+    assert!(store_packed_ride(&target.db, &ride).unwrap());
+
+    assert_eq!(target.intervals_id("local-sent").as_deref(), Some("i300"));
+    assert_eq!(
+        target.activity_id_for_intervals_id("i300").as_deref(),
+        Some("local-sent")
+    );
 }

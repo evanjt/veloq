@@ -7,7 +7,11 @@
  * once, newest month first, a second run hands the engine the same files and
  * stores nothing more, a pack that fails authentication is named by month and
  * the rest still land, a carrier that stops answering leaves the unreached
- * months owed, and a carrier with no manifest offers nothing.
+ * months owed, and a carrier with no manifest offers nothing. The activity
+ * object the manifest lists, the recorded strength sessions, is fetched before
+ * the packs and handed to the engine. The wellness object the carrier holds is
+ * fetched once the packs are in and handed to the engine, and a carrier
+ * holding none is asked for nothing.
  */
 
 import {
@@ -26,6 +30,8 @@ jest.mock('@/shared/storage/cacheFiles', () => ({ restoreCopyUri: jest.fn() }));
 
 const SEAL = { keyId: new ArrayBuffer(8) } as never;
 const MANIFEST = 'veloq-packs-key.manifest.sealed';
+const WELLNESS = 'veloq-wellness-key.sealed';
+const ACTIVITY = 'veloq-activity-key.sealed';
 
 const OFFER: PackOffer = {
   rides: 3,
@@ -68,6 +74,17 @@ function engine(held: Set<string> = new Set()) {
   const api: PackRestoreEngine & { imported: string[] } = {
     imported,
     packManifestName: () => MANIFEST,
+    wellnessObjectName: () => WELLNESS,
+    importWellness: async (path) => {
+      imported.push(path);
+      if (held.has('bad wellness')) throw new Error('authentication');
+      return 12;
+    },
+    importActivityObject: async (path) => {
+      imported.push(path);
+      if (held.has('bad activity')) throw new Error('authentication');
+      return 4;
+    },
     readPackOffer: async () => OFFER,
     importPack: async (path) => {
       imported.push(path);
@@ -138,6 +155,79 @@ describe('pack restore', () => {
     expect(staged.live.size).toBe(0);
   });
 
+  it('restores the wellness object after the packs, and asks for none the carrier lacks', async () => {
+    const names = OFFER.packs.map((p) => p.name);
+    const staged = files();
+    const api = engine();
+    const held = carrier([...names, WELLNESS]);
+    const summary = await runPackRestore(api, held, SEAL, OFFER, { files: staged });
+    expect(held.fetched).toEqual([...names, WELLNESS]);
+    expect(api.imported.at(-1)).toBe(`/stage/${WELLNESS}`);
+    expect(summary).toMatchObject({ stored: 3, wellness: 'restored' });
+    expect(staged.live.size).toBe(0);
+
+    const lacking = carrier(names);
+    const none = await runPackRestore(engine(), lacking, SEAL, OFFER, { files: files() });
+    expect(lacking.fetched).toEqual(names);
+    expect(none.wellness).toBe('absent');
+
+    const refused = await runPackRestore(
+      engine(new Set(['bad wellness'])),
+      carrier([...names, WELLNESS]),
+      SEAL,
+      OFFER,
+      { files: files() }
+    );
+    expect(refused).toMatchObject({ stored: 3, wellness: 'refused' });
+
+    const down = await runPackRestore(
+      engine(),
+      carrier([...names, WELLNESS], [WELLNESS]),
+      SEAL,
+      OFFER,
+      {
+        files: files(),
+      }
+    );
+    expect(down.wellness).toBe('owed');
+  });
+
+  it('places the activity object the manifest lists before the packs', async () => {
+    const names = OFFER.packs.map((p) => p.name);
+    const listed: PackOffer = { ...OFFER, activity: { name: ACTIVITY, bytes: 400 } };
+    const staged = files();
+    const api = engine();
+    const held = carrier([...names, ACTIVITY]);
+    const summary = await runPackRestore(api, held, SEAL, listed, { files: staged });
+    expect(held.fetched).toEqual([ACTIVITY, ...names]);
+    expect(api.imported[0]).toBe(`/stage/${ACTIVITY}`);
+    expect(summary).toMatchObject({ stored: 3, activity: 'restored' });
+    expect(staged.live.size).toBe(0);
+
+    const unlisted = await runPackRestore(engine(), carrier(names), SEAL, OFFER, {
+      files: files(),
+    });
+    expect(unlisted.activity).toBe('absent');
+
+    const refused = await runPackRestore(
+      engine(new Set(['bad activity'])),
+      carrier([...names, ACTIVITY]),
+      SEAL,
+      listed,
+      { files: files() }
+    );
+    expect(refused).toMatchObject({ stored: 3, activity: 'refused' });
+
+    const down = await runPackRestore(
+      engine(),
+      carrier([...names, ACTIVITY], [ACTIVITY]),
+      SEAL,
+      listed,
+      { files: files() }
+    );
+    expect(down).toMatchObject({ stored: 3, activity: 'owed' });
+  });
+
   it('stops before the next pack when cancelled', async () => {
     let calls = 0;
     const summary = await runPackRestore(
@@ -147,6 +237,6 @@ describe('pack restore', () => {
       OFFER,
       { files: files(), isCancelled: () => calls++ > 0 }
     );
-    expect(summary).toMatchObject({ stored: 1, owedMonths: ['2024-01'] });
+    expect(summary).toMatchObject({ stored: 1, owedMonths: ['2024-01'], wellness: 'owed' });
   });
 });

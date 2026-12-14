@@ -66,7 +66,6 @@
     "get_zone_distribution": "called only from tests, benches or examples",
     "heatmap_hidden_activity_ids": "called only from tests, benches or examples",
     "insert_section_activity": "fixture writer for tests",
-    "inside_stream_window": "called only from tests, benches or examples",
     "job_attempt": "called only from tests, benches or examples",
     "latest_wellness_date": "wellness date read by tests",
     "library_uniformly_elevated": "elevation check read by tests",

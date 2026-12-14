@@ -2,13 +2,13 @@
 
 use super::history::activity_year_counts;
 use crate::persistence::fitness::sport_settings::POWER_ZONE_OPEN_TOP_PERCENT;
-use crate::persistence::fitness::sport_settings::SportSettings;
+use crate::persistence::fitness::sport_settings::{SportSettings, ThresholdField};
 
 /// The fixed facts on backup settings, read from one SQLite snapshot.
 pub fn backup_screen_data(
     conn: &rusqlite::Connection,
-) -> Result<crate::FfiBackupScreenData, crate::objects::error::VeloqError> {
-    use crate::objects::error::VeloqError;
+) -> Result<crate::FfiBackupScreenData, crate::error::VeloqError> {
+    use crate::error::VeloqError;
     let setting = |key| {
         crate::persistence::settings::setting_from(conn, key)
             .map_err(|error| VeloqError::database(error.to_string()))
@@ -32,6 +32,15 @@ pub fn backup_screen_data(
         rides_total: status.rides_total,
         rides_backed_up: status.rides_backed_up,
         months_pending: status.months_pending,
+        wellness_written_at: crate::persistence::seal::wellness::wellness_carried_at(conn)
+            .map_err(VeloqError::database)?
+            .map(|seconds| seconds as f64 * 1000.0),
+        rides_not_on_intervals: u32::try_from(
+            crate::persistence::origin::rides_intervals_does_not_hold(conn)
+                .map_err(|error| VeloqError::database(error.to_string()))?
+                .len(),
+        )
+        .unwrap_or(u32::MAX),
         home_lat,
         home_lng,
         radius_m,
@@ -56,9 +65,8 @@ pub(super) struct BackupStatus {
 /// of the library every destination a run reached holds sealed.
 pub(super) fn backup_status(
     conn: &rusqlite::Connection,
-) -> Result<BackupStatus, crate::objects::error::VeloqError> {
-    let database =
-        |error: rusqlite::Error| crate::objects::error::VeloqError::database(error.to_string());
+) -> Result<BackupStatus, crate::error::VeloqError> {
+    let database = |error: rusqlite::Error| crate::error::VeloqError::database(error.to_string());
     let setting =
         |key: &str| crate::persistence::settings::setting_from(conn, key).map_err(database);
     let last_backup_at = setting("__last_auto_backup")?.and_then(|raw| raw.parse::<f64>().ok());
@@ -83,7 +91,7 @@ pub(super) fn backup_status(
                 .collect()
         })
         .unwrap_or_default();
-    let count = |sql: &str| -> Result<u32, crate::objects::error::VeloqError> {
+    let count = |sql: &str| -> Result<u32, crate::error::VeloqError> {
         conn.query_row(sql, [], |row| row.get::<_, i64>(0))
             .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
             .map_err(database)
@@ -111,9 +119,8 @@ pub(super) fn backup_status(
 /// The record screen's read: the library's sports, most activities first.
 pub fn record_screen_data(
     conn: &rusqlite::Connection,
-) -> Result<crate::FfiRecordScreenData, crate::objects::error::VeloqError> {
-    let database =
-        |error: rusqlite::Error| crate::objects::error::VeloqError::database(error.to_string());
+) -> Result<crate::FfiRecordScreenData, crate::error::VeloqError> {
+    let database = |error: rusqlite::Error| crate::error::VeloqError::database(error.to_string());
     let library_sports = conn
         .prepare_cached(
             "SELECT sport_type FROM activity_metrics
@@ -126,19 +133,16 @@ pub fn record_screen_data(
     Ok(crate::FfiRecordScreenData { library_sports })
 }
 
-/// The stream history readout on cache settings, read from one SQLite snapshot.
+/// The stored-size readout on cache settings, read from one SQLite snapshot.
 pub fn cache_screen_data(
     conn: &rusqlite::Connection,
-) -> Result<crate::FfiCacheScreenData, crate::objects::error::VeloqError> {
-    let stream_retention_days =
-        crate::persistence::streams::pooled::retention_days(conn).unwrap_or(0);
+) -> Result<crate::FfiCacheScreenData, crate::error::VeloqError> {
     let stream_store_bytes = crate::persistence::streams::pooled::store_bytes(conn)
-        .map_err(|error| crate::objects::error::VeloqError::database(error.to_string()))?;
+        .map_err(|error| crate::error::VeloqError::database(error.to_string()))?;
     Ok(crate::FfiCacheScreenData {
-        stream_retention_days: stream_retention_days as f64,
         stream_store_bytes: stream_store_bytes as f64,
         original_store_bytes: crate::persistence::originals::originals_bytes(conn)
-            .map_err(|error| crate::objects::error::VeloqError::database(error.to_string()))?
+            .map_err(|error| crate::error::VeloqError::database(error.to_string()))?
             as f64,
         activity_year_counts: activity_year_counts(conn)?,
     })
@@ -149,12 +153,11 @@ pub fn cache_screen_data(
 /// here so no page adds anything up.
 pub fn library_status(
     conn: &rusqlite::Connection,
-) -> Result<crate::FfiLibraryStatus, crate::objects::error::VeloqError> {
+) -> Result<crate::FfiLibraryStatus, crate::error::VeloqError> {
     use crate::persistence::origin::library_source_of;
     use chrono::Datelike;
     use std::collections::BTreeMap;
-    let database =
-        |error: rusqlite::Error| crate::objects::error::VeloqError::database(error.to_string());
+    let database = |error: rusqlite::Error| crate::error::VeloqError::database(error.to_string());
     let mut stmt = conn
         .prepare(
             "SELECT m.activity_id, m.date,
@@ -224,7 +227,12 @@ pub fn library_status(
             .or_insert_with(|| blank(None, Some(source))));
         add(&mut total);
     }
+    let mut sources = crate::persistence::library_sources::list(conn).map_err(database)?;
+    crate::objects::settings::fill_runs(&mut sources);
+    let state = crate::persistence::library_sources::library_state(&sources);
     Ok(crate::FfiLibraryStatus {
+        sources,
+        state,
         rows: cells.into_values().collect(),
         by_year: by_year.into_values().collect(),
         by_source: by_source.into_values().collect(),
@@ -235,11 +243,59 @@ pub fn library_status(
 
 /// The sport families the thresholds screen offers, by the sport type that
 /// keys their figures.
-pub(crate) const THRESHOLD_SPORTS: [&str; 2] = ["Ride", "Run"];
+pub(crate) const THRESHOLD_SPORTS: [&str; 3] = ["Ride", "Run", "Swim"];
 
-/// The offered sports scored by pace when a ride has no power or heart rate,
-/// which the thresholds screen also offers a threshold pace for.
-pub(super) const PACE_THRESHOLD_SPORTS: [&str; 1] = ["Run"];
+/// The sports scored by threshold pace when a ride has no heart rate, and
+/// which the thresholds screen offers a threshold pace for. The scorer reads
+/// the same list, so a sport is paced in the screen exactly when it is scored
+/// by pace.
+pub(crate) const PACE_THRESHOLD_SPORTS: [&str; 2] = ["Run", "Swim"];
+
+/// The figures a sport's card offers, in the order the screen lists them. A
+/// swim has no power, so its card carries no FTP.
+const RIDE_FIELDS: [(crate::FfiThresholdField, ThresholdField); 3] = [
+    (crate::FfiThresholdField::Ftp, ThresholdField::Ftp),
+    (
+        crate::FfiThresholdField::ThresholdHr,
+        ThresholdField::ThresholdHr,
+    ),
+    (crate::FfiThresholdField::MaxHr, ThresholdField::MaxHr),
+];
+const RUN_FIELDS: [(crate::FfiThresholdField, ThresholdField); 4] = [
+    (
+        crate::FfiThresholdField::ThresholdPace,
+        ThresholdField::ThresholdPace,
+    ),
+    RIDE_FIELDS[0],
+    RIDE_FIELDS[1],
+    RIDE_FIELDS[2],
+];
+const SWIM_FIELDS: [(crate::FfiThresholdField, ThresholdField); 3] = [
+    (
+        crate::FfiThresholdField::ThresholdPace,
+        ThresholdField::ThresholdPace,
+    ),
+    RIDE_FIELDS[1],
+    RIDE_FIELDS[2],
+];
+
+/// The figures a sport's card offers, the ones the screen lists and the link
+/// will set for it.
+pub(crate) fn offered_figures(
+    sport: &str,
+) -> &'static [(crate::FfiThresholdField, ThresholdField)] {
+    match sport {
+        "Swim" => &SWIM_FIELDS,
+        "Run" => &RUN_FIELDS,
+        _ => &RIDE_FIELDS,
+    }
+}
+
+/// Whether a sport is measured in power, so its card carries an FTP and power
+/// zones. Swimming is not.
+pub(crate) fn offers_power(sport: &str) -> bool {
+    !crate::sport::is_swimming(sport)
+}
 
 /// The thresholds screen's read: each offered sport's figures as they stand now.
 pub fn thresholds_screen_data(conn: &rusqlite::Connection) -> crate::FfiThresholdsScreenData {
@@ -251,25 +307,8 @@ pub(crate) fn thresholds_screen_at(
     conn: &rusqlite::Connection,
     at: i64,
 ) -> crate::FfiThresholdsScreenData {
-    use crate::persistence::fitness::sport_settings::{ThresholdField, thresholds_for};
+    use crate::persistence::fitness::sport_settings::thresholds_for;
     use crate::persistence::fitness::zone_settings::{ZoneKind, default_bounds, zone_bounds};
-    let fields = [
-        (crate::FfiThresholdField::Ftp, ThresholdField::Ftp),
-        (
-            crate::FfiThresholdField::ThresholdHr,
-            ThresholdField::ThresholdHr,
-        ),
-        (crate::FfiThresholdField::MaxHr, ThresholdField::MaxHr),
-    ];
-    let pace_fields = [
-        (
-            crate::FfiThresholdField::ThresholdPace,
-            ThresholdField::ThresholdPace,
-        ),
-        fields[0],
-        fields[1],
-        fields[2],
-    ];
     let profile_fields = [
         (
             crate::FfiThresholdField::RestingHr,
@@ -303,7 +342,8 @@ pub(crate) fn thresholds_screen_at(
             let ftp = found
                 .get(ThresholdField::Ftp)
                 .map(|s| s.value)
-                .filter(|ftp| *ftp > 0.0);
+                .filter(|ftp| *ftp > 0.0)
+                .filter(|_| offers_power(sport));
             let hr_zones = zone_bounds(conn, &settings, sport, ZoneKind::HeartRate);
             let max_hr = found.get(ThresholdField::MaxHr).map(|s| s.value);
             crate::FfiSportThresholds {
@@ -313,26 +353,74 @@ pub(crate) fn thresholds_screen_at(
                 pace_zones: PACE_THRESHOLD_SPORTS
                     .contains(sport)
                     .then(|| zone_bounds(conn, &settings, sport, ZoneKind::Pace)),
-                power_zones: power.upper,
+                power_zones: if offers_power(sport) {
+                    power.upper
+                } else {
+                    Vec::new()
+                },
                 power_zone_source: power.source,
                 sport: (*sport).to_string(),
-                figures: if PACE_THRESHOLD_SPORTS.contains(sport) {
-                    figures(&found, &pace_fields)
-                } else {
-                    figures(&found, &fields)
-                },
+                figures: figures(&found, offered_figures(sport)),
             }
         })
         .collect();
-    let profile = figures(
+    let mut profile = figures(
         &thresholds_for(conn, THRESHOLD_SPORTS[0], at),
         &profile_fields,
     );
+    profile.extend(fitness_days_figures(conn, at));
     crate::FfiThresholdsScreenData {
         sports,
         profile,
         hr_zone_default_percents: default_bounds(ZoneKind::HeartRate),
     }
+}
+
+/// The fitness and fatigue days in force at `at` with their source: the
+/// athlete's where intervals.icu is not among the library's sources, else the
+/// fitness model events it served, else the defaults. Only the athlete's can be
+/// set here.
+fn fitness_days_figures(conn: &rusqlite::Connection, at: i64) -> [crate::FfiThresholdFigure; 2] {
+    use crate::persistence::fitness::sport_settings::{ThresholdField, thresholds_for};
+    let day =
+        chrono::DateTime::from_timestamp(at, 0).map_or(chrono::NaiveDate::MIN, |t| t.date_naive());
+    let (fitness, fatigue) = super::stored_fitness_days_on(conn, day);
+    let served =
+        !crate::persistence::fitness::curves_local::holds_no_server_figures(conn).unwrap_or(false);
+    let athlete = thresholds_for(conn, THRESHOLD_SPORTS[0], at);
+    let figure =
+        |field: ThresholdField, ffi: crate::FfiThresholdField, value: u32, default: u32| {
+            let hand = athlete.get(field).filter(|_| !served);
+            crate::FfiThresholdFigure {
+                field: ffi,
+                value: Some(f64::from(value)),
+                source: Some(if hand.is_some() {
+                    crate::FfiThresholdSource::Athlete
+                } else if served || value != default {
+                    crate::FfiThresholdSource::IntervalsIcu
+                } else {
+                    crate::FfiThresholdSource::Default
+                }),
+                effective_from: hand
+                    .and_then(|s| s.from)
+                    .and_then(|from| chrono::DateTime::from_timestamp(from, 0))
+                    .map(|from| from.date_naive().to_string()),
+            }
+        };
+    [
+        figure(
+            ThresholdField::FitnessDays,
+            crate::FfiThresholdField::FitnessDays,
+            fitness,
+            42,
+        ),
+        figure(
+            ThresholdField::FatigueDays,
+            crate::FfiThresholdField::FatigueDays,
+            fatigue,
+            7,
+        ),
+    ]
 }
 
 /// Each power zone's upper edge in watts at `ftp`, the open top as `None`.
@@ -371,7 +459,7 @@ pub(super) fn hr_zone_bpm(
 /// snapshot on a connection that holds no engine lock.
 pub fn background_jobs_data(
     conn: &rusqlite::Connection,
-) -> Result<crate::FfiBackgroundJobsData, crate::objects::error::VeloqError> {
+) -> Result<crate::FfiBackgroundJobsData, crate::error::VeloqError> {
     background_jobs_data_under(
         conn,
         crate::governor::backfill_allowance_now(),
@@ -387,11 +475,11 @@ pub(crate) fn background_jobs_data_under(
     conn: &rusqlite::Connection,
     allowance: crate::governor::Allowance,
     today: (Option<u32>, u32),
-) -> Result<crate::FfiBackgroundJobsData, crate::objects::error::VeloqError> {
+) -> Result<crate::FfiBackgroundJobsData, crate::error::VeloqError> {
     let (share_today, drawn_today) = today;
     let left_today = crate::governor::share_left(share_today, drawn_today).unwrap_or_default();
     let runs = crate::persistence::job_runs::job_runs(conn)
-        .map_err(|error| crate::objects::error::VeloqError::database(error.to_string()))?;
+        .map_err(|error| crate::error::VeloqError::database(error.to_string()))?;
     let detection_awaiting =
         crate::persistence::sections::pooled::activities_awaiting_detection(conn)
             .ok()

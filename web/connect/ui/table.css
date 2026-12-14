@@ -31,7 +31,7 @@
 [data-kit='table-scroll'][data-virtual] {
   overflow: auto;
   max-height: 70vh;
-  scroll-padding-top: var(--web-size-row);
+  scroll-padding-top: var(--web-size-row-dense);
 }
 
 [data-kit='table-scroll']:focus-visible,
@@ -163,7 +163,7 @@
   position: sticky;
   top: var(--ui-table-sticky-top, 0);
   z-index: var(--layer-sticky);
-  height: var(--web-size-row);
+  height: var(--web-size-row-dense);
   padding: var(--web-space-xs-plus) var(--web-space-sm-plus);
   border-bottom: var(--stroke-1) solid var(--colour-border-strong);
   background: var(--colour-surface);
@@ -223,7 +223,7 @@
 }
 
 [data-kit='table'] tbody tr {
-  height: var(--web-size-row);
+  height: var(--web-size-row-dense);
 }
 
 /* The foot row stays in view under the rows while the page scrolls through them, on the pane's
@@ -233,7 +233,7 @@
   position: sticky;
   bottom: var(--ui-table-sticky-bottom, 0);
   z-index: var(--layer-sticky);
-  height: var(--web-size-row);
+  height: var(--web-size-row-dense);
   padding: var(--web-space-xs-plus) var(--web-space-sm-plus);
   border-top: var(--stroke-1) solid var(--colour-border-strong);
   background: var(--colour-surface);

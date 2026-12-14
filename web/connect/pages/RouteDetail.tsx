@@ -91,6 +91,7 @@ import { useQueries } from '../useRead';
 import { useBatch } from '../useBatch';
 import type { Editor } from '../useEdit';
 import { Refused, useRouteRead } from './routePanes';
+import { binText, CHART_HEIGHT, viewOf, viewsOf, type View } from '../views';
 import { EffortOverlay, useOverlayKeys } from './EffortOverlay';
 import { seriesOf, type ChosenLap, type OverlaySeries } from '../effortOverlay';
 import type { MapOverlay } from '../map/overlayLayers';
@@ -147,17 +148,8 @@ function pickedSide(model: RouteModel, picked: string | null, direction: Directi
   return pickedSideOf(attemptsOfModel(model), referenceOf(model, direction), picked);
 }
 
-export type View = 'time' | 'spread' | 'delta' | 'overlay';
-export const VIEWS: readonly View[] = ['time', 'spread', 'delta', 'overlay'];
-
 /** The read the overlay view draws from; a phone that does not list it has three views. */
 const SERIES_READ = 'route.series';
-
-/** The view the address names, the over-time view when it names none of `views`. */
-export const viewOf = (route: Route, views: readonly View[] = VIEWS): View => {
-  const named = queryValue(route, 'view');
-  return views.find((view) => view === named) ?? 'time';
-};
 
 /** The chart for one view of the attempts: each reads what the engine answered and none computes a figure. */
 function RouteChart({
@@ -219,7 +211,7 @@ function RouteChart({
         empty={t('connectPage.routes.spreadEmpty')}
         format={attemptTime}
         count={String}
-        binText={(low, high, n) => `${attemptTime(low)}–${attemptTime(high)}: ${n}`}
+        binText={binText}
         xTitle={t('connectPage.routes.axisBin')}
         yTitle={t('connectPage.routes.attempts')}
         colour="var(--colour-chart-series)"
@@ -274,9 +266,6 @@ function RouteChart({
     />
   );
 }
-
-/** The plot's height in the hero row, which also holds the view switch and a reference line. */
-const CHART_HEIGHT = 250;
 
 /**
  * Each selected attempt's time ahead of or behind the reference along the route, in its compare
@@ -725,7 +714,7 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
   const detail = model.detail.value;
   usePageName(detail?.group?.customName);
   const overlayListed = queries.lists(SERIES_READ);
-  const view = viewOf(route, overlayListed ? VIEWS : VIEWS.filter((entry) => entry !== 'overlay'));
+  const view = viewOf(route, viewsOf(overlayListed));
   const series = seriesOf(queryValue(route, 'series'));
   const [mapOverlay, setMapOverlay] = useState<MapOverlay | null>(null);
   // The chosen attempts the overlay's series is missing from, which the table marks with a dash.
@@ -894,12 +883,10 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
               id="route-views"
               label={t('connectPage.routes.views')}
               value={view}
-              options={(overlayListed ? VIEWS : VIEWS.filter((entry) => entry !== 'overlay')).map(
-                (key) => ({
-                  value: key,
-                  label: viewNames[key],
-                })
-              )}
+              options={viewsOf(overlayListed).map((key) => ({
+                value: key,
+                label: viewNames[key],
+              }))}
               onChange={(next) => go(withQuery(route, { view: next === 'time' ? null : next }))}
             />
             <PeriodPicker

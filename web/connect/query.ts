@@ -96,6 +96,8 @@ export type WriteOptions = {
   undo?: (params: never, result: never) => Inverse | readonly Inverse[] | null;
   /** What the page says once the phone answers, with the undo when the write offers one. */
   notice?: ParseKeys;
+  /** The values the notice's text names, such as a label and the count of activities. */
+  noticeValues?: Record<string, unknown>;
 };
 
 export type WriteOutcome<R> = {
@@ -109,6 +111,8 @@ export type WriteEvent = {
   method: string;
   /** What the page says for it, when the write asked for a notice. */
   notice: ParseKeys | undefined;
+  /** The values the notice's text names. */
+  noticeValues?: Record<string, unknown> | undefined;
   /** Null when the phone answered; the refusal otherwise. */
   error: unknown | null;
   /** Sends the undo of an answered write, or null when it offers none. */
@@ -491,7 +495,13 @@ export class QueryClient {
     if (listed !== null && !listed.includes(method)) {
       this.noteUnsupported(method);
       const error = new ReadError('unsupported', method);
-      this.emit({ method, notice: options.notice, error, undo: null });
+      this.emit({
+        method,
+        notice: options.notice,
+        noticeValues: options.noticeValues,
+        error,
+        undo: null,
+      });
       throw error;
     }
     const undone: { entry: Entry; data: unknown; hasData: boolean; shown: unknown }[] = [];
@@ -512,7 +522,13 @@ export class QueryClient {
       const inverse = options.undo?.(params as never, result as never) ?? null;
       const inverses = inverse === null ? [] : 'method' in inverse ? [inverse] : inverse;
       const undo = inverses.length > 0 ? this.reverse(inverses, options.invalidates) : null;
-      this.emit({ method, notice: options.notice, error: null, undo });
+      this.emit({
+        method,
+        notice: options.notice,
+        noticeValues: options.noticeValues,
+        error: null,
+        undo,
+      });
       if (options.invalidates) this.invalidate(options.invalidates);
       return { result, undo };
     } catch (error) {
@@ -524,7 +540,13 @@ export class QueryClient {
           this.keep(() => this.copy?.write(entry.method, entry.args, data));
         }
       }
-      this.emit({ method, notice: options.notice, error, undo: null });
+      this.emit({
+        method,
+        notice: options.notice,
+        noticeValues: options.noticeValues,
+        error,
+        undo: null,
+      });
       throw classify(method, error);
     }
   }

@@ -9,6 +9,8 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::persistence::library::sources::FfiSourceKind;
+
 /// One entry of the athlete's sport settings, as the athlete endpoint sends it.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -156,8 +158,25 @@ pub(crate) enum ThresholdSource {
     Athlete,
     /// The sport settings body intervals.icu holds.
     SportSettings,
+    /// The athlete profile intervals.icu holds: weight and resting heart rate
+    /// belong to the athlete, not to a sport.
+    Profile,
     /// The newest figure the athlete's own activity files carry.
     File,
+    /// A dated figure another connected source gave, named by its kind. The
+    /// files kind reads as [`ThresholdSource::File`] and intervals.icu answers
+    /// from its stored bodies, so neither is held here.
+    Connector(FfiSourceKind),
+}
+
+impl ThresholdSource {
+    /// What a dated row filed under `kind` reads as.
+    pub(crate) const fn of_kind(kind: FfiSourceKind) -> Self {
+        match kind {
+            FfiSourceKind::Files => Self::File,
+            other => Self::Connector(other),
+        }
+    }
 }
 
 /// A threshold figure and where it came from.
@@ -190,6 +209,8 @@ pub(crate) struct AthleteThresholds {
     pub weight_kg: Option<Sourced>,
     /// Threshold pace as a speed in metres per second.
     pub threshold_pace: Option<Sourced>,
+    pub fitness_days: Option<Sourced>,
+    pub fatigue_days: Option<Sourced>,
 }
 
 /// One of the figures [`AthleteThresholds`] holds.
@@ -201,6 +222,10 @@ pub(crate) enum ThresholdField {
     RestingHr,
     WeightKg,
     ThresholdPace,
+    /// The fitness time constant in days, the athlete's rather than a sport's.
+    FitnessDays,
+    /// The fatigue time constant in days, the athlete's rather than a sport's.
+    FatigueDays,
 }
 
 impl From<ThresholdSource> for crate::FfiThresholdSource {
@@ -208,7 +233,14 @@ impl From<ThresholdSource> for crate::FfiThresholdSource {
         match source {
             ThresholdSource::Athlete => Self::Athlete,
             ThresholdSource::SportSettings => Self::SportSettings,
-            ThresholdSource::File => Self::File,
+            ThresholdSource::Profile => Self::Profile,
+            ThresholdSource::File | ThresholdSource::Connector(FfiSourceKind::Files) => Self::File,
+            ThresholdSource::Connector(FfiSourceKind::Garmin) => Self::Garmin,
+            ThresholdSource::Connector(FfiSourceKind::Phone) => Self::Phone,
+            ThresholdSource::Connector(FfiSourceKind::HealthConnect) => Self::HealthConnect,
+            ThresholdSource::Connector(FfiSourceKind::AppleHealth) => Self::AppleHealth,
+            // No row is filed under intervals.icu: it answers from the body.
+            ThresholdSource::Connector(FfiSourceKind::Intervals) => Self::SportSettings,
         }
     }
 }
@@ -222,6 +254,8 @@ impl From<crate::FfiThresholdField> for ThresholdField {
             crate::FfiThresholdField::RestingHr => Self::RestingHr,
             crate::FfiThresholdField::WeightKg => Self::WeightKg,
             crate::FfiThresholdField::ThresholdPace => Self::ThresholdPace,
+            crate::FfiThresholdField::FitnessDays => Self::FitnessDays,
+            crate::FfiThresholdField::FatigueDays => Self::FatigueDays,
         }
     }
 }
@@ -236,6 +270,8 @@ impl ThresholdField {
             Self::RestingHr => "resting_hr",
             Self::WeightKg => "weight_kg",
             Self::ThresholdPace => "threshold_pace",
+            Self::FitnessDays => "fitness_days",
+            Self::FatigueDays => "fatigue_days",
         }
     }
 }
@@ -249,6 +285,8 @@ impl AthleteThresholds {
             ThresholdField::RestingHr => self.resting_hr,
             ThresholdField::WeightKg => self.weight_kg,
             ThresholdField::ThresholdPace => self.threshold_pace,
+            ThresholdField::FitnessDays => self.fitness_days,
+            ThresholdField::FatigueDays => self.fatigue_days,
         }
     }
 }
@@ -269,6 +307,10 @@ struct Figures {
     weight_kg: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     threshold_pace: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fitness_days: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fatigue_days: Option<f64>,
 }
 
 impl Figures {
@@ -280,6 +322,8 @@ impl Figures {
             ThresholdField::RestingHr => &mut self.resting_hr,
             ThresholdField::WeightKg => &mut self.weight_kg,
             ThresholdField::ThresholdPace => &mut self.threshold_pace,
+            ThresholdField::FitnessDays => &mut self.fitness_days,
+            ThresholdField::FatigueDays => &mut self.fatigue_days,
         }
     }
 
@@ -293,14 +337,21 @@ impl Figures {
     }
 }
 
-const FIELDS: [ThresholdField; 6] = [
+const FIELDS: [ThresholdField; 8] = [
     ThresholdField::Ftp,
     ThresholdField::ThresholdHr,
     ThresholdField::MaxHr,
     ThresholdField::RestingHr,
     ThresholdField::WeightKg,
     ThresholdField::ThresholdPace,
+    ThresholdField::FitnessDays,
+    ThresholdField::FatigueDays,
 ];
+
+/// The fitness and fatigue days, filed under the athlete's key whichever sport
+/// asks. They have no sport settings or file figure, and no profile fallback.
+pub(crate) const DAYS_FIELDS: [ThresholdField; 2] =
+    [ThresholdField::FitnessDays, ThresholdField::FatigueDays];
 
 /// The profile figures belong to the athlete rather than to a sport, so they
 /// are answered from any sport's file when the asked sport's holds none.
@@ -310,12 +361,18 @@ const PROFILE_FIELDS: [ThresholdField; 2] = [ThresholdField::RestingHr, Threshol
 /// map, beside the sport keys.
 const ATHLETE_KEY: &str = "__athlete";
 
+/// The dated list of file figures an earlier version kept in the settings,
+/// which [`adopt_file_thresholds`] moves into the table under the files source.
 const FILE_KEY: &str = crate::persistence::settings::settings_keys::FILE_THRESHOLDS;
-/// The undated map of hand-set figures an earlier version kept in the
-/// settings, which [`adopt_legacy_overrides`] moves into the dated table.
+/// The undated map of hand-set figures an earlier version kept in the settings,
+/// which [`adopt_legacy_overrides`] moves into the dated table.
 const OVERRIDE_KEY: &str = crate::persistence::settings::settings_keys::THRESHOLD_OVERRIDES;
 
-/// One dated set of figures read from an activity file.
+/// The word the athlete's own rows are filed under, beside the source kinds.
+const ATHLETE_SOURCE: &str = "athlete";
+
+/// One dated set of figures read from an activity file, as the legacy list
+/// holds it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct FileRecord {
     sport: String,
@@ -339,34 +396,71 @@ fn positive(value: Option<f64>) -> Option<f64> {
     value.filter(|v| v.is_finite() && *v > 0.0)
 }
 
-fn load<T: serde::de::DeserializeOwned + Default>(conn: &rusqlite::Connection, key: &str) -> T {
-    crate::persistence::settings::setting_from(conn, key)
-        .ok()
-        .flatten()
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default()
+/// One dated figure a source gave.
+#[derive(Debug, Clone, PartialEq)]
+struct SourcedRow {
+    source: FfiSourceKind,
+    sport: String,
+    field: String,
+    value: f64,
+    /// The moment the source said it, in Unix seconds.
+    at: i64,
 }
 
-fn store<T: Serialize>(conn: &rusqlite::Connection, key: &str, value: &T) -> rusqlite::Result<()> {
-    let raw = serde_json::to_string(value)
-        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
-    crate::persistence::settings::set_settings_on(conn, &[(key.to_string(), raw)]).map(|_| ())
+/// Every dated figure a source gave, `only` one source's when named. A row
+/// under a source word this build does not know is skipped.
+fn sourced_rows(
+    conn: &rusqlite::Connection,
+    only: Option<FfiSourceKind>,
+) -> rusqlite::Result<Vec<SourcedRow>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT source, sport_key, field, value, effective_from FROM athlete_thresholds
+         WHERE source != ?1 AND (?2 IS NULL OR source = ?2)
+           AND value > 0 AND effective_from IS NOT NULL",
+    )?;
+    let rows = stmt.query_map(
+        rusqlite::params![ATHLETE_SOURCE, only.map(FfiSourceKind::as_str)],
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, f64>(3)?,
+                row.get::<_, i64>(4)?,
+            ))
+        },
+    )?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (source, sport, field, value, at) = row?;
+        if let Some(source) = FfiSourceKind::parse(&source) {
+            out.push(SourcedRow {
+                source,
+                sport,
+                field,
+                value,
+                at,
+            });
+        }
+    }
+    Ok(out)
 }
 
-/// The file figure for `field` in force at `at`: the newest record at or
-/// before `at` that carries it, else the earliest after it. `sport` of `None`
-/// reads every sport's records.
-fn file_figure(
-    records: &[FileRecord],
+/// The figure `source` gives for `field` in force at `at`: its newest row at
+/// or before `at`, else its earliest after. `sport` of `None` reads every
+/// sport's rows.
+fn sourced_figure(
+    rows: &[SourcedRow],
+    source: FfiSourceKind,
     sport: Option<&str>,
     field: ThresholdField,
     at: i64,
 ) -> Option<f64> {
     let carrying = || {
-        records
-            .iter()
+        rows.iter()
+            .filter(|r| r.source == source && r.field == field.name())
             .filter(|r| sport.is_none_or(|s| r.sport == s))
-            .filter_map(|r| positive(r.figures.get(field)).map(|v| (r.at, v)))
+            .map(|r| (r.at, r.value))
     };
     carrying()
         .filter(|(when, _)| *when <= at)
@@ -375,41 +469,133 @@ fn file_figure(
         .map(|(_, value)| value)
 }
 
-/// Keep what an activity file at `at` says of the athlete's thresholds. A file
-/// that carries none, or none that differ from the figures already in force at
-/// its date, writes nothing, so the list grows by changes rather than by
-/// activities.
+/// Replace the row `source` filed for `field` under `key` at `at`.
+fn write_sourced(
+    conn: &rusqlite::Connection,
+    source: FfiSourceKind,
+    key: &str,
+    field: ThresholdField,
+    value: f64,
+    at: i64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM athlete_thresholds
+         WHERE source = ?1 AND sport_key = ?2 AND field = ?3 AND effective_from = ?4",
+        rusqlite::params![source.as_str(), key, field.name(), at],
+    )?;
+    conn.execute(
+        "INSERT INTO athlete_thresholds (source, sport_key, field, value, effective_from, set_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+        rusqlite::params![source.as_str(), key, field.name(), value, at],
+    )?;
+    Ok(())
+}
+
+/// Keep what `source` says of `field` for `sport` at `at`, when it differs
+/// from that source's figure in force then, so the rows grow by changes rather
+/// than by activities. intervals.icu answers from its stored bodies and is
+/// never a row, and a value that is not a positive number writes nothing.
+/// Reads whether a row was written.
+pub(crate) fn record_source_threshold(
+    conn: &rusqlite::Connection,
+    source: FfiSourceKind,
+    sport: &str,
+    field: ThresholdField,
+    value: f64,
+    at: i64,
+) -> rusqlite::Result<bool> {
+    let Some(value) = positive(Some(value)).filter(|_| source != FfiSourceKind::Intervals) else {
+        return Ok(false);
+    };
+    let key = sport_key(sport);
+    let rows = sourced_rows(conn, Some(source))?;
+    if sourced_figure(&rows, source, Some(&key), field, at) == Some(value) {
+        return Ok(false);
+    }
+    write_sourced(conn, source, &key, field, value, at)?;
+    Ok(true)
+}
+
+/// Keep what an activity file at `at` says of the athlete's thresholds, each
+/// figure under the files source. A file that carries none, or none that
+/// differ from the figures already in force at its date, writes nothing.
 pub(crate) fn record_file_thresholds(
     conn: &rusqlite::Connection,
     sport: &str,
     at: i64,
     found: &crate::fit::FitThresholds,
 ) -> rusqlite::Result<()> {
-    let figures = Figures {
-        ftp: positive(found.ftp),
-        threshold_hr: positive(found.threshold_hr),
-        max_hr: positive(found.max_hr),
-        resting_hr: positive(found.resting_hr),
-        weight_kg: positive(found.weight_kg),
-        threshold_pace: None,
+    crate::persistence::profile::record_file_profile(conn, at, found)?;
+    for (field, value) in [
+        (ThresholdField::Ftp, found.ftp),
+        (ThresholdField::ThresholdHr, found.threshold_hr),
+        (ThresholdField::MaxHr, found.max_hr),
+        (ThresholdField::RestingHr, found.resting_hr),
+        (ThresholdField::WeightKg, found.weight_kg),
+    ] {
+        if let Some(value) = value {
+            record_source_threshold(conn, FfiSourceKind::Files, sport, field, value, at)?;
+        }
+    }
+    Ok(())
+}
+
+/// Remove every figure `source` gave, so the thresholds answer from what is
+/// left. The athlete's own figures are not a source's and stay.
+pub(crate) fn forget_source(
+    conn: &rusqlite::Connection,
+    source: FfiSourceKind,
+) -> rusqlite::Result<usize> {
+    conn.execute(
+        "DELETE FROM athlete_thresholds WHERE source = ?1 AND source != ?2",
+        rusqlite::params![source.as_str(), ATHLETE_SOURCE],
+    )
+}
+
+/// Run `work` inside the savepoint `name`, rolled back when it fails.
+fn in_savepoint(
+    conn: &rusqlite::Connection,
+    name: &str,
+    work: impl FnOnce() -> rusqlite::Result<()>,
+) -> rusqlite::Result<()> {
+    conn.execute_batch(&format!("SAVEPOINT {name}"))?;
+    match work() {
+        Ok(()) => conn.execute_batch(&format!("RELEASE {name}")),
+        Err(e) => {
+            conn.execute_batch(&format!("ROLLBACK TO {name}; RELEASE {name}"))?;
+            Err(e)
+        }
+    }
+}
+
+/// Move the dated list of file figures an earlier version kept in the
+/// settings into the table under the files source, each figure at the moment
+/// its file gave it, and remove the list. A list that does not parse moves
+/// nothing and goes. Runs on every open, and does nothing when no list is
+/// stored.
+pub(crate) fn adopt_file_thresholds(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
+    let Some(raw) = crate::persistence::settings::setting_from(conn, FILE_KEY)? else {
+        return Ok(());
     };
-    if figures.is_empty() {
-        return Ok(());
-    }
-    let sport = sport_key(sport);
-    let mut records: Vec<FileRecord> = load(conn, FILE_KEY);
-    let unchanged = FIELDS.iter().all(|field| {
-        figures
-            .get(*field)
-            .is_none_or(|new| file_figure(&records, Some(&sport), *field, at) == Some(new))
-    });
-    if unchanged {
-        return Ok(());
-    }
-    records.retain(|r| !(r.sport == sport && r.at == at));
-    records.push(FileRecord { sport, at, figures });
-    records.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.sport.cmp(&b.sport)));
-    store(conn, FILE_KEY, &records)
+    let records: Vec<FileRecord> = serde_json::from_str(&raw).unwrap_or_default();
+    in_savepoint(conn, "adopt_file_thresholds", || {
+        for record in &records {
+            for field in FIELDS {
+                if let Some(value) = positive(record.figures.get(field)) {
+                    write_sourced(
+                        conn,
+                        FfiSourceKind::Files,
+                        &record.sport,
+                        field,
+                        value,
+                        record.at,
+                    )?;
+                }
+            }
+        }
+        conn.execute("DELETE FROM settings WHERE key = ?1", [FILE_KEY])?;
+        Ok(())
+    })
 }
 
 /// The legacy hand-set map by key. A profile figure filed under a sport by an
@@ -447,8 +633,7 @@ pub(crate) fn adopt_legacy_overrides(conn: &rusqlite::Connection) -> rusqlite::R
     let Some(raw) = crate::persistence::settings::setting_from(conn, OVERRIDE_KEY)? else {
         return Ok(());
     };
-    conn.execute_batch("SAVEPOINT adopt_legacy_overrides")?;
-    let moved = (|| {
+    in_savepoint(conn, "adopt_legacy_overrides", || {
         for (key, figures) in legacy_overrides(&raw) {
             for field in FIELDS {
                 if let Some(value) = positive(figures.get(field)) {
@@ -458,16 +643,7 @@ pub(crate) fn adopt_legacy_overrides(conn: &rusqlite::Connection) -> rusqlite::R
         }
         conn.execute("DELETE FROM settings WHERE key = ?1", [OVERRIDE_KEY])?;
         Ok(())
-    })();
-    match moved {
-        Ok(()) => conn.execute_batch("RELEASE adopt_legacy_overrides"),
-        Err(e) => {
-            conn.execute_batch(
-                "ROLLBACK TO adopt_legacy_overrides; RELEASE adopt_legacy_overrides",
-            )?;
-            Err(e)
-        }
-    }
+    })
 }
 
 /// Replace the hand-set row of `field` under `key` that holds from `from`, or
@@ -482,14 +658,15 @@ fn write_hand_set(
 ) -> rusqlite::Result<()> {
     conn.execute(
         "DELETE FROM athlete_thresholds
-         WHERE sport_key = ?1 AND field = ?2 AND effective_from IS ?3",
-        rusqlite::params![key, field.name(), from],
+         WHERE source = ?1 AND sport_key = ?2 AND field = ?3 AND effective_from IS ?4",
+        rusqlite::params![ATHLETE_SOURCE, key, field.name(), from],
     )?;
     if let Some(value) = value {
         conn.execute(
-            "INSERT INTO athlete_thresholds (sport_key, field, value, effective_from, set_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![key, field.name(), value, from, set_at],
+            "INSERT INTO athlete_thresholds
+                 (source, sport_key, field, value, effective_from, set_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![ATHLETE_SOURCE, key, field.name(), value, from, set_at],
         )?;
     }
     Ok(())
@@ -508,17 +685,20 @@ fn hand_set(
 ) -> Option<Sourced> {
     let sql = if after {
         "SELECT value, effective_from FROM athlete_thresholds
-         WHERE sport_key = ?1 AND field = ?2 AND value > 0 AND effective_from > ?3
+         WHERE source = ?4 AND sport_key = ?1 AND field = ?2 AND value > 0
+           AND effective_from > ?3
          ORDER BY effective_from ASC LIMIT 1"
     } else {
         "SELECT value, effective_from FROM athlete_thresholds
-         WHERE sport_key = ?1 AND field = ?2 AND value > 0
+         WHERE source = ?4 AND sport_key = ?1 AND field = ?2 AND value > 0
            AND (effective_from IS NULL OR effective_from <= ?3)
          ORDER BY effective_from IS NULL, effective_from DESC LIMIT 1"
     };
-    let found = conn.query_row(sql, rusqlite::params![key, field.name(), at], |row| {
-        Ok((row.get::<_, f64>(0)?, row.get::<_, Option<i64>>(1)?))
-    });
+    let found = conn.query_row(
+        sql,
+        rusqlite::params![key, field.name(), at, ATHLETE_SOURCE],
+        |row| Ok((row.get::<_, f64>(0)?, row.get::<_, Option<i64>>(1)?)),
+    );
     match found {
         Ok((value, from)) => positive(Some(value)).map(|value| Sourced {
             value,
@@ -535,7 +715,7 @@ fn hand_set(
 
 /// The key a hand-set `field` is filed under for `sport`.
 fn override_key(sport: &str, field: ThresholdField) -> String {
-    if PROFILE_FIELDS.contains(&field) {
+    if PROFILE_FIELDS.contains(&field) || DAYS_FIELDS.contains(&field) {
         ATHLETE_KEY.to_string()
     } else {
         sport_key(sport)
@@ -543,41 +723,69 @@ fn override_key(sport: &str, field: ThresholdField) -> String {
 }
 
 /// The thresholds and profile `sport` is judged against on `at`, each with its
-/// source. The athlete's own figure in force on that day wins, then the sport
-/// settings body intervals.icu holds, then the files: resting heart rate and
-/// weight, which are the athlete's rather than a sport's, fall back to any
-/// sport's file. A day before every figure the athlete set, with nothing else
-/// to answer, takes the earliest of them. Zone bounds are not answered here.
+/// source. The athlete's own figure in force on that day wins, then the
+/// library's sources in its order ([`crate::persistence::wellness_order::threshold_order`]):
+/// intervals.icu from its stored bodies, the sport settings and, for resting
+/// heart rate and weight, the athlete profile; every other source from the
+/// dated figures it gave, its newest at or before `at`, else its earliest
+/// after. Resting heart rate and weight, which are the athlete's rather than a
+/// sport's, fall back to a source's figure under any sport. A day before every
+/// figure the athlete set, with nothing else to answer, takes the earliest of
+/// them. Zone bounds are not answered here.
 pub(crate) fn thresholds_for(
     conn: &rusqlite::Connection,
     sport: &str,
     at: i64,
 ) -> AthleteThresholds {
     let key = sport_key(sport);
-    let records: Vec<FileRecord> = load(conn, FILE_KEY);
+    let rows = sourced_rows(conn, None).unwrap_or_else(|e| {
+        log::warn!("veloqrs: [thresholds] sourced read failed: {e}");
+        Vec::new()
+    });
+    let order = crate::persistence::wellness_order::threshold_order(conn);
     let body = SportSettings::read(conn);
     let entry = body.entry_for(sport);
+    let profile = crate::persistence::settings::intervals_profile(conn);
     let mut out = AthleteThresholds::default();
     let put = |field: ThresholdField, slot: &mut Option<Sourced>| {
         let hand_key = override_key(sport, field);
-        let icu = entry.and_then(|e| match field {
-            ThresholdField::Ftp => positive(e.ftp),
-            ThresholdField::ThresholdHr => positive(e.lthr),
-            ThresholdField::MaxHr => positive(e.max_hr),
-            ThresholdField::ThresholdPace => positive(e.threshold_pace),
-            _ => None,
-        });
-        let file = || {
-            file_figure(&records, Some(&key), field, at).or_else(|| {
-                PROFILE_FIELDS
-                    .contains(&field)
-                    .then(|| file_figure(&records, None, field, at))
-                    .flatten()
+        let icu = || {
+            match field {
+                ThresholdField::RestingHr => profile.as_ref().and_then(|p| p.resting_hr),
+                ThresholdField::WeightKg => profile.as_ref().and_then(|p| p.weight_kg),
+                _ => None,
+            }
+            .map(|value| Sourced::of(value, ThresholdSource::Profile))
+            .or_else(|| {
+                entry
+                    .and_then(|e| match field {
+                        ThresholdField::Ftp => positive(e.ftp),
+                        ThresholdField::ThresholdHr => positive(e.lthr),
+                        ThresholdField::MaxHr => positive(e.max_hr),
+                        ThresholdField::ThresholdPace => positive(e.threshold_pace),
+                        _ => None,
+                    })
+                    .map(|value| Sourced::of(value, ThresholdSource::SportSettings))
+            })
+        };
+        let dated = |kind: FfiSourceKind| {
+            sourced_figure(&rows, kind, Some(&key), field, at)
+                .or_else(|| {
+                    PROFILE_FIELDS
+                        .contains(&field)
+                        .then(|| sourced_figure(&rows, kind, None, field, at))
+                        .flatten()
+                })
+                .map(|value| Sourced::of(value, ThresholdSource::of_kind(kind)))
+        };
+        let sourced = || {
+            order.iter().find_map(|kind| match kind {
+                FfiSourceKind::Intervals => icu(),
+                other => dated(*other),
             })
         };
         *slot = hand_set(conn, &hand_key, field, at, false)
-            .or_else(|| icu.map(|value| Sourced::of(value, ThresholdSource::SportSettings)))
-            .or_else(|| file().map(|value| Sourced::of(value, ThresholdSource::File)))
+            .or_else(sourced)
             .or_else(|| hand_set(conn, &hand_key, field, at, true));
     };
     put(ThresholdField::Ftp, &mut out.ftp);
@@ -586,6 +794,8 @@ pub(crate) fn thresholds_for(
     put(ThresholdField::RestingHr, &mut out.resting_hr);
     put(ThresholdField::WeightKg, &mut out.weight_kg);
     put(ThresholdField::ThresholdPace, &mut out.threshold_pace);
+    put(ThresholdField::FitnessDays, &mut out.fitness_days);
+    put(ThresholdField::FatigueDays, &mut out.fatigue_days);
     out
 }
 
@@ -605,6 +815,11 @@ pub(crate) fn set_threshold_override(
     if let Some(v) = value.filter(|v| !(v.is_finite() && *v > 0.0)) {
         return Err(format!("{v} is not a positive number"));
     }
+    if DAYS_FIELDS.contains(&field)
+        && let Some(v) = value
+    {
+        check_days(conn, field, v, from)?;
+    }
     let from = from.map(|day| day.and_time(chrono::NaiveTime::MIN).and_utc().timestamp());
     write_hand_set(
         conn,
@@ -614,7 +829,52 @@ pub(crate) fn set_threshold_override(
         from,
         chrono::Utc::now().timestamp(),
     )
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    if DAYS_FIELDS.contains(&field) {
+        // The folded series is a function of the days, so every day from this
+        // one on is worked out again.
+        let today = crate::persistence::wellness::today_iso();
+        super::fitness_series::refresh(conn, &today).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// The longest time constant, in days, an athlete may set.
+const MAX_DAYS: f64 = 365.0;
+
+/// Refuse a days figure that is not a whole number from 1 to 365, or that
+/// would not leave fatigue days under fitness days on the day it holds from.
+/// The other figure is the athlete's in force that day, else the stored
+/// events', else the default.
+fn check_days(
+    conn: &rusqlite::Connection,
+    field: ThresholdField,
+    value: f64,
+    from: Option<chrono::NaiveDate>,
+) -> Result<(), String> {
+    if value.fract() != 0.0 || !(1.0..=MAX_DAYS).contains(&value) {
+        return Err(format!(
+            "{value} is not a whole number of days from 1 to 365"
+        ));
+    }
+    let day = from.unwrap_or(chrono::NaiveDate::MIN);
+    let at = day.and_time(chrono::NaiveTime::MIN).and_utc().timestamp();
+    let (stored_fitness, stored_fatigue) =
+        crate::persistence::screens::stored_fitness_days_on(conn, day);
+    let other = |other: ThresholdField, stored: u32| {
+        hand_set(conn, ATHLETE_KEY, other, at, false).map_or(f64::from(stored), |s| s.value)
+    };
+    let (fitness, fatigue) = if field == ThresholdField::FitnessDays {
+        (value, other(ThresholdField::FatigueDays, stored_fatigue))
+    } else {
+        (other(ThresholdField::FitnessDays, stored_fitness), value)
+    };
+    if fatigue >= fitness {
+        return Err(format!(
+            "fatigue days ({fatigue}) must be fewer than fitness days ({fitness})"
+        ));
+    }
+    Ok(())
 }
 
 /// The day a figure holds from, read from `YYYY-MM-DD`; `None` is the start of
@@ -627,11 +887,15 @@ pub(crate) fn parse_effective_from(day: Option<&str>) -> Result<Option<chrono::N
     .transpose()
 }
 
-/// Place one hand-set row a backup carried, as it was written. A row with no
-/// field this build knows, or a value that is not a positive number, is
-/// refused with `false`.
-pub(crate) fn place_hand_set(
+/// Place one row a backup carried, as it was written: the athlete's under
+/// `athlete`, a source's under its kind word. A row with no field this build
+/// knows, or a value that is not a positive number, is refused with `false`.
+/// A row under a source this build does not know, or under intervals.icu,
+/// whose figures are its bodies, is dropped as placed, and so is a source's
+/// row with no moment.
+pub(crate) fn place_threshold_row(
     conn: &rusqlite::Connection,
+    source: &str,
     key: &str,
     field: &str,
     value: f64,
@@ -644,7 +908,14 @@ pub(crate) fn place_hand_set(
     if positive(Some(value)).is_none() {
         return Ok(false);
     }
-    write_hand_set(conn, key, field, Some(value), from, set_at)?;
+    if source == ATHLETE_SOURCE {
+        write_hand_set(conn, key, field, Some(value), from, set_at)?;
+        return Ok(true);
+    }
+    let kind = FfiSourceKind::parse(source).filter(|kind| *kind != FfiSourceKind::Intervals);
+    if let (Some(kind), Some(at)) = (kind, from) {
+        write_sourced(conn, kind, key, field, value, at)?;
+    }
     Ok(true)
 }
 
@@ -844,17 +1115,31 @@ mod tests {
         }
     }
 
+    fn store(
+        conn: &rusqlite::Connection,
+        key: &str,
+        value: &serde_json::Value,
+    ) -> rusqlite::Result<()> {
+        crate::persistence::settings::set_settings_on(conn, &[(key.to_string(), value.to_string())])
+            .map(|_| ())
+    }
+
     fn settings_db() -> rusqlite::Connection {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER);
-             CREATE TABLE sport_settings (id TEXT PRIMARY KEY, data TEXT);",
+             CREATE TABLE sport_settings (id TEXT PRIMARY KEY, data TEXT);
+             CREATE TABLE athlete_profile (id TEXT PRIMARY KEY, data TEXT);",
         )
         .unwrap();
         conn.execute_batch(crate::persistence::link_feed::TABLES_SQL)
             .unwrap();
         conn.execute_batch(include_str!(
             "../../migrations/m20261209_010100_athlete_thresholds.sql"
+        ))
+        .unwrap();
+        conn.execute_batch(include_str!(
+            "../../migrations/m20261214_115138_threshold_sources.sql"
         ))
         .unwrap();
         conn
@@ -955,10 +1240,7 @@ mod tests {
     fn a_file_with_no_figures_records_nothing() {
         let conn = settings_db();
         record_file_thresholds(&conn, "Ride", DAY, &crate::fit::FitThresholds::default()).unwrap();
-        assert_eq!(
-            crate::persistence::settings::setting_from(&conn, FILE_KEY).unwrap(),
-            None
-        );
+        assert!(sourced_rows(&conn, None).unwrap().is_empty());
     }
 
     #[test]
@@ -966,12 +1248,9 @@ mod tests {
     fn a_file_repeating_the_figures_in_force_adds_no_record() {
         let conn = settings_db();
         record_file_thresholds(&conn, "Ride", 10 * DAY, &read(240.0, 170.0)).unwrap();
-        let once = crate::persistence::settings::setting_from(&conn, FILE_KEY).unwrap();
+        let once = sourced_rows(&conn, None).unwrap();
         record_file_thresholds(&conn, "Ride", 20 * DAY, &read(240.0, 170.0)).unwrap();
-        assert_eq!(
-            crate::persistence::settings::setting_from(&conn, FILE_KEY).unwrap(),
-            once
-        );
+        assert_eq!(sourced_rows(&conn, None).unwrap(), once);
     }
 
     #[test]
@@ -1220,6 +1499,246 @@ mod tests {
             );
         }
         assert_eq!(thresholds_for(&conn, "Ride", DAY).ftp, None);
+    }
+
+    #[test]
+    fn an_open_moves_the_stored_file_list_into_the_table_and_answers_as_before() {
+        let conn = settings_db();
+        store(
+            &conn,
+            FILE_KEY,
+            &serde_json::json!([
+                {"sport": "Ride", "at": 10 * DAY, "ftp": 240.0, "threshold_hr": 170.0, "weight_kg": 79.0},
+                {"sport": "Run", "at": 15 * DAY, "threshold_hr": 180.0, "weight_kg": 75.0},
+                {"sport": "Ride", "at": 20 * DAY, "ftp": 251.0, "threshold_hr": 177.0}
+            ]),
+        )
+        .unwrap();
+
+        adopt_file_thresholds(&conn).unwrap();
+
+        assert_eq!(
+            crate::persistence::settings::setting_from(&conn, FILE_KEY).unwrap(),
+            None,
+            "the list is gone once its figures are in the table"
+        );
+        let rows = sourced_rows(&conn, None).unwrap();
+        assert_eq!(rows.len(), 7);
+        assert!(rows.iter().all(|r| r.source == FfiSourceKind::Files));
+        let file = |value: f64| {
+            Some(Sourced {
+                value,
+                source: ThresholdSource::File,
+                from: None,
+            })
+        };
+        let ride = thresholds_for(&conn, "GravelRide", 30 * DAY);
+        assert_eq!(ride.ftp, file(251.0));
+        assert_eq!(ride.threshold_hr, file(177.0));
+        assert_eq!(ride.weight_kg, file(79.0), "the Ride's own weight first");
+        assert_eq!(thresholds_for(&conn, "Ride", 12 * DAY).ftp, file(240.0));
+        assert_eq!(thresholds_for(&conn, "Ride", DAY).ftp, file(240.0));
+        let run = thresholds_for(&conn, "Run", 30 * DAY);
+        assert_eq!(run.threshold_hr, file(180.0));
+        assert_eq!(run.weight_kg, file(75.0));
+        assert_eq!(run.ftp, None);
+        let swim = thresholds_for(&conn, "Swim", 30 * DAY);
+        assert_eq!(
+            swim.weight_kg,
+            file(75.0),
+            "the newest weight of any sport for a sport with none"
+        );
+
+        adopt_file_thresholds(&conn).unwrap();
+        assert_eq!(
+            sourced_rows(&conn, None).unwrap(),
+            rows,
+            "a second open moves nothing"
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_stored_file_list_that_does_not_parse_moves_nothing_and_goes() {
+        let conn = settings_db();
+        crate::persistence::settings::set_settings_on(&conn, &[(FILE_KEY.to_string(), "{".into())])
+            .unwrap();
+        adopt_file_thresholds(&conn).unwrap();
+        assert_eq!(
+            crate::persistence::settings::setting_from(&conn, FILE_KEY).unwrap(),
+            None
+        );
+        assert!(sourced_rows(&conn, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_garmin_figure_answers_a_ride_the_athlete_set_nothing_for_and_loses_to_the_athletes() {
+        let conn = settings_db();
+        assert!(
+            record_source_threshold(
+                &conn,
+                FfiSourceKind::Garmin,
+                "Ride",
+                ThresholdField::Ftp,
+                260.0,
+                at("2026-03-01"),
+            )
+            .unwrap()
+        );
+        let garmin = Some(Sourced {
+            value: 260.0,
+            source: ThresholdSource::Connector(FfiSourceKind::Garmin),
+            from: None,
+        });
+        assert_eq!(
+            thresholds_for(&conn, "GravelRide", at("2026-03-01") + 3_600).ftp,
+            garmin
+        );
+        assert_eq!(
+            crate::FfiThresholdSource::from(ThresholdSource::Connector(FfiSourceKind::Garmin)),
+            crate::FfiThresholdSource::Garmin
+        );
+
+        set_threshold_override(
+            &conn,
+            "Ride",
+            ThresholdField::Ftp,
+            Some(280.0),
+            Some(day("2026-02-01")),
+        )
+        .unwrap();
+        let athlete = thresholds_for(&conn, "Ride", at("2026-03-01") + 3_600).ftp;
+        assert_eq!(
+            athlete.map(|t| (t.value, t.source)),
+            Some((280.0, ThresholdSource::Athlete))
+        );
+        assert_eq!(
+            thresholds_for(&conn, "Ride", at("2026-01-15")).ftp,
+            garmin,
+            "a day before the athlete's figure takes the source's"
+        );
+    }
+
+    #[test]
+    fn the_sources_answer_in_the_librarys_connector_order() {
+        let conn = settings_db();
+        record_file_thresholds(&conn, "Ride", 10 * DAY, &read(240.0, 170.0)).unwrap();
+        record_source_threshold(
+            &conn,
+            FfiSourceKind::Garmin,
+            "Ride",
+            ThresholdField::Ftp,
+            260.0,
+            12 * DAY,
+        )
+        .unwrap();
+        let ftp = |conn: &rusqlite::Connection| {
+            thresholds_for(conn, "Ride", 20 * DAY)
+                .ftp
+                .map(|t| (t.value, t.source))
+        };
+        assert_eq!(
+            ftp(&conn),
+            Some((260.0, ThresholdSource::Connector(FfiSourceKind::Garmin))),
+            "with no order Garmin answers before the files"
+        );
+
+        store(
+            &conn,
+            crate::persistence::wellness_order::ORDER_KEY,
+            &serde_json::json!(["files", "garmin", "intervals"]),
+        )
+        .unwrap();
+        assert_eq!(ftp(&conn), Some((240.0, ThresholdSource::File)));
+
+        conn.execute(
+            "INSERT INTO sport_settings (id, data) VALUES ('current', ?1)",
+            [r#"[{"types":["Ride"],"ftp":300}]"#],
+        )
+        .unwrap();
+        assert_eq!(ftp(&conn), Some((240.0, ThresholdSource::File)));
+        store(
+            &conn,
+            crate::persistence::wellness_order::ORDER_KEY,
+            &serde_json::json!(["intervals", "files"]),
+        )
+        .unwrap();
+        assert_eq!(ftp(&conn), Some((300.0, ThresholdSource::SportSettings)));
+    }
+
+    #[test]
+    fn removing_a_source_takes_its_figures_and_leaves_the_athletes() {
+        let conn = settings_db();
+        for kind in [FfiSourceKind::Garmin, FfiSourceKind::Files] {
+            record_source_threshold(&conn, kind, "Ride", ThresholdField::MaxHr, 190.0, DAY)
+                .unwrap();
+        }
+        set_threshold_override(&conn, "Ride", ThresholdField::Ftp, Some(250.0), None).unwrap();
+
+        assert_eq!(forget_source(&conn, FfiSourceKind::Garmin).unwrap(), 1);
+
+        let ride = thresholds_for(&conn, "Ride", 2 * DAY);
+        assert_eq!(ride.max_hr.map(|t| t.source), Some(ThresholdSource::File));
+        assert_eq!(ride.ftp.map(|t| t.source), Some(ThresholdSource::Athlete));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn intervals_and_a_figure_that_is_not_positive_write_no_row() {
+        let conn = settings_db();
+        for (kind, value) in [
+            (FfiSourceKind::Intervals, 250.0),
+            (FfiSourceKind::Garmin, 0.0),
+            (FfiSourceKind::Garmin, f64::NAN),
+        ] {
+            assert!(
+                !record_source_threshold(&conn, kind, "Ride", ThresholdField::Ftp, value, DAY)
+                    .unwrap()
+            );
+        }
+        assert!(sourced_rows(&conn, None).unwrap().is_empty());
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_backup_row_lands_under_its_source_and_an_unknown_source_is_dropped_as_placed() {
+        let conn = settings_db();
+        assert!(place_threshold_row(&conn, "garmin", "Ride", "ftp", 260.0, Some(DAY), 0).unwrap());
+        assert!(place_threshold_row(&conn, "athlete", "Ride", "ftp", 280.0, None, 0).unwrap());
+        assert!(place_threshold_row(&conn, "elsewhere", "Ride", "ftp", 1.0, Some(DAY), 0).unwrap());
+        assert!(place_threshold_row(&conn, "intervals", "Ride", "ftp", 1.0, Some(DAY), 0).unwrap());
+        assert!(!place_threshold_row(&conn, "garmin", "Ride", "speed", 1.0, Some(DAY), 0).unwrap());
+
+        let rows = sourced_rows(&conn, None).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].source, FfiSourceKind::Garmin);
+        assert_eq!(
+            thresholds_for(&conn, "Ride", 2 * DAY).ftp.map(|t| t.value),
+            Some(280.0)
+        );
+    }
+
+    #[test]
+    fn a_file_figure_survives_a_record_backup_restored_into_an_empty_library() {
+        let source = crate::persistence::PersistentEngine::in_memory().unwrap();
+        record_file_thresholds(&source.db, "Ride", 10 * DAY, &read(240.0, 170.0)).unwrap();
+        let payload =
+            crate::persistence::record_backup::collect_record_payload(&source.db).unwrap();
+        let json = serde_json::to_string(&payload).unwrap();
+
+        let mut target = crate::persistence::PersistentEngine::in_memory().unwrap();
+        target.restore_record_json(&json).unwrap();
+
+        let restored = thresholds_for(&target.db, "Ride", 20 * DAY);
+        assert_eq!(
+            restored.ftp,
+            Some(Sourced {
+                value: 240.0,
+                source: ThresholdSource::File,
+                from: None
+            })
+        );
+        assert_eq!(restored.weight_kg.map(|t| t.value), Some(79.0));
     }
 
     #[test]

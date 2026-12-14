@@ -427,6 +427,17 @@ describe('unused-i18n-keys', () => {
     expect(runRule('unused-i18n-keys', root).status).toBe(0);
   });
 
+  it('counts an ordinal plural form as read when its base key is read', () => {
+    const root = fixture({
+      'src/i18n/locales/en-GB.json': locale({
+        feed: { place_ordinal_one: '{{count}}st', place_ordinal_other: '{{count}}th' },
+      }),
+      'src/app/feed.tsx': "t('feed.place', { count, ordinal: true });\n",
+    });
+
+    expect(runRule('unused-i18n-keys', root).status).toBe(0);
+  });
+
   it('counts a key under a template prefix, and one named in the closed list', () => {
     const root = fixture({
       'src/i18n/locales/en-GB.json': locale({

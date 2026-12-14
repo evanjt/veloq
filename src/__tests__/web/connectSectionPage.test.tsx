@@ -380,14 +380,14 @@ describe('the section page panels', () => {
       .map((node) => node.props['data-testid'] as string)
       .filter((id) => id.startsWith('detail-'));
 
-  it('draws the years and splits always, and the experimental panels only when the phone turns them on', async () => {
+  it('draws the years, splits and efficiency always, and the movers panel only when the phone turns it on', async () => {
     const off = demoPhone({
       'settings.get': { values: [], refused: [] },
     });
     const closed = await mount(off.phone.wrap(<SectionDetailPage route={lapsRoute} />));
     expect(panelIds(closed)).toEqual(expect.arrayContaining(['detail-years', 'detail-splits']));
+    expect(panelIds(closed)).toContain('detail-efficiency');
     expect(panelIds(closed)).not.toContain('detail-moves-with');
-    expect(panelIds(closed)).not.toContain('detail-efficiency');
     expect(off.phone.callsOf('section.performance')).toHaveLength(1);
     await unmount(closed);
 
@@ -397,6 +397,31 @@ describe('the section page panels', () => {
       expect.arrayContaining(['detail-moves-with', 'detail-efficiency'])
     );
     await unmount(open);
+  });
+
+  vaultIt('states the efficiency trend at its reference pace and its signed change', async () => {
+    const performance = (SCRIPT.byActivity?.['section.performance']?.['section-0'] ??
+      SCRIPT.results['section.performance']) as never as {
+      efficiencyTrend: Record<string, unknown>;
+    };
+    const { phone } = demoPhone({
+      'section.performance': {
+        ...performance,
+        efficiencyTrend: {
+          ...performance.efficiencyTrend,
+          referencePaceSecsPerKm: 368,
+          hrChangeBpm: -5.1,
+          hrChangeIntervalBpm: 6.7,
+          effortsNeeded: 0,
+        },
+      },
+    });
+    const root = await mount(phone.wrap(<SectionDetailPage route={lapsRoute} />));
+    const [panel] = root.root.findAll((node) => node.props['data-testid'] === 'detail-efficiency');
+    const text = textContent(panel as ReactTestInstance);
+    expect(text).toContain('6:08/km');
+    expect(text).toMatch(/[-−]5 bpm/);
+    await unmount(root);
   });
 });
 

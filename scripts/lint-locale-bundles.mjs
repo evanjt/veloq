@@ -14,6 +14,9 @@
 // short of the root. A key that resolves to its English form is the defect, so English does not
 // fill it in. The chain is `LOCALE_FALLBACKS` in `src/i18n/types.ts`.
 //
+// Ordinal forms: a key `en-GB` holds as `_ordinal_other` is held to the categories the locale's
+// ordinal rules select, which are not its cardinal ones (Polish selects `other` alone).
+//
 // Count names: i18next selects a plural form only for a placeholder named `count`, so an `en-GB`
 // string whose one placeholder sits before a plural noun under another name reads "1 efforts".
 //
@@ -78,8 +81,8 @@ function fallbackChains(text) {
 }
 
 /** The whole numbers each plural category selects in `locale`, up to `COUNT_RANGE`. */
-function categoryCounts(locale) {
-  const rules = new Intl.PluralRules(locale);
+function categoryCounts(locale, type = 'cardinal') {
+  const rules = new Intl.PluralRules(locale, { type });
   const counts = new Map();
   for (let n = 0; n <= COUNT_RANGE; n++) {
     const category = rules.select(n);
@@ -116,9 +119,12 @@ for (const [key, value] of reference) {
   for (const name of placeholders(value)) names.add(name);
   referenceBases.set(base, names);
 }
+const ORDINAL_STEM = '_ordinal';
 const countBases = [...reference.keys()]
   .filter((key) => key.endsWith('_other'))
   .map((key) => key.slice(0, -'_other'.length));
+const cardinalBases = countBases.filter((base) => !base.endsWith(ORDINAL_STEM));
+const ordinalBases = countBases.filter((base) => base.endsWith(ORDINAL_STEM));
 
 const failures = [];
 
@@ -139,8 +145,10 @@ for (const [key, value] of reference) {
 
 for (const [locale, bundle] of bundles) {
   if (locale === REFERENCE) continue;
-  const counts = categoryCounts(locale);
+  const cardinal = categoryCounts(locale);
+  const ordinal = categoryCounts(locale, 'ordinal');
   for (const [key, value] of bundle) {
+    const counts = key.includes('_ordinal_') ? ordinal : cardinal;
     const base = key.replace(PLURAL_SUFFIX, '');
     const allowed = referenceBases.get(base);
     if (!allowed) {
@@ -169,9 +177,16 @@ for (const locale of bundles.keys()) {
   if (!chain.includes(locale)) chain.unshift(locale);
   const visible = (key) => chain.some((entry) => bundles.get(entry)?.has(key));
   for (const category of categoryCounts(locale).keys()) {
-    for (const base of countBases) {
+    for (const base of cardinalBases) {
       if (!visible(`${base}_${category}`)) {
         failures.push(`${locale}: ${base}_${category} is missing, so its counts read in English`);
+      }
+    }
+  }
+  for (const category of categoryCounts(locale, 'ordinal').keys()) {
+    for (const base of ordinalBases) {
+      if (!visible(`${base}_${category}`)) {
+        failures.push(`${locale}: ${base}_${category} is missing, so its ranks read in English`);
       }
     }
   }

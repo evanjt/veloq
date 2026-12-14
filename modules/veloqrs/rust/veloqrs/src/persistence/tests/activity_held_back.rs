@@ -9,7 +9,7 @@
 
 use super::{ActivityHeldBack, begin_download, new_in_last_download, of};
 use crate::persistence::PersistentEngine;
-use crate::persistence::screens::pooled::activity_detail_data;
+use crate::persistence::screens::pooled::{activity_detail_data, activity_detail_data_with_key};
 use rusqlite::params;
 
 const STUB: &str = r#"{"id":"h1","start_date_local":"2025-03-01T07:30:00","type":"Ride","source":"GARMIN_CONNECT","external_id":"24686966034","_note":"not available via the API"}"#;
@@ -37,6 +37,7 @@ fn engine_with_page(bodies: &[(&str, i64, &str)]) -> PersistentEngine {
             )
             .unwrap();
     }
+    crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
     engine
 }
 
@@ -114,6 +115,25 @@ fn the_activity_screen_read_reports_the_mark() {
             .held_back
             .is_none()
     );
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_activity_screen_read_judges_the_stub_against_the_garmin_key() {
+    use crate::net::garmin_swap::FfiStubVerdict::*;
+    const OTHER_STUB: &str = r#"{"id":"h3","start_date_local":"2025-03-03T07:30:00","type":"Ride","source":"STRAVA","external_id":"77","_note":"not available via the API"}"#;
+    let engine = engine_with_page(&[
+        ("h1", 1_740_800_000, STUB),
+        ("h2", 1_740_900_000, SERVED),
+        ("h3", 1_740_950_000, OTHER_STUB),
+    ]);
+    let verdict =
+        |id: &str, key_held: bool| activity_detail_data_with_key(&engine.db, id, 1, key_held).stub;
+
+    assert_eq!(verdict("h1", true), GarminUpdatable);
+    assert_eq!(verdict("h1", false), NoKey);
+    assert_eq!(verdict("h3", true), OtherSource);
+    assert_eq!(verdict("h2", true), NotStub);
 }
 
 #[test]
@@ -213,6 +233,8 @@ fn the_stream_queue_leaves_a_sample_library_activity_out() {
             )
             .unwrap();
     }
+
+    crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
 
     let queued: Vec<String> = engine
         .activities_missing_streams(3)

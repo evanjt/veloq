@@ -67,9 +67,7 @@ fn library(extra: usize) -> PersistentEngine {
 /// `engine` holding the rides, each in the census and as a synced body, so
 /// every window reads as fully on the device.
 fn seeded(mut engine: PersistentEngine, extra: usize) -> PersistentEngine {
-    engine
-        .set_setting(crate::persistence::settings_keys::ATHLETE_ID, "i1")
-        .unwrap();
+    engine.sign_in_for_test("i1").unwrap();
     let mut rides = vec![
         // Last minutes of Wednesday, which stays on Wednesday.
         ride("late", at("2026-01-07", "23:30:00"), 3_600, 60.0),
@@ -149,7 +147,6 @@ fn insights_params() -> FfiInsightsParams {
         efficiency_min_hr_change_bpm: 1,
         efficiency_limit: 10,
         efficiency_min_efforts: 3,
-        efficiency_declining_min_efforts: 5,
         strength_month: FfiTimestampRange {
             start_ts: (now - 30 * 86_400) as f64,
             end_ts: now as f64,

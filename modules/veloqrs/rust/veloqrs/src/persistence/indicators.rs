@@ -70,14 +70,9 @@ impl PersistentEngine {
         }
 
         // A writer that refreshes badges runs inside its own write
-        // transaction, where BEGIN is refused, so the pass nests as a
-        // savepoint there and owns the transaction otherwise.
-        let nested = !self.db.is_autocommit();
-        self.db.execute_batch(if nested {
-            "SAVEPOINT veloq_indicators"
-        } else {
-            "BEGIN"
-        })?;
+        // transaction, so the pass nests as a savepoint there and owns the
+        // transaction otherwise.
+        super::begin_write_txn(&self.db)?;
         let written = (|| -> SqlResult<usize> {
             let tx = &self.db;
             match only_section {
@@ -128,19 +123,11 @@ impl PersistentEngine {
         })();
         let section_count = match written {
             Ok(count) => {
-                self.db.execute_batch(if nested {
-                    "RELEASE SAVEPOINT veloq_indicators"
-                } else {
-                    "COMMIT"
-                })?;
+                super::commit_write_txn(&self.db)?;
                 count
             }
             Err(error) => {
-                let _ = self.db.execute_batch(if nested {
-                    "ROLLBACK TO SAVEPOINT veloq_indicators; RELEASE SAVEPOINT veloq_indicators"
-                } else {
-                    "ROLLBACK"
-                });
+                super::rollback_write_txn(&self.db);
                 return Err(error);
             }
         };
@@ -295,7 +282,9 @@ impl PersistentEngine {
 
         let mut total = 0;
 
-        // For each (section, direction, sport) group: traversals ordered by date.
+        // For each (section, direction, sport) group: traversals ordered by date,
+        // then by id, so rides that started at the same second are judged in an
+        // order no restore or arrival can change.
         // Same completeness filter as the pair query above so the per-traversal
         // best matches what `get_section_performances_filtered` produces.
         let traversal_sql = format!(
@@ -311,7 +300,7 @@ impl PersistentEngine {
                AND sa.lap_time IS NOT NULL
                AND sa.direction != 'partial'
                AND ({complete})
-             ORDER BY a.start_date ASC"
+             ORDER BY a.start_date ASC, a.id ASC"
         );
         let mut traversal_stmt = tx.prepare(&traversal_sql)?;
 
@@ -471,6 +460,28 @@ impl PersistentEngine {
     /// Missing lap times remain eligible for later streams. Missing sensor means
     /// are eligible when their series exists. Returns the number of rows updated.
     fn backfill_null_lap_times(&self) -> SqlResult<usize> {
+        // A lap whose series a retention prune removed takes the means kept
+        // before it.
+        self.db.execute(
+            "UPDATE section_activities SET
+                avg_hr = COALESCE(avg_hr, (SELECT k.avg_hr FROM kept_lap_means k
+                    WHERE k.activity_id = section_activities.activity_id
+                      AND k.direction = section_activities.direction
+                      AND k.start_index = section_activities.start_index
+                      AND k.end_index = section_activities.end_index)),
+                avg_power = COALESCE(avg_power, (SELECT k.avg_power FROM kept_lap_means k
+                    WHERE k.activity_id = section_activities.activity_id
+                      AND k.direction = section_activities.direction
+                      AND k.start_index = section_activities.start_index
+                      AND k.end_index = section_activities.end_index))
+             WHERE (avg_hr IS NULL OR avg_power IS NULL)
+               AND EXISTS (SELECT 1 FROM kept_lap_means k
+                    WHERE k.activity_id = section_activities.activity_id
+                      AND k.direction = section_activities.direction
+                      AND k.start_index = section_activities.start_index
+                      AND k.end_index = section_activities.end_index)",
+            [],
+        )?;
         struct PortionRow {
             section_id: String,
             activity_id: String,
@@ -583,7 +594,7 @@ impl PersistentEngine {
 
         // One commit for the pass: each row on its own is its own fsync under
         // the engine write lock, and a library has thousands of them.
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         let mut updated = 0usize;
         {
             // COALESCE so a column already filled is never rewritten: the row
@@ -1127,3 +1138,91 @@ mod tests {
 #[cfg(test)]
 #[path = "tests/indicators_backfill.rs"]
 mod backfill_tests;
+
+#[cfg(test)]
+mod same_start_tests {
+    use rusqlite::params;
+
+    use super::PersistentEngine;
+    use super::tests::engine_with_null_laps;
+
+    /// The section `s0` passed by `a1` a day early in 100 s, then by two rides
+    /// that started at the same second, whose traversals are stored in the
+    /// order given. One rides the section in 100 s, the other in 90 s.
+    fn same_start_library(stored_order: [(&str, f64); 2]) -> PersistentEngine {
+        let engine = engine_with_null_laps(1);
+        engine
+            .db
+            .execute(
+                "UPDATE section_activities SET lap_time = 100.0, distance_meters = 400.0
+                 WHERE activity_id = 'a1'",
+                [],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "UPDATE activities SET start_date = 1000 WHERE id = 'a1'",
+                [],
+            )
+            .unwrap();
+        for (id, lap) in stored_order {
+            engine
+                .db
+                .execute(
+                    "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng,
+                        start_date)
+                     VALUES (?1, 'Ride', 46.2, 46.21, 7.3, 7.31, 90000)",
+                    params![id],
+                )
+                .unwrap();
+            engine
+                .db
+                .execute(
+                    "INSERT INTO section_activities (section_id, activity_id, direction,
+                        start_index, end_index, distance_meters, lap_time)
+                     VALUES ('s0', ?1, 'same', 1, 8, 400.0, ?2)",
+                    params![id, lap],
+                )
+                .unwrap();
+        }
+        engine.recompute_indicators_for_section("s0").unwrap();
+        engine
+    }
+
+    fn badges(engine: &PersistentEngine) -> Vec<(String, String, i64)> {
+        let mut statement = engine
+            .db
+            .prepare(
+                "SELECT activity_id, indicator_type, trend FROM activity_indicators
+                 ORDER BY activity_id, indicator_type",
+            )
+            .unwrap();
+        statement
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    /// Scenario: two rides start at the same second, as an import and its
+    /// upstream copy can, and a restore stores their traversals in another
+    /// order than the library they were backed up from.
+    ///
+    /// Expected behaviour: the rides are judged in start order and then by
+    /// id, so the trend and record badges are the same whichever row was
+    /// stored first.
+    #[test]
+    fn rides_with_the_same_start_take_the_same_badges_in_any_stored_order() {
+        let by_id = same_start_library([("b-even", 100.0), ("b-fast", 90.0)]);
+        let reversed = same_start_library([("b-fast", 90.0), ("b-even", 100.0)]);
+
+        assert_eq!(badges(&reversed), badges(&by_id));
+        assert!(
+            !badges(&by_id)
+                .iter()
+                .any(|(id, kind, _)| id == "b-even" && kind == "section_trend"),
+            "judged by id, the even ride meets only the first ride's 100 s and holds level"
+        );
+    }
+}

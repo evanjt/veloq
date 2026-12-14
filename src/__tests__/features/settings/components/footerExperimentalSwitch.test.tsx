@@ -23,10 +23,7 @@ jest.mock('@/shared/storage', () => ({
   setSetting: jest.fn(async () => {}),
 }));
 
-function withEngine(examples: {
-  efficiencyTrendSectionId?: string;
-  sectionCorrelationSectionId?: string;
-}) {
+function withEngine(examples: { sectionCorrelationSectionId?: string }) {
   (settings.getExperimentalExamples as jest.Mock).mockReturnValue(examples);
 }
 
@@ -101,12 +98,10 @@ describe('footerExperimentalSwitch', () => {
     });
 
     it('links each feature to the section the engine names, and the Garmin page', async () => {
-      withEngine({ efficiencyTrendSectionId: 'sec-eff', sectionCorrelationSectionId: 'sec-corr' });
+      withEngine({ sectionCorrelationSectionId: 'sec-corr' });
       const screen = await renderPage();
 
-      await fireEvent.press(await screen.findByTestId('experimental-link-efficiencyTrends'));
-      expect(navigateTo).toHaveBeenLastCalledWith('/section/sec-eff');
-      await fireEvent.press(screen.getByTestId('experimental-link-sectionCorrelations'));
+      await fireEvent.press(await screen.findByTestId('experimental-link-sectionCorrelations'));
       expect(navigateTo).toHaveBeenLastCalledWith('/section/sec-corr');
       await fireEvent.press(screen.getByTestId('experimental-link-garminUpdate'));
       expect(navigateTo).toHaveBeenLastCalledWith('/garmin-connector');
@@ -115,12 +110,11 @@ describe('footerExperimentalSwitch', () => {
     });
 
     vaultIt('says so, with no link, for a feature the library has no example of', async () => {
-      withEngine({ sectionCorrelationSectionId: 'sec-corr' });
+      withEngine({});
       const screen = await renderPage();
 
-      expect(await screen.findByTestId('experimental-no-example-efficiencyTrends')).toBeTruthy();
-      expect(screen.queryByTestId('experimental-link-efficiencyTrends')).toBeNull();
-      expect(screen.getByTestId('experimental-link-sectionCorrelations')).toBeTruthy();
+      expect(await screen.findByTestId('experimental-no-example-sectionCorrelations')).toBeTruthy();
+      expect(screen.queryByTestId('experimental-link-sectionCorrelations')).toBeNull();
     });
 
     it('shows every switch off until tapped, and turns one on without touching the others', async () => {
@@ -137,7 +131,8 @@ describe('footerExperimentalSwitch', () => {
         expect(useDebugStore.getState().experimentalFeatures).toEqual({ climbingBests: true })
       );
       expect(
-        screen.getByTestId('experimental-switch-efficiencyTrends').props.accessibilityState.checked
+        screen.getByTestId('experimental-switch-sectionCorrelations').props.accessibilityState
+          .checked
       ).toBe(false);
     });
   });

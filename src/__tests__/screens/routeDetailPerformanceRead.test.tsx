@@ -451,7 +451,7 @@ const efficiencyPoint = (date: number, ratio: number) => ({
   date,
   paceSecsPerKm: 300,
   avgHr: 150,
-  hrPaceRatio: ratio,
+  hrAtReferencePace: ratio,
 });
 
 const mockEfficiencyTrends: Record<string, unknown> = {
@@ -460,7 +460,8 @@ const mockEfficiencyTrends: Record<string, unknown> = {
     sectionName: 'Heath Loop',
     sportType: 'Ride',
     points: [efficiencyPoint(1, 450), efficiencyPoint(2, 440), efficiencyPoint(3, 430)],
-    trendSlope: -10,
+    hrChangeIntervalBpm: 2,
+    effortsNeeded: 0,
     direction: 1,
     hrChangeBpm: -4,
     effortCount: 3,
@@ -961,10 +962,8 @@ describe('routeDetailPerformanceRead', () => {
     });
 
     vaultIt('draws the efficiency card from the read, for the sport on screen', async () => {
-      // The card is experimental, drawn only with the developer switch on.
       useDebugStore.setState({
         experimentalFeatures: {
-          efficiencyTrends: true,
           sectionCorrelations: true,
           garminUpdate: true,
         },
@@ -1114,6 +1113,8 @@ describe('routeDetailPerformanceRead', () => {
             familySize: 0,
             strength: 'none',
             largestN: 0,
+            reading: 'none',
+            demoted: false,
           },
         ],
         correlationFloor: 8,
@@ -1137,7 +1138,6 @@ describe('routeDetailPerformanceRead', () => {
       // The wellness card is experimental, drawn only with the developer switch on.
       useDebugStore.setState({
         experimentalFeatures: {
-          efficiencyTrends: true,
           sectionCorrelations: true,
           garminUpdate: true,
         },

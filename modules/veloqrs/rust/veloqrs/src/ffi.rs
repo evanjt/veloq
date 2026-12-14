@@ -199,13 +199,7 @@ pub fn validate_backup_database(path: String) -> Result<FfiBackupValidation, cra
         .flatten()
         .unwrap_or_else(|| "0".to_string());
 
-    let athlete_id: Option<String> = conn
-        .query_row(
-            "SELECT value FROM settings WHERE key = '__athlete_id'",
-            [],
-            |row| row.get(0),
-        )
-        .ok();
+    let athlete_id = crate::persistence::library::identity::backup_account(&conn);
 
     let activity_count: i64 = conn
         .query_row("SELECT COUNT(*) FROM activities", [], |row| row.get(0))
@@ -445,7 +439,7 @@ pub fn is_elevation_backfill_paused() -> bool {
 ///
 /// Read by [`get_routes_status_data`], which is what TypeScript polls.
 pub fn get_elevation_backfill_remaining() -> Result<u32, crate::VeloqError> {
-    let remaining = crate::objects::error::with_reader(|conn| {
+    let remaining = crate::error::with_reader(|conn| {
         crate::net::elevation_backfill::pooled_elevation_backfill_remaining(conn)
     })?
     .map_err(|e| crate::VeloqError::database(format!("{}", e)))?;
@@ -625,7 +619,7 @@ pub fn get_routes_status_data() -> FfiRoutesStatusData {
         if stream.phase == crate::net::stream_backfill::STREAM_PHASE_FETCHING {
             (None, None)
         } else {
-            match crate::objects::error::with_reader(crate::net::stream_backfill::queue_estimate) {
+            match crate::error::with_reader(crate::net::stream_backfill::queue_estimate) {
                 Ok(Ok((owed, bytes))) => (
                     Some(owed.try_into().unwrap_or(u32::MAX)),
                     Some(bytes as f64),

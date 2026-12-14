@@ -69,7 +69,7 @@ vaultIt.each([
   ['an array parameter', '    weekStarts: Array<bigint>,'],
   ['an optional parameter', '    pairedEventId: bigint | undefined,'],
   ['a return', '  streamStoreBytes(): bigint /*throws*/ {'],
-  ['a return after a throws marker', '  streamRetentionDays() /*throws*/ : bigint;'],
+  ['a return after a throws marker', '  streamStoreBytes() /*throws*/ : bigint;'],
   ['a return on its own line', '): bigint {'],
   ['an async return', '  getCacheSize(asyncOpts_?: { signal: AbortSignal }): Promise<bigint>;'],
 ])('fails %s lifted as bigint', (_shape, line) => {

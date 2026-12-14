@@ -1,4 +1,4 @@
-use super::error::{VeloqError, with_engine, with_reader};
+use crate::error::{VeloqError, with_engine, with_reader};
 use crate::init_logging;
 use crate::persistence::schema_info;
 use crate::persistence::{NAME_TRANSLATIONS, PERSISTENT_ENGINE, PersistentEngineStats};
@@ -247,6 +247,16 @@ pub fn pack_manifest_name(seal: FfiSeal) -> Result<String, VeloqError> {
     ))
 }
 
+/// The name of the wellness object the library sealed under `seal` keeps at a
+/// carrier, which a restore lists to find it.
+#[uniffi::export]
+pub fn wellness_object_name(seal: FfiSeal) -> Result<String, VeloqError> {
+    let sealing = crate::persistence::seal::Sealing::try_from(seal)?;
+    Ok(crate::persistence::seal::pack::wellness_name(
+        &sealing.key_id,
+    ))
+}
+
 /// The same data key under a new recovery key. Archives sealed before still
 /// open with the old one; the next archive carries the new wrap.
 #[uniffi::export]
@@ -397,6 +407,13 @@ static PACK_BACKUP_IN_FLIGHT: std::sync::atomic::AtomicBool =
 static PACK_BACKUP_RUN: std::sync::Mutex<StoppableRun<std::sync::atomic::AtomicBool>> =
     std::sync::Mutex::new(None);
 
+static WELLNESS_BACKUP_IN_FLIGHT: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// The running wellness run, for `cancel_run` to find.
+static WELLNESS_BACKUP_RUN: std::sync::Mutex<StoppableRun<std::sync::atomic::AtomicBool>> =
+    std::sync::Mutex::new(None);
+
 /// Run ids for every kind `cancel_run` reaches, so an id never names a run of
 /// another kind. Zero is never handed out.
 static NEXT_STOPPABLE_RUN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -460,9 +477,11 @@ pub(crate) fn cancel_stoppable_run(run: u64) -> bool {
         latch.store(true, std::sync::atomic::Ordering::SeqCst);
         return true;
     }
-    if let Some((_, latch)) = running(&PACK_BACKUP_RUN).filter(|(held, _)| *held == run) {
-        latch.store(true, std::sync::atomic::Ordering::SeqCst);
-        return true;
+    for slot in [&PACK_BACKUP_RUN, &WELLNESS_BACKUP_RUN] {
+        if let Some((_, latch)) = running(slot).filter(|(held, _)| *held == run) {
+            latch.store(true, std::sync::atomic::Ordering::SeqCst);
+            return true;
+        }
     }
     crate::persistence::cutover::cancel_cutover_run(run)
 }
@@ -972,6 +991,108 @@ impl VeloqEngine {
             .map_err(job_error)
     }
 
+    /// Seal the library's wellness rows into one object in `staging_dir`, and
+    /// resolve with what was staged.
+    ///
+    /// `chosen` is the athlete's choice of the wellness scope: without it
+    /// nothing is read or staged. The object is staged again only when its
+    /// rows or key changed since the last run. Off the JS thread, on a
+    /// connection of its own. A stopped run answers `Cancelled`, stages
+    /// nothing and leaves the state as it was.
+    async fn run_wellness_backup(
+        &self,
+        staging_dir: String,
+        seal: FfiSeal,
+        chosen: bool,
+    ) -> Result<crate::persistence::seal::wellness::WellnessRun, VeloqError> {
+        let seal = crate::persistence::seal::Sealing::try_from(seal)?;
+        let slot = InFlight::claim(
+            &WELLNESS_BACKUP_IN_FLIGHT,
+            "A wellness backup is already running",
+        )?;
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let run = RunSlot::open(&WELLNESS_BACKUP_RUN, std::sync::Arc::clone(&cancel));
+        let install = crate::persistence::engine_install();
+        let db_path = with_reader(|conn| conn.path().map(str::to_string))?
+            .filter(|path| !path.is_empty())
+            .ok_or(VeloqError::NotInitialized)?;
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                let outcome = crate::persistence::seal::wellness::run_wellness_backup_at(
+                    &db_path,
+                    std::path::Path::new(&staging_dir),
+                    &seal,
+                    chosen,
+                    &|| {
+                        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                            Some(crate::persistence::export::JOB_CANCELLED.to_string())
+                        } else if crate::persistence::engine_install() != install {
+                            Some("The library was wiped while the backup ran".to_string())
+                        } else {
+                            None
+                        }
+                    },
+                );
+                drop(run);
+                drop(slot);
+                outcome
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("Backup thread died without a result: {e}")))
+            .map_err(job_error)
+    }
+
+    /// Write back the wellness rows of the sealed object at `path`, each
+    /// replacing a row of the same key, and resolve the days they hold.
+    /// Answers the rows written. An object that does not authenticate is
+    /// refused whole and writes nothing. Off the JS thread, on a connection of
+    /// its own.
+    async fn import_wellness(&self, path: String, seal: FfiSeal) -> Result<u32, VeloqError> {
+        let seal = crate::persistence::seal::Sealing::try_from(seal)?;
+        let db_path = with_reader(|conn| conn.path().map(str::to_string))?
+            .filter(|path| !path.is_empty())
+            .ok_or(VeloqError::NotInitialized)?;
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+                let conn = crate::persistence::seal::pack_run::open_run_connection(&db_path)?;
+                let written =
+                    crate::persistence::seal::wellness::restore_wellness(&conn, &bytes, &seal.dek)?;
+                crate::persistence::seal::wellness::resolve_restored(&conn)?;
+                Ok::<u32, String>(written)
+            })
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
+            .map_err(VeloqError::database)
+    }
+
+    /// Place the rows of the sealed activity object at `path` (the recorded
+    /// strength sessions, their sets and their heart rate) after the record
+    /// they were written with. Answers the rows placed. An object that does
+    /// not authenticate is refused whole and writes nothing. Off the JS
+    /// thread.
+    async fn import_activity_object(&self, path: String, seal: FfiSeal) -> Result<u32, VeloqError> {
+        let seal = crate::persistence::seal::Sealing::try_from(seal)?;
+        let payload = crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+                crate::persistence::seal::activity::read_activity(&bytes, &seal.dek)
+            })
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
+            .map_err(VeloqError::database)?;
+        refuse_another_signed_in_athlete(payload.athlete_id.as_deref())?;
+        let _writer = claim_record_restore()?;
+        let result = crate::persistence::with_persistent_engine_blocking(move |engine| {
+            engine.restore_activity_payload(payload)
+        })
+        .await
+        .ok_or(VeloqError::NotInitialized)?
+        .map_err(VeloqError::database)?;
+        crate::objects::observer::notify(crate::objects::observer::Announcement::ActivitiesStored);
+        Ok(result.placed)
+    }
+
     /// Import the zip at `path`, whatever the athlete exported or backed up.
     /// A library export restores its record and stores each ride under the
     /// key it was packed with. A sealed one needs `secret`, a missing or wrong
@@ -1177,10 +1298,10 @@ impl VeloqEngine {
         with_reader(crate::net::import::repair::packs_owed_repair)?.map_err(VeloqError::database)
     }
 
-    /// Record that the destinations in `took` hold a staged pack object, and
-    /// mark its month carried once no destination in `missed`, the others the
-    /// run reached, lacks it. `name` is the object's name as the pack run
-    /// staged it.
+    /// Record that the destinations in `took` hold a staged object, and mark
+    /// it carried once no destination in `missed`, the others the run reached,
+    /// lacks it: a pack's month, or the wellness object. `name` is the
+    /// object's name as the run staged it.
     fn mark_pack_carried(
         &self,
         name: String,
@@ -1189,9 +1310,11 @@ impl VeloqEngine {
     ) -> Result<(), VeloqError> {
         crate::persistence::settings_conn::with_settings_conn(|conn| {
             crate::persistence::seal::pack_run::mark_pack_carried(conn, &name, &took, &missed)
+                .map_err(|error| error.to_string())?;
+            crate::persistence::seal::wellness::mark_wellness_carried(conn, &name, &took, &missed)
         })
         .ok_or(VeloqError::NotInitialized)?
-        .map_err(|error| VeloqError::database(error.to_string()))
+        .map_err(VeloqError::database)
     }
 
     /// Restore the damaged or lost tracks and series of the rides the sealed
@@ -1255,7 +1378,8 @@ impl VeloqEngine {
     fn get_backup_metadata(&self) -> Result<String, VeloqError> {
         with_engine(|e| {
             let stats = e.stats()?;
-            let athlete_id: Option<String> = e.get_setting("__athlete_id").ok().flatten();
+            let athlete_id: Option<String> =
+                crate::persistence::library::identity::backup_account(&e.db);
             let schema_version = schema_info::get(&e.db, "schema_version")
                 .ok()
                 .flatten()
@@ -1522,6 +1646,7 @@ mod tests {
                 [id],
             )
             .expect("body");
+            crate::persistence::streams::connect_intervals_holding_synced_rows(&e.db);
         })
         .expect("engine");
     }
@@ -1920,9 +2045,9 @@ mod tests {
         let dated = check(dated_path.to_str().unwrap().to_string());
         let other = check(zip("athlete-2", 1));
         let newer = check(zip("athlete-1", 2));
-        with_persistent_engine(|e| e.set_setting("__athlete_id", "athlete-3").unwrap());
+        with_persistent_engine(|e| e.sign_in_for_test("athlete-3").unwrap());
         let held_by_another = check(zip("athlete-1", 1));
-        with_persistent_engine(|e| e.set_setting("__athlete_id", "athlete-1").unwrap());
+        with_persistent_engine(|e| e.sign_in_for_test("athlete-1").unwrap());
         let unreadable_path = tmp.path().join("unreadable.zip");
         let unreadable_payload = serde_json::from_value(serde_json::json!({
             "version": 1,
@@ -2728,10 +2853,9 @@ mod tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(5));
         };
-        let screen =
-            crate::objects::error::with_reader(crate::persistence::screens::backup_screen_data)
-                .expect("reader")
-                .expect("backup screen");
+        let screen = crate::error::with_reader(crate::persistence::screens::backup_screen_data)
+            .expect("reader")
+            .expect("backup screen");
         assert_eq!(
             screen.record_backup_run,
             Some(run),

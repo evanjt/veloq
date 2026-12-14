@@ -3,15 +3,23 @@
  * a DNS black hole or a sustained 5xx leaves every sync failing while the app
  * looks merely empty, because the engine's `lastError` had no renderer.
  *
- * Expected behaviour: the hook reports that error and the engine's own time of
- * the last clean sync, and writes nothing itself.
+ * Expected behaviour: the hook reports the sources that failed, from the
+ * engine's sum of the library's sources, and the engine's own time of the last
+ * clean sync, and writes nothing itself.
  */
 
 import { renderHook } from '@testing-library/react-native';
 
 import { getEngine } from '@/shared/native/engine';
 import { useSyncHealth } from '@/shared/native/useSyncHealth';
-import { SyncState, type SyncStatus } from 'veloqrs';
+import {
+  FfiSourceKind,
+  FfiSyncErrorReason,
+  SyncState,
+  settings,
+  type FfiLibraryState,
+  type SyncStatus,
+} from 'veloqrs';
 
 jest.mock('@/shared/native/engine', () => ({
   isEngineReady: () => true,
@@ -19,6 +27,7 @@ jest.mock('@/shared/native/engine', () => ({
 }));
 
 let mockStatus: SyncStatus | null = null;
+let mockState: FfiLibraryState | undefined;
 jest.mock('@/shared/native/useSyncStatus', () => ({
   useSyncLastError: () => mockStatus?.lastError,
   useSyncLastErrorReason: () => mockStatus?.lastErrorReason ?? null,
@@ -50,13 +59,19 @@ describe('useSyncHealth', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockStatus = null;
-    mockGetEngine.mockReturnValue({ setSetting } as unknown as ReturnType<typeof getEngine>);
+    mockState = undefined;
+    jest.mocked(settings.getLibraryState).mockImplementation(() => mockState);
+    mockGetEngine.mockReturnValue({
+      setSetting,
+      subscribe: () => () => {},
+    } as unknown as ReturnType<typeof getEngine>);
   });
 
   vaultIt('reports nothing for a null status', async () => {
     const { result } = await renderHook(() => useSyncHealth());
 
-    expect(result.current.lastError).toBeNull();
+    expect(result.current.failed).toEqual([]);
+    expect(result.current.pausedUntilMs).toBeNull();
     expect(result.current.lastSuccessAt).toBeNull();
   });
 
@@ -107,10 +122,16 @@ describe('useSyncHealth', () => {
       lastError: 'HTTP 503',
       lastSuccessAt: '2026-08-01T10:00:00.000Z',
     });
+    mockState = {
+      running: false,
+      failed: [{ kind: FfiSourceKind.Garmin, reason: FfiSyncErrorReason.Unauthorized }],
+    };
 
     const { result } = await renderHook(() => useSyncHealth());
 
-    expect(result.current.lastError).toBe('HTTP 503');
+    expect(result.current.failed).toEqual([
+      { kind: FfiSourceKind.Garmin, reason: FfiSyncErrorReason.Unauthorized },
+    ]);
     expect(result.current.lastSuccessAt).toBe('2026-08-01T10:00:00.000Z');
   });
 });

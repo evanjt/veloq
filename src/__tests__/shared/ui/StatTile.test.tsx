@@ -36,6 +36,13 @@ jest.mock('react-i18next', () =>
 
 let mockIsDark = false;
 
+let mockOrigin = { intervals: true, garmin: false };
+
+jest.mock('@/shared/app/source/useLibraryOrigin', () => ({
+  ...jest.requireActual('@/shared/app/source/useLibraryOrigin'),
+  useLibraryOrigin: () => mockOrigin,
+}));
+
 const flat = (node: { props: { style?: unknown } }): Record<string, unknown> =>
   (StyleSheet.flatten(node.props.style as never) as Record<string, unknown>) ?? {};
 
@@ -310,6 +317,22 @@ vaultDescribe('StatTileDecoupling', () => {
       const view = await render(<DecouplingChart source={SOURCE} />);
 
       expect(view.queryByText('stats.aerobicDecoupling')).toBeNull();
+    });
+
+    it('credits intervals.icu for the figure in a library with an intervals.icu account', async () => {
+      mockOrigin = { intervals: true, garmin: false };
+      const view = await render(<DecouplingChart source={SOURCE} />);
+
+      expect(view.getByText('stats.decouplingProvenance')).toBeTruthy();
+      expect(view.queryByText('stats.decouplingProvenanceVeloq')).toBeNull();
+    });
+
+    it('credits Veloq for the figure in a library with no intervals.icu rows', async () => {
+      mockOrigin = { intervals: false, garmin: true };
+      const view = await render(<DecouplingChart source={SOURCE} />);
+
+      expect(view.getByText('stats.decouplingProvenanceVeloq')).toBeTruthy();
+      expect(view.queryByText('stats.decouplingProvenance')).toBeNull();
     });
   });
 

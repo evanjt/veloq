@@ -41,6 +41,41 @@ jest.mock('@/shared/ui/dialog', () => ({
   confirmAction: (options: unknown) => mockConfirm(options),
 }));
 
+jest.mock('@/shared/ui/ContextMenu', () => {
+  const { Pressable, View } = require('react-native');
+  return {
+    MenuPopup: ({
+      visible,
+      entries,
+      onDismiss,
+      closeOnSelect,
+      children,
+    }: {
+      visible: boolean;
+      entries: { key: string; testID: string; onPress: () => void }[];
+      onDismiss: () => void;
+      closeOnSelect: boolean;
+      children: React.ReactNode;
+    }) => (
+      <View>
+        {children}
+        {visible
+          ? entries.map((entry) => (
+              <Pressable
+                key={entry.key}
+                testID={entry.testID}
+                onPress={() => {
+                  if (closeOnSelect) onDismiss();
+                  entry.onPress();
+                }}
+              />
+            ))
+          : null}
+      </View>
+    ),
+  };
+});
+
 jest.mock('@/features/strength', () => {
   const { Pressable, Text } = require('react-native');
   return {
@@ -80,6 +115,11 @@ jest.mock('@/shared/app/navigation', () => ({
   navigateTo: jest.fn(),
 }));
 
+const mockOpenSheet = jest.fn();
+jest.mock('@/shared/app/sheetRequest', () => ({
+  useSheetOpener: () => mockOpenSheet,
+}));
+
 const mockShowNotice = jest.fn();
 jest.mock('@/shared/ui/Notice', () => ({
   NOTICE_LONG_MS: 8000,
@@ -112,10 +152,12 @@ interface TestSet {
   durationSecs?: number;
   warmUp: boolean;
   done: boolean;
+  needsValue?: boolean;
+  workingNo?: number;
 }
 
 function set(reps: number, weightKg: number, done = false): TestSet {
-  return { reps, weightKg, displayWeight: weightKg, warmUp: false, done };
+  return { reps, weightKg, displayWeight: weightKg, warmUp: false, done, needsValue: false };
 }
 
 function exercise(displayName: string, sets: TestSet[], extra: Record<string, unknown> = {}) {
@@ -126,6 +168,8 @@ function exercise(displayName: string, sets: TestSet[], extra: Record<string, un
     displayName,
     equipment: 'barbell',
     oneSided: false,
+    weighted: true,
+    timed: false,
     sets,
     ...extra,
   };
@@ -174,6 +218,7 @@ function answerNextEditWith(next: FfiLiveStrengthSession, prefilledDaysAgo?: num
   strength.editLiveStrengthSession.mockReturnValueOnce({
     session: next,
     prefilledDaysAgo,
+    carriedTo: [],
   });
 }
 
@@ -366,13 +411,14 @@ describe('the session screen', () => {
       ])
     );
 
+    fireEvent.press(screen.getByTestId('strength-set-0-1-chip'));
     fireEvent.press(screen.getByTestId('strength-set-0-1-add'));
 
     expect(editsSent()).toEqual([{ kind: 'AddSet', exercise: 0, set: 1 }]);
     expect(screen.getByTestId('strength-set-0-3')).toBeTruthy();
   });
 
-  it("draws the engine's flow-down result when a set's reps are stepped down", () => {
+  it("draws the engine's flow-down result in the reps of every set it changed", () => {
     renderRecorder();
     answerNextEditWith(
       session([
@@ -381,79 +427,142 @@ describe('the session screen', () => {
       ])
     );
 
-    fireEvent.press(screen.getByTestId('strength-set-0-0-reps-minus'));
+    fireEvent.press(screen.getByTestId('strength-set-0-1-chip'));
+    fireEvent.press(screen.getByTestId('strength-set-0-1-select'));
 
-    expect(editsSent()).toEqual([{ kind: 'StepReps', exercise: 0, set: 0, value: -1 }]);
-    expect(screen.getByTestId('strength-set-0-0-reps-value').props.accessibilityValue.text).toBe(
-      '19'
-    );
-    expect(screen.getByTestId('strength-set-0-1-reps-value').props.accessibilityValue.text).toBe(
-      '19'
-    );
-    expect(screen.getByTestId('strength-set-0-2-reps-value').props.accessibilityValue.text).toBe(
-      '10'
-    );
+    expect(screen.getByTestId('strength-set-0-0-reps').props.accessibilityLabel).toContain('19');
+    expect(screen.getByTestId('strength-set-0-1-reps').props.accessibilityLabel).toContain('19');
+    expect(screen.getByTestId('strength-set-0-2-reps').props.accessibilityLabel).toContain('10');
   });
 
-  it('steps weight up and down through the engine', () => {
-    renderRecorder();
-    answerNextEditWith(BENCH_AND_ROW);
-    answerNextEditWith(BENCH_AND_ROW);
-
-    fireEvent.press(screen.getByTestId('strength-set-0-0-weight-plus'));
-    fireEvent.press(screen.getByTestId('strength-set-1-0-weight-minus'));
-
-    expect(editsSent()).toEqual([
-      { kind: 'StepWeight', exercise: 0, set: 0, value: 1 },
-      { kind: 'StepWeight', exercise: 1, set: 0, value: -1 },
-    ]);
-  });
-
-  it('reads a pound athlete in pounds and sends a typed weight as the athlete entered it', () => {
+  it('reads a pound athlete in pounds', () => {
     const pounds = session([exercise('Bench Press', [{ ...set(20, 40), displayWeight: 88.2 }])], {
       weightUnit: 1,
     });
     strength.getLiveStrengthSession.mockReturnValue(pounds);
     renderRecorder();
-    answerNextEditWith(pounds);
 
-    expect(screen.getByTestId('strength-set-0-0-weight-value').props.accessibilityValue.text).toBe(
+    expect(screen.getByTestId('strength-set-0-0-weight-text').props.children).toBe(
       'strength.recorder.weightLb:88.2'
     );
-
-    fireEvent.press(screen.getByTestId('strength-set-0-0-weight-open-keypad'));
-    fireEvent.changeText(screen.getByTestId('strength-set-0-0-weight-entry'), '135');
-    fireEvent.press(screen.getByTestId('strength-set-0-0-weight-confirm'));
-
-    expect(editsSent()).toEqual([{ kind: 'SetWeightEntered', exercise: 0, set: 0, value: 135 }]);
-    expect(screen.queryByTestId('strength-set-0-0-weight-entry')).toBeNull();
   });
 
-  it('refuses a typed weight that is not a number and sends nothing', () => {
+  it('draws no weight stepper on a set, and an unweighted lift reads BW and opens the editor on weight', async () => {
+    const situps = session([
+      exercise('Sit Up', [set(15, 0)], { weighted: false, equipment: 'bodyweight' }),
+    ]);
+    strength.getLiveStrengthSession.mockReturnValue(situps);
     renderRecorder();
+    mockOpenSheet.mockResolvedValueOnce(true);
 
-    fireEvent.press(screen.getByTestId('strength-set-0-0-weight-open-keypad'));
-    fireEvent.changeText(screen.getByTestId('strength-set-0-0-weight-entry'), 'abc');
-    fireEvent.press(screen.getByTestId('strength-set-0-0-weight-confirm'));
+    expect(screen.queryByTestId('strength-set-0-0-weight-plus')).toBeNull();
+    expect(screen.queryByTestId('strength-set-0-0-reps-plus')).toBeNull();
+    expect(screen.getByTestId('strength-set-0-0-weight-text').props.children).toBe(
+      'strength.recorder.bodyweightShort'
+    );
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-set-0-0-weight'));
+    });
 
-    expect(editsSent()).toEqual([]);
-    expect(screen.getByTestId('strength-set-0-0-weight-entry')).toBeTruthy();
+    expect(mockOpenSheet).toHaveBeenCalledWith('sheets/strength-set', {
+      exercise: 0,
+      set: 0,
+      field: 'weight',
+    });
   });
 
-  it('steps a hold by duration instead of reps', () => {
+  it('opens the set editor on the tapped field and reads the session again when it settles', async () => {
+    strength.getLiveStrengthSession.mockReturnValue(BENCH_AND_ROW);
+    renderRecorder();
+    mockOpenSheet.mockResolvedValueOnce({ kind: 'cancelled' });
+    const reads = strength.getLiveStrengthSession.mock.calls.length;
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-set-0-1-reps'));
+    });
+
+    expect(mockOpenSheet).toHaveBeenCalledWith('sheets/strength-set', {
+      exercise: 0,
+      set: 1,
+      field: 'reps',
+    });
+    expect(strength.getLiveStrengthSession.mock.calls.length).toBeGreaterThan(reads);
+    expect(editsSent()).toEqual([]);
+  });
+
+  it('reads a hold as a duration and opens the editor on time', async () => {
     const hold = session([
-      exercise('Plank', [{ durationSecs: 30, warmUp: false, done: false }], {
+      exercise('Plank', [{ durationSecs: 75, warmUp: false, done: false, needsValue: false }], {
         equipment: 'bodyweight',
+        weighted: false,
+        timed: true,
       }),
     ]);
     strength.getLiveStrengthSession.mockReturnValue(hold);
     renderRecorder();
-    answerNextEditWith(hold);
+    mockOpenSheet.mockResolvedValueOnce(true);
 
-    fireEvent.press(screen.getByTestId('strength-set-0-0-duration-plus'));
+    expect(screen.getByTestId('strength-set-0-0-duration-text').props.children).toBe('1:15');
+    expect(screen.queryByTestId('strength-set-0-0-reps')).toBeNull();
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-set-0-0-duration'));
+    });
 
-    expect(editsSent()).toEqual([{ kind: 'StepDuration', exercise: 0, set: 0, value: 1 }]);
-    expect(screen.queryByTestId('strength-set-0-0-reps-plus')).toBeNull();
+    expect(mockOpenSheet).toHaveBeenCalledWith('sheets/strength-set', {
+      exercise: 0,
+      set: 0,
+      field: 'time',
+    });
+  });
+
+  it('opens the editor instead of ticking a set that needs a value', async () => {
+    const empty = session([
+      exercise('Bench Press', [{ warmUp: false, done: false, needsValue: true }]),
+    ]);
+    strength.getLiveStrengthSession.mockReturnValue(empty);
+    renderRecorder();
+    mockOpenSheet.mockResolvedValueOnce(true);
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-set-0-0-done'));
+    });
+
+    expect(mockOpenSheet).toHaveBeenCalledWith('sheets/strength-set', {
+      exercise: 0,
+      set: 0,
+      field: 'reps',
+    });
+    expect(editsSent()).toEqual([]);
+  });
+
+  it('draws a done set as a checked tick, a next set marked and the rest plain', () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([exercise('Bench Press', [set(20, 40, true), set(20, 40), set(20, 40)])], {
+        currentSet: 1,
+      })
+    );
+    renderRecorder();
+
+    expect(screen.getByTestId('strength-set-0-0-done').props.accessibilityState.checked).toBe(true);
+    const flat = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style) ?? {};
+    expect(flat('strength-set-0-0').opacity).toBeUndefined();
+    expect(flat('strength-set-0-0').backgroundColor).toBe(colors.successBg);
+    expect(flat('strength-set-0-1').backgroundColor).not.toBe(
+      flat('strength-set-0-2').backgroundColor
+    );
+  });
+
+  it('reads a row as one checkbox with its figures', () => {
+    renderRecorder();
+
+    const row = screen.getByTestId('strength-set-0-0');
+    expect(row.props.accessibilityRole).toBe('checkbox');
+    expect(row.props.accessibilityLabel).toContain('Bench Press');
+    expect(row.props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual([
+      'editWeight',
+      'editReps',
+      'setOptions',
+    ]);
   });
 
   it('shows the exercises grouped when the engine answers with a group', () => {
@@ -534,20 +643,22 @@ describe('the session screen', () => {
     renderRecorder();
     answerNextEditWith(BENCH_AND_ROW);
 
+    fireEvent.press(screen.getByTestId('strength-set-0-2-chip'));
     fireEvent.press(screen.getByTestId('strength-set-0-2-select'));
 
     expect(editsSent()).toEqual([{ kind: 'SelectSet', exercise: 0, set: 2 }]);
   });
 
-  it('sets a warm-up and a side from the more menu of a set', () => {
+  it('sets a warm-up and a side from the menu of the set chip of a set', () => {
     const oneArm = session([exercise('Single Arm Row', [set(10, 20)], { oneSided: true })]);
     strength.getLiveStrengthSession.mockReturnValue(oneArm);
     renderRecorder();
     answerNextEditWith(oneArm);
     answerNextEditWith(oneArm);
 
-    fireEvent.press(screen.getByTestId('strength-set-0-0-more'));
+    fireEvent.press(screen.getByTestId('strength-set-0-0-chip'));
     fireEvent.press(screen.getByTestId('strength-set-0-0-warm-up'));
+    fireEvent.press(screen.getByTestId('strength-set-0-0-chip'));
     fireEvent.press(screen.getByTestId('strength-set-0-0-side-left'));
 
     expect(editsSent()).toEqual([
@@ -563,7 +674,7 @@ describe('the session screen', () => {
     answerNextEditWith(BENCH_AND_ROW);
 
     fireEvent.press(screen.getByTestId('strength-exercise-0-rest-plus'));
-    fireEvent.press(screen.getByTestId('strength-set-0-0-more'));
+    fireEvent.press(screen.getByTestId('strength-set-0-0-chip'));
     fireEvent.press(screen.getByTestId('strength-set-0-0-remove'));
     fireEvent.press(screen.getByTestId('strength-exercise-1-remove'));
 
@@ -617,7 +728,7 @@ describe('the session screen', () => {
       throw new Error('no set 9 of exercise 0');
     });
 
-    fireEvent.press(screen.getByTestId('strength-set-0-0-reps-plus'));
+    fireEvent.press(screen.getByTestId('strength-set-0-0-done'));
 
     expect(screen.getByTestId('strength-set-0-2')).toBeTruthy();
     expect(screen.getByText('strength.recorder.refused')).toBeTruthy();
@@ -634,15 +745,23 @@ describe('the session screen', () => {
     expect(screen.getByTestId('strength-start-blank')).toBeTruthy();
   });
 
-  it('opens the review on finish and drops the session once the review is left unsaved', () => {
+  it('leaving the review returns to the workout with every set, and nothing is discarded', () => {
     const view = renderRecorder();
 
     fireEvent.press(screen.getByTestId('strength-finish'));
     expect(screen.getByTestId('strength-review-save')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('strength-review-back'));
+
+    expect(screen.queryByTestId('strength-review-save')).toBeNull();
+    expect(screen.getByTestId('strength-set-0-2')).toBeTruthy();
+    expect(screen.getByTestId('strength-set-1-0')).toBeTruthy();
+    expect(screen.getByTestId('strength-finish')).toBeTruthy();
+    expect(mockConfirm).not.toHaveBeenCalled();
     expect(strength.discardLiveStrengthSession).not.toHaveBeenCalled();
 
     view.unmount();
-    expect(strength.discardLiveStrengthSession).toHaveBeenCalledTimes(1);
+    expect(strength.discardLiveStrengthSession).not.toHaveBeenCalled();
   });
 
   vaultIt(

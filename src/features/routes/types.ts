@@ -188,6 +188,12 @@ export interface Section {
    * every conversion that does not come from the sections page.
    */
   latestIsRecord?: boolean | undefined;
+  /**
+   * What the section's wellness card can say, when the list asked for it:
+   * `found` for a link that clears the correction, `enough` for attempts
+   * enough to tell there is none.
+   */
+  wellnessLink?: string | null | undefined;
   /** Eligible recent section trend: positive is faster, negative is slower. */
   trend?: number | null | undefined;
 }

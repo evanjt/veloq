@@ -27,8 +27,8 @@ export const SHEET_FOOT_ROW_HEIGHT = typography.caption.lineHeight;
 export const SHEET_FOOT_SLOP = slopToMinTapTarget(SHEET_FOOT_ROW_HEIGHT);
 /** The sport chip row's height: a tap target tall, the period button inside it. */
 const SHEET_CHIP_ROW_HEIGHT = minTapTarget;
-/** The credit line: one micro line with its own vertical padding. */
-const SHEET_CREDIT_HEIGHT = typography.micro.lineHeight + 2 * spacing.xxs;
+/** The credit line: one caption line with its own vertical padding. */
+const SHEET_CREDIT_HEIGHT = typography.caption.lineHeight + 2 * spacing.xxs;
 
 /**
  * The lowered sheet's height at the default font for a screen whose bottom clearance is

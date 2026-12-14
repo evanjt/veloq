@@ -19,6 +19,7 @@ scripts/baselines/local-card-surface-baseline.json merge=ratchet-baseline
 scripts/baselines/rgba-baseline.json merge=ratchet-baseline
 scripts/baselines/roleless-pressable-baseline.json merge=ratchet-baseline
 scripts/baselines/row-chevron-baseline.json merge=ratchet-baseline
+scripts/baselines/rust-file-size-baseline.json merge=ratchet-baseline
 scripts/baselines/settings-card-baseline.json merge=ratchet-baseline
 scripts/baselines/shared-feature-imports-baseline.json merge=ratchet-baseline
 scripts/baselines/single-line-text-baseline.json merge=ratchet-baseline

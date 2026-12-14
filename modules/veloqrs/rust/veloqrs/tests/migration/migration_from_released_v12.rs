@@ -469,7 +469,8 @@ fn every_upgraded_activity_carries_the_server_id_it_was_keyed_by() {
     assert_eq!(
         count(
             &conn,
-            "SELECT count(*) FROM activities WHERE intervals_id IS NULL"
+            "SELECT count(*) FROM activities a WHERE NOT EXISTS (
+                 SELECT 1 FROM ride_sources s WHERE s.activity_id = a.id AND s.kind = 'intervals')"
         ),
         0,
         "a row with no server id cannot be fetched for again"
@@ -477,7 +478,8 @@ fn every_upgraded_activity_carries_the_server_id_it_was_keyed_by() {
     assert_eq!(
         count(
             &conn,
-            "SELECT count(*) FROM activities WHERE intervals_id <> id"
+            "SELECT count(*) FROM ride_sources s JOIN activities a ON a.id = s.activity_id
+             WHERE s.kind = 'intervals' AND s.upstream_ref <> a.id"
         ),
         0,
         "the key a released build wrote is the server's id, verbatim"
@@ -542,13 +544,14 @@ fn an_upgraded_database_keeps_a_rides_notes_and_effort_across_a_relaunch() {
             &conn,
             "SELECT count(*) FROM pragma_table_info('activity_bodies') WHERE name = 'intervals_id'"
         ),
-        1,
-        "an upgraded body can hold the id a trackless upload gains"
+        0,
+        "the link a trackless upload gains is held in ride_sources, not on the body"
     );
     assert_eq!(
         count(
             &conn,
-            "SELECT count(*) FROM activity_bodies WHERE intervals_id IS NOT NULL"
+            "SELECT count(*) FROM ride_sources s JOIN activity_bodies b ON b.activity_id = s.activity_id
+             WHERE s.kind = 'intervals' AND s.upstream_ref <> b.activity_id"
         ),
         0,
         "no upgraded body claims an id it was never given"
@@ -1132,7 +1135,9 @@ fn a_signed_in_library_upgrades_with_every_row_named_by_its_server_id() {
     assert_eq!(
         count(
             &conn,
-            "SELECT COUNT(*) FROM activities WHERE intervals_id IS NULL OR intervals_id <> id"
+            "SELECT COUNT(*) FROM activities a WHERE NOT EXISTS (
+                 SELECT 1 FROM ride_sources s
+                 WHERE s.activity_id = a.id AND s.kind = 'intervals' AND s.upstream_ref = a.id)"
         ),
         0,
         "the key a released build wrote is the server's id, and the census compares on it"

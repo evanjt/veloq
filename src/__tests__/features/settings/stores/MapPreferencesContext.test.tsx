@@ -10,10 +10,8 @@ import {
 import { Pressable, Text } from 'react-native';
 import { PaperProvider } from 'react-native-paper';
 import { MapOverridesSection } from '@/features/settings/components/MapOverridesSection';
-import {
-  ExploreMapStyleChoices,
-  MapOverrideChoices,
-} from '@/features/settings/components/MapOverrideChoices';
+import { MapOverrideChoices } from '@/features/settings/components/MapOverrideChoices';
+import { ExploreMapStyleChoices } from '@/features/settings/components/ExploreMapStyleChoices';
 import { SPORT_FAMILY_MEMBERS } from '@/shared/activity/sportCategories';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import {

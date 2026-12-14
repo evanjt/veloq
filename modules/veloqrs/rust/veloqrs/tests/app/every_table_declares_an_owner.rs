@@ -10,7 +10,8 @@ use rusqlite::Connection;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
 use veloqrs::persistence::tables::{
-    BackupScope, Scoping, TableClass, declared_tables, record_rows_of, scoping_of,
+    BackupScope, Scoping, TableClass, declared_tables, record_columns_of, record_rows_of,
+    scoping_of,
 };
 
 fn schema_tables() -> (TempDir, BTreeSet<String>) {
@@ -126,6 +127,7 @@ fn every_class_is_used_and_the_record_set_is_named() {
             "activity_labels",
             "library_sources",
             "athlete_thresholds",
+            "profile_values",
             "zone_settings",
             "saved_views",
             "exercise_set_corrections",
@@ -387,6 +389,32 @@ fn every_record_and_mirror_table_declares_a_backup_scope() {
     }
 }
 
+/// A scope a table declares is held by an object that carries it: a table
+/// declared for the metadata scope is one the record backup names, so a table
+/// can never say a backup carries it while no object does.
+#[test]
+fn every_metadata_scoped_table_is_named_by_the_record_backup() {
+    let carried: BTreeSet<&str> = record_rows_of(BackupScope::Metadata)
+        .into_iter()
+        .map(|(table, _)| table)
+        .collect();
+    for table in declared_tables() {
+        let holds_metadata = match scoping_of(table.name) {
+            Some(Scoping::Whole(scope)) => *scope == BackupScope::Metadata,
+            Some(Scoping::Split(parts)) => parts.iter().any(|(s, _)| *s == BackupScope::Metadata),
+            Some(Scoping::Columns { parts, .. }) => {
+                parts.iter().any(|(s, _)| *s == BackupScope::Metadata)
+            }
+            None => false,
+        };
+        assert!(
+            !holds_metadata || carried.contains(table.name),
+            "{} declares the metadata scope and no record backup object carries it",
+            table.name
+        );
+    }
+}
+
 #[test]
 fn a_split_table_names_a_condition_for_each_scope_once() {
     for table in declared_tables() {
@@ -451,4 +479,59 @@ fn the_metadata_scope_carries_no_body_or_heart_rate_measurement() {
         count(BackupScope::Activity, "strength_session_exercises"),
         1
     );
+}
+
+/// Scenario: a recorded ride's figures and a manual entry's body are measured
+/// during an activity, so a metadata-only backup must not name them.
+#[test]
+fn a_recording_splits_its_measured_columns_from_its_athlete_written_ones() {
+    let columns =
+        |scope| record_columns_of("recordings", scope).expect("recordings split by column");
+    let metadata = columns(BackupScope::Metadata);
+    let activity = columns(BackupScope::Activity);
+
+    for measured in [
+        "duration_seconds",
+        "distance_meters",
+        "elevation_gain",
+        "avg_heartrate",
+        "manual_body",
+    ] {
+        assert!(!metadata.contains(&measured), "{measured} is in Metadata");
+        assert!(
+            activity.contains(&measured),
+            "{measured} is not in Activity"
+        );
+    }
+    for written in [
+        "name",
+        "notes",
+        "rpe",
+        "kind",
+        "activity_type",
+        "start_time",
+        "paired_event_id",
+        "upstream_ref",
+        "state",
+    ] {
+        assert!(metadata.contains(&written), "{written} is not in Metadata");
+    }
+    for key in ["id", "athlete_id"] {
+        assert!(
+            metadata.contains(&key) && activity.contains(&key),
+            "{key} keys both"
+        );
+    }
+    assert!(
+        metadata
+            .iter()
+            .filter(|c| !["id", "athlete_id"].contains(c))
+            .all(|c| !activity.contains(c)),
+        "a column is in both scopes"
+    );
+    assert_eq!(
+        record_columns_of("recordings", BackupScope::Wellness),
+        Some(vec![])
+    );
+    assert_eq!(record_columns_of("sections", BackupScope::Metadata), None);
 }

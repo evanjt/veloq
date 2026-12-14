@@ -19,6 +19,8 @@ import { unitSystemNow } from './format';
 import { ReadNotice } from './shell/StatePanes';
 import {
   SOURCE_KEYS,
+  listedFigures,
+  type ListedSource,
   THRESHOLD_FIELDS,
   thresholdText,
   ZONE_SOURCE_KEYS,
@@ -288,7 +290,7 @@ export function ThresholdsPane() {
         {
           key: 'profile',
           caption: t('connectPage.settings.thresholds.profile'),
-          figures: held.profile,
+          figures: listedFigures(held.profile),
         },
         ...held.sports.map((entry) => ({
           key: entry.sport,
@@ -369,7 +371,7 @@ export function ThresholdsPane() {
                           day: figure.effectiveFrom,
                         })
                       : figure.source
-                        ? t(SOURCE_KEYS[figure.source])
+                        ? t(SOURCE_KEYS[figure.source as ListedSource])
                         : t('connectPage.settings.notSet')}
                   </td>
                   <td>

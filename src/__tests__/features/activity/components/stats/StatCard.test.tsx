@@ -90,6 +90,17 @@ jest.mock('@/features/strength/hooks/useExerciseSets', () =>
       () => jest.requireActual('@/features/strength/hooks/useExerciseSets'),
       () => ({
         useMuscleGroups: () => mockMuscleGroups,
+        useExerciseSets: () => ({
+          session: {
+            sets: [],
+            groups: [],
+            activeSetCount: 3,
+            exerciseCount: 1,
+            totalVolumeKg: 900,
+            totalDurationSecs: 600,
+            phoneRecorded: false,
+          },
+        }),
       }),
     ]
   )
@@ -494,7 +505,9 @@ vaultDescribe('StatCard', () => {
         expect(underBar(darkColors.surface)).toEqual([]);
       });
 
-      it('the selected attempt card, its lap badge and its actions, on the elevated surface', async () => {
+      // Compare is the labelled action the card draws on its own line; the laps, reference and
+      // exclude entries sit behind its menu glyph.
+      it('the selected attempt card and its action line, on the elevated surface', async () => {
         await render(
           themed(
             <SelectedAttemptCard
@@ -504,6 +517,7 @@ vaultDescribe('StatCard', () => {
               basis="pace"
               progression={[]}
               recordsSettled
+              onCompare={() => {}}
               onSetAsReference={() => {}}
               onExcludeActivity={() => {}}
             />,

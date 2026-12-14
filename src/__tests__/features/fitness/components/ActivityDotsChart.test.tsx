@@ -256,7 +256,6 @@ describe('activityStripDayLoad', () => {
         expect(tree.getAllByTestId(/^fitness-strip-key-/)).toHaveLength(6);
         const row = StyleSheet.flatten(tree.getByTestId('fitness-strip-chip-row').props.style);
         expect(row.flexWrap).toBeUndefined();
-        expect(tree.getByTestId('fitness-strip-chip').props.numberOfLines).toBe(1);
       }
     );
   });

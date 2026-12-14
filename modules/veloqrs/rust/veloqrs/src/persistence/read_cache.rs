@@ -39,6 +39,10 @@ struct ReadCache {
     /// metrics row, asked on every map read, and answered from four or five
     /// values that change only when a sync lands.
     sport_types: Mutex<Option<Vec<String>>>,
+    /// What each section's wellness card can say, by section. Worked out over
+    /// every section's attempts, so it is held until a commit moves the
+    /// database rather than rebuilt for each page of the list.
+    wellness_links: Mutex<Option<Arc<std::collections::HashMap<String, &'static str>>>>,
     /// Route signatures, by activity. The feed asks for one per card it draws
     /// and asks again on every scroll back, and a signature is a blob to
     /// decode rather than a row to read, so this is the one read where the
@@ -201,6 +205,7 @@ static READ_CACHE: LazyLock<ReadCache> = LazyLock::new(|| ReadCache {
     generation: AtomicU64::new(0),
     stamp: Mutex::new(Stamp::default()),
     sport_types: Mutex::new(None),
+    wellness_links: Mutex::new(None),
     signatures: Mutex::new(LruCache::new(
         NonZeroUsize::new(SIGNATURE_CAPACITY).expect("a cache with no room is a bug"),
     )),
@@ -234,6 +239,7 @@ pub(crate) fn clear() {
     hold_clear();
     READ_CACHE.generation.fetch_add(1, Ordering::AcqRel);
     *READ_CACHE.sport_types.lock_recover() = None;
+    *READ_CACHE.wellness_links.lock_recover() = None;
     READ_CACHE.signatures.lock_recover().clear();
     READ_CACHE.performances.lock_recover().clear();
     READ_CACHE.lap_curves.lock_recover().clear();
@@ -390,6 +396,15 @@ pub fn retired_map(
 /// The sports the map filter offers, cached until the database moves.
 pub fn sport_types(conn: &Connection, fill: impl FnOnce() -> Vec<String>) -> Vec<String> {
     cached(conn, &READ_CACHE.sport_types, fill)
+}
+
+/// The wellness link mark of every section that has one, cached until the
+/// database moves, so a new traversal or wellness day refreshes it.
+pub fn wellness_links(
+    conn: &Connection,
+    fill: impl FnOnce() -> std::collections::HashMap<String, &'static str>,
+) -> Arc<std::collections::HashMap<String, &'static str>> {
+    cached(conn, &READ_CACHE.wellness_links, || Arc::new(fill()))
 }
 
 /// One section's performances under one sport filter, cached until the

@@ -41,9 +41,10 @@ jobs:
         uses: ./.github/actions/npm-ci
 
       # The reference unsealer the tooling suite runs is Python over argon2-cffi and
-      # cryptography, which the runner's Python does not carry.
-      - name: Install the reference unsealer's Python packages
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-argon2 python3-cryptography
+      # cryptography, which the runner's Python does not carry. The status-bar design-reference
+      # test runs ImageMagick's convert, which the runner image no longer ships.
+      - name: Install the reference unsealer's Python packages and ImageMagick
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-argon2 python3-cryptography imagemagick
 
       - name: Run the vault tests
         run: npx jest --config config/jest.config.js --selectProjects app dom tooling vault --shard=${{ matrix.shard }}/2

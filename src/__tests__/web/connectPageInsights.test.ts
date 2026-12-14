@@ -35,7 +35,7 @@ import {
 
 const t = (key: string) => key;
 
-const on: InsightsSettings = { routeMatchingOn: true, efficiencyTrendsOn: true, isMetric: true };
+const on: InsightsSettings = { routeMatchingOn: true, isMetric: true };
 
 const stats = (count: number, hours: number, tss: number) => ({
   count,
@@ -127,10 +127,11 @@ function reply(): InsightsReply {
         sportType: 'Ride',
         sectionName: 'Lantern climb',
         points: [
-          { date: 1_700_000_000, paceSecsPerKm: 300, avgHr: 150, hrPaceRatio: 0.5 },
-          { date: 1_700_900_000, paceSecsPerKm: 298, avgHr: 156, hrPaceRatio: 0.52 },
+          { date: 1_700_000_000, paceSecsPerKm: 300, avgHr: 150, hrAtReferencePace: 0.5 },
+          { date: 1_700_900_000, paceSecsPerKm: 298, avgHr: 156, hrAtReferencePace: 0.52 },
         ],
-        trendSlope: 0.01,
+        hrChangeIntervalBpm: 2,
+        effortsNeeded: 0,
         direction: 'worsening',
         hrChangeBpm: 6,
         effortCount: 5,
@@ -231,7 +232,6 @@ describe('the cards from the reply', () => {
 
   const env = (settings: InsightsSettings) => ({
     routeMatchingOn: settings.routeMatchingOn,
-    efficiencyTrendsOn: settings.efficiencyTrendsOn,
     ledgerDate,
     strength: {
       summary: normaliseStrengthSummary,
@@ -257,10 +257,14 @@ describe('the cards from the reply', () => {
   });
 
   vaultIt(
-    'leave the experimental trend out while it is off, and every section card out with routes off',
+    'carry the trend whatever the phone stored for the experimental page, and leave every section card out with routes off',
     () => {
-      const noTrend = insightsOf(reply(), { ...on, efficiencyTrendsOn: false }, t).insights;
-      expect(noTrend.map((card) => card.category)).not.toContain('efficiency_trend');
+      const stored = {
+        values: [{ key: 'veloq-experimental', value: '{"features":{}}' }],
+        refused: [],
+      };
+      const withTrend = insightsOf(reply(), insightsSettings(stored, 'en-GB'), t).insights;
+      expect(withTrend.map((card) => card.category)).toContain('efficiency_trend');
       const noRoutes = insightsOf(reply(), { ...on, routeMatchingOn: false }, t).insights;
       expect(noRoutes.map((card) => card.category)).not.toContain('efficiency_trend');
     }
@@ -291,14 +295,6 @@ describe('the settings the cards depend on', () => {
     expect(
       insightsSettings(values([['veloq-route-settings', 'not json']]), 'en-GB').routeMatchingOn
     ).toBe(true);
-  });
-
-  vaultIt('read the experimental trend as on only when chosen', () => {
-    expect(insightsSettings(undefined, 'en-GB').efficiencyTrendsOn).toBe(false);
-    const chosen = values([['veloq-experimental', '{"features":{"efficiencyTrends":true}}']]);
-    expect(insightsSettings(chosen, 'en-GB').efficiencyTrendsOn).toBe(true);
-    const other = values([['veloq-experimental', '{"features":{"remoteLink":true}}']]);
-    expect(insightsSettings(other, 'en-GB').efficiencyTrendsOn).toBe(false);
   });
 
   vaultIt(

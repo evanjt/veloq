@@ -812,47 +812,47 @@
         "maxWeightedSets": 7.0,
         "muscles": [
           {
-            "shade": 5,
+            "shade": 4,
             "slug": "gluteal"
           },
           {
-            "shade": 5,
+            "shade": 4,
             "slug": "triceps"
           },
           {
-            "shade": 4,
+            "shade": 3,
             "slug": "deltoids"
           },
           {
-            "shade": 4,
+            "shade": 3,
             "slug": "hamstring"
           },
           {
-            "shade": 4,
+            "shade": 3,
             "slug": "lower-back"
           },
           {
-            "shade": 3,
+            "shade": 2,
             "slug": "chest"
           },
           {
-            "shade": 3,
+            "shade": 2,
             "slug": "quadriceps"
           },
           {
-            "shade": 3,
+            "shade": 2,
             "slug": "biceps"
           },
           {
-            "shade": 3,
+            "shade": 2,
             "slug": "forearm"
           },
           {
-            "shade": 3,
+            "shade": 2,
             "slug": "trapezius"
           },
           {
-            "shade": 2,
+            "shade": 1,
             "slug": "calves"
           }
         ],

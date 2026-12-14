@@ -7,6 +7,7 @@ import {
 } from './healthConnectPlatform';
 import type { HealthConnectApi } from './healthConnectPlatform';
 import { healthConnectSyncSettings } from './healthConnectSyncState';
+import { HealthPermissionWithdrawn } from './healthSourceStamp';
 import { syncHealthConnect, type HealthEngine } from './healthConnectSync';
 
 // The library is required when a read or a permission request asks for it, never
@@ -67,13 +68,13 @@ export async function requestHealthConnectAccess(): Promise<boolean> {
 
 /**
  * One read of the sessions Health Connect holds, into the library. Does
- * nothing off Android, without Health Connect, or without the session read
- * permission. The platform calls are asynchronous and the engine writes are one
+ * nothing off Android or without Health Connect, and throws
+ * `HealthPermissionWithdrawn` without the session read permission. The platform calls are asynchronous and the engine writes are one
  * session each, so the read holds the JS thread no longer than one session at a
  * time.
  */
 export async function readHealthConnect(): Promise<void> {
   if (!(await healthConnectReady())) return;
-  if (!(await healthConnectSessionsGranted(api()))) return;
+  if (!(await healthConnectSessionsGranted(api()))) throw new HealthPermissionWithdrawn();
   await syncHealthConnect(createHealthConnectPlatform(api()), engine, healthConnectSyncSettings);
 }

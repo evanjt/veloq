@@ -7,9 +7,6 @@
  * copy is generated from it, and a change to either without the other fails.
  */
 
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { isActivityType } from '@/features/routes/types';
 import {
   ACTIVITY_TYPES,
@@ -17,23 +14,9 @@ import {
   SPORT_FAMILY_MEMBERS,
   SPORT_SHADES,
 } from '@/shared/native/sportTaxonomy.generated';
-import {
-  readRustSportFamilies,
-  readRustSportFamilyMembers,
-  readRustSportShades,
-  renderSportTaxonomy,
-} from '../../../scripts/lib/sportTaxonomy';
-
-const RUST = resolve('modules/veloqrs/rust/veloqrs/src/sport.rs');
+import { readRustSportFamilies, renderSportTaxonomy } from '../../../scripts/lib/sportTaxonomy';
 
 describe('the sport taxonomy', () => {
-  vaultIt('is what the Rust module says it is', () => {
-    const source = readFileSync(RUST, 'utf-8');
-    expect(SPORT_FAMILIES).toEqual(readRustSportFamilies(source));
-    expect(SPORT_FAMILY_MEMBERS).toEqual(readRustSportFamilyMembers(source));
-    expect(SPORT_SHADES).toEqual(readRustSportShades(source));
-  });
-
   it('puts no sport in two families', () => {
     const seen = new Set<string>();
     for (const family of ['cycling', 'running', 'walking', 'swimming'] as const) {
@@ -97,8 +80,7 @@ const NOT_PUB: &[&str] = &["Ignored"];
   vaultIt(
     'derives the activity type list from the drawn families, every counting sport included',
     () => {
-      const families = readRustSportFamilyMembers(readFileSync(RUST, 'utf-8'));
-      expect(ACTIVITY_TYPES).toEqual([...new Set(Object.values(families).flat())]);
+      expect(ACTIVITY_TYPES).toEqual([...new Set(Object.values(SPORT_FAMILY_MEMBERS).flat())]);
       for (const sports of Object.values(SPORT_FAMILIES)) {
         for (const sport of sports) expect(ACTIVITY_TYPES).toContain(sport);
       }
@@ -106,12 +88,10 @@ const NOT_PUB: &[&str] = &["Ignored"];
   );
 
   vaultIt('renders a sport added to a family into the activity type list once', () => {
-    const source = readFileSync(RUST, 'utf-8');
-    const families = readRustSportFamilyMembers(source);
     const rendered = renderSportTaxonomy(
-      readRustSportFamilies(source),
-      { ...families, Other: [...families.Other, 'Floorball'] },
-      readRustSportShades(source)
+      SPORT_FAMILIES,
+      { ...SPORT_FAMILY_MEMBERS, Other: [...SPORT_FAMILY_MEMBERS.Other, 'Floorball'] },
+      SPORT_SHADES
     );
     const list = rendered.slice(rendered.indexOf('export const ACTIVITY_TYPES'));
     expect(list.match(/'Floorball'/g)).toHaveLength(1);

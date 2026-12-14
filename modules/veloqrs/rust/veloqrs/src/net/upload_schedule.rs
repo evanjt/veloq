@@ -16,9 +16,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use crate::error::with_reader;
 use crate::net::connectivity;
 use crate::net::upload_recording::{Live, drain, sweep};
-use crate::objects::error::with_reader;
 use crate::persistence::recordings::pooled;
 
 /// How long the worker rests when nothing wakes it: with nothing pending, while

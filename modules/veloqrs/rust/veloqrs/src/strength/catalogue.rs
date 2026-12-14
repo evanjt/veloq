@@ -118,6 +118,17 @@ pub fn lookup(category: u16, name: u16) -> Option<Exercise> {
     all().nth(i)
 }
 
+/// The FIT category of the plank exercises.
+const PLANK_CATEGORY: u16 = 19;
+
+/// Whether the exercise is a hold, measured in time: the plank category and the `l_sit` family.
+pub fn is_hold(category: u16, name: Option<u16>) -> bool {
+    category == PLANK_CATEGORY
+        || name
+            .and_then(|name| lookup(category, name))
+            .is_some_and(|e| e.label_key.ends_with("l_sit"))
+}
+
 /// The region of a category's exercises, the fallback for a pair with no entry.
 pub fn category_region(category: u16) -> Option<Region> {
     TABLE

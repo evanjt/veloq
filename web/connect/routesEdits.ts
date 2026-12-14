@@ -35,7 +35,8 @@ export type Edit =
   | { kind: 'labels'; activityIds: string[]; add: string[]; remove: string[] }
   /** `merges` is whether `to` is a label the library already holds, which the rename folds into. */
   | { kind: 'renameLabel'; from: string; to: string; merges: boolean }
-  | { kind: 'removeLabel'; label: string }
+  /** `count` is how many activities carry the label, which the notice names. */
+  | { kind: 'removeLabel'; label: string; count?: number }
   | { kind: 'activityEdit'; activityId: string; edit: ActivityEditFields; was: ActivityEditFields };
 
 export type Call = { method: keyof Methods; params: object };
@@ -334,7 +335,12 @@ function optimisticOf(edit: Edit): Optimistic[] {
  * The notice an answered edit shows and the edit that puts back what it
  * changed. Null for an edit nothing reverts, such as accepting a section.
  */
-export function undoOf(edit: Edit): { notice: ParseKeys; reverse: Edit } | null {
+export function undoOf(edit: Edit): {
+  notice: ParseKeys;
+  /** What the notice's text names. */
+  values?: Record<string, unknown>;
+  reverse: Edit;
+} | null {
   switch (edit.kind) {
     case 'renameSection':
       return {
@@ -391,6 +397,7 @@ export function undoOf(edit: Edit): { notice: ParseKeys; reverse: Edit } | null 
     case 'labels':
       return {
         notice: 'connectPage.undo.labelled',
+        values: { count: edit.activityIds.length },
         reverse: { ...edit, add: edit.remove, remove: edit.add },
       };
     case 'renameLabel':
@@ -398,11 +405,13 @@ export function undoOf(edit: Edit): { notice: ParseKeys; reverse: Edit } | null 
         ? null
         : {
             notice: 'connectPage.undo.labelRenamed',
+            values: { from: edit.from, to: edit.to },
             reverse: { ...edit, from: edit.to, to: edit.from },
           };
     case 'removeLabel':
       return {
         notice: 'connectPage.undo.labelRemoved',
+        values: { label: edit.label, count: edit.count ?? 0 },
         reverse: { kind: 'labels', activityIds: [], add: [edit.label], remove: [] },
       };
     case 'correctSets':
@@ -572,6 +581,10 @@ export const WRITE_POLICY: Record<string, WritePolicy> = {
   'export.done': { safe: 'undo', reason: 'deletes a spool the page can ask for again' },
   'garmin.connectKey': { safe: 'undo', reason: 'garmin.disconnect removes the key again' },
   'garmin.disconnect': { safe: 'confirm', reason: 'the key is removed and must be pasted again' },
+  'link.unlink': {
+    safe: 'confirm',
+    reason: 'the Unlink dialog asks first, and the browser needs a new scan to link again',
+  },
 };
 
 /**
@@ -643,6 +656,7 @@ export async function applyEdit(write: Write, edit: Edit): Promise<Outcome> {
       ...(undo
         ? {
             notice: undo.notice,
+            ...(undo.values ? { noticeValues: undo.values } : {}),
             undo: (_params: never, result: never) => undoCallOf(edit, result),
           }
         : {}),

@@ -229,3 +229,54 @@ fn todays_insight_form_is_in_the_athletes_unit() {
     assert_eq!(form.ctl, 50.4);
     assert_eq!(form.atl, 39.6);
 }
+
+fn read_flag_with(profile: Option<&str>, display: Option<&str>) -> bool {
+    let engine = engine_with(profile);
+    if let Some(display) = display {
+        engine.set_setting("veloq-form-display", display).unwrap();
+    }
+    pooled::days_with_coverage(&engine.db, "2026-03-01", "2026-03-04")
+        .unwrap()
+        .form_as_percent
+}
+
+#[test]
+fn the_form_display_setting_decides_the_unit_with_no_stored_profile() {
+    assert!(read_flag_with(None, Some("percent")));
+    assert!(!read_flag_with(None, Some("absolute")));
+    assert!(!read_flag_with(None, Some("auto")));
+    assert!(!read_flag_with(None, None));
+}
+
+#[test]
+fn the_form_display_setting_overrides_the_profile_and_auto_follows_it() {
+    let percent_body = Some(r#"{"id":"i1","icu_form_as_percent":true}"#);
+    let absolute_body = Some(r#"{"id":"i1","icu_form_as_percent":false}"#);
+    assert!(!read_flag_with(percent_body, Some("absolute")));
+    assert!(read_flag_with(percent_body, Some("auto")));
+    assert!(read_flag_with(percent_body, None));
+    assert!(read_flag_with(absolute_body, Some("percent")));
+    assert!(!read_flag_with(absolute_body, Some("auto")));
+}
+
+#[test]
+fn an_unknown_form_display_value_reads_as_auto() {
+    let percent_body = Some(r#"{"id":"i1","icu_form_as_percent":true}"#);
+    assert!(read_flag_with(percent_body, Some("sideways")));
+}
+
+#[test]
+fn the_widget_snapshot_data_reads_the_flag_itself() {
+    use crate::clock::Clock;
+    let clock = Clock {
+        now_seconds: 1_772_000_000,
+        now_wall_seconds: 1_772_000_000,
+    };
+    let engine = engine_with(Some(r#"{"id":"i1","icu_form_as_percent":true}"#));
+    assert!(crate::widget_snapshot::data_from(&engine.db, clock).form_as_percent);
+
+    engine
+        .set_setting("veloq-form-display", "absolute")
+        .unwrap();
+    assert!(!crate::widget_snapshot::data_from(&engine.db, clock).form_as_percent);
+}

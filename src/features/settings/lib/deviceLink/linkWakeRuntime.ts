@@ -17,8 +17,6 @@ import { getEngine, isEngineReady, resolveRouteDbPath } from '@/shared/native/en
 import { withEngineForWake } from '@/shared/native/engineSuspension';
 import { libraryOpenCount, openLibraryAsync } from '@/shared/storage/routeDbLocation';
 import { LINK_WAKE_EVENT, type LinkWake } from '@/features/insights/light';
-import { useDebugStore } from '../../stores/DebugStore';
-import { experimentalOn } from '../experimental';
 import { handleLinkWake, openLibraryForWake, type LinkWakeDeps } from './linkWake';
 import {
   dismissLinkWakeNotifications,
@@ -111,11 +109,8 @@ async function carryOut(
   // A wake can reach a process the athlete swiped away, or one the system
   // started in the background for the push, which opens no library of its own.
   if (deadline !== null) await openLibraryOutOfFront();
-  // The switch is read from the library, which a cold start has not read yet.
-  if (!useDebugStore.getState().isLoaded) await useDebugStore.getState().initialise();
   const deps: LinkWakeDeps = {
     wakeRoom: (id) => remote.wakeRoom(id) ?? null,
-    enabled: () => experimentalOn('remoteLink'),
     inFront,
     rejoin: (room) => relayController().wake(room),
     // The browser's sync is served inside the push's own window, with no

@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
@@ -28,19 +28,8 @@ export function SectionHistoryCard({ id, placement = 'sheet' }: SectionHistoryCa
   const { isDark } = useTheme();
   const [refreshKey, setRefreshKey] = useState(0);
   const refresh = useCallback(() => setRefreshKey((key) => key + 1), []);
-  const { data: detail, status } = useSectionDetailData(id, refreshKey);
-  const bundledLedger = useMemo(
-    () =>
-      detail
-        ? {
-            history: detail.history,
-            geometryVersions: detail.geometryVersions,
-            pinnedVersion: detail.pinnedVersion,
-          }
-        : undefined,
-    [detail]
-  );
-  const ledger = useSectionLedger(id, bundledLedger);
+  const { data: detail, status, ledger: ledgerBundle } = useSectionDetailData(id, refreshKey);
+  const ledger = useSectionLedger(id, ledgerBundle);
   const activityNames = useLedgerActivityNames(ledger.history);
   const revert = useCallback(
     (version: number) => {

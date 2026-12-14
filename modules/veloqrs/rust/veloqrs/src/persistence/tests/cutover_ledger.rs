@@ -673,12 +673,11 @@ fn track_rows(engine: &PersistentEngine, activity_id: &str) -> i64 {
 }
 
 /// Scenario: a retired section's archived version, then ten geometry writes
-/// on it and on another section, and a stream-retention pass that reaches past the
-/// reference ride's date.
+/// on it and on another section, with the reference ride long since dated.
 /// Expected behaviour: the version and the ride track it is read from both
 /// stay, and the line still draws.
 #[test]
-fn a_retired_sections_state_survives_later_writes_and_the_retention_pass() {
+fn a_retired_sections_state_survives_later_writes() {
     let dir = TempDir::new().expect("tempdir");
     let mut engine = library(&dir, "retained.db");
     engine
@@ -709,10 +708,6 @@ fn a_retired_sections_state_survives_later_writes_and_the_retention_pass() {
             )
             .expect("a later write on the retired section");
     }
-    engine.set_stream_retention_days(30).expect("retention");
-    engine
-        .prune_streams_outside_retention()
-        .expect("the retention pass");
 
     let (_, _, milestone, _) = version_row(&engine, "s_auto", version);
     assert!(milestone);
@@ -755,12 +750,15 @@ fn a_census_removal_of_a_retired_sections_reference_ride_leaves_it_restorable() 
     let version = retired_archived(&engine);
     assert!(version_row(&engine, "s_auto", version).1.is_empty());
 
-    engine
-        .db
-        .execute(
-            "UPDATE activities SET intervals_id = 'i1' WHERE id = 'a1'",
-            [],
-        )
+    crate::persistence::library_sources::add(
+        &engine.db,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
+        None,
+        None,
+        1,
+    )
+    .unwrap();
+    crate::persistence::ride_sources::link_intervals(&engine.db, "a1", "i1", 0)
         .expect("a synced ride");
     let removed = engine.reconcile_against_census(&["i2".to_string()], "2100-01-01");
     assert_eq!(removed, vec!["a1".to_string()]);
@@ -775,6 +773,54 @@ fn a_census_removal_of_a_retired_sections_reference_ride_leaves_it_restorable() 
         crate::persistence::sections::geometry::stored_line(&engine.db, "s_auto").expect("line"),
         canonical(&ride(7.0)[0..12])
     );
+}
+
+/// Scenario: the census no longer names the reference ride of a retired
+/// section, and storing the archived version's line fails.
+/// Expected behaviour: the ride stays stored and the version stays rebuildable
+/// from it; a later census, once the write works, removes the ride and keeps
+/// the line.
+#[test]
+fn a_census_removal_keeps_a_ride_whose_versions_could_not_be_stored() {
+    let dir = TempDir::new().expect("tempdir");
+    let mut engine = library(&dir, "blocked.db");
+    let version = retired_archived(&engine);
+    crate::persistence::library_sources::add(
+        &engine.db,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
+        None,
+        None,
+        1,
+    )
+    .unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE activities SET intervals_id = 'i1' WHERE id = 'a1'",
+            [],
+        )
+        .expect("a synced ride");
+    engine
+        .db
+        .execute_batch(
+            "CREATE TRIGGER block_geometry_update BEFORE UPDATE ON section_geometry
+             BEGIN SELECT RAISE(FAIL, 'blocked'); END",
+        )
+        .expect("trigger");
+
+    let removed = engine.reconcile_against_census(&["i2".to_string()], "2100-01-01");
+
+    assert!(removed.is_empty());
+    assert_eq!(track_rows(&engine, "a1"), 1);
+    assert_eq!(drawn(&engine, "s_auto", version), ride(7.0)[0..12].to_vec());
+
+    engine
+        .db
+        .execute_batch("DROP TRIGGER block_geometry_update")
+        .expect("drop trigger");
+    let removed = engine.reconcile_against_census(&["i2".to_string()], "2100-01-01");
+    assert_eq!(removed, vec!["a1".to_string()]);
+    assert_eq!(drawn(&engine, "s_auto", version), ride(7.0)[0..12].to_vec());
 }
 
 /// Scenario: a record backup of a library with a retired section, restored

@@ -3,7 +3,7 @@
  *
  * A wake push names a wake id and its kind and no athlete. The engine derives
  * the link's room from the id, and the one decision below is made from that
- * room, the experimental switch and whether Veloq is in front.
+ * room and whether Veloq is in front.
  */
 
 import type { LinkWake } from '@/features/insights/light';
@@ -13,20 +13,18 @@ type WakeAction = 'ignore' | 'rejoin' | 'sync' | 'notify';
 interface WakeFacts {
   /** The room of the live link the wake id derives, none for an id no live link derives. */
   room: string | null | undefined;
-  /** Whether the remote link is switched on. */
-  enabled: boolean;
   inFront: boolean;
   kind: LinkWake['kind'];
 }
 
 /**
  * An id no live link derives is ignored, which is what stops wakes the moment
- * a browser is unlinked, and so is every wake while the switch is off. In
- * front the phone rejoins the room, whatever the kind. Out of front a quiet
- * wake syncs and a visible one posts the fallback notification.
+ * a browser is unlinked. In front the phone rejoins the room, whatever the
+ * kind. Out of front a quiet wake syncs and a visible one posts the fallback
+ * notification.
  */
-export function wakeAction({ room, enabled, inFront, kind }: WakeFacts): WakeAction {
-  if (!room || !enabled) return 'ignore';
+export function wakeAction({ room, inFront, kind }: WakeFacts): WakeAction {
+  if (!room) return 'ignore';
   if (inFront) return 'rejoin';
   return kind === 'visible' ? 'notify' : 'sync';
 }
@@ -35,7 +33,6 @@ export function wakeAction({ room, enabled, inFront, kind }: WakeFacts): WakeAct
 export interface LinkWakeDeps {
   /** The room of the live link whose wake id this is, none when no link derives it. */
   wakeRoom(id: string): string | null;
-  enabled(): boolean;
   inFront(): boolean;
   /** Close the room's seat and sit again at once. */
   rejoin(room: string): void;
@@ -57,7 +54,6 @@ export async function handleLinkWake(wake: LinkWake, deps: LinkWakeDeps): Promis
   }
   const action = wakeAction({
     room,
-    enabled: deps.enabled(),
     inFront: deps.inFront(),
     kind: wake.kind,
   });

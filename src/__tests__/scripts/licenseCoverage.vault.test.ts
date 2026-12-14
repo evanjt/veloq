@@ -153,7 +153,7 @@ describe('a crate a path dependency brings in', () => {
       cargo.replace('[dependencies]', '[dependencies]\nmissing-import-crate = "1.0.0"')
     );
     try {
-      const run = spawnSync('node', ['scripts/check-license-coverage.mjs', fixture], {
+      const run = spawnSync('node', ['scripts/check-licence-coverage.mjs', fixture], {
         cwd: root,
         encoding: 'utf8',
       });
@@ -179,7 +179,7 @@ describe('a crate a path dependency brings in', () => {
         .join('\n')
     );
     try {
-      const run = spawnSync('node', ['scripts/check-license-coverage.mjs', fixture], {
+      const run = spawnSync('node', ['scripts/check-licence-coverage.mjs', fixture], {
         cwd: root,
         encoding: 'utf8',
       });

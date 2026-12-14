@@ -109,7 +109,7 @@ fn a_row_the_server_has_never_seen_is_never_a_candidate() {
     let mut engine = engine_with(&dir, &["a1", "local-ride"]);
     conn(&dir)
         .execute(
-            "UPDATE activities SET intervals_id = NULL WHERE id = 'local-ride'",
+            "DELETE FROM ride_sources WHERE activity_id = 'local-ride' AND kind = 'intervals'",
             [],
         )
         .expect("a ride not yet uploaded");
@@ -130,7 +130,8 @@ fn the_census_matches_on_the_server_id_not_the_key() {
     let mut engine = engine_with(&dir, &["local-ride"]);
     conn(&dir)
         .execute(
-            "UPDATE activities SET intervals_id = 'i77' WHERE id = 'local-ride'",
+            "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+             VALUES ('local-ride', 'intervals', 'i77', 0)",
             [],
         )
         .expect("the upload answered");
@@ -612,7 +613,8 @@ fn an_imported_row_with_a_track_is_never_a_candidate() {
     );
     let intervals_id: Option<String> = conn(&dir)
         .query_row(
-            "SELECT intervals_id FROM activities WHERE id = 'src-file-a'",
+            "SELECT (SELECT upstream_ref FROM ride_sources
+                     WHERE activity_id = 'src-file-a' AND kind = 'intervals')",
             [],
             |row| row.get(0),
         )

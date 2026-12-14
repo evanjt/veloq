@@ -366,7 +366,7 @@ mod tests {
             )
         );
         let phone = pairing::fingerprint_of(&certificate().unwrap().certificate);
-        crate::objects::error::with_engine(|engine| {
+        crate::error::with_engine(|engine| {
             linked_devices::add(&engine.db, "Studio", "sha-256 AA:BB", Some(&[5; 32]), now())
                 .unwrap();
             linked_devices::add(&engine.db, "Laptop", "sha-256 CC:DD", Some(&[6; 32]), now())

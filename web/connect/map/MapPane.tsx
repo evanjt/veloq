@@ -437,10 +437,10 @@ function LoadedMapPane(props: MapPaneProps) {
     let current = true;
     const { queries } = latest.current;
     queries
-      .fetch('settings.get', { keys: ['veloq-resolved-unit-system'] })
+      .fetch('settings.profile', {})
       .then((answer) => {
-        const value = answer.values.find((v) => v.value !== null)?.value;
-        if (current) setMetric(isMetricSetting(value));
+        if (current)
+          setMetric(isMetricSetting((answer as { unitSystem?: string | null } | null)?.unitSystem));
       })
       .catch(() => undefined);
     return () => {

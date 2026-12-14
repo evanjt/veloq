@@ -430,10 +430,10 @@ describe('activityLinkAthlete', () => {
       }
     );
 
-    vaultIt('opens the linked-devices invitation link only for a developer', () => {
+    vaultIt('opens the linked-devices invitation link for every athlete', () => {
       const link = 'veloq://linked-devices?code=%7B%22k%22%3A1%7D';
-      expect(openableSystemPath(link, ATHLETE, false)).toBeNull();
-      expect(openableSystemPath(link, ATHLETE, true)).toBe(link);
+      expect(openableSystemPath(link, ATHLETE, false)).toBe(link);
+      expect(openableSystemPath(link, null, false)).toBe(link);
     });
 
     vaultIt('opens the dev gallery capture link only for a developer', () => {
@@ -481,7 +481,7 @@ describe('activityLinkAthlete', () => {
       'garmin-connector': 'in-app',
       'import-collection': 'in-app',
       licenses: 'in-app',
-      'linked-devices': 'developer',
+      'linked-devices': 'entry',
       'linked-devices/[id]': 'in-app',
       'map-settings': 'in-app',
       'map-overrides': 'in-app',

@@ -30,6 +30,7 @@ import { compareAction } from '../compareAction';
 import { SectionMap } from '../map/SectionMap';
 import { refusalText } from '../link';
 import { go, queryValue, withQuery, type Route } from '../router';
+import { binText, CHART_HEIGHT, viewOf, viewsOf, type View } from '../views';
 import { nextOrder, orderRows, readTableOrder, sortProp, writeTableOrder } from '../tableOrder';
 import { deltaLinesOf, directionOf, overTimeOf } from '../detailChart';
 import { historyRowsOf, trendBandOf } from '../routesDetail';
@@ -122,21 +123,8 @@ type Section = NonNullable<Detail['section']>;
 
 const NO_NAME = 'connectPage.routes.unnamedSection';
 
-type View = 'time' | 'spread' | 'delta' | 'overlay';
-const VIEWS: readonly View[] = ['time', 'spread', 'delta', 'overlay'];
-
 /** The read the overlay view draws from; a phone that does not list it has three views. */
 const SERIES_READ = 'section.series';
-
-/** The views the page offers: the overlay only where the phone lists its read. */
-const viewsOf = (overlay: boolean): readonly View[] =>
-  overlay ? VIEWS : VIEWS.filter((view) => view !== 'overlay');
-
-/** The chart view the address names, over time when it names none the page offers. */
-const viewOf = (route: Route, views: readonly View[]): View => {
-  const named = queryValue(route, 'view');
-  return views.find((view) => view === named) ?? 'time';
-};
 
 /** A lap row as the overlay names it: its activity, where it starts, and its date and name. */
 const chosenOf = (row: LapRow): ChosenLap => ({
@@ -747,9 +735,6 @@ function Stats({ performance }: { performance: Performance }) {
   );
 }
 
-/** The plot's height in the hero row, which also holds the view switch and the direction choice. */
-const CHART_HEIGHT = 240;
-
 const DIRECTION_COLOURS: Record<Direction, string> = {
   forward: directionColour('forward'),
   reverse: directionColour('reverse'),
@@ -867,7 +852,7 @@ function Spread({
           empty={t('connectPage.routes.noAttempts')}
           format={(seconds) => elapsed(seconds * 1000)}
           count={(n) => String(Math.round(n))}
-          binText={(low, high, n) => `${elapsed(low * 1000)}–${elapsed(high * 1000)}: ${n}`}
+          binText={binText}
           xTitle={t('connectPage.facts.time')}
           yTitle={t('connectPage.sections.laps')}
           colour={DIRECTION_COLOURS[direction]}

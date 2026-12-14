@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-import { switchToApiKeySignIn, type SessionEndDeps } from '@/features/auth/lib/signOut';
+import { endSession, switchToApiKeySignIn, type SessionEndDeps } from '@/features/auth/lib/signOut';
 import { takeLoginEntrySection } from '@/shared/app/loginEntrySection';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { clearAccountData, clearAuthOnly } from '@/shared/storage';
@@ -54,5 +54,32 @@ describe('switching to an API key sign-in', () => {
 
     expect(clearCredentials).not.toHaveBeenCalled();
     expect(takeLoginEntrySection()).toBeNull();
+  });
+});
+
+describe('ending a session', () => {
+  it('signs out of the session source on a plain end and wipes through clearCredentials on a full one', async () => {
+    const signOut = jest.fn().mockResolvedValue(undefined);
+    const clearCredentials = jest.fn().mockResolvedValue(undefined);
+    useAuthStore.setState({ signOut, clearCredentials });
+
+    await endSession(deps(), false);
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(clearCredentials).not.toHaveBeenCalled();
+
+    await endSession(deps(), true);
+    expect(clearCredentials).toHaveBeenCalledTimes(1);
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('switching to an API key sign-in ends the session even when the library holds files', async () => {
+    const signOut = jest.fn().mockResolvedValue(undefined);
+    const clearCredentials = jest.fn().mockResolvedValue(undefined);
+    useAuthStore.setState({ signOut, clearCredentials });
+
+    await switchToApiKeySignIn(deps());
+
+    expect(clearCredentials).toHaveBeenCalledTimes(1);
+    expect(signOut).not.toHaveBeenCalled();
   });
 });

@@ -39,7 +39,6 @@ export const INSIGHT_SETTING_KEYS = [
 /** What the cards read besides the reply, taken from the phone's settings. */
 export type InsightsSettings = {
   routeMatchingOn: boolean;
-  efficiencyTrendsOn: boolean;
   isMetric: boolean;
 };
 
@@ -64,7 +63,7 @@ const IMPERIAL_REGIONS = new Set(['US', 'LR', 'MM']);
 
 /**
  * The cards' settings from the phone's stored values. Route matching is on
- * unless the phone turned it off, an experimental trend is on only when chosen,
+ * unless the phone turned it off,
  * and a unit choice of `auto` follows the browser's region as the phone's
  * follows its own.
  */
@@ -74,16 +73,10 @@ export function insightsSettings(
 ): InsightsSettings {
   const held = new Map((values?.values ?? []).map((entry) => [entry.key, entry.value]));
   const routes = parsed(held.get('veloq-route-settings'));
-  const features = parsed(held.get('veloq-experimental')).features;
-  const trends =
-    features && typeof features === 'object'
-      ? (features as Record<string, unknown>).efficiencyTrends
-      : undefined;
   const units = held.get('veloq-unit-preference');
   const region = language.split('-')[1]?.toUpperCase() ?? '';
   return {
     routeMatchingOn: routes.enabled !== false,
-    efficiencyTrendsOn: trends === true,
     isMetric:
       units === 'imperial' ? false : units === 'metric' ? true : !IMPERIAL_REGIONS.has(region),
   };
@@ -91,7 +84,6 @@ export function insightsSettings(
 
 /** The section and route panels the phone's experimental switches turn on. */
 export function experimentalPanels(values: SettingValues | undefined): {
-  efficiency: boolean;
   correlations: boolean;
 } {
   const held = new Map((values?.values ?? []).map((entry) => [entry.key, entry.value]));
@@ -100,7 +92,7 @@ export function experimentalPanels(values: SettingValues | undefined): {
     features && typeof features === 'object'
       ? (features as Record<string, unknown>)[name] === true
       : false;
-  return { efficiency: read('efficiencyTrends'), correlations: read('sectionCorrelations') };
+  return { correlations: read('sectionCorrelations') };
 }
 
 /** The ask for the insights bundle, with the windows the phone asks for. */
@@ -173,7 +165,6 @@ export function insightsOf(
   if (!reply) return { insights: [], failed: false };
   return computeInsightsFromData(engineForm(reply), t, settings.isMetric, {
     routeMatchingOn: settings.routeMatchingOn,
-    efficiencyTrendsOn: settings.efficiencyTrendsOn,
     ledgerDate,
     strength: {
       summary: normaliseStrengthSummary,

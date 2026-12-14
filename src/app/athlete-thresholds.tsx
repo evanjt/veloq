@@ -1,7 +1,6 @@
 import React from 'react';
 import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
-import { settingsStyles } from '@/features/settings/components/settingsStyles';
-import { AthleteThresholds } from '@/features/settings';
+import { AthleteThresholds, settingsStyles } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function AthleteThresholdsScreenContent() {

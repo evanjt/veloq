@@ -92,6 +92,7 @@ impl crate::persistence::PersistentEngine {
             // indicators, so this record carries no section-level claim: only
             // the sections list asks for one, and only the paged read fills it.
             latest_is_record: false,
+            wellness_link: None,
             trend: None,
             nearby_distance_meters: None,
             best_time_secs: None,
@@ -227,7 +228,7 @@ impl crate::persistence::PersistentEngine {
         &mut self,
         athlete_id: Option<String>,
         heatmap_tiles_path: Option<String>,
-    ) -> Result<crate::persistence::PersistentEngineStats, crate::objects::error::VeloqError> {
+    ) -> Result<crate::persistence::PersistentEngineStats, crate::error::VeloqError> {
         if let Some(id) = athlete_id.as_deref()
             && let Err(e) = self.set_setting(crate::persistence::settings_keys::ATHLETE_ID, id)
         {

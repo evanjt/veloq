@@ -131,6 +131,10 @@ fn realistic(db: &Connection) {
          VALUES ('Ride', 'ftp', 251.5, 1690000000, 1700000600),
                 ('Ride', 'ftp', 260.0, 1695000000, 1700000601),
                 ('Run', 'threshold_pace', 4.1, NULL, 1700000602);
+         DELETE FROM profile_values;
+         INSERT INTO profile_values (source, field, value, seen_at)
+         VALUES ('athlete', 'name', 'Lake Rider', 1700000650),
+                ('garmin', 'birth_date', '1990-05-01', 1700000651);
          DELETE FROM zone_settings;
          INSERT INTO zone_settings (sport_key, kind, bounds_json, set_at)
          VALUES ('Ride', 'power', '[0.55,0.75,0.9,1.05,1.2]', 1700000700);

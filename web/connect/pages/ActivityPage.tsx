@@ -3,6 +3,7 @@
 // that share one crosshair, then zones, laps and sections as dense tables. The
 // page holds what it is given and asks nothing.
 
+import { ActivityLabels } from '../ActivityLabels';
 import type { ParseKeys } from 'i18next';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -401,6 +402,11 @@ export function ActivityPage(props: {
           props.queries && data && samples >= 5 && !creating ? () => setCreating(true) : null
         }
       />
+      {/* The labels are the activity's own data, so they sit under the header, which holds only
+          where the data came from and the actions. */}
+      {props.queries && detailData ? (
+        <ActivityLabels activityId={props.id} labels={detailData.labels ?? []} />
+      ) : null}
       {editing && props.queries ? (
         <EditActivity id={props.id} onClose={() => setEditing(false)} />
       ) : null}
@@ -969,8 +975,11 @@ function Zones({
 
 const MAX_HR_SOURCES = {
   activityZones: 'connectPage.activity.maxHrSource.activityZones',
+  athleteSet: 'connectPage.activity.maxHrSource.athleteSet',
   sportSettings: 'connectPage.activity.maxHrSource.sportSettings',
+  file: 'connectPage.activity.maxHrSource.file',
   default: 'connectPage.activity.maxHrSource.default',
+  connector: 'connectPage.activity.maxHrSource.connector',
 } as const satisfies Record<DetailData['maxHrSource'], ParseKeys>;
 
 const LAP_VALUES = {

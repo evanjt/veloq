@@ -18,7 +18,7 @@ export function yLabelBoxHeight(base: number, fontScale: number): number {
 }
 
 /** What a value axis drawn inside its plot needs to place itself. */
-export interface YAxisLayoutInput {
+interface YAxisLayoutInput {
   /** The plot box's size, which the labels share. */
   width: number;
   height: number;
@@ -30,7 +30,7 @@ export interface YAxisLayoutInput {
   labelHeight: number;
 }
 
-export interface YAxisLayout {
+interface YAxisLayout {
   /** The plot's horizontal extent: the whole box, since no gutter takes any of it. */
   plot: { left: number; right: number };
   /** The top of each label box, in the order of `values`. */
@@ -169,7 +169,7 @@ export function durationTicks(domain: [number, number], max: number): number[] {
 }
 
 /** Where a fitted axis sits against zero. */
-export type AxisBaseline = 'zero' | 'free' | 'signed';
+type AxisBaseline = 'zero' | 'free' | 'signed';
 
 /** The share of a free axis' domain the data should span, and the padding that leaves around it. */
 const TARGET_SHARE = 0.65;

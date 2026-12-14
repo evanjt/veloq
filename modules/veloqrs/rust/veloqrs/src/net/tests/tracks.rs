@@ -935,8 +935,7 @@ fn a_wide_fetch_asks_for_every_series_and_carries_them_back() {
     );
 }
 
-/// An activity outside the window still costs the narrow body, because the
-/// prune would delete the extra series the same second they landed.
+/// An activity the fetch is not widened for still costs the narrow body.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_activity_outside_the_window_still_costs_the_narrow_body() {

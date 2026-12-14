@@ -6,6 +6,7 @@
 use crate::persistence::PersistentEngine;
 use crate::persistence::record_backup::collect_record_payload;
 use crate::persistence::recordings::FfiRecordingEntry;
+use crate::persistence::ride_sources;
 
 fn recording(id: &str) -> FfiRecordingEntry {
     FfiRecordingEntry {
@@ -70,7 +71,7 @@ fn the_backup_holds_the_athletes_words_and_not_the_file_or_the_upload_state() {
     assert_eq!(values["notes"], "Cold start, legs heavy");
     assert_eq!(values["rpe"], 7);
     assert_eq!(values["paired_event_id"], 4242);
-    assert_eq!(values["upload_status"], "localOnly");
+    assert_eq!(values["state"], "localOnly");
     assert_eq!(values["duration_seconds"], 3600.0);
     for left_out in ["fit_path", "streams_path", "retry_count", "last_error"] {
         assert!(!values.contains_key(left_out), "{left_out} travelled");
@@ -124,11 +125,12 @@ fn a_restore_with_no_ride_waits_and_places_when_the_ride_arrives() {
     target
         .db
         .execute(
-            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, intervals_id)
-             VALUES ('i777', 'Ride', 1, 1, 1, 1, 'i777')",
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+             VALUES ('i777', 'Ride', 1, 1, 1, 1)",
             [],
         )
         .unwrap();
+    crate::persistence::ride_sources::link_intervals(&target.db, "i777", "i777", 0).unwrap();
     let result = target.retry_record_restore().unwrap();
 
     assert_eq!(result.unplaced, 0);
@@ -137,6 +139,7 @@ fn a_restore_with_no_ride_waits_and_places_when_the_ride_arrives() {
     assert_eq!(row.rpe, Some(7));
     assert_eq!(row.paired_event_id, Some(4242.0));
     assert_eq!(row.engine_activity_id.as_deref(), Some("i777"));
+    assert!(ride_sources::holds(&target.db, ride_sources::PHONE, "", "rec-1").unwrap());
     assert_eq!(row.fit_path, "");
     assert_eq!(row.upload_status, "uploaded");
     assert!(
@@ -159,8 +162,8 @@ fn a_restored_row_without_an_upload_id_is_never_queued() {
     target
         .db
         .execute(
-            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, intervals_id)
-             VALUES ('rec-1', 'Ride', 1, 1, 1, 1, NULL)",
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+             VALUES ('rec-1', 'Ride', 1, 1, 1, 1)",
             [],
         )
         .unwrap();
@@ -214,16 +217,70 @@ fn an_uploaded_recording_whose_file_is_gone_restores_uploaded_and_not_owed() {
     target
         .db
         .execute(
-            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, intervals_id)
-             VALUES ('i777', 'Ride', 1, 1, 1, 1, 'i777')",
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+             VALUES ('i777', 'Ride', 1, 1, 1, 1)",
             [],
         )
         .unwrap();
+    crate::persistence::ride_sources::link_intervals(&target.db, "i777", "i777", 0).unwrap();
     target.restore_record_json(&json).unwrap();
 
     let row = target.get_recording("rec-1").unwrap().unwrap();
     assert_eq!(row.upload_status, "uploaded");
     assert_eq!(row.duration_seconds, 3600.0);
+    assert!(
+        target
+            .next_pending_recording(i64::MAX / 2)
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// Scenario: a backup written before the upload was the ride's own row
+/// carries the recording's `upload_status` and `intervals_activity_id`, and is
+/// restored into a library holding the ride under the id.
+/// Expected behaviour: the two columns are read as the ride's intervals.icu
+/// upload: the recording restores uploaded with that id, linked, and owes
+/// nothing.
+#[test]
+fn an_older_backups_upload_columns_restore_as_the_intervals_upload() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = engine(&dir, "source.db");
+    let mut uploaded = recording("rec-1");
+    uploaded.upload_status = "uploaded".to_string();
+    uploaded.intervals_activity_id = Some("i777".to_string());
+    source.insert_recording(&uploaded).unwrap();
+    let mut payload: serde_json::Value = serde_json::from_str(&backup_of(&source)).unwrap();
+    for entry in payload["entries"].as_array_mut().unwrap() {
+        if entry["table"] != "recordings" {
+            continue;
+        }
+        let values = entry["values"].as_object_mut().unwrap();
+        let state = values.remove("state").unwrap();
+        let upstream = values.remove("upstream_ref").unwrap();
+        values.remove("engine_reconciled");
+        values.insert("upload_status".into(), state);
+        values.insert("intervals_activity_id".into(), upstream);
+    }
+
+    let mut target = engine(&dir, "target.db");
+    target
+        .db
+        .execute(
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+             VALUES ('i777', 'Ride', 1, 1, 1, 1)",
+            [],
+        )
+        .unwrap();
+    target.restore_record_json(&payload.to_string()).unwrap();
+
+    let row = target.get_recording("rec-1").unwrap().unwrap();
+    assert_eq!(row.upload_status, "uploaded");
+    assert_eq!(row.intervals_activity_id.as_deref(), Some("i777"));
+    assert!(row.engine_reconciled);
+    let uploads = crate::persistence::ride_uploads::of_ride(&target.db, "i777").unwrap();
+    assert_eq!(uploads.len(), 1);
+    assert_eq!(uploads[0].target, "intervals");
     assert!(
         target
             .next_pending_recording(i64::MAX / 2)

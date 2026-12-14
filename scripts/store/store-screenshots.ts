@@ -607,7 +607,9 @@ function buildWeb(): void {
       if (!shot?.dark) return;
       const size = `${shot.width}x${shot.height}`;
       execFileSync(MAGICK, [raw, '-resize', size, '-strip', path.join(dir, shot.file)]);
-      execFileSync(MAGICK, [darkRaws[i], '-resize', size, '-strip', path.join(dir, shot.dark)]);
+      const darkRaw = darkRaws[i];
+      if (!darkRaw) return;
+      execFileSync(MAGICK, [darkRaw, '-resize', size, '-strip', path.join(dir, shot.dark)]);
       const written = readImageInfo(fs.readFileSync(path.join(dir, shot.file)));
       if (written) Object.assign(shot, { width: written.width, height: written.height });
       console.log(`  docs/screenshots/${shot.file}`);

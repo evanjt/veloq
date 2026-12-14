@@ -28,11 +28,12 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 40, bottom: 0, left: 0, right: 0 }),
 }));
 
-const mockHealth: { lastError: string | null } = { lastError: null };
+const mockHealth: { failing: boolean } = { failing: false };
 jest.mock('@/shared/native/useSyncHealth', () => ({
   useSyncHealth: () => ({
-    lastError: mockHealth.lastError,
-    lastErrorReason: null,
+    failed: mockHealth.failing ? [{ kind: 1, reason: 3 }] : [],
+    pausedUntilMs: null,
+    pausedSource: null,
     lastSuccessAt: null,
   }),
 }));
@@ -102,7 +103,7 @@ function topEdgeKept(): boolean {
 beforeEach(() => {
   jest.useFakeTimers();
   mockNetwork.listener = null;
-  mockHealth.lastError = null;
+  mockHealth.failing = false;
   useAuthStore.setState({ isAuthenticated: true, isDemoMode: false, hideDemoBanner: false });
 });
 
@@ -182,7 +183,7 @@ it('starts the wait over for a second drop after coming back', async () => {
 
 describe('with a sync error holding the slot', () => {
   beforeEach(() => {
-    mockHealth.lastError = 'HTTP 503';
+    mockHealth.failing = true;
   });
 
   it('keeps the sync-error banner and the edges through a handoff shorter than both waits', async () => {

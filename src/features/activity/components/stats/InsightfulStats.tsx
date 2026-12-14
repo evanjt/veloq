@@ -45,6 +45,8 @@ interface InsightfulStatsProps {
   heldBack?: FfiActivityHeldBack | null | undefined;
   /** Where the ride's data was filled from, from the same read. */
   provenance?: FfiActivityProvenance | null | undefined;
+  /** The intervals.icu page the ride has, from the detail screen read; null for none. */
+  intervalsId?: string | null | undefined;
   /** The streams whose lanes are drawn on the chart, whose titles already print their figure. */
   shownLanes?: readonly StatStream[] | undefined;
 }
@@ -64,6 +66,7 @@ export function InsightfulStats({
   summary,
   heldBack,
   provenance,
+  intervalsId,
   shownLanes = NO_LANES,
 }: InsightfulStatsProps) {
   const { isDark } = useTheme();
@@ -83,6 +86,7 @@ export function InsightfulStats({
     summary,
     heldBack,
     provenance,
+    intervalsId,
   });
 
   const handleStatPress = useCallback(

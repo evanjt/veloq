@@ -18,7 +18,7 @@ export function ExplanationBody({ explanation }: ExplanationBodyProps) {
   return (
     <View>
       {rows.map((row) => (
-        <View key={row.key} style={styles.row}>
+        <View key={row.key} testID={`explanation-row-${row.key}`} style={styles.row}>
           {row.dotColor ? <View style={[styles.dot, { backgroundColor: row.dotColor }]} /> : null}
           <Text style={[styles.text, isDark && styles.textDark]}>
             {row.label ? (

@@ -232,7 +232,8 @@ fn a_library_at_the_revision_keeps_its_signatures_and_regroups_incrementally() {
     );
 }
 
-/// Every column of one table's row for `id`, key column left out, as text.
+/// Every column of one table's row for `id`, as text, leaving out the key and the
+/// `created_at` wall-clock stamp.
 fn row_of(engine: &PersistentEngine, table: &str, key: &str, id: &str) -> Vec<String> {
     let mut stmt = engine
         .db
@@ -243,7 +244,9 @@ fn row_of(engine: &PersistentEngine, table: &str, key: &str, id: &str) -> Vec<St
         Ok(names
             .iter()
             .enumerate()
-            .filter(|(_, name)| name.as_str() != key && name.as_str() != "id")
+            .filter(|(_, name)| {
+                name.as_str() != key && !matches!(name.as_str(), "id" | "created_at")
+            })
             .map(|(i, name)| format!("{name}={:?}", row.get_ref(i).unwrap()))
             .collect())
     })
@@ -283,6 +286,8 @@ fn what_is_derived_from_a_track_is_derived_from_the_track_as_stored() {
         panic!("the track is stored");
     };
 
+    // The two databases are written across a second boundary, as a slow run would.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("restored.db");
     let mut restored = open_loaded(path.to_str().unwrap());

@@ -1,0 +1,294 @@
+//! Keeps the original file of every activity synced from intervals.icu.
+//!
+//! The parsed streams are rounded and partial, so the file the athlete
+//! uploaded is the only exact record of a ride. This pass asks
+//! `GET /activity/{id}/file` for each activity linked to intervals.icu that
+//! holds no original, and keeps what comes back through
+//! [`keep_original`](crate::persistence::originals::keep_original) under the
+//! source `intervals`. An activity the server holds no file for answers 404 and
+//! is recorded in `original_absent`, so it is asked once.
+//!
+//! The queue is derived, never stored: the activities that hold no original and
+//! no absence mark. A connection failure or a refusal leaves the activity
+//! unmarked, so the next pass asks again. A 401 or a refusal ends the pass
+//! rather than spending the library on rejected requests.
+//!
+//! A library past [`ORIGINAL_CONSENT_THRESHOLD`] activities owed starts only
+//! after the athlete's recorded yes to the large download
+//! ([`STREAM_CONSENT_KEY`]), the same one the stream backfill asks.
+
+use crate::governor::Lane;
+use crate::net::LiveSource;
+use crate::net::source::Source;
+use crate::net::stream_backfill::STREAM_CONSENT_KEY;
+use crate::net::transport::NetError;
+use crate::persistence::attempts::now_ms;
+use crate::persistence::originals::{
+    OwedOriginal, format_of, keep_original, mark_original_absent, originals_owed,
+};
+use crate::persistence::{engine_install, with_persistent_engine_for};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Files asked for per batch. The pass reads the connectivity state at the
+/// boundary.
+const BATCH: usize = 20;
+
+/// Requests in flight at once, under the governor's shared pace.
+const FETCH_CONCURRENCY: usize = 4;
+
+/// Consecutive connectivity failures that end the pass: one whole batch.
+const MAX_CONSECUTIVE_FAILURES: usize = BATCH;
+
+/// Activities owed at or below which the automatic start needs no answer. The
+/// stream backfill's figure.
+pub const ORIGINAL_CONSENT_THRESHOLD: usize =
+    crate::net::stream_backfill::STREAM_CONSENT_THRESHOLD as usize;
+
+/// The source recorded on a kept file.
+pub const ORIGINAL_SOURCE: &str = "intervals";
+
+static RUNNING: AtomicBool = AtomicBool::new(false);
+static REENCODING: AtomicBool = AtomicBool::new(false);
+
+/// Activities one re-encode batch holds the engine for.
+const REENCODE_BATCH: usize = 8;
+
+/// Store the deflate originals kept before the columnar codec as columns, in
+/// the background, a few activities at a time so the engine is free between
+/// batches. A pass already running is not doubled.
+fn autostart_reencode() {
+    if REENCODING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    let install = engine_install();
+    crate::threads::spawn_background("veloq-originals-reencode", move || {
+        let mut after = String::new();
+        loop {
+            let Some(Ok(pass)) = with_persistent_engine_for(install, |engine| {
+                crate::persistence::originals::reencode_deflate_originals(
+                    &engine.db,
+                    &after,
+                    REENCODE_BATCH,
+                )
+            }) else {
+                break;
+            };
+            match pass.next {
+                Some(next) => after = next,
+                None => break,
+            }
+        }
+        REENCODING.store(false, Ordering::SeqCst);
+    });
+}
+
+/// What asking for one activity's file came to.
+#[derive(Debug)]
+pub(crate) enum Fetched {
+    /// The server sent the file.
+    File(Vec<u8>),
+    /// The server holds no file for the activity.
+    NoFile,
+    /// Nothing was learned about the activity.
+    Failed(NetError),
+}
+
+/// Whether a status says the server holds no file for the activity, as opposed
+/// to a refusal of the account or a failure of the server.
+fn means_no_file(e: &NetError) -> bool {
+    matches!(e, NetError::Http { status, .. } if matches!(status, 404 | 410 | 422))
+}
+
+async fn fetch_one(source: &impl Source, upstream: &str) -> Fetched {
+    match source.original_file(upstream, Lane::Backfill.into()).await {
+        Ok(bytes) if bytes.is_empty() => Fetched::NoFile,
+        Ok(bytes) => Fetched::File(bytes),
+        Err(e) if means_no_file(&e) => Fetched::NoFile,
+        Err(e) => Fetched::Failed(e),
+    }
+}
+
+pub(crate) async fn fetch_batch(
+    source: &impl Source,
+    batch: &[OwedOriginal],
+) -> Vec<(String, Fetched)> {
+    use futures::stream::{self, StreamExt};
+
+    stream::iter(batch.iter().cloned())
+        .map(|owed| async move {
+            let fetched = fetch_one(source, &owed.upstream_id).await;
+            (owed.activity_id, fetched)
+        })
+        .buffer_unordered(FETCH_CONCURRENCY)
+        .collect()
+        .await
+}
+
+/// What one batch's store step did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Applied {
+    pub kept: u32,
+    pub absent: u32,
+}
+
+/// Keep each fetched file and mark each activity without one, in one pass over
+/// the connection. A full disk ends the batch.
+pub(crate) fn apply_batch(
+    conn: &rusqlite::Connection,
+    results: &[(String, Fetched)],
+    now: i64,
+) -> Result<Applied, NetError> {
+    let mut applied = Applied::default();
+    for (id, fetched) in results {
+        let stored = match fetched {
+            Fetched::File(bytes) => {
+                keep_original(conn, id, ORIGINAL_SOURCE, format_of(bytes), bytes, now)
+                    .map(|()| applied.kept += 1)
+            }
+            Fetched::NoFile => mark_original_absent(conn, id, now).map(|()| applied.absent += 1),
+            Fetched::Failed(_) => Ok(()),
+        };
+        if let Err(e) = stored {
+            match NetError::storage(format!("keeping the original of {id}"), &e) {
+                full @ NetError::StorageFull(_) => return Err(full),
+                other => log::warn!("[Originals] {other}"),
+            }
+        }
+    }
+    Ok(applied)
+}
+
+/// Why a pass ended before its queue did.
+#[derive(Debug)]
+enum Stopped {
+    Unauthorized,
+    Refused,
+    Offline,
+    StorageFull,
+    Superseded,
+    NothingToWorkWith,
+}
+
+/// Walk the queue in batches. Returns how many files were kept and how many
+/// activities were marked as having none.
+async fn drain(
+    source: &impl Source,
+    install: u64,
+    queue: &[OwedOriginal],
+) -> (Applied, Option<Stopped>) {
+    let mut total = Applied::default();
+    let mut consecutive_failures = 0usize;
+    for (chunk, batch) in queue.chunks(BATCH).enumerate() {
+        if chunk > 0 {
+            crate::net::pacing::pause();
+        }
+        if crate::net::connectivity::is_offline() {
+            return (total, Some(Stopped::Offline));
+        }
+        let results = fetch_batch(source, batch).await;
+        if results
+            .iter()
+            .any(|(_, f)| matches!(f, Fetched::Failed(NetError::Unauthorized)))
+        {
+            return (total, Some(Stopped::Unauthorized));
+        }
+        let refused = results
+            .iter()
+            .any(|(_, f)| matches!(f, Fetched::Failed(e) if e.is_refusal()));
+        for (_, f) in &results {
+            match f {
+                Fetched::Failed(e) if e.is_connectivity() => consecutive_failures += 1,
+                _ => consecutive_failures = 0,
+            }
+        }
+        let now = now_ms();
+        let applied =
+            with_persistent_engine_for(install, |engine| apply_batch(&engine.db, &results, now));
+        match applied {
+            None => return (total, Some(Stopped::Superseded)),
+            Some(Err(_)) => return (total, Some(Stopped::StorageFull)),
+            Some(Ok(a)) => {
+                total.kept += a.kept;
+                total.absent += a.absent;
+            }
+        }
+        if refused {
+            return (total, Some(Stopped::Refused));
+        }
+        if consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
+            return (total, Some(Stopped::NothingToWorkWith));
+        }
+    }
+    (total, None)
+}
+
+/// Whether the automatic start should run a pass.
+pub(crate) fn should_autostart(owed: usize, consented: bool, running: bool) -> bool {
+    owed > 0 && !running && (owed <= ORIGINAL_CONSENT_THRESHOLD || consented)
+}
+
+/// Start a pass in the background when the library owes originals, after the
+/// stream backfill has finished with the connection. Called after a sync
+/// settles and after a stream pass ends.
+pub fn autostart_original_backfill() {
+    autostart_reencode();
+    if RUNNING.load(Ordering::SeqCst) || crate::net::connectivity::is_offline() {
+        return;
+    }
+    let Ok(Ok((owed, consented))) = crate::error::with_reader(|conn| {
+        let owed = originals_owed(conn)?.len();
+        let consented = crate::persistence::settings::setting_from(conn, STREAM_CONSENT_KEY)?
+            .is_some_and(|v| v == "yes");
+        Ok::<_, rusqlite::Error>((owed, consented))
+    }) else {
+        return;
+    };
+    if !should_autostart(owed, consented, false) {
+        return;
+    }
+    let Some(Ok(session)) = crate::objects::current_session() else {
+        return;
+    };
+    if RUNNING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    let install = engine_install();
+    crate::threads::spawn_background("veloq-originals", move || {
+        run_pass(install, &session);
+        RUNNING.store(false, Ordering::SeqCst);
+    });
+}
+
+fn run_pass(install: u64, session: &LiveSource) {
+    let Ok(Ok(queue)) = crate::error::with_reader(originals_owed) else {
+        return;
+    };
+    log::info!("[Originals] pass starting over {} activities", queue.len());
+    let (applied, stopped) = crate::runtime::block_on(drain(session, install, &queue));
+    match stopped {
+        Some(Stopped::Unauthorized) => {
+            crate::runtime::block_on(crate::objects::park_auth_expired(session));
+        }
+        Some(Stopped::Refused) => {
+            let at = session.transport().cooldown_lifts_at(chrono::Utc::now());
+            crate::net::resume::resume_at(at);
+        }
+        _ => {}
+    }
+    log::info!(
+        "[Originals] pass ended: {} kept, {} without a file, stopped: {:?}",
+        applied.kept,
+        applied.absent,
+        stopped
+    );
+}
+
+#[cfg(test)]
+#[path = "tests/original_backfill.rs"]
+mod tests;

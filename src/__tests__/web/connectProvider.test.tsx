@@ -84,7 +84,11 @@ const injected = () => {
   );
 };
 
-const sheet = rules(`${tokensCss}\n${kitCss}\n${injected()}`);
+// The page's own variables for the kit, which set the disabled and placeholder roles per scheme
+// after the kit's defaults, as `connect.css` imports them.
+const kitVariablesCss = readFileSync(join(root, 'ui/kitVariables.css'), 'utf8');
+
+const sheet = rules(`${tokensCss}\n${kitCss}\n${kitVariablesCss}\n${injected()}`);
 
 /** The custom properties a rendered button or badge sets inline, as a map from name to value. */
 function inlineVars(element: ReactElement): Map<string, string> {
@@ -153,6 +157,15 @@ describe('the colour roles of the kit', () => {
       const background = literal(sheet, scheme, vars.get('--button-bg'));
       expect(label).toBe('#FFFFFF');
       expect(contrast(label, background)).toBeGreaterThanOrEqual(4.5);
+    }
+  );
+
+  it.each<Scheme>(['light', 'dark'])(
+    'keeps a disabled field legible on the page background in %s',
+    (scheme) => {
+      const page = resolve(sheet, scheme, '--colour-surface-page');
+      const disabled = resolve(sheet, scheme, '--mantine-color-disabled-color');
+      expect(contrast(disabled, page)).toBeGreaterThanOrEqual(3);
     }
   );
 

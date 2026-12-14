@@ -22,6 +22,10 @@ const toolingSuites = [
   'src/__tests__/web/connectScreenshotsLint.test.ts',
   'src/__tests__/plugins/withIosPushExtension.test.ts',
   'src/__tests__/plugins/withStoreKitConfiguration.test.ts',
+  // The installed router package, which changes only with an install.
+  'src/__tests__/shared/app/expoRouterRouteMatch.test.ts',
+  // The headless browser launchers of the test tree itself.
+  'src/__tests__/web/headlessLaunchers.test.ts',
 ];
 
 const toolingRoots = 'scripts|config|\\.husky|\\.github|\\.maestro';

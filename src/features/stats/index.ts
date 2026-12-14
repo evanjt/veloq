@@ -9,6 +9,7 @@ export {
   SeasonComparison,
   DecouplingChart,
   CurveFreshnessLine,
+  RangePartlyDownloadedNote,
 } from './components';
 
 export {

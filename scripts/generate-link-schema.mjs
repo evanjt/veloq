@@ -220,6 +220,13 @@ const ENUM_FIELD_UNITS = new Map([
 ]);
 
 /**
+ * The data-carrying enums whose fields serde writes in camelCase too, with
+ * `rename_all_fields`. Every other enum keeps its field names as the engine
+ * spells them, so a field with a capital in the bindings stops the run there.
+ */
+const CAMEL_FIELD_ENUMS = new Set(['FfiSourceRun']);
+
+/**
  * A data-carrying enum as serde writes it with `rename_all = "camelCase"`: a
  * variant with no fields is its name as a string, one with fields is an object
  * with the name as its one key. The variants and their fields are read off the
@@ -247,7 +254,7 @@ function dataEnumType(name, bindings) {
       .filter(Boolean)) {
       const parsed = /^(\w+): (\w+)\.readFromCursor\(c\)$/.exec(field);
       const type = parsed && SCALAR_CONVERTERS.get(parsed[2]);
-      if (!parsed || !type || /[A-Z]/.test(parsed[1])) {
+      if (!parsed || !type || (/[A-Z]/.test(parsed[1]) && !CAMEL_FIELD_ENUMS.has(name))) {
         throw new Error(`${name}.${variant}: cannot say the field \`${field}\` in JSON`);
       }
       const unit = ENUM_FIELD_UNITS.get(`${name}.${key}.${parsed[1]}`);

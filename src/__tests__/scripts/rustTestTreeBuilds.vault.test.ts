@@ -38,7 +38,8 @@ describe('the Rust test tree is built by a gate', () => {
   });
 
   it('is checked by the branch that staged the Rust, so it fails on its own commit', () => {
-    expect(read('.husky/pre-commit')).toMatch(/rust-tests/);
+    expect(read('.husky/pre-commit')).toMatch(/commit-gates\.sh --staged/);
+    expect(read('scripts/commit-gates.sh')).toMatch(/rusttests:npm run check:rust-tests/);
     expect(read('package.json')).toMatch(/"check:rust-tests"/);
   });
 

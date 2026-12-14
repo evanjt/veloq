@@ -184,7 +184,8 @@ export function generateFitnessMilestoneInsights(
   swimPaceTrend: PaceTrend | null | undefined,
   now: number,
   t: TFunc,
-  isMetric = true
+  isMetric = true,
+  intervalsServed = true
 ): Insight[] {
   const insights: Insight[] = [];
 
@@ -265,7 +266,11 @@ export function generateFitnessMilestoneInsights(
             dataPoints: [currentFtp, previousFtp, ftpChange],
           },
           methodology: {
-            description: t('insights.methodology.ftpEstimation'),
+            description: t(
+              intervalsServed
+                ? 'insights.methodology.ftpEstimation'
+                : 'insights.methodology.ftpEstimationVeloq'
+            ),
           },
         })
       );

@@ -4,7 +4,8 @@
  * Expected behaviour: the record's key is opened (platform key first), the offer carries the
  * manifest's ride count and size before any pack moves, accepting fetches each pack and hands the
  * engine each once, and a carrier that cannot be reached leaves the offer owed, to be run when it
- * answers again. A plain record offers nothing.
+ * answers again. An activity object the carrier did not answer for keeps the offer owed though
+ * every month landed. A plain record offers nothing.
  */
 
 import {
@@ -50,6 +51,9 @@ function engine(keyId: ArrayBuffer | null = new ArrayBuffer(8)) {
       return SEAL;
     },
     packManifestName: () => MANIFEST,
+    wellnessObjectName: () => 'veloq-wellness-key.sealed',
+    importWellness: async () => 0,
+    importActivityObject: async () => 0,
     readPackOffer: async () => OFFER,
     importPack: async (path) => {
       imported.push(path);
@@ -202,6 +206,30 @@ describe('acceptPackOffer', () => {
       owed,
     });
     expect(summary.owedMonths).toEqual(['2024-02', '2024-01']);
+    expect(owed.value).toEqual({ carrierId: 'webdav', entryId: 'rec.sealed', consented: true });
+  });
+
+  it('keeps the offer owed, consented, when the activity object was not fetched', async () => {
+    const { e } = engine();
+    const owed = store();
+    const c = carrier();
+    const fetch = c.fetchObject;
+    c.fetchObject = async (name: string) => {
+      if (name === 'veloq-activity-key.sealed') throw new Error('offline');
+      await fetch(name);
+    };
+    const summary = await acceptPackOffer({
+      engine: e,
+      carrier: c,
+      entryId: 'rec.sealed',
+      pending: {
+        seal: SEAL,
+        offer: { ...OFFER, activity: { name: 'veloq-activity-key.sealed', bytes: 10 } },
+      },
+      files,
+      owed,
+    });
+    expect(summary).toMatchObject({ owedMonths: [], activity: 'owed' });
     expect(owed.value).toEqual({ carrierId: 'webdav', entryId: 'rec.sealed', consented: true });
   });
 });

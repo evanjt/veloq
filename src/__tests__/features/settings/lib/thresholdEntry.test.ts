@@ -95,6 +95,15 @@ describe('figureHint', () => {
     expect(figureHint(t, pace, true)).toBe('4:10 /km · From your sport settings');
   });
 
+  it('shows an inherited swim threshold pace per 100 m, or per 100 yd for an imperial athlete', () => {
+    const pace = figure(FfiThresholdField.ThresholdPace, {
+      value: 0.83,
+      source: FfiThresholdSource.SportSettings,
+    });
+    expect(figureHint(t, pace, true, true)).toBe('2:00 /100m · From your sport settings');
+    expect(figureHint(t, pace, false, true)).toBe('1:50 /100yd · From your sport settings');
+  });
+
   it('names the file a figure came from', () => {
     const hr = figure(FfiThresholdField.ThresholdHr, {
       value: 170,

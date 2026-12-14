@@ -49,6 +49,10 @@ interface EmptyStateCommon {
   onAction?: (() => void) | undefined;
   /** testID for the action button */
   actionTestID?: string | undefined;
+  /** A second action beside the first, drawn secondary; the screen and compact forms only. */
+  secondaryActionLabel?: string | undefined;
+  onSecondaryAction?: (() => void) | undefined;
+  secondaryActionTestID?: string | undefined;
   /** The action is running: its button shows a spinner and refuses a press. */
   actionLoading?: boolean;
   /** How urgently a screen reader speaks it: `error` interrupts, the rest wait. */
@@ -130,6 +134,9 @@ function DiscEmptyState({
   actionLabel,
   onAction,
   actionTestID,
+  secondaryActionLabel,
+  onSecondaryAction,
+  secondaryActionTestID,
   actionLoading = false,
   tone = 'info',
   testID = 'empty-state',
@@ -186,6 +193,16 @@ function DiscEmptyState({
           style={styles.actionButton}
         />
       ) : null}
+
+      {secondaryActionLabel && onSecondaryAction ? (
+        <Button
+          {...(secondaryActionTestID ? { testID: secondaryActionTestID } : {})}
+          label={secondaryActionLabel}
+          onPress={onSecondaryAction}
+          variant="secondary"
+          style={styles.secondaryActionButton}
+        />
+      ) : null}
     </StatusLine>
   );
 }
@@ -237,6 +254,9 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     marginTop: spacing.lg,
+  },
+  secondaryActionButton: {
+    marginTop: spacing.sm,
   },
   inlineContainer: {
     alignItems: 'center',

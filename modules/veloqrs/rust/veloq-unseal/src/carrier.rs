@@ -10,7 +10,7 @@ use std::io::Read;
 use std::path::Path;
 
 use crate::seal::pack::{EntryKind, Manifest, read_manifest, read_pack};
-use crate::seal::{Kind, SealError, header, open_with_recovery_key};
+use crate::seal::{Kind, SealError, header, open_with_dek, open_with_recovery_key};
 
 /// The most one sealed object or zip entry may inflate to.
 const OBJECT_LIMIT: u64 = 4 * 1024 * 1024 * 1024;
@@ -41,6 +41,9 @@ pub struct Report {
     pub rides_without_fit: Vec<String>,
     /// Whether `record.json` was written.
     pub record_written: bool,
+    /// Whether `activity.json` was written: the recorded strength sessions the
+    /// manifest's activity object holds, in the record's form.
+    pub activity_written: bool,
     /// Objects that were refused, missing or contradicted the manifest. Each
     /// is a line for the athlete.
     pub problems: Vec<String>,
@@ -212,8 +215,46 @@ pub fn unseal(input: &Path, recovery_key: &str, out: &Path) -> Result<Report, Er
             }
         });
 
+    write_activity(&kinds, &dek, key_id, manifest.as_ref(), out, &mut report)?;
     write_packs(&kinds, &dek, key_id, manifest.as_ref(), out, &mut report)?;
     Ok(report)
+}
+
+/// Write the rows of the activity object the manifest lists as
+/// `activity.json`, beside `record.json`, or name it as a problem when it is
+/// missing or does not open.
+fn write_activity(
+    kinds: &Sealed<'_>,
+    dek: &crate::seal::Dek,
+    key_id: [u8; 8],
+    manifest: Option<&Manifest>,
+    out: &Path,
+    report: &mut Report,
+) -> Result<(), Error> {
+    let Some(listed) = manifest.and_then(|m| m.activity.as_ref()) else {
+        return Ok(());
+    };
+    let Some((object, _)) = kinds
+        .iter()
+        .find(|(o, h)| h.kind == Kind::Activity && h.key_id == key_id && o.name == listed.name)
+    else {
+        report
+            .problems
+            .push(format!("{} is listed but missing", listed.name));
+        return Ok(());
+    };
+    let json = open_with_dek(&object.bytes, dek.clone())
+        .map_err(|e| e.to_string())
+        .and_then(|opened| record_json(opened.plaintext));
+    match json {
+        Ok(json) => {
+            let path = out.join("activity.json");
+            std::fs::write(&path, json).map_err(|e| io(&path, e))?;
+            report.activity_written = true;
+        }
+        Err(why) => report.problems.push(format!("{}: {why}", object.name)),
+    }
+    Ok(())
 }
 
 type Sealed<'a> = Vec<(&'a Object, crate::seal::Header)>;

@@ -17,22 +17,56 @@
 /** The source name the engine files these sessions under. */
 export const HEALTH_CONNECT_SOURCE = 'health-connect';
 
-export interface TimedValue {
-  unix: number;
+/*
+ * The field names are the engine's session (`HealthSession` in
+ * `persistence/health_session.rs`), so a session is sent as it is held here.
+ * Series times are integer Unix milliseconds. The session's start and end and a
+ * lap's start are Unix seconds, as the engine takes them.
+ */
+
+/** A location, with the accuracies the platform reports for it. */
+export interface RoutePoint {
+  timeMs: number;
+  lat: number;
+  lon: number;
+  /** Metres. */
+  altitude?: number;
+  /** Metres. */
+  horizontalAccuracy?: number;
+  /** Metres. */
+  verticalAccuracy?: number;
+}
+
+/** A reading of a rate (heart rate, power, speed) at the millisecond it was taken. */
+export interface Reading {
+  startMs: number;
   value: number;
 }
 
-export interface RoutePoint {
-  unix: number;
-  lat: number;
-  lon: number;
-  altitude?: number;
+/** A cadence reading, with the platform record type it came from. */
+export interface CadenceReading extends Reading {
+  recordType: string;
+}
+
+/** The metres covered over an interval. */
+export interface DistanceInterval {
+  startMs: number;
+  endMs: number;
+  metres: number;
 }
 
 export interface PlatformLap {
   startUnix: number;
   elapsedSecs: number;
   distance?: number;
+  startMs: number;
+  endMs: number;
+}
+
+export interface PlatformDevice {
+  manufacturer?: string;
+  model?: string;
+  kind?: string;
 }
 
 /** A session with each series as the platform holds it, apart from the others. */
@@ -42,13 +76,17 @@ export interface PlatformSession {
   startUnix: number;
   endUnix?: number;
   utcOffsetSecs?: number;
+  endUtcOffsetSecs?: number;
+  /** The package that wrote the session. */
+  writingApp?: string;
+  device?: PlatformDevice;
   /** Empty when the session has no route or its read was not granted. */
   route: RoutePoint[];
-  heartRate: TimedValue[];
-  power: TimedValue[];
-  speed: TimedValue[];
-  cadence: TimedValue[];
-  distance: TimedValue[];
+  heartRate: Reading[];
+  power: Reading[];
+  speed: Reading[];
+  cadence: CadenceReading[];
+  distance: DistanceInterval[];
   laps: PlatformLap[];
 }
 
@@ -96,58 +134,11 @@ export interface HealthSyncStore {
   save(state: HealthSyncState): Promise<void>;
 }
 
-interface JoinedSample {
-  unix: number;
-  lat?: number;
-  lon?: number;
-  altitude?: number;
-  heartRate?: number;
-  power?: number;
-  speed?: number;
-  cadence?: number;
-  distance?: number;
-}
-
-/** The series of a session joined by second, in time order. */
-export function joinSamples(session: PlatformSession): JoinedSample[] {
-  const bySecond = new Map<number, JoinedSample>();
-  const at = (unix: number): JoinedSample => {
-    let sample = bySecond.get(unix);
-    if (!sample) {
-      sample = { unix };
-      bySecond.set(unix, sample);
-    }
-    return sample;
-  };
-  for (const p of session.route) {
-    const sample = at(Math.round(p.unix));
-    sample.lat = p.lat;
-    sample.lon = p.lon;
-    if (p.altitude !== undefined) sample.altitude = p.altitude;
-  }
-  const series: [TimedValue[], 'heartRate' | 'power' | 'speed' | 'cadence' | 'distance'][] = [
-    [session.heartRate, 'heartRate'],
-    [session.power, 'power'],
-    [session.speed, 'speed'],
-    [session.cadence, 'cadence'],
-    [session.distance, 'distance'],
-  ];
-  for (const [values, field] of series) {
-    for (const v of values) at(Math.round(v.unix))[field] = v.value;
-  }
-  return [...bySecond.values()].sort((a, b) => a.unix - b.unix);
-}
-
+// The engine joins the series by second and keeps the session as read, so the
+// app sends each series as the platform returned it and no samples.
 function payload(session: PlatformSession): string {
-  return JSON.stringify({
-    recordId: session.id,
-    kind: session.kind,
-    startUnix: session.startUnix,
-    endUnix: session.endUnix,
-    utcOffsetSecs: session.utcOffsetSecs,
-    samples: joinSamples(session),
-    laps: session.laps,
-  });
+  const { id, ...rest } = session;
+  return JSON.stringify({ recordId: id, ...rest });
 }
 
 /**

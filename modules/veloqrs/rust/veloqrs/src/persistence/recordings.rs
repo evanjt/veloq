@@ -1,24 +1,20 @@
-//! The recording index: what the athlete has recorded on this device and how
-//! far its upload has got.
+//! The recording index: what the athlete has recorded on this device.
 //!
 //! The FIT file and a manual entry's body stay on the filesystem, because the
 //! upload streams the FIT rather than reading it into memory. What lives here
-//! is where they are, the metadata the library screen lists, and the retry
-//! state the upload processor drives.
-//!
-//! Retry policy lives here rather than in TypeScript because the state it
-//! reads and writes does, and splitting the two is how a load-modify-save over
-//! one AsyncStorage key came to need a promise chain around every access.
+//! is where they are and the metadata the library screen lists. How far the
+//! upload of a recording's ride has got is its `ride_uploads` row
+//! (`ride_uploads.rs`), which an entry is read with.
 
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, Row, params};
 
 use super::PersistentEngine;
+use super::ride_sources;
+use super::ride_uploads::{self, INTERVALS, RideUpload, UploadKey, UploadStatus};
 
-/// Automatic retries before an entry parks as `failed` and waits for the
-/// athlete. A failed upload never loses its FIT.
-pub const MAX_AUTO_RETRIES: u32 = 5;
-const BACKOFF_BASE_MS: i64 = 30_000;
-const BACKOFF_CAP_MS: i64 = 60 * 60 * 1000;
+pub use super::ride_uploads::{
+    FfiUploadTransitionAnswer, MAX_AUTO_RETRIES, UploadRefusal, UploadTransition,
+};
 
 /// One recording, as the library screen and the upload processor see it.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -65,9 +61,10 @@ pub struct FfiRecordingEntry {
     /// False on a ride uploaded while the engine was closed, which is the case
     /// the reconcile sweep exists to replay.
     pub engine_reconciled: bool,
-    /// The athlete signed in when the recording was saved. `None` on a row
-    /// written before the column existed, which is not the same as a row that
-    /// belongs to nobody: an unstamped entry is held rather than uploaded.
+    /// The intervals.icu account the recording is queued to upload to, `None`
+    /// when none was connected at save. The library lists every row whatever
+    /// this holds; an unstamped entry is held from automatic upload and goes
+    /// up by hand.
     pub athlete_id: Option<String>,
     /// What the athlete wrote on the review screen. It goes up as the
     /// activity's description.
@@ -135,14 +132,77 @@ pub(crate) fn keep_unkept_recording_fits(db: &Connection) -> SqlResult<()> {
 /// The key a recording's library row is written under before the upload gives
 /// it an id.
 pub fn provisional_activity_id(recording_id: &str) -> String {
-    format!("local-recording-{recording_id}")
+    format!("{PROVISIONAL_PREFIX}{recording_id}")
 }
 
-const COLUMNS: &str = "id, kind, fit_path, streams_path, activity_type, name, start_time, \
-     duration_seconds, distance_meters, elevation_gain, avg_heartrate, paired_event_id, \
-     created_at, upload_status, retry_count, last_attempt_at, last_error, \
-     intervals_activity_id, engine_activity_id, engine_reconciled, athlete_id, notes, rpe, \
-     rpe_sent";
+const PROVISIONAL_PREFIX: &str = "local-recording-";
+
+/// The recording a key [`provisional_activity_id`] minted names, none for any
+/// other key.
+pub fn recording_id_of(activity_id: &str) -> Option<&str> {
+    activity_id
+        .strip_prefix(PROVISIONAL_PREFIX)
+        .filter(|id| !id.is_empty())
+}
+
+/// The key of the ride a recording's upload row is written under: the engine
+/// key the recording names, or the key its ride takes before an upload names
+/// it when it names none. `alias` is the recording's table alias.
+pub(crate) fn ride_key_sql(alias: &str) -> String {
+    format!("COALESCE({alias}.engine_activity_id, 'local-recording-' || {alias}.id)")
+}
+
+/// The recording `r` joined to the `ride_uploads` row `u` of its ride's
+/// upload to intervals.icu, preferring the row under the recording's own
+/// athlete. A recording with no row reads as `localOnly` with nothing sent.
+fn from_recordings() -> String {
+    format!(
+        "recordings r LEFT JOIN ride_uploads u ON u.rowid = (
+             SELECT x.rowid FROM ride_uploads x
+             WHERE x.activity_id = {key} AND x.target = '{target}'
+             ORDER BY x.account_ref = COALESCE(r.athlete_id, '') DESC, x.account_ref
+             LIMIT 1)",
+        key = ride_key_sql("r"),
+        target = INTERVALS,
+    )
+}
+
+/// The columns `row_to_entry` reads, with `athlete` in the athlete's place.
+fn entry_columns(athlete: &str) -> String {
+    format!(
+        "r.id, r.kind, r.fit_path, r.streams_path, r.activity_type, r.name, r.start_time, \
+         r.duration_seconds, r.distance_meters, r.elevation_gain, r.avg_heartrate, \
+         r.paired_event_id, r.created_at, COALESCE(u.state, 'localOnly'), \
+         COALESCE(u.attempts, 0), u.last_attempt_at, u.last_error, u.upstream_ref, \
+         r.engine_activity_id, COALESCE(u.linked, 0), {athlete}, r.notes, r.rpe, \
+         COALESCE(u.effort_sent, 0), u.activity_id, u.account_ref"
+    )
+}
+
+/// A recording as the library lists it: its athlete is who may see it.
+fn select_entries() -> String {
+    format!(
+        "SELECT {} FROM {}",
+        entry_columns("r.athlete_id"),
+        from_recordings()
+    )
+}
+
+/// A recording as its upload sends it: its athlete is the account the upload
+/// goes to, read from the upload row, and none where the row names none.
+fn select_as_sent() -> String {
+    format!(
+        "SELECT {} FROM {}",
+        entry_columns("NULLIF(u.account_ref, '')"),
+        from_recordings()
+    )
+}
+
+/// The columns a recording row is written with. The upload's state is not
+/// among them: it is the ride's `ride_uploads` row.
+const RECORDING_COLUMNS: &str = "id, kind, fit_path, streams_path, activity_type, name, \
+     start_time, duration_seconds, distance_meters, elevation_gain, avg_heartrate, \
+     paired_event_id, created_at, upload_status, engine_activity_id, athlete_id, notes, rpe";
 
 fn row_to_entry(row: &Row) -> SqlResult<FfiRecordingEntry> {
     Ok(FfiRecordingEntry {
@@ -160,7 +220,7 @@ fn row_to_entry(row: &Row) -> SqlResult<FfiRecordingEntry> {
         paired_event_id: row.get(11)?,
         created_at: row.get(12)?,
         upload_status: row.get(13)?,
-        retry_count: row.get::<_, i64>(14)? as u32,
+        retry_count: u32::try_from(row.get::<_, i64>(14)?).unwrap_or(u32::MAX),
         last_attempt_at: row.get(15)?,
         last_error: row.get(16)?,
         intervals_activity_id: row.get(17)?,
@@ -173,29 +233,86 @@ fn row_to_entry(row: &Row) -> SqlResult<FfiRecordingEntry> {
     })
 }
 
+/// The key of the upload row a recording read with `entry_columns` joined,
+/// none when it joined none.
+fn row_to_key(row: &Row) -> SqlResult<Option<UploadKey>> {
+    let activity_id: Option<String> = row.get(24)?;
+    let account_ref: Option<String> = row.get(25)?;
+    Ok(activity_id.map(|activity_id| UploadKey {
+        activity_id,
+        target: INTERVALS.to_string(),
+        account_ref: account_ref.unwrap_or_default(),
+    }))
+}
+
 fn list_recordings_on(conn: &Connection) -> SqlResult<Vec<FfiRecordingEntry>> {
-    let mut stmt = conn.prepare(&format!(
-        "SELECT {COLUMNS} FROM recordings ORDER BY created_at DESC"
-    ))?;
+    let mut stmt = conn.prepare(&format!("{} ORDER BY r.created_at DESC", select_entries()))?;
     let rows = stmt.query_map([], row_to_entry)?;
     rows.collect()
 }
 
-/// When a pending entry becomes eligible for an automatic upload attempt, in
-/// epoch milliseconds, and `None` for an entry that is not pending. One that has
-/// never been tried is eligible from the epoch, so it is always due.
-/// The backoff doubles per attempt and caps at an hour.
-fn eligible_at(entry: &FfiRecordingEntry) -> Option<i64> {
-    if entry.upload_status != "pending" {
-        return None;
-    }
-    let Some(last) = entry.last_attempt_at else {
-        return Some(0);
+/// The upload row a recording's ride is uploaded to intervals.icu through,
+/// written as a `localOnly` row when the recording has none, and `None` when
+/// no recording has the id.
+fn upload_key_of(conn: &Connection, id: &str) -> SqlResult<Option<UploadKey>> {
+    let joined = conn
+        .query_row(
+            &format!("{} WHERE r.id = ?1", select_entries()),
+            params![id],
+            |row| Ok((row_to_entry(row)?, row_to_key(row)?)),
+        )
+        .optional()?;
+    let Some((entry, key)) = joined else {
+        return Ok(None);
     };
-    let delay = BACKOFF_BASE_MS
-        .saturating_mul(1i64 << entry.retry_count.min(32))
-        .min(BACKOFF_CAP_MS);
-    Some((last as i64).saturating_add(delay))
+    if let Some(key) = key {
+        return Ok(Some(key));
+    }
+    let key = UploadKey::new(
+        entry
+            .engine_activity_id
+            .as_deref()
+            .unwrap_or(&provisional_activity_id(&entry.id)),
+        INTERVALS,
+        entry.athlete_id.as_deref().unwrap_or_default(),
+    );
+    ride_uploads::open(
+        conn,
+        &RideUpload::new(&key, UploadStatus::LocalOnly.as_str()),
+    )?;
+    Ok(Some(key))
+}
+
+/// The upload row a recording's entry was written with: its state, reference,
+/// retry state and flags, under the recording's athlete.
+fn upload_of_entry(entry: &FfiRecordingEntry) -> RideUpload {
+    let key = UploadKey::new(
+        entry
+            .engine_activity_id
+            .as_deref()
+            .unwrap_or(&provisional_activity_id(&entry.id)),
+        INTERVALS,
+        entry.athlete_id.as_deref().unwrap_or_default(),
+    );
+    RideUpload {
+        upstream_ref: entry.intervals_activity_id.clone(),
+        attempts: entry.retry_count,
+        last_attempt_at: entry.last_attempt_at.map(|at| at as i64),
+        last_error: entry.last_error.clone(),
+        linked: entry.engine_reconciled,
+        effort_sent: entry.rpe_sent,
+        ..RideUpload::new(&key, &entry.upload_status)
+    }
+}
+
+/// When a pending entry becomes eligible for an automatic upload attempt, in
+/// epoch milliseconds, and `None` for an entry that is not pending.
+fn eligible_at(entry: &FfiRecordingEntry) -> Option<i64> {
+    ride_uploads::eligible_at(
+        &entry.upload_status,
+        entry.retry_count,
+        entry.last_attempt_at.map(|at| at as i64),
+    )
 }
 
 /// Whether a pending entry is eligible for an automatic upload attempt now.
@@ -203,213 +320,10 @@ fn retry_eligible(entry: &FfiRecordingEntry, now: i64) -> bool {
     eligible_at(entry).is_some_and(|at| now >= at)
 }
 
-/// Where a recording's upload has got, as `upload_status` stores it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum UploadStatus {
-    Pending,
-    Uploading,
-    Uploaded,
-    Failed,
-    PermissionBlocked,
-    LocalOnly,
-}
-
-impl UploadStatus {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::Uploading => "uploading",
-            Self::Uploaded => "uploaded",
-            Self::Failed => "failed",
-            Self::PermissionBlocked => "permissionBlocked",
-            Self::LocalOnly => "localOnly",
-        }
-    }
-
-    fn parse(status: &str) -> Option<Self> {
-        [
-            Self::Pending,
-            Self::Uploading,
-            Self::Uploaded,
-            Self::Failed,
-            Self::PermissionBlocked,
-            Self::LocalOnly,
-        ]
-        .into_iter()
-        .find(|s| s.as_str() == status)
-    }
-}
-
-/// Every move a recording's upload state makes, the athlete-wide ones and the
-/// launch release included, so the states each may leave from have one table.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum UploadMove {
-    Begin,
-    Uploaded,
-    Failed,
-    Rejected,
-    PermissionBlocked,
-    HeldForAuth,
-    HeldForNetwork,
-    Requeue,
-    ReleaseStranded,
-    HoldForOtherAthlete,
-    ReleasePermissionBlocked,
-}
-
-impl UploadMove {
-    /// The states this move may leave from. A row in any other state refuses it.
-    ///
-    /// Only a request in flight has an outcome to report, so the failure and
-    /// hold outcomes leave from `uploading` alone: a late one over a sign-in
-    /// hold or a launch release would put the ride back in the queue. A
-    /// success leaves from every state but `uploaded`, because the server
-    /// holding the activity is a fact a refusal would lose and the next drain
-    /// would duplicate. A rejection is read before the begin (the body is
-    /// missing) and after the upload (the confirmation finds it gone). A
-    /// requeue never takes a ride in flight or landed, since a pending row is
-    /// what the drain sends.
-    const fn leaves_from(self) -> &'static [UploadStatus] {
-        use UploadStatus as S;
-        match self {
-            Self::Begin => &[S::Pending],
-            Self::Failed
-            | Self::PermissionBlocked
-            | Self::HeldForAuth
-            | Self::HeldForNetwork
-            | Self::ReleaseStranded => &[S::Uploading],
-            Self::Rejected => &[S::Pending, S::Uploading, S::Uploaded],
-            Self::Requeue => &[S::Pending, S::Failed, S::PermissionBlocked, S::LocalOnly],
-            Self::Uploaded => &[
-                S::Pending,
-                S::Uploading,
-                S::Failed,
-                S::PermissionBlocked,
-                S::LocalOnly,
-            ],
-            Self::HoldForOtherAthlete => &[S::Pending, S::Uploading, S::PermissionBlocked],
-            Self::ReleasePermissionBlocked => &[S::PermissionBlocked],
-        }
-    }
-
-    fn allows(self, from: UploadStatus) -> bool {
-        self.leaves_from().contains(&from)
-    }
-
-    /// `upload_status IN (...)` over this move's from-set, for a statement
-    /// that moves many rows at once.
-    fn leaving_clause(self) -> String {
-        let states: Vec<String> = self
-            .leaves_from()
-            .iter()
-            .map(|s| format!("'{}'", s.as_str()))
-            .collect();
-        format!("upload_status IN ({})", states.join(", "))
-    }
-}
-
-/// One move of one recording's upload, named by what happened rather than by
-/// where the row ends up.
-///
-/// Every outcome carries `install`, the engine install the `Begin` it settles
-/// answered, or for an outcome with no begin the install open when the work
-/// that reached it started. The upload worker runs it under that install, so an
-/// outcome that outlived a restore is refused rather than written into
-/// another library.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum UploadTransition {
-    /// The request is about to go out.
-    Begin,
-    /// intervals.icu took the upload and answered this id, `None` when it
-    /// reported none. An id-less success is still a success.
-    Uploaded {
-        install: f64,
-        intervals_activity_id: Option<String>,
-    },
-    /// A retriable failure: the attempt is counted, and after the last one the
-    /// ride parks as `failed`. The FIT is kept either way.
-    Failed { install: f64, error: String },
-    /// A rejection automatic retries cannot fix. The ride parks as `failed`.
-    Rejected { install: f64, error: String },
-    /// The grant lacks write permission.
-    PermissionBlocked { install: f64 },
-    /// A credential was refused. The ride waits with its attempts intact,
-    /// because a 401 says nothing about the ride, and keeps the error so the
-    /// library can say why it is waiting.
-    HeldForAuth { install: f64, error: String },
-    /// The transport failed, before or after the request reached
-    /// intervals.icu. The ride waits with its attempts intact, stamped so the
-    /// backoff still applies.
-    HeldForNetwork { install: f64, error: String },
-    /// A manual retry, or a requeue after an upgrade: back to `pending` with a
-    /// clean slate.
-    Requeue,
-}
-
-impl UploadTransition {
-    fn upload_move(&self) -> UploadMove {
-        match self {
-            Self::Begin => UploadMove::Begin,
-            Self::Uploaded { .. } => UploadMove::Uploaded,
-            Self::Failed { .. } => UploadMove::Failed,
-            Self::Rejected { .. } => UploadMove::Rejected,
-            Self::PermissionBlocked { .. } => UploadMove::PermissionBlocked,
-            Self::HeldForAuth { .. } => UploadMove::HeldForAuth,
-            Self::HeldForNetwork { .. } => UploadMove::HeldForNetwork,
-            Self::Requeue => UploadMove::Requeue,
-        }
-    }
-}
-
-/// Why a transition wrote nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum UploadRefusal {
-    /// No recording has the id.
-    NoRecording,
-    /// The row's state is not one the transition may leave from.
-    IllegalTransition,
-    /// The ride is already uploaded under another intervals.icu id.
-    AnotherActivity,
-}
-
-/// What a transition did. A refusal is an answer, not an error, and writes
-/// nothing, so a caller can stop on it.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FfiUploadTransitionAnswer {
-    pub applied: bool,
-    pub refusal: Option<UploadRefusal>,
-    /// The state the row was in when the transition read it, `None` when no
-    /// row was read.
-    pub found: Option<String>,
-    /// The state the row is in now.
-    pub status: Option<String>,
-    /// The attempts counted against the ride now.
-    pub retry_count: u32,
-    /// The install the transition ran under. A begin's answer is the attempt,
-    /// handed back with its outcome.
-    pub install: f64,
-}
-
-impl FfiUploadTransitionAnswer {
-    /// A refusal that read no row: the id is unknown, or the install moved.
-    pub(crate) fn refused_unread(refusal: UploadRefusal, install: f64) -> Self {
-        Self {
-            applied: false,
-            refusal: Some(refusal),
-            found: None,
-            status: None,
-            retry_count: 0,
-            install,
-        }
-    }
-}
-
 impl PersistentEngine {
-    /// Apply one upload transition to one recording, if the table allows it
-    /// from the state the row is in, in one transaction.
+    /// Apply one upload transition to one recording's upload to intervals.icu,
+    /// if the table allows it from the state the row is in, in one
+    /// transaction.
     ///
     /// The install an outcome carries is not checked here: the engine call
     /// site runs this under it, and fills in the answer's `install`, which is
@@ -420,8 +334,15 @@ impl PersistentEngine {
         transition: &UploadTransition,
         now: i64,
     ) -> SqlResult<FfiUploadTransitionAnswer> {
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
-        match self.apply_upload_transition(id, transition, now) {
+        super::begin_write_txn(&self.db)?;
+        let applied = upload_key_of(&self.db, id).and_then(|key| match key {
+            Some(key) => ride_uploads::apply(&self.db, &key, transition, now),
+            None => Ok(FfiUploadTransitionAnswer::refused_unread(
+                UploadRefusal::NoRecording,
+                0.0,
+            )),
+        });
+        match applied {
             Ok(answer) => {
                 super::commit_write_txn(&self.db)?;
                 if answer.applied
@@ -432,134 +353,49 @@ impl PersistentEngine {
                 Ok(answer)
             }
             Err(e) => {
-                let _ = self.db.execute_batch("ROLLBACK");
+                super::rollback_write_txn(&self.db);
                 Err(e)
             }
         }
     }
 
-    fn apply_upload_transition(
-        &self,
-        id: &str,
-        transition: &UploadTransition,
-        now: i64,
-    ) -> SqlResult<FfiUploadTransitionAnswer> {
-        let conn = &self.db;
-        let found = pooled::recording(conn, id)?;
-        let Some(found) = found else {
-            return Ok(FfiUploadTransitionAnswer::refused_unread(
-                UploadRefusal::NoRecording,
-                0.0,
-            ));
-        };
-        let answer = |applied: bool, refusal: Option<UploadRefusal>, row: &FfiRecordingEntry| {
-            FfiUploadTransitionAnswer {
-                applied,
-                refusal,
-                found: Some(found.upload_status.clone()),
-                status: Some(row.upload_status.clone()),
-                retry_count: row.retry_count,
-                install: 0.0,
-            }
-        };
-
-        let from = UploadStatus::parse(&found.upload_status);
-        if let (
-            UploadTransition::Uploaded {
-                intervals_activity_id,
-                ..
-            },
-            Some(UploadStatus::Uploaded),
-        ) = (transition, from)
-        {
-            // The same answer twice is one upload. Another id for a ride that
-            // landed is refused rather than overwriting the first link.
-            return Ok(if found.intervals_activity_id == *intervals_activity_id {
-                answer(true, None, &found)
-            } else {
-                answer(false, Some(UploadRefusal::AnotherActivity), &found)
-            });
-        }
-        if !from.is_some_and(|from| transition.upload_move().allows(from)) {
-            return Ok(answer(
-                false,
-                Some(UploadRefusal::IllegalTransition),
-                &found,
-            ));
-        }
-
-        // Every write is guarded on the state read above, so the row cannot
-        // have moved between the read and the write.
-        let was = found.upload_status.as_str();
-        match transition {
-            UploadTransition::Begin => conn.execute(
-                "UPDATE recordings SET upload_status = 'uploading'                  WHERE id = ? AND upload_status = ?",
-                params![id, was],
-            )?,
-            UploadTransition::Uploaded {
-                intervals_activity_id,
-                ..
-            } => conn.execute(
-                "UPDATE recordings SET upload_status = 'uploaded', intervals_activity_id = ?,                  last_error = NULL, upload_in_doubt = 0 WHERE id = ? AND upload_status = ?",
-                params![intervals_activity_id, id, was],
-            )?,
-            UploadTransition::Failed { error, .. } => conn.execute(
-                "UPDATE recordings                  SET retry_count = retry_count + 1,                      last_attempt_at = ?,                      last_error = ?,                      upload_status = CASE WHEN retry_count + 1 >= ? THEN 'failed' ELSE 'pending' END                  WHERE id = ? AND upload_status = ?",
-                params![now, error, MAX_AUTO_RETRIES as i64, id, was],
-            )?,
-            UploadTransition::Rejected { error, .. } => {
-                // The engine row loses the server id the confirmation found
-                // gone, so a manual retry reuses the provisional row.
-                conn.execute(
-                    "UPDATE activities SET intervals_id = NULL
-                     WHERE (id, intervals_id) IN (
-                         SELECT engine_activity_id, intervals_activity_id FROM recordings WHERE id = ?
-                     )",
-                    params![id],
-                )?;
-                conn.execute(
-                    "UPDATE activity_bodies SET intervals_id = NULL
-                     WHERE (activity_id, intervals_id) IN (
-                         SELECT engine_activity_id, intervals_activity_id FROM recordings WHERE id = ?
-                     )",
-                    params![id],
-                )?;
-                conn.execute(
-                    "UPDATE recordings SET upload_status = 'failed', last_error = ?,                      last_attempt_at = ?, intervals_activity_id = NULL, engine_reconciled = 0                      WHERE id = ? AND upload_status = ?",
-                    params![error, now, id, was],
-                )?
-            }
-            UploadTransition::PermissionBlocked { .. } => conn.execute(
-                "UPDATE recordings SET upload_status = 'permissionBlocked', last_attempt_at = ?                  WHERE id = ? AND upload_status = ?",
-                params![now, id, was],
-            )?,
-            UploadTransition::HeldForAuth { error, .. } => conn.execute(
-                "UPDATE recordings SET upload_status = 'pending', last_error = ?                  WHERE id = ? AND upload_status = ?",
-                params![error, id, was],
-            )?,
-            UploadTransition::HeldForNetwork { error, .. } => conn.execute(
-                "UPDATE recordings SET upload_status = 'pending', last_error = ?,                  last_attempt_at = ? WHERE id = ? AND upload_status = ?",
-                params![error, now, id, was],
-            )?,
-            UploadTransition::Requeue => conn.execute(
-                "UPDATE recordings SET upload_status = 'pending', retry_count = 0,                  last_attempt_at = NULL, last_error = NULL WHERE id = ? AND upload_status = ?",
-                params![id, was],
-            )?,
-        };
-        let now_row = pooled::recording(conn, id)?.unwrap_or_else(|| found.clone());
-        Ok(answer(true, None, &now_row))
-    }
-}
-
-impl PersistentEngine {
     /// Insert a recording, or leave an existing row with the same id alone.
     /// Returns whether a row was written, which is what the AsyncStorage
-    /// adoption counts.
+    /// adoption counts. A recording with an engine key holds the phone as a
+    /// source of its ride.
     pub fn insert_recording(&self, entry: &FfiRecordingEntry) -> SqlResult<bool> {
-        let changed = self.db.execute(
+        super::begin_write_txn(&self.db)?;
+        let written = match self.insert_recording_row(&self.db, entry) {
+            Ok(written) => {
+                super::commit_write_txn(&self.db)?;
+                written
+            }
+            Err(e) => {
+                super::rollback_write_txn(&self.db);
+                return Err(e);
+            }
+        };
+        if written {
+            self.keep_recording_fit(entry);
+        }
+        crate::net::connectivity::nudge();
+        Ok(written)
+    }
+
+    /// Write the row, its ride's upload to intervals.icu and the phone's hold
+    /// on its ride, on `conn`, which is the caller's transaction when it has
+    /// one. A ride that already has an upload row keeps it.
+    pub(super) fn insert_recording_row(
+        &self,
+        conn: &Connection,
+        entry: &FfiRecordingEntry,
+    ) -> SqlResult<bool> {
+        // `upload_status` is written only because the column refuses a NULL;
+        // nothing reads it.
+        let changed = conn.execute(
             &format!(
-                "INSERT OR IGNORE INTO recordings ({COLUMNS}) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                "INSERT OR IGNORE INTO recordings ({RECORDING_COLUMNS}) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)"
             ),
             params![
                 entry.id,
@@ -575,23 +411,25 @@ impl PersistentEngine {
                 entry.avg_heartrate,
                 entry.paired_event_id,
                 entry.created_at,
-                entry.upload_status,
-                entry.retry_count as i64,
-                entry.last_attempt_at,
-                entry.last_error,
-                entry.intervals_activity_id,
                 entry.engine_activity_id,
-                i64::from(entry.engine_reconciled),
                 entry.athlete_id,
                 entry.notes,
                 entry.rpe,
-                i64::from(entry.rpe_sent),
             ],
         )?;
         if changed > 0 {
-            self.keep_recording_fit(entry);
+            ride_uploads::open(conn, &upload_of_entry(entry))?;
         }
-        crate::net::connectivity::nudge();
+        if let Some(key) = entry.engine_activity_id.as_deref() {
+            ride_sources::record(
+                conn,
+                key,
+                ride_sources::PHONE,
+                "",
+                &entry.id,
+                chrono::Utc::now().timestamp(),
+            )?;
+        }
         Ok(changed > 0)
     }
 
@@ -609,7 +447,9 @@ impl PersistentEngine {
         }
     }
 
-    /// Every recording, newest first.
+    /// Every recording, newest first. The app reads the list through
+    /// `pooled::list`; this is the write-lock path the tests compare it to.
+    #[doc(hidden)]
     pub fn list_recordings(&self) -> SqlResult<Vec<FfiRecordingEntry>> {
         pooled::list(&self.db)
     }
@@ -618,64 +458,122 @@ impl PersistentEngine {
         pooled::recording(&self.db, id)
     }
 
-    /// The engine row has taken the id intervals.icu gave the upload, so the
+    /// Every recording as its upload sends it, newest first: `athlete_id`
+    /// names the account the upload goes to.
+    pub fn list_recordings_as_sent(&self) -> SqlResult<Vec<FfiRecordingEntry>> {
+        let mut stmt = self
+            .db
+            .prepare(&format!("{} ORDER BY r.created_at DESC", select_as_sent()))?;
+        let rows = stmt.query_map([], row_to_entry)?;
+        rows.collect()
+    }
+
+    /// One recording as its upload sends it: `athlete_id` names the account
+    /// the upload goes to.
+    pub fn get_recording_as_sent(&self, id: &str) -> SqlResult<Option<FfiRecordingEntry>> {
+        self.db
+            .query_row(
+                &format!("{} WHERE r.id = ?1", select_as_sent()),
+                params![id],
+                row_to_entry,
+            )
+            .optional()
+    }
+
+    /// The ride's row has taken the id intervals.icu gave the upload, so the
     /// reconcile sweep can stop replaying this one. Idempotent, and a no-op on
     /// an id nothing claims: the sweep is best effort and a row deleted
     /// underneath it is not a failure.
     pub fn set_recording_reconciled(&self, id: &str) -> SqlResult<()> {
-        self.db.execute(
-            "UPDATE recordings SET engine_reconciled = 1 WHERE id = ?",
-            params![id],
-        )?;
+        if let Some(key) = upload_key_of(&self.db, id)? {
+            ride_uploads::set_linked(&self.db, &key)?;
+        }
         Ok(())
     }
 
     /// intervals.icu has the effort the athlete set. Idempotent, and a no-op on
     /// an id nothing claims.
     pub fn set_recording_rpe_sent(&self, id: &str) -> SqlResult<()> {
-        self.db.execute(
-            "UPDATE recordings SET rpe_sent = 1 WHERE id = ?",
-            params![id],
-        )?;
+        if let Some(key) = upload_key_of(&self.db, id)? {
+            ride_uploads::set_effort_sent(&self.db, &key)?;
+        }
         Ok(())
     }
 
-    /// The engine key the recording was written under. A ride whose upload
-    /// already landed is reconciled in the same call; one this call could not
-    /// reconcile still owes it, and the upload worker's sweep finishes it.
+    /// The engine key the recording was written under. The ride's upload row
+    /// moves with it. A ride whose upload already landed is reconciled in the
+    /// same call; one this call could not reconcile still owes it, and the
+    /// upload worker's sweep finishes it.
     pub fn set_recording_engine_activity(
         &mut self,
         id: &str,
         engine_activity_id: &str,
     ) -> SqlResult<()> {
-        self.db.execute(
-            "UPDATE recordings SET engine_activity_id = ? WHERE id = ?",
-            params![engine_activity_id, id],
-        )?;
+        super::begin_write_txn(&self.db)?;
+        let moved = (|| {
+            let was: Option<String> = self
+                .db
+                .query_row(
+                    &format!(
+                        "SELECT {} FROM recordings r WHERE r.id = ?1",
+                        ride_key_sql("r")
+                    ),
+                    params![id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            self.db.execute(
+                "UPDATE recordings SET engine_activity_id = ? WHERE id = ?",
+                params![engine_activity_id, id],
+            )?;
+            if let Some(was) = was
+                && !self.db.query_row(
+                    &format!(
+                        "SELECT EXISTS(SELECT 1 FROM recordings r WHERE {} = ?1)",
+                        ride_key_sql("r")
+                    ),
+                    params![was],
+                    |row| row.get(0),
+                )?
+            {
+                ride_uploads::rekey(&self.db, &was, engine_activity_id)?;
+            }
+            Ok(())
+        })();
+        match moved {
+            Ok(()) => super::commit_write_txn(&self.db)?,
+            Err(e) => {
+                super::rollback_write_txn(&self.db);
+                return Err(e);
+            }
+        }
         self.reconcile_recording_upload(id)?;
         Ok(())
     }
 
     /// Whether a row under this key still waits for the server's id, with a
-    /// track or without one.
+    /// track or without one, as `record_upload` reads it.
     fn holds_provisional_row(&self, activity_id: &str) -> SqlResult<bool> {
         self.db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM activities WHERE id = ?1 AND intervals_id IS NULL)
-                 OR EXISTS(SELECT 1 FROM activity_bodies
-                           WHERE activity_id = ?1 AND intervals_id IS NULL)",
+            concat!(
+                "SELECT (EXISTS(SELECT 1 FROM activities WHERE id = ?1)
+                         OR EXISTS(SELECT 1 FROM activity_bodies WHERE activity_id = ?1))
+                    AND NOT ",
+                crate::persistence::ride_sources::intervals_linked_sql!("?1")
+            ),
             [activity_id],
             |row| row.get(0),
         )
     }
 
     /// Write the id intervals.icu gave a landed ride onto its provisional row,
-    /// then mark the ride reconciled. True when it did both; false when the
+    /// then mark the ride linked. True when it did both; false when the
     /// ride has no key or no server id yet, or is already settled, or when the
     /// provisional duplicate was kept because a section is cut from it: the
-    /// ride then stays unreconciled and the recording stays with it. False
+    /// ride then stays unlinked and the recording stays with it. False
     /// from `record_upload` otherwise is settled: the row already carries an
-    /// id or has gone. An interruption between the two writes leaves the ride owing its
-    /// reconcile, and the next call finds the row settled and marks it.
+    /// id or has gone. An interruption between the two writes leaves the ride
+    /// owing its reconcile, and the next call finds the row settled and marks it.
     pub fn reconcile_recording_upload(&mut self, id: &str) -> SqlResult<bool> {
         let Some(ride) = self.get_recording(id)? else {
             return Ok(false);
@@ -708,19 +606,7 @@ impl PersistentEngine {
     /// request may have landed before the kill, so the ride is left in doubt
     /// and its next attempt looks for it on the server first.
     pub fn release_stranded_uploads(&self, now: i64) -> SqlResult<u32> {
-        let changed = self.db.execute(
-            &format!(
-                "UPDATE recordings \
-             SET retry_count = retry_count + 1, \
-                 last_attempt_at = ?, \
-                 last_error = 'The app closed while this ride was uploading', \
-                 upload_in_doubt = 1, \
-                 upload_status = CASE WHEN retry_count + 1 >= ? THEN 'failed' ELSE 'pending' END \
-             WHERE {}",
-                UploadMove::ReleaseStranded.leaving_clause()
-            ),
-            params![now, MAX_AUTO_RETRIES as i64],
-        )?;
+        let changed = ride_uploads::release_stranded(&self.db, now)?;
         if changed > 0 {
             log::info!(
                 "veloqrs: [recordings] Released {} ride(s) stranded mid-upload",
@@ -734,13 +620,10 @@ impl PersistentEngine {
     /// Whether an earlier attempt at the ride may have created its activity
     /// without the answer saying so. `None` when no recording has the id.
     pub fn recording_upload_in_doubt(&self, id: &str) -> SqlResult<Option<bool>> {
-        self.db
-            .query_row(
-                "SELECT upload_in_doubt FROM recordings WHERE id = ?",
-                [id],
-                |r| r.get::<_, i64>(0).map(|v| v != 0),
-            )
-            .optional()
+        let Some(key) = upload_key_of(&self.db, id)? else {
+            return Ok(None);
+        };
+        Ok(ride_uploads::get(&self.db, &key)?.map(|u| u.in_doubt))
     }
 
     /// Mark the ride as having an attempt whose outcome is unknown, before the
@@ -748,25 +631,40 @@ impl PersistentEngine {
     /// server has settled it. Written ahead of the request, so an app killed
     /// mid-request leaves the mark set.
     pub fn set_recording_upload_in_doubt(&self, id: &str, in_doubt: bool) -> SqlResult<()> {
-        self.db.execute(
-            "UPDATE recordings SET upload_in_doubt = ? WHERE id = ?",
-            params![in_doubt as i64, id],
-        )?;
+        if let Some(key) = upload_key_of(&self.db, id)? {
+            ride_uploads::set_in_doubt(&self.db, &key, in_doubt)?;
+        }
         Ok(())
+    }
+
+    /// Whether intervals.icu has read the recording's upload back. False when
+    /// no recording has the id.
+    pub fn recording_upload_confirmed(&self, id: &str) -> SqlResult<bool> {
+        let Some(key) = upload_key_of(&self.db, id)? else {
+            return Ok(false);
+        };
+        Ok(ride_uploads::get(&self.db, &key)?.is_some_and(|u| u.confirmed_at.is_some()))
+    }
+
+    /// intervals.icu read the recording's landed upload back: stamp its row
+    /// confirmed at `now`, and answer whether the recording may go, which is
+    /// when no upload of its ride is left unconfirmed. A ride still owed to
+    /// another target keeps its recording, and the bytes the recording names.
+    pub fn confirm_recording_upload(&self, id: &str, now: i64) -> SqlResult<bool> {
+        let Some(key) = upload_key_of(&self.db, id)? else {
+            return Ok(false);
+        };
+        if !ride_uploads::confirm(&self.db, &key, now)? {
+            return Ok(false);
+        }
+        Ok(!ride_uploads::unsettled(&self.db, &key.activity_id)?)
     }
 
     /// After an OAuth write upgrade, the upgrading athlete's permission-blocked
     /// rides become uploadable again. Nobody else's: the grant is theirs, and
-    /// an unstamped row has no owner it could be checked against.
+    /// an upload under no account has no owner it could be checked against.
     pub fn clear_recording_permission_blocked(&self, athlete_id: &str) -> SqlResult<u32> {
-        let changed = self.db.execute(
-            &format!(
-                "UPDATE recordings SET upload_status = 'pending', retry_count = 0, \
-                 last_attempt_at = NULL WHERE {} AND athlete_id = ?",
-                UploadMove::ReleasePermissionBlocked.leaving_clause()
-            ),
-            params![athlete_id],
-        )?;
+        let changed = ride_uploads::release_permission_blocked(&self.db, INTERVALS, athlete_id)?;
         crate::net::connectivity::nudge();
         Ok(changed as u32)
     }
@@ -774,85 +672,74 @@ impl PersistentEngine {
     /// An athlete has signed in: stop auto-uploading everything that is not
     /// theirs, and answer how many were held.
     ///
-    /// What they recorded keeps its place in the queue and drains on its own. A
-    /// row stamped with someone else stops, and so does an unstamped one, which
-    /// predates the column and belongs to nobody the app can name. Neither is
-    /// deleted and neither is hidden: the athlete can still send one up by hand
-    /// from the library.
+    /// What they recorded keeps its place in the queue and drains on its own.
+    /// An upload under someone else's account stops, and so does one under
+    /// none, which predates the stamp and belongs to nobody the app can name.
+    /// Neither is deleted and neither is hidden: the athlete can still send one
+    /// up by hand from the library.
     ///
     /// Only a ride that could still be sent is touched, a permission-blocked
     /// one included, since the next scope upgrade would requeue it. An upload
     /// that already landed is not anybody's to demote.
     pub fn hold_recordings_of_other_athletes(&self, athlete_id: &str) -> SqlResult<u32> {
-        let changed = self.db.execute(
-            &format!(
-                "UPDATE recordings SET upload_status = 'localOnly' \
-                 WHERE {} AND (athlete_id IS NULL OR athlete_id != ?)",
-                UploadMove::HoldForOtherAthlete.leaving_clause()
-            ),
-            params![athlete_id],
-        )?;
+        let changed = ride_uploads::hold_other_accounts(&self.db, INTERVALS, athlete_id)?;
         Ok(changed as u32)
     }
 
-    /// Name the athlete a library belongs to on every ride that has none, and
-    /// answer how many were named.
-    ///
-    /// Rides adopted from an older build's storage carry no athlete. Rows of
-    /// another athlete and every `upload_status` are left as they are, so a
-    /// pending ride keeps its place and the sign-in hold settles the rest.
-    pub fn stamp_ownerless_recordings(&self, athlete_id: &str) -> SqlResult<u32> {
-        let changed = self.db.execute(
-            "UPDATE recordings SET athlete_id = ? WHERE athlete_id IS NULL",
-            params![athlete_id],
-        )?;
-        Ok(changed as u32)
-    }
-
-    /// Move every ride stamped for one library identity to another, and
-    /// answer how many moved.
-    ///
-    /// A Garmin-only library is named `garmin:<account>`. When an intervals.icu
-    /// sign-in adopts it, the rides recorded beside it become that athlete's,
-    /// or the sign-in hold would demote them and the library would hide them.
-    /// Rows of any other identity and every `upload_status` are left as they are.
-    pub fn adopt_recordings_identity(&self, from: &str, to: &str) -> SqlResult<u32> {
-        if from == to {
-            return Ok(0);
-        }
-        let changed = self.db.execute(
-            "UPDATE recordings SET athlete_id = ? WHERE athlete_id = ?",
-            params![to, from],
-        )?;
-        Ok(changed as u32)
-    }
-
-    /// The next recording due an automatic upload, respecting the backoff.
-    /// Oldest first, so a queue drains in the order it was recorded.
+    /// The next recording due an automatic upload, respecting the backoff, as
+    /// its upload sends it. Oldest first, so a queue drains in the order it
+    /// was recorded.
     pub fn next_pending_recording(&self, now: i64) -> SqlResult<Option<FfiRecordingEntry>> {
         pooled::next_pending(&self.db, now)
     }
 
-    /// Remove one recording the signed-in athlete may see: their own or an
-    /// unstamped one. A row stamped with someone else is left in place and
-    /// answers `None`, so a stale screen or a deep link cannot remove it.
-    pub fn delete_own_recording(
-        &self,
-        id: &str,
-        athlete_id: Option<&str>,
-    ) -> SqlResult<Option<FfiRecordingEntry>> {
-        let Some(entry) = pooled::recording_visible(&self.db, id, athlete_id)? else {
+    /// Remove one recording from the library, answering the row it held, or
+    /// `None` when no recording has the id.
+    ///
+    /// An intervals.icu upload of its ride that never landed goes with it,
+    /// since nothing is left to send. One that landed stays as the record of
+    /// where the ride went.
+    pub fn delete_recording(&self, id: &str) -> SqlResult<Option<FfiRecordingEntry>> {
+        let Some(entry) = pooled::recording(&self.db, id)? else {
             return Ok(None);
         };
-        self.db
-            .execute("DELETE FROM recordings WHERE id = ?", params![id])?;
+        super::begin_write_txn(&self.db)?;
+        let deleted = (|| {
+            let ride: String = self.db.query_row(
+                &format!(
+                    "SELECT {} FROM recordings r WHERE r.id = ?1",
+                    ride_key_sql("r")
+                ),
+                params![id],
+                |row| row.get(0),
+            )?;
+            self.db
+                .execute("DELETE FROM recordings WHERE id = ?", params![id])?;
+            self.db.execute(
+                &format!(
+                    "DELETE FROM ride_uploads
+                     WHERE activity_id = ?1 AND target = ?2 AND state <> ?3
+                       AND NOT EXISTS (SELECT 1 FROM recordings r WHERE {} = ?1)",
+                    ride_key_sql("r")
+                ),
+                params![ride, INTERVALS, UploadStatus::Uploaded.as_str()],
+            )?;
+            Ok(())
+        })();
+        match deleted {
+            Ok(()) => super::commit_write_txn(&self.db)?,
+            Err(e) => {
+                super::rollback_write_txn(&self.db);
+                return Err(e);
+            }
+        }
         Ok(Some(entry))
     }
 
     /// Recordings intervals.icu does not hold yet, which is every status but
-    /// `uploaded`, among those the signed-in athlete may see.
-    pub fn unuploaded_recording_count(&self, athlete_id: Option<&str>) -> SqlResult<u32> {
-        pooled::unuploaded_visible_count(&self.db, athlete_id)
+    /// `uploaded`.
+    pub fn unuploaded_recording_count(&self) -> SqlResult<u32> {
+        pooled::unuploaded_count(&self.db)
     }
 }
 
@@ -863,7 +750,8 @@ pub(crate) mod pooled {
     use rusqlite::{Connection, Result as SqlResult, params};
 
     use super::{
-        COLUMNS, FfiRecordingEntry, eligible_at, list_recordings_on, retry_eligible, row_to_entry,
+        FfiRecordingEntry, eligible_at, list_recordings_on, retry_eligible, row_to_entry,
+        select_as_sent, select_entries,
     };
 
     /// Every recording, newest first.
@@ -871,66 +759,34 @@ pub(crate) mod pooled {
         list_recordings_on(conn)
     }
 
-    /// The rows the signed-in athlete may see: their own and the unstamped
-    /// ones. With nobody signed in only the unstamped rows qualify, because a
-    /// NULL never equals a column.
-    const VISIBLE: &str = "(athlete_id = ?1 OR athlete_id IS NULL)";
-
-    /// Every recording the signed-in athlete may see, newest first.
-    pub(crate) fn list_visible(
-        conn: &Connection,
-        athlete_id: Option<&str>,
-    ) -> SqlResult<Vec<FfiRecordingEntry>> {
-        let mut stmt = conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM recordings WHERE {VISIBLE} ORDER BY created_at DESC"
-        ))?;
-        let rows = stmt.query_map(params![athlete_id], row_to_entry)?;
-        rows.collect()
-    }
-
-    /// One recording, only if the signed-in athlete may see it.
-    pub(crate) fn recording_visible(
-        conn: &Connection,
-        id: &str,
-        athlete_id: Option<&str>,
-    ) -> SqlResult<Option<FfiRecordingEntry>> {
-        let mut stmt = conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM recordings WHERE id = ?2 AND {VISIBLE}"
-        ))?;
-        let mut rows = stmt.query_map(params![athlete_id, id], row_to_entry)?;
-        rows.next().transpose()
-    }
-
-    /// Recordings intervals.icu does not hold yet, among those the signed-in
-    /// athlete may see.
-    pub(crate) fn unuploaded_visible_count(
-        conn: &Connection,
-        athlete_id: Option<&str>,
-    ) -> SqlResult<u32> {
+    /// Recordings intervals.icu does not hold yet.
+    pub(crate) fn unuploaded_count(conn: &Connection) -> SqlResult<u32> {
         conn.query_row(
             &format!(
-                "SELECT COUNT(*) FROM recordings WHERE upload_status != 'uploaded' AND {VISIBLE}"
+                "SELECT COUNT(*) FROM {} WHERE COALESCE(u.state, 'localOnly') != 'uploaded'",
+                super::from_recordings()
             ),
-            params![athlete_id],
+            [],
             |row| row.get::<_, i64>(0).map(|n| n as u32),
         )
     }
 
     pub(crate) fn recording(conn: &Connection, id: &str) -> SqlResult<Option<FfiRecordingEntry>> {
-        let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM recordings WHERE id = ?"))?;
+        let mut stmt = conn.prepare(&format!("{} WHERE r.id = ?1", select_entries()))?;
         let mut rows = stmt.query_map(params![id], row_to_entry)?;
         rows.next().transpose()
     }
 
-    /// The next recording due an automatic upload, respecting the backoff.
-    /// Oldest first, so a queue drains in the order it was recorded.
+    /// The next recording due an automatic upload, respecting the backoff, as
+    /// its upload sends it. Oldest first, so a queue drains in the order it
+    /// was recorded.
     pub(crate) fn next_pending(
         conn: &Connection,
         now: i64,
     ) -> SqlResult<Option<FfiRecordingEntry>> {
         let mut stmt = conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM recordings WHERE upload_status = 'pending' \
-             ORDER BY created_at ASC"
+            "{} WHERE u.state = 'pending' ORDER BY r.created_at ASC",
+            select_as_sent()
         ))?;
         let rows = stmt.query_map([], row_to_entry)?;
         for row in rows {
@@ -946,9 +802,7 @@ pub(crate) mod pooled {
     /// a value at or before now means one is due already, `None` that nothing is
     /// pending. The upload schedule sleeps until this.
     pub(crate) fn next_due_at(conn: &Connection) -> SqlResult<Option<i64>> {
-        let mut stmt = conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM recordings WHERE upload_status = 'pending'"
-        ))?;
+        let mut stmt = conn.prepare(&format!("{} WHERE u.state = 'pending'", select_entries()))?;
         let rows = stmt.query_map([], row_to_entry)?;
         let mut earliest: Option<i64> = None;
         for row in rows {
@@ -963,6 +817,7 @@ pub(crate) mod pooled {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::persistence::ride_uploads::BACKOFF_BASE_MS;
     use tempfile::TempDir;
 
     fn entry(id: &str, created_at: i64, status: &str) -> FfiRecordingEntry {
@@ -1018,6 +873,35 @@ mod tests {
                 .iter()
                 .all(|r| r.engine_reconciled)
         );
+    }
+
+    /// Scenario: the athlete saves a recording, and the ride it writes is one
+    /// the phone recorded.
+    /// Expected behaviour: the save holds the phone as a source of the ride,
+    /// keyed by the recording, and saving the same recording again adds no
+    /// second source. A recording with no engine key has no ride to hold.
+    #[test]
+    fn saving_a_recording_holds_the_phone_as_its_source() {
+        let (_dir, e) = engine();
+        let mut saved = entry("r1", 1_000, "pending");
+        saved.engine_activity_id = Some("local-recording-r1".into());
+        e.insert_recording(&saved).unwrap();
+
+        assert!(ride_sources::holds(&e.db, ride_sources::PHONE, "", "r1").unwrap());
+        e.insert_recording(&saved).unwrap();
+        let phone_rows: i64 = e
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM ride_sources WHERE kind = 'phone' AND activity_id = 'local-recording-r1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(phone_rows, 1);
+
+        let unkeyed = entry("r2", 2_000, "pending");
+        e.insert_recording(&unkeyed).unwrap();
+        assert!(!ride_sources::holds(&e.db, ride_sources::PHONE, "", "r2").unwrap());
     }
 
     /// Scenario: a ride's upload landed while its save had written no engine
@@ -1142,8 +1026,8 @@ mod tests {
     /// Scenario: a walk is saved, its upload lands, and the sync lists the
     /// server's copy and stores its track before the provisional row has
     /// taken the server id.
-    /// Expected behaviour: when the id reaches the row, the library holds the
-    /// ride once, under the key the sync stored.
+    /// Expected behaviour: the track lands on the row that claimed the server
+    /// id, and the library holds the ride once, under that key.
     #[test]
     fn a_ride_the_sync_stored_before_the_id_arrived_is_held_once() {
         let (_dir, mut e) = engine();
@@ -1158,8 +1042,35 @@ mod tests {
 
         e.set_recording_engine_activity("r1", "local-r1").unwrap();
 
-        assert_eq!(activity_ids(&e), vec!["i42".to_string()]);
+        assert_eq!(activity_ids(&e), vec!["local-r1".to_string()]);
         assert!(e.get_recording("r1").unwrap().unwrap().engine_reconciled);
+    }
+
+    /// Scenario: the sync claimed a saved walk for a server id, then a batch
+    /// arrives keyed by that server id.
+    /// Expected behaviour: the batch succeeds and the server id stays on one row.
+    #[test]
+    fn a_batch_keyed_by_a_claimed_server_id_stores_on_the_claimant() {
+        let (_dir, mut e) = engine();
+        let mut landed = entry("r1", 1_000, "uploaded");
+        landed.intervals_activity_id = Some("i42".into());
+        e.insert_recording(&landed).unwrap();
+        e.save_provisional_activity("local-r1", track(), &provisional_body("local-r1"))
+            .unwrap();
+        sync_lists(&mut e, "i42");
+
+        e.add_activities_batch(vec![("i42".into(), track(), "Walk".into())])
+            .unwrap();
+
+        let holders: i64 =
+            e.db.query_row(
+                "SELECT COUNT(*) FROM ride_sources WHERE kind = 'intervals' AND upstream_ref = 'i42'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(holders, 1);
+        assert_eq!(e.intervals_id("local-r1").as_deref(), Some("i42"));
     }
 
     /// Scenario: the same walk, the id reaches the row first and the sync
@@ -1255,72 +1166,38 @@ mod tests {
         (dir, e)
     }
 
-    /// Scenario: athlete A's held ride sits beside athlete B's and an
-    /// unstamped one on a shared phone, and B is signed in.
-    /// Expected behaviour: B's reads see B's row and the unstamped row, never
-    /// A's, and nobody signed in sees only the unstamped row.
+    /// Scenario: rows queued to `iA`, to `iB` and to no account, whichever
+    /// account is connected.
+    /// Expected behaviour: the list, the single read and the pending count all
+    /// take every row.
     #[test]
-    fn visible_reads_exclude_another_athletes_rows() {
+    fn the_library_reads_every_row_whatever_account_it_names() {
         let (_dir, e) = library_of_two_athletes();
         let ids = |rows: Vec<FfiRecordingEntry>| rows.into_iter().map(|r| r.id).collect::<Vec<_>>();
 
-        assert_eq!(
-            ids(pooled::list_visible(&e.db, Some("iB")).unwrap()),
-            vec!["b1", "u1"]
-        );
-        assert_eq!(ids(pooled::list_visible(&e.db, None).unwrap()), vec!["u1"]);
-        assert!(
-            pooled::recording_visible(&e.db, "a1", Some("iB"))
-                .unwrap()
-                .is_none()
-        );
-        assert!(
-            pooled::recording_visible(&e.db, "b1", Some("iB"))
-                .unwrap()
-                .is_some()
-        );
-        assert!(
-            pooled::recording_visible(&e.db, "u1", Some("iB"))
-                .unwrap()
-                .is_some()
-        );
-        assert!(
-            pooled::recording_visible(&e.db, "b1", None)
-                .unwrap()
-                .is_none()
-        );
-        assert_eq!(
-            pooled::unuploaded_visible_count(&e.db, Some("iB")).unwrap(),
-            2
-        );
-        assert_eq!(pooled::unuploaded_visible_count(&e.db, None).unwrap(), 1);
+        assert_eq!(ids(pooled::list(&e.db).unwrap()), vec!["a1", "b1", "u1"]);
+        for id in ["a1", "b1", "u1"] {
+            assert!(pooled::recording(&e.db, id).unwrap().is_some());
+        }
+        assert_eq!(pooled::unuploaded_count(&e.db).unwrap(), 3);
+        assert_eq!(e.unuploaded_recording_count().unwrap(), 3);
     }
 
-    /// Scenario: B's screen holds the id of A's ride.
-    /// Expected behaviour: the delete returns nothing and A's row is still
-    /// there; the same call for B's own row and an unstamped row removes it.
+    /// Scenario: the library holds rows for two accounts and one with none.
+    /// Expected behaviour: a delete removes any of them and returns its row;
+    /// an id with no row answers nothing.
     #[test]
-    fn delete_own_recording_leaves_another_athletes_row() {
+    fn delete_recording_removes_a_row_whatever_account_it_names() {
         let (_dir, e) = library_of_two_athletes();
 
-        assert!(e.delete_own_recording("a1", Some("iB")).unwrap().is_none());
-        assert!(e.get_recording("a1").unwrap().is_some());
-        assert!(e.delete_own_recording("a1", None).unwrap().is_none());
-        assert!(e.get_recording("a1").unwrap().is_some());
-
-        assert_eq!(
-            e.delete_own_recording("b1", Some("iB"))
-                .unwrap()
-                .map(|r| r.id),
-            Some("b1".to_string())
-        );
-        assert!(e.get_recording("b1").unwrap().is_none());
-        assert!(e.delete_own_recording("u1", Some("iB")).unwrap().is_some());
-        assert!(
-            e.delete_own_recording("missing", Some("iB"))
-                .unwrap()
-                .is_none()
-        );
+        for id in ["a1", "b1", "u1"] {
+            assert_eq!(
+                e.delete_recording(id).unwrap().map(|r| r.id),
+                Some(id.to_string())
+            );
+            assert!(e.get_recording(id).unwrap().is_none());
+        }
+        assert!(e.delete_recording("missing").unwrap().is_none());
     }
 
     fn engine() -> (TempDir, PersistentEngine) {
@@ -1332,9 +1209,12 @@ mod tests {
 
     fn uploaded_recording(e: &mut PersistentEngine) {
         e.db.execute(
-            "INSERT INTO activities (id, intervals_id, sport_type, min_lat, max_lat, min_lng, max_lng)
-             VALUES ('local-r1', 'i-old', 'Ride', 0, 0, 0, 0)", [],
-        ).unwrap();
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+             VALUES ('local-r1', 'Ride', 0, 0, 0, 0)",
+            [],
+        )
+        .unwrap();
+        super::ride_sources::link_intervals(&e.db, "local-r1", "i-old", 0).unwrap();
         let mut row = entry("r1", 1_000, "uploaded");
         row.engine_activity_id = Some("local-r1".into());
         row.intervals_activity_id = Some("i-old".into());
@@ -1374,7 +1254,7 @@ mod tests {
     fn rejected_upload_rolls_back_the_activity_link_when_recording_write_fails() {
         let (_dir, mut e) = engine();
         uploaded_recording(&mut e);
-        e.db.execute_batch("CREATE TRIGGER fail_rejection BEFORE UPDATE ON recordings BEGIN SELECT RAISE(ABORT, 'injected failure'); END;").unwrap();
+        e.db.execute_batch("CREATE TRIGGER fail_rejection BEFORE UPDATE ON ride_uploads BEGIN SELECT RAISE(ABORT, 'injected failure'); END;").unwrap();
         assert!(
             e.transition_recording("r1", &rejected("missing"), 2_000)
                 .is_err()
@@ -1390,8 +1270,11 @@ mod tests {
     fn rejected_upload_preserves_another_remote_link_and_handles_missing_rows() {
         let (_dir, mut e) = engine();
         uploaded_recording(&mut e);
-        e.db.execute("UPDATE activities SET intervals_id = 'i-other'", [])
-            .unwrap();
+        e.db.execute(
+            "UPDATE ride_sources SET upstream_ref = 'i-other' WHERE kind = 'intervals'",
+            [],
+        )
+        .unwrap();
         apply(&e, "r1", rejected("missing"), 2_000);
         assert_eq!(e.intervals_id("local-r1").as_deref(), Some("i-other"));
         assert_eq!(
@@ -1732,75 +1615,6 @@ mod tests {
         );
     }
 
-    /// Scenario: a 0.3.x upgrader's rides were adopted into the table with no
-    /// athlete, beside a ride of another athlete and one of their own.
-    ///
-    /// Expected behaviour: only the unstamped rows take the id, the count is
-    /// theirs alone, no status moves, and a second call finds nothing.
-    #[test]
-    fn stamping_ownerless_rides_names_only_the_unstamped_ones() {
-        let (_dir, e) = engine();
-        let mut a = entry("a", 1_000, "pending");
-        a.athlete_id = None;
-        let mut b = entry("b", 2_000, "permissionBlocked");
-        b.athlete_id = None;
-        let mut c = entry("c", 3_000, "uploaded");
-        c.athlete_id = None;
-        let mut theirs = entry("theirs", 4_000, "pending");
-        theirs.athlete_id = Some("iOther".to_string());
-        for row in [&a, &b, &c, &theirs] {
-            e.insert_recording(row).unwrap();
-        }
-
-        assert_eq!(e.stamp_ownerless_recordings("iA").unwrap(), 3);
-
-        for (id, status) in [
-            ("a", "pending"),
-            ("b", "permissionBlocked"),
-            ("c", "uploaded"),
-        ] {
-            let row = e.get_recording(id).unwrap().unwrap();
-            assert_eq!(row.athlete_id.as_deref(), Some("iA"));
-            assert_eq!(row.upload_status, status);
-        }
-        let other = e.get_recording("theirs").unwrap().unwrap();
-        assert_eq!(other.athlete_id.as_deref(), Some("iOther"));
-        assert_eq!(e.stamp_ownerless_recordings("iB").unwrap(), 0);
-    }
-
-    /// Scenario: a Garmin-only athlete recorded rides, then an intervals.icu
-    /// sign-in adopted the library.
-    ///
-    /// Expected behaviour: the adopt verb moves their rides to the new identity,
-    /// so the library shows them and the sign-in hold leaves them queued.
-    #[test]
-    fn adopting_a_garmin_library_keeps_its_rides_visible_and_unheld() {
-        let (_dir, e) = engine();
-        let mut a = entry("a", 1_000, "pending");
-        a.athlete_id = Some("garmin:1".to_string());
-        let mut b = entry("b", 2_000, "uploaded");
-        b.athlete_id = Some("garmin:1".to_string());
-        let mut other = entry("other", 3_000, "pending");
-        other.athlete_id = Some("garmin:2".to_string());
-        for row in [&a, &b, &other] {
-            e.insert_recording(row).unwrap();
-        }
-
-        assert_eq!(e.adopt_recordings_identity("garmin:1", "i5").unwrap(), 2);
-
-        let visible = pooled::list_visible(&e.db, Some("i5")).unwrap();
-        assert_eq!(
-            visible.into_iter().map(|r| r.id).collect::<Vec<_>>(),
-            vec!["b", "a"]
-        );
-        assert_eq!(e.hold_recordings_of_other_athletes("i5").unwrap(), 1);
-        assert_eq!(
-            e.get_recording("a").unwrap().unwrap().upload_status,
-            "pending"
-        );
-        assert_eq!(e.adopt_recordings_identity("garmin:1", "i5").unwrap(), 0);
-    }
-
     /// Scenario: athlete A's ride was refused for scope and sits
     /// permission-blocked. A session expiry signs A out, B signs in and grants
     /// write scope.
@@ -1924,21 +1738,14 @@ mod tests {
         row.streams_path = Some("/recordings/r1.streams.json".to_string());
         e.insert_recording(&row).unwrap();
 
-        let deleted = e
-            .delete_own_recording("r1", Some("i296629"))
-            .unwrap()
-            .unwrap();
+        let deleted = e.delete_recording("r1").unwrap().unwrap();
         assert_eq!(deleted.fit_path, "/recordings/r1.fit");
         assert_eq!(
             deleted.streams_path.as_deref(),
             Some("/recordings/r1.streams.json")
         );
         assert!(e.get_recording("r1").unwrap().is_none());
-        assert!(
-            e.delete_own_recording("r1", Some("i296629"))
-                .unwrap()
-                .is_none()
-        );
+        assert!(e.delete_recording("r1").unwrap().is_none());
     }
 
     #[test]
@@ -1949,7 +1756,7 @@ mod tests {
             .unwrap();
         e.insert_recording(&entry("c", 3_000, "uploaded")).unwrap();
 
-        assert_eq!(e.unuploaded_recording_count(Some("i296629")).unwrap(), 2);
+        assert_eq!(e.unuploaded_recording_count().unwrap(), 2);
     }
 
     #[test]
@@ -2121,7 +1928,7 @@ mod tests {
     fn landed(intervals_activity_id: &str) -> UploadTransition {
         UploadTransition::Uploaded {
             install: ATTEMPT,
-            intervals_activity_id: Some(intervals_activity_id.to_string()),
+            upstream_ref: Some(intervals_activity_id.to_string()),
         }
     }
 
@@ -2142,7 +1949,7 @@ mod tests {
                 "r1",
                 &UploadTransition::Uploaded {
                     install: ATTEMPT,
-                    intervals_activity_id: Some("i77".to_string()),
+                    upstream_ref: Some("i77".to_string()),
                 },
                 3_000,
             )
@@ -2267,7 +2074,7 @@ mod tests {
             .unwrap();
         let landed = |id: &str| UploadTransition::Uploaded {
             install: ATTEMPT,
-            intervals_activity_id: Some(id.to_string()),
+            upstream_ref: Some(id.to_string()),
         };
         assert!(
             e.transition_recording("r1", &landed("i77"), 3_000)
@@ -2330,7 +2137,7 @@ mod tests {
                 "r1",
                 &UploadTransition::Uploaded {
                     install: ATTEMPT,
-                    intervals_activity_id: Some("i77".to_string()),
+                    upstream_ref: Some("i77".to_string()),
                 },
                 5_000,
             )

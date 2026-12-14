@@ -33,24 +33,6 @@ fn test_backup_screen_data_reads_stored_home_and_radius() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_cache_screen_data_tracks_retention_write() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("settings.db");
-    let settings = SettingsManager::new();
-
-    let empty = settings.cache_screen_data().unwrap();
-    assert_eq!(
-        (empty.stream_retention_days, empty.stream_store_bytes),
-        (0.0, 0.0)
-    );
-    settings.set_stream_retention_days(30.0).unwrap();
-    let updated = settings.cache_screen_data().unwrap();
-    assert_eq!(updated.stream_retention_days, 30.0);
-    assert_eq!(updated.stream_store_bytes, 0.0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_background_jobs_data_reads_a_recorded_run() {
     use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
 
@@ -63,7 +45,7 @@ fn test_background_jobs_data_reads_a_recorded_run() {
     assert_eq!(empty.detection_awaiting, Some(0));
     assert!(!empty.cutover_owed);
 
-    crate::objects::error::with_engine(|engine| {
+    crate::error::with_engine(|engine| {
         record_job_run(
             &engine.db,
             &JobRun {
@@ -110,7 +92,7 @@ fn test_record_screen_data_orders_library_sports_by_activity_count() {
             .is_empty()
     );
 
-    crate::objects::error::with_engine(|engine| {
+    crate::error::with_engine(|engine| {
         let sports = [
             ("Swim", 2),
             ("Run", 4),
@@ -159,7 +141,7 @@ fn test_background_jobs_data_carries_the_garmin_pull_only_while_a_key_is_held() 
     crate::objects::garmin_key::hold_garmin_key("held-key");
     {
         use crate::persistence::library_sources::{FfiSourceKind, cursor_set};
-        crate::objects::error::with_reader(|_| ()).unwrap();
+        crate::error::with_reader(|_| ()).unwrap();
         crate::persistence::settings_conn::with_settings_conn(|conn| {
             for (key, value) in [
                 ("veloq-garmin-pulled", "7"),

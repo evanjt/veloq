@@ -29,11 +29,12 @@ interface Props {
 export function ActivityStubAction({ activityId, verdict }: Props) {
   const on = useExperimental('garminUpdate');
   if (!on || verdict === FfiStubVerdict.NotStub) return null;
-  if (verdict === FfiStubVerdict.GarminUpdatable) return <UpdateLine activityId={activityId} />;
+  if (verdict === FfiStubVerdict.GarminUpdatable) return <StubUpdateLine activityId={activityId} />;
   return <MutedLine activityId={activityId} linked={verdict === FfiStubVerdict.NoKey} />;
 }
 
-function UpdateLine({ activityId }: { activityId: string }) {
+/** The update a Garmin stub offers once a key is connected. Asks before it runs. */
+export function StubUpdateLine({ activityId }: { activityId: string }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const { busy, notice, swap } = useGarminSwap(activityId, FfiSwapState.Fillable);

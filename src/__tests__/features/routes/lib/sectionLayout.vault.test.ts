@@ -12,7 +12,6 @@ import {
   effortsSide,
   hiddenCount,
   linkRowsAround,
-  visibleSectionBlocks,
 } from '@/features/routes/lib/sectionLayout';
 
 const block = (id: string, shown = true, anchor = false): FfiLayoutBlock => ({
@@ -105,21 +104,5 @@ describe('blockSide', () => {
     expect(
       blockSide([block('performance', true, true), block('efficiency', false)], 'efficiency')
     ).toBeNull();
-  });
-});
-
-describe('visibleSectionBlocks', () => {
-  const blocks = [block('performance', true, true), block('efforts'), block('efficiency')];
-
-  it('lists the efficiency block only while its switch is on', () => {
-    expect(visibleSectionBlocks(blocks, true).map((b) => b.id)).toEqual([
-      'performance',
-      'efforts',
-      'efficiency',
-    ]);
-    expect(visibleSectionBlocks(blocks, false).map((b) => b.id)).toEqual([
-      'performance',
-      'efforts',
-    ]);
   });
 });

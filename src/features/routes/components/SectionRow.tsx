@@ -63,6 +63,9 @@ export const SectionRow = memo(function SectionRow({
     distanceFromUser != null && Number.isFinite(distanceFromUser)
       ? t('sections.distanceAway', { distance: formatDistance(distanceFromUser, isMetric) })
       : null;
+  // The marker is drawn only for a link the card found, so only that is spoken.
+  const wellnessLinkWord =
+    section.wellnessLink === 'found' ? t('sections.wellnessLinkFound') : null;
   const countLabel = t('sections.traversalsCount', { count: section.visitCount });
   // The trend badge is drawn only for a non-zero trend, so only that is spoken,
   // in the words the badge itself carries.
@@ -81,6 +84,7 @@ export const SectionRow = memo(function SectionRow({
     section.sectionType === 'custom' && t('routes.custom'),
     isDisabled && t('sections.disabled'),
     section.latestIsRecord && t('sections.latestIsRecord'),
+    wellnessLinkWord,
     trendWord,
     countLabel
   );
@@ -110,6 +114,16 @@ export const SectionRow = memo(function SectionRow({
               style={styles.mark}
             >
               <Icon name="trophy" size={iconSize.xs} color={palette.achievement} />
+            </View>
+          ) : null}
+          {wellnessLinkWord ? (
+            <View
+              testID={`section-row-wellness-link-${section.id}`}
+              accessibilityRole="image"
+              accessibilityLabel={wellnessLinkWord}
+              style={styles.mark}
+            >
+              <Icon name="heart-pulse" size={iconSize.xs} color={palette.textSecondary} />
             </View>
           ) : null}
           {section.trend != null && section.trend !== 0 && (

@@ -23,8 +23,8 @@ import React from 'react';
 import { render } from '@testing-library/react-native';
 import { createInstance } from 'i18next';
 import { SectionEfficiencyCard } from '@/features/routes/components/section/SectionEfficiencyCard';
-import enGB from '@/i18n/locales/en-GB.json';
 import { SUPPORTED_LOCALES } from '@/i18n/types';
+import { useUnitPreference } from '@/shared/app/UnitPreferenceStore';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -94,7 +94,8 @@ function efficiency(
     sectionName: 'River Rise',
     sportType: 'Ride',
     points: [],
-    trendSlope: direction === 'worsening' ? 20 : direction === 'improving' ? -20 : 0,
+    hrChangeIntervalBpm: 2,
+    effortsNeeded: 0,
     direction: {
       improving: EfficiencyDirection.Improving,
       flat: EfficiencyDirection.Flat,
@@ -110,7 +111,7 @@ function point(ratio: number) {
     date: 1,
     paceSecsPerKm: 240,
     avgHr: 150,
-    hrPaceRatio: ratio,
+    hrAtReferencePace: ratio,
   };
 }
 
@@ -122,7 +123,8 @@ function trend(
     sectionName: 'Church Hill',
     sportType: 'Ride',
     points: [point(0.66), point(0.65), point(0.64), point(0.62), point(0.59), point(0.58)],
-    trendSlope: -0.0004,
+    hrChangeIntervalBpm: 2,
+    effortsNeeded: 0,
     direction: 0,
     hrChangeBpm: -6.2,
     effortCount: 4,
@@ -130,32 +132,27 @@ function trend(
   } as EfficiencyTrendEfficiencyTrendInsight;
 }
 
-const tEfficiencyTrendUnits = (key: string) => (key === 'units.bpmSecondsPerKm' ? 'bpm·s/km' : key);
+const EFFORT_HEART_RATES = [180, 172, 165, 160, 155, 150];
 
-const trendEfficiencyTrendUnits = {
-  sectionId: 'quarry-loop',
-  sectionName: 'Quarry Loop',
-  sportType: 'Run',
-  points: [45200, 44900, 44400, 44100, 44000, 43800].map((hrPaceRatio, i) => ({
-    date: 1_690_000_000 + i * 7 * 86_400,
-    paceSecsPerKm: 300,
-    avgHr: hrPaceRatio / 300,
-    hrPaceRatio,
-  })),
-  trendSlope: -12.345678,
-  direction: EfficiencyDirection.Improving,
-  hrChangeBpm: -4.6,
-  effortCount: 5,
-} as EfficiencyTrend;
-
-function insight() {
-  const [card] = generateEfficiencyTrendInsights(
-    [trendEfficiencyTrendUnits],
-    NOW,
-    tEfficiencyTrendUnits
-  );
-  if (!card) throw new Error('no efficiency card');
-  return card;
+function matchedTrend(overrides: Partial<EfficiencyTrend> = {}): EfficiencyTrend {
+  return {
+    sectionId: 'quarry-loop',
+    sectionName: 'Quarry Loop',
+    sportType: 'Run',
+    points: EFFORT_HEART_RATES.map((hr, i) => ({
+      date: 1_690_000_000 + i * 7 * 86_400,
+      paceSecsPerKm: 368,
+      avgHr: hr,
+      hrAtReferencePace: hr,
+    })),
+    hrChangeIntervalBpm: 2.3,
+    effortsNeeded: 0,
+    direction: EfficiencyDirection.Improving,
+    hrChangeBpm: -5.1,
+    referencePaceSecsPerKm: 368,
+    effortCount: 8,
+    ...overrides,
+  } as EfficiencyTrend;
 }
 
 function hrv(overrides: Partial<HrvTrend> = {}): HrvTrend {
@@ -170,7 +167,7 @@ function hrv(overrides: Partial<HrvTrend> = {}): HrvTrend {
 }
 
 function pointInsightSignalDelta(ratio: number) {
-  return { date: BigInt(1), paceSecsPerKm: 240, avgHr: 150, hrPaceRatio: ratio };
+  return { date: BigInt(1), paceSecsPerKm: 240, avgHr: 150, hrAtReferencePace: ratio };
 }
 
 function efficiencyInsightSignalDelta(
@@ -185,7 +182,8 @@ function efficiencyInsightSignalDelta(
       pointInsightSignalDelta(0.59),
       pointInsightSignalDelta(0.5),
     ],
-    trendSlope: -0.0004,
+    hrChangeIntervalBpm: 2,
+    effortsNeeded: 0,
     direction: 0,
     hrChangeBpm: -6.2,
     effortCount: 4,
@@ -202,34 +200,7 @@ function withoutSignalDelta(
   return copy;
 }
 
-const enAU = resolvedLocale('en-AU');
-
-const enUS = resolvedLocale('en-US');
-
 let mockT: (key: string, params?: Record<string, unknown>) => string = (key) => key;
-
-const MOCK_PACES = [340, 330, 320, 310, 300];
-
-function mockConstantHeartRateTrend(): EfficiencyTrendEfficiencyTrendLabels {
-  return {
-    sectionId: 'sec-1',
-    sectionName: 'Church Hill',
-    sportType: 'Run',
-    points: MOCK_PACES.map((pace, i) => ({
-      date: 1_700_000_000 + i * 7 * 86_400,
-      paceSecsPerKm: pace,
-      avgHr: 150,
-      hrPaceRatio: 150 * pace,
-    })),
-    trendSlope: -214,
-    direction: 0,
-    hrChangeBpm: -18.75,
-    effortCount: 5,
-  } as EfficiencyTrendEfficiencyTrendLabels;
-}
-
-const CLAIMS_HEART_RATE_FELL =
-  /(hr|heart rate)[^.]*(trending down|dropped|lower|fell|falling|down)|(lower|dropped)[^.]*(hr|heart rate)/i;
 
 const PACES = [300, 295, 290, 285, 282, 280];
 
@@ -242,9 +213,10 @@ function improvingTrend(): EfficiencyTrendEfficiencyTrendLabels {
       date: 1_700_000_000 + i * 7 * 86_400,
       paceSecsPerKm: pace,
       avgHr: 150,
-      hrPaceRatio: 150 * pace,
+      hrAtReferencePace: 150 + (300 - pace) / 10,
     })),
-    trendSlope: -107,
+    hrChangeIntervalBpm: 2,
+    effortsNeeded: 0,
     direction: 0,
     hrChangeBpm: -9.4,
     effortCount: 5,
@@ -290,30 +262,12 @@ describe('efficiencyTrend', () => {
       expect(generateFitnessMilestoneInsights(null, pace(-1.9), null, NOW, t)).toHaveLength(0);
     });
 
-    it('requires five efforts for worsening efficiency and ignores a flat trend', () => {
-      const [decline] = generateEfficiencyTrendInsights([efficiency('worsening')], NOW, t);
+    it('states a rising heart rate as a change and ignores a flat trend', () => {
+      const [rise] = generateEfficiencyTrendInsights([efficiency('worsening')], NOW, t);
 
-      expect(decline.title).toBe('insights.efficiencyTrend.changeTitle');
-      expect(decline.supportingData?.trend?.verdict).toBe('declined');
-      expect(generateEfficiencyTrendInsights([efficiency('worsening', 4)], NOW, t)).toHaveLength(0);
+      expect(rise.title).toBe('insights.efficiencyTrend.title');
+      expect(rise.supportingData?.trend).toEqual({ direction: 'up', verdict: 'moved' });
       expect(generateEfficiencyTrendInsights([efficiency('flat')], NOW, t)).toHaveLength(0);
-    });
-
-    it('drops a decline before an improvement when the category is full', () => {
-      const decline = generateEfficiencyTrendInsights([efficiency('worsening')], NOW, t)[0];
-      const improvements = generateEfficiencyTrendInsights(
-        [
-          { ...efficiency('improving'), sectionId: 'east' },
-          { ...efficiency('improving'), sectionId: 'west' },
-        ],
-        NOW,
-        t
-      );
-      const { kept } = applyMixAndCap(
-        [decline, ...improvements].map((insight) => scoreInsight(insight))
-      );
-
-      expect(kept.map((insight) => insight.id)).toEqual(improvements.map((insight) => insight.id));
     });
 
     it('keeps a well-founded decline ahead of lower-scoring cards from other categories', () => {
@@ -423,59 +377,13 @@ describe('efficiencyTrend', () => {
       useVariant('veloqrs', 1);
     });
 
-    /**
-     * Scenario: the aerobic efficiency sheet printed its trend slope as
-     * '-12.3457' and its chart ticks as bare five-digit numbers, so neither said
-     * it was heart rate times pace, nor that the slope is per day.
-     *
-     * Expected behaviour: the series and the slope carry the unit of the formula
-     * the method states, and the slope is as precise as its size needs.
-     */
-
-    vaultDescribe('efficiencyTrendUnits', () => {
-      describe('the aerobic efficiency sheet', () => {
-        it('gives the slope the unit of heart rate times pace per day', () => {
-          const slope = insight().supportingData?.dataPoints?.find(
-            (point) => point.label === 'insights.data.trendSlope'
-          );
-
-          expect(slope).toMatchObject({ value: '-12.3', unit: 'bpm·s/km/d' });
-        });
-
-        it('names the unit of the series it draws', () => {
-          const history = insight().supportingData?.history;
-          const series = history && 'series' in history ? history.series[0] : undefined;
-
-          expect(series?.unit).toBe('bpm·s/km');
-        });
+    describe('a supporting series value', () => {
+      vaultIt('carries the series unit when it has one', () => {
+        expect(formatSeriesValue(152, 0, 'bpm')).toBe('152 bpm');
       });
 
-      describe('a supporting series value', () => {
-        it('carries the series unit when it has one', () => {
-          expect(formatSeriesValue(44100, 0, 'bpm·s/km')).toBe('44,100 bpm·s/km');
-        });
-
-        it('prints bare when the series has none', () => {
-          expect(formatSeriesValue(3.5, 1, undefined)).toBe('3.5');
-        });
-      });
-
-      describe('the slope precision', () => {
-        function slopeOf(trendSlope: number) {
-          const [card] = generateEfficiencyTrendInsights(
-            [{ ...trendEfficiencyTrendUnits, trendSlope }],
-            NOW,
-            tEfficiencyTrendUnits
-          );
-          return card?.supportingData?.dataPoints?.find(
-            (point) => point.label === 'insights.data.trendSlope'
-          )?.value;
-        }
-
-        it('never prints exponent notation for a large or a vanishing slope', () => {
-          expect(slopeOf(-1234.5)).toBe('-1230');
-          expect(slopeOf(0.00000012)).toBe('0');
-        });
+      vaultIt('prints bare when the series has none', () => {
+        expect(formatSeriesValue(3.5, 1, undefined)).toBe('3.5');
       });
     });
 
@@ -514,7 +422,7 @@ describe('efficiencyTrend', () => {
         ...over,
       });
 
-      const point = { date: 1, paceSecsPerKm: 240, avgHr: 150, hrPaceRatio: 0.6 };
+      const point = { date: 1, paceSecsPerKm: 240, avgHr: 150, hrAtReferencePace: 0.6 };
 
       function efficiency(direction: number): EfficiencyTrend {
         return {
@@ -522,7 +430,8 @@ describe('efficiencyTrend', () => {
           sectionName: 'Church Hill',
           sportType: 'Run',
           points: [point, point, point, point],
-          trendSlope: direction === 2 ? 0.0004 : -0.0004,
+          hrChangeIntervalBpm: 2,
+          effortsNeeded: 0,
           direction,
           hrChangeBpm: direction === 2 ? 6 : -6,
           effortCount: 8,
@@ -547,14 +456,6 @@ describe('efficiencyTrend', () => {
             'a falling critical speed',
             () => generateFitnessMilestoneInsights(null, pace({}), null, NOW, t),
           ],
-          [
-            'a worsening efficiency',
-            () => generateEfficiencyTrendInsights([efficiency(2)], NOW, t),
-          ],
-          [
-            'an improving efficiency',
-            () => generateEfficiencyTrendInsights([efficiency(0)], NOW, t),
-          ],
         ])('%s', (_name, build) => {
           const [insight] = build();
           const verdict = insight.supportingData?.trend?.verdict;
@@ -562,6 +463,13 @@ describe('efficiencyTrend', () => {
           expect(verdict).toBeDefined();
           if (verdict === 'declined') expect(insight.iconTone).toBe(verdictRung(verdict));
           else expect(insight.iconTone).not.toBe('neutral');
+        });
+
+        it.each([0, 2])('an efficiency trend of direction %s carries no verdict', (direction) => {
+          const [insight] = generateEfficiencyTrendInsights([efficiency(direction)], NOW, t);
+
+          expect(insight.supportingData?.trend?.verdict).toBe('moved');
+          expect(insight.iconTone).toBe('neutral');
         });
       });
     });
@@ -741,64 +649,12 @@ vaultDescribe('efficiencyTrendLabels', () => {
     useVariant('react-i18next', 1);
   });
 
-  /**
-   * Scenario: five weekly efforts at a constant 150 bpm, run at 340, 330, 320,
-   * 310 and 300 s/km. The engine's ratio (heart rate times pace) falls and its
-   * trend is improving, but the athlete's heart rate never moved.
-   *
-   * Expected behaviour: neither the insight card nor the section page says heart
-   * rate fell. The figure is named as modelled.
-   */
-
-  describe.each([
-    ['en-AU', enAU],
-    ['en-GB', enGB],
-    ['en-US', enUS],
-  ])('%s copy', (lng, resource) => {
-    beforeAll(async () => {
-      const instance = createInstance();
-      await instance.init({
-        lng,
-        resources: { [lng]: { translation: resource } },
-        interpolation: { escapeValue: false },
-      });
-      const translate = instance.t as unknown as (key: string, params?: object) => string;
-      mockT = (key, params) => translate(key, params);
-    });
-
-    it('does not say on the insight card that heart rate fell', () => {
-      const [insight] = generateEfficiencyTrendInsights(
-        [mockConstantHeartRateTrend()],
-        1_700_000_000_000,
-        (key, params) => mockT(key, params)
-      );
-
-      expect(insight.title).not.toMatch(CLAIMS_HEART_RATE_FELL);
-      expect(insight.subtitle).not.toMatch(CLAIMS_HEART_RATE_FELL);
-      expect(insight.body).not.toMatch(CLAIMS_HEART_RATE_FELL);
-      expect(insight.body).toMatch(/modelled|modeled/i);
-      const row = insight.supportingData?.dataPoints?.find((p) => p.key === 'hrChange');
-      expect(row?.label).toMatch(/modelled|modeled/i);
-    });
-
-    it('does not say on the section page that heart rate fell', async () => {
-      const { getByTestId } = await render(
-        <SectionEfficiencyCard trend={mockConstantHeartRateTrend()} isDark={false} />
-      );
-      const detail = String(getByTestId('section-efficiency-detail').props.children);
-
-      expect(detail).not.toMatch(/heart rate -?\d+ bpm at the same pace/i);
-      expect(detail).toMatch(/modelled|modeled/i);
-    });
-  });
-
   describe('efficiencyLabelsNameOneQuantity', () => {
-    // Scenario: the engine's efficiency series is average heart rate multiplied by
-    // pace in seconds per km. The chart label and the section caption called it
-    // heart rate per unit of pace, the inverse, while the formula said times.
+    // Scenario: the series label, the section caption and the formula each name
+    // the plotted quantity.
     //
-    // Expected behaviour: in every locale the series label, the section caption and
-    // the formula name the one quantity, and the chart prints its scale in a unit.
+    // Expected behaviour: in every locale they name the one quantity, and the
+    // chart prints its scale in bpm.
 
     describe.each(SUPPORTED_LOCALES)('%s', (lng) => {
       beforeAll(async () => {
@@ -832,13 +688,9 @@ vaultDescribe('efficiencyTrendLabels', () => {
         const [insight] = generateEfficiencyTrendInsights([improvingTrend()], 0, (key, params) =>
           mockT(key, params)
         );
-        const unit = mockT('units.bpmSecondsPerKm');
         const format = seriesHistory(insight).series[0]?.format;
 
-        expect([150 * 300, 150 * 280].map((value) => format?.(value))).toEqual([
-          `${150 * 300} ${unit}`,
-          `${150 * 280} ${unit}`,
-        ]);
+        expect([150, 172].map((value) => format?.(value))).toEqual(['150 bpm', '172 bpm']);
       });
 
       it('names the same quantity in the section caption', async () => {
@@ -865,5 +717,122 @@ vaultDescribe('efficiencyTrendLabels', () => {
       expect(seriesHistory(insight).series[0]?.label).not.toMatch(/per unit of pace/i);
       expect(insight?.methodology?.formula).not.toMatch(/per unit of pace/i);
     });
+  });
+});
+
+describe('heartRateAtMatchedPace', () => {
+  // Scenario: a trend at a reference pace of 368 s/km whose heart rate at that
+  // pace fell 5.1 bpm, with the per-effort heart rates between 150 and 180.
+  //
+  // Expected behaviour: the insight and the section card plot those bpm values,
+  // state the change in bpm at the pace the athlete reads (watts for a ride
+  // matched on power), and carry none of the old product's unit and no verdict
+  // word. A trend short of eight efforts says how many more it needs.
+
+  const VERDICT_WORDS = /improv|worsen|declin|fitter|more efficient/i;
+
+  beforeAll(async () => {
+    useVariant('veloqrs', 0);
+    useVariant('react-native-iap', 1);
+    useVariant('react-i18next', 1);
+    useUnitPreference.setState({ unitPreference: 'metric' });
+    const instance = createInstance();
+    await instance.init({
+      lng: 'en-GB',
+      resources: { 'en-GB': { translation: resolvedLocale('en-GB') } },
+      interpolation: { escapeValue: false },
+    });
+    const translate = instance.t as unknown as (key: string, params?: object) => string;
+    mockT = (key, params) => translate(key, params);
+  });
+
+  function card(trend: EfficiencyTrend) {
+    const [insight] = generateEfficiencyTrendInsights([trend], NOW, (key, params) =>
+      mockT(key, params)
+    );
+    if (!insight) throw new Error('no efficiency card');
+    return insight;
+  }
+
+  it('plots the per-effort heart rate in bpm', () => {
+    const history = seriesHistory(card(matchedTrend()));
+    const series = history.series[0];
+
+    expect(series?.points.map((point) => point.value)).toEqual(EFFORT_HEART_RATES);
+    expect(series?.unit).toBe('bpm');
+    expect(series?.format?.(172)).toBe('172 bpm');
+  });
+
+  it('titles the change with the reference pace and the bpm change', () => {
+    const insight = card(matchedTrend());
+
+    expect(insight.title).toContain('6:08');
+    expect(insight.title).toContain('-5');
+    expect(insight.title).toContain('bpm');
+  });
+
+  it('carries neither the old unit nor a verdict word on any string it prints', () => {
+    const insight = card(matchedTrend());
+    const printed = JSON.stringify({
+      ...insight,
+      supportingData: { ...insight.supportingData, history: undefined },
+    });
+
+    expect(printed).not.toContain('bpm·s/km');
+    expect(printed).not.toMatch(VERDICT_WORDS);
+    expect(resolvedLocale('en-GB')).not.toHaveProperty('units.bpmSecondsPerKm');
+  });
+
+  it('states watts for a ride matched on power', () => {
+    const ride = matchedTrend({ sportType: 'Ride', referencePowerWatts: 224.4 });
+    delete ride.referencePaceSecsPerKm;
+    const insight = card(ride);
+
+    expect(insight.title).toContain('224 W');
+    expect(insight.title).not.toContain('/km');
+  });
+
+  it('draws the section card from the same series and states the change as a chip', async () => {
+    const { getByTestId, getByText } = await render(
+      <SectionEfficiencyCard trend={matchedTrend()} isDark={false} />
+    );
+    const detail = String(getByTestId('section-efficiency-detail').props.children);
+
+    expect(detail).toContain('6:08/km');
+    expect(detail).toContain('-5 bpm');
+    expect(detail).toContain('±2.3');
+    expect(getByText('-5 bpm')).toBeTruthy();
+    expect(detail).not.toMatch(VERDICT_WORDS);
+  });
+
+  it('reads "no clear change" with its interval for a flat trend', async () => {
+    const { getByTestId } = await render(
+      <SectionEfficiencyCard
+        trend={matchedTrend({ direction: EfficiencyDirection.Flat, hrChangeBpm: -1.2 })}
+        isDark={false}
+      />
+    );
+
+    expect(String(getByTestId('section-efficiency-detail').props.children)).toMatch(
+      /no clear change.*±2\.3/
+    );
+  });
+
+  it('says how many more efforts a trend needs and prints no change', async () => {
+    const { getByTestId, queryByTestId } = await render(
+      <SectionEfficiencyCard
+        trend={matchedTrend({
+          direction: EfficiencyDirection.Flat,
+          effortsNeeded: 2,
+          effortCount: 6,
+        })}
+        isDark={false}
+      />
+    );
+    const detail = String(getByTestId('section-efficiency-detail').props.children);
+
+    expect(detail).toContain('2 more efforts');
+    expect(detail).not.toContain('bpm');
+    expect(queryByTestId('section-efficiency-verdict')).toBeNull();
   });
 });

@@ -538,9 +538,12 @@ vaultDescribe('boldText', () => {
       expect(scaleWith(() => null).body.fontWeight).toBe('400');
     });
 
+    // Only the accessibility module's read throws: the module loader answers every other
+    // module the type scale's imports ask for at load as absent.
     it('keeps every role when the native read throws', () => {
-      const scale = scaleWith(() => {
-        throw new Error('native module unavailable');
+      const scale = scaleWith((name) => {
+        if (name === 'VeloqAccessibility') throw new Error('native module unavailable');
+        return null;
       });
       expect(scale.body.fontWeight).toBe('400');
       expect(scale.bodyBold.fontWeight).toBe('600');

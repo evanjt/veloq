@@ -43,6 +43,9 @@ path = "junit.xml"
 #   a_rest_set_carries_no_category               needs the private fenix fixture
 #   the_unnamed_set_keeps_its_work               needs the private fenix fixture
 #   report (upgrade_scale)                       a measurement, not a regression: run by hand
+#   backup_value_probe_*                         measurements that print what a backup does not keep
+#   backup_round_trip_measure, restored_rides_after_a_reopen_measure   backup round-trip measurements
+#   arrival_order_measure, incoming_precision_measure   measurements over the public corpus
 [profile.vault]
 test-threads = 16
 slow-timeout = { period = "60s", terminate-after = 4 }
@@ -55,7 +58,16 @@ not (
     test(=persistence::bodies::tests::what_a_reconstruction_costs_against_a_cached_body) |
     test(=persistence::fitness::activity_columns::tests::activity_columns_cost_over_two_thousand_bodies) |
     test(=persistence::nearby_routes_cost::nearby_routes_cost) |
-    test(=persistence::reload_cost::reload_cost_against_a_real_library)
+    test(=persistence::reload_cost::reload_cost_against_a_real_library) |
+    test(=persistence::backup_value_probe::backup_value_probe_record_rows) |
+    test(=persistence::backup_value_probe::backup_value_probe_packed_rides) |
+    test(=persistence::backup_value_probe::backup_value_probe_table_files) |
+    test(=persistence::backup_value_probe::backup_value_probe_float_text) |
+    test(=persistence::backup_value_probe::backup_value_probe_line_blobs) |
+    test(=persistence::backup_round_trip_measure::backup_round_trip_measure) |
+    test(=persistence::backup_round_trip_measure::restored_rides_after_a_reopen_measure) |
+    test(=persistence::sections::arrival_order_measure::arrival_order_measure) |
+    test(=persistence::sections::arrival_order_measure::incoming_precision_measure)
   )) |
   (binary_id(=veloqrs::app) & (
     test(=fit_strength_candidates::a_rest_set_carries_no_category) |

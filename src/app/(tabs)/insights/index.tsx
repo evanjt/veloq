@@ -48,6 +48,8 @@ import { useTrackStage } from '@/shared/native/useSyncStatus';
 import { spacing } from '@/theme';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { useWellnessSource, wellnessSourceKind } from '@/features/wellness';
+import { useWellnessLinksShown } from '@/features/routes/hooks/useWellnessLinksShown';
+import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 
 type TabType = 'insights' | 'strength' | 'routes' | 'sections';
 
@@ -67,6 +69,7 @@ function InsightsScreenContent() {
 
   const { t } = useTranslation();
   const wellnessKind = wellnessSourceKind(useWellnessSource());
+  const intervalsServed = useLibraryOrigin().intervals;
   const { isDark } = useTheme();
   const { tab, insightId, period } = useLocalSearchParams<{
     tab?: string;
@@ -96,7 +99,11 @@ function InsightsScreenContent() {
   const [routeSport, setRouteSport] = useState<string | undefined>(undefined);
   const [sectionSport, setSectionSport] = useState<string | undefined>(undefined);
   const [sectionHidden, setSectionHidden] = useState<SectionHideFlags>(DEFAULT_SECTION_HIDE_FLAGS);
-  const sectionFilters = useMemo(() => sectionFiltersFor(sectionHidden), [sectionHidden]);
+  const wellnessLinksShown = useWellnessLinksShown();
+  const sectionFilters = useMemo(
+    () => sectionFiltersFor(sectionHidden, wellnessLinksShown),
+    [sectionHidden, wellnessLinksShown]
+  );
   const clearRouteFilters = useCallback(() => {
     setRouteSearch('');
     setRouteSport(undefined);
@@ -502,12 +509,12 @@ function InsightsScreenContent() {
           <InfoButton
             testID="insights-about-button"
             title={t('insights.aboutTitle')}
-            explanation={aboutInsights(t, activeTab, wellnessKind)}
+            explanation={aboutInsights(t, activeTab, wellnessKind, intervalsServed)}
           />
         </UiStack>
       ),
     }),
-    [isDark, t, activeTab, wellnessKind]
+    [isDark, t, activeTab, wellnessKind, intervalsServed]
   );
 
   // One page per tab, in the tabs' own order. The strip renders page N for

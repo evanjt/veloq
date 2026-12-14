@@ -2,7 +2,7 @@ import { create } from 'zustand';
 
 import type { Insight } from './types';
 import { insightPairKeys } from './lib/sectionIdentity';
-import { readInsightFingerprint, writeInsightFingerprint } from './lib/fingerprintStore';
+import { readInsightFingerprint, writeInsightFingerprint } from './lib/insightFingerprint';
 
 /**
  * One insight's entry in the fingerprint. A card that covers several sections

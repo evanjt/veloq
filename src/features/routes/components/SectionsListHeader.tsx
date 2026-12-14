@@ -23,6 +23,7 @@ import {
   type SyncedSpan,
 } from './CatalogueListHeader';
 import { SectionsListFiltersBar } from './SectionsListFiltersBar';
+import { useWellnessLinksShown } from '@/features/routes/hooks/useWellnessLinksShown';
 
 type CutoverFailure = (typeof CUTOVER_FAILURE_KEYS)[keyof typeof CUTOVER_FAILURE_KEYS];
 
@@ -191,8 +192,12 @@ export function SectionsListHeader({
   const [overflowOpen, setOverflowOpen] = useState(false);
 
   const lines = sectionStatusLines(t, { detectionHold, cutoverFailure, elevationBackfill });
+  const wellnessLinksOffered = useWellnessLinksShown();
   const offersFilters =
-    customCount > 0 || removedCount > 0 || (unacceptedAutoCount > 0 && acceptedAutoCount > 0);
+    customCount > 0 ||
+    removedCount > 0 ||
+    (unacceptedAutoCount > 0 && acceptedAutoCount > 0) ||
+    wellnessLinksOffered;
   const filtersSet = changedFromDefault(hiddenFilters);
 
   return (
@@ -273,6 +278,7 @@ export function SectionsListHeader({
           trueDisabledCount={removedCount}
           unacceptedAutoCount={unacceptedAutoCount}
           acceptedAutoCount={acceptedAutoCount}
+          wellnessLinksOffered={wellnessLinksOffered}
         />
       ) : null}
       <SectionsStatusNotice lines={lines} />

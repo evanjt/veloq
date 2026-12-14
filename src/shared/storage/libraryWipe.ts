@@ -22,7 +22,7 @@ import { clearImageDiskCache } from '@/shared/native/imageDiskCache';
 import { deleteCachedAthleteFiles } from './cacheFiles';
 import { LEGACY_LIBRARY_KEYS } from './migrateSettingsToSqlite';
 import { removeSetting } from './settingsStorage';
-import { forgetInsightFingerprint } from '@/features/insights/lib/fingerprintStore';
+import { forgetInsightFingerprint } from '@/features/insights/lib/insightFingerprint';
 
 const log = debug.create('GpsStorage');
 
@@ -255,7 +255,6 @@ export async function wipeLibrary(): Promise<void> {
   ]);
   const { useInsightsStore } = require('@/features/insights/store');
   const { useUnitPreference } = require('@/shared/app/UnitPreferenceStore');
-  const { useFormPreference } = require('@/shared/app/FormPreferenceStore');
   // One at a time and in this order, each still run when the one before fails.
   for (const step of [
     // Once the token is released, so no push for this athlete lands after it.
@@ -282,7 +281,6 @@ export async function wipeLibrary(): Promise<void> {
     // The demo profile carries neither preference, so nothing would replace
     // the previous athlete's.
     () => useUnitPreference.getState().reset(),
-    () => useFormPreference.getState().reset(),
   ]) {
     await settleWipeSteps([step]);
   }

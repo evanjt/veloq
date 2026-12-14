@@ -341,6 +341,7 @@ pub(super) fn paged_section_page(
     if !query.section_search.trim().is_empty()
         || query.section_sport_type.is_some()
         || query.section_filters.recent_record_days > 0
+        || query.section_filters.only_wellness_links
     {
         return None;
     }
@@ -368,7 +369,14 @@ pub(super) fn paged_section_page(
     let page = sections::queries::pooled::section_summaries_by_ids(conn, &page_ids, &names);
     let counters = SectionCounters::of(counts.iter().copied());
     Some(PooledSectionPage {
-        sections: pooled_section_rows(conn, page, None, query.user_lat, query.user_lng),
+        sections: pooled_section_rows(
+            conn,
+            page,
+            None,
+            query.user_lat,
+            query.user_lng,
+            query.section_filters.mark_wellness_links,
+        ),
         total_count: counters.total(&query.section_filters),
         filtered_count,
         has_more,
@@ -423,6 +431,11 @@ pub(super) fn walked_section_page(
         );
         raw_sections.retain(|s| holders.contains(&s.id));
     }
+    let link_marks = (section_filters.only_wellness_links || section_filters.mark_wellness_links)
+        .then(|| sections::correlations::pooled::wellness_link_marks(conn));
+    if section_filters.only_wellness_links {
+        raw_sections.retain(|s| link_marks.as_ref().is_some_and(|m| m.contains_key(&s.id)));
+    }
     if !section_needle.is_empty() {
         raw_sections.retain(|s| {
             s.name
@@ -473,6 +486,7 @@ pub(super) fn walked_section_page(
         query.section_sport_type.as_deref(),
         user_lat,
         user_lng,
+        section_filters.mark_wellness_links,
     );
 
     PooledSectionPage {
@@ -559,6 +573,7 @@ fn pooled_section_rows(
     selected_sport: Option<&str>,
     user_lat: f64,
     user_lng: f64,
+    mark_wellness_links: bool,
 ) -> Vec<crate::FfiSectionWithPolyline> {
     // Batch-load section polylines (1 query instead of N)
     let section_ids: Vec<&str> = paged_sections.iter().map(|s| s.id.as_str()).collect();
@@ -567,6 +582,8 @@ fn pooled_section_rows(
         sections::pooled::sections_where_latest_is_record(conn, &section_ids, selected_sport);
     let trends = sections::ranking::pooled::page_trends(conn, &section_ids, selected_sport);
     let timing = sections::pooled::section_best_and_last(conn, Some(&section_ids), selected_sport);
+    let link_marks =
+        mark_wellness_links.then(|| sections::correlations::pooled::wellness_link_marks(conn));
 
     let sections: Vec<crate::FfiSectionWithPolyline> = paged_sections
         .into_iter()
@@ -574,6 +591,10 @@ fn pooled_section_rows(
             let encoded_polyline = section_polylines.get(&s.id).cloned().unwrap_or_default();
             let latest_is_record = latest_is_record.contains(&s.id);
             let trend = trends.get(&s.id).copied();
+            let wellness_link = link_marks
+                .as_ref()
+                .and_then(|m| m.get(&s.id))
+                .map(|mark| (*mark).to_string());
             let (best_time_secs, last_attempt) =
                 timing.get(&s.id).map_or((None, None), |&(best, last)| {
                     (Some(best), Some(last as f64))
@@ -609,6 +630,7 @@ fn pooled_section_rows(
                 rank_score: s.rank_score,
                 sport_rank_score: s.sport_rank_score,
                 latest_is_record,
+                wellness_link,
                 trend,
             }
         })

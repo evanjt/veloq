@@ -840,23 +840,12 @@ describe('importCollection', () => {
     });
 
     describe('the linked browser', () => {
-      afterEach(() => {
-        useDebugStore.setState({ experimentalFeatures: {} });
-      });
-
-      vaultIt('is absent while the remote link switch is off', () => {
-        show({});
-        expect(screen.queryByTestId('import-collection-link-browser')).toBeNull();
-      });
-
-      vaultIt('is offered while the remote link switch is on', () => {
-        useDebugStore.setState({ experimentalFeatures: { remoteLink: true } });
+      vaultIt('is offered on a fresh install', () => {
         show({});
         expect(screen.getByTestId('import-collection-link-browser')).toBeTruthy();
       });
 
       vaultIt('opens Link a device when pressed', () => {
-        useDebugStore.setState({ experimentalFeatures: { remoteLink: true } });
         show({});
         fireEvent.press(screen.getByTestId('import-collection-link-browser'));
         expect(router.push).toHaveBeenCalledWith('/linked-devices');

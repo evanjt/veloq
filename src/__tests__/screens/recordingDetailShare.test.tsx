@@ -9,7 +9,7 @@ import { formatLocalDate } from '@/shared/time/localDay';
 
 import RecordingDetailScreen from '@/app/recordings/[id]';
 import {
-  getVisibleRecording,
+  getRecording,
   recordingFitExists,
 } from '@/features/recording/lib/storage/recordingLibrary';
 import type { RecordingLibraryEntry } from '@/types';
@@ -100,7 +100,7 @@ jest.mock('@/features/recording', () =>
   require('../__shared__/recordingBarrelStub').withRecordingOverrides()
 );
 jest.mock('@/features/recording/lib/storage/recordingLibrary', () => ({
-  getVisibleRecording: jest.fn(),
+  getRecording: jest.fn(),
   recordingFitExists: jest.fn(),
 }));
 jest.mock('@/features/recording/hooks/useRecordingLibrary', () => ({
@@ -130,7 +130,7 @@ beforeEach(() => {
     remove: jest.fn(),
     uploadingId: null,
   });
-  (getVisibleRecording as jest.Mock).mockResolvedValue(ENTRY);
+  (getRecording as jest.Mock).mockResolvedValue(ENTRY);
   (recordingFitExists as jest.Mock).mockResolvedValue(true);
   (Sharing.isAvailableAsync as jest.Mock).mockResolvedValue(true);
 });
@@ -139,8 +139,14 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-/** Opens the header's overflow menu. Its popup is drawn once its open delay has passed. */
+/**
+ * Opens the header's overflow menu. Its popup is drawn once its open delay has passed. A popup
+ * still closing from an earlier press is waited out first, or its rows would answer for the new one.
+ */
 async function openOverflow() {
+  await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull(), {
+    timeout: 4000,
+  });
   await fireEvent.press(await screen.findByTestId('recording-overflow-menu'));
   await screen.findByRole('menuitem', { name: 'Delete' });
 }
@@ -169,7 +175,7 @@ vaultIt('keeps the named upload control busy while the recording uploads', async
 });
 
 vaultIt('labels saved recording stats without input units in imperial mode', async () => {
-  (getVisibleRecording as jest.Mock).mockResolvedValue({
+  (getRecording as jest.Mock).mockResolvedValue({
     ...ENTRY,
     durationSeconds: 1930,
     distanceMeters: 5149,
@@ -210,7 +216,7 @@ vaultIt.each([
 ] as const)(
   'puts the upload status in the caption on a %s recording: %s',
   async (uploadStatus, shown) => {
-    (getVisibleRecording as jest.Mock).mockResolvedValue({ ...ENTRY, uploadStatus });
+    (getRecording as jest.Mock).mockResolvedValue({ ...ENTRY, uploadStatus });
     await render(<RecordingDetailScreen />);
     await screen.findByText('Moving time');
 
@@ -235,7 +241,7 @@ vaultIt('keeps Share and Delete out of the body, in the header overflow', async 
 });
 
 it('shows the average speed of a saved ride and the average pace of a saved run', async () => {
-  (getVisibleRecording as jest.Mock).mockResolvedValue({
+  (getRecording as jest.Mock).mockResolvedValue({
     ...ENTRY,
     durationSeconds: 3600,
     distanceMeters: 32186.88,
@@ -251,7 +257,7 @@ it('shows the average speed of a saved ride and the average pace of a saved run'
       text: speed === 8046.72 / 3000 && sport === 'Run' && !isMetric ? '10:00 /mi' : '--:--',
     })
   );
-  (getVisibleRecording as jest.Mock).mockResolvedValue({
+  (getRecording as jest.Mock).mockResolvedValue({
     ...ENTRY,
     activityType: 'Run',
     durationSeconds: 3000,
@@ -264,7 +270,7 @@ it('shows the average speed of a saved ride and the average pace of a saved run'
 });
 
 it.each(['pending', 'uploaded'] as const)('shares a retained %s FIT', async (uploadStatus) => {
-  (getVisibleRecording as jest.Mock).mockResolvedValue({
+  (getRecording as jest.Mock).mockResolvedValue({
     ...ENTRY,
     uploadStatus,
   });
@@ -298,7 +304,7 @@ vaultIt.each([
   { kind: 'fit', fitPath: '' },
   { kind: 'fit', fitPath: ENTRY.fitPath },
 ])('hides Share without an available FIT: %s', async (fields) => {
-  (getVisibleRecording as jest.Mock).mockResolvedValue({ ...ENTRY, ...fields });
+  (getRecording as jest.Mock).mockResolvedValue({ ...ENTRY, ...fields });
   (recordingFitExists as jest.Mock).mockResolvedValue(false);
   await render(<RecordingDetailScreen />);
   await screen.findByTestId('recording-detail-date');
@@ -330,7 +336,7 @@ vaultIt('names the selected recording before offering deletion', async () => {
 });
 
 it("offers nothing on another athlete's ride, which reads as not found", async () => {
-  (getVisibleRecording as jest.Mock).mockResolvedValue(null);
+  (getRecording as jest.Mock).mockResolvedValue(null);
   await render(<RecordingDetailScreen />);
 
   await screen.findByText('Recording not found');

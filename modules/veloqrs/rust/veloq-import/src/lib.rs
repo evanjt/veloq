@@ -8,6 +8,7 @@
 //! so what the phone already holds is a question for the phone.
 
 pub mod fit;
+pub mod fit_raw;
 mod gpx;
 pub mod scan;
 pub mod sidecar;

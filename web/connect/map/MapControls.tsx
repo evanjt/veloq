@@ -11,13 +11,25 @@ import { isDarkScheme } from '../appearance';
 import { Button, Chip, SegmentedControl } from '../ui';
 import { BASES } from './view';
 import type { TrackKey } from './activityLayers';
-import { baseForScheme, type PageBase } from './style';
+import { useRead } from '../useRead';
+import { clearMapChoice, keepMapChoice, resolveMapStyle, useKeptMapChoice } from './mapChoice';
+import type { PageBase } from './style';
 
-/** The base and terrain a page without them in its address keeps for as long as it is open. */
+/**
+ * The base and terrain a map draws: the choice kept in this browser, else the phone's map style.
+ * A change is kept for every map and every visit, and `reset` returns to the phone's.
+ */
 export function useMapStyle() {
-  const [base, setBase] = useState<PageBase>(() => baseForScheme(isDarkScheme()));
-  const [terrain, setTerrain] = useState(false);
-  return { base, setBase, terrain, setTerrain };
+  const kept = useKeptMapChoice();
+  const preferences = useRead('settings.preferences', { unused: null });
+  const { base, terrain } = resolveMapStyle(kept, preferences.data?.maps, isDarkScheme());
+  return {
+    base,
+    setBase: (next: PageBase) => keepMapChoice({ base: next }),
+    terrain,
+    setTerrain: (next: boolean) => keepMapChoice({ terrain: next }),
+    reset: clearMapChoice,
+  };
 }
 
 /** One layer of the Show group: its name, the colour it is drawn in, and whether it is on. */
@@ -45,6 +57,8 @@ export function MapLayersPanel(props: {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const bodyId = useId();
+  const choice = useKeptMapChoice();
+  const kept = choice.base !== undefined || choice.terrain !== undefined;
   const group = (name: string, heading: string, body: ReactNode) => (
     <section data-group={name} aria-label={heading} className="map-layers-group">
       <h3 className="map-layers-heading">{heading}</h3>
@@ -120,6 +134,11 @@ export function MapLayersPanel(props: {
                 </Chip>
               </div>
             )}
+            {kept ? (
+              <Button size="sm" variant="ghost" onClick={clearMapChoice}>
+                {t('maps.resetStyle')}
+              </Button>
+            ) : null}
             {props.after}
           </>
         ) : null}

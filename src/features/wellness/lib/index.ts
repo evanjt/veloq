@@ -8,6 +8,8 @@ export {
 export {
   wellnessSourceKind,
   wellnessSourceLine,
+  dayHrvLabel,
+  dayHrvSourceLine,
   hrvLabel,
   hrvShortLabel,
   showsSelfReport,

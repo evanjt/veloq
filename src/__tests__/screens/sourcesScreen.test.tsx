@@ -10,10 +10,18 @@
 import React from 'react';
 import { Alert, Platform, type AlertButton } from 'react-native';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
-import { FfiSourceKind, FfiSourceScheme, settings, type FfiLibrarySourceEntry } from 'veloqrs';
+import {
+  FfiSourceKind,
+  FfiSourceRun,
+  FfiSourceScheme,
+  FfiSyncErrorReason,
+  settings,
+  type FfiLibrarySourceEntry,
+} from 'veloqrs';
 
 import { SourcesList } from '@/features/settings/components/SourcesList';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { formatClockOrDate } from '@/shared/format/format';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 const mockRequestAccess = jest.fn(async () => true);
@@ -24,7 +32,7 @@ jest.mock('@/features/health/lib/healthConnectRead', () => ({
   requestHealthConnectAccess: () => mockRequestAccess(),
 }));
 
-jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
+jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysWithValues());
 
 const mockStartOAuth = jest.fn(async () => undefined);
 jest.mock('@/features/auth', () => ({
@@ -43,7 +51,14 @@ function entry(
   scheme: FfiSourceScheme | undefined,
   more: Partial<FfiLibrarySourceEntry> = {}
 ): FfiLibrarySourceEntry {
-  return { kind, ...(scheme ? { scheme } : {}), enabled: true, addedAt: 1_700_000_000, ...more };
+  return {
+    kind,
+    ...(scheme ? { scheme } : {}),
+    enabled: true,
+    addedAt: 1_700_000_000,
+    run: FfiSourceRun.Idle.new(),
+    ...more,
+  };
 }
 
 let library: FfiLibrarySourceEntry[];
@@ -61,7 +76,10 @@ beforeEach(() => {
       accountRef: 'i4242',
       lastSuccessAt: 1_700_000_500,
     }),
-    entry(FfiSourceKind.Garmin, FfiSourceScheme.PersonalKey, { lastError: 'key rejected' }),
+    entry(FfiSourceKind.Garmin, FfiSourceScheme.PersonalKey, {
+      lastError: 'key_rejected',
+      lastErrorReason: FfiSyncErrorReason.Unauthorized,
+    }),
   ];
   jest.mocked(settings.getLibrarySources).mockImplementation(() => library.map((s) => ({ ...s })));
   useAuthStore.setState({
@@ -87,7 +105,72 @@ it('lists each source with its state, last success and last error', () => {
   expect(screen.getByTestId('source-row-garmin')).toBeTruthy();
   expect(screen.getByTestId('source-state-intervals')).toHaveTextContent('sources.connected');
   expect(screen.getByTestId('source-success-intervals')).toBeTruthy();
-  expect(screen.getByTestId('source-error-garmin')).toHaveTextContent('key rejected');
+  expect(screen.getByTestId('source-error-garmin')).toHaveTextContent(
+    'emptyState.syncError.reason.unauthorized:{"source":"sources.kind.garmin"}'
+  );
+});
+
+it('names a failed source by its translated reason, never the stored engine text', () => {
+  render(<SourcesList />);
+
+  expect(screen.queryByText(/key_rejected/)).toBeNull();
+});
+
+it('shows the Internal line, not a stored message the reason does not name', () => {
+  library = [
+    library[0]!,
+    entry(FfiSourceKind.Garmin, FfiSourceScheme.PersonalKey, {
+      lastError: 'Sync stopped unexpectedly in the pull loop',
+      lastErrorReason: FfiSyncErrorReason.Internal,
+    }),
+  ];
+  render(<SourcesList />);
+
+  expect(screen.getByTestId('source-error-garmin')).toHaveTextContent(
+    'emptyState.syncError.reason.internal:{"source":"sources.kind.garmin"}'
+  );
+  expect(screen.queryByText(/unexpectedly/)).toBeNull();
+});
+
+it('shows the syncing state on a source that is running, and Connected on one that is idle', () => {
+  library = [
+    entry(FfiSourceKind.Intervals, FfiSourceScheme.ApiKey, { run: FfiSourceRun.Running.new() }),
+    library[1]!,
+  ];
+  render(<SourcesList />);
+
+  expect(screen.getByTestId('source-state-intervals')).toHaveTextContent('sources.syncing');
+  expect(screen.getByTestId('source-state-garmin')).toHaveTextContent('sources.connected');
+});
+
+it('shows the time a paused source resumes', () => {
+  const resumesAtMs = 1_700_003_600_000;
+  library = [
+    entry(FfiSourceKind.Intervals, FfiSourceScheme.ApiKey, {
+      run: FfiSourceRun.Paused.new({ resumesAtMs }),
+    }),
+    library[1]!,
+  ];
+  render(<SourcesList />);
+
+  expect(screen.getByTestId('source-state-intervals')).toHaveTextContent(
+    `sources.pausedUntil:{"time":"${formatClockOrDate(resumesAtMs)}"}`
+  );
+});
+
+it('shows no error line for a removed source', () => {
+  library = [
+    library[0]!,
+    entry(FfiSourceKind.Garmin, FfiSourceScheme.PersonalKey, {
+      enabled: false,
+      lastError: 'key_rejected',
+      lastErrorReason: FfiSyncErrorReason.Unauthorized,
+    }),
+  ];
+  render(<SourcesList />);
+
+  expect(screen.getByTestId('source-state-garmin')).toHaveTextContent('sources.removed');
+  expect(screen.queryByTestId('source-error-garmin')).toBeNull();
 });
 
 it('starts the OAuth flow from an API-key source without ending the session', async () => {

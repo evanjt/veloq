@@ -5,6 +5,8 @@ import {
   type DetailReadStatus,
 } from '../lib/detailReadResult';
 import { attemptEngineRead } from '@/shared/native/engineError';
+import { getEngine } from '@/shared/native/engine';
+import { useEngineStatus } from '@/shared/native/engineStatus';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { decodeCoords, routes, sections } from 'veloqrs';
 import type {
@@ -80,6 +82,66 @@ function fetchSectionDetailData(sectionId: string): SectionDetailRead {
 }
 
 /**
+ * The reads the mounted readers share. The read is synchronous on the JS
+ * thread, and the section card, its map and every card pushed above it ask the
+ * same question of the same engine on every announcement, so a read is kept
+ * under the engine handle that answered it, the announcement count it was made
+ * in and the caller's own refresh key, and each other reader of that triple
+ * takes it instead of asking again.
+ */
+const sharedReads = new WeakMap<object, Map<string, SectionDetailRead>>();
+let announcements = 0;
+let readers = 0;
+let unsubscribeAnnouncements: (() => void) | null = null;
+
+/**
+ * Counts the announcements the bundle is re-read on, for as long as a reader is
+ * mounted. It is declared ahead of the reader's own subscription, so the count
+ * has moved before any reader renders for the same announcement.
+ */
+function useAnnouncementCount(): number {
+  const opened = useEngineStatus((s) => s.readyNonce);
+  useEffect(() => {
+    const engine = getEngine();
+    if (!engine) return undefined;
+    readers += 1;
+    if (readers === 1) {
+      const bump = () => {
+        announcements += 1;
+      };
+      const offs = [engine.subscribe('sections', bump), engine.subscribe('detectionApplied', bump)];
+      unsubscribeAnnouncements = () => offs.forEach((off) => off());
+    }
+    return () => {
+      readers -= 1;
+      if (readers === 0) {
+        unsubscribeAnnouncements?.();
+        unsubscribeAnnouncements = null;
+      }
+    };
+  }, [opened]);
+  return announcements;
+}
+
+function sharedRead(sectionId: string, refreshKey: number, count: number): SectionDetailRead {
+  const engine = getEngine();
+  if (!engine) return fetchSectionDetailData(sectionId);
+  let reads = sharedReads.get(engine);
+  if (!reads) {
+    reads = new Map();
+    sharedReads.set(engine, reads);
+  }
+  const key = `${sectionId}|${refreshKey}|${count}`;
+  const held = reads.get(key);
+  if (held) return held;
+  const read = fetchSectionDetailData(sectionId);
+  // Only the newest announcement's reads can still be asked for.
+  for (const stale of reads.keys()) if (!stale.endsWith(`|${count}`)) reads.delete(stale);
+  reads.set(key, read);
+  return read;
+}
+
+/**
  * Single engine call for the stream-independent half of section detail.
  *
  * `refreshKey` re-runs the call after a trim, rename or exclusion change, the
@@ -90,12 +152,15 @@ export function useSectionDetailData(
   refreshKey = 0
 ): {
   data: SectionDetailBundle | null;
+  /** The bundle's ledger slice, the one value `useSectionLedger` takes. */
+  ledger: Pick<SectionDetailBundle, 'history' | 'geometryVersions' | 'pinnedVersion'> | undefined;
   status: DetailReadStatus;
   /** Set only while the status is missing and the ledger knows how the section left. */
   retirement: SectionDeparture | null;
   refresh: () => void;
   allActivityTraces: Record<string, RoutePoint[]> | undefined;
 } {
+  const count = useAnnouncementCount();
   const readSection = useEngineRead(['sections', 'detectionApplied'], [refreshKey]);
   const isMountedRef = useRef(true);
 
@@ -108,12 +173,12 @@ export function useSectionDetailData(
 
   const initial = useMemo<SectionDetailRead>(
     () =>
-      (sectionId ? readSection(() => fetchSectionDetailData(sectionId)) : undefined) ?? {
+      (sectionId ? readSection(() => sharedRead(sectionId, refreshKey, count)) : undefined) ?? {
         status: { kind: 'closed' },
         data: null,
         retirement: null,
       },
-    [sectionId, readSection]
+    [sectionId, refreshKey, count, readSection]
   );
 
   // `refresh()` re-reads the bundle out of band. The result is keyed on the
@@ -149,8 +214,21 @@ export function useSectionDetailData(
     }
   }, [bundledSignatures]);
 
+  const ledger = useMemo(
+    () =>
+      data
+        ? {
+            history: data.history,
+            geometryVersions: data.geometryVersions,
+            pinnedVersion: data.pinnedVersion,
+          }
+        : undefined,
+    [data]
+  );
+
   return {
     data,
+    ledger,
     status: initial.status,
     retirement: initial.retirement,
     refresh,

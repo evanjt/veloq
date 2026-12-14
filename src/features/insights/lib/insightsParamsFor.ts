@@ -8,7 +8,7 @@
 
 import type { InsightsParams } from 'veloqrs';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
-import { trailingDaysWindow, trailingWeekRanges } from '@/shared/time/trailingWeeks';
+import { trailingDays, trailingWeekRanges } from '@/shared/time/trailingWeeks';
 
 import { INSIGHTS_CONFIG, maxAgeDaysFor, maxPerCategoryFor, minAgeDaysFor } from './config';
 import { wellnessWindow } from './wellnessWindow';
@@ -40,7 +40,7 @@ const STRENGTH_WEEKS = 4;
 
 /** The trailing 28 days the monthly strength summary covers. */
 function trailingStrengthMonth(): { startTs: number; endTs: number } {
-  return trailingDaysWindow(27, new Date());
+  return trailingDays(28, new Date());
 }
 
 /**
@@ -73,7 +73,6 @@ export function insightsParamsFor(includeSections: boolean): InsightsParams {
     efficiencyMinHrChangeBpm: INSIGHTS_CONFIG.thresholds.efficiencyMinHrChangeBpm,
     efficiencyLimit: maxPerCategoryFor('efficiency_trend'),
     efficiencyMinEfforts: INSIGHTS_CONFIG.repetition.efficiency_trend_min,
-    efficiencyDecliningMinEfforts: INSIGHTS_CONFIG.repetition.efficiency_trend_declining_min,
     strengthMonth: trailingStrengthMonth(),
     strengthWeeks: trailingWeekRanges(STRENGTH_WEEKS),
     wellnessOldest: wellness.oldest,

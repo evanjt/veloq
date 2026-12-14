@@ -202,6 +202,7 @@ fn a_ride_with_no_original_comes_out_as_the_fit_file_built_from_its_rows() {
             key: "ride-gamma".into(),
             source: "device".into(),
             start: "2026-04-02T06:00:00Z".into(),
+            kept_at: None,
             entries: vec![
                 RideEntry {
                     kind: EntryKind::StreamsBin,
@@ -217,6 +218,7 @@ fn a_ride_with_no_original_comes_out_as_the_fit_file_built_from_its_rows() {
             key: "ride-delta".into(),
             source: "device".into(),
             start: "2026-04-03T06:00:00Z".into(),
+            kept_at: None,
             entries: vec![RideEntry {
                 kind: EntryKind::StreamsBin,
                 bytes: b"rows only".to_vec(),
@@ -364,4 +366,60 @@ fn the_binary_exits_nonzero_on_a_wrong_key() {
         .unwrap();
 
     assert!(!status.success());
+}
+
+/// A record zip holding `json` as `record.json`.
+fn record_zip(json: &[u8]) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip.start_file("record.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(json).unwrap();
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn the_activity_object_the_manifest_lists_comes_out_beside_the_record() {
+    use veloq_unseal::seal::pack::{
+        ManifestObject, activity_name, read_manifest, write_manifest_with,
+    };
+    let sealing = fixture_sealing();
+    let carrier_dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    carrier(carrier_dir.path());
+    let rows = br#"{"entries":[{"table":"strength_sessions","values":{"id":"lift"}}]}"#;
+    let bare = Sealing {
+        wraps: Vec::new(),
+        ..sealing.clone()
+    };
+    let mut rng = Drawn {
+        queued: vec![],
+        counter: 160,
+    };
+    let activity = seal(&record_zip(rows), Kind::Activity, &bare, &mut rng).unwrap();
+    let name = activity_name(&sealing.key_id);
+    std::fs::write(carrier_dir.path().join(&name), &activity).unwrap();
+    let manifest_path = carrier_dir.path().join(manifest_name(&sealing.key_id));
+    let listed = read_manifest(&std::fs::read(&manifest_path).unwrap(), &sealing.dek).unwrap();
+    let object = ManifestObject {
+        name,
+        bytes: activity.len() as u64,
+    };
+    let manifest = write_manifest_with(&listed.packs, Some(&object), &sealing, &mut rng).unwrap();
+    std::fs::write(&manifest_path, manifest).unwrap();
+
+    let report = unseal(carrier_dir.path(), RECOVERY, out.path()).unwrap();
+
+    assert!(report.activity_written);
+    assert_eq!(written(out.path())["activity.json"], rows);
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+
+    std::fs::remove_file(carrier_dir.path().join(&object.name)).unwrap();
+    std::fs::remove_dir_all(out.path()).unwrap();
+    let report = unseal(carrier_dir.path(), RECOVERY, out.path()).unwrap();
+    assert!(!report.activity_written);
+    assert!(
+        report.problems.iter().any(|p| p.contains(&object.name)),
+        "{:?}",
+        report.problems
+    );
 }

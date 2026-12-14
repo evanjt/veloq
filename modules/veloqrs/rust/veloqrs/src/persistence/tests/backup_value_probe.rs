@@ -115,7 +115,7 @@ fn edges(kind: Kind) -> Vec<(&'static str, Sql)> {
             ("?", Sql::Real(f64::MAX)),
             ("?", Sql::Real(f64::INFINITY)),
             ("?", Sql::Real(f64::NEG_INFINITY)),
-            ("?", Sql::Real(46.519_653_123_456_789)),
+            ("?", Sql::Real(46.519_653_123_456_79)),
             ("?", Sql::Real(1.0e23)),
             ("?", Sql::Real(9_007_199_254_740_993.0)),
             ("?", Sql::Real(102.058_283_250_000_01)),
@@ -265,6 +265,7 @@ fn record_fixed(table: &str) -> Vec<(&'static str, Sql)> {
         "settings" => vec![("key", Sql::Text("probe_setting".into()))],
         "sections" => vec![("section_type", Sql::Text("custom".into()))],
         "section_activities" | "activity_matches" => vec![("excluded", Sql::Integer(1))],
+        "route_groups" => vec![("representative_chosen", Sql::Integer(1))],
         "section_forced_matches" => vec![("section_id", Sql::Text("probe-section".into()))],
         _ => Vec::new(),
     }
@@ -408,10 +409,7 @@ fn backup_value_probe_packed_rides() {
                     .collect();
                 println!("TRIED pack {table}: {}", names.join(", "));
             }
-            let mut fixed = vec![(key_column, Sql::Text(key.into()))];
-            if matches!(table, "activities" | "activity_bodies") {
-                fixed.push(("intervals_id", Sql::Text(key.into())));
-            }
+            let fixed = vec![(key_column, Sql::Text(key.into()))];
             from.db
                 .execute(
                     &format!("DELETE FROM {table} WHERE {key_column} = ?1"),
@@ -497,11 +495,12 @@ fn backup_value_probe_table_files() {
         let names: Vec<String> = table_columns.iter().map(|c| c.name.clone()).collect();
         println!("TRIED table file {}: {}", table.name, names.join(", "));
         db.execute(
-            "INSERT INTO activity_bodies (activity_id, date, raw, intervals_id)
-             VALUES (?1, 1700000000, '{\"type\":\"Ride\"}', ?1)",
+            "INSERT INTO activity_bodies (activity_id, date, raw)
+             VALUES (?1, 1700000000, '{\"type\":\"Ride\"}')",
             [key],
         )
         .unwrap();
+        crate::persistence::ride_sources::link_intervals(db, key, key, 0).unwrap();
         for round in 0..rounds() {
             db.execute(&format!("DELETE FROM {}", table.name), [])
                 .unwrap();
@@ -688,7 +687,7 @@ fn backup_value_probe_line_blobs() {
     }
     println!("LINE quantised track blob: {moved} of {lines} lines restore as other bytes");
     let legacy = codec::serialize_points(&[crate::GpsPoint {
-        latitude: 46.519_653_123_456_789,
+        latitude: 46.519_653_123_456_79,
         longitude: 6.632_273_987_654_321,
         elevation: Some(372.123_456),
     }])

@@ -21,6 +21,7 @@ import type {
   FfiPaceTrend,
   FfiPeriodStats,
   FfiPlannedEvent,
+  FfiSourceKind,
   FfiStartupData,
   FfiSummaryCardData,
   FfiSummaryComparison,
@@ -220,6 +221,23 @@ export interface WellnessDay {
   mood?: number;
   motivation?: number;
   sportLoad: SportLoad[];
+  /** The source each group of the day's figures came from. */
+  loadSource?: FfiSourceKind;
+  hrvSource?: FfiSourceKind;
+  restingHrSource?: FfiSourceKind;
+  weightSource?: FfiSourceKind;
+  sleepSource?: FfiSourceKind;
+  bodySource?: FfiSourceKind;
+  /** What the day's HRV was measured by, absent when its source names none. */
+  hrvMethod?: string;
+  /** Whether the day's load is Veloq's own. */
+  loadComputed?: boolean;
+  /**
+   * `veloq` for a day Veloq folded from its own loads, `intervals+veloq` for a
+   * served day that also holds Veloq's share of unserved rides, absent for a
+   * served day.
+   */
+  source?: string;
 }
 
 /** The stored days of a window and whether the window was pulled at all. */

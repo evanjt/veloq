@@ -170,7 +170,7 @@ pub(crate) struct InstallStore(pub(crate) u64);
 
 impl AutoStore for InstallStore {
     fn setting(&self, key: &str) -> Option<String> {
-        crate::objects::error::with_reader(|conn| {
+        crate::error::with_reader(|conn| {
             crate::persistence::settings::setting_from(conn, key)
                 .ok()
                 .flatten()
@@ -188,7 +188,7 @@ impl AutoStore for InstallStore {
     }
 
     fn recent_imports(&self, earliest: DateTime<Utc>, now: DateTime<Utc>) -> Vec<Imported> {
-        crate::objects::error::with_reader(|conn| recent_imports_in(conn, earliest, now))
+        crate::error::with_reader(|conn| recent_imports_in(conn, earliest, now))
             .ok()
             .and_then(Result::ok)
             .unwrap_or_default()

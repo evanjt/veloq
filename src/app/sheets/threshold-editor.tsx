@@ -68,18 +68,20 @@ function ThresholdEditorContent() {
           autoFocus
           selectTextOnFocus
         />
-        <TextField
-          testID="threshold-editor-day"
-          label={t('thresholds.holdsFrom')}
-          value={day}
-          onChangeText={(next) => {
-            setDay(next);
-            setErrors((current) => ({ ...current, day: null }));
-          }}
-          keyboardType="numbers-and-punctuation"
-          hint={t('thresholds.holdsFromHint')}
-          error={errors.day}
-        />
+        {input.initialDay === undefined ? null : (
+          <TextField
+            testID="threshold-editor-day"
+            label={t('thresholds.holdsFrom')}
+            value={day}
+            onChangeText={(next) => {
+              setDay(next);
+              setErrors((current) => ({ ...current, day: null }));
+            }}
+            keyboardType="numbers-and-punctuation"
+            hint={t('thresholds.holdsFromHint')}
+            error={errors.day}
+          />
+        )}
       </View>
       <SheetActions {...actions} />
     </View>

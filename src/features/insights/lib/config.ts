@@ -25,9 +25,7 @@ export interface InsightsConfig {
 
   /** G3 - minimum lifetime repetitions for trend-type insights. */
   repetition: {
-    /** The declining branch alone, which has to earn more than an improvement. */
     efficiency_trend_min: number;
-    efficiency_trend_declining_min: number;
     /** Outings a section needs to hold a recent-record slot. */
     section_pr_min_outings: number;
     stale_pr_min_lifetime: number;
@@ -129,7 +127,6 @@ export const INSIGHTS_CONFIG: InsightsConfig = {
 
   repetition: {
     efficiency_trend_min: 3,
-    efficiency_trend_declining_min: 5,
     section_pr_min_outings: 3, // a record is earned by returning
     stale_pr_min_lifetime: 2, // had to have been meaningful at least once
     strength_min_sets: 4,

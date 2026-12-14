@@ -75,20 +75,27 @@ tags:
 - assertVisible:
     id: "strength-progression-card"
 
-# Methodology disclaimer (US-T2). Match on the distinctive "approximations"
-# wording. Fast swipes reach the end of the tab: a slow scrollUntilVisible ran
-# out of time with the card still under the tab bar.
-- repeat:
-    times: 3
-    commands:
-      - swipe:
-          start: "50%,80%"
-          end: "50%,30%"
-          duration: 400
-- waitForAnimationToEnd:
-    timeout: 1500
+# Methodology disclaimer (US-T2). The tab no longer shows it inline: it is the
+# "sources" row of the explanation the header's about button opens.
+- tapOn:
+    id: "insights-about-button"
+- extendedWaitUntil:
+    visible:
+      id: "explainer-sheet"
+    timeout: 5000
 - assertVisible:
-    text: ".*approximations.*"
+    id: "explanation-row-sources"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: "explainer-sheet-close"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
 
 - assertNotVisible:
     text: "NaN"

@@ -10,15 +10,13 @@ use crate::net::tracks::queue::DownloadPriority;
 use crate::net::transport::Transport;
 use crate::test_globals::read_while_writer_holds;
 
-/// Starting a fetch reads the stream retention window before it spawns, on
-/// the caller's thread. A sync page holding the engine write lock must not
-/// hold the start with it.
+/// Starting a fetch must not wait on the engine write lock: a sync page
+/// holding it must not hold the start with it.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_start_fetch_and_store_retention_read_writer_held() {
+fn test_start_fetch_and_store_writer_held() {
     let _serial = crate::test_globals::serial_global_state();
     let _tmp = crate::test_globals::init_global_engine("fetch_retention_under_writer.db");
-    crate::with_persistent_engine(|e| e.set_stream_retention_days(30).unwrap()).unwrap();
 
     // Nothing listens here, and no activity is asked for, so the run settles
     // without a request.

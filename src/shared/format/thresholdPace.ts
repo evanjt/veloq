@@ -1,29 +1,34 @@
-import { KM_TO_MI } from './format';
+import { KM_TO_MI, YARDS_100_IN_METRES } from './format';
 
 const METRES_PER_KM = 1000;
 const METRES_PER_MILE = METRES_PER_KM / KM_TO_MI;
+const METRES_PER_SWIM_PACE = 100;
 const SECONDS_PER_MINUTE = 60;
 
-/** The distance a pace is told per: a kilometre, or a mile when the athlete reads imperial. */
-function paceDistance(isMetric: boolean): number {
+/**
+ * The distance a pace is told over: a kilometre, or a mile when the athlete
+ * reads imperial, and for a swim 100 m, or 100 yd when imperial.
+ */
+function paceDistance(isMetric: boolean, swim: boolean): number {
+  if (swim) return isMetric ? METRES_PER_SWIM_PACE : YARDS_100_IN_METRES;
   return isMetric ? METRES_PER_KM : METRES_PER_MILE;
 }
 
 /**
- * Threshold pace as the athlete enters it, `m:ss` per kilometre or per mile, to
- * the stored speed in metres per second. Anything that is not minutes and
- * seconds, or is a zero pace, is null.
+ * Threshold pace as the athlete enters it, `m:ss` per the distance of
+ * {@link paceDistance}, to the stored speed in metres per second. Anything that
+ * is not minutes and seconds, or is a zero pace, is null.
  */
-export function parsePaceText(text: string, isMetric: boolean): number | null {
+export function parsePaceText(text: string, isMetric: boolean, swim = false): number | null {
   const match = /^(\d{1,3}):([0-5]\d)$/.exec(text.trim());
   if (!match) return null;
   const seconds = Number(match[1]) * SECONDS_PER_MINUTE + Number(match[2]);
-  return seconds > 0 ? paceDistance(isMetric) / seconds : null;
+  return seconds > 0 ? paceDistance(isMetric, swim) / seconds : null;
 }
 
 /** The inverse of {@link parsePaceText}: a stored speed as `m:ss`, to the nearest second. */
-export function formatPaceText(metresPerSecond: number, isMetric: boolean): string {
-  const total = Math.round(paceDistance(isMetric) / metresPerSecond);
+export function formatPaceText(metresPerSecond: number, isMetric: boolean, swim = false): string {
+  const total = Math.round(paceDistance(isMetric, swim) / metresPerSecond);
   const minutes = Math.floor(total / SECONDS_PER_MINUTE);
   const seconds = total % SECONDS_PER_MINUTE;
   return `${minutes}:${String(seconds).padStart(2, '0')}`;

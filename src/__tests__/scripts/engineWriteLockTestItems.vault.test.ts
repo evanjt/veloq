@@ -17,11 +17,11 @@ const REL = 'modules/veloqrs/rust/veloqrs/src/objects/a.rs';
 const roots: string[] = [];
 afterAll(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })));
 
-const countFor = (source: string): number => {
+const countFor = (source: string, rel: string = REL): number => {
   const root = mkdtempSync(join(tmpdir(), 'write-lock-'));
   roots.push(root);
-  mkdirSync(dirname(join(root, REL)), { recursive: true });
-  writeFileSync(join(root, REL), source);
+  mkdirSync(dirname(join(root, rel)), { recursive: true });
+  writeFileSync(join(root, rel), source);
   const baseline = join(root, 'baseline.json');
   writeFileSync(baseline, '{}');
   const run = spawnSync('node', [GUARD, '--root', root, '--baseline', baseline, '--write'], {
@@ -29,10 +29,18 @@ const countFor = (source: string): number => {
   });
   expect(run.status).toBe(0);
   const written = JSON.parse(readFileSync(baseline, 'utf8'));
-  return written[REL] ?? 0;
+  return written[rel] ?? 0;
 };
 
 describe('engine write-lock guard and test-only items', () => {
+  it.each(['objects/a/tests.rs', 'objects/tests/a.rs'])(
+    'leaves out a sibling test module at %s, which seeds the engine under the write lock',
+    (path) => {
+      const source = 'fn seed() { with_persistent_engine(|e| e.seed()).unwrap(); }\n';
+      expect(countFor(source, `modules/veloqrs/rust/veloqrs/src/${path}`)).toBe(0);
+    }
+  );
+
   it('counts a production take after a test-only import', () => {
     const source = [
       '#[cfg(test)]',
@@ -82,5 +90,10 @@ describe('engine write-lock guard and test-only items', () => {
 
   it('counts nothing in a file whose only takes are test items', () => {
     expect(countFor('#[cfg(test)]\nmod tests { fn t() { with_engine(|e| e.t()); } }\n')).toBe(0);
+  });
+
+  it('counts nothing in a sibling tests.rs, which seeds the engine as a test directory does', () => {
+    const rel = 'modules/veloqrs/rust/veloqrs/src/objects/a/tests.rs';
+    expect(countFor('fn seed() { with_persistent_engine(|e| e.seed()); }\n', rel)).toBe(0);
   });
 });

@@ -213,9 +213,7 @@ fn transport_to(server: &MockServer) -> crate::net::transport::Transport {
 fn signed_in_library(file: &str) -> tempfile::TempDir {
     let tmp = crate::test_globals::init_global_engine(file);
     crate::persistence::with_persistent_engine(|engine| {
-        engine
-            .set_setting(crate::persistence::settings_keys::ATHLETE_ID, ATHLETE)
-            .expect("the owner");
+        engine.sign_in_for_test(ATHLETE).expect("the owner");
     })
     .expect("the engine");
     crate::objects::clear_test_credentials();
@@ -615,9 +613,7 @@ fn a_dropped_push_tells_the_feed_nothing() {
     let _guard = serial_global_state();
     let _tmp = signed_in_library("pushed-dropped.db");
     crate::persistence::with_persistent_engine(|engine| {
-        engine
-            .set_setting(crate::persistence::settings_keys::ATHLETE_ID, "i7")
-            .expect("another owner");
+        engine.sign_in_for_test("i7").expect("another owner");
     })
     .expect("the engine");
     let server = MockServer::start();

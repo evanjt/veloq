@@ -1,5 +1,4 @@
 import { useEffect, useMemo } from 'react';
-import { PERIOD_DAYS } from '@/shared/app/period';
 import { useQuery } from '@tanstack/react-query';
 
 import { getNativeModule, isEngineReady } from '@/shared/native/engine';
@@ -13,9 +12,8 @@ import { SyncState, type FfiExerciseDetailData, strength } from 'veloqrs';
 import { CACHE } from '@/shared/app/constants';
 import { queryKeys } from '@/shared/query/queryKeys';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { addLocalDays } from '@/shared/time/localDay';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
-import { trailingWeekRanges } from '@/shared/time/trailingWeeks';
+import { periodWindow, trailingWeekRanges } from '@/shared/time/trailingWeeks';
 
 import { strengthTabState, type StrengthTabState } from '../lib/strengthTabState';
 import { normaliseStrengthProgression, normaliseStrengthSummary } from '../lib/analysis';
@@ -54,17 +52,7 @@ function ensureDemoStrengthSeeded(): boolean {
  * so the values are stable within a day (prevents queryKey churn).
  */
 export function getTimestampRange(period: StrengthPeriod): { startTs: number; endTs: number } {
-  const now = new Date();
-  // Round to end of today (23:59:59) so it's stable within the day
-  now.setHours(23, 59, 59, 0);
-  const endTs = localWallClockToEpochSeconds(now);
-
-  // Today is one of the period's days, so `7d` is today and the six before
-  // it: the same seven days as the trailing `This wk` bar.
-  const start = addLocalDays(now, -(PERIOD_DAYS[period] - 1));
-  start.setHours(0, 0, 0, 0);
-  const startTs = localWallClockToEpochSeconds(start);
-
+  const { startTs, endTs } = periodWindow(period, new Date());
   return { startTs, endTs };
 }
 

@@ -19,7 +19,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import RecordingsLibraryScreen from '@/app/recordings/index';
 import RecordingDetailScreen from '@/app/recordings/[id]';
-import { getVisibleRecording } from '@/features/recording/lib/storage/recordingLibrary';
+import { getRecording } from '@/features/recording/lib/storage/recordingLibrary';
 import { useRecordingLibrary } from '@/features/recording/hooks/useRecordingLibrary';
 import type { RecordingLibraryEntry } from '@/types';
 
@@ -84,7 +84,7 @@ jest.mock('@/features/recording', () =>
   require('../__shared__/recordingBarrelStub').withRecordingOverrides()
 );
 jest.mock('@/features/recording/lib/storage/recordingLibrary', () => ({
-  getVisibleRecording: jest.fn(),
+  getRecording: jest.fn(),
   recordingFitExists: jest.fn(async () => true),
 }));
 jest.mock('@/features/recording/hooks/useRecordingLibrary', () => ({
@@ -97,7 +97,7 @@ jest.mock('@/shared/native/useEngineReady', () => ({
 }));
 
 const mockLibrary = useRecordingLibrary as jest.Mock;
-const mockGetVisible = getVisibleRecording as jest.Mock;
+const mockGetVisible = getRecording as jest.Mock;
 
 const TEMPO: RecordingLibraryEntry = {
   id: 'rec-tempo',

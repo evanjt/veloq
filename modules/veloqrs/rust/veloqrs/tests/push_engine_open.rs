@@ -23,6 +23,12 @@ fn push_open_preserves_foreground_lease_upload_and_indicator_version() {
     )
     .unwrap();
     conn.execute(
+        "INSERT INTO ride_uploads (activity_id, target, state) \
+         VALUES ('local-recording-r1', 'intervals', 'uploading')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
         "UPDATE schema_info SET value = '0' WHERE key = 'indicator_version'",
         [],
     )

@@ -21,3 +21,10 @@ export interface FieldPickerSheetInput {
   /** Fields the list leaves out, so adding a tile offers only a field not yet shown. */
   excludedFields?: readonly DataFieldType[];
 }
+
+/** What the strength set sheet is opened with: one set of the live session and the field to edit. */
+export interface StrengthSetSheetInput {
+  exercise: number;
+  set: number;
+  field: 'weight' | 'reps' | 'time';
+}

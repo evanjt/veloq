@@ -156,6 +156,7 @@ export function TopBar({
           setKeepCopy(on);
           void session.setKeepsCopy(on);
         }}
+        connected={connected}
         onUnlink={pairing ? null : session.unlink}
       />
     </header>

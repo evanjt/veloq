@@ -12,7 +12,7 @@ use rusqlite::{Connection, Result as SqlResult};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::curves_local::{curve_kinds_for, is_garmin_only, summarise_streamed};
+use super::curves_local::{curve_kinds_for, holds_no_server_figures, summarise_streamed};
 use super::hr_curve;
 use crate::objects::start::FfiStartOutcome;
 use crate::persistence::{PersistentEngine, with_persistent_engine_for};
@@ -27,7 +27,7 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 /// left to the refresh that works its curves out, so only its heart-rate
 /// figures are owed here.
 pub(crate) fn owed_ids(conn: &Connection) -> SqlResult<Vec<String>> {
-    let server = !is_garmin_only(conn)?;
+    let server = !holds_no_server_figures(conn)?;
     let mut stmt = conn.prepare(
         "SELECT a.id, COALESCE(am.sport_type, a.sport_type),
                 EXISTS (SELECT 1 FROM activity_streams s
@@ -132,7 +132,7 @@ fn run_pass(install: u64) -> bool {
 
 /// Start a pass on a thread of its own when activities are owed figures.
 pub fn start_backfill() -> FfiStartOutcome {
-    match crate::objects::error::with_reader(|conn| owed_ids(conn).map(|ids| ids.len())) {
+    match crate::error::with_reader(|conn| owed_ids(conn).map(|ids| ids.len())) {
         Ok(Ok(0)) => return FfiStartOutcome::NotOwed,
         Ok(Ok(_)) => {}
         _ => return FfiStartOutcome::NotReady,

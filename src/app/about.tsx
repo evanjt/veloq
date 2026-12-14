@@ -13,8 +13,8 @@ import { useTranslation } from 'react-i18next';
 import { iconSize, layout, spacing, typography } from '@/theme';
 import { useTheme } from '@/shared/app';
 import { INTERVALS_URLS } from '@/features/auth';
-import { DataAttribution, DeveloperRows, SettingsCard } from '@/features/settings';
-import { settingsStyles } from '@/features/settings/components/settingsStyles';
+import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
+import { DataAttribution, DeveloperRows, SettingsCard, settingsStyles } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { navigateTo } from '@/shared/app/navigation';
 import {
@@ -30,6 +30,7 @@ import { Txt } from '@/shared/ui/Txt';
 function AboutScreenContent() {
   const { t } = useTranslation();
   const { colors: themeColors } = useTheme();
+  const { intervals: intervalsConnected } = useLibraryOrigin();
 
   return (
     <ScreenSafeAreaView testID="about-screen">
@@ -57,30 +58,34 @@ function AboutScreenContent() {
           </View>
         </SettingsCard>
 
-        {/* intervals.icu Links */}
-        <SectionTitle level="group">intervals.icu</SectionTitle>
-        <SettingsCard>
-          <RowGroup>
-            <ExternalLinkRow
-              testID="about-link-privacy"
-              icon="shield-account"
-              label={t('about.intervalsPrivacy')}
-              url={INTERVALS_URLS.privacyPolicy}
-            />
-            <ExternalLinkRow
-              testID="about-link-terms"
-              icon="file-document"
-              label={t('about.intervalsTerms')}
-              url={INTERVALS_URLS.termsOfService}
-            />
-            <ExternalLinkRow
-              testID="about-link-api-terms"
-              icon="api"
-              label={t('about.intervalsApiTerms')}
-              url={INTERVALS_URLS.apiTerms}
-            />
-          </RowGroup>
-        </SettingsCard>
+        {/* intervals.icu Links, shown only while an intervals.icu account is connected */}
+        {intervalsConnected ? (
+          <>
+            <SectionTitle level="group">intervals.icu</SectionTitle>
+            <SettingsCard>
+              <RowGroup>
+                <ExternalLinkRow
+                  testID="about-link-privacy"
+                  icon="shield-account"
+                  label={t('about.intervalsPrivacy')}
+                  url={INTERVALS_URLS.privacyPolicy}
+                />
+                <ExternalLinkRow
+                  testID="about-link-terms"
+                  icon="file-document"
+                  label={t('about.intervalsTerms')}
+                  url={INTERVALS_URLS.termsOfService}
+                />
+                <ExternalLinkRow
+                  testID="about-link-api-terms"
+                  icon="api"
+                  label={t('about.intervalsApiTerms')}
+                  url={INTERVALS_URLS.apiTerms}
+                />
+              </RowGroup>
+            </SettingsCard>
+          </>
+        ) : null}
 
         {/* Veloq Links */}
         <SectionTitle level="group">Veloq</SectionTitle>
@@ -128,11 +133,15 @@ function AboutScreenContent() {
           </RowGroup>
         </SettingsCard>
 
-        {/* Data Attribution */}
-        <SectionTitle level="group">{t('about.dataAttribution')}</SectionTitle>
-        <SettingsCard>
-          <DataAttribution />
-        </SettingsCard>
+        {/* Data Attribution, shown only while an intervals.icu account is connected */}
+        {intervalsConnected ? (
+          <>
+            <SectionTitle level="group">{t('about.dataAttribution')}</SectionTitle>
+            <SettingsCard>
+              <DataAttribution />
+            </SettingsCard>
+          </>
+        ) : null}
 
         <SectionTitle level="group">{t('about.developer')}</SectionTitle>
         <SettingsCard>

@@ -27,10 +27,106 @@ use crate::remote::digest::sha256;
 /// Deflate level of the stored body.
 const LEVEL: u32 = 9;
 
+/// Deflate level of a columnar body deflated for a writer. On a measured FIT
+/// file its stream is 5.4 % larger than at [`LEVEL`] and takes a third of the
+/// time.
+const EXPORT_LEVEL: u32 = 6;
+
+#[cfg(test)]
+thread_local! {
+    static DEFLATE_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 pub(crate) fn deflate(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
-    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::new(LEVEL));
+    deflate_at(bytes, LEVEL)
+}
+
+fn deflate_at(bytes: &[u8], level: u32) -> std::io::Result<Vec<u8>> {
+    #[cfg(test)]
+    DEFLATE_CALLS.with(|calls| calls.set(calls.get() + 1));
+    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::new(level));
     encoder.write_all(bytes)?;
     encoder.finish()
+}
+
+/// The raw deflate stream a writer takes for a kept original, given the codec
+/// its row holds, the body as stored and the file it verified to. A deflate
+/// body already is that stream, so it is handed over as it is kept. A columnar
+/// body is deflated once from the file it rebuilds.
+fn export_stream(codec: &str, body: Vec<u8>, bytes: &[u8]) -> std::io::Result<Vec<u8>> {
+    if codec == CODEC_DEFLATE {
+        Ok(body)
+    } else {
+        deflate_at(bytes, EXPORT_LEVEL)
+    }
+}
+
+/// How many times this thread has compressed a body, so a test can pin the
+/// work a read does and not only its answer.
+#[cfg(test)]
+pub(crate) fn deflate_calls() -> u64 {
+    DEFLATE_CALLS.with(std::cell::Cell::get)
+}
+
+/// The body is one raw deflate stream of the file.
+const CODEC_DEFLATE: &str = "deflate";
+/// The body is the container of [`super::fit_columns`].
+const CODEC_COLUMNS: &str = "fit-columns";
+/// The body is the container of [`super::health_columns`].
+const CODEC_HEALTH_COLUMNS: &str = "health-columns";
+
+/// The longest FIT file the columnar container is tried for. The tokens and the
+/// columns built beside the file cost a multiple of it, so a longer file is kept
+/// as deflate rather than risk the memory of a phone.
+pub const MAX_COLUMNS_INPUT_BYTES: usize = 8 * 1024 * 1024;
+
+/// The one writer of a body: the codec to record and the bytes to store for
+/// `bytes` of `format`. A FIT file is stored as columns when the container
+/// decodes to the same bytes and is smaller than the deflate stream, and as
+/// deflate otherwise. A health session's text is stored the same way under its
+/// own container.
+fn encode_body(format: &str, bytes: &[u8]) -> std::io::Result<(&'static str, Vec<u8>)> {
+    let deflated = deflate(bytes)?;
+    if format == "fit" && !bytes.is_empty() && bytes.len() <= MAX_COLUMNS_INPUT_BYTES {
+        let packed = super::fit_columns::encode(&veloq_import::fit_raw::RawFit::tokenise(bytes));
+        if packed.len() < deflated.len()
+            && super::fit_columns::decode(&packed).is_ok_and(|back| {
+                back.len() == bytes.len() && sha256(&[back.as_slice()]) == sha256(&[bytes])
+            })
+        {
+            return Ok((CODEC_COLUMNS, packed));
+        }
+    }
+    if format == "health"
+        && let Some(packed) = std::str::from_utf8(bytes)
+            .ok()
+            .and_then(super::health_columns::encode)
+        && packed.len() < deflated.len()
+        && super::health_columns::decode(&packed).is_ok_and(|back| {
+            back.len() == bytes.len() && sha256(&[back.as_slice()]) == sha256(&[bytes])
+        })
+    {
+        return Ok((CODEC_HEALTH_COLUMNS, packed));
+    }
+    Ok((CODEC_DEFLATE, deflated))
+}
+
+/// The file a body holds, `None` when it does not read under `codec`.
+fn decode_body(codec: &str, body: &[u8], raw_len: i64) -> Option<Vec<u8>> {
+    match codec {
+        CODEC_DEFLATE => {
+            let mut bytes = Vec::with_capacity(usize::try_from(raw_len).unwrap_or(0));
+            DeflateDecoder::new(body).read_to_end(&mut bytes).ok()?;
+            Some(bytes)
+        }
+        CODEC_COLUMNS => super::fit_columns::decode(body).ok(),
+        CODEC_HEALTH_COLUMNS => super::health_columns::decode(body).ok(),
+        _ => None,
+    }
+}
+
+fn io_err(e: std::io::Error) -> rusqlite::Error {
+    rusqlite::Error::ToSqlConversionFailure(Box::new(e))
 }
 
 /// Keep `bytes` as the original of `key`, replacing the one before. `source`
@@ -45,12 +141,12 @@ pub fn keep_original(
     bytes: &[u8],
     kept_at: i64,
 ) -> SqlResult<()> {
-    let body = deflate(bytes).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    let (codec, body) = encode_body(format, bytes).map_err(io_err)?;
     let digest = sha256(&[bytes]);
     conn.execute(
         "INSERT OR REPLACE INTO ride_originals
-            (activity_id, source, format, raw_len, sha256, body, kept_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            (activity_id, source, format, raw_len, sha256, body, kept_at, body_codec, lost_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL)",
         params![
             key,
             source,
@@ -58,19 +154,51 @@ pub fn keep_original(
             bytes.len() as i64,
             digest.as_slice(),
             body,
-            kept_at
+            kept_at,
+            codec
         ],
     )?;
     Ok(())
 }
 
+/// Move the phone recording's original held under `from` to `to`, when `to`
+/// holds no original of its own. A ride settled against another row's copy is
+/// removed with its original, and the recording's file is not kept anywhere
+/// else once its upload is confirmed. Returns whether it moved.
+pub(crate) fn move_recording_original(conn: &Connection, from: &str, to: &str) -> SqlResult<bool> {
+    let recorded: bool = conn
+        .prepare_cached("SELECT 1 FROM ride_originals WHERE activity_id = ?1 AND source = ?2")?
+        .exists(params![from, super::recordings::RECORDING_SOURCE])?;
+    let held: bool = conn
+        .prepare_cached("SELECT 1 FROM ride_originals WHERE activity_id = ?1")?
+        .exists(params![to])?;
+    if !recorded || held {
+        return Ok(false);
+    }
+    let Some(bytes) = original_of(conn, from)? else {
+        return Ok(false);
+    };
+    let kept_at = original_kept_at(conn, from)?.unwrap_or_default();
+    keep_original(
+        conn,
+        to,
+        super::recordings::RECORDING_SOURCE,
+        "fit",
+        &bytes,
+        kept_at,
+    )?;
+    Ok(true)
+}
+
 /// Offer `bytes` as a file of the ride `key`, losing nothing the athlete gave.
 ///
-/// A file with the bytes of one already held is not stored again. A file whose
-/// messages and fields the original already holds is not stored. A file that
-/// holds every message and field of the original replaces it. Otherwise each
-/// holds something the other lacks: the one with more messages and fields is
-/// the original and the other is held in `ride_original_extras`.
+/// A file with the bytes of one already held is not stored again. Every other
+/// file is kept, because two files that differ in any byte can differ in a
+/// value, and a file that is not FIT has no field set to compare. Which file is
+/// the original is decided by the messages and fields of the two: a file that
+/// holds every message and field of the original replaces it, and otherwise the
+/// one with more messages and fields is the original. The file that is not the
+/// original is held in `ride_original_extras` with its own format.
 pub fn keep_fuller(
     conn: &Connection,
     key: &str,
@@ -95,19 +223,13 @@ pub fn keep_fuller(
     if held_as_extra || kept == bytes {
         return Ok(());
     }
-    let Ok(offered) = crate::fit::message_fields(bytes) else {
-        return Ok(());
-    };
-    let Ok(held) = crate::fit::message_fields(&kept) else {
+    let (Ok(offered), Ok(held)) = (
+        crate::fit::message_fields(bytes),
+        crate::fit::message_fields(&kept),
+    ) else {
         return set_aside(conn, key, source, format, bytes, kept_at);
     };
-    if offered.is_subset(&held) {
-        return Ok(());
-    }
-    if held.is_subset(&offered) {
-        return keep_original(conn, key, source, format, bytes, kept_at);
-    }
-    if offered.len() > held.len() {
+    if held.is_subset(&offered) || offered.len() > held.len() {
         move_original_to_extras(conn, key)?;
         keep_original(conn, key, source, format, bytes, kept_at)
     } else {
@@ -123,11 +245,11 @@ pub(crate) fn set_aside(
     bytes: &[u8],
     kept_at: i64,
 ) -> SqlResult<()> {
-    let body = deflate(bytes).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    let (codec, body) = encode_body(format, bytes).map_err(io_err)?;
     conn.execute(
         "INSERT OR IGNORE INTO ride_original_extras
-            (activity_id, sha256, source, format, raw_len, body, kept_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            (activity_id, sha256, source, format, raw_len, body, kept_at, body_codec)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             key,
             sha256(&[bytes]).as_slice(),
@@ -135,7 +257,8 @@ pub(crate) fn set_aside(
             format,
             bytes.len() as i64,
             body,
-            kept_at
+            kept_at,
+            codec
         ],
     )?;
     Ok(())
@@ -144,8 +267,8 @@ pub(crate) fn set_aside(
 fn move_original_to_extras(conn: &Connection, key: &str) -> SqlResult<()> {
     conn.execute(
         "INSERT OR IGNORE INTO ride_original_extras
-            (activity_id, sha256, source, format, raw_len, body, kept_at)
-         SELECT activity_id, sha256, source, format, raw_len, body, kept_at
+            (activity_id, sha256, source, format, raw_len, body, kept_at, body_codec)
+         SELECT activity_id, sha256, source, format, raw_len, body, kept_at, body_codec
          FROM ride_originals WHERE activity_id = ?1",
         params![key],
     )?;
@@ -155,31 +278,18 @@ fn move_original_to_extras(conn: &Connection, key: &str) -> SqlResult<()> {
 /// The files held beside the original of `key`, inflated and checked against
 /// their digests, oldest first. A damaged body is left out.
 pub fn extra_originals_of(conn: &Connection, key: &str) -> SqlResult<Vec<Vec<u8>>> {
-    let mut statement = conn.prepare_cached(
-        "SELECT raw_len, sha256, body FROM ride_original_extras
-         WHERE activity_id = ?1 ORDER BY kept_at, sha256",
-    )?;
-    let rows = statement
-        .query_map(params![key], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, Vec<u8>>(1)?,
-                r.get::<_, Vec<u8>>(2)?,
-            ))
-        })?
-        .collect::<SqlResult<Vec<_>>>()?;
-    Ok(rows
+    Ok(extra_files_of(conn, key)?
         .into_iter()
-        .filter_map(|(raw_len, digest, body)| verified(key, raw_len, &digest, &body))
+        .map(|(_, bytes)| bytes)
         .collect())
 }
 
-/// The files held beside the original of `key` as stored, in the order
-/// [`extra_originals_of`] gives them, each checked against its digest. A damaged
-/// body is left out.
-pub fn extra_stored_originals_of(conn: &Connection, key: &str) -> SqlResult<Vec<StoredOriginal>> {
+/// The files held beside the original of `key`, each with its format, inflated
+/// and checked against its digest, in the order [`extra_originals_of`] gives
+/// them. A damaged body is left out.
+pub fn extra_files_of(conn: &Connection, key: &str) -> SqlResult<Vec<(String, Vec<u8>)>> {
     let mut statement = conn.prepare_cached(
-        "SELECT source, raw_len, sha256, body, format FROM ride_original_extras
+        "SELECT format, raw_len, sha256, body, body_codec FROM ride_original_extras
          WHERE activity_id = ?1 ORDER BY kept_at, sha256",
     )?;
     let rows = statement
@@ -195,46 +305,74 @@ pub fn extra_stored_originals_of(conn: &Connection, key: &str) -> SqlResult<Vec<
         .collect::<SqlResult<Vec<_>>>()?;
     Ok(rows
         .into_iter()
-        .filter_map(|(source, raw_len, digest, body, format)| {
-            let bytes = verified(key, raw_len, &digest, &body)?;
+        .filter_map(|(format, raw_len, digest, body, codec)| {
+            verified(key, raw_len, &digest, &body, &codec).map(|bytes| (format, bytes))
+        })
+        .collect())
+}
+
+/// The files held beside the original of `key` as stored, in the order
+/// [`extra_originals_of`] gives them, each checked against its digest. A damaged
+/// body is left out.
+pub fn extra_stored_originals_of(conn: &Connection, key: &str) -> SqlResult<Vec<StoredOriginal>> {
+    let mut statement = conn.prepare_cached(
+        "SELECT source, raw_len, sha256, body, format, body_codec FROM ride_original_extras
+         WHERE activity_id = ?1 ORDER BY kept_at, sha256",
+    )?;
+    let rows = statement
+        .query_map(params![key], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, Vec<u8>>(2)?,
+                r.get::<_, Vec<u8>>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+            ))
+        })?
+        .collect::<SqlResult<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(source, raw_len, digest, body, format, codec)| {
+            let bytes = verified(key, raw_len, &digest, &body, &codec)?;
             Some(StoredOriginal {
                 source,
                 format,
                 raw_len: bytes.len() as u64,
                 crc32: crc32fast::hash(&bytes),
-                body,
+                body: export_stream(&codec, body, &bytes).ok()?,
             })
         })
         .collect())
 }
 
-/// A kept original as it is stored: the deflated body with what a reader needs
-/// to check and place it, so a writer can copy the body without compressing it
-/// again.
+/// A kept original as a writer takes it: a deflate stream of the file with what
+/// a reader needs to check and place it. A body stored as deflate is handed
+/// over as kept. A body stored as columns is deflated from the file it rebuilds,
+/// so the stream inflates to the same file under either codec, though its bytes
+/// differ.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredOriginal {
     /// Where the ride came from, as kept.
     pub source: String,
-    /// What the file is: `fit`, `gpx` or `tcx`.
+    /// What the file is: `fit`, `gpx`, `tcx` or `health`.
     pub format: String,
     /// The length of the file once inflated.
     pub raw_len: u64,
     /// CRC-32 of the inflated file.
     pub crc32: u32,
-    /// The raw deflate stream, as stored.
+    /// The raw deflate stream of the file.
     pub body: Vec<u8>,
 }
 
-/// Inflate `body` and hold it to the length and digest kept beside it.
-fn verified(key: &str, raw_len: i64, digest: &[u8], body: &[u8]) -> Option<Vec<u8>> {
-    let mut bytes = Vec::with_capacity(usize::try_from(raw_len).unwrap_or(0));
-    if DeflateDecoder::new(body).read_to_end(&mut bytes).is_err()
-        || bytes.len() as i64 != raw_len
-        || sha256(&[bytes.as_slice()]).as_slice() != digest
-    {
+/// Read `body` under `codec` and hold it to the length and digest kept beside it.
+fn verified(key: &str, raw_len: i64, digest: &[u8], body: &[u8], codec: &str) -> Option<Vec<u8>> {
+    let Some(bytes) = decode_body(codec, body, raw_len).filter(|bytes| {
+        bytes.len() as i64 == raw_len && sha256(&[bytes.as_slice()]).as_slice() == digest
+    }) else {
         log::warn!("veloqrs: [originals] The kept original of {key} does not match its digest");
         return None;
-    }
+    };
     Some(bytes)
 }
 
@@ -244,24 +382,31 @@ struct KeptRow {
     raw_len: i64,
     digest: Vec<u8>,
     body: Vec<u8>,
+    codec: String,
+    format: String,
 }
 
 impl KeptRow {
     fn verified(&self, key: &str) -> Option<Vec<u8>> {
-        verified(key, self.raw_len, &self.digest, &self.body)
+        verified(key, self.raw_len, &self.digest, &self.body, &self.codec)
     }
 }
 
 fn kept_row(conn: &Connection, key: &str) -> SqlResult<Option<KeptRow>> {
-    conn.prepare_cached("SELECT raw_len, sha256, body FROM ride_originals WHERE activity_id = ?1")?
-        .query_row(params![key], |r| {
-            Ok(KeptRow {
-                raw_len: r.get(0)?,
-                digest: r.get(1)?,
-                body: r.get(2)?,
-            })
+    conn.prepare_cached(
+        "SELECT raw_len, sha256, body, body_codec, format FROM ride_originals
+         WHERE activity_id = ?1",
+    )?
+    .query_row(params![key], |r| {
+        Ok(KeptRow {
+            raw_len: r.get(0)?,
+            digest: r.get(1)?,
+            body: r.get(2)?,
+            codec: r.get(3)?,
+            format: r.get(4)?,
         })
-        .optional()
+    })
+    .optional()
 }
 
 /// Note that the kept original of `key`, read through `conn`, failed its check.
@@ -287,31 +432,56 @@ pub fn original_of(conn: &Connection, key: &str) -> SqlResult<Option<Vec<u8>>> {
     Ok(bytes)
 }
 
+/// The original of `key`, inflated, with the format its row names, from one
+/// read of the row. `None` under the same conditions as [`original_of`].
+pub fn original_with_format_of(
+    conn: &Connection,
+    key: &str,
+) -> SqlResult<Option<(String, Vec<u8>)>> {
+    let Some(row) = kept_row(conn, key)? else {
+        return Ok(None);
+    };
+    let bytes = row.verified(key);
+    if bytes.is_none() {
+        note_damaged(conn, key);
+    }
+    Ok(bytes.map(|bytes| (row.format, bytes)))
+}
+
+/// The format of the original of `key`, once its body is read back and matches
+/// the digest kept with it, without compressing it again. `None` under the same
+/// conditions as [`stored_original_of`].
+pub fn original_format_of(conn: &Connection, key: &str) -> SqlResult<Option<String>> {
+    Ok(original_with_format_of(conn, key)?.map(|(format, _)| format))
+}
+
 /// The original of `key` as stored, checked against its digest. `None` when
 /// none is kept or the stored body does not match what was kept, and then the
 /// ride owes its original a repair.
 pub fn stored_original_of(conn: &Connection, key: &str) -> SqlResult<Option<StoredOriginal>> {
     let row = conn
         .prepare_cached(
-            "SELECT source, raw_len, sha256, body, format FROM ride_originals WHERE activity_id = ?1",
+            "SELECT source, raw_len, sha256, format, body, body_codec FROM ride_originals WHERE activity_id = ?1",
         )?
         .query_row(params![key], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, i64>(1)?,
                 r.get::<_, Vec<u8>>(2)?,
-                r.get::<_, Vec<u8>>(3)?,
-                r.get::<_, String>(4)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Vec<u8>>(4)?,
+                r.get::<_, String>(5)?,
             ))
         })
         .optional()?;
-    let Some((source, raw_len, digest, body, format)) = row else {
+    let Some((source, raw_len, digest, format, body, codec)) = row else {
         return Ok(None);
     };
-    let Some(bytes) = verified(key, raw_len, &digest, &body) else {
+    let Some(bytes) = verified(key, raw_len, &digest, &body, &codec) else {
         note_damaged(conn, key);
         return Ok(None);
     };
+    let body = export_stream(&codec, body, &bytes).map_err(io_err)?;
     Ok(Some(StoredOriginal {
         source,
         format,
@@ -329,13 +499,25 @@ pub fn original_kept_at(conn: &Connection, key: &str) -> SqlResult<Option<i64>> 
 }
 
 /// Whether an original is kept for `key` and its stored body fails the check
-/// against its digest, so nothing can serve it as the file it was.
+/// against its digest, so nothing can serve it as the file it was. The check is
+/// the one [`original_of`] makes, and nothing is compressed to make it: a detail
+/// read asks this on every open.
 pub fn original_unreadable(conn: &Connection, key: &str) -> bool {
     let kept = conn
         .prepare_cached("SELECT 1 FROM ride_originals WHERE activity_id = ?1")
         .and_then(|mut statement| statement.exists(params![key]))
         .unwrap_or(false);
-    kept && !matches!(stored_original_of(conn, key), Ok(Some(_)))
+    if !kept {
+        return false;
+    }
+    let Ok(Some(row)) = kept_row(conn, key) else {
+        return true;
+    };
+    let intact = row.verified(key).is_some();
+    if !intact {
+        note_damaged(conn, key);
+    }
+    !intact
 }
 
 /// What the kept original of a ride reads as.
@@ -364,7 +546,8 @@ pub enum OriginalState {
 pub fn settle_original(conn: &Connection, key: &str, at: i64) -> SqlResult<OriginalState> {
     let row = conn
         .prepare_cached(
-            "SELECT raw_len, sha256, body, lost_at FROM ride_originals WHERE activity_id = ?1",
+            "SELECT raw_len, sha256, body, lost_at, body_codec FROM ride_originals
+             WHERE activity_id = ?1",
         )?
         .query_row(params![key], |r| {
             Ok((
@@ -372,13 +555,14 @@ pub fn settle_original(conn: &Connection, key: &str, at: i64) -> SqlResult<Origi
                 r.get::<_, Vec<u8>>(1)?,
                 r.get::<_, Vec<u8>>(2)?,
                 r.get::<_, Option<i64>>(3)?,
+                r.get::<_, String>(4)?,
             ))
         })
         .optional()?;
-    let Some((raw_len, digest, body, lost_at)) = row else {
+    let Some((raw_len, digest, body, lost_at, codec)) = row else {
         return Ok(OriginalState::Absent);
     };
-    if verified(key, raw_len, &digest, &body).is_some() {
+    if verified(key, raw_len, &digest, &body, &codec).is_some() {
         if lost_at.is_some() {
             conn.execute(
                 "UPDATE ride_originals SET lost_at = NULL WHERE activity_id = ?1",
@@ -476,12 +660,12 @@ pub(crate) fn restore_original<'a>(
     }) else {
         return Ok(false);
     };
-    let body = deflate(file).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    let (codec, body) = encode_body(&row.format, file).map_err(io_err)?;
     conn.prepare_cached(
-        "UPDATE ride_originals SET body = ?2, lost_at = NULL
+        "UPDATE ride_originals SET body = ?2, body_codec = ?4, lost_at = NULL
          WHERE activity_id = ?1 AND sha256 = ?3",
     )?
-    .execute(params![key, body, row.digest])?;
+    .execute(params![key, body, row.digest, codec])?;
     Ok(true)
 }
 
@@ -506,6 +690,144 @@ pub fn originals_bytes(conn: &Connection) -> SqlResult<i64> {
         [],
         |r| r.get(0),
     )
+}
+
+/// An activity the library holds no original for and intervals.icu may serve
+/// one of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwedOriginal {
+    pub activity_id: String,
+    /// The id the activity has at intervals.icu, which names the request.
+    pub upstream_id: String,
+}
+
+/// The activities linked to intervals.icu that hold no original and have not
+/// been found to have none upstream, newest first. A demo ride has no upstream
+/// copy, and a ride whose file a connector or an import already kept is not
+/// asked for again.
+pub fn originals_owed(conn: &Connection) -> SqlResult<Vec<OwedOriginal>> {
+    let mut statement = conn.prepare_cached(
+        "SELECT a.id, a.intervals_id FROM activities a
+          WHERE a.intervals_id IS NOT NULL
+            AND a.id NOT LIKE 'demo-%'
+            AND NOT EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = a.id)
+            AND NOT EXISTS (SELECT 1 FROM original_absent n WHERE n.activity_id = a.id)
+          ORDER BY a.start_date DESC, a.id",
+    )?;
+    statement
+        .query_map([], |r| {
+            Ok(OwedOriginal {
+                activity_id: r.get(0)?,
+                upstream_id: r.get(1)?,
+            })
+        })?
+        .collect()
+}
+
+/// Record that intervals.icu holds no file for `key`, so it is not asked again.
+pub fn mark_original_absent(conn: &Connection, key: &str, checked_at: i64) -> SqlResult<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO original_absent (activity_id, checked_at) VALUES (?1, ?2)",
+        params![key, checked_at],
+    )?;
+    Ok(())
+}
+
+/// What one [`reencode_deflate_originals`] pass did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReencodePass {
+    /// Bodies stored as columns by this pass.
+    pub converted: usize,
+    /// The key to pass as `after` to continue, `None` when no key follows the
+    /// ones this pass looked at.
+    pub next: Option<String>,
+}
+
+/// Re-encode the deflate bodies of up to `limit` activities whose key sorts
+/// after `after`, in `ride_originals` and in `ride_original_extras`, as the
+/// columnar form. A body is replaced only when it matches its length and
+/// digest and its columns decode to the same bytes, so the digest, length and
+/// bytes read back are unchanged. A body that fails its check, or does not
+/// shrink as columns, is left as it is. Resumable: pass `""` first, then the
+/// returned `next` until it is `None`.
+pub fn reencode_deflate_originals(
+    conn: &Connection,
+    after: &str,
+    limit: usize,
+) -> SqlResult<ReencodePass> {
+    let keys = conn
+        .prepare_cached(
+            "SELECT activity_id FROM (
+                 SELECT activity_id FROM ride_originals
+                  WHERE body_codec = 'deflate' AND format = 'fit' AND activity_id > ?1
+                 UNION
+                 SELECT activity_id FROM ride_original_extras
+                  WHERE body_codec = 'deflate' AND format = 'fit' AND activity_id > ?1)
+              ORDER BY activity_id LIMIT ?2",
+        )?
+        .query_map(params![after, limit as i64], |r| r.get::<_, String>(0))?
+        .collect::<SqlResult<Vec<_>>>()?;
+    let mut converted = 0;
+    for key in &keys {
+        converted += reencode_rows(conn, "ride_originals", key)?;
+        converted += reencode_rows(conn, "ride_original_extras", key)?;
+    }
+    let next = if keys.len() == limit {
+        keys.last().cloned()
+    } else {
+        None
+    };
+    Ok(ReencodePass { converted, next })
+}
+
+fn reencode_rows(conn: &Connection, table: &str, key: &str) -> SqlResult<usize> {
+    let rows = conn
+        .prepare_cached(&format!(
+            "SELECT sha256, raw_len, body FROM {table}
+              WHERE activity_id = ?1 AND body_codec = 'deflate' AND format = 'fit'"
+        ))?
+        .query_map(params![key], |r| {
+            Ok((
+                r.get::<_, Vec<u8>>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, Vec<u8>>(2)?,
+            ))
+        })?
+        .collect::<SqlResult<Vec<_>>>()?;
+    let mut converted = 0;
+    for (digest, raw_len, body) in rows {
+        let Some(bytes) = verified(key, raw_len, &digest, &body, CODEC_DEFLATE) else {
+            continue;
+        };
+        let (codec, packed) = encode_body("fit", &bytes).map_err(io_err)?;
+        if codec != CODEC_COLUMNS {
+            continue;
+        }
+        converted += conn.execute(
+            &format!(
+                "UPDATE {table} SET body = ?1, body_codec = ?2
+                  WHERE activity_id = ?3 AND sha256 = ?4 AND body_codec = 'deflate'"
+            ),
+            params![packed, codec, key, digest],
+        )?;
+    }
+    Ok(converted)
+}
+
+/// What a file's own bytes say it is: `fit`, `gpx` or `tcx`, and `bin` for
+/// anything else.
+pub fn format_of(bytes: &[u8]) -> &'static str {
+    if bytes.len() >= 12 && &bytes[8..12] == b".FIT" {
+        return "fit";
+    }
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]);
+    if head.contains("<gpx") {
+        "gpx"
+    } else if head.contains("<TrainingCenterDatabase") {
+        "tcx"
+    } else {
+        "bin"
+    }
 }
 
 #[cfg(test)]

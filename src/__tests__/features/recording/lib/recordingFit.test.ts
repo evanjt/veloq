@@ -69,7 +69,7 @@ describe('writeRecordingFit', () => {
     expect(sent?.streams.distance).toEqual([0, 12, 26]);
   });
 
-  it('closes the laps the athlete pressed before the engine writes them', () => {
+  it('closes the laps the athlete pressed and hands the engine their bounds', () => {
     writeRecordingFit({
       activityType: 'Ride',
       startTime: new Date('2026-01-15T10:00:00Z'),
@@ -83,32 +83,26 @@ describe('writeRecordingFit', () => {
           startIndex: 0,
           endIndex: 1,
           movingEndTime: 10,
-          distance: 100,
-          avgSpeed: 10,
-          avgHeartrate: 130,
-          avgPower: null,
-          avgCadence: null,
         },
       ],
     });
 
     const laps = jest.mocked(recordings.writeRecordingFit).mock.calls[0]?.[0].laps;
-    expect(laps).toHaveLength(2);
-    expect(laps?.[0]).toEqual({
-      startTime: 0,
-      endTime: 10,
-      movingEndTime: 10,
-      distance: 100,
-      avgSpeed: 10,
-      avgHeartrate: 130,
-      avgPower: undefined,
-      avgCadence: undefined,
+    expect(laps).toEqual([
+      { startTime: 0, endTime: 10, movingEndTime: 10, startIndex: 0, endIndex: 1 },
+      { startTime: 10, endTime: 30, movingEndTime: 20, startIndex: 2, endIndex: 3 },
+    ]);
+  });
+
+  vaultIt('hands a lap with no sample over with no last sample', () => {
+    writeRecordingFit({
+      activityType: 'Ride',
+      startTime: new Date('2026-01-15T10:00:00Z'),
+      streams: streams({ time: [], distance: [] }),
+      laps: [],
     });
-    expect(laps?.[1]).toMatchObject({
-      startTime: 10,
-      endTime: 30,
-      movingEndTime: 20,
-      distance: 100,
-    });
+
+    const laps = jest.mocked(recordings.writeRecordingFit).mock.calls[0]?.[0].laps;
+    expect(laps).toEqual([{ startTime: 0, endTime: 0, movingEndTime: 0, startIndex: 0 }]);
   });
 });

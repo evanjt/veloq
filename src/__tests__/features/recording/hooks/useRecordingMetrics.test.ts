@@ -8,6 +8,7 @@
 import { renderHook } from '@testing-library/react-native';
 import { useRecordingStore, streamTotals } from '@/features/recording/stores/RecordingStore';
 import { useRecordingMetrics } from '@/features/recording/hooks/useRecordingMetrics';
+import { heartRateKcalPerMinute } from '@/features/recording/lib/heartRateCalories';
 import type { Athlete, RecordingStreams, RecordingLap } from '@/types';
 
 let mockProfile: Athlete | null = null;
@@ -65,11 +66,6 @@ function makeLap(overrides: Partial<RecordingLap> = {}): RecordingLap {
     startIndex: 0,
     endIndex: 0,
     movingEndTime: 60,
-    distance: 1000,
-    avgSpeed: 16.67,
-    avgHeartrate: null,
-    avgPower: null,
-    avgCadence: null,
     ...overrides,
   };
 }
@@ -294,7 +290,7 @@ describe('useRecordingMetrics', () => {
       setStoreState({
         status: 'recording',
         activityType: type,
-        startTime: Date.now(),
+        startTime: Date.now() - seconds * 1000,
         pausedDuration: 0,
         laps: [],
         streams: makeStreams({
@@ -328,7 +324,7 @@ describe('useRecordingMetrics', () => {
       setStoreState({
         status: 'recording',
         activityType: 'Ride',
-        startTime: Date.now(),
+        startTime: Date.now() - 3_600_000,
         pausedDuration: 0,
         laps: [],
         streams: makeStreams({
@@ -405,7 +401,6 @@ describe('useRecordingMetrics', () => {
           endTime: 60,
           endIndex: 2, // the lap ended on sample index 2, cumulative distance 500
           movingEndTime: 60,
-          distance: 500,
         }),
       ],
     });
@@ -474,16 +469,43 @@ describe('useRecordingMetrics', () => {
       setStoreState({
         status: 'recording',
         activityType: 'Ride',
-        startTime: Date.now(),
+        startTime: Date.now() - 120_000,
         pausedDuration,
         pauseIntervals,
         streams: fivePointStream,
-        laps: [makeLap({ index: 0, startTime: 0, endTime, distance: 500 })],
+        laps: [makeLap({ index: 0, startTime: 0, endTime })],
       });
 
       const { result } = await renderHook(() => useRecordingMetrics());
       expect(result.current.lapTime).toBe(expected);
     }
+  });
+
+  it('keeps moving time and average speed running through a stretch with no fix', async () => {
+    // Scenario: 3000 m recorded by 540 s, the next fix has not arrived at 600 s.
+    // Expected behaviour: the average is over the 600 s the timer shows.
+    const now = Date.now();
+    setStoreState({
+      status: 'recording',
+      activityType: 'Ride',
+      startTime: now - 600_000,
+      pausedDuration: 0,
+      laps: [],
+      streams: makeStreams({
+        time: [0, 540],
+        speed: [5, 5],
+        distance: [0, 3000],
+        altitude: [0, 0],
+        latlng: [
+          [0, 0],
+          [0.03, 0],
+        ],
+      }),
+    });
+
+    const { result } = await renderHook(() => useRecordingMetrics());
+    expect(result.current.avgSpeed).toBeCloseTo(5, 1);
+    expect(result.current.lapTime).toBeCloseTo(600, 0);
   });
 
   it('leaves an open pause out of the moving time its averages and lap time use', async () => {
@@ -763,6 +785,9 @@ describe("useRecordingMetrics reads the store's running totals", () => {
   it('takes the calorie average from the accumulated pulse, not a filter over the stream', async () => {
     const heartrate = Array.from({ length: 40 }, () => 100);
     setStoreState({
+      status: 'recording',
+      startTime: Date.now() - 39_000,
+      pausedDuration: 0,
       activityType: 'Ride',
       streams: makeStreams({
         time: heartrate.map((_, i) => i),
@@ -779,11 +804,48 @@ describe("useRecordingMetrics reads the store's running totals", () => {
     expect(result.current.calories).toBe(Math.round(kcalPerMin * (39 / 60)));
   });
 
+  it("takes the heart-rate equation's age from the profile, and assumes 35 without one", async () => {
+    const heartrate = Array.from({ length: 40 }, () => 100);
+    const kcalFor = async (profile: Partial<Athlete>) => {
+      mockProfile = { id: 'a1', name: 'Test Rider', weightKg: 60, sex: 'M', ...profile };
+      setStoreState({
+        activityType: 'Ride',
+        streams: makeStreams({
+          time: heartrate.map((_, i) => i),
+          altitude: heartrate.map(() => 0),
+          distance: heartrate.map((_, i) => i * 5),
+          speed: heartrate.map(() => 5),
+          heartrate,
+        }),
+        totals: { ...streamTotals(EMPTY_STREAMS), heartrateSum: 40 * 140, heartrateCount: 40 },
+      });
+      const { result } = await renderHook(() => useRecordingMetrics());
+      return result.current.calories;
+    };
+    const at52 = heartRateKcalPerMinute({
+      avgHeartrate: 140,
+      weightKg: 60,
+      ageYears: 52,
+      sex: 'M',
+    });
+    expect(await kcalFor({ ageYears: 52 })).toBe(Math.round(at52 * (39 / 60)));
+    expect(await kcalFor({})).toBe(
+      Math.round(
+        heartRateKcalPerMinute({ avgHeartrate: 140, weightKg: 60, ageYears: 35, sex: 'M' }) *
+          (39 / 60)
+      )
+    );
+    expect(await kcalFor({ ageYears: 52 })).not.toBe(await kcalFor({}));
+  });
+
   it("takes the heart-rate equation by the profile's sex", async () => {
     const heartrate = Array.from({ length: 40 }, () => 100);
     const kcalFor = async (profile: Partial<Athlete>) => {
       mockProfile = { id: 'a1', name: 'Test Rider', weightKg: 60, ...profile };
       setStoreState({
+        status: 'recording',
+        startTime: Date.now() - 39_000,
+        pausedDuration: 0,
         activityType: 'Ride',
         streams: makeStreams({
           time: heartrate.map((_, i) => i),

@@ -22,6 +22,7 @@ import { useTheme } from '@/shared/app';
 import { openHistoryRange } from '@/shared/app/historyRange';
 import { formatDateOrDash } from '@/shared/format/format';
 import {
+  FitText,
   IconButton,
   InlineNotice,
   SearchBar,
@@ -31,6 +32,7 @@ import {
   PressTarget,
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
+import { textStyle } from '@/shared/ui/Txt';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import {
   colors,
@@ -197,9 +199,7 @@ export function CatalogueListHeader<S extends string>({
           >
             <View style={styles.countColumn}>
               {countText}
-              <Txt role="caption" tone="secondary" numberOfLines={1}>
-                {spanText}
-              </Txt>
+              <FitText style={textStyle('caption', 'secondary', isDark)}>{spanText}</FitText>
             </View>
             <Icon name="calendar-expand-horizontal" size={iconSize.sm} color={palette.actionLink} />
           </PressTarget>

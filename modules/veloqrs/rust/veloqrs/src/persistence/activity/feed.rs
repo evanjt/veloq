@@ -1,6 +1,7 @@
 //! Feed cards and activity records built from stored bodies.
 
 use super::*;
+use rusqlite::Connection;
 
 /// A stored body typed under the key it is stored by. The payload's own id
 /// can differ from the key for an activity the device recorded and later
@@ -13,8 +14,24 @@ fn stored_record(key: &str, raw: &str) -> Option<crate::net::types::ActivityReco
     serde_json::from_value(value).ok()
 }
 
+/// The verdict a stored body makes on its activity, for a screen that shows
+/// the activity alone. A body that will not parse makes no stub.
+pub(crate) fn stub_of(
+    conn: &Connection,
+    key: &str,
+    raw: &str,
+    key_held: bool,
+) -> crate::net::garmin_swap::FfiStubVerdict {
+    stored_record(key, raw).map_or(crate::net::garmin_swap::FfiStubVerdict::NotStub, |body| {
+        crate::net::garmin_swap::stub_verdict(&body, key_held, || {
+            crate::persistence::ride_sources::garmin_id_of(conn, key)
+        })
+    })
+}
+
 /// A stored body typed as one feed card draws it.
 pub(crate) fn feed_card(
+    linked_garmin_id: impl FnOnce() -> Option<i64>,
     key: &str,
     intervals_web_id: Option<String>,
     raw: &str,
@@ -26,7 +43,7 @@ pub(crate) fn feed_card(
             .as_ref()
             .is_some_and(|types| types.iter().any(|t| t == kind))
     };
-    let stub = crate::net::garmin_swap::stub_verdict(&body, key_held);
+    let stub = crate::net::garmin_swap::stub_verdict(&body, key_held, linked_garmin_id);
     let cadence_unit = body
         .average_cadence
         .map(|_| cadence_unit(body.activity_type.as_deref()).to_string());

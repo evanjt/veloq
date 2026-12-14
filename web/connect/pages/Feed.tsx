@@ -3,6 +3,9 @@
 // compares the ones selected. The range, sports, sort, selection and comparison live in the hash.
 // The week and wellness figures are the Fitness page's, so none sits above the list.
 
+import { openLabelDialog } from '../labelTarget';
+import { useEdit } from '../useEdit';
+import { LabelsList } from '../LabelsList';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -712,35 +715,44 @@ function ValuePicker({
   );
   // A label is also narrowed to none: the label flag, not wanted.
   const unlabelled = filters.flags.some((f) => f.flag === 'labelled' && !f.wanted);
+  const [managing, setManaging] = useState(false);
   return (
-    <Select
-      label={label}
-      value=""
-      options={[
-        { value: '', label: t('connectPage.builder.choose') },
-        ...(kind === 'labels' && !unlabelled
-          ? [{ value: NO_LABEL, label: t('connectPage.builder.noLabel') }]
-          : []),
-        ...facets
-          .filter((facet) => !held.includes(facet.value))
-          .map((facet) => ({
-            value: facet.value,
-            label: `${facet.value} (${facet.count})`,
-          })),
-      ]}
-      onChange={(value) => {
-        if (value === NO_LABEL) {
-          onChange({
-            ...filters,
-            flags: [
-              ...filters.flags.filter((f) => f.flag !== 'labelled'),
-              { flag: 'labelled', wanted: false },
-            ],
-          });
-        } else if (value !== '' && !held.includes(value))
-          onChange({ ...filters, [kind]: [...held, value] });
-      }}
-    />
+    <>
+      <Select
+        label={label}
+        value=""
+        options={[
+          { value: '', label: t('connectPage.builder.choose') },
+          ...(kind === 'labels' && !unlabelled
+            ? [{ value: NO_LABEL, label: t('connectPage.builder.noLabel') }]
+            : []),
+          ...facets
+            .filter((facet) => !held.includes(facet.value))
+            .map((facet) => ({
+              value: facet.value,
+              label: `${facet.value} (${facet.count})`,
+            })),
+        ]}
+        onChange={(value) => {
+          if (value === NO_LABEL) {
+            onChange({
+              ...filters,
+              flags: [
+                ...filters.flags.filter((f) => f.flag !== 'labelled'),
+                { flag: 'labelled', wanted: false },
+              ],
+            });
+          } else if (value !== '' && !held.includes(value))
+            onChange({ ...filters, [kind]: [...held, value] });
+        }}
+      />
+      {kind === 'labels' ? (
+        <>
+          <Button onClick={() => setManaging(true)}>{t('connectPage.labels.manage')}</Button>
+          <LabelsList open={managing} onClose={() => setManaging(false)} />
+        </>
+      ) : null}
+    </>
   );
 }
 
@@ -970,6 +982,7 @@ function FeedTable({
 }) {
   const { t } = useTranslation();
   const labels = useTableLabels();
+  const { blocked: editBlocked } = useEdit();
   const sportName = useSportName();
   const hover = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(
@@ -1230,6 +1243,12 @@ function FeedTable({
             })}
         {...(groupsProp ? { groups: groupsProp } : {})}
         rowActions={(card) => [
+          {
+            id: 'label',
+            label: t('connectPage.labels.action'),
+            disabled: editBlocked !== null,
+            onSelect: () => openLabelDialog({ ids: [card.id], carried: [card.labels ?? []] }),
+          },
           {
             id: 'edit',
             label: t('connectPage.activity.edit'),

@@ -56,6 +56,19 @@ export enum FfiSwapState {
   Fillable = 6,
 }
 
+/** `FfiSourceAdd` as generated: the variants a test builds, each with its tag. */
+const sourceAdd = (tag: string) => ({
+  new: (inner?: object) => ({ tag, inner }),
+  instanceOf: (value: { tag?: string } | null | undefined) => value?.tag === tag,
+});
+export const FfiSourceAdd = {
+  Unchanged: sourceAdd('Unchanged'),
+  Added: sourceAdd('Added'),
+  Reconnected: sourceAdd('Reconnected'),
+  Updated: sourceAdd('Updated'),
+  Replaced: sourceAdd('Replaced'),
+};
+
 /** `FfiSourceKind` as generated. */
 export enum FfiSourceKind {
   Intervals = 1,
@@ -64,6 +77,27 @@ export enum FfiSourceKind {
   Phone = 4,
   HealthConnect = 5,
   AppleHealth = 6,
+}
+
+/** `FfiSourceRun_Tags` as generated. */
+export enum FfiSourceRun_Tags {
+  Idle = 'Idle',
+  Running = 'Running',
+  Paused = 'Paused',
+}
+
+/** `FfiSourceRun` as generated: the variants a test builds, each with its tag. */
+export const FfiSourceRun = {
+  Idle: { new: () => ({ tag: 'Idle' }) },
+  Running: { new: () => ({ tag: 'Running' }) },
+  Paused: { new: (inner: { resumesAtMs: number }) => ({ tag: 'Paused', inner }) },
+};
+
+/** `FfiProfileField` as generated. */
+export enum FfiProfileField {
+  Name = 1,
+  Sex = 2,
+  BirthDate = 3,
 }
 
 /** `FfiSourceScheme` as generated. */
@@ -106,6 +140,7 @@ export enum FfiSyncErrorReason {
   Internal = 7,
   EngineClosed = 8,
   StorageFull = 9,
+  PermissionWithdrawn = 10,
 }
 
 /** `FfiSyncStep` as generated, held to the source by the same test. */
@@ -251,6 +286,7 @@ export enum FfiMaxHrSource {
   ActivityZones = 0,
   SportSettings = 1,
   Default = 2,
+  Connector = 3,
 }
 
 /** `FfiThresholdField` as generated, a figure the thresholds screen sets. */
@@ -261,6 +297,8 @@ export enum ThresholdField {
   RestingHr = 3,
   WeightKg = 4,
   ThresholdPace = 5,
+  FitnessDays = 6,
+  FatigueDays = 7,
 }
 
 /** `FfiThresholdSource` as generated, where a threshold figure came from. */
@@ -268,6 +306,12 @@ export enum ThresholdSource {
   Athlete = 0,
   SportSettings = 1,
   File = 2,
+  IntervalsIcu = 4,
+  Default = 5,
+  Garmin = 6,
+  Phone = 7,
+  HealthConnect = 8,
+  AppleHealth = 9,
 }
 
 /** `FfiZoneKind` as generated, the kind of zone edges the athlete sets. */
@@ -643,6 +687,8 @@ export const settings = {
   setNameTranslations: jest.fn(),
   setAthleteProfile: jest.fn(),
   getAthleteProfile: jest.fn(),
+  profileFields: jest.fn(() => []),
+  setProfileField: jest.fn(),
   setSportSettings: jest.fn(),
   hrZoneFor: jest.fn(),
   getBackupScreenData: jest.fn(),
@@ -664,15 +710,18 @@ export const settings = {
   setSummaryCardChoice: jest.fn(),
   setNotificationTemplates: jest.fn(),
   deleteSetting: jest.fn(),
-  setStreamRetentionDays: jest.fn(),
   getRecordScreenData: jest.fn(() => undefined),
   getThresholdsScreenData: jest.fn(() => undefined),
   setThresholdOverride: jest.fn(),
   setZones: jest.fn(),
   getLibrarySources: jest.fn(() => undefined),
+  getLibraryState: jest.fn(() => undefined),
   getWellnessSource: jest.fn(() => undefined),
-  addLibrarySource: jest.fn(() => false),
-  removeLibrarySource: jest.fn(() => false),
+  wellnessConnectors: jest.fn(() => ({ order: [] })),
+  setWellnessConnectors: jest.fn(async () => undefined),
+  addLibrarySource: jest.fn(() => FfiSourceAdd.Unchanged.new()),
+  stampSource: jest.fn(),
+  removeLibrarySource: jest.fn(() => ({ removed: false, ridesLeftUnheld: 0, stillConnected: [] })),
   getExperimentalExamples: jest.fn(() => undefined),
   buildActivityGpxFile: jest.fn(),
   buildActivityFitFile: jest.fn(),
@@ -726,22 +775,21 @@ export const heatmap = {
 
 export const recordings = {
   addRecording: jest.fn(),
+  addManualRecording: jest.fn(),
   listRecordings: jest.fn(),
   getRecording: jest.fn(),
-  listVisibleRecordings: jest.fn(),
-  getVisibleRecording: jest.fn(),
-  unuploadedVisibleRecordingCount: jest.fn(),
+  unuploadedRecordingCount: jest.fn(),
   attachRecordingEngineActivity: jest.fn(),
   holdRecordingsOfOtherAthletes: jest.fn(),
-  stampOwnerlessRecordings: jest.fn(),
-  adoptRecordingsIdentity: jest.fn(),
   clearRecordingPermissionBlocked: jest.fn(),
   wakeUploadSchedule: jest.fn(),
   uploadRecording: jest.fn(),
   finishStrengthRecording: jest.fn(),
   writeRecordingFit: jest.fn(),
+  recordingWindow: jest.fn(() => undefined),
+  recordingWindowSummary: jest.fn(() => ({ elevationGain: 0 })),
   livePace: jest.fn(() => ({ text: '--:--' })),
-  deleteOwnRecording: jest.fn(),
+  deleteRecording: jest.fn(),
 };
 
 export const strength = {
@@ -1074,8 +1122,11 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiCallKind,
     FfiUploadOutcome,
     FfiSwapState,
+    FfiSourceAdd,
     FfiSourceKind,
+    FfiProfileField,
     FfiSourceScheme,
+    FfiSourceRun,
     FfiStubVerdict,
     FfiSwapOutcome,
     SyncState,

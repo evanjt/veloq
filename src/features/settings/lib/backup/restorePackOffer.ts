@@ -104,7 +104,10 @@ export async function offerRestoredPacks(args: {
   }
 }
 
-/** Run the offer the athlete accepted. Months the carrier did not reach stay owed. */
+/**
+ * Run the offer the athlete accepted. Months the carrier did not reach, and an
+ * activity object it did not answer for, stay owed.
+ */
 export async function acceptPackOffer(args: {
   engine: PackOfferEngine;
   carrier: PackCarrier;
@@ -119,9 +122,8 @@ export async function acceptPackOffer(args: {
     ...(files ? { files } : {}),
     ...(onProgress ? { onProgress } : {}),
   });
-  owed.write(
-    summary.owedMonths.length > 0 ? { carrierId: carrier.id, entryId, consented: true } : null
-  );
+  const owes = summary.owedMonths.length > 0 || summary.activity === 'owed';
+  owed.write(owes ? { carrierId: carrier.id, entryId, consented: true } : null);
   return summary;
 }
 

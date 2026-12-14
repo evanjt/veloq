@@ -298,6 +298,11 @@ pub struct FitThresholds {
     pub max_hr: Option<f64>,
     pub resting_hr: Option<f64>,
     pub weight_kg: Option<f64>,
+    /// The athlete's sex from `user_profile.gender`: `F` or `M`. Any other
+    /// value, and the invalid slot, is `None`.
+    pub sex: Option<char>,
+    /// The athlete's age in whole years from `user_profile.age`.
+    pub age_years: Option<u8>,
     /// The profile's `hr_calc_type` number: how the device derives its heart
     /// rate zones (1 percent of max, 2 percent of reserve, 3 percent of LTHR).
     pub hr_calc_type: Option<u8>,
@@ -332,6 +337,22 @@ impl FitThresholds {
                     &mut self.resting_hr
                 }
                 (MesgNum::UserProfile, "weight") => &mut self.weight_kg,
+                (MesgNum::UserProfile, "gender") => {
+                    if self.sex.is_none() {
+                        self.sex = match enum_number(value) {
+                            Some(0) => Some('F'),
+                            Some(1) => Some('M'),
+                            _ => None,
+                        };
+                    }
+                    continue;
+                }
+                (MesgNum::UserProfile, "age") => {
+                    if self.age_years.is_none() {
+                        self.age_years = positive().and_then(|v| u8::try_from(v as i64).ok());
+                    }
+                    continue;
+                }
                 (MesgNum::ZonesTarget | MesgNum::TimeInZone, "hr_calc_type") => {
                     if self.hr_calc_type.is_none() {
                         self.hr_calc_type = enum_number(value);

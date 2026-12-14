@@ -86,8 +86,6 @@ const M_TO_FT: f64 = 3.28084;
 pub struct FfiWidgetContext {
     pub locale: String,
     pub is_metric: bool,
-    /// Whether the athlete reads form as a share of fitness (`icu_form_as_percent`).
-    pub form_as_percent: bool,
     /// Translations by i18next key. A key not here prints as itself.
     pub strings: HashMap<String, String>,
     pub dates: DateWords,
@@ -710,7 +708,7 @@ pub fn compose(
     let hrv = recent(|s| &s.hrv);
     let rhr = recent(|s| &s.rhr);
 
-    let as_percent = ctx.form_as_percent;
+    let as_percent = data.form_as_percent;
     let summary = &data.summary;
     let w = wellness_of(&summary.wellness);
 
@@ -727,7 +725,16 @@ pub fn compose(
         && [fitness, fatigue, form, hrv, rhr]
             .iter()
             .all(|s| s.is_empty());
-    let impact = compose_impact(ctx, clock, fitness, fatigue, form, latest.as_ref(), w);
+    let impact = compose_impact(
+        ctx,
+        as_percent,
+        clock,
+        fitness,
+        fatigue,
+        form,
+        latest.as_ref(),
+        w,
+    );
     // The headline's own reading decides the zone, so a today without form names none.
     let today_zone = match w {
         Some(w) => w
@@ -1180,7 +1187,7 @@ fn summary_entry(
             "blue",
         ),
         "form" => {
-            let m = form_metric(ctx.form_as_percent, w);
+            let m = form_metric(data.form_as_percent, w);
             entry(
                 translate(ctx, "metrics.form"),
                 m.text.unwrap_or_default(),
@@ -2088,6 +2095,7 @@ fn sport_stats(a: &crate::FfiActivityMetrics, ctx: &FfiWidgetContext) -> Vec<Spo
 
 fn compose_impact(
     ctx: &FfiWidgetContext,
+    as_percent: bool,
     clock: Clock,
     fitness: &[i32],
     fatigue: &[i32],
@@ -2096,7 +2104,6 @@ fn compose_impact(
     w: Option<&WidgetWellnessSummary>,
 ) -> Option<Impact> {
     let latest = latest?;
-    let as_percent = ctx.form_as_percent;
     if form.len() < 2 || fitness.len() < 2 || fatigue.len() < 2 {
         return None;
     }
@@ -2337,6 +2344,7 @@ pub fn data_from(conn: &rusqlite::Connection, clock: Clock) -> FfiWidgetSnapshot
         )
         .unwrap_or_default(),
         athlete_sex: athlete_sex(conn),
+        form_as_percent: crate::persistence::wellness::reads_form_as_percent(conn),
         ..crate::persistence::screens::pooled::widget_snapshot_data(
             conn,
             current_start,
@@ -2349,15 +2357,16 @@ pub fn data_from(conn: &rusqlite::Connection, clock: Clock) -> FfiWidgetSnapshot
     }
 }
 
-/// The `sex` field of the stored intervals.icu profile, or none when there is
-/// no profile or it carries none.
+/// The athlete's sex as the resolved profile answers it, or none when no
+/// profile gives one.
 fn athlete_sex(conn: &rusqlite::Connection) -> Option<String> {
-    crate::persistence::settings::athlete_profile(conn)?.sex
+    crate::persistence::profile::athlete_profile(conn)?.sex
 }
 
-/// The library's snapshot data: `data_from`, less every wellness figure when
-/// no connected source serves wellness, so a files-only library draws the
-/// empty-library state and not figures it never brought. A sample library is
+/// The library's snapshot data: `data_from`, less the wellness readings no
+/// connected source serves (HRV, RHR and weight) when none does, so a
+/// files-only library does not draw figures it never brought. Fitness, form
+/// and the ramp rate are not wellness readings and stay. A sample library is
 /// composed from `data_from` directly and keeps its wellness.
 fn library_data_from(conn: &rusqlite::Connection, clock: Clock) -> FfiWidgetSnapshotData {
     let mut data = data_from(conn, clock);
@@ -2365,9 +2374,31 @@ fn library_data_from(conn: &rusqlite::Connection, clock: Clock) -> FfiWidgetSnap
         .map(|source| source.available)
         .unwrap_or(false);
     if !serves_wellness {
-        data.sparklines = None;
-        data.summary.wellness = WidgetWellnessSummary::default();
-        data.ramp_rate = None;
+        if let Some(sparklines) = data.sparklines.as_mut() {
+            sparklines.hrv.clear();
+            sparklines.hrv_read.clear();
+            sparklines.rhr.clear();
+            sparklines.rhr_read.clear();
+        }
+        let wellness = std::mem::take(&mut data.summary.wellness);
+        data.summary.wellness = WidgetWellnessSummary {
+            hrv: None,
+            hrv_trend: None,
+            hrv_previous: None,
+            hrv_previous_date: None,
+            hrv_basis: None,
+            rhr: None,
+            rhr_trend: None,
+            rhr_previous: None,
+            rhr_previous_date: None,
+            rhr_basis: None,
+            weight: None,
+            weight_trend: None,
+            weight_previous: None,
+            weight_previous_date: None,
+            weight_basis: None,
+            ..wellness
+        };
     }
     data
 }

@@ -3,7 +3,7 @@
 //! `stream_bodies` is a cache of the raw payloads the server sent, with a
 //! ceiling, so a fifty-first activity evicts the fiftieth. This is the store
 //! the athlete sizes instead: one row per activity and series, packed with the
-//! quantised codec, held for as long as the retention window says.
+//! quantised codec, kept for every activity the library holds.
 //!
 //! It holds the series a track cannot. Coordinates, elevation and time already
 //! live in `gps_tracks` and `time_streams` and are reconstructed from there, so
@@ -17,20 +17,7 @@ use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 use super::{PersistentEngine, codec};
 use crate::net::intervals::endpoints::DEFAULT_STREAM_TYPES;
 use crate::net::types::StreamDto;
-
-/// What is kept when the athlete has never chosen: everything.
-///
-/// This was ninety days, set against the size of the raw JSON. The codec packs
-/// it about ten times smaller: a 1,595-activity library measures 17.0 MB for
-/// everything against 1.2 MB for ninety days, so the window was discarding the
-/// cadence, heart rate and power of every older activity to save about 16 MB.
-/// Those are the samples route matching compares attempts with, so the default
-/// keeps them and the athlete narrows it if they want the space.
-pub const DEFAULT_STREAM_RETENTION_DAYS: Option<i64> = None;
-
-/// The athlete's retention window, in days. Zero means keep everything, which
-/// is what "no hard ceiling" comes to when the window is opened all the way.
-pub const STREAM_RETENTION_DAYS_KEY: &str = "__stream_retention_days";
+use crate::persistence::ride_sources::refillable_sql;
 
 pub(crate) mod pooled {
     use super::*;
@@ -53,6 +40,7 @@ pub(crate) mod pooled {
                     kind,
                     data,
                     data2: None,
+                    lists: None,
                 }),
                 None => log::warn!(
                     "veloqrs: [Streams] {} series for {} did not decode, dropping it",
@@ -87,24 +75,6 @@ pub(crate) mod pooled {
         decoded
     }
 
-    pub(crate) fn retention_days(conn: &Connection) -> Option<i64> {
-        let raw = conn
-            .query_row(
-                "SELECT value FROM settings WHERE key = ?1",
-                params![STREAM_RETENTION_DAYS_KEY],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
-            .ok()
-            .flatten()
-            .and_then(|v| v.trim().parse::<i64>().ok());
-        match raw {
-            Some(0) => None,
-            Some(days) if days > 0 => Some(days),
-            _ => DEFAULT_STREAM_RETENTION_DAYS,
-        }
-    }
-
     pub(crate) fn store_bytes(conn: &Connection) -> SqlResult<i64> {
         conn.query_row(
             "SELECT COALESCE(SUM(LENGTH(data)), 0) FROM activity_streams",
@@ -114,12 +84,10 @@ pub(crate) mod pooled {
     }
 
     pub(crate) fn backfill_remaining(conn: &Connection, attempt_limit: u32) -> SqlResult<usize> {
-        let window = retention_days(conn);
-        let count: i64 = conn.query_row(
-            &stream_gap_count_sql(),
-            params![attempt_limit, window, wall_now_seconds()],
-            |row| row.get(0),
-        )?;
+        let count: i64 =
+            conn.query_row(&stream_gap_count_sql(), params![attempt_limit], |row| {
+                row.get(0)
+            })?;
         Ok(count.max(0) as usize)
     }
 
@@ -131,16 +99,11 @@ pub(crate) mod pooled {
         ids: &[String],
         attempt_limit: u32,
     ) -> SqlResult<std::collections::HashSet<String>> {
-        let window = retention_days(conn);
         let mut owed = std::collections::HashSet::new();
         for chunk in ids.chunks(500) {
             let placeholders = question_marks(chunk.len());
             let sql = format!("SELECT a.id {STREAM_GAP_FROM_WHERE} AND a.id IN ({placeholders})");
-            let mut values: Vec<rusqlite::types::Value> = vec![
-                i64::from(attempt_limit).into(),
-                window.map_or(rusqlite::types::Value::Null, Into::into),
-                wall_now_seconds().into(),
-            ];
+            let mut values: Vec<rusqlite::types::Value> = vec![i64::from(attempt_limit).into()];
             values.extend(chunk.iter().map(|id| id.clone().into()));
             let mut stmt = conn.prepare(&sql)?;
             let rows = stmt.query_map(rusqlite::params_from_iter(values), |row| {
@@ -165,7 +128,6 @@ pub(crate) mod pooled {
         conn: &Connection,
         attempt_limit: u32,
     ) -> SqlResult<BackfillEstimate> {
-        let window = retention_days(conn);
         let (count, series_samples, unlisted_seconds): (i64, i64, i64) = conn.query_row(
             &format!(
                 "SELECT COUNT(*),
@@ -178,7 +140,7 @@ pub(crate) mod pooled {
                                              '$.stream_types') st
                              WHERE ab.activity_id = a.id
                                AND st.type = 'text'
-                               AND instr(',' || ?4 || ',', ',' || st.value || ',') > 0)
+                               AND instr(',' || ?2 || ',', ',' || st.value || ',') > 0)
                              AS listed,
                            COALESCE((SELECT t.point_count FROM time_streams t
                                       WHERE t.activity_id = a.id),
@@ -190,12 +152,7 @@ pub(crate) mod pooled {
                                       WHERE m.activity_id = a.id), 0) AS moving
                          {STREAM_GAP_FROM_WHERE})"
             ),
-            params![
-                attempt_limit,
-                window,
-                wall_now_seconds(),
-                DEFAULT_STREAM_TYPES
-            ],
+            params![attempt_limit, DEFAULT_STREAM_TYPES],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
         Ok(BackfillEstimate {
@@ -218,17 +175,6 @@ pub(crate) struct BackfillEstimate {
     pub unlisted_seconds: u64,
 }
 
-/// The rows whose series intervals.icu can send again: an intervals.icu row, or
-/// a recording whose upload completed. A `local-` or `src-` row with no
-/// `intervals_id` has no server copy, so its stored series is the only one. The
-/// stream backfill queue and the retention prune both read this, so they agree
-/// on which rows the window governs.
-macro_rules! server_refillable {
-    () => {
-        "((a.id NOT LIKE 'local-%' AND a.id NOT LIKE 'src-%') OR a.intervals_id IS NOT NULL)"
-    };
-}
-
 /// Whether intervals.icu sends `activity_id`'s track and series again, by the
 /// same rule as the stream backfill queue: a repair lets a damaged part go
 /// only where that queue, or the track fetch, will ask for it again.
@@ -236,41 +182,22 @@ pub(crate) fn source_refills(conn: &Connection, activity_id: &str) -> SqlResult<
     conn.prepare_cached(concat!(
         "SELECT EXISTS (SELECT 1 FROM activities a WHERE a.id = ?1
             AND a.id NOT LIKE 'demo-%' AND ",
-        server_refillable!(),
+        refillable_sql!(),
         ")"
     ))?
     .query_row(params![activity_id], |row| row.get(0))
 }
 
-/// The rows a derived clear may delete whole, with their track, body and
-/// original: the rows whose every part intervals.icu or a connector sends
-/// again. A row linked to an intervals.icu page is refillable for its series,
-/// but the link does not mean that page serves the track, so a phone
-/// recording, an imported file's row and any row holding a file original are
-/// the only copy of what they hold and are kept. Every reference to the
-/// activity is through `a`.
-pub(crate) const CLEAR_DROPPABLE_SQL: &str = concat!(
-    "(",
-    server_refillable!(),
-    " AND a.id NOT LIKE 'local-%'
-        AND a.id NOT LIKE 'src-file-%'
-        AND NOT EXISTS (SELECT 1 FROM ride_originals o
-                         WHERE o.activity_id = a.id AND o.source = 'file'))"
-);
-
 /// The rows the stream backfill still has to ask about, shared by the queue
-/// and its count so the two cannot disagree. `?1` is the attempt limit,
-/// `?2` the retention window in days, or NULL when it is unbounded, and `?3`
-/// the wall-clock now, the space `activities.start_date` is stored in.
+/// and its count so the two cannot disagree. `?1` is the attempt limit.
 ///
 /// An activity is a candidate when its track is stored, or when it has none and
 /// the census says upstream holds a series for it. An activity upstream holds
 /// a track for that this device has not stored yet belongs to the track fetch,
 /// which widens for it.
 ///
-/// Whether a row is upstream is `origin::intervals_upstream` over
-/// `activities.intervals_id` alone, so a key minted here whose id sits only on
-/// its body waits. Demo rows are out: they carry no upstream copy and demo mode
+/// Whether a row is upstream is `origin::intervals_upstream` over the id
+/// held in `ride_sources`, so a key minted here that no id names waits. Demo rows are out: they carry no upstream copy and demo mode
 /// holds no credential, so nothing could fetch a series for them.
 pub(crate) const STREAM_GAP_FROM_WHERE: &str = concat!(
     "FROM activities a
@@ -279,37 +206,45 @@ pub(crate) const STREAM_GAP_FROM_WHERE: &str = concat!(
               WHERE (g.activity_id IS NOT NULL
                      OR EXISTS (
                         SELECT 1 FROM activity_census c
-                         WHERE c.intervals_id IN (a.id, a.intervals_id)
+                         WHERE (c.intervals_id = a.id OR ",
+    crate::persistence::ride_sources::intervals_names_sql!("a.id", "c.intervals_id"),
+    ")
                            AND c.has_series = 1 AND c.has_latlng = 0))
                 AND NOT EXISTS (
                         SELECT 1 FROM activity_streams s WHERE s.activity_id = a.id)
                 AND a.id NOT LIKE 'demo-%'
                 AND ",
-    server_refillable!(),
+    refillable_sql!(),
     "
                 AND COALESCE(b.attempts, 0) < ?1
                 AND COALESCE(b.withheld, 0) = 0
                 AND NOT EXISTS (
-                        SELECT 1 FROM activity_held_back hb WHERE hb.activity_id = a.id)
-                AND (?2 IS NULL
-                     OR (a.start_date IS NOT NULL
-                         AND a.start_date >= ?3 - ?2 * 86400))"
+                        SELECT 1 FROM activity_held_back hb WHERE hb.activity_id = a.id)"
 );
 
 /// The version of the activity bound to `?1` that the census names now, under
 /// either of its ids. NULL when the census holds no row for it.
-const STREAM_CENSUS_VERSION: &str = "SELECT c.icu_sync_date FROM activity_census c \
-     WHERE c.intervals_id IN (?1, (SELECT a.intervals_id FROM activities a WHERE a.id = ?1)) \
-     LIMIT 1";
+const STREAM_CENSUS_VERSION: &str = concat!(
+    "SELECT c.icu_sync_date FROM activity_census c
+     WHERE (c.intervals_id = ?1 OR ",
+    crate::persistence::ride_sources::intervals_names_sql!("?1", "c.intervals_id"),
+    ")
+     LIMIT 1"
+);
 
 /// The write behind [`PersistentEngine::reopen_changed_streams`], over any
 /// connection so a census write can run it inside its own transaction.
 pub(super) fn reopen_changed_streams_on(conn: &Connection) -> SqlResult<u64> {
-    const NOW: &str = "(SELECT c.icu_sync_date FROM activity_census c
-          WHERE c.intervals_id IN (activity_stream_backfill.activity_id,
-                (SELECT a.intervals_id FROM activities a
-                  WHERE a.id = activity_stream_backfill.activity_id))
-          LIMIT 1)";
+    const NOW: &str = concat!(
+        "(SELECT c.icu_sync_date FROM activity_census c
+          WHERE (c.intervals_id = activity_stream_backfill.activity_id OR ",
+        crate::persistence::ride_sources::intervals_names_sql!(
+            "activity_stream_backfill.activity_id",
+            "c.intervals_id"
+        ),
+        ")
+          LIMIT 1)"
+    );
     let reopened = conn.execute(
         &format!(
             "DELETE FROM activity_stream_backfill
@@ -374,14 +309,27 @@ pub enum SeriesIndex {
 /// the store measures exactly what the store writes.
 pub fn pack_activity_streams(raw: &[StreamDto], index: SeriesIndex) -> Vec<(&str, Vec<u8>, usize)> {
     raw.iter()
-        .filter(|s| !s.data.is_empty())
+        .filter(|s| !s.data.is_empty() || s.lists.as_ref().is_some_and(|l| !l.is_empty()))
         .filter(|s| match index {
-            SeriesIndex::Track => !FROM_THE_TRACK.contains(&s.kind.as_str()),
+            // The recorded altitude beside a corrected track is the one track
+            // series with no other home, and its caller has already left it
+            // out when the track holds it.
+            SeriesIndex::Track => {
+                !FROM_THE_TRACK.contains(&s.kind.as_str()) || s.kind == "altitude"
+            }
             SeriesIndex::Samples => s.kind != "latlng",
         })
-        .map(|s| {
-            let blob = codec::encode_series(&s.data, codec::series_scale(&s.kind));
-            (s.kind.as_str(), blob, s.data.len())
+        .map(|s| match &s.lists {
+            Some(lists) => (
+                s.kind.as_str(),
+                codec::encode_list_series(lists),
+                lists.len(),
+            ),
+            None => (
+                s.kind.as_str(),
+                codec::encode_series_exact(&s.data),
+                s.data.len(),
+            ),
         })
         .collect()
 }
@@ -405,58 +353,7 @@ pub(crate) fn wall_now_seconds() -> i64 {
     crate::widget_snapshot::Clock::now().now_wall_seconds
 }
 
-/// The window decision on its own, so a caller filtering a whole sync reads
-/// the setting once and takes the clock once rather than doing both per row.
-///
-/// `days` is `None` for keep everything, which is [`PersistentEngine::stream_retention_days`]'s
-/// own reading of an unset or unusable setting.
-pub fn inside_stream_window_at(days: Option<i64>, now: i64, start_date: Option<i64>) -> bool {
-    let Some(days) = days else {
-        return true;
-    };
-    let Some(start) = start_date else {
-        return false;
-    };
-    start >= now - days * 86_400
-}
-
 impl PersistentEngine {
-    /// The retention window in days, or `None` for keep everything. An unset,
-    /// unparseable or negative value reads as the default, which keeps
-    /// everything: a setting nobody can read must not silently start deleting
-    /// an athlete's history.
-    pub fn stream_retention_days(&self) -> Option<i64> {
-        pooled::retention_days(&self.db)
-    }
-
-    /// Set the retention window. Zero keeps everything; anything negative is
-    /// refused rather than clamped, because a caller passing one is confused
-    /// about the units and would otherwise get an unbounded store.
-    pub fn set_stream_retention_days(&self, days: i64) -> SqlResult<()> {
-        if days < 0 {
-            return Ok(());
-        }
-        self.set_setting(STREAM_RETENTION_DAYS_KEY, &days.to_string())?;
-        self.prune_streams_outside_retention()?;
-        Ok(())
-    }
-
-    /// Whether an activity's start date is inside the retention window, which
-    /// is what decides whether its sync downloads every series or only the
-    /// three the track needs.
-    ///
-    /// An unknown date is outside it. On a first sync no activity has a date
-    /// yet, and widening on a guess would download thirteen series apiece for
-    /// a whole library and hand most of them straight to the prune. An undated
-    /// activity the athlete opens is still stocked by the detail screen's own
-    /// fetch, because the prune keeps a row with no start date. A dated
-    /// activity outside the window is not: the fetch writes it and the same
-    /// call's prune takes it straight back out, which is the window doing what
-    /// it was set to do. The screen still draws it, off the cached body.
-    pub fn inside_stream_window(&self, start_date: Option<i64>) -> bool {
-        inside_stream_window_at(self.stream_retention_days(), wall_now_seconds(), start_date)
-    }
-
     /// Store the series of one activity, in its track's index, replacing
     /// whatever it held. Series the track already answers are skipped, and an
     /// empty series is not stored at all: a row of nothing would report the
@@ -537,22 +434,13 @@ impl PersistentEngine {
                 params![activity_id],
             )?;
         }
-        // The figures are kept before the prune, so an activity outside the
-        // window is summarised from the streams it is about to lose. A failure
-        // to summarise leaves the streams written: the figures are derived.
+        // A failure to summarise leaves the streams written: the figures are
+        // derived.
         if wrote
             && let Err(e) = super::fitness::curves_local::summarise_streamed(&self.db, activity_id)
         {
             log::warn!("[Streams] {activity_id}: ride curve figures not kept: {e}");
         }
-        // The prune runs on the way out, so an intervals.icu activity outside
-        // the window is written and deleted inside this one call. That is
-        // deliberate: the window is the athlete's storage budget, and exempting
-        // whatever was written last would only keep it until the next write,
-        // which is a lifetime nobody can reason about. What the athlete sees is
-        // served from `stream_bodies` instead. A row with no server copy is
-        // outside the window's reach: its series is the only one.
-        self.prune_streams_outside_retention()?;
         Ok(())
     }
 
@@ -574,47 +462,12 @@ impl PersistentEngine {
         rows.collect()
     }
 
-    /// Drop the streams of intervals.icu activities outside the retention
-    /// window, which the server can send again. A row it cannot refill keeps
-    /// its series. An activity with no recorded start date is kept: its age is
-    /// unknown, and guessing it old would delete newest-first for anyone whose
-    /// library predates the column being populated.
-    pub fn prune_streams_outside_retention(&self) -> SqlResult<usize> {
-        self.prune_streams_outside_retention_at(wall_now_seconds())
-    }
-
-    /// The prune against an explicit wall-clock now, in the space
-    /// `activities.start_date` is stored in.
-    pub(crate) fn prune_streams_outside_retention_at(&self, wall_now: i64) -> SqlResult<usize> {
-        let Some(days) = self.stream_retention_days() else {
-            return Ok(0);
-        };
-        let removed = self.db.execute(
-            concat!(
-                "DELETE FROM activity_streams WHERE activity_id IN (
-                 SELECT a.id FROM activities a
-                 WHERE a.start_date IS NOT NULL
-                   AND a.start_date < ? - ? * 86400
-                   AND ",
-                server_refillable!(),
-                ")"
-            ),
-            params![wall_now, days],
-        )?;
-        Ok(removed)
-    }
-
     /// One activity the stream backfill still has to ask about: what the sync
     /// would have widened for today and has no stored series for.
     ///
     /// Derived on every call rather than held anywhere, so an interrupted pass
     /// resumes with no bookkeeping and an activity the athlete's detail screen
     /// stocked in the meantime leaves the queue on its own.
-    ///
-    /// The window is applied here in SQL rather than through
-    /// [`Self::inside_stream_window`] per row, so narrowing the window narrows
-    /// the queue in the same breath. An undated activity is in the queue only
-    /// when the window is unbounded, which is the same rule the sync widens by.
     ///
     /// An activity with no track is listed when the census says upstream holds
     /// a series for it, with no `point_count`: its series keep the server's
@@ -625,9 +478,8 @@ impl PersistentEngine {
     /// first, so an athlete watching the progress sees the activities they
     /// care about most fill in first.
     pub fn activities_missing_streams(&self, attempt_limit: u32) -> SqlResult<Vec<StreamGap>> {
-        let window = self.stream_retention_days();
         let mut stmt = self.db.prepare(&stream_gap_queue_sql())?;
-        let rows = stmt.query_map(params![attempt_limit, window, wall_now_seconds()], |row| {
+        let rows = stmt.query_map(params![attempt_limit], |row| {
             Ok(StreamGap {
                 activity_id: row.get(0)?,
                 point_count: row.get::<_, Option<i64>>(1)?.map(|n| n.max(0) as usize),
@@ -807,7 +659,7 @@ impl PersistentEngine {
     /// queue asks only for a ride that holds no series, so one damaged series
     /// takes the rest with it.
     pub(crate) fn withdraw_series(&mut self, activity_id: &str) -> SqlResult<()> {
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         for table in ["activity_streams", "activity_stream_backfill"] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE activity_id = ?1"),
@@ -841,7 +693,7 @@ impl PersistentEngine {
         if pack_activity_streams(one, index).is_empty() {
             return Ok(false);
         }
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         self.write_activity_streams(activity_id, one, index)?;
         tx.commit()?;
         self.invalidate_perf_cache();
@@ -854,9 +706,32 @@ impl PersistentEngine {
     }
 }
 
+/// Connect intervals.icu and mark every row a sync would have stored as held by
+/// it, for tests that seed activities directly and need the series they store to
+/// be refillable.
+#[cfg(test)]
+pub(crate) fn connect_intervals_holding_synced_rows(conn: &Connection) {
+    super::library_sources::add(
+        conn,
+        super::library_sources::FfiSourceKind::Intervals,
+        None,
+        None,
+        1,
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT OR IGNORE INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+         SELECT id, 'intervals', id, 0 FROM activities
+          WHERE id NOT LIKE 'local-%' AND id NOT LIKE 'src-%' AND id NOT LIKE 'demo-%'",
+        [],
+    )
+    .unwrap();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::persistence::library_sources::FfiSourceKind;
     use tempfile::TempDir;
 
     fn engine() -> (TempDir, PersistentEngine) {
@@ -866,143 +741,101 @@ mod tests {
         (dir, engine)
     }
 
-    /// Scenario: a sync filters every fetched activity through the retention
-    /// window. The setting and the clock are now read once for the batch, so
-    /// the decision is pinned here on its own.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_window_decision_reads_a_day_boundary_the_same_way_whoever_asks() {
-        use super::inside_stream_window_at;
-        let now = 1_700_000_000;
-        let edge = now - 90 * 86_400;
-
-        assert!(inside_stream_window_at(Some(90), now, Some(edge)));
-        assert!(inside_stream_window_at(Some(90), now, Some(edge + 1)));
-        assert!(!inside_stream_window_at(Some(90), now, Some(edge - 1)));
-    }
-
-    /// No window keeps everything, an undated activity is outside any window,
-    /// and a zero window keeps only activities starting now.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_window_decision_keeps_everything_when_there_is_no_window() {
-        use super::inside_stream_window_at;
-        let now = 1_700_000_000;
-
-        assert!(inside_stream_window_at(None, now, Some(0)));
-        assert!(inside_stream_window_at(None, now, None));
-        assert!(!inside_stream_window_at(Some(90), now, None));
-        assert!(inside_stream_window_at(Some(0), now, Some(now)));
-        assert!(!inside_stream_window_at(Some(0), now, Some(now - 1)));
-    }
-
-    /// Scenario: the retention prune runs on the way out of every stream write,
-    /// inside the per-activity write hold, and its subquery selects on
-    /// `activities.start_date`.
-    ///
-    /// Expected behaviour: that selection is served by an index. Without one
-    /// SQLite scans the whole `activities` table once per stored activity, so a
-    /// 500-activity sync into a 5,000-activity library scans 2.5 million rows
-    /// it does not need, all of it holding the lock every screen read waits on.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_retention_prune_does_not_scan_every_activity() {
-        let (_dir, engine) = engine();
-
-        let plan: Vec<String> = engine
-            .db
-            .prepare(
-                "EXPLAIN QUERY PLAN
-                 SELECT id FROM activities
-                 WHERE start_date IS NOT NULL
-                   AND start_date < strftime('%s', 'now') - ? * 86400",
-            )
-            .unwrap()
-            .query_map(params![90i64], |r| r.get::<_, String>(3))
-            .unwrap()
-            .map(|r| r.unwrap())
-            .collect();
-
-        assert!(
-            plan.iter().any(|step| step.contains("start_date")),
-            "the prune reads start_date without an index on it: {plan:?}"
-        );
-        assert!(
-            !plan.iter().any(|step| step.starts_with("SCAN activities")),
-            "the prune scans the whole activities table: {plan:?}"
-        );
-    }
-
-    // Scenario: the window was set against the raw JSON size and the codec packs
-    // it about ten times smaller, so ninety days was throwing away the per-sample
-    // series route matching is the reason for keeping.
-    //
-    // Expected behaviour: an athlete who has never chosen keeps everything, and
-    // one who has chosen keeps exactly what they chose.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_athlete_who_never_chose_keeps_every_series() {
-        let (_dir, engine) = engine();
-        activity_aged(&engine, "old", 4000);
+    /// Hold `id` for intervals.icu the way a sync does.
+    fn held_by_intervals(engine: &PersistentEngine, id: &str) {
         engine
-            .store_activity_streams("old", &[series("watts", &[Some(1.0)])])
+            .db
+            .execute(
+                "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+                 VALUES (?1, 'intervals', ?1, 0)",
+                [id],
+            )
             .unwrap();
-
-        assert!(
-            engine.inside_stream_window(Some(0)),
-            "a 1970 activity is inside an unbounded window"
-        );
-        assert_eq!(engine.prune_streams_outside_retention().unwrap(), 0);
-        assert_eq!(engine.stored_stream_kinds("old").unwrap(), vec!["watts"]);
     }
 
-    /// Scenario: a window of thirty days over a library holding a two-year-old
-    /// intervals.icu activity, an unsent recording, a decoded file activity and
-    /// a recording whose upload completed.
+    fn connect(engine: &PersistentEngine, kind: FfiSourceKind, on: bool) {
+        crate::persistence::library_sources::add(&engine.db, kind, None, None, 1).unwrap();
+        if !on {
+            crate::persistence::library_sources::remove(&engine.db, kind, 2).unwrap();
+        }
+    }
+
+    /// Scenario: a ride keyed by the server's id whose intervals.icu holder has
+    /// left, and which a health session now holds.
     ///
-    /// Expected behaviour: only the rows the server can refill lose their
-    /// series; a row with no server copy keeps the only copy there is, both
-    /// when the window is set and when a later write runs the prune.
+    /// Expected behaviour: the bare key does not make it refillable, so the
+    /// retention prune and the derived clear keep it and its series, while a
+    /// ride only intervals.icu holds is still let go.
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_window_prunes_only_series_the_server_can_refill() {
-        let (_dir, engine) = engine();
-        for id in ["i1", "local-unsent", "src-decoded", "local-sent"] {
-            activity_aged(&engine, id, 730);
+    fn a_ride_whose_intervals_holder_left_is_not_refillable() {
+        let (_dir, mut engine) = engine();
+        connect(&engine, FfiSourceKind::Intervals, true);
+        for id in ["i7", "i8"] {
+            activity_aged_unheld(&engine, id, 730);
+            held_by_intervals(&engine, id);
             engine
                 .store_activity_streams(id, &[series("watts", &[Some(1.0)])])
                 .unwrap();
         }
-        engine
+        crate::persistence::ride_sources::depart(&engine.db, "intervals", "", "i7", 5).unwrap();
+        crate::persistence::ride_sources::record(&engine.db, "i7", "health-connect", "", "hs-7", 6)
+            .unwrap();
+
+        assert!(!source_refills(&engine.db, "i7").unwrap());
+        assert!(source_refills(&engine.db, "i8").unwrap());
+        engine.clear_derived().unwrap();
+        let kept: Vec<String> = engine
             .db
-            .execute(
-                "UPDATE activities SET intervals_id = 'i2' WHERE id = 'local-sent'",
-                [],
-            )
+            .prepare("SELECT id FROM activities ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
             .unwrap();
+        assert_eq!(kept, vec!["i7".to_string()]);
+    }
 
-        engine.set_stream_retention_days(30).unwrap();
+    /// Scenario: intervals.icu is removed from the library, which keeps every
+    /// row. Nothing is left to send a ride again.
+    ///
+    /// Expected behaviour: with the source disconnected no row is refillable,
+    /// so the derived clear keeps tracks and series. With
+    /// it connected a held ride is refillable, a bare key with no holder and
+    /// no `intervals_id` is not, and a Garmin row with an `intervals_id`
+    /// follows intervals.icu, not Garmin.
+    #[test]
+    fn a_ride_is_refillable_only_while_intervals_is_connected_and_holds_it() {
+        let (_dir, mut engine) = engine();
+        for id in ["i1", "i2", "src-garmin-7"] {
+            activity_aged_unheld(&engine, id, 730);
+            engine
+                .store_activity_streams(id, &[series("watts", &[Some(1.0)])])
+                .unwrap();
+        }
+        held_by_intervals(&engine, "i1");
+        crate::persistence::ride_sources::link_intervals(&engine.db, "src-garmin-7", "i9", 0)
+            .unwrap();
+        connect(&engine, FfiSourceKind::Garmin, true);
 
+        connect(&engine, FfiSourceKind::Intervals, false);
+        assert!(!source_refills(&engine.db, "i1").unwrap());
+        assert!(!source_refills(&engine.db, "src-garmin-7").unwrap());
+        engine.clear_derived().unwrap();
+        for id in ["i1", "i2", "src-garmin-7"] {
+            assert_eq!(
+                engine.stored_stream_kinds(id).unwrap(),
+                vec!["watts"],
+                "{id}"
+            );
+        }
+
+        connect(&engine, FfiSourceKind::Intervals, true);
+        assert!(source_refills(&engine.db, "i1").unwrap());
+        assert!(source_refills(&engine.db, "src-garmin-7").unwrap());
+        assert!(!source_refills(&engine.db, "i2").unwrap());
+        engine.clear_derived().unwrap();
         assert!(engine.stored_stream_kinds("i1").unwrap().is_empty());
-        assert!(engine.stored_stream_kinds("local-sent").unwrap().is_empty());
-        assert_eq!(
-            engine.stored_stream_kinds("local-unsent").unwrap(),
-            vec!["watts"]
-        );
-        assert_eq!(
-            engine.stored_stream_kinds("src-decoded").unwrap(),
-            vec!["watts"]
-        );
-
-        engine
-            .store_activity_streams("src-decoded", &[series("heartrate", &[Some(1.0)])])
-            .unwrap();
-        assert!(
-            !engine
-                .stored_stream_kinds("src-decoded")
-                .unwrap()
-                .is_empty()
-        );
+        assert_eq!(engine.stored_stream_kinds("i2").unwrap(), vec!["watts"]);
     }
 
     /// Give an activity a stored track, which is what makes it a candidate:
@@ -1044,6 +877,33 @@ mod tests {
                 activity_id: "bare".to_string(),
                 point_count: Some(120),
             }]
+        );
+    }
+
+    /// Scenario: two stored tracks with no series, one a recording whose upload
+    /// the server answered with an id held in `ride_sources`, the other a
+    /// recording nothing upstream has named.
+    ///
+    /// Expected behaviour: the stream queue asks for the linked recording and
+    /// leaves out the unlinked one.
+    #[test]
+    fn the_stream_queue_follows_the_link_held_in_ride_sources() {
+        let (_dir, engine) = engine();
+        for id in ["local-sent", "local-unsent"] {
+            activity_aged(&engine, id, 10);
+            track(&engine, id, 10);
+        }
+        crate::persistence::ride_sources::link_intervals(&engine.db, "local-sent", "i2", 0)
+            .unwrap();
+
+        let queue = engine.activities_missing_streams(3).unwrap();
+
+        assert_eq!(
+            queue
+                .iter()
+                .map(|g| g.activity_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["local-sent"]
         );
     }
 
@@ -1135,13 +995,7 @@ mod tests {
     fn a_trackless_recording_joins_the_queue_through_its_intervals_id() {
         let (_dir, mut engine) = engine();
         activity_aged(&engine, "local-gym", 10);
-        engine
-            .db
-            .execute(
-                "UPDATE activities SET intervals_id = 'i7' WHERE id = 'local-gym'",
-                [],
-            )
-            .unwrap();
+        crate::persistence::ride_sources::link_intervals(&engine.db, "local-gym", "i7", 0).unwrap();
         census(&mut engine, &[("i7", false, true)]);
 
         let queue = engine.activities_missing_streams(3).unwrap();
@@ -1290,12 +1144,7 @@ mod tests {
             activity_aged(&engine, id, 10);
             track(&engine, id, 10);
         }
-        engine
-            .db
-            .execute(
-                "UPDATE activities SET intervals_id = 'i2' WHERE id = 'local-sent'",
-                [],
-            )
+        crate::persistence::ride_sources::link_intervals(&engine.db, "local-sent", "i2", 0)
             .unwrap();
 
         let queue = engine.activities_missing_streams(3).unwrap();
@@ -1343,7 +1192,7 @@ mod tests {
                 .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
                 .expect("prepares");
             let rows = stmt
-                .query_map(params![3, 90, 0], |row| row.get::<_, String>(3))
+                .query_map(params![3], |row| row.get::<_, String>(3))
                 .expect("plan reads")
                 .collect::<SqlResult<Vec<String>>>()
                 .expect("rows read");
@@ -1362,7 +1211,7 @@ mod tests {
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_backfill_remaining_attempt_retention_edges() {
+    fn the_remaining_count_is_the_queue_length_at_every_attempt_limit() {
         let (_dir, engine) = engine();
         for (id, start_date) in [
             ("recent", 4_000_000_000i64),
@@ -1389,51 +1238,28 @@ mod tests {
                 .expect("attempt");
         }
 
-        for days in [0, 90] {
-            engine.set_stream_retention_days(days).expect("retention");
-            for limit in [0, 3, 4] {
-                assert_eq!(
-                    pooled::backfill_remaining(&engine.db, limit).expect("count"),
-                    engine
-                        .activities_missing_streams(limit)
-                        .expect("queue")
-                        .len(),
-                    "retention {days}, attempt limit {limit}"
-                );
-            }
+        for limit in [0, 3, 4] {
+            assert_eq!(
+                pooled::backfill_remaining(&engine.db, limit).expect("count"),
+                engine
+                    .activities_missing_streams(limit)
+                    .expect("queue")
+                    .len(),
+                "attempt limit {limit}"
+            );
         }
     }
 
-    /// An athlete who narrowed the window is asking for less on disk, so the
-    /// backfill must not download what the prune would delete on arrival.
+    /// Scenario: a library an earlier build left holding a thirty-day window,
+    /// with an activity two years old, an undated one, and a new stream write.
+    ///
+    /// Expected behaviour: the stored window is read by nothing, so the write
+    /// prunes no series, and the undated activity is in the queue like any
+    /// other.
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_narrow_window_backfills_nothing_outside_it() {
+    fn a_stored_window_prunes_nothing_and_narrows_no_queue() {
         let (_dir, engine) = engine();
-        activity_aged(&engine, "recent", 10);
-        track(&engine, "recent", 10);
-        activity_aged(&engine, "ancient", 400);
-        track(&engine, "ancient", 10);
-        engine.set_stream_retention_days(90).unwrap();
-
-        let queue = engine.activities_missing_streams(3).unwrap();
-
-        assert_eq!(
-            queue
-                .iter()
-                .map(|g| g.activity_id.as_str())
-                .collect::<Vec<_>>(),
-            vec!["recent"]
-        );
-    }
-
-    /// An undated activity is widened by the sync only when the window is
-    /// unbounded. The queue applies the same rule, or the backfill would
-    /// download series the prune leaves alone but the sync never asked for.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_undated_activity_follows_the_same_rule_the_sync_widens_by() {
-        let (_dir, engine) = engine();
+        activity_aged(&engine, "old", 730);
         engine
             .db
             .execute(
@@ -1443,19 +1269,28 @@ mod tests {
             )
             .unwrap();
         track(&engine, "undated", 10);
+        connect_intervals_holding_synced_rows(&engine.db);
+        engine.set_setting("__stream_retention_days", "30").unwrap();
+        engine
+            .store_activity_streams("old", &[series("watts", &[Some(1.0)])])
+            .unwrap();
+        engine
+            .store_activity_streams("old", &[series("heartrate", &[Some(1.0)])])
+            .unwrap();
 
         assert_eq!(
-            engine.stream_backfill_remaining(3).unwrap(),
-            1,
-            "unbounded window: the sync widens for it, so the backfill asks"
+            engine.stored_stream_kinds("old").unwrap(),
+            vec!["heartrate", "watts"]
         );
-
-        engine.set_stream_retention_days(90).unwrap();
-
+        assert_eq!(engine.stream_backfill_remaining(3).unwrap(), 1);
         assert_eq!(
-            engine.stream_backfill_remaining(3).unwrap(),
-            0,
-            "a window the activity's date cannot be checked against excludes it"
+            engine
+                .activities_missing_streams(3)
+                .unwrap()
+                .iter()
+                .map(|g| g.activity_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["undated"]
         );
     }
 
@@ -1488,11 +1323,12 @@ mod tests {
             kind: kind.to_string(),
             data: data.to_vec(),
             data2: None,
+            lists: None,
         }
     }
 
     /// Insert an activity whose start date is `days_ago` days behind now.
-    fn activity_aged(engine: &PersistentEngine, id: &str, days_ago: i64) {
+    fn activity_aged_unheld(engine: &PersistentEngine, id: &str, days_ago: i64) {
         engine
             .db
             .execute(
@@ -1503,84 +1339,10 @@ mod tests {
             .unwrap();
     }
 
-    /// Scenario: `start_date` holds the athlete's wall clock stamped as UTC, and
-    /// the prune compared it with the true instant, so at UTC+10 a ride still
-    /// inside the window was pruned and at UTC-8 an expired one was kept.
-    ///
-    /// Expected behaviour: the cut is the wall-clock now less the window, whatever
-    /// the offset between that and the true instant.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_prune_cuts_at_the_wall_clock_now_less_the_window() {
-        let (_dir, engine) = engine();
-        engine.set_stream_retention_days(90).unwrap();
-        let wall_now: i64 = 1_800_000_000;
-        let edge = wall_now - 90 * 86_400;
-        for (id, start) in [("inside", edge), ("outside", edge - 1)] {
-            engine
-                .db
-                .execute(
-                    "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date)
-                     VALUES (?, 'Ride', 0, 0, 0, 0, ?)",
-                    params![id, start],
-                )
-                .unwrap();
-            engine
-                .store_activity_streams(id, &[series("watts", &[Some(1.0)])])
-                .unwrap();
-        }
-
-        assert_eq!(
-            engine.prune_streams_outside_retention_at(wall_now).unwrap(),
-            1
-        );
-        assert!(!engine.load_activity_streams("inside").unwrap().is_empty());
-        assert!(engine.load_activity_streams("outside").unwrap().is_empty());
-    }
-
-    /// Scenario: the bulk sync decides per activity whether to download every
-    /// series or only the three the track needs.
-    ///
-    /// Expected behaviour: inside the window it widens, outside it does not,
-    /// and an activity whose date the caller does not know is treated as
-    /// outside. Widening on a guess is how a first sync downloads thirteen
-    /// series apiece and hands twelve of them to the prune.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_window_decides_which_activities_the_sync_widens_for() {
-        let (_dir, engine) = engine();
-        engine.set_stream_retention_days(90).unwrap();
-        let now = wall_now_seconds();
-
-        assert!(engine.inside_stream_window(Some(now - 10 * 86_400)));
-        assert!(!engine.inside_stream_window(Some(now - 200 * 86_400)));
-        assert!(!engine.inside_stream_window(None));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_window_opened_all_the_way_widens_for_everything_including_an_unknown_date() {
-        let (_dir, engine) = engine();
-        engine.set_stream_retention_days(0).unwrap();
-
-        assert!(engine.inside_stream_window(Some(0)));
-        assert!(engine.inside_stream_window(None));
-    }
-
-    /// The boundary belongs inside the window, so an activity exactly at the
-    /// retention age is still widened rather than falling through the gap
-    /// between "kept" and "downloaded".
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_edge_of_the_window_is_inside_it() {
-        let (_dir, engine) = engine();
-        // The default keeps everything, so this needs a window of its own.
-        engine.set_stream_retention_days(90).unwrap();
-        let now = wall_now_seconds();
-        let edge = now - 90 * 86_400;
-
-        assert!(engine.inside_stream_window(Some(edge + 1)));
-        assert!(!engine.inside_stream_window(Some(edge - 1)));
+    /// An activity as a sync stores it: held by a connected intervals.icu.
+    fn activity_aged(engine: &PersistentEngine, id: &str, days_ago: i64) {
+        activity_aged_unheld(engine, id, days_ago);
+        connect_intervals_holding_synced_rows(&engine.db);
     }
 
     /// Scenario: the athlete opens an activity whose `latlng` carries a null
@@ -1678,6 +1440,7 @@ mod tests {
                 kind: "latlng".into(),
                 data: vec![Some(46.1), None, Some(46.3)],
                 data2: Some(vec![Some(7.1), None, Some(7.3)]),
+                lists: None,
             },
             series("watts", &[Some(100.0), Some(200.0), Some(300.0)]),
             series("heartrate", &[Some(140.0), Some(150.0), Some(160.0)]),
@@ -1773,7 +1536,11 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(engine.stored_stream_kinds("a1").unwrap(), vec!["watts"]);
+        // The recorded altitude has no other home beside a corrected track.
+        assert_eq!(
+            engine.stored_stream_kinds("a1").unwrap(),
+            vec!["altitude", "watts"]
+        );
     }
 
     #[test]
@@ -1800,139 +1567,6 @@ mod tests {
         let loaded = engine.load_activity_streams("a1").unwrap();
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].data, vec![Some(9.0), Some(9.0)]);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_default_window_keeps_everything() {
-        let (_dir, engine) = engine();
-        assert_eq!(
-            engine.stream_retention_days(),
-            DEFAULT_STREAM_RETENTION_DAYS
-        );
-        assert_eq!(engine.stream_retention_days(), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn zero_days_keeps_everything() {
-        let (_dir, engine) = engine();
-        engine.set_stream_retention_days(0).unwrap();
-        assert_eq!(engine.stream_retention_days(), None);
-
-        activity_aged(&engine, "old", 4000);
-        engine
-            .store_activity_streams("old", &[series("watts", &[Some(1.0)])])
-            .unwrap();
-        assert_eq!(engine.stored_stream_kinds("old").unwrap(), vec!["watts"]);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_window_nobody_can_read_falls_back_to_the_default() {
-        let (_dir, engine) = engine();
-        for bad in ["", "  ", "not a number", "-5"] {
-            engine.set_setting(STREAM_RETENTION_DAYS_KEY, bad).unwrap();
-            assert_eq!(
-                engine.stream_retention_days(),
-                DEFAULT_STREAM_RETENTION_DAYS,
-                "a window of {bad:?} should read as the default"
-            );
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_window_evicts_oldest_first_and_keeps_the_newest() {
-        let (_dir, engine) = engine();
-        engine.set_stream_retention_days(90).unwrap();
-        activity_aged(&engine, "recent", 10);
-        activity_aged(&engine, "edge", 80);
-        activity_aged(&engine, "old", 200);
-        for id in ["recent", "edge", "old"] {
-            engine
-                .store_activity_streams(id, &[series("watts", &[Some(1.0)])])
-                .unwrap();
-        }
-
-        // The 90-day window already dropped the 200-day activity on write.
-        assert!(engine.stored_stream_kinds("old").unwrap().is_empty());
-        assert!(!engine.stored_stream_kinds("edge").unwrap().is_empty());
-        assert!(!engine.stored_stream_kinds("recent").unwrap().is_empty());
-
-        // Shrinking it takes the next oldest and leaves the newest alone.
-        engine.set_stream_retention_days(30).unwrap();
-        assert!(engine.stored_stream_kinds("edge").unwrap().is_empty());
-        assert!(!engine.stored_stream_kinds("recent").unwrap().is_empty());
-    }
-
-    /// Scenario: the detail screen's fetch writes an out-of-window activity's
-    /// series through `write_activity_streams`, whose own prune then deletes
-    /// them before the call returns.
-    ///
-    /// Expected behaviour: the durable store holds nothing for it, which is
-    /// the window doing its job, and the screen is still served from the
-    /// cached body rather than showing a gap.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn opening_an_old_activity_does_not_stock_the_durable_store() {
-        let (_dir, engine) = engine();
-        engine.set_stream_retention_days(90).unwrap();
-        activity_aged(&engine, "old", 400);
-        let body = r#"[{"type":"heartrate","data":[140.0,142.0]}]"#;
-
-        engine.set_stream_body("old", "heartrate", body).unwrap();
-
-        assert!(engine.stored_stream_kinds("old").unwrap().is_empty());
-        assert_eq!(
-            engine
-                .read_stream_body("old", "heartrate")
-                .unwrap()
-                .as_deref(),
-            Some(body)
-        );
-    }
-
-    /// The same fetch for an activity inside the window does stock it, so the
-    /// test above is measuring the window and not a broken write path.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn opening_a_recent_activity_stocks_the_durable_store() {
-        let (_dir, engine) = engine();
-        activity_aged(&engine, "recent", 10);
-
-        engine
-            .set_stream_body(
-                "recent",
-                "heartrate",
-                r#"[{"type":"heartrate","data":[140.0]}]"#,
-            )
-            .unwrap();
-
-        assert_eq!(
-            engine.stored_stream_kinds("recent").unwrap(),
-            vec!["heartrate"]
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_activity_with_no_start_date_is_kept() {
-        let (_dir, engine) = engine();
-        engine
-            .db
-            .execute(
-                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
-                 VALUES ('undated', 'Ride', 0, 0, 0, 0)",
-                [],
-            )
-            .unwrap();
-        engine
-            .store_activity_streams("undated", &[series("watts", &[Some(1.0)])])
-            .unwrap();
-        engine.set_stream_retention_days(1).unwrap();
-
-        assert!(!engine.stored_stream_kinds("undated").unwrap().is_empty());
     }
 
     #[test]
@@ -2017,7 +1651,7 @@ mod tests {
                 "a1",
                 &[
                     series("latlng", &[Some(1.0)]),
-                    series("altitude", &[Some(2.0)]),
+                    series("fixed_altitude", &[Some(2.0)]),
                     series("watts", &[]),
                 ],
             )

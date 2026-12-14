@@ -8,8 +8,14 @@ use crate::net::transport::{FilePart, NetError, Transport};
 use crate::net::types::*;
 use std::time::Duration;
 
-/// Streams requested for the detail charts (GPS + the per-metric series).
-pub const DEFAULT_STREAM_TYPES: &str = "time,distance,latlng,velocity_smooth,heartrate,watts,altitude,fixed_altitude,cadence,grade_smooth,temp,w_bal,ga_velocity";
+/// Streams requested for the library: the series the server computes only
+/// when asked for by name, and the ones the screens read. The request also
+/// carries `includeDefaults=true` (see [`stream_params`]), which returns every
+/// series the server holds for the activity, custom ones included, so a series
+/// whose name this list has never heard of is still fetched and stored. The
+/// server refuses a request naming a type it does not know, so the list holds
+/// only names it has accepted.
+pub const DEFAULT_STREAM_TYPES: &str = "time,distance,latlng,velocity_smooth,heartrate,watts,altitude,fixed_altitude,cadence,grade_smooth,temp,w_bal,ga_velocity,raw_watts,fixed_watts,raw_heartrate,fixed_heartrate,bearing,stride_length,strain,flight_time,moving,vertical_speed,dfa_a1,artifacts,yaw,wind_speed,wind_gust,wind_deg,weather_temp,feels_like";
 
 /// Series the bulk track ingest asks for: the coordinates, both altitude
 /// forms so `parse_streams` can prefer the corrected one, and the clock the
@@ -265,7 +271,7 @@ pub async fn fetch_streams_bytes(
     types: &str,
     dispatch: impl Into<Dispatch>,
 ) -> Result<Vec<u8>, NetError> {
-    t.get_bytes(&streams_path(activity_id), &[("types", types)], dispatch)
+    t.get_bytes(&streams_path(activity_id), &stream_params(types), dispatch)
         .await
 }
 
@@ -277,8 +283,20 @@ pub async fn fetch_stream_series(
     types: &str,
     dispatch: impl Into<Dispatch>,
 ) -> Result<Vec<StreamDto>, NetError> {
-    t.get_json(&streams_path(activity_id), &[("types", types)], dispatch)
+    t.get_json(&streams_path(activity_id), &stream_params(types), dispatch)
         .await
+}
+
+/// The query of a streams request. The library-wide ask adds
+/// `includeDefaults=true`, so the answer holds every series the server has for
+/// the activity and not only the ones named; the narrow asks (track,
+/// elevation) name what they need and nothing else.
+fn stream_params(types: &str) -> Vec<(&str, &str)> {
+    let mut params = vec![("types", types)];
+    if types == DEFAULT_STREAM_TYPES {
+        params.push(("includeDefaults", "true"));
+    }
+    params
 }
 
 fn streams_path(activity_id: &str) -> String {
@@ -998,6 +1016,57 @@ mod tests {
 
         mock.assert();
         assert_eq!(got, body);
+    }
+
+    /// Scenario: the library-wide ask must return every series the server
+    /// holds, including ones this code has no name for.
+    /// Expected behaviour: it names the computed series and sets
+    /// `includeDefaults=true`; the narrow track ask does not.
+    #[test]
+    fn the_library_ask_includes_every_held_series() {
+        let server = MockServer::start();
+        let wide = server.mock(|when, then| {
+            when.method(GET)
+                .path("/activity/w1/streams.json")
+                .query_param("includeDefaults", "true")
+                .query_param_includes("types", "raw_watts")
+                .query_param_includes("types", "dfa_a1")
+                .query_param_includes("types", "weather_temp");
+            then.status(200).body(
+                r#"[{"type":"respiration","data":[14,15]},{"type":"invented_custom","data":[1,2]}]"#,
+            );
+        });
+        let t = fast_transport(server.base_url());
+        let raw = crate::runtime::block_on(fetch_stream_series(
+            &t,
+            "w1",
+            DEFAULT_STREAM_TYPES,
+            Lane::Backfill,
+        ))
+        .unwrap();
+        wide.assert();
+        let packed = crate::persistence::streams::pack_activity_streams(
+            &raw,
+            crate::persistence::streams::SeriesIndex::Track,
+        );
+        let kinds: Vec<&str> = packed.iter().map(|p| p.0).collect();
+        assert_eq!(kinds, ["respiration", "invented_custom"]);
+
+        let narrow = server.mock(|when, then| {
+            when.method(GET)
+                .path("/activity/n1/streams.json")
+                .query_param("types", TRACK_STREAM_TYPES)
+                .is_false(|r| r.query_params().iter().any(|(k, _)| k == "includeDefaults"));
+            then.status(200).body("[]");
+        });
+        crate::runtime::block_on(fetch_stream_series(
+            &t,
+            "n1",
+            TRACK_STREAM_TYPES,
+            Lane::Backfill,
+        ))
+        .unwrap();
+        narrow.assert();
     }
 
     /// Expected behaviour: the series come back as the server listed them,

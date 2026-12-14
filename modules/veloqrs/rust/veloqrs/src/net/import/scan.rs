@@ -18,7 +18,8 @@ use super::{Halt, now, write};
 use crate::net::garmin::ingest::FileRide;
 use crate::persistence::import_runs::{self, Class, ClassCounts, FileFacts, Origin, ScannedEntry};
 use crate::persistence::origin::{file_digest, file_source_key_of_digest};
-use crate::persistence::ride_identity::{self, Existing};
+use crate::persistence::ride_door::{self, Arrival, Placed};
+use crate::persistence::ride_sources;
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashSet;
 use std::ops::ControlFlow;
@@ -160,7 +161,7 @@ fn classify(idx: u64, entry: Entry, digests: &mut HashSet<String>) -> ScannedEnt
     if !digests.insert(digest.clone()) {
         return scanned;
     }
-    let known = crate::objects::error::with_reader(|conn| known(conn, &digest));
+    let known = crate::error::with_reader(|conn| known(conn, &digest));
     match known {
         Ok(Ok(Some(known))) => {
             scanned.class = known.class;
@@ -196,10 +197,18 @@ fn classify(idx: u64, entry: Entry, digests: &mut HashSet<String>) -> ScannedEnt
         device_serial: read.ride.device_serial,
         created_unix: read.ride.created_unix,
     };
-    let matched = crate::objects::error::with_reader(|conn| -> rusqlite::Result<_> {
-        Ok(match ride_identity::existing_ride_for(conn, &identity)? {
-            Existing::One(row) => Some((adds(conn, &row, &read)?, row)),
-            Existing::Ambiguous(_) | Existing::Nothing => None,
+    let matched = crate::error::with_reader(|conn| -> rusqlite::Result<_> {
+        let arrival = Arrival {
+            kind: ride_sources::FILE,
+            upstream_ref: &digest,
+            declared: &[],
+            identity: Some(&identity),
+        };
+        Ok(match ride_door::place(conn, &arrival)? {
+            Placed::Held(row) | Placed::Declared(row) | Placed::Same(row) => {
+                Some((adds(conn, &row, &read)?, row))
+            }
+            Placed::New { .. } => None,
         })
     });
     match matched {

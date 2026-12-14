@@ -98,6 +98,8 @@ fn all_filters() -> Vec<FfiSectionFilters> {
             only_unaccepted: false,
             recent_record_days: 0,
             recent_record_min_outings: 0,
+            only_wellness_links: false,
+            mark_wellness_links: false,
         })
         .collect()
 }
@@ -401,6 +403,8 @@ fn the_sections_total_includes_removed_sections_when_the_filter_shows_them() {
         only_unaccepted: false,
         recent_record_days: 0,
         recent_record_min_outings: 0,
+        only_wellness_links: false,
+        mark_wellness_links: false,
     };
     for sort in [FfiSectionSort::Visits, FfiSectionSort::Name] {
         let shown = super::pooled_route_section_page(

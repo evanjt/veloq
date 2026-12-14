@@ -4,7 +4,6 @@ import { DisconnectReason, LinkWakePlatform, remote } from 'veloqrs';
 import { i18n } from '@/i18n';
 import { confirmAction } from '@/shared/ui/dialog';
 import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
-import { experimentalOn } from '../experimental';
 import { linkDirectOn } from './linkDirect';
 import { answerNextGarminRequest } from '../garmin/garminLinkRequests';
 import { getExpoPushToken } from '../notifications/pushTokenRegistration';
@@ -14,7 +13,6 @@ import { createRemoteLink, type RelaySocket, type RemoteLink } from './remoteLin
 const KEEP_AWAKE_TAG = 'veloq-remote-link';
 
 const link = createRemoteLink({
-  enabled: () => experimentalOn('remoteLink'),
   direct: linkDirectOn,
   engine: {
     linkedRooms: () => remote.linkedRooms(),

@@ -69,9 +69,13 @@ const EFFICIENCY = {
   direction: 0,
   effortCount: 9,
   hrChangeBpm: -4,
-  trendSlope: -0.004,
+  hrChangeIntervalBpm: 2,
+  effortsNeeded: 0,
   signalDelta: 1.2,
-  points: [830, 820, 805, 790, 785, 781].map((hrPaceRatio, i) => ({ hrPaceRatio, date: i })),
+  points: [830, 820, 805, 790, 785, 781].map((hrAtReferencePace, i) => ({
+    hrAtReferencePace,
+    date: i,
+  })),
 } as unknown as EfficiencyTrend;
 
 const SERIES = colourTokens.light['chart-series'];
@@ -293,21 +297,21 @@ describe('SupportingDataSection', () => {
      */
 
     describe('the sheet sparkline', () => {
-      it('draws a falling efficiency ratio on the positive rung', async () => {
+      it('draws a falling heart rate at the matched pace as a fall on the neutral rung', async () => {
         const [efficiency] = generateEfficiencyTrendInsights([EFFICIENCY], 0, t);
         const { glyph, line } = await drawn(efficiency.supportingData!);
 
         expect(line).toBe(SERIES);
-        expect(glyph?.color).toBe(verdictColor('positive', false));
-        expect(glyph?.name).toBe('trending-up');
+        expect(glyph?.color).toBe(verdictColor('neutral', false));
+        expect(glyph?.name).toBe('trending-down');
       });
 
-      it('carries the engine verdict on the efficiency card, a fall that improved', () => {
+      it('carries the move, with no verdict, on the efficiency card', () => {
         const [efficiency] = generateEfficiencyTrendInsights([EFFICIENCY], 0, t);
 
         expect(efficiency.supportingData?.trend).toEqual({
           direction: 'down',
-          verdict: 'improved',
+          verdict: 'moved',
         });
       });
 
@@ -346,15 +350,12 @@ describe('SupportingDataSection', () => {
         );
       });
 
-      vaultIt(
-        'names the arrow with the verdict for a screen reader, not the direction it points',
-        async () => {
-          const [efficiency] = generateEfficiencyTrendInsights([EFFICIENCY], 0, t);
-          const { glyph } = await drawn(efficiency.supportingData!);
+      vaultIt('names the arrow for a screen reader without a verdict word', async () => {
+        const [efficiency] = generateEfficiencyTrendInsights([EFFICIENCY], 0, t);
+        const { glyph } = await drawn(efficiency.supportingData!);
 
-          expect(glyph?.accessibilityLabel).toBe('improved');
-        }
-      );
+        expect(glyph?.accessibilityLabel).not.toMatch(/improved|declined/);
+      });
     });
   });
 

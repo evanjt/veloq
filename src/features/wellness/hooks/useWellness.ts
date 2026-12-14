@@ -7,14 +7,15 @@
  * GlobalDataSync and by the engine's own change channel, so a finished sync
  * refreshes the charts without a second network call.
  */
-import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
+import { formatLocalDate } from '@/shared/time/localDay';
+import { periodWindow } from '@/shared/time/trailingWeeks';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { PERIOD_DAYS } from '@/shared/app/period';
 
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { localizeFormText } from '@/shared/format/number';
 import { queryKeys } from '@/shared/query/queryKeys';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { getEngine } from '@/shared/native/engine';
 import { useEngineChannel } from '@/shared/native/useEngineChannel';
@@ -45,15 +46,8 @@ export function timeRangeToDays(range: TimeRange): number {
 }
 
 function getDateRange(range: TimeRange): { oldest: string; newest: string } {
-  const today = new Date();
-  const newest = formatLocalDate(today);
-
-  const oldest = addLocalDays(today, -PERIOD_DAYS[range]);
-
-  return {
-    oldest: formatLocalDate(oldest),
-    newest,
-  };
+  const { oldest, newest } = periodWindow(range, new Date());
+  return { oldest, newest };
 }
 
 /**
@@ -76,6 +70,14 @@ export function toWellnessData(day: WellnessDay, form?: DayForm): WellnessData {
     stress: day.stress,
     mood: day.mood,
     motivation: day.motivation,
+    loadSource: day.loadSource,
+    hrvSource: day.hrvSource,
+    restingHrSource: day.restingHrSource,
+    weightSource: day.weightSource,
+    sleepSource: day.sleepSource,
+    bodySource: day.bodySource,
+    hrvMethod: day.hrvMethod,
+    loadComputed: day.loadComputed,
     sportInfo: day.sportLoad.map((s) => ({ sportGroup: s.sportGroup, load: s.load })),
     form: form?.value,
     formZone: form?.zone,
@@ -83,6 +85,7 @@ export function toWellnessData(day: WellnessDay, form?: DayForm): WellnessData {
     tsbText: form?.tsbText,
     fitnessText: form?.fitnessText,
     fatigueText: form?.fatigueText,
+    source: day.source,
   };
 }
 
@@ -177,21 +180,55 @@ export function useWellness(range: TimeRange = '3m') {
   return useQuery({ ...wellnessWindowQuery(range, isAuthenticated), select: selectDays });
 }
 
-/**
- * Where the form zones change, lowest first, as the engine sends them with every
- * wellness read. The edges are the engine's own and do not move while the app
- * runs, so a one-day read taken when a wellness sync lands is enough to draw
- * the bands. Empty until the engine has answered, which draws no bands.
- */
-export function useFormZoneEdges(): readonly number[] {
-  const generation = useWellnessGeneration();
-  return useMemo(() => readFormZoneEdges(generation), [generation]);
+/** What the engine reads form as: the zone edges and whether form is a share of fitness. */
+interface FormScale {
+  /** Where the form zones change, lowest first, in the unit the engine reads form in. Empty until it has answered. */
+  edges: readonly number[];
+  /** Whether form is a share of fitness rather than absolute TSB. */
+  asPercent: boolean;
 }
 
-/** One day's read, which carries the edges whatever the day holds. The generation only keys the re-read. */
-function readFormZoneEdges(_generation: number): readonly number[] {
+let formDisplayEpoch = 0;
+const formDisplayListeners = new Set<() => void>();
+
+/**
+ * Tell every mounted form scale that the athlete's form display choice was
+ * written, which no wellness sync announces.
+ */
+export function formDisplayChanged(): void {
+  formDisplayEpoch += 1;
+  for (const listener of formDisplayListeners) listener();
+}
+
+function subscribeFormDisplay(listener: () => void): () => void {
+  formDisplayListeners.add(listener);
+  return () => formDisplayListeners.delete(listener);
+}
+
+const formDisplayVersion = () => formDisplayEpoch;
+
+/**
+ * The form scale as the engine sends it with every wellness read: the zone
+ * edges and the unit form is read in. A one-day read taken when a wellness
+ * sync lands, or the form display choice changes, is enough to draw the bands
+ * and name the unit. Empty edges and absolute until the engine has answered.
+ */
+export function useFormScale(): FormScale {
+  const generation = useWellnessGeneration();
+  const epoch = useSyncExternalStore(subscribeFormDisplay, formDisplayVersion);
+  return useMemo(() => readFormScale(generation, epoch), [generation, epoch]);
+}
+
+/** Where the form zones change, lowest first. */
+export function useFormZoneEdges(): readonly number[] {
+  return useFormScale().edges;
+}
+
+/** One day's read, which carries the scale whatever the day holds. The keys only force the re-read. */
+function readFormScale(_generation: number, _epoch: number): FormScale {
   const today = formatLocalDate(new Date());
-  return readWellness(today, today).formZoneEdges;
+  const { formZoneEdges, formAsPercent } = readWellness(today, today);
+  return { edges: formZoneEdges, asPercent: formAsPercent };
 }
 
 const selectDaysByDate = (window: WellnessWindow): ReadonlyMap<string, WellnessData> =>

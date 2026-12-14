@@ -156,6 +156,71 @@ fn a_reading_on_a_zone_bound_belongs_to_the_zone_it_closes() {
 }
 
 #[test]
+fn default_heart_rate_zones_are_bands_of_max_heart_rate() {
+    // Max 200 bpm closes the bands at 120, 140, 160, 180 and 200 bpm. The
+    // threshold of 170 is set, and it does not move the bands.
+    let samples = Samples {
+        time: (0..6).map(f64::from).collect(),
+        watts: Vec::new(),
+        heart_rate: [110.0, 130.0, 150.0, 170.0, 190.0, 210.0]
+            .map(Some)
+            .to_vec(),
+        speed: Vec::new(),
+    };
+    let m = compute(
+        &samples,
+        &Judged {
+            max_hr: Some(200.0),
+            ..judged()
+        },
+    );
+    assert_eq!(
+        m.hr_zone_seconds.map(|z| z.to_vec()),
+        Some(vec![1, 1, 1, 1, 2])
+    );
+}
+
+#[test]
+fn a_default_heart_rate_reading_on_a_band_edge_belongs_to_the_band_it_closes() {
+    let samples = Samples {
+        time: vec![0.0],
+        watts: Vec::new(),
+        heart_rate: vec![Some(140.0)],
+        speed: Vec::new(),
+    };
+    let m = compute(
+        &samples,
+        &Judged {
+            max_hr: Some(200.0),
+            ..judged()
+        },
+    );
+    assert_eq!(
+        m.hr_zone_seconds.map(|z| z.to_vec()),
+        Some(vec![0, 1, 0, 0, 0])
+    );
+}
+
+#[test]
+fn hand_set_heart_rate_zones_bin_in_place_of_the_default_bands() {
+    let samples = Samples {
+        time: vec![0.0],
+        watts: Vec::new(),
+        heart_rate: vec![Some(165.0)],
+        speed: Vec::new(),
+    };
+    let m = compute(
+        &samples,
+        &Judged {
+            max_hr: Some(200.0),
+            hr_zone_bpm: vec![120.0, 150.0, 170.0],
+            ..judged()
+        },
+    );
+    assert_eq!(m.hr_zone_seconds.map(|z| z.to_vec()), Some(vec![0, 0, 1]));
+}
+
+#[test]
 fn efficiency_factor_is_normalised_power_over_average_heart_rate() {
     let m = compute(&ride(1200, |_| 200.0, |_| 125.0), &judged());
     near(m.efficiency_factor, 200.0 / 125.0);

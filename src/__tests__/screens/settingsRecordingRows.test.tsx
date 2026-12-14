@@ -73,6 +73,8 @@ jest.mock('@/features/settings', () =>
       RecordingPermissionSection: jest.requireActual(
         '@/features/settings/components/RecordingPermissionSection'
       ).RecordingPermissionSection,
+      useAppStorageBytes: jest.requireActual('@/features/settings/hooks/useAppStorageBytes')
+        .useAppStorageBytes,
       settingsStyles: jest.requireActual('@/features/settings/components/settingsStyles')
         .settingsStyles,
       SettingsCard: jest.requireActual('@/features/settings/components/SettingsCard').SettingsCard,
@@ -103,6 +105,8 @@ jest.mock('@/features/settings', () =>
       EditScreensRow: () => null,
       OfflineRow: jest.requireActual('@/features/settings/components/OfflineRow').OfflineRow,
       RecordingPermissionSection: () => null,
+      useAppStorageBytes: jest.requireActual('@/features/settings/hooks/useAppStorageBytes')
+        .useAppStorageBytes,
       settingsStyles: jest.requireActual('@/features/settings/components/settingsStyles')
         .settingsStyles,
       SettingsCard: jest.requireActual('@/features/settings/components/SettingsCard').SettingsCard,

@@ -2,6 +2,7 @@ import React from 'react';
 import { FlatList, Platform, ScrollView, StyleSheet } from 'react-native';
 import { render } from '@testing-library/react-native';
 
+import { settingsStyles } from '@/features/settings/components/settingsStyles';
 import { headerLargeTitle } from '@/shared/app/screenHeaders';
 import { resetScreenChrome, screenChrome } from '../__shared__/screenChromeHarness';
 
@@ -73,6 +74,16 @@ const SELF_PADDED_ROUTES = [
   'sensor-settings',
 ];
 
+// The gap each screen's own content style sets under its last row. A screen drawn through
+// `SettingsScreen` keeps the settings column's gap below its last card, and that is all.
+const SETTINGS_END_GAP = settingsStyles.scrollContent.paddingBottom;
+const OWN_END_GAP: Record<string, number> = {
+  'detection-settings': SETTINGS_END_GAP,
+  'recording-settings': SETTINGS_END_GAP,
+  'recording-data-fields': 0,
+  'sensor-settings': SETTINGS_END_GAP,
+};
+
 const LARGE_TITLE_ROUTES = [
   'about',
   'account',
@@ -116,7 +127,8 @@ afterEach(() => {
  * screens, where the tab bar does not draw, so there is no bar to clear either.
  *
  * Expected behaviour: rendered on iOS under a bottom safe area, the scroll view lets the system
- * inset its content and adds no bottom padding of its own.
+ * inset its content, and its bottom padding is the gap its own content style sets under the last
+ * row, with neither the safe-area inset nor a tab bar added to it.
  */
 describe('settings screens that pad their own bottom', () => {
   beforeEach(() => resetScreenChrome('selfPadded'));
@@ -133,7 +145,9 @@ describe('settings screens that pad their own bottom', () => {
 
       const scroll = UNSAFE_getAllByType(ScrollView)[0];
       expect(scroll.props.contentInsetAdjustmentBehavior).toBe('automatic');
-      expect(StyleSheet.flatten(scroll.props.contentContainerStyle).paddingBottom ?? 0).toBe(0);
+      expect(StyleSheet.flatten(scroll.props.contentContainerStyle).paddingBottom ?? 0).toBe(
+        OWN_END_GAP[route]
+      );
     }
   );
 });

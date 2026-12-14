@@ -271,6 +271,35 @@ export function check(ctx) {
     if (whole) demand(target, WILDCARD);
   }
 
+  // The function a `jest.mock(X, factory)` call takes, when `node` sits inside it.
+  const mockFactoryOf = (node) => {
+    let fn = node.parent;
+    while (fn && !ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) {
+      if (ts.isSourceFile(fn)) return null;
+      fn = fn.parent;
+    }
+    const mock = fn?.parent;
+    return mock !== undefined &&
+      ts.isCallExpression(mock) &&
+      mock.arguments[1] === fn &&
+      ts.isPropertyAccessExpression(mock.expression) &&
+      mock.expression.name.text === 'mock'
+      ? fn
+      : null;
+  };
+
+  // `jest.mock(X, () => ({ ...jest.requireActual(X), f: jest.fn() }))` and
+  // `jest.mock(X, () => jest.requireActual(X))` forward the module unchanged and override
+  // some names, so the call reads no name of it.
+  const isMockFactoryForward = (parent, use) => {
+    if (!ts.isCallExpression(use) || !ts.isPropertyAccessExpression(use.expression)) return false;
+    if (use.expression.name.text !== 'requireActual') return false;
+    const fn = mockFactoryOf(use);
+    if (!fn) return false;
+    if (ts.isSpreadAssignment(parent)) return parent.expression === use;
+    return fn.body === use || (ts.isReturnStatement(parent) && parent.expression === use);
+  };
+
   // The value a require(), import() or jest.requireActual() call returns demands what is read
   // through it: `.name` on the call, a destructure of it, or a variable it is bound to.
   function demandCallResult(path, sf, call, target) {
@@ -278,6 +307,7 @@ export function check(ctx) {
     while (ts.isAwaitExpression(use.parent) || ts.isParenthesizedExpression(use.parent))
       use = use.parent;
     const parent = use.parent;
+    if (isMockFactoryForward(parent, use)) return;
     if (ts.isPropertyAccessExpression(parent) && parent.expression === use)
       return demand(target, parent.name.text);
     if (ts.isVariableDeclaration(parent) && parent.initializer === use) {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { render, within } from '@testing-library/react-native';
 import { RangeCoverage } from 'veloqrs';
 import { ZoneDistributionChart } from '@/features/stats/components/ZoneDistributionChart';
 import type { ZoneDistribution } from '@/types';
@@ -107,5 +107,17 @@ describe('zone shares', () => {
 
     expect(printedShares(allText(view))).toEqual([34, 33, 33]);
     expect(view.getByTestId('zones-header-title')).toBeTruthy();
+  });
+});
+
+describe('ZoneDistributionChart Show data placement', () => {
+  vaultIt('puts Show data in the chart header beside the period, not under the bars', async () => {
+    const view = await render(
+      <ZoneDistributionChart testID="zones-hr" type="hr" data={ZONES} periodLabel="Last 7 days" />
+    );
+
+    const header = view.getByTestId('zones-hr-header');
+    expect(within(header).getByRole('button', { name: 'charts.showData' })).toBeTruthy();
+    expect(view.getAllByRole('button', { name: 'charts.showData' })).toHaveLength(1);
   });
 });

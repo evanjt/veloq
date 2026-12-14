@@ -14,7 +14,9 @@
 //! The library holds what an athlete loses on a bad upgrade: activities with
 //! tracks and metrics, a renamed auto section with a pinned version, a named
 //! custom section, a custom section retired into the auto one with its
-//! history, a named route group with its matches, and settings. Every id and
+//! history, a named route group with its matches, settings, a pending and an
+//! uploaded recording, a forced section match, a held-back activity, sport
+//! settings, wellness days and strength sets. Every id and
 //! name is invented, since the fixture is committed to a public repository.
 
 use rusqlite::{Connection, params};
@@ -109,6 +111,7 @@ fn store_synced_rows(engine: &mut PersistentEngine, ride: &[GpsPoint], run: &[Gp
             kind: "heartrate".to_string(),
             data: (0..*count).map(|i| Some(120.0 + (i % 40) as f64)).collect(),
             data2: None,
+            lists: None,
         };
         engine
             .store_activity_streams(id, &[heartrate])
@@ -239,6 +242,19 @@ fn main() {
             params![id, percentage],
         )
         .expect("route match");
+    }
+    for sql in [
+        r#"INSERT INTO recordings (id, fit_path, streams_path, activity_type, name, start_time, duration_seconds, distance_meters, elevation_gain, avg_heartrate, paired_event_id, created_at, upload_status, retry_count, last_attempt_at, last_error, intervals_activity_id, engine_activity_id, engine_reconciled, athlete_id, kind, notes, rpe, rpe_sent, upload_in_doubt) VALUES('lib-rec-pending','recordings/lib-rec-pending.fit','recordings/lib-rec-pending.streams','Ride','Garage session',1761350400,1800,14200.5,120.0,138.0,NULL,1761352300,'pending',2,1761352400,'timeout',NULL,NULL,0,'demo','fit','Felt flat',6,0,0)"#,
+        r#"INSERT INTO recordings (id, fit_path, streams_path, activity_type, name, start_time, duration_seconds, distance_meters, elevation_gain, avg_heartrate, paired_event_id, created_at, upload_status, retry_count, last_attempt_at, last_error, intervals_activity_id, engine_activity_id, engine_reconciled, athlete_id, kind, notes, rpe, rpe_sent, upload_in_doubt) VALUES('lib-rec-uploaded','recordings/lib-rec-uploaded.fit',NULL,'Run','Harbour jog',1761436800,2400,6100.0,NULL,151.0,NULL,1761439300,'uploaded',0,1761439400,NULL,'i900001','lib-run-1',1,'demo','fit',NULL,NULL,0,0)"#,
+        r#"INSERT INTO section_forced_matches VALUES('lib-forced-section','lib-ride-2',1761100000)"#,
+        r#"INSERT INTO activity_held_back VALUES('lib-held-1','device','ext-4401')"#,
+        r#"INSERT INTO sport_settings VALUES('current','{"Ride":{"ftp":250,"max_hr":182}}',1761000000)"#,
+        r#"INSERT INTO wellness (date, ctl, atl, ramp_rate, hrv, resting_hr, weight, sleep_secs, sleep_score, soreness, fatigue, stress, mood, motivation, updated_at) VALUES('2025-10-21',42.5,48.0,1.2,61.0,48.0,70.5,27000,82.0,2,3,2,4,4,1761000100)"#,
+        r#"INSERT INTO wellness (date, ctl, atl, ramp_rate, hrv, resting_hr, weight, sleep_secs, sleep_score, soreness, fatigue, stress, mood, motivation, updated_at) VALUES('2025-10-22',42.9,46.5,0.9,63.0,47.0,70.4,28200,85.0,1,2,2,4,5,1761086500)"#,
+        r#"INSERT INTO exercise_sets VALUES('lib-run-1',0,2,15,1,12,40.0,NULL,1761259300)"#,
+        r#"INSERT INTO exercise_sets VALUES('lib-run-1',1,2,15,0,NULL,NULL,60.0,1761259400)"#,
+    ] {
+        raw.execute(sql, []).expect("athlete-made row");
     }
     drop(raw);
 

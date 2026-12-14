@@ -104,7 +104,7 @@ impl PersistentEngine {
             .filter_map(|id| self.resolved_corridor_adoption(id).map(|a| (id, a)))
             .collect();
 
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         for (id, adoption) in &adoptions {
             self.write_corridor_adoption(id, adoption)?;
         }

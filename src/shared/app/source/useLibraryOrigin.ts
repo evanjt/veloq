@@ -1,45 +1,35 @@
 import { useMemo } from 'react';
-import { FfiSourceKind, settings, type FfiLibrarySourceEntry } from 'veloqrs';
+import { settings, type FfiLibrarySourceEntry } from 'veloqrs';
 
+import { useAuthStore } from '@/shared/app/AuthStore';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 
+import { sourceFor } from './index';
+import { libraryOriginOf, type LibraryOrigin } from './libraryOrigin';
 import { useSource } from './useSource';
 
-/**
- * Which accounts feed the open library. Copy that says where activities and
- * figures come from reads this, not the sign-in method: a library can hold
- * imported files beside an intervals.icu account, and a files library has
- * neither.
- */
-export interface LibraryOrigin {
-  /** An intervals.icu account is connected. */
-  intervals: boolean;
-  /** A Garmin account is connected. */
-  garmin: boolean;
-}
-
-/**
- * The origin the engine's source list gives. A list the engine could not give
- * (it is not open) falls back on the session's own source, which is what the
- * library lists once it opens.
- */
-export function libraryOriginOf(
-  sources: readonly FfiLibrarySourceEntry[] | null | undefined,
-  sessionSource: 'intervals' | 'garmin' | 'demo' | 'files' | null
-): LibraryOrigin {
-  if (!sources) {
-    return {
-      intervals: sessionSource === 'intervals' || sessionSource === 'demo',
-      garmin: sessionSource === 'garmin',
-    };
-  }
-  const connected = (kind: FfiSourceKind) => sources.some((s) => s.enabled && s.kind === kind);
-  return { intervals: connected(FfiSourceKind.Intervals), garmin: connected(FfiSourceKind.Garmin) };
-}
+export { libraryOriginOf, type LibraryOrigin } from './libraryOrigin';
 
 export function useLibraryOrigin(): LibraryOrigin {
   const sessionSource = useSource()?.id ?? null;
   const readSources = useEngineRead(['settings', 'activities']);
   const sources = useMemo(() => readSources(() => settings.getLibrarySources()), [readSources]);
   return useMemo(() => libraryOriginOf(sources, sessionSource), [sources, sessionSource]);
+}
+
+/**
+ * The origin read now, outside React, for the insights run that the background task also makes.
+ * It reads the same engine list and the same session as the hook, so the two cannot disagree.
+ */
+export function libraryOriginNow(): LibraryOrigin {
+  const { authMethod, isDemoMode, athleteId } = useAuthStore.getState();
+  const sessionSource = sourceFor({ authMethod, isDemoMode, athleteId })?.id ?? null;
+  let sources: readonly FfiLibrarySourceEntry[] | null = null;
+  try {
+    sources = settings.getLibrarySources() ?? null;
+  } catch {
+    // empty-on-error: a list the engine cannot give falls back on the session, as the hook does.
+    sources = null;
+  }
+  return libraryOriginOf(sources, sessionSource);
 }

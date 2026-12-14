@@ -511,21 +511,23 @@ fn phone_recording(id: &str, status: &str, fit_path: &str) -> FfiRecordingEntry 
 
 fn seed_recorded_ride(engine: &PersistentEngine, entry: &FfiRecordingEntry) {
     let key = entry.engine_activity_id.as_deref().unwrap();
+    // Each recording starts at a time of its own, so none is another's ride.
+    let start = 1_700_000_000 + i64::from(key.bytes().map(u32::from).sum::<u32>()) * 3600;
     engine
         .db
         .execute(
             "INSERT INTO activities
                 (id, sport_type, min_lat, max_lat, min_lng, max_lng, created_at, start_date,
                  name, distance_meters, duration_secs)
-             VALUES (?1, 'Ride', 46.2, 46.3, 7.3, 7.4, 1700000000, 1700000000, 'Lake', 20000, 3600)",
-            [key],
+             VALUES (?1, 'Ride', 46.2, 46.3, 7.3, 7.4, 1700000000, ?2, 'Lake', 20000, 3600)",
+            rusqlite::params![key, start],
         )
         .unwrap();
     engine
         .db
         .execute(
-            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, 1700000000, '{}')",
-            [key],
+            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, ?2, '{}')",
+            rusqlite::params![key, start],
         )
         .unwrap();
     engine.insert_recording(entry).unwrap();
@@ -625,4 +627,80 @@ fn assert_restored_tables(source: &PersistentEngine, target: &PersistentEngine) 
         19
     );
     assert_eq!(count(&target.db, "SELECT COUNT(*) FROM stream_bodies"), 0);
+}
+
+fn strength_rows(db: &Connection) -> Vec<(String, String, i64)> {
+    let mut statement = db
+        .prepare(
+            "SELECT s.id, s.kind, COUNT(h.at) FROM strength_sessions s
+             LEFT JOIN strength_session_heart_rate h ON h.session_id = s.id
+             GROUP BY s.id ORDER BY s.id",
+        )
+        .unwrap();
+    statement
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+/// Scenario: an encrypted export of a library holding a recorded strength
+/// session with its heart rate and a saved workout is imported on a fresh
+/// engine.
+///
+/// Expected behaviour: the sealed record holds the saved workout alone, the
+/// recorded session travels in the activity object beside the packs, and the
+/// import gives back both with every reading.
+#[test]
+fn an_encrypted_export_carries_the_recorded_sessions_beside_the_record_and_restores_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = fresh();
+    source
+        .db
+        .execute_batch(
+            "INSERT INTO strength_sessions (id, kind, created_at) VALUES ('lift', 'finished', 1);
+             INSERT INTO strength_session_heart_rate (session_id, at, bpm)
+                 VALUES ('lift', 1700000000, 98), ('lift', 1700000001, 101);
+             INSERT INTO strength_sessions (id, kind, created_at) VALUES ('plan', 'saved', 1);",
+        )
+        .unwrap();
+    let sealing = sealing();
+    let path = export_sealed(&source, dir.path(), "all.sealed.zip", None, &sealing);
+
+    let names: Vec<String> = entries_of(&path)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let activity = crate::persistence::seal::pack::activity_name(&sealing.key_id);
+    assert!(names.contains(&activity), "no activity object in {names:?}");
+    let prepared = prepare(&path, ArchiveKey::Secret(RECOVERY_KEY.as_bytes())).unwrap();
+    let record = crate::persistence::record_backup::read_record_file(
+        path.to_str().unwrap(),
+        Some(RECOVERY_KEY.as_bytes()),
+    )
+    .unwrap();
+    assert!(
+        !record
+            .payload
+            .entries
+            .iter()
+            .any(|row| row.table == "strength_session_heart_rate"
+                || row.values.get("id").and_then(|v| v.as_str()) == Some("lift")),
+        "the sealed record holds the recorded session"
+    );
+    assert_eq!(prepared.form, ArchiveForm::Encrypted);
+
+    let mut target = fresh();
+    import(
+        &mut target,
+        &path,
+        ArchiveKey::Secret(RECOVERY_KEY.as_bytes()),
+    );
+    assert_eq!(
+        strength_rows(&target.db),
+        vec![
+            ("lift".to_string(), "finished".to_string(), 2),
+            ("plan".to_string(), "saved".to_string(), 0),
+        ]
+    );
 }

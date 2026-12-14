@@ -11,7 +11,7 @@ import {
   copyFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { gitFreeEnv, runGit } from '../__shared__/gitFixture';
 
 const REPO = join(__dirname, '../../..');
@@ -1023,7 +1023,7 @@ vaultDescribe('ratchetBaselineMerge', () => {
         readFileSync(join(REPORatchetBaselineMerge, '.gitattributes'))
       );
       const write = (body: object) => {
-        mkdirSync(join(root, 'scripts'), { recursive: true });
+        mkdirSync(dirname(join(root, BASELINE)), { recursive: true });
         writeFileSync(join(root, BASELINE), `${JSON.stringify(body, null, 2)}\n`);
       };
       write({ alpha: { 'a.tsx': 5, 'b.tsx': 4 } });
@@ -1076,6 +1076,7 @@ vaultDescribe('ratchetBaselineMerge', () => {
       'scripts/baselines/rgba-baseline.json',
       'scripts/baselines/roleless-pressable-baseline.json',
       'scripts/baselines/row-chevron-baseline.json',
+      'scripts/baselines/rust-file-size-baseline.json',
       'scripts/baselines/settings-card-baseline.json',
       'scripts/baselines/shared-feature-imports-baseline.json',
       'scripts/baselines/single-line-text-baseline.json',
@@ -1116,9 +1117,9 @@ vaultDescribe('ratchetBaselineMerge', () => {
     });
 
     vaultIt('names every baseline on disk in one of the two lists', () => {
-      const onDisk = readdirSync(join(REPO, 'scripts'))
+      const onDisk = readdirSync(join(REPO, 'scripts/baselines'))
         .filter((name) => name.endsWith('-baseline.json'))
-        .map((name) => `scripts/${name}`)
+        .map((name) => `scripts/baselines/${name}`)
         .sort();
 
       expect(onDisk).toEqual([...LOWER_ONLY, ...NOT_LOWER_ONLY].sort());

@@ -22,7 +22,6 @@ import { handleAppBackground } from '@/shared/app/appBackground';
 import { useAppOrientation } from '@/shared/app/appOrientation';
 import { refreshSampleWidgets } from '@/features/home';
 import { useInteractionPacing } from '@/shared/app/useInteractionPacing';
-import { useFormPreferenceAtLaunch } from '@/shared/app/useFormPreferenceAtLaunch';
 import {
   isHeatmapEnabled,
   registerMapSurfaceReclaimer,
@@ -105,7 +104,6 @@ import {
   restoreGarminKey,
   remoteLink,
   RemoteLinkBanner,
-  useExperimental,
 } from '@/features/settings';
 import { sourceFor } from '@/shared/app/source';
 import { takePostEntryRoute } from '@/shared/app/postEntryRoute';
@@ -114,7 +112,6 @@ import { engineErrorTag } from '@/shared/native/engineError';
 import { reconsiderFallback } from '@/shared/native/eventFallback';
 import { pullGarminNow } from '@/shared/native/garminPull';
 import { pullHealthConnect } from '@/features/health';
-import { readLibraryCount } from '@/shared/native/libraryCount';
 import {
   runEngineInit,
   startEngineInitRun,
@@ -127,7 +124,6 @@ import {
   wipeLibrary,
 } from '@/shared/storage';
 import {
-  promptAccountMismatch,
   launchIdentityAction,
   completeLaunchIdentity,
   getCachedAthleteId,
@@ -364,12 +360,11 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             // An older build's unowned crash backup goes to whoever this library
             // belongs to, read before the identity check below can wipe it.
             await adoptOwnerlessRecordingBackup(getCachedAthleteId);
-            // The same for the rides an older build kept in AsyncStorage.
-            await adoptOwnerlessRecordings(getCachedAthleteId);
-            // Engine holds at most one identity's data at a time. If the cached
-            // __athlete_id setting belongs to someone else (different real
-            // account, or demo data left over after a force-quit), wipe and
-            // re-init so the new identity starts from a clean slate.
+            // The rides an older build kept in AsyncStorage join the library.
+            await adoptOwnerlessRecordings();
+            // A library another real account last synced for is kept whole.
+            // Demo data left over after a force-quit is wiped and re-opened so
+            // the new identity starts from a clean slate.
             // A failed read is not an absent identity: proceeding on it would sync
             // one athlete's credentials into a library that may be another's.
             let cachedAthleteId: string | undefined;
@@ -379,27 +374,13 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
               return 'failed';
             }
             const credentialsAthleteId = useAuthStore.getState().athleteId;
-            const activityCount = readLibraryCount(engine);
-            const action = launchIdentityAction(
-              cachedAthleteId,
-              credentialsAthleteId,
-              activityCount
-            );
+            const action = launchIdentityAction(cachedAthleteId, credentialsAthleteId);
             if (action !== 'proceed' && __DEV__) {
               log.log(
                 `[Engine] Identity mismatch (cached=${cachedAthleteId}, credentials=${credentialsAthleteId}), ${action}`
               );
             }
-            // A restored library is the athlete's only copy, so it is never
-            // wiped without being asked, and nothing launch does runs until the
-            // question is answered. An empty engine has nothing to ask about and
-            // takes the new identity as it stands.
             const settled = await completeLaunchIdentity(action, {
-              // An adopted library keeps every row and takes the signed-in
-              // athlete's identity before the launch sync runs under it.
-              adopt: () => {
-                nameLibrary(credentialsAthleteId as string).catch(() => {});
-              },
               // The wipe runs on a Rust thread, so the re-open has to follow it
               // rather than race it. It takes the other athlete's files with
               // the tables, the decisions zip among them.
@@ -416,20 +397,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                 if (opened) captureQuarantineReport();
                 return opened;
               },
-              ask: () =>
-                promptAccountMismatch({
-                  storedAthleteId: cachedAthleteId as string,
-                  credentialsAthleteId: credentialsAthleteId as string,
-                  activityCount,
-                }),
               // A wipe took the cached id with it, so only an identity that
               // was already settled has one left to seed the mirror from.
               proceed: () => afterInit(action === 'proceed' ? cachedAthleteId : undefined),
             });
-            // `ask-first` is waiting on the athlete rather than failing, and
-            // everything else that did not settle failed to re-open, which is
-            // the same condition the retry is for.
-            if (action === 'ask-first') return 'waiting';
             if (settled) return 'settled';
           }
           if (__DEV__) {
@@ -614,8 +585,6 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
 function RootStack({ children }: { children: React.ReactNode }) {
   const headerOptions = useStackHeaderOptions();
-  // The form flag lives on the athlete profile, and Home and the widget need it before any screen reads that.
-  useFormPreferenceAtLaunch();
   return (
     <Stack
       screenLayout={rootScreenLayout}
@@ -709,12 +678,6 @@ export default function RootLayout() {
     if (engineReadyNonce === 0 || AppState.currentState !== 'active') return;
     remoteLink.foreground();
   }, [engineReadyNonce]);
-
-  // Turning the remote link's switch on or off joins or leaves its rooms at once.
-  const remoteLinkOn = useExperimental('remoteLink');
-  useEffect(() => {
-    remoteLink.refresh();
-  }, [remoteLinkOn]);
 
   // Re-register push token on app open (refreshes TTL on server)
   // Also retry any failed unregister from a previous session

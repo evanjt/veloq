@@ -48,7 +48,6 @@ import { getMapCameraState, saveMapCameraState } from '@/features/maps/lib/stora
 import { useSensorStore } from '@/features/sensors/store';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
 import { resolveIsMetric, useUnitPreference } from '@/shared/app/UnitPreferenceStore';
-import { formAsPercent, useFormPreference } from '@/shared/app/FormPreferenceStore';
 import deviceWriteSites from '@/__tests__/__shared__/deviceWriteSites.json';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -1076,7 +1075,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['recordings'],
     where: 'Documents/garmin-swap/',
-    writers: [`${RUST}/net/garmin_swap.rs`],
+    writers: [`${RUST}/net/garmin_swap.rs`, `${RUST}/atomic_file.rs`],
     holds:
       "the file intervals.icu held for an activity before the athlete swapped Garmin's file in, named by the activity's id, which Undo posts back, and the file a swap or an undo is sending until the request ends",
     kept: "a copy of an athlete's own activity file that exists only to restore it, kept beside the recordings by the same decision, and an activity id belongs to one athlete",
@@ -1084,7 +1083,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['recordings'],
     where:
-      'Documents/recording_backup.json and recording_backup_<athlete>.json, their .tmp siblings, and the AsyncStorage ownerless_recording_backup_settled marker and ownerless_recording_backup_pending_athlete key',
+      'Documents/recording_backup.json and recording_backup_<athlete>.json, the .interrupted copies of earlier rides set aside beside them, which an adopting athlete takes over, their .tmp siblings, and the AsyncStorage ownerless_recording_backup_settled marker and ownerless_recording_backup_pending_athlete key',
     writers: [
       'src/features/recording/lib/storage/recordingBackup.ts',
       'src/shared/native/replaceFile.ts',
@@ -1316,7 +1315,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
     confirm: [],
     where: 'veloq-insights-fingerprint',
     writers: [
-      'src/features/insights/lib/fingerprintStore.ts',
+      'src/features/insights/lib/insightFingerprint.ts',
       'src/shared/storage/migrateSettingsToSqlite.ts',
     ],
     holds: 'the insight ids the athlete has already been shown',
@@ -1567,13 +1566,15 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where:
-      'device preferences: units, language, theme, sport, wellness smoothing, dashboard, map, routes, heatmap, tiles, debug, experimental, support, what is new, the tour offer and the sections-changed answer, days of use',
+      'device preferences: units, language, theme, sport, wellness smoothing, form display, computed fitness figures, dashboard, map, routes, heatmap, tiles, debug, experimental, support, what is new, the tour offer and the sections-changed answer, days of use',
     writers: [
       'src/shared/app/UnitPreferenceStore.ts',
       'src/shared/app/LanguageStore.ts',
       'src/shared/app/ThemeProvider.ts',
       'src/features/fitness/stores/SportPreferenceStore.ts',
       'src/features/fitness/lib/wellnessSmoothingPreference.ts',
+      'src/features/settings/hooks/useFormDisplay.ts',
+      'src/features/settings/hooks/useComputedFigures.ts',
       'src/features/maps/stores/HeatmapPreferenceStore.ts',
       'src/features/maps/lib/storage/tileCacheSettings.ts',
       'src/features/routes/stores/RouteSettingsStore.ts',
@@ -2623,32 +2624,24 @@ describe('backup.wipeLibraryForgetsTheBackupCarrier', () => {
       ).toEqual(['b1']);
     });
 
-    it("forgets the units and form denominator lifted off the previous athlete's profile", async () => {
+    it("forgets the units resolved from the previous athlete's profile", async () => {
       // The device locale is the mocked en-US, so the locale's answer is imperial
       // and the profile's is metric.
-      useUnitPreference.setState({ unitPreference: 'auto' });
-      useUnitPreference.getState().setIntervalsPreferences({
-        measurementPreference: 'meters',
+      useUnitPreference.setState({
+        unitPreference: 'auto',
+        resolvedUnitSystem: { system: 'metric', decidedBy: 'intervals.icu' },
       });
-      useFormPreference.getState().setFormAsPercent(true);
-      await new Promise((resolve) => setTimeout(resolve, 0));
       expect(resolveIsMetric()).toBe(true);
-      expect(mockSettings.get('veloq-resolved-unit-system')).toBe('metric');
 
       await wipeLibrary();
 
-      expect(useUnitPreference.getState().intervalsPreferences).toBeNull();
+      expect(useUnitPreference.getState().resolvedUnitSystem).toBeNull();
       expect(resolveIsMetric()).toBe(false);
-      expect(mockSettings.get('veloq-resolved-unit-system')).toBe('imperial');
-      expect(useFormPreference.getState().formAsPercent).toBeNull();
-      expect(formAsPercent()).toBe(false);
+      expect(mockSettings.get('veloq-device-unit-system')).toBe('imperial');
     });
 
     it('keeps the units the athlete chose on this device', async () => {
       useUnitPreference.setState({ unitPreference: 'metric' });
-      useUnitPreference.getState().setIntervalsPreferences({
-        measurementPreference: 'feet',
-      });
 
       await wipeLibrary();
 
@@ -2864,5 +2857,25 @@ describe('legacyRecordConversion', () => {
         );
       }
     );
+  });
+});
+
+describe('settings registry', () => {
+  const { SETTINGS_REGISTRY } = require('@/shared/storage/settingsRegistry');
+  const { PREFERENCE_KEYS } = require('@/shared/storage/migrateSettingsToSqlite');
+  const { storeInitialisers } = require('@/features/settings/lib/backup/backup');
+
+  it('names a reload the restore table holds for every key that has a store', () => {
+    const names = new Set<string>(storeInitialisers().map(([name]: [string]) => name));
+    const missing = SETTINGS_REGISTRY.filter(
+      (e: { reload: string }) =>
+        e.reload !== 'signal' && e.reload !== 'onDemand' && !names.has(e.reload)
+    ).map((e: { key: string }) => e.key);
+    expect(missing).toEqual([]);
+  });
+
+  it('lists exactly the keys the settings migration copies', () => {
+    const registry = SETTINGS_REGISTRY.map((e: { key: string }) => e.key).sort();
+    expect(registry).toEqual([...PREFERENCE_KEYS].sort());
   });
 });

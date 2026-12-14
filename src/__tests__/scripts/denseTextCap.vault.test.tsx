@@ -33,7 +33,7 @@ import type { WellnessData } from '@/types';
 
 /**
  * The surfaces that cannot reflow, named rather than felt: the stats grids,
- * the metric chip rows, the chips and pills, the chart axis labels, the tab bar, the live
+ * the metric chip rows, the chips and pills, the chart axis labels, the card title above them, the tab bar, the live
  * recording timer and unlock track, and the activity section card's rows beside their plot. A file added here is a claim that its
  * layout breaks at 200 per cent, and a file that reaches for the cap without
  * being here fails this suite.
@@ -311,7 +311,7 @@ describe('the dense text cap', () => {
       // spacing, which leaves the text scale alone.
       .filter(capsText)
       // The cap's own modules: where it is defined, re-exported, read as the
-      // large-text threshold, and read as one of the gallery's capture scales,
+      // large-text threshold, read as the axis label width bound, and read as one of the gallery's capture scales,
       // none of which draws text under it.
       .filter(
         (f) =>
@@ -321,6 +321,7 @@ describe('the dense text cap', () => {
             'src/shared/ui/index.ts',
             'src/shared/ui/useLargeText.ts',
             'src/shared/gallery/captureMatrix.ts',
+            'src/shared/charts/axisLabels.ts',
           ].includes(f)
       )
       .sort();

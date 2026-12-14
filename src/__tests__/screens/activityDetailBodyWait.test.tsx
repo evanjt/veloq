@@ -11,6 +11,7 @@
 
 import { activityDetailRead as mockActivityDetailRead } from '../__shared__/activityDetailBundle';
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 import { getHeaderTitle } from 'expo-router/build/react-navigation/elements/Header/getHeaderTitle';
 
@@ -298,9 +299,16 @@ describe('activity detail for an activity that is not stored', () => {
         const { toJSON, unmount } = await render(<ActivityDetailScreen />);
 
         expect(lastHeaderOptions()).toMatchObject({ headerTransparent: false });
-        const root = toJSON() as { props: { testID?: string }; children: unknown[] };
+        type Node = { props: { testID?: string; style?: unknown } };
+        const root = toJSON() as Node & { children: Node[] };
         expect(root.props.testID).toBe('activity-detail-screen');
-        expect(root.children).toHaveLength(1);
+        expect(StyleSheet.flatten(root.props.style as never).paddingTop).toBeUndefined();
+        // The one state, set a third of the way down by flex alone: whatever else the column
+        // holds takes a share of the free height and no fixed height that clears a header.
+        expect(root.children.filter((child) => child.props.testID)).toHaveLength(1);
+        for (const share of root.children.filter((child) => !child.props.testID)) {
+          expect(Object.keys(StyleSheet.flatten(share.props.style as never))).toEqual(['flex']);
+        }
         await unmount();
       }
     }

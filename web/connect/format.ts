@@ -173,6 +173,7 @@ export function dayTextOf(day: string): string {
 let calendarFormats: {
   locale: string;
   month: Intl.DateTimeFormat;
+  monthShort: Intl.DateTimeFormat;
   weekday: Intl.DateTimeFormat;
   weekdayLong: Intl.DateTimeFormat;
 } | null = null;
@@ -183,6 +184,11 @@ function calendarFormatsNow() {
     calendarFormats = {
       locale,
       month: new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+      monthShort: new Intl.DateTimeFormat(locale, {
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }),
       weekday: new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }),
       weekdayLong: new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }),
     };
@@ -195,6 +201,11 @@ const utcDay = (day: string) => new Date(`${day.slice(0, 10)}T00:00:00Z`);
 /** The month a `YYYY-MM-DD` day falls in, as a heading in the page locale: `October 2026`. */
 export function monthTitleOf(day: string): string {
   return calendarFormatsNow().month.format(utcDay(day));
+}
+
+/** A wall-clock second as its calendar month in the page locale, short: `Oct 2026`. */
+export function monthText(seconds: number): string {
+  return calendarFormatsNow().monthShort.format(new Date(seconds * 1000));
 }
 
 /** The weekday of a `YYYY-MM-DD` day in the page locale, short (`Mon`) or long (`Monday`). */

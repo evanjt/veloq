@@ -215,21 +215,23 @@ fn test_get_activities_needing_time_streams_skips_unsent_local_recording() {
         seed_activity(&engine, id, Some(40));
         seed_portion(&engine, id, None);
     }
-    engine
-        .db
-        .execute(
-            "UPDATE activities SET intervals_id = 'i200' WHERE id = 'local-recording-sent'",
-            [],
-        )
+    crate::persistence::ride_sources::link_intervals(&engine.db, "local-recording-sent", "i200", 0)
         .unwrap();
     engine
         .db
         .execute(
-            "INSERT INTO activity_bodies (activity_id, date, raw, updated_at, intervals_id)
-             VALUES ('local-recording-body-sent', 1700300000, '{}', 0, 'i300')",
+            "INSERT INTO activity_bodies (activity_id, date, raw, updated_at)
+             VALUES ('local-recording-body-sent', 1700300000, '{}', 0)",
             [],
         )
         .unwrap();
+    crate::persistence::ride_sources::link_intervals(
+        &engine.db,
+        "local-recording-body-sent",
+        "i300",
+        0,
+    )
+    .unwrap();
 
     let mut actual = engine.get_activities_needing_time_streams();
     actual.sort();

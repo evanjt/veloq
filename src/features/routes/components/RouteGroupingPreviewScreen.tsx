@@ -116,6 +116,8 @@ function readRoutes(): RoutesRead {
         onlyUnaccepted: false,
         recentRecordDays: 0,
         recentRecordMinOutings: 0,
+        onlyWellnessLinks: false,
+        markWellnessLinks: false,
       },
       userLat: Number.NaN,
       userLng: Number.NaN,

@@ -300,6 +300,12 @@ describe('InsightfulStats', () => {
         expect((await heartRateCard(185, FfiMaxHrSource.ActivityZones)).context).toBe(
           'activity.stats.percentOfMaxHR:{"percent":"92%"}'
         );
+        expect((await heartRateCard(172, FfiMaxHrSource.AthleteSet)).context).toBe(
+          'activity.stats.percentOfMaxHR:{"percent":"99%"}'
+        );
+        expect((await heartRateCard(176, FfiMaxHrSource.File)).context).toBe(
+          'activity.stats.percentOfMaxHR:{"percent":"97%"}'
+        );
       });
 
       it('names the default and grades nothing against it', async () => {

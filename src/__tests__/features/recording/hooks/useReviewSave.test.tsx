@@ -881,15 +881,22 @@ describe('useReviewSave', () => {
           const saved = mockSaveRecording.mock.calls[0][0];
           const expectedStart = startTime ?? Date.UTC(2026, 8, 24, 1);
           expect(saved.startTime).toBe(expectedStart);
-          expect(saved.manualBody.start_date_local).not.toMatch(/Z$|[+-]\d{2}:\d{2}$/);
-          expect(saved.manualBody.start_date_local).toBe(
+          expect(saved.manualEntry.startTime).toBe(expectedStart);
+          // The engine posts the start shifted by this offset, which is the
+          // wall clock the provisional activity shows.
+          const wallClock = new Date(
+            saved.manualEntry.startTime + saved.manualEntry.utcOffsetSeconds * 1000
+          )
+            .toISOString()
+            .slice(0, 19);
+          expect(wallClock).toBe(
             buildProvisionalBody(saved as RecordingLibraryEntry, 'local-manual').start_date_local
           );
           expect(mockWriteProvisional).toHaveBeenCalledWith(
             expect.objectContaining({ startTime: expectedStart })
           );
           if (startTime === new Date(2026, 8, 23, 7, 30).getTime()) {
-            expect(saved.manualBody.start_date_local).toBe('2026-09-23T07:30:00');
+            expect(wallClock).toBe('2026-09-23T07:30:00');
           }
         }
       );
@@ -1311,7 +1318,7 @@ describe('useReviewSave', () => {
         expect(uploadRecordingNow).toHaveBeenCalledWith('rec-man-1');
         expect(saveRecording).toHaveBeenCalledWith(
           expect.objectContaining({
-            manualBody: expect.objectContaining({ name: 'Turbo session', elapsed_time: 2700 }),
+            manualEntry: expect.objectContaining({ name: 'Turbo session', elapsedSeconds: 2700 }),
             uploadStatus: 'pending',
           })
         );

@@ -49,23 +49,26 @@ export async function addActivities(
 }
 
 /**
- * Store the track, feed body and metrics together, or leave none of them. The
- * track is read from the FIT at `fitPath` inside Rust, so no position crosses
- * this boundary. A manual entry passes no path and gets a row with no track.
+ * Store the track, feed body and metrics together, or leave none of them, and
+ * answer the key the ride is stored under. The track is read from the FIT at
+ * `fitPath` inside Rust, so no position crosses this boundary. A manual entry
+ * passes no path and gets a row with no track. A ride another source already
+ * stored is joined to that row, whose key is the answer. Null when the engine
+ * is closed.
  */
 export async function saveProvisionalActivity(
   host: DelegateHost,
   activityId: string,
   fitPath: string | undefined,
   body: FfiActivityBody
-): Promise<boolean> {
-  if (!host.ready) return false;
+): Promise<string | null> {
+  if (!host.ready) return null;
   validateId(activityId, 'activity ID');
-  await host.timed('saveProvisionalActivity', () =>
+  const stored = await host.timed('saveProvisionalActivity', () =>
     host.engine.activities().saveProvisional(activityId, fitPath, body)
   );
   host.notifyAll('activities', 'groups');
-  return true;
+  return stored;
 }
 
 /** A recording always returns to the same local activity on a save retry. */

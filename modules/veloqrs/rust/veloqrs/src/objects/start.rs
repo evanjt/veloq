@@ -7,6 +7,40 @@
 //! a reconnect, a foreground, a settled sync. This carries the reason, and with
 //! it the only thing a caller actually needs, whether waiting changes anything.
 
+use crate::persistence::library::sources::FfiSourceKind;
+
+/// Why a download cannot start with no intervals.icu session, from the sources
+/// the library has connected.
+///
+/// Only intervals.icu refills a ride, so a library with it connected is not
+/// set up until it signs in: sign-in would let the download run. A library
+/// without it has nothing owed, because its tracks came with the files, the
+/// Garmin originals or the phone, and a library with no source has no rides.
+pub(crate) fn refusal_without_session(connected: &[FfiSourceKind]) -> FfiStartOutcome {
+    if connected.contains(&FfiSourceKind::Intervals) {
+        FfiStartOutcome::NotConfigured
+    } else {
+        FfiStartOutcome::NotOwed
+    }
+}
+
+/// `refusal_without_session` over the library's connected sources. An engine
+/// that cannot be read is not open yet.
+pub(crate) fn refusal_without_session_now() -> FfiStartOutcome {
+    let connected = crate::error::with_reader(|conn| {
+        crate::persistence::library::sources::list(conn).map(|rows| {
+            rows.into_iter()
+                .filter(|source| source.enabled)
+                .map(|source| source.kind)
+                .collect::<Vec<_>>()
+        })
+    });
+    match connected {
+        Ok(Ok(kinds)) => refusal_without_session(&kinds),
+        _ => FfiStartOutcome::NotReady,
+    }
+}
+
 /// Why a start was refused, or that it was not refused at all.
 ///
 /// The wire carries the variant's position, so the order here is the contract:
@@ -111,6 +145,51 @@ impl FfiStartOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_library_with_only_files_or_health_owes_nothing_without_a_session() {
+        assert_eq!(
+            refusal_without_session(&[FfiSourceKind::Files]),
+            FfiStartOutcome::NotOwed
+        );
+        assert_eq!(
+            refusal_without_session(&[FfiSourceKind::Phone, FfiSourceKind::HealthConnect]),
+            FfiStartOutcome::NotOwed
+        );
+        assert_eq!(
+            refusal_without_session(&[FfiSourceKind::AppleHealth]),
+            FfiStartOutcome::NotOwed
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_garmin_library_owes_nothing_without_a_session() {
+        assert_eq!(
+            refusal_without_session(&[FfiSourceKind::Garmin]),
+            FfiStartOutcome::NotOwed
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn an_intervals_library_without_a_credential_is_not_configured() {
+        assert_eq!(
+            refusal_without_session(&[FfiSourceKind::Intervals]),
+            FfiStartOutcome::NotConfigured
+        );
+        assert_eq!(
+            refusal_without_session(&[FfiSourceKind::Garmin, FfiSourceKind::Intervals]),
+            FfiStartOutcome::NotConfigured
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_library_with_no_source_owes_nothing_without_a_session() {
+        assert_eq!(refusal_without_session(&[]), FfiStartOutcome::NotOwed);
+    }
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]

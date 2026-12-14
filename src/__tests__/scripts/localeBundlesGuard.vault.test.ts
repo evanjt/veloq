@@ -80,6 +80,45 @@ describe('the locale bundle guard', () => {
     expect(check().status).toBe(0);
   });
 
+  describe('an ordinal count', () => {
+    const english = {
+      kiln: {
+        ...ENGLISH.kiln,
+        place_ordinal_one: '{{count}}st',
+        place_ordinal_two: '{{count}}nd',
+        place_ordinal_few: '{{count}}rd',
+        place_ordinal_other: '{{count}}th',
+      },
+    };
+
+    it('asks a language for the forms its ordinal rules select, not its cardinal ones', () => {
+      const result = check({
+        'en-GB': english,
+        fr: {
+          kiln: {
+            ...FRENCH.kiln,
+            place_ordinal_one: '{{count}}er',
+            place_ordinal_other: '{{count}}e',
+          },
+        },
+        pl: { kiln: { ...POLISH.kiln, place_ordinal_other: '{{count}}.' } },
+        ja: { kiln: { ...JAPANESE.kiln, place_ordinal_other: '{{count}}位' } },
+      });
+      expect(result.status).toBe(0);
+    });
+
+    it('refuses a language missing an ordinal form its rules select', () => {
+      const result = check({
+        'en-GB': english,
+        fr: { kiln: { ...FRENCH.kiln, place_ordinal_other: '{{count}}e' } },
+        pl: { kiln: { ...POLISH.kiln, place_ordinal_other: '{{count}}.' } },
+        ja: { kiln: { ...JAPANESE.kiln, place_ordinal_other: '{{count}}位' } },
+      });
+      expect(result.status).toBe(1);
+      expect(result.output).toContain('fr: kiln.place_ordinal_one is missing');
+    });
+  });
+
   it('refuses a translation that drops {{count}}', () => {
     const result = check({
       fr: { kiln: { ...FRENCH.kiln, loaded_other: 'Plusieurs pots chargés' } },
@@ -108,6 +147,41 @@ describe('the locale bundle guard', () => {
     });
     expect(result.status).toBe(1);
     expect(result.output).toContain('pl: kiln.loaded_few drops {{count}}');
+  });
+
+  describe('ordinal forms', () => {
+    const withRank = (bundle: { kiln: object }, forms: Record<string, string>) => ({
+      kiln: { ...bundle.kiln, ...forms },
+    });
+    const english = withRank(ENGLISH, {
+      rank_ordinal_one: '{{count}}st',
+      rank_ordinal_two: '{{count}}nd',
+      rank_ordinal_few: '{{count}}rd',
+      rank_ordinal_other: '{{count}}th',
+    });
+
+    it('holds a language to its own ordinal categories, not its cardinal ones', () => {
+      const result = check({
+        'en-GB': english,
+        fr: withRank(FRENCH, { rank_ordinal_one: '{{count}}er', rank_ordinal_other: '{{count}}e' }),
+        pl: withRank(POLISH, { rank_ordinal_other: '{{count}}.' }),
+        ja: withRank(JAPANESE, { rank_ordinal_other: '{{count}}番目' }),
+      });
+      expect(result.output).toContain('placeholders and plural forms hold');
+      expect(result.status).toBe(0);
+    });
+
+    it('refuses a locale missing an ordinal category its numbers select', () => {
+      const result = check({
+        'en-GB': english,
+        fr: withRank(FRENCH, { rank_ordinal_other: '{{count}}e' }),
+        pl: withRank(POLISH, { rank_ordinal_other: '{{count}}.' }),
+        ja: withRank(JAPANESE, { rank_ordinal_other: '{{count}}番目' }),
+      });
+      expect(result.status).toBe(1);
+      expect(result.output).toContain('fr: kiln.rank_ordinal_one is missing');
+      expect(result.output).not.toContain('pl: kiln.rank_ordinal');
+    });
   });
 
   it('refuses a placeholder the reference never passes', () => {

@@ -7,7 +7,7 @@
  * references downstream.
  */
 
-import { renderHook } from '@testing-library/react-native';
+import { act, renderHook } from '@testing-library/react-native';
 
 import { useSectionMatches } from '@/features/routes/hooks/useSectionMatches';
 import { useSectionOverlays } from '@/features/activity/hooks/useSectionOverlays';
@@ -326,5 +326,71 @@ describe('section detail traces', () => {
     expect(result.current.allActivityTraces).not.toBe(first);
     expect(result.current.allActivityTraces?.['act-2']).toHaveLength(2);
     expect(mockDecodeCoords).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('section detail read shared across mounted readers', () => {
+  function emitterEngine(read: jest.Mock) {
+    const listeners = new Map<string, Set<() => void>>();
+    return {
+      emit: (event: string) => listeners.get(event)?.forEach((cb) => cb()),
+      engine: {
+        getSectionDetailData: read,
+        subscribe: (event: string, cb: () => void) => {
+          if (!listeners.has(event)) listeners.set(event, new Set());
+          listeners.get(event)?.add(cb);
+          return () => listeners.get(event)?.delete(cb);
+        },
+      },
+    };
+  }
+
+  const bundle = (n: number) => ({
+    activityCount: n,
+    section: { id: 's1' },
+    mapSignatures: [],
+    history: [{ id: n }],
+    geometryVersions: [],
+    pinnedVersion: null,
+  });
+
+  it('reads the engine once per sections event however many readers are mounted', async () => {
+    let n = 0;
+    const read = jest.fn(() => bundle(++n));
+    const { emit, engine } = emitterEngine(read);
+    (getEngine as jest.Mock).mockReturnValue(engine);
+
+    const first = await renderHook(() => useSectionDetailData('s1', 0));
+    const second = await renderHook(() => useSectionDetailData('s1', 0));
+    const third = await renderHook(() => useSectionDetailData('s1', 0));
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await act(async () => emit('sections'));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(first.result.current.data?.activityCount).toBe(2);
+    expect(second.result.current.data).toBe(first.result.current.data);
+    expect(third.result.current.data).toBe(first.result.current.data);
+  });
+
+  it('reads again for a reader whose own refresh key moved', async () => {
+    const read = jest.fn(() => bundle(1));
+    const { engine } = emitterEngine(read);
+    (getEngine as jest.Mock).mockReturnValue(engine);
+
+    await renderHook(() => useSectionDetailData('s1', 0));
+    await renderHook(() => useSectionDetailData('s1', 1));
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('hands every reader the ledger slice of the bundle as one memoised value', async () => {
+    const read = jest.fn(() => bundle(1));
+    const { engine } = emitterEngine(read);
+    (getEngine as jest.Mock).mockReturnValue(engine);
+
+    const { result, rerender } = await renderHook(() => useSectionDetailData('s1', 0));
+    const ledger = result.current.ledger;
+    expect(ledger).toEqual({ history: [{ id: 1 }], geometryVersions: [], pinnedVersion: null });
+    await rerender({});
+    expect(result.current.ledger).toBe(ledger);
   });
 });

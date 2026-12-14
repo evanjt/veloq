@@ -3,7 +3,7 @@ import type { FfiSectionBestEffort, FfiSectionChartPoint } from 'veloqrs';
 import type { ChartDirection } from './scatterData';
 
 /** The effort the card has selected: its activity, and the lap when one ride ran the section twice. */
-export interface SelectedEffort {
+interface SelectedEffort {
   activityId: string;
   lapId?: string | undefined;
 }

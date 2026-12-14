@@ -205,7 +205,7 @@ export function pickedSideOf(
 }
 
 /** The experimental panels the phone has turned on. */
-export type PanelSwitches = { efficiency: boolean; correlations: boolean };
+export type PanelSwitches = { correlations: boolean };
 
 export type YearRow = {
   year: number;
@@ -233,21 +233,34 @@ export type MoverRow = {
   fasterWhen: string | null;
   /** The largest pair count in this row's direction. */
   largestN: number;
+  /** The engine's reading of the row: `mover`, `too_few_to_tell`, `no_clear_link` or `none`. */
+  reading: string;
+  /** Attempts a moderate link would still need, for a `too_few_to_tell` row. */
+  attemptsNeeded: number | null;
+  /** A mover that did not hold after adjusting for the family. */
+  demoted: boolean;
   n: number;
   figures: { r: number; n: number; low: number; high: number } | null;
 };
 
+/** The efficiency trend as the engine sent it: its load, its change and interval, and its effort counts. */
 export type EfficiencyRow = {
   sportType: string;
-  direction: NonNullable<Performance['efficiencyTrend']>['direction'];
+  /** The pace the efforts are moved to, in seconds per kilometre, for a trend matched on pace. */
+  referencePaceSecsPerKm: number | null;
+  /** The power the efforts are moved to, for a trend matched on power. */
+  referencePowerWatts: number | null;
   hrChangeBpm: number;
+  hrChangeIntervalBpm: number;
   effortCount: number;
+  /** Efforts still missing before a change is stated, 0 from eight. */
+  effortsNeeded: number;
 };
 
 /**
  * What the detail pages draw below the chart, placed from the read as it came. The years keep the
- * summary's order, the splits and movers are the direction on view's, and each experimental panel
- * is null while its switch is off.
+ * summary's order, the splits and movers are the direction on view's, and the efficiency panel
+ * is null with no trend, and the movers panel is null while its switch is off.
  */
 export function panelsOf(
   performance: Performance,
@@ -308,19 +321,25 @@ export function panelsOf(
             strength: row.strength,
             fasterWhen: row.fasterWhen,
             largestN: row.largestN,
+            reading: row.reading,
+            attemptsNeeded: row.attemptsNeeded,
+            demoted: row.demoted,
             n,
             figures,
           };
         })
     : null;
 
-  const trend = on.efficiency ? performance.efficiencyTrend : null;
+  const trend = performance.efficiencyTrend;
   const efficiency = trend
     ? {
         sportType: trend.sportType,
-        direction: trend.direction,
+        referencePaceSecsPerKm: trend.referencePaceSecsPerKm,
+        referencePowerWatts: trend.referencePowerWatts,
         hrChangeBpm: trend.hrChangeBpm,
+        hrChangeIntervalBpm: trend.hrChangeIntervalBpm,
         effortCount: trend.effortCount,
+        effortsNeeded: trend.effortsNeeded,
       }
     : null;
   return { years, splits, movesWith, efficiency };

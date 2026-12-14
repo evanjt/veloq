@@ -113,11 +113,22 @@ pub fn garmin_import_id(source: Option<&str>, external_id: Option<&str>) -> Opti
     external.parse::<i64>().ok().filter(|id| *id > 0)
 }
 
-/// Whether an intervals.icu activity is an import of a Garmin ride that names
-/// no Garmin id: its `source` is Garmin's and its `external_id` is the import's
-/// file name or anything else that is not a digit run.
-pub fn garmin_import_naming_no_id(source: Option<&str>, external_id: Option<&str>) -> bool {
-    source == Some(GARMIN_IMPORT_SOURCE) && garmin_id_named(source, external_id).is_none()
+/// Whether `source` is the service name intervals.icu gives its Garmin import.
+pub fn is_garmin_import_source(source: Option<&str>) -> bool {
+    source == Some(GARMIN_IMPORT_SOURCE)
+}
+
+/// The Garmin activity id of Garmin's own import: the one its `external_id`
+/// names, and for an import that names none (its `external_id` is a file name)
+/// the one `linked` reads from the ride's Garmin holder. An activity of another
+/// source never reads `linked`.
+pub fn garmin_import_id_or_linked(
+    source: Option<&str>,
+    external_id: Option<&str>,
+    linked: impl FnOnce() -> Option<i64>,
+) -> Option<i64> {
+    garmin_import_id(source, external_id)
+        .or_else(|| is_garmin_import_source(source).then(linked).flatten())
 }
 
 /// Which namespace an activity key belongs to.
@@ -220,6 +231,18 @@ pub fn library_source_of(key: &str) -> crate::FfiLibrarySource {
     }
 }
 
+/// The half-open key range of the keys that start with `prefix`, as the lower
+/// and upper bound a text comparison takes: `key >= lower AND key < upper`
+/// holds for exactly the keys under the prefix. The prefixes this namespace
+/// mints are ASCII and end in a character with a successor.
+pub(crate) fn prefix_range(prefix: &str) -> (String, String) {
+    let mut upper = prefix.to_string();
+    if let Some(last) = upper.pop() {
+        upper.push(char::from_u32(u32::from(last) + 1).unwrap_or(last));
+    }
+    (prefix.to_string(), upper)
+}
+
 /// Whether intervals.icu can know an activity by this key. A device-minted
 /// key, a seeded demo key and an imported key name nothing upstream, so
 /// asking for any of them spends a request to learn nothing.
@@ -245,18 +268,31 @@ pub fn intervals_upstream(key: &str, stored: Option<String>) -> Option<String> {
     }
 }
 
-/// The SQL form of [`intervals_upstream`] over an `activity_metrics m` row,
-/// for the reads that cannot call the function. The predicate holds when the
+/// The SQL form of [`intervals_upstream`] over a row `m` keyed by
+/// `activity_id`, for the reads that cannot call the function. The predicate holds when the
 /// row has a key that is not minted here, or when an upload stored an id for
-/// it on the activity or on its body. A minted key with neither names nothing
+/// it, which is an `'intervals'` row in `ride_sources`. A minted key with neither names nothing
 /// upstream, so no download or count may treat it as owed.
 pub(crate) const NAMED_UPSTREAM_SQL: &str = "(
     (m.activity_id NOT LIKE 'local-%' AND m.activity_id NOT LIKE 'src-%')
-    OR EXISTS (SELECT 1 FROM activities a
-               WHERE a.id = m.activity_id AND a.intervals_id IS NOT NULL)
-    OR EXISTS (SELECT 1 FROM activity_bodies ab
-               WHERE ab.activity_id = m.activity_id AND ab.intervals_id IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM ride_sources rs
+               WHERE rs.activity_id = m.activity_id AND rs.kind = 'intervals')
 )";
+
+/// The rides the library holds that intervals.icu does not: a file imported
+/// here, a Garmin original, and a recording no upload has named, each in key
+/// order. A sync gives none of them back, so a backup that carries no ride
+/// loses them, and the backup screen names them before such a backup is
+/// chosen.
+pub fn rides_intervals_does_not_hold(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<String>> {
+    conn.prepare_cached(&format!(
+        "SELECT m.activity_id FROM activity_bodies m
+         WHERE NOT {NAMED_UPSTREAM_SQL}
+         ORDER BY m.activity_id"
+    ))?
+    .query_map([], |row| row.get(0))?
+    .collect()
+}
 
 /// The id a fetch names `key` by: the stored id, else the key.
 ///
@@ -438,11 +474,11 @@ mod tests {
         let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
         let db = &engine.db;
         assert_eq!(provenance_in(db, "i9"), ActivityProvenance::Intervals);
-        super::super::ride_sources::record(db, "i9", "intervals", "i9", 1).unwrap();
+        super::super::ride_sources::record(db, "i9", "intervals", "", "i9", 1).unwrap();
         assert_eq!(provenance_in(db, "i9"), ActivityProvenance::Intervals);
-        super::super::ride_sources::record(db, "i9", "garmin", "555", 2).unwrap();
+        super::super::ride_sources::record(db, "i9", "garmin", "", "555", 2).unwrap();
         assert_eq!(provenance_in(db, "i9"), ActivityProvenance::GarminOnPhone);
-        super::super::ride_sources::record(db, "i8", "file", "abc", 2).unwrap();
+        super::super::ride_sources::record(db, "i8", "file", "", "abc", 2).unwrap();
         assert_eq!(provenance_in(db, "i8"), ActivityProvenance::FileOnPhone);
     }
 

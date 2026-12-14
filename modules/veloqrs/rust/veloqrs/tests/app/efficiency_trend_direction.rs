@@ -1,12 +1,10 @@
-//! Scenario: the efficiency card claims an athlete's heart rate at the same
-//! pace has dropped. The ratio behind it divided heart rate by seconds per
-//! kilometre, and a slower effort has more seconds per kilometre, so slowing
-//! down at a constant heart rate lowered the ratio and read as a claim.
+//! Scenario: the efficiency card states how heart rate at a matched pace
+//! changed. Heart rate is regressed on the day and on speed together, so an
+//! effort set that only changed pace is not a change.
 //!
-//! Expected behaviour: the ratio is heart rate per unit of speed, so it rises
-//! when the athlete slows and falls when they speed up or their heart rate
-//! drops. The count the card prints is the efforts the regression actually
-//! used, not the rows before the pace filter.
+//! Expected behaviour: a falling heart rate at one pace is a fall of that many
+//! beats over the window, a pace change at one heart rate is no change, and the
+//! count the card prints is the efforts the regression actually used.
 //!
 //! Coordinates here are synthetic.
 //!
@@ -90,37 +88,26 @@ fn engine_with_efforts(dir: &TempDir, efforts: &[(f64, f64)]) -> PersistentEngin
     engine
 }
 
+fn flat_series(paces: [f64; 8]) -> Vec<(f64, f64)> {
+    paces.iter().map(|p| (*p, 150.0)).collect()
+}
+
 #[test]
-fn slowing_down_at_the_same_heart_rate_is_not_an_improvement() {
+fn slowing_down_at_the_same_heart_rate_is_no_change() {
     let dir = TempDir::new().expect("tempdir");
     let mut engine = engine_with_efforts(
         &dir,
-        &[
-            (300.0, 150.0),
-            (310.0, 150.0),
-            (320.0, 150.0),
-            (330.0, 150.0),
-            (340.0, 150.0),
-        ],
+        &flat_series([300.0, 310.0, 320.0, 330.0, 340.0, 350.0, 360.0, 370.0]),
     );
 
     let trend = engine
         .get_section_efficiency_trend("auto1", "Ride")
-        .expect("five efforts are a trend");
+        .expect("eight efforts are a trend");
 
+    assert_eq!(trend.direction, EfficiencyDirection::Flat);
     assert!(
-        trend.trend_slope > 0.0,
-        "the cost of the same speed went up, so the ratio rises: {}",
-        trend.trend_slope
-    );
-    assert_eq!(trend.direction, EfficiencyDirection::Worsening);
-    // `hr_change_bpm` is the ratio's own change restated at the mean pace, so
-    // a pace-only change still moves it. What matters is the sign: positive is
-    // a cost that went up, and the card's "dropped by" sentence can never be
-    // drawn from it.
-    assert!(
-        trend.hr_change_bpm > 0.0,
-        "the cost rose, so the number cannot read as beats saved: {}",
+        trend.hr_change_bpm.abs() < 1e-6,
+        "heart rate did not move at any pace: {}",
         trend.hr_change_bpm
     );
 }
@@ -128,49 +115,38 @@ fn slowing_down_at_the_same_heart_rate_is_not_an_improvement() {
 #[test]
 fn a_falling_heart_rate_at_the_same_pace_is_an_improvement() {
     let dir = TempDir::new().expect("tempdir");
-    let mut engine = engine_with_efforts(
-        &dir,
-        &[
-            (300.0, 150.0),
-            (300.0, 148.0),
-            (300.0, 146.0),
-            (300.0, 144.0),
-            (300.0, 142.0),
-        ],
-    );
+    let efforts: Vec<(f64, f64)> = (0..8)
+        .map(|i| (300.0, 150.0 - 2.0 * f64::from(i)))
+        .collect();
+    let mut engine = engine_with_efforts(&dir, &efforts);
 
     let trend = engine
         .get_section_efficiency_trend("auto1", "Ride")
-        .expect("five efforts are a trend");
+        .expect("eight efforts are a trend");
 
-    assert!(trend.trend_slope < 0.0, "the cost of the same speed fell");
     assert_eq!(trend.direction, EfficiencyDirection::Improving);
+    assert_eq!(trend.efforts_needed, 0);
     assert!(
-        (trend.hr_change_bpm + 8.0).abs() < 0.5,
-        "150 to 142 at one pace is eight beats: {}",
+        (trend.hr_change_bpm + 14.0).abs() < 0.5,
+        "150 to 136 at one pace is fourteen beats: {}",
         trend.hr_change_bpm
     );
+    assert!((trend.reference_pace_secs_per_km.expect("a pace") - 300.0).abs() < 1e-6);
 }
 
 #[test]
-fn speeding_up_at_the_same_heart_rate_is_an_improvement() {
+fn speeding_up_at_the_same_heart_rate_is_no_change() {
     let dir = TempDir::new().expect("tempdir");
     let mut engine = engine_with_efforts(
         &dir,
-        &[
-            (340.0, 150.0),
-            (330.0, 150.0),
-            (320.0, 150.0),
-            (310.0, 150.0),
-            (300.0, 150.0),
-        ],
+        &flat_series([370.0, 360.0, 350.0, 340.0, 330.0, 320.0, 310.0, 300.0]),
     );
 
     let trend = engine
         .get_section_efficiency_trend("auto1", "Ride")
-        .expect("five efforts are a trend");
+        .expect("eight efforts are a trend");
 
-    assert_eq!(trend.direction, EfficiencyDirection::Improving);
+    assert_eq!(trend.direction, EfficiencyDirection::Flat);
 }
 
 #[test]
@@ -178,30 +154,24 @@ fn speeding_up_at_the_same_heart_rate_is_an_improvement() {
 fn the_count_is_the_efforts_the_regression_used() {
     let dir = TempDir::new().expect("tempdir");
     // The second effort is 15 s/km, faster than the 60 s/km floor, so the
-    // ratio series drops it and the sentence must not count it.
-    let mut engine = engine_with_efforts(
-        &dir,
-        &[
-            (300.0, 150.0),
-            (15.0, 150.0),
-            (300.0, 148.0),
-            (300.0, 146.0),
-            (300.0, 144.0),
-            (300.0, 142.0),
-        ],
-    );
+    // series drops it and the sentence must not count it.
+    let mut efforts: Vec<(f64, f64)> = (0..8)
+        .map(|i| (300.0, 150.0 - 2.0 * f64::from(i)))
+        .collect();
+    efforts.insert(1, (15.0, 150.0));
+    let mut engine = engine_with_efforts(&dir, &efforts);
 
     let trend = engine
         .get_section_efficiency_trend("auto1", "Ride")
-        .expect("five surviving efforts are a trend");
+        .expect("eight surviving efforts are a trend");
 
     assert_eq!(
         trend.points.len(),
-        5,
+        8,
         "the implausible pace is filtered out"
     );
     assert_eq!(
-        trend.effort_count, 5,
+        trend.effort_count, 8,
         "the count is the points regressed, not the rows read"
     );
 }

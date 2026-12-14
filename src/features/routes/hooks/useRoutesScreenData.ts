@@ -76,6 +76,8 @@ const NO_FILTERS: SectionHiddenFilters = {
   onlyUnaccepted: false,
   recentRecordDays: 0,
   recentRecordMinOutings: 0,
+  onlyWellnessLinks: false,
+  markWellnessLinks: false,
 };
 
 /**

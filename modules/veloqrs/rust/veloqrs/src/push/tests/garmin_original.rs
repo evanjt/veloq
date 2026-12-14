@@ -44,9 +44,7 @@ impl Drop for Held {
 fn library() -> Held {
     let tmp = crate::test_globals::init_global_engine("garmin-push.db");
     crate::persistence::with_persistent_engine(|engine| {
-        engine
-            .set_setting(crate::persistence::settings_keys::ATHLETE_ID, ATHLETE)
-            .expect("the owner");
+        engine.sign_in_for_test(ATHLETE).expect("the owner");
         engine
             .set_setting("veloq-notification-preferences", r#"{"enabled":true}"#)
             .expect("the preferences");

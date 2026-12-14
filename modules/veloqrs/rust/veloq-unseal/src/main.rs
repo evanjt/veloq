@@ -77,10 +77,11 @@ fn main() -> ExitCode {
                 "{} rides written to {}{}",
                 report.rides_written,
                 out.display(),
-                if report.record_written {
-                    ", with record.json"
-                } else {
-                    ""
+                match (report.record_written, report.activity_written) {
+                    (true, true) => ", with record.json and activity.json",
+                    (true, false) => ", with record.json",
+                    (false, true) => ", with activity.json",
+                    (false, false) => "",
                 }
             );
             if !report.rides_without_fit.is_empty() {

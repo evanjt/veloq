@@ -45,8 +45,7 @@ import { useLinkedDateSelection } from '@/features/fitness/hooks/useLinkedDateSe
 import { zoneLabelSpots, type ZoneBandPx } from '@/features/fitness/lib/zoneLabelSpots';
 import { formatShortDate } from '@/shared/format/format';
 import type { WellnessData } from '@/types';
-import { useFormZoneEdges } from '@/features/wellness';
-import { useFormPreference } from '@/shared/app/FormPreferenceStore';
+import { useFormScale } from '@/features/wellness';
 
 interface FormZoneChartProps {
   data: WellnessData[];
@@ -109,8 +108,7 @@ export const FormZoneChart = React.memo(function FormZoneChart({
       prev && prev.width === width && prev.height === h ? prev : { width, height: h }
     );
   }, []);
-  const asPercent = useFormPreference((state) => state.formAsPercent) === true;
-  const zoneEdges = useFormZoneEdges();
+  const { edges: zoneEdges, asPercent } = useFormScale();
   const bands = useMemo(() => formZoneBands(zoneEdges), [zoneEdges]);
 
   const chartData = useMemo(() => formChartSeries(data ?? []), [data]);

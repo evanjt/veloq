@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn method(name: &str) -> Option<&'static Method> {
+pub(in crate::remote) fn method(name: &str) -> Option<&'static Method> {
     METHODS.iter().find(|method| method.name == name)
 }
 
@@ -12,6 +12,35 @@ pub fn is_write(name: &str) -> bool {
 /// Whether the write is one on a spool, which runs without the engine lock.
 pub fn is_spool(name: &str) -> bool {
     method(name).is_some_and(|method| matches!(method.run, Run::Spool(_) | Run::SpoolRaw(_)))
+}
+
+/// Whether the method changes the link of the browser that asks.
+pub fn is_link(name: &str) -> bool {
+    method(name).is_some_and(|method| matches!(method.run, Run::Link(_)))
+}
+
+/// Answer a request that changes the link of the browser that presented
+/// `browser`.
+pub fn answer_link(browser: &str, request: &str) -> String {
+    let Ok(request) = serde_json::from_str::<Request>(request) else {
+        return malformed();
+    };
+    let result = match method(&request.method).map(|method| &method.run) {
+        Some(Run::Link(run)) => run(browser, request.params),
+        _ => Err(format!("unknown method: {}", request.method)),
+    };
+    reply(request.id, result)
+}
+
+/// Remove the asking browser from the linked devices, with its pairing and
+/// what it holds. Its connection stays up so this answer reaches it; any
+/// later request on it is refused as not linked.
+pub(super) fn link_unlink(browser: &str, _ask: Value) -> Result<Value, String> {
+    let removed = crate::remote::service::unlink_browser(browser)?;
+    if !removed {
+        return Err(crate::remote::scope::NOT_LINKED.into());
+    }
+    to_result(&FfiLinkWriteDone { ok: true })
 }
 
 /// The kind of phone-answered request `name` is, if it is one.
@@ -1926,7 +1955,9 @@ pub(super) fn strength_live(conn: &Connection, _ask: Value) -> Result<Value, Str
     let live = read_live(conn).map_err(|error| error.to_string())?;
     let session = live
         .as_ref()
-        .map(|session| crate::objects::strength_live::session_to_ffi(session, unit));
+        .map(|session| crate::objects::strength_live::session_to_ffi(session, unit, conn))
+        .transpose()
+        .map_err(|error| error.to_string())?;
     let exercise_volumes = session
         .as_ref()
         .map(|session| {
@@ -2069,6 +2100,7 @@ pub(super) fn strength_save_workout(
         summary: format!("Saved strength workout {name}"),
         target_id: saved.id,
         starts_backfill: false,
+        ranks: false,
     })
 }
 
@@ -2087,6 +2119,7 @@ pub(super) fn strength_live_edit(
         summary: format!("Changed the live strength session ({:?})", ask.edit.kind),
         target_id: id,
         starts_backfill: false,
+        ranks: false,
     })
 }
 
@@ -2109,6 +2142,7 @@ pub(super) fn strength_correct_sets(
         summary: format!("Changed the exercise on {} sets", ask.set_orders.len()),
         target_id: ask.activity_id,
         starts_backfill: false,
+        ranks: false,
     })
 }
 
@@ -2129,6 +2163,7 @@ pub(super) fn strength_revert_sets(
         ),
         target_id: ask.activity_id,
         starts_backfill: false,
+        ranks: false,
     })
 }
 
@@ -2167,6 +2202,7 @@ pub(super) fn views_save(
         summary: format!("{verb} the view {}", saved.view.name),
         target_id: saved.view.id.clone(),
         starts_backfill: false,
+        ranks: false,
     })
 }
 
@@ -2183,6 +2219,7 @@ pub(super) fn views_rename(
         summary: format!("Renamed a view to {}", view.name),
         target_id: ask.id,
         starts_backfill: false,
+        ranks: false,
     })
 }
 
@@ -2226,30 +2263,19 @@ pub(super) fn strength_delete_workout(
     )
 }
 
-/// The library as the signed-in athlete sees it: their own rows and the
-/// unstamped ones, never another athlete's held ride.
-pub(super) fn recordings_list(
-    conn: &Connection,
-    caller: &Caller,
-    ask: Value,
-) -> Result<Value, String> {
+/// Every recording in the library, whichever account it queues to.
+pub(super) fn recordings_list(conn: &Connection, ask: Value) -> Result<Value, String> {
     let _: FfiLinkRecordingsAsk = params(ask)?;
-    let recordings = crate::persistence::recordings::pooled::list_visible(conn, caller.athlete)
-        .map_err(|error| error.to_string())?;
+    let recordings =
+        crate::persistence::recordings::pooled::list(conn).map_err(|error| error.to_string())?;
     to_result(&FfiLinkRecordingsAnswer { recordings })
 }
 
-/// One recording the signed-in athlete may see. Another athlete's, or an id
-/// with no row, answers `null`.
-pub(super) fn recordings_get(
-    conn: &Connection,
-    caller: &Caller,
-    ask: Value,
-) -> Result<Value, String> {
+/// One recording. An id with no row answers `null`.
+pub(super) fn recordings_get(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkRecordingAsk = params(ask)?;
-    let recording =
-        crate::persistence::recordings::pooled::recording_visible(conn, &ask.id, caller.athlete)
-            .map_err(|error| error.to_string())?;
+    let recording = crate::persistence::recordings::pooled::recording(conn, &ask.id)
+        .map_err(|error| error.to_string())?;
     to_result(&FfiLinkRecordingAnswer { recording })
 }
 
@@ -2287,7 +2313,7 @@ pub(super) fn settings_preferences(conn: &Connection, _ask: Value) -> Result<Val
 }
 
 pub(super) fn settings_profile(conn: &Connection, _ask: Value) -> Result<Value, String> {
-    to_result(&crate::persistence::settings::athlete_profile(conn))
+    to_result(&crate::persistence::profile::athlete_profile(conn))
 }
 
 pub(super) fn settings_thresholds(conn: &Connection, _ask: Value) -> Result<Value, String> {
@@ -2403,6 +2429,7 @@ pub(super) fn section_rename(
         target_id: ask.id,
         summary,
         starts_backfill: false,
+        ranks: false,
     })
 }
 
@@ -2427,6 +2454,7 @@ pub(super) fn section_remove_name(
         target_id: ask.intent_id,
         summary: format!("Removed the name {}", name.name),
         starts_backfill: false,
+        ranks: false,
     })
 }
 
@@ -2442,6 +2470,7 @@ pub(super) fn done(
         target_id,
         summary,
         starts_backfill: false,
+        ranks: false,
     })
 }
 
@@ -2841,7 +2870,7 @@ pub(super) fn export_done(browser: &str, ask: Value) -> Result<Value, String> {
     to_result(&FfiLinkWriteDone { ok: true })
 }
 
-pub(super) fn error_message(error: crate::objects::error::VeloqError) -> String {
+pub(super) fn error_message(error: crate::error::VeloqError) -> String {
     error.to_string()
 }
 
@@ -2922,6 +2951,7 @@ pub(super) fn sections_accepted(ids: Vec<String>) -> Result<Written, String> {
         target_id: String::new(),
         summary,
         starts_backfill: false,
+        ranks: false,
     })
 }
 
@@ -3189,6 +3219,7 @@ pub(super) fn edited(
         target_id,
         summary,
         starts_backfill: false,
+        ranks: false,
     })
 }
 
@@ -3221,6 +3252,7 @@ pub(super) fn section_create(
         target_id: id,
         summary,
         starts_backfill: false,
+        ranks: true,
     })
 }
 
@@ -3256,6 +3288,7 @@ pub(super) fn section_merge(
         target_id: outcome.section_id,
         summary: format!("Merged section {secondary} into section {primary}"),
         starts_backfill: false,
+        ranks: false,
     })
 }
 
@@ -3414,6 +3447,7 @@ pub(super) fn activity_set_edit(
         target_id: ask.activity_id,
         summary,
         starts_backfill: false,
+        ranks: false,
     })
 }
 
@@ -3446,6 +3480,7 @@ pub(super) fn activity_set_labels(
         target_id: String::new(),
         summary,
         starts_backfill: false,
+        ranks: false,
     })
 }
 
@@ -3461,6 +3496,7 @@ pub(super) fn labels_rename(
         target_id: String::new(),
         summary: format!("Renamed the label {} to {}", ask.from.trim(), ask.to.trim()),
         starts_backfill: false,
+        ranks: false,
     })
 }
 
@@ -3476,6 +3512,7 @@ pub(super) fn labels_remove(
         target_id: String::new(),
         summary: format!("Removed the label {}", ask.label.trim()),
         starts_backfill: false,
+        ranks: false,
     })
 }
 
@@ -3772,7 +3809,7 @@ pub(super) fn detection_preview_start(_browser: &str, ask: Value) -> Result<Valu
         .map_err(|error| error.to_string())?;
     let outcome = wire_word(&started.outcome);
     let hold = if outcome == "held" {
-        crate::objects::error::with_reader(crate::persistence::empty_reason::current_hold)
+        crate::error::with_reader(crate::persistence::empty_reason::current_hold)
             .ok()
             .flatten()
     } else {
@@ -3817,7 +3854,9 @@ pub(super) fn settings_set(
 }
 
 pub(super) fn threshold_label(field: crate::FfiThresholdField) -> &'static str {
-    use crate::FfiThresholdField::{Ftp, MaxHr, RestingHr, ThresholdHr, ThresholdPace, WeightKg};
+    use crate::FfiThresholdField::{
+        FatigueDays, FitnessDays, Ftp, MaxHr, RestingHr, ThresholdHr, ThresholdPace, WeightKg,
+    };
     match field {
         Ftp => "FTP",
         ThresholdHr => "threshold heart rate",
@@ -3825,6 +3864,8 @@ pub(super) fn threshold_label(field: crate::FfiThresholdField) -> &'static str {
         RestingHr => "resting heart rate",
         WeightKg => "weight",
         ThresholdPace => "threshold pace",
+        FitnessDays => "fitness days",
+        FatigueDays => "fatigue days",
     }
 }
 
@@ -3835,6 +3876,12 @@ pub(super) fn settings_set_threshold(
     let ask: FfiLinkThresholdAsk = params(ask)?;
     if !crate::persistence::screens::THRESHOLD_SPORTS.contains(&ask.sport.as_str()) {
         return Err(format!("{} has no thresholds on the phone", ask.sport));
+    }
+    if !crate::persistence::screens::offered_figures(&ask.sport)
+        .iter()
+        .any(|(offered, _)| *offered == ask.field)
+    {
+        return Err(format!("{} has no such threshold on the phone", ask.sport));
     }
     crate::persistence::fitness::sport_settings::set_threshold_override(
         &engine.db,
@@ -3865,6 +3912,11 @@ pub(super) fn settings_set_zones(
     let ask: FfiLinkZoneBoundsAsk = params(ask)?;
     if !crate::persistence::screens::THRESHOLD_SPORTS.contains(&ask.sport.as_str()) {
         return Err(format!("{} has no zones on the phone", ask.sport));
+    }
+    if matches!(ask.kind, crate::FfiZoneKind::Power)
+        && !crate::persistence::screens::offers_power(&ask.sport)
+    {
+        return Err(format!("{} has no power zones on the phone", ask.sport));
     }
     crate::persistence::fitness::zone_settings::set_zones(
         &engine.db,
@@ -4012,6 +4064,7 @@ pub fn answer_write(
             reply: malformed(),
             moved: None,
             starts_backfill: false,
+            ranks: false,
         };
     };
     // The gate has already refused a peer that is not linked; a linked one is
@@ -4030,6 +4083,7 @@ pub fn answer_write(
             reply: reply(request.id, Err(refusal)),
             moved: None,
             starts_backfill: false,
+            ranks: false,
         };
     }
     let done = match method(&request.method).map(|method| &method.run) {
@@ -4053,12 +4107,14 @@ pub fn answer_write(
                 reply: reply(request.id, Ok(written.result)),
                 moved: Some(written.moved),
                 starts_backfill: written.starts_backfill,
+                ranks: written.ranks,
             }
         }
         Err(error) => Answered {
             reply: reply(request.id, Err(error)),
             moved: None,
             starts_backfill: false,
+            ranks: false,
         },
     }
 }

@@ -97,6 +97,7 @@ describe('the feed columns', () => {
       'elapsed',
       'effort',
       'feel',
+      'labels',
     ]);
   });
 });

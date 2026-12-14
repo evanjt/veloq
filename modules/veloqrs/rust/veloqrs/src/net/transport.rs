@@ -186,6 +186,17 @@ impl NetError {
         matches!(self, NetError::Deferred { .. } | NetError::RateLimited)
     }
 
+    /// Whether this failure is upstream answering for the one item asked
+    /// about, so the ask counts against it. A refusal or a rejected credential
+    /// speaks for the whole walk, and a connectivity failure says nothing
+    /// about the item, so none of those count. A 404 or a body that will not
+    /// parse is upstream replying about one item, and counting those keeps
+    /// the queue from wedging, since it is derived in the same order every
+    /// pass.
+    pub fn counts_against_item(&self) -> bool {
+        !self.is_connectivity() && !self.is_refusal() && !matches!(self, NetError::Unauthorized)
+    }
+
     /// The connection is gone or the server failed, so the next request will
     /// fare no better: the request never reached the server or timed out, or
     /// the server answered 5xx. A 404, a rate limit, a rejected credential or
@@ -966,6 +977,27 @@ mod tests {
         assert!(!NetError::Unauthorized.is_connectivity());
         assert!(!NetError::RateLimited.is_connectivity());
         assert!(!NetError::Decode("bad shape".into()).is_connectivity());
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_failure_counts_against_its_item_only_when_upstream_answered_about_it() {
+        let status = |status: u16| NetError::Http {
+            status,
+            body: String::new(),
+        };
+        assert!(!NetError::Transport("timed out".into()).counts_against_item());
+        assert!(!status(503).counts_against_item());
+        assert!(status(404).counts_against_item());
+        assert!(NetError::Decode("bad shape".into()).counts_against_item());
+        assert!(!NetError::RateLimited.counts_against_item());
+        assert!(!NetError::Unauthorized.counts_against_item());
+        assert!(
+            !NetError::Deferred {
+                until: chrono::Utc::now()
+            }
+            .counts_against_item()
+        );
     }
 
     #[test]

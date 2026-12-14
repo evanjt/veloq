@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, within, act, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactTestInstance } from 'react-test-renderer';
 import { RangeCoverage, type FitnessScreenWindows } from 'veloqrs';
 import FitnessScreen from '@/app/(tabs)/fitness';
 import { getEngine } from '@/shared/native/engine';
@@ -13,7 +14,6 @@ import {
 import { initialiseI18n, i18n } from '@/i18n';
 import { formChartSeries, formZoneBands, formZoneLabel } from '@/features/fitness/lib/fitness';
 import type { WellnessData } from '@/types';
-import { formAsPercent, useFormPreference } from '@/shared/app/FormPreferenceStore';
 import { ScrollView, StyleSheet, RefreshControl } from 'react-native';
 import { SegmentedSwitch } from '@/shared/ui/SegmentedSwitch';
 import { recordAppMetric } from '@/shared/debug/renderTimer';
@@ -238,6 +238,7 @@ jest.mock('@/features/wellness', () =>
     () => ({
       ...jest.requireActual('@/features/wellness'),
       useFormZoneEdges: () => [-30, -10, 5, 25],
+      useFormScale: () => ({ edges: [-30, -10, 5, 25], asPercent: false }),
     }),
   ])
 );
@@ -859,6 +860,15 @@ const engineFitness = {
   getFeedCards: jest.fn(() => []),
 };
 
+// The testIDs under a node in the order they draw, top to bottom.
+function testIdsInOrder(node: ReactTestInstance): string[] {
+  const ids = typeof node.type === 'string' && node.props.testID ? [node.props.testID] : [];
+  for (const child of node.children) {
+    if (typeof child !== 'string') ids.push(...testIdsInOrder(child));
+  }
+  return ids;
+}
+
 async function mountScreenFitnessScreenReads() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = await render(
@@ -1218,22 +1228,6 @@ describe('fitnessFormZones', () => {
     it('draw nothing before the engine has sent its edges', () => {
       expect(formZoneBands([])).toEqual({});
       expect(formZoneBands([-8, -4])).toEqual({});
-    });
-  });
-
-  describe('the preference a non-React caller reads', () => {
-    afterEach(() => useFormPreference.setState({ formAsPercent: null }));
-
-    it('reads absolute until an athlete profile has been seen', () => {
-      expect(formAsPercent()).toBe(false);
-    });
-
-    it('follows the flag once the profile is read', () => {
-      useFormPreference.getState().setFormAsPercent(true);
-      expect(formAsPercent()).toBe(true);
-
-      useFormPreference.getState().setFormAsPercent(false);
-      expect(formAsPercent()).toBe(false);
     });
   });
 });
@@ -1700,6 +1694,21 @@ vaultDescribe('fitness', () => {
           const calendar = within(screen.getByTestId('tab-page-calendar'));
           const notes = calendar.getAllByTestId(/-partial$/, { includeHiddenElements: true });
           expect(notes.map((n) => n.props.testID)).toEqual(['calendar-partial']);
+        } finally {
+          engineFitness.rangeCoverage.mockReturnValue(RangeCoverage.Loaded);
+        }
+      });
+
+      vaultIt('puts the partly downloaded note below the calendar cards', async () => {
+        engineFitness.rangeCoverage.mockReturnValue(RangeCoverage.NotFetched);
+        try {
+          await mountScreenFitnessScreenReads();
+
+          const order = testIdsInOrder(screen.getByTestId('tab-page-calendar'));
+          const note = order.indexOf('calendar-partial');
+          expect(note).toBeGreaterThan(-1);
+          expect(note).toBeGreaterThan(order.indexOf('weekly-summary'));
+          expect(note).toBeGreaterThan(order.indexOf('activity-heatmap-header'));
         } finally {
           engineFitness.rangeCoverage.mockReturnValue(RangeCoverage.Loaded);
         }

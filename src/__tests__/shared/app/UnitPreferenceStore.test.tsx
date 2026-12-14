@@ -5,7 +5,6 @@ import { initialiseI18n } from '@/i18n';
 import {
   useUnitPreference,
   resolveIsMetric,
-  getIntervalsUnitSystem,
   initialiseUnitPreference,
 } from '@/shared/app/UnitPreferenceStore';
 import { FitnessTrendSections } from '@/features/fitness/components/sections/FitnessTrendSections';
@@ -45,6 +44,7 @@ import {
   useMapPreferences,
 } from '@/features/settings/stores/MapPreferencesContext';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { navigateTo } from '@/shared/app/navigation';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -57,6 +57,11 @@ jest.mock('react-native-iap', () =>
     () => ({ useIAP: () => ({}), ErrorCode: {} }),
   ])
 );
+
+jest.mock('@/shared/app/navigation', () => ({
+  ...jest.requireActual('@/shared/app/navigation'),
+  navigateTo: jest.fn(),
+}));
 
 jest.mock('@/features/stats/hooks/usePaceCurve', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/features/stats/hooks/usePaceCurve', [
@@ -440,6 +445,14 @@ describe('fitnessThresholdSection', () => {
         expect(empty).toHaveTextContent(/pace curve/i);
       }
     );
+
+    it('opens the threshold settings from the empty state', async () => {
+      const tree = await renderRunning({});
+
+      fireEvent.press(tree.getByTestId('fitness-threshold-empty'));
+
+      expect(navigateTo).toHaveBeenCalledWith('/athlete-thresholds');
+    });
 
     it("prints the engine's kilometre text when metric", async () => {
       useUnitPreference.setState({ unitPreference: 'metric' });
@@ -977,7 +990,7 @@ describe('preferenceStores', () => {
     beforeEach(async () => {
       useUnitPreference.setState({
         unitPreference: 'auto',
-        intervalsPreferences: null,
+        resolvedUnitSystem: null,
         isLoaded: false,
       });
       await AsyncStorage.clear();
@@ -997,7 +1010,16 @@ describe('preferenceStores', () => {
       });
     });
 
-    describe('resolveIsMetric() - Three-tier fallback', () => {
+    describe('resolveIsMetric() - the engine resolves', () => {
+      const profileAnswering = (unitSystem: string | null, unitSystemSource = 'intervals.icu') =>
+        (settings.getAthleteProfile as jest.Mock).mockReturnValue(
+          unitSystem ? { unitSystem, unitSystemSource } : null
+        );
+
+      afterEach(() => {
+        (settings.getAthleteProfile as jest.Mock).mockReset();
+      });
+
       it('returns true for metric, false for imperial', async () => {
         await useUnitPreference.getState().setUnitPreference('metric');
         expect(resolveIsMetric()).toBe(true);
@@ -1006,37 +1028,41 @@ describe('preferenceStores', () => {
         expect(resolveIsMetric()).toBe(false);
       });
 
-      it('uses intervals.icu preferences when auto', () => {
-        useUnitPreference.setState({ unitPreference: 'auto' });
-        useUnitPreference.getState().setIntervalsPreferences({
-          measurementPreference: 'feet',
-        });
-        expect(resolveIsMetric()).toBe(false);
-
-        useUnitPreference.getState().setIntervalsPreferences({
-          measurementPreference: 'meters',
-        });
-        expect(resolveIsMetric()).toBe(true);
-      });
-
-      it('persists the resolved unit for native notifications', async () => {
-        await useUnitPreference.getState().setUnitPreference('imperial');
-        expect(await AsyncStorage.getItem('veloq-resolved-unit-system')).toBe('imperial');
-
+      it("answers from the record's unit system and what decided it", async () => {
+        profileAnswering('imperial');
         await useUnitPreference.getState().setUnitPreference('auto');
-        useUnitPreference.getState().setIntervalsPreferences({
-          measurementPreference: 'meters',
+        expect(resolveIsMetric()).toBe(false);
+        expect(useUnitPreference.getState().resolvedUnitSystem).toEqual({
+          system: 'imperial',
+          decidedBy: 'intervals.icu',
         });
-        expect(await AsyncStorage.getItem('veloq-resolved-unit-system')).toBe('metric');
+
+        profileAnswering('metric', 'athlete');
+        await useUnitPreference.getState().setUnitPreference('metric');
+        expect(resolveIsMetric()).toBe(true);
+        expect(useUnitPreference.getState().resolvedUnitSystem?.decidedBy).toBe('athlete');
       });
 
-      describe('auto with no profile reads the platform measurement system', () => {
+      it('holds no copy of the intervals.icu preference', () => {
+        const state = useUnitPreference.getState() as unknown as Record<string, unknown>;
+        expect(state).not.toHaveProperty('intervalsPreferences');
+        expect(state).not.toHaveProperty('setIntervalsPreferences');
+      });
+
+      it('hands the device system to the engine rather than the resolved answer', async () => {
+        await useUnitPreference.getState().setUnitPreference('imperial');
+        await initialiseUnitPreference();
+        expect(await AsyncStorage.getItem('veloq-resolved-unit-system')).toBeNull();
+        expect(await AsyncStorage.getItem('veloq-device-unit-system')).toBe('imperial');
+      });
+
+      describe('auto with no profile record reads the platform measurement system', () => {
         const getLocales = Localization.getLocales as jest.Mock;
         const withLocale = (regionCode: string | null, measurementSystem: unknown) => {
           getLocales.mockReturnValue([
             { languageTag: 'en', languageCode: 'en', regionCode, measurementSystem },
           ]);
-          useUnitPreference.setState({ unitPreference: 'auto', intervalsPreferences: null });
+          useUnitPreference.setState({ unitPreference: 'auto', resolvedUnitSystem: null });
         };
 
         afterEach(() => {
@@ -1066,33 +1092,9 @@ describe('preferenceStores', () => {
 
         vaultIt('resolves metric when there is no locale at all', () => {
           getLocales.mockReturnValue([]);
-          useUnitPreference.setState({ unitPreference: 'auto', intervalsPreferences: null });
+          useUnitPreference.setState({ unitPreference: 'auto', resolvedUnitSystem: null });
           expect(resolveIsMetric()).toBe(true);
         });
-
-        it('lets the intervals.icu preference win over the system setting', () => {
-          withLocale('AU', 'us');
-          useUnitPreference.getState().setIntervalsPreferences({
-            measurementPreference: 'meters',
-          });
-          expect(resolveIsMetric()).toBe(true);
-        });
-      });
-    });
-
-    describe('getIntervalsUnitSystem()', () => {
-      vaultIt('returns the unit system, not display text', () => {
-        expect(
-          getIntervalsUnitSystem({
-            measurementPreference: 'meters',
-          })
-        ).toBe('metric');
-        expect(
-          getIntervalsUnitSystem({
-            measurementPreference: 'feet',
-          })
-        ).toBe('imperial');
-        expect(getIntervalsUnitSystem(null)).toBeNull();
       });
     });
   });

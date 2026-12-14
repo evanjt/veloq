@@ -71,7 +71,6 @@ fn build_engine(pool: usize) -> Built {
     let handle = engine.detect_sections_background();
     let (sections, _) = handle.recv().expect("the detect ran");
     engine.apply_sections(sections).expect("apply");
-    engine.set_stream_retention_days(0).expect("retention");
 
     let activity_ids: Vec<String> = rows.iter().map(|(id, _, _)| id.clone()).collect();
     Built {

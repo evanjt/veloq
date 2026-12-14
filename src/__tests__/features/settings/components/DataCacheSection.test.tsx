@@ -143,18 +143,6 @@ jest.mock('@/features/settings/components/CacheManagementPanel', () =>
   )
 );
 
-jest.mock('@/features/settings/components/StreamHistoryRow', () =>
-  require('@/__tests__/__shared__/moduleVariants').variants(
-    '@/features/settings/components/StreamHistoryRow',
-    [
-      () => ({
-        StreamHistoryRow: () => null,
-      }),
-      () => jest.requireActual('@/features/settings/components/StreamHistoryRow'),
-    ]
-  )
-);
-
 jest.mock('@/features/settings/components/StreamBackfillRow', () =>
   require('@/__tests__/__shared__/moduleVariants').variants(
     '@/features/settings/components/StreamBackfillRow',
@@ -286,7 +274,6 @@ describe('DataCacheSection', () => {
     useVariant('@/shared/app', 0);
     useVariant('@/features/maps', 0);
     useVariant('@/features/settings/components/CacheManagementPanel', 0);
-    useVariant('@/features/settings/components/StreamHistoryRow', 0);
     useVariant('@/features/settings/components/StreamBackfillRow', 0);
     useVariant('@/shared/app/navigation', 0);
     useVariant('@/shared/ui/haptics', 0);
@@ -304,7 +291,6 @@ describe('DataCacheSection', () => {
       useVariant('@/shared/app', 0);
       useVariant('@/features/maps', 0);
       useVariant('@/features/settings/components/CacheManagementPanel', 0);
-      useVariant('@/features/settings/components/StreamHistoryRow', 0);
       useVariant('@/features/settings/components/StreamBackfillRow', 0);
       useVariant('@/shared/app/navigation', 0);
       useVariant('@/shared/ui/haptics', 0);
@@ -386,7 +372,6 @@ describe('DataCacheSection', () => {
       useVariant('@/shared/app', 1);
       useVariant('@/features/maps', 1);
       useVariant('@/features/settings/components/CacheManagementPanel', 1);
-      useVariant('@/features/settings/components/StreamHistoryRow', 1);
       useVariant('@/features/settings/components/StreamBackfillRow', 1);
       useVariant('@/shared/app/navigation', 1);
       useVariant('@/shared/ui/haptics', 1);
@@ -594,7 +579,6 @@ describe('DataCacheSection', () => {
       useVariant('@/shared/app', 0);
       useVariant('@/features/maps', 0);
       useVariant('@/features/settings/components/CacheManagementPanel', 0);
-      useVariant('@/features/settings/components/StreamHistoryRow', 0);
       useVariant('@/features/settings/components/StreamBackfillRow', 0);
       useVariant('@/shared/app/navigation', 0);
       useVariant('@/shared/ui/haptics', 0);
@@ -636,7 +620,6 @@ vaultDescribe('cacheScreenOrder', () => {
     useVariant('@/shared/app', 0);
     useVariant('@/features/maps', 0);
     useVariant('@/features/settings/components/CacheManagementPanel', 2);
-    useVariant('@/features/settings/components/StreamHistoryRow', 0);
     useVariant('@/features/settings/components/StreamBackfillRow', 0);
     useVariant('@/shared/app/navigation', 0);
     useVariant('@/shared/ui/haptics', 0);

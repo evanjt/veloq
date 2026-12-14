@@ -307,6 +307,7 @@ describe('landGateLanes', () => {
         'rust-tests',
         'cargo-audit',
         'goldens',
+        'guards',
       ]);
     });
 
@@ -327,6 +328,7 @@ describe('landGateLanes', () => {
         'rust-tests',
         'cargo-audit',
         'goldens',
+        'guards',
       ]);
     });
 

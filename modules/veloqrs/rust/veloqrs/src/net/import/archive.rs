@@ -19,7 +19,7 @@ use crate::persistence::import_runs::Outcome;
 /// Fails when the library is closed or the archive cannot be read as the form
 /// `prepared` says.
 pub(crate) fn rides(install: u64, path: &Path, prepared: &Prepared) -> Result<RideImport, String> {
-    let db_path = crate::objects::error::with_reader(|conn| conn.path().map(str::to_string))
+    let db_path = crate::error::with_reader(|conn| conn.path().map(str::to_string))
         .map_err(|e| e.to_string())?
         .filter(|path| !path.is_empty())
         .ok_or("The library is not open")?;

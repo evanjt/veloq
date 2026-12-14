@@ -61,10 +61,8 @@ jest.mock('@/shared/app/NetworkContext', () => ({
   useIsOnline: () => true,
 }));
 
-const mockPrompt = jest.fn();
 jest.mock('@/features/auth', () => ({
   ...jest.requireActual('@/features/auth/lib/launchIdentity'),
-  promptAccountMismatch: () => mockPrompt(),
   getCachedAthleteId: async () => mockEngineHolder.engine?.getSetting('__athlete_id') ?? null,
   getLibraryId: jest.requireActual('@/features/auth/lib/accountChange').getLibraryId,
   nameLibrary: jest.requireActual('@/features/auth/lib/accountChange').nameLibrary,
@@ -85,8 +83,7 @@ const mockAdoptOwnerless = jest.fn(async (_athleteId: string | null) => undefine
 const mockAdoptOwnerlessRecordings = jest.fn(async (_athleteId: string | null) => undefined);
 jest.mock('@/features/recording', () =>
   require('../__shared__/recordingBarrelStub').withRecordingOverrides({
-    adoptOwnerlessRecordings: async (libraryAthlete: () => Promise<string | null>) =>
-      mockAdoptOwnerlessRecordings(await libraryAthlete()),
+    adoptOwnerlessRecordings: async () => mockAdoptOwnerlessRecordings(null),
     adoptOwnerlessRecordingBackup: async (libraryAthlete: () => Promise<string | null>) =>
       mockAdoptOwnerless(await libraryAthlete()),
     settleOwnerlessAdoptions: jest.fn(async () => undefined),
@@ -162,7 +159,6 @@ beforeEach(() => {
   mockEngineHolder.engine = unnamedLibrary();
   mockEngineHolder.path = '/data/routes.db';
   mockSegments.current = ['login'];
-  mockPrompt.mockReturnValue(new Promise<boolean>(() => {}));
   noCredentials();
 });
 
@@ -254,9 +250,8 @@ it('keeps every row when an athlete signs in over the library, and names it for 
 
   await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
   const held = mockEngineHolder.engine!;
-  expect(launchIdentityAction(undefined, 'i1', 5)).toBe('proceed');
+  expect(launchIdentityAction(undefined, 'i1')).toBe('proceed');
   expect(held.clear).not.toHaveBeenCalled();
-  expect(mockPrompt).not.toHaveBeenCalled();
   expect(stamped(held)).toBe(true);
   expect(rememberStoredActivityCount).toHaveBeenCalledWith(5);
 });

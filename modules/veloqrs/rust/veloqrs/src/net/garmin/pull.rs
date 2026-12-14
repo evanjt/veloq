@@ -9,11 +9,11 @@
 //! and a month that was part way is listed again with its stored rides
 //! skipped.
 //!
-//! After the rides, a library with no intervals.icu source takes its wellness
-//! vitals from Garmin: the trailing week every pass, then a year further back
-//! each pass from a cursor of its own, until two years in a row answer empty or
-//! the oldest ride's day is reached. intervals.icu serves wellness while it is
-//! connected, so the step asks nothing then.
+//! After the rides, the pass takes its wellness vitals from Garmin whatever
+//! other source serves the library: the trailing week every pass, then a year
+//! further back each pass from a cursor of its own, until two years in a row
+//! answer empty or the oldest ride's day is reached. They are stored under
+//! Garmin's own source, and the resolver alone decides which source a day shows.
 //!
 //! All of the pass's state is in settings rows that never travel in a backup:
 //! the originals they describe are on this device. The pass runs on a thread
@@ -120,14 +120,15 @@ pub enum Halt {
 }
 
 impl Halt {
-    /// The word the source's row keeps as its last error.
-    fn word(&self) -> &'static str {
+    /// The reason the source's row keeps as its last error, or `None` for a
+    /// halt that is not a failure: the athlete stopped it, or it waits.
+    fn reason(&self) -> Option<crate::objects::sync::FfiSyncErrorReason> {
+        use crate::objects::sync::FfiSyncErrorReason as Reason;
         match self {
-            Halt::Cancelled => "cancelled",
-            Halt::Paused { .. } => "paused",
-            Halt::KeyRejected => "key_rejected",
-            Halt::Unreachable => "unreachable",
-            Halt::Unstorable => "unstorable",
+            Halt::Cancelled | Halt::Paused { .. } => None,
+            Halt::KeyRejected => Some(Reason::Unauthorized),
+            Halt::Unreachable => Some(Reason::Network),
+            Halt::Unstorable => Some(Reason::Storage),
         }
     }
 }
@@ -179,9 +180,6 @@ pub(crate) trait PullStore: Send + Sync {
     /// Tell the athlete of a ride stored in a window that has finished, when
     /// it is news.
     fn announce(&self, listed: &ListedActivity);
-    /// Whether the pass fills the library's wellness from Garmin: only while
-    /// it has no intervals.icu source, which serves wellness when connected.
-    fn wants_wellness(&self) -> bool;
     /// Store the vitals Garmin answered for these days. False when the
     /// library is gone.
     fn store_vitals(&self, days: &[GarminDay]) -> bool;
@@ -213,7 +211,7 @@ impl InstallStore {
 
 impl PullStore for InstallStore {
     fn setting(&self, key: &str) -> Option<String> {
-        crate::objects::error::with_reader(|conn| checkpoint(conn, key))
+        crate::error::with_reader(|conn| checkpoint(conn, key))
             .ok()
             .flatten()
     }
@@ -230,16 +228,18 @@ impl PullStore for InstallStore {
         use crate::persistence::library_sources::{FfiSourceKind, stamp_error, stamp_success};
         let written = crate::persistence::with_persistent_engine_for(self.0, |e| match end {
             Ok(()) => stamp_success(&e.db, FfiSourceKind::Garmin, Utc::now().timestamp()),
-            Err(Halt::Cancelled | Halt::Paused { .. }) => Ok(()),
-            Err(halt) => stamp_error(&e.db, FfiSourceKind::Garmin, halt.word()),
+            Err(halt) => halt.reason().map_or(Ok(()), |reason| {
+                stamp_error(&e.db, FfiSourceKind::Garmin, reason)
+            }),
         });
         if matches!(written, Some(Err(_))) {
             log::warn!("veloqrs: [garmin] the pull's end did not write");
         }
+        crate::objects::observer::notify(crate::objects::observer::Announcement::SyncSettled);
     }
 
     fn completed(&self, ids: &[i64]) -> HashSet<i64> {
-        let held = crate::objects::error::with_reader(held_garmin_ids).ok();
+        let held = crate::error::with_reader(held_garmin_ids).ok();
         let held = held.and_then(Result::ok).unwrap_or_default();
         ids.iter().copied().filter(|id| held.contains(id)).collect()
     }
@@ -247,12 +247,11 @@ impl PullStore for InstallStore {
     fn ingest(&self, listed: &ListedActivity, fit: &[u8]) -> Result<Ingested, IngestError> {
         // The upload switch is a settings row. `setting` reads the checkpoint
         // row, which never holds it.
-        let keep_for_upload = crate::objects::error::with_reader(
-            crate::persistence::garmin_link::keeps_originals_for_upload,
-        )
-        .ok()
-        .and_then(Result::ok)
-        .unwrap_or(false);
+        let keep_for_upload =
+            crate::error::with_reader(crate::persistence::garmin_link::keeps_originals_for_upload)
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or(false);
         super::ingest::ingest_original_in_batch(self.0, listed, fit, keep_for_upload, false)
     }
 
@@ -275,14 +274,6 @@ impl PullStore for InstallStore {
         );
     }
 
-    fn wants_wellness(&self) -> bool {
-        use crate::persistence::library_sources::{FfiSourceKind, is_enabled};
-        crate::objects::error::with_reader(|conn| is_enabled(conn, FfiSourceKind::Intervals))
-            .ok()
-            .and_then(Result::ok)
-            .is_some_and(|intervals| !intervals)
-    }
-
     fn store_vitals(&self, days: &[GarminDay]) -> bool {
         match crate::persistence::with_persistent_engine_for(self.0, |e| {
             e.store_garmin_vitals(days)
@@ -297,24 +288,12 @@ impl PullStore for InstallStore {
     }
 }
 
-/// Every Garmin activity id the library holds complete: the originals stored
-/// under a Garmin key, and the activities intervals.icu serves in full that it
+/// Every Garmin activity id the library holds complete: the originals a Garmin
+/// holder names, and the activities intervals.icu serves in full that it
 /// imported from Garmin. An activity it holds back as an empty stub is not
 /// complete, which is what the original is downloaded to fill.
 pub(crate) fn held_garmin_ids(conn: &rusqlite::Connection) -> rusqlite::Result<HashSet<i64>> {
-    let prefix = crate::persistence::origin::GARMIN_KEY_PREFIX;
     let mut held = HashSet::new();
-    let mut stored = conn.prepare_cached(
-        "SELECT activity_id FROM activity_bodies WHERE substr(activity_id, 1, ?1) = ?2",
-    )?;
-    let rows = stored.query_map(rusqlite::params![prefix.len() as i64, prefix], |row| {
-        row.get::<_, String>(0)
-    })?;
-    for key in rows {
-        if let Some(id) = key?.strip_prefix(prefix).and_then(|id| id.parse().ok()) {
-            held.insert(id);
-        }
-    }
     let mut served = conn.prepare_cached(
         "SELECT CAST(json_extract(b.raw, '$.external_id') AS TEXT)
          FROM activity_bodies b
@@ -721,9 +700,6 @@ async fn pull_wellness(
     today: NaiveDate,
     cancel: &AtomicBool,
 ) -> Result<(), Halt> {
-    if !store.wants_wellness() {
-        return Ok(());
-    }
     let week_from = today - Duration::days(WELLNESS_TRAILING_DAYS - 1);
     pull_wellness_days(client, store, week_from, today).await?;
     if store.setting(WELLNESS_DONE).is_some() {
@@ -963,7 +939,7 @@ pub(crate) fn retry_given_up(install: u64) -> bool {
 /// A webhook named `activity_id`: start a pass when the stored body says
 /// Garmin supplied it. The pass keeps Garmin's pacing, which the lane owns.
 pub(crate) fn pull_for_webhook(install: u64, activity_id: &str) -> bool {
-    let from_garmin = crate::objects::error::with_reader(|conn| {
+    let from_garmin = crate::error::with_reader(|conn| {
         conn.query_row(
             "SELECT raw FROM activity_bodies WHERE activity_id = ?1",
             [activity_id],

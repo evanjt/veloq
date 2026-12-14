@@ -26,6 +26,7 @@ export const ENGINE_ERROR_TAGS = [
   'NameTaken',
   'Suspended',
   'RouteNameTaken',
+  'Refused',
   'Cancelled',
 ] as const;
 
@@ -92,6 +93,9 @@ const KEYS: Record<EngineErrorTag, EngineFailureKey> = {
   Suspended: 'engine.failure.busy',
   // A refusal, as NameTaken is.
   RouteNameTaken: 'engine.failure.database',
+  // The engine refused the change and wrote nothing. A caller that can say why reads the tag,
+  // and this line is for the ones that cannot.
+  Refused: 'engine.failure.database',
   // The athlete stopped the job, and it wrote nothing. A caller that can says
   // so in place, and this line is for the ones that cannot.
   Cancelled: 'common.cancelled',

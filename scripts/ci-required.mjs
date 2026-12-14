@@ -60,6 +60,7 @@ const NARROW_UPDATES = ['version-update:semver-patch', 'version-update:semver-mi
 export const JOBS = {
   jest: ['appJs'],
   js: ['appJs'],
+  'map-pages': ['appJs'],
   rust: ['rust', 'appJs'],
   'rust-lint': ['rust', 'appJs'],
   'rust-advisories': ['rust'],
@@ -70,6 +71,7 @@ export const JOBS = {
 export const RESULT_VARIABLES = {
   jest: 'JEST',
   js: 'JS',
+  'map-pages': 'MAP_PAGES',
   rust: 'RUST',
   'rust-lint': 'RUST_LINT',
   'rust-advisories': 'RUST_ADVISORIES',
@@ -80,6 +82,7 @@ export const RESULT_VARIABLES = {
 export const JOB_NAMES = {
   jest: 'Jest',
   js: 'JS Checks',
+  'map-pages': 'Map Pages',
   rust: 'Rust Tests',
   'rust-lint': 'Rust Lint',
   'rust-advisories': 'rust-advisories',

@@ -27,7 +27,8 @@ export interface TopBannerState {
   isAuthenticated: boolean;
   isDemoMode: boolean;
   hideDemoBanner: boolean;
-  lastError: string | null;
+  /** Whether a connected source's last run failed. */
+  syncFailed: boolean;
   /** Whether the engine has paused the sync until a time it resumes at on its own. */
   syncPaused: boolean;
   engineInitFailed: boolean;
@@ -51,7 +52,7 @@ export function pickTopBanner(state: TopBannerState): TopBanner {
     !state.isDemoMode &&
     !state.offlineBannerShown &&
     !state.syncPaused &&
-    state.lastError !== null
+    state.syncFailed
   ) {
     return 'syncError';
   }

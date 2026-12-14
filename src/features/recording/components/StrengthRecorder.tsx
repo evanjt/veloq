@@ -38,6 +38,7 @@ export function StrengthRecorder({
         finishedAt={finishedAt}
         activityType={activityType}
         pairedEventId={pairedEventId}
+        onBack={() => setFinishedAt(null)}
       />
     );
   }

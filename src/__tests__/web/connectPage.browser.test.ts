@@ -395,11 +395,9 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       expect(facts).toContainEqual(['Distance', '42.3 km']);
       expect(facts).toContainEqual(['Moving time', '1:30:00']);
       expect(facts).toContainEqual(['Climbing', '640 m']);
-      expect(
-        await connect.evaluate(
-          `document.querySelector('#feed-scroll tr[aria-selected="true"] .name').textContent`
-        )
-      ).toBe('Ridgeline loop');
+      await connect.until(
+        `${text('#feed-scroll tr[aria-selected="true"] .name')} === 'Ridgeline loop'`
+      );
       expect(
         await connect.evaluate(`document.querySelector('#rail a[aria-current="page"]').dataset.tab`)
       ).toBe('feed');
@@ -434,11 +432,7 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       await connect.evaluate(`location.hash = '#/settings/display-settings'`);
       await connect.until(`document.getElementById('settings-title') !== null`);
       expect(await connect.evaluate(text('#settings-title'))).toBe('Display');
-      expect(
-        await connect.evaluate(
-          `document.querySelector('#settings-list a[aria-current="page"]').textContent`
-        )
-      ).toBe('Display');
+      await connect.until(`${text('#settings-list a[aria-current="page"]')} === 'Display'`);
 
       await connect.evaluate(`location.hash = '#/settings/sensor-settings'`);
       await connect.until(`${text('#settings-title')} === 'Sensors'`);
@@ -528,6 +522,14 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       expect(tiles.top).toBeGreaterThanOrEqual(lanes.bottom);
       expect(tiles.left).toBeLessThanOrEqual(map.left + 1);
       expect(tiles.right).toBeGreaterThanOrEqual(lanes.right - 1);
+
+      // Scenario: the charts column is short (fonts or data differ), so the stretch rule gives the map little height.
+      // Expected behaviour: the map stays at least as tall as it is wide.
+      await wide.evaluate(
+        `(() => { const s = document.createElement('style'); s.textContent = '#activity-main { max-height: 300px; overflow: hidden; }'; document.head.appendChild(s); })()`
+      );
+      const short = (await wide.evaluate<Geometry>(geometry)).map as Box;
+      expect(short.width / short.height).toBeLessThanOrEqual(1.0);
 
       const narrow = await visit(await phoneScript('demo'), undefined, {
         width: 1280,

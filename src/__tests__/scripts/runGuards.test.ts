@@ -79,7 +79,7 @@ const NOT_GATES: Record<string, string[]> = {
   'check-rust-fmt.ts': ['package.json'],
   'check-rust-tests.ts': ['package.json'],
   'check-commit-index.sh': ['.husky/pre-commit', '.husky/pre-merge-commit'],
-  'check-merge-format.sh': ['.husky/pre-commit'],
+  'check-merge-format.sh': ['scripts/commit-gates.sh'],
   'check-merge-message.sh': ['.husky/commit-msg'],
   'check-ios-project.mjs': ['.github/workflows/build-ios.yml'],
   'check-retired-history.sh': [
@@ -87,9 +87,10 @@ const NOT_GATES: Record<string, string[]> = {
     '.husky/pre-merge-commit',
     'scripts/land-branch.sh',
   ],
-  'check-staged-lint.sh': ['.husky/pre-commit'],
+  'check-staged-lint.sh': ['scripts/commit-gates.sh'],
   'check-staged-tree.sh': ['.husky/pre-commit'],
   'check-submodule-pin-pushed.sh': ['.husky/pre-push'],
+  'lint-suite-counts.mjs': ['scripts/daily-main.sh'],
 };
 
 const GUARD_SCRIPT = /^(lint|check)-.*\.(mjs|js|ts|sh)$/;

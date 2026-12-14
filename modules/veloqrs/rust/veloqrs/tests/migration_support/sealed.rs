@@ -2,10 +2,12 @@
 //!
 //! One owner for both sides: `examples/sealed_release_fixture.rs` writes an
 //! archive from a release tag with `seed_record` and `seal_with_fixed_keys`,
+//! and the activity object beside it with `seed_session` and `fixed_sealing`,
 //! and `every_released_sealed_archive_restores` checks a restore against the
-//! same `SEEDED_SETTINGS` and `SEEDED_SECTION_NAME`. The seed is the same
-//! three settings rows and one section name every time, so a diff between two
-//! releases' archives shows only the writer's change.
+//! same `SEEDED_SETTINGS`, `SEEDED_SECTION_NAME` and `SEEDED_SESSION`. The
+//! seed is the same three settings rows, one section name and one recorded
+//! session every time, so a diff between two releases' archives shows only
+//! the writer's change.
 
 #![allow(dead_code)]
 
@@ -28,6 +30,13 @@ pub const SEEDED_SECTION_NAME: &str = "Fixture hill";
 
 /// The ride the section is cut from, which a restore needs to place it.
 pub const SEEDED_RIDE: &str = "fixture-ride-1";
+
+/// The session recorded on the phone that the seed writes, which travels in
+/// the activity object and not in the record.
+pub const SEEDED_SESSION: &str = "fixture-session-1";
+
+/// The heart rate readings the seeded session holds.
+pub const SEEDED_READINGS: i64 = 3;
 
 /// The directory holding the fixed secret, recovery key and randomness every
 /// release's archive is sealed with.
@@ -72,6 +81,25 @@ pub fn seed_record(engine: &mut PersistentEngine) {
             end_index: Some(80),
         })
         .expect("create the section");
+}
+
+/// A session recorded on the phone with its strap heart rate, written to the
+/// library at `path`.
+pub fn seed_session(path: &Path) {
+    let conn = rusqlite::Connection::open(path).expect("open the library");
+    conn.execute(
+        "INSERT INTO strength_sessions (id, kind, name, created_at)
+         VALUES (?1, 'finished', 'Fixture lift', 1700000000)",
+        [SEEDED_SESSION],
+    )
+    .expect("write the session");
+    for at in 0..SEEDED_READINGS {
+        conn.execute(
+            "INSERT INTO strength_session_heart_rate (session_id, at, bpm) VALUES (?1, ?2, ?3)",
+            rusqlite::params![SEEDED_SESSION, 1_700_000_000 + at, 100 + at],
+        )
+        .expect("write a reading");
+    }
 }
 
 /// Randomness that reads a fixed byte string in order, so a seal repeats.
@@ -122,21 +150,8 @@ pub fn secret() -> String {
 /// key.
 pub fn seal_with_fixed_keys(record_zip: &[u8]) -> Vec<u8> {
     let nonces = unhex("nonces.hex");
-    let secret = secret();
     let recovery = text("recovery.txt");
-    let mut sealing = Sealing::new(
-        secret.as_bytes(),
-        &mut Stream::new(
-            [
-                unhex("dek.hex"),
-                unhex("key_id.hex"),
-                unhex("salt.hex"),
-                nonces[..12].to_vec(),
-            ]
-            .concat(),
-        ),
-    )
-    .expect("a sealing under the fixed keys");
+    let mut sealing = fixed_sealing();
     let dek: &Dek = &sealing.dek;
     let recovery_wrap = wrap_dek(
         dek,
@@ -155,4 +170,24 @@ pub fn seal_with_fixed_keys(record_zip: &[u8]) -> Vec<u8> {
         &mut Stream::new(nonces[24..36].to_vec()),
     )
     .expect("seal the record zip")
+}
+
+/// The sealing under the fixed data key, key id and salt, with the secret's
+/// wrap, which the objects beside the record are sealed under.
+pub fn fixed_sealing() -> Sealing {
+    let nonces = unhex("nonces.hex");
+    let secret = secret();
+    Sealing::new(
+        secret.as_bytes(),
+        &mut Stream::new(
+            [
+                unhex("dek.hex"),
+                unhex("key_id.hex"),
+                unhex("salt.hex"),
+                nonces[..12].to_vec(),
+            ]
+            .concat(),
+        ),
+    )
+    .expect("a sealing under the fixed keys")
 }

@@ -89,7 +89,7 @@ fn library() -> tempfile::TempDir {
             path.to_str().unwrap().to_string()
         )
     );
-    crate::objects::error::with_engine(|engine| {
+    crate::error::with_engine(|engine| {
         linked_devices::add(&engine.db, "Laptop", LAPTOP, Some(&[5; 32]), PAIRED).unwrap();
         linked_devices::add(&engine.db, "Tablet", TABLET, Some(&[6; 32]), PAIRED).unwrap();
     })
@@ -124,11 +124,11 @@ fn remove(browser: &str, secret: [u8; 32]) -> Call {
 }
 
 fn held() -> Vec<link_wakes::Held> {
-    crate::objects::error::with_engine(|engine| link_wakes::held(&engine.db).unwrap()).unwrap()
+    crate::error::with_engine(|engine| link_wakes::held(&engine.db).unwrap()).unwrap()
 }
 
 fn row_id(fingerprint: &str) -> String {
-    crate::objects::error::with_engine(|engine| {
+    crate::error::with_engine(|engine| {
         linked_devices::id_of(&engine.db, fingerprint)
             .unwrap()
             .unwrap()
@@ -221,7 +221,7 @@ fn a_connection_that_renews_one_link_re_registers_that_link_only() {
     relay.take();
 
     let renewed = PAIRED + 86_400;
-    crate::objects::error::with_engine(|engine| {
+    crate::error::with_engine(|engine| {
         linked_devices::touch(&engine.db, TABLET, renewed).unwrap();
     })
     .unwrap();
@@ -239,7 +239,7 @@ fn an_unlink_asks_for_a_reconcile_and_the_reconcile_removes_its_record() {
     let relay = Relay::default();
     set_token(Some(TOKEN_A), LinkWakePlatform::Android);
     let now = crate::remote::service::now();
-    crate::objects::error::with_engine(|engine| {
+    crate::error::with_engine(|engine| {
         linked_devices::touch(&engine.db, LAPTOP, now).unwrap();
         linked_devices::touch(&engine.db, TABLET, now).unwrap();
     })
@@ -267,7 +267,7 @@ fn a_removal_that_fails_is_sent_again_until_it_is_answered() {
     reconcile_with(&relay, PAIRED + 60).unwrap();
     relay.take();
 
-    crate::objects::error::with_engine(|engine| {
+    crate::error::with_engine(|engine| {
         engine
             .db
             .execute(
@@ -336,7 +336,7 @@ fn a_lapsed_link_has_its_record_removed_and_the_sweep_asks_for_it() {
     relay.take();
 
     let later = PAIRED + LINK_TTL_SECS - 10;
-    crate::objects::error::with_engine(|engine| {
+    crate::error::with_engine(|engine| {
         linked_devices::touch(&engine.db, TABLET, later).unwrap();
     })
     .unwrap();
@@ -352,7 +352,7 @@ fn a_lapsed_link_has_its_record_removed_and_the_sweep_asks_for_it() {
 
     // The sweep runs on the real clock, so both links are aged past it.
     let old = crate::remote::service::now() - LINK_TTL_SECS - 1;
-    crate::objects::error::with_engine(|engine| {
+    crate::error::with_engine(|engine| {
         engine
             .db
             .execute("UPDATE linked_devices SET renewed_at = ?1", [old])
@@ -388,7 +388,7 @@ fn a_registration_whose_answer_was_lost_is_sent_again_and_still_removed() {
         "an unanswered registration is sent again"
     );
 
-    crate::objects::error::with_engine(|engine| {
+    crate::error::with_engine(|engine| {
         engine.db.execute("DELETE FROM linked_devices", []).unwrap();
     })
     .unwrap();

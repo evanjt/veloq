@@ -55,6 +55,7 @@ mod migration_heatmap_daily_total;
 mod migration_import_runs;
 
 mod migration_activity_body_crc;
+mod migration_stream_exact_codec;
 
 mod migration_import_scan;
 mod migration_library_id;
@@ -66,6 +67,7 @@ mod migration_wellness_hrv_method;
 mod migration_local_curves;
 
 mod migration_pre_upgrade_copy;
+mod migration_profile_values;
 
 mod migration_representative_choice;
 
@@ -139,9 +141,18 @@ mod upgrade_scale;
 
 mod upgrade_timing;
 
+mod migration_original_absent;
+
+mod migration_drop_stream_retention;
+mod migration_recording_accounts;
 mod migration_ride_sources;
 
+mod migration_ride_uploads;
+
+mod migration_intervals_link_holders;
 mod migration_library_sources;
+
+mod migration_wellness_sources;
 
 mod migration_wellness_sleep_source;
 mod migration_wellness_vitals_source;

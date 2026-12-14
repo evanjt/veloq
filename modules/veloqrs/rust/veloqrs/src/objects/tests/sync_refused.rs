@@ -10,8 +10,8 @@
 
 use super::*;
 use crate::MapDistanceBand;
+use crate::error::with_reader;
 use crate::governor::{GOVERNOR, Governor};
-use crate::objects::error::with_reader;
 use crate::persistence::screens::{self, pooled as screen_reads};
 use crate::persistence::strength::FitOutcome;
 use crate::persistence::with_persistent_engine;
@@ -228,7 +228,6 @@ fn insights_params(now: i64) -> crate::FfiInsightsParams {
         efficiency_min_hr_change_bpm: 1,
         efficiency_limit: 2,
         efficiency_min_efforts: 3,
-        efficiency_declining_min_efforts: 5,
         strength_month: range(now, 28),
         strength_weeks: vec![range(now, 7)],
         wellness_oldest: "2020-01-01".into(),

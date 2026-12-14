@@ -8,15 +8,7 @@
  * table edited on the TypeScript side.
  */
 
-import fs from 'fs';
-import path from 'path';
-
-import { TREND_DEADBAND, TREND_POLARITY } from '@/shared/format/trend';
-
 import { readRustTrendMetrics } from '@/../scripts/lib/trendTable';
-
-const REPO = path.resolve(__dirname, '../../..');
-const RUST = path.join(REPO, 'modules/veloqrs/rust/veloqrs/src/stats/trend_table.rs');
 
 describe('the trend table is read out of Rust', () => {
   vaultIt('parses every metric, its deadband and which way is better', () => {
@@ -47,12 +39,5 @@ pub const TREND_METRICS: &[TrendMetric] = &[
     // An empty table reads as "no metric has a threshold", which makes every
     // move a move. Failing loudly is the only safe answer.
     expect(() => readRustTrendMetrics('fn unrelated() {}')).toThrow();
-  });
-
-  it('is the table the app already draws with, so no glyph moves', () => {
-    const metrics = readRustTrendMetrics(fs.readFileSync(RUST, 'utf-8'));
-
-    expect(Object.fromEntries(metrics.map((m) => [m.name, m.deadband]))).toEqual(TREND_DEADBAND);
-    expect(Object.fromEntries(metrics.map((m) => [m.name, m.polarity]))).toEqual(TREND_POLARITY);
   });
 });

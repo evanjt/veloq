@@ -451,6 +451,34 @@ describe('fitnessMilestone', () => {
           expect(dataPoint(insight, 'insights.data.change')).toBe('+13');
         });
 
+        it('names Veloq for the eFTP when the library has no intervals.icu rows', () => {
+          const [insight] = generateFitnessMilestoneInsights(
+            ftp({ deltaWatts: 13 }),
+            null,
+            null,
+            NOWDemoFitnessMilestone,
+            t,
+            true,
+            false
+          );
+
+          expect(insight.methodology!.description).toBe('insights.methodology.ftpEstimationVeloq');
+        });
+
+        it('keeps the intervals.icu eFTP when the library holds intervals.icu rows', () => {
+          const [insight] = generateFitnessMilestoneInsights(
+            ftp({ deltaWatts: 13 }),
+            null,
+            null,
+            NOWDemoFitnessMilestone,
+            t,
+            true,
+            true
+          );
+
+          expect(insight.methodology!.description).toBe('insights.methodology.ftpEstimation');
+        });
+
         it('holds the step back when the trend carries none, rather than subtracting its own', () => {
           expect(
             generateFitnessMilestoneInsights(ftp({}), null, null, NOWDemoFitnessMilestone, t)

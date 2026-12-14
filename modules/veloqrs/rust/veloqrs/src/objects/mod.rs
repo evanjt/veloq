@@ -3,7 +3,6 @@ mod basemap;
 pub mod coverage;
 pub(crate) mod detection;
 mod engine;
-pub mod error;
 pub(crate) mod fitness;
 pub(crate) mod garmin_account;
 pub(crate) mod garmin_key;
@@ -21,7 +20,7 @@ mod remote;
 pub(crate) mod routes;
 pub mod run;
 pub mod sections;
-mod settings;
+pub(crate) mod settings;
 pub mod start;
 pub mod strength;
 pub(crate) mod strength_live;
@@ -36,7 +35,6 @@ pub use engine::VeloqEngine;
 pub(crate) use engine::{
     cancel_stoppable_run, import_prepared, next_stoppable_run, record_backup_run,
 };
-pub use error::VeloqError;
 pub use init::{FfiInitOutcome, FfiStorageShortfall};
 pub use library::LibraryCoverage;
 pub use maps::MapManager;

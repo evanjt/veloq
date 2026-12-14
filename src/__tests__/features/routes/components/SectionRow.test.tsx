@@ -194,7 +194,8 @@ describe('sectionRowRecordMark', () => {
       await render(<SectionRow section={{ ...BASE, latestIsRecord: true }} />);
 
       expect(screen.getByTestId('section-row-record-s1')).toBeTruthy();
-      expect(screen.UNSAFE_getByType(Card).props.variant).toBe('flat');
+      // A full-bleed list row: no card of its own, so no card shadow under the mark.
+      expect(screen.UNSAFE_queryAllByType(Card)).toHaveLength(0);
     });
 
     vaultIt('draws nothing when it does not', async () => {
@@ -215,6 +216,24 @@ describe('sectionRowRecordMark', () => {
       expect(screen.getByTestId('section-row-record-s1').props.accessibilityLabel).toBe(
         'sections.latestIsRecord'
       );
+    });
+  });
+
+  describe('the sections list row marks a section whose wellness card found a link', () => {
+    vaultIt('draws the mark for a found link and names it for a screen reader', async () => {
+      await render(<SectionRow section={{ ...BASE, wellnessLink: 'found' }} />);
+
+      expect(screen.getByTestId('section-row-wellness-link-s1').props.accessibilityLabel).toBe(
+        'sections.wellnessLinkFound'
+      );
+    });
+
+    vaultIt('draws nothing for enough attempts with no link, or for no mark', async () => {
+      await render(<SectionRow section={{ ...BASE, wellnessLink: 'enough' }} />);
+      expect(screen.queryByTestId('section-row-wellness-link-s1')).toBeNull();
+
+      await render(<SectionRow section={BASE} />);
+      expect(screen.queryByTestId('section-row-wellness-link-s1')).toBeNull();
     });
   });
 

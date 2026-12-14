@@ -24,6 +24,7 @@ import type {
   ActivityTypeSheetInput,
   FieldPickerSheetInput,
   RouteOverlaySheetInput,
+  StrengthSetSheetInput,
 } from '@/features/recording/lib/recordingSheetInputs';
 import type { SectionChooserInput } from '@/features/maps/lib/sectionChooserSheet';
 import type { SmoothingSheetInput } from '@/features/fitness/lib/smoothingSheet';
@@ -68,6 +69,7 @@ export interface SheetContracts {
   'sheets/rename': { input: RenameSheetInput; result: void };
   'sheets/route-overlay': { input: RouteOverlaySheetInput; result: string | null };
   'sheets/section-chooser': { input: SectionChooserInput; result: string };
+  'sheets/strength-set': { input: StrengthSetSheetInput; result: true };
   'sheets/smoothing': { input: SmoothingSheetInput; result: SmoothingWindow };
   'sheets/stat-detail': { input: StatDetail; result: never };
   'sheets/threshold-editor': { input: ThresholdEditorInput; result: void };

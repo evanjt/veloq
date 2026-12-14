@@ -3,19 +3,59 @@
 //!
 //! The daily sum of the loads stored on the activities is folded into two
 //! exponentially weighted averages, fitness over the longer time constant and
-//! fatigue over the shorter, and written to the wellness rows every fitness
-//! surface already reads, marked `veloq`. Form is the difference of the two
-//! and is not stored. The ramp rate is the week's change in fitness.
+//! fatigue over the shorter, and stored as Veloq's computed wellness figures,
+//! which a day shows, marked `veloq`, where no source ahead of Veloq gives a
+//! load. Form is the difference of the two and is not stored. The ramp rate
+//! is the week's change in fitness.
 //!
 //! In a library intervals.icu serves, the same fold over the imported rides it
 //! does not serve is the share every read adds to the server's figures.
 
 use chrono::{Duration, NaiveDate};
-use rusqlite::{Connection, Result as SqlResult, params};
+use rusqlite::{Connection, Result as SqlResult};
+
+use crate::persistence::wellness_store::{self, Computed};
 use std::collections::HashMap;
 
 /// The mark on a wellness day Veloq folded from its own loads.
 pub(crate) const SOURCE_VELOQ: &str = "veloq";
+
+/// The `source` of a day whose figures are the server's plus Veloq's share of
+/// the rides intervals.icu does not serve.
+pub(crate) const SOURCE_SERVER_AND_VELOQ: &str = "intervals+veloq";
+
+/// Whether the athlete shows Veloq's own fitness, fatigue, form and ramp rate.
+/// On unless the setting is `"0"`.
+pub(crate) fn use_computed_figures(conn: &Connection) -> bool {
+    crate::persistence::settings::setting_from(
+        conn,
+        crate::persistence::settings::settings_keys::USE_COMPUTED_FIGURES,
+    )
+    .ok()
+    .flatten()
+    .as_deref()
+        != Some("0")
+}
+
+/// Take Veloq's own fold off a day when the athlete switched the figures off:
+/// a day marked `veloq` keeps no fitness, fatigue or ramp rate. Answers
+/// whether it did.
+pub(crate) fn hide_veloq_fold(
+    show: bool,
+    source: &mut Option<String>,
+    ctl: &mut Option<f64>,
+    atl: &mut Option<f64>,
+    ramp_rate: &mut Option<f64>,
+) -> bool {
+    if show || source.as_deref() != Some(SOURCE_VELOQ) {
+        return false;
+    }
+    *source = None;
+    *ctl = None;
+    *atl = None;
+    *ramp_rate = None;
+    true
+}
 
 /// Days between a day and the one its ramp rate is measured against.
 const RAMP_DAYS: i64 = 7;
@@ -51,13 +91,14 @@ const ALL_FROM_WHERE: &str = "FROM activity_metrics m
 /// out: a row under `src-` marked `veloq`, with no intervals.icu id on the
 /// activity or on its body. A served ride, or an import linked to one, carries
 /// the server's id, so its load is in the server's figures and never here.
-const UNSERVED_FROM_WHERE: &str = "FROM activity_metrics m
+const UNSERVED_FROM_WHERE: &str = concat!(
+    "FROM activity_metrics m
      WHERE m.activity_id >= 'src-' AND m.activity_id < 'src.'
        AND m.metrics_source = 'veloq' AND m.training_load >= 0
-       AND EXISTS (SELECT 1 FROM activities a
-                   WHERE a.id = m.activity_id AND a.intervals_id IS NULL)
-       AND NOT EXISTS (SELECT 1 FROM activity_bodies b
-                       WHERE b.activity_id = m.activity_id AND b.intervals_id IS NOT NULL)";
+       AND EXISTS (SELECT 1 FROM activities a WHERE a.id = m.activity_id)
+       AND NOT ",
+    crate::persistence::ride_sources::intervals_linked_sql!("m.activity_id")
+);
 
 /// The daily loads of the activities `from_where` selects, by local date.
 fn daily_loads(conn: &Connection, from_where: &str) -> SqlResult<HashMap<NaiveDate, Load>> {
@@ -94,14 +135,13 @@ fn series(
     loads: &HashMap<NaiveDate, Load>,
     first: NaiveDate,
     last: NaiveDate,
-    events: &str,
+    days: &crate::persistence::screens::FitnessDaysModel,
 ) -> Vec<(NaiveDate, Day)> {
     let mut out: Vec<(NaiveDate, Day)> = Vec::new();
     let (mut fitness, mut fatigue) = (0.0, 0.0);
     let mut date = first;
     while date <= last {
-        let (fitness_days, fatigue_days) =
-            crate::persistence::screens::fitness_days_on(events, date);
+        let (fitness_days, fatigue_days) = days.on(date);
         let load = loads.get(&date);
         fitness += (load.map_or(0.0, |l| l.fitness) - fitness) * smoothing_weight(fitness_days);
         fatigue += (load.map_or(0.0, |l| l.all) - fatigue) * smoothing_weight(fatigue_days);
@@ -122,60 +162,18 @@ fn series(
     out
 }
 
-/// The stored fitness model events, which set the time constants of each day.
-fn model_events(conn: &Connection) -> SqlResult<String> {
-    Ok(crate::persistence::settings::setting_from(
-        conn,
-        crate::persistence::settings_keys::FITNESS_MODEL_EVENTS,
-    )?
-    .unwrap_or_default())
-}
-
-/// The figures a wellness row holds, and whose they are.
-#[derive(Debug, PartialEq)]
-struct Held {
-    ctl: Option<f64>,
-    atl: Option<f64>,
-    ramp_rate: Option<f64>,
-    source: Option<String>,
-}
-
-/// The stored figures of each day in the window.
-fn stored(
-    conn: &Connection,
-    first: NaiveDate,
-    last: NaiveDate,
-) -> SqlResult<HashMap<String, Held>> {
-    let mut stmt = conn.prepare(
-        "SELECT date, ctl, atl, ramp_rate, source FROM wellness WHERE date BETWEEN ?1 AND ?2",
-    )?;
-    let rows = stmt.query_map(params![first.to_string(), last.to_string()], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            Held {
-                ctl: row.get(1)?,
-                atl: row.get(2)?,
-                ramp_rate: row.get(3)?,
-                source: row.get(4)?,
-            },
-        ))
-    })?;
-    rows.collect()
-}
-
 fn same(stored: Option<f64>, computed: f64) -> bool {
     stored.is_some_and(|s| (s - computed).abs() < SAME)
 }
 
-/// Fold the daily loads into the wellness rows from the first day with a load
-/// through `today`, and answer how many rows were written.
+/// Fold the daily loads into Veloq's computed wellness figures from the first
+/// day with a load through `today`, and answer how many days were written.
 ///
 /// Does nothing in a library that holds anything from intervals.icu. A day
-/// that already carries fitness or fatigue not marked as Veloq's is left as it
-/// is; a day holding only a body is filled in and keeps it. A day whose figures
-/// are already what the series gives is not written again.
+/// whose figures are already what the series gives is not written again. The
+/// day shows the series only where no source ahead of Veloq gives a load.
 pub(crate) fn refresh(conn: &Connection, today: &str) -> SqlResult<usize> {
-    if !super::curves_local::is_garmin_only(conn)? {
+    if !super::curves_local::holds_no_server_figures(conn)? {
         return Ok(0);
     }
     let loads = daily_loads(conn, ALL_FROM_WHERE)?;
@@ -185,63 +183,34 @@ pub(crate) fn refresh(conn: &Connection, today: &str) -> SqlResult<usize> {
     let newest = loads.keys().max().copied().unwrap_or(first);
     let last =
         NaiveDate::parse_from_str(today, "%Y-%m-%d").map_or(newest, |today| today.max(newest));
-    let days = series(&loads, first, last, &model_events(conn)?);
-    let held = stored(conn, first, last)?;
-
-    conn.execute_batch("SAVEPOINT fitness_series")?;
-    let written = (|| {
-        let mut upsert = conn.prepare(
-            "INSERT INTO wellness (date, ctl, atl, ramp_rate, source, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, strftime('%s', 'now'))
-             ON CONFLICT(date) DO UPDATE SET
-                ctl = excluded.ctl,
-                atl = excluded.atl,
-                ramp_rate = excluded.ramp_rate,
-                source = excluded.source,
-                updated_at = excluded.updated_at",
-        )?;
-        let mut written = 0;
-        for (date, day) in &days {
-            let key = date.to_string();
-            if let Some(Held {
-                ctl,
-                atl,
-                ramp_rate: ramp,
-                source,
-            }) = held.get(&key)
-            {
-                if source.as_deref() != Some(SOURCE_VELOQ) && (ctl.is_some() || atl.is_some()) {
-                    continue;
-                }
-                if source.as_deref() == Some(SOURCE_VELOQ)
-                    && same(*ctl, day.fitness)
-                    && same(*atl, day.fatigue)
-                    && same(*ramp, day.ramp_rate)
-                {
-                    continue;
-                }
-            }
-            upsert.execute(params![
+    let days = series(
+        &loads,
+        first,
+        last,
+        &crate::persistence::screens::FitnessDaysModel::read(conn),
+    );
+    let held = wellness_store::computed_load(conn, &first.to_string(), &last.to_string())?;
+    let owed: Vec<(String, Computed)> = days
+        .iter()
+        .map(|(date, day)| (date.to_string(), day))
+        .filter(|(key, day)| {
+            !held.get(key).is_some_and(|(ctl, atl, ramp)| {
+                same(*ctl, day.fitness) && same(*atl, day.fatigue) && same(*ramp, day.ramp_rate)
+            })
+        })
+        .map(|(key, day)| {
+            (
                 key,
-                day.fitness,
-                day.fatigue,
-                day.ramp_rate,
-                SOURCE_VELOQ
-            ])?;
-            written += 1;
-        }
-        Ok::<_, rusqlite::Error>(written)
-    })();
-    match written {
-        Ok(written) => {
-            conn.execute_batch("RELEASE fitness_series")?;
-            Ok(written)
-        }
-        Err(error) => {
-            let _ = conn.execute_batch("ROLLBACK TO fitness_series; RELEASE fitness_series");
-            Err(error)
-        }
-    }
+                Computed::Load {
+                    ctl: day.fitness,
+                    atl: day.fatigue,
+                    ramp_rate: day.ramp_rate,
+                },
+            )
+        })
+        .collect();
+    wellness_store::write_computed_days(conn, &owed)?;
+    Ok(owed.len())
 }
 
 /// The fitness, fatigue and ramp rate of the imported rides intervals.icu does
@@ -263,6 +232,9 @@ impl UnservedShare {
     /// with no intervals.icu account, whose own fold already counts every
     /// ride.
     pub(crate) fn read(conn: &Connection, last: &str) -> SqlResult<Option<Self>> {
+        if !use_computed_figures(conn) {
+            return Ok(None);
+        }
         let loads = daily_loads(conn, UNSERVED_FROM_WHERE)?;
         let Some(first) = loads.keys().min().copied() else {
             return Ok(None);
@@ -270,13 +242,18 @@ impl UnservedShare {
         let Ok(last) = NaiveDate::parse_from_str(last, "%Y-%m-%d") else {
             return Ok(None);
         };
-        if last < first || super::curves_local::is_garmin_only(conn)? {
+        if last < first || super::curves_local::holds_no_server_figures(conn)? {
             return Ok(None);
         }
-        let days = series(&loads, first, last, &model_events(conn)?)
-            .into_iter()
-            .map(|(_, day)| day)
-            .collect();
+        let days = series(
+            &loads,
+            first,
+            last,
+            &crate::persistence::screens::FitnessDaysModel::read(conn),
+        )
+        .into_iter()
+        .map(|(_, day)| day)
+        .collect();
         Ok(Some(Self { first, days }))
     }
 
@@ -299,6 +276,9 @@ impl UnservedShare {
     /// `date` plus the share on it. A figure the server did not give stays
     /// absent, and a day marked `veloq` is Veloq's own fold, which already
     /// holds every ride.
+    ///
+    /// Answers whether the day now holds the share, which the day's `source`
+    /// then says.
     pub(crate) fn add(
         &self,
         date: &str,
@@ -306,13 +286,14 @@ impl UnservedShare {
         ctl: &mut Option<f64>,
         atl: &mut Option<f64>,
         ramp_rate: &mut Option<f64>,
-    ) {
+    ) -> bool {
         if source == Some(SOURCE_VELOQ) {
-            return;
+            return false;
         }
         let Some(share) = self.on(date) else {
-            return;
+            return false;
         };
+        let mut added = false;
         for (figure, part) in [
             (ctl, share.fitness),
             (atl, share.fatigue),
@@ -320,8 +301,10 @@ impl UnservedShare {
         ] {
             if let Some(figure) = figure.as_mut() {
                 *figure += part;
+                added = true;
             }
         }
+        added
     }
 }
 
@@ -333,7 +316,10 @@ pub(crate) fn rides_in_share(conn: &Connection) -> SqlResult<u32> {
         [],
         |row| row.get(0),
     )?;
-    if rides == 0 || super::curves_local::is_garmin_only(conn)? {
+    if rides == 0
+        || !use_computed_figures(conn)
+        || super::curves_local::holds_no_server_figures(conn)?
+    {
         return Ok(0);
     }
     Ok(rides)

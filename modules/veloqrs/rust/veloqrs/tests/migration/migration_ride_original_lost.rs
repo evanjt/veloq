@@ -12,7 +12,7 @@ use rusqlite_migration::{M, Migrations};
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
 use veloqrs::persistence::originals::{
-    OriginalState, keep_original, original_lost_since, original_of, settle_original,
+    OriginalState, original_lost_since, original_of, settle_original,
 };
 
 const TABLES: [&str; 4] = [
@@ -52,7 +52,7 @@ fn an_upgrade_from_0_4_0_keeps_every_row_and_every_original_unmarked() {
                 r.get(0)
             })
             .unwrap();
-        keep_original(&conn, &key, "file", "fit", &fit, 1).unwrap();
+        keep_original_as_first_stored(&conn, &key, "file", "fit", &fit, 1);
         (before, key)
     };
     assert!(before[0].unwrap_or(0) > 0, "the fixture holds activities");

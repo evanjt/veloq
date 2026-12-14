@@ -467,15 +467,13 @@ pub fn start_cutover() -> FfiStartOutcome {
     // Both reads go through the pool, so a sync page or a detection apply
     // holding the write lock does not hold the JS thread that asked. The
     // queue is counted only once the migration is known to be owed.
-    let Ok((cutover_owed, anchoring_owed, detection_enabled)) =
-        crate::objects::error::with_reader(|conn| {
-            (
-                pooled::cutover_is_owed(conn),
-                crate::persistence::sections::anchoring_owed(conn),
-                crate::persistence::settings::detection_enabled_from(conn),
-            )
-        })
-    else {
+    let Ok((cutover_owed, anchoring_owed, detection_enabled)) = crate::error::with_reader(|conn| {
+        (
+            pooled::cutover_is_owed(conn),
+            crate::persistence::sections::anchoring_owed(conn),
+            crate::persistence::settings::detection_enabled_from(conn),
+        )
+    }) else {
         return FfiStartOutcome::NotReady;
     };
     if !cutover_owed && !anchoring_owed {
@@ -486,7 +484,7 @@ pub fn start_cutover() -> FfiStartOutcome {
     if cutover_owed && !detection_enabled {
         return FfiStartOutcome::NotConfigured;
     }
-    match crate::objects::error::with_reader(crate::net::elevation_backfill::cutover_ready) {
+    match crate::error::with_reader(crate::net::elevation_backfill::cutover_ready) {
         Ok(Ok(true)) => {}
         Ok(Ok(false)) => return FfiStartOutcome::Held,
         _ => return FfiStartOutcome::NotReady,
@@ -525,7 +523,7 @@ pub fn start_cutover() -> FfiStartOutcome {
 /// EXISTS against a small table, on a path that runs at launch and on a status
 /// poll, so the cache was never buying anything.
 pub fn cutover_pending() -> bool {
-    crate::objects::error::with_reader(pooled::cutover_is_owed).unwrap_or(false)
+    crate::error::with_reader(pooled::cutover_is_owed).unwrap_or(false)
 }
 
 /// Whether a cutover run is in flight.
@@ -658,7 +656,7 @@ fn trimmed(stored: &str) -> Option<String> {
 /// takes the engine write lock only when the row carries legacy geometry and a
 /// rewrite is owed.
 pub fn cutover_diff_payload() -> Option<String> {
-    let stored = crate::objects::error::with_reader(pooled::stored_cutover_diff)
+    let stored = crate::error::with_reader(pooled::stored_cutover_diff)
         .ok()
         .flatten()?;
     if stored.trim_owed {
@@ -933,7 +931,7 @@ impl PersistentEngine {
         };
         let json = to_json(&config)?;
 
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         // Write-once: a resumed run already holds the defaults, and the
         // values worth reporting are the ones the first run replaced.
         if self.section_config != config {
@@ -981,7 +979,7 @@ impl PersistentEngine {
     /// The archived states stay in the ledger for good, and so does the range
     /// that names them.
     fn finish_cutover(&self, diff: &str) -> rusqlite::Result<()> {
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         tx.execute(
             "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
             params![CUTOVER_DIFF_KEY, diff],
@@ -1304,7 +1302,7 @@ pub(super) fn carry_legacy_archive_between(
         return Ok(0);
     }
 
-    let tx = conn.unchecked_transaction()?;
+    let tx = crate::persistence::WriteTxn::begin(conn)?;
     let mut range = ArchiveRange {
         token: CUTOVER_ID.to_string(),
         first: None,

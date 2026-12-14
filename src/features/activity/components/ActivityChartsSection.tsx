@@ -181,6 +181,8 @@ interface ActivityChartsSectionProps {
   provenance?: FfiActivityProvenance | null | undefined;
   /** The hold on the ride, from the detail screen read: its laps are not shared */
   heldBack?: FfiActivityHeldBack | null | undefined;
+  /** The intervals.icu page the ride has, from the detail screen read; null for none */
+  intervalsId?: string | null | undefined;
   /** The cards and lanes in the athlete's order, from the detail screen read; hidden ones included */
   blocks?: readonly FfiLayoutBlock[] | undefined;
   /** The layout was changed in the editor, so the detail screen reads it again */
@@ -224,6 +226,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   powerZones,
   provenance,
   heldBack,
+  intervalsId,
   blocks = NO_BLOCKS,
   onLayoutChanged,
   transitionSettled,
@@ -659,6 +662,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                     summary={summary}
                     heldBack={heldBack}
                     provenance={provenance}
+                    intervalsId={intervalsId}
                     shownLanes={statLanesShown}
                   />
                 </ComponentErrorBoundary>

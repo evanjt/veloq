@@ -136,8 +136,6 @@ export const WIDGET_STRING_KEYS = [
 export interface WidgetContextInput {
   locale: string;
   isMetric: boolean;
-  /** Whether the athlete reads form as a share of fitness (`icu_form_as_percent`). */
-  formAsPercent?: boolean | undefined;
   /** i18n lookup; falls back to the raw key when absent. */
   translate?: ((key: string) => string) | undefined;
   /** In-app summary card settings; null hides the widget summary block. */
@@ -185,7 +183,6 @@ export function composeWidgetContext(input: WidgetContextInput): FfiWidgetContex
   return {
     locale: input.locale,
     isMetric: input.isMetric,
-    formAsPercent: input.formAsPercent === true,
     strings,
     dates: input.dates ?? widgetDateWords(),
     numbers: input.numbers ?? widgetNumberWords(),
@@ -340,7 +337,6 @@ function clock(now: Date): { nowSeconds: number; nowWallSeconds: number } {
 export function gatherWidgetSnapshot(opts: {
   locale: string;
   isMetric: boolean;
-  formAsPercent?: boolean | undefined;
   now?: Date | undefined;
   translate?: ((key: string) => string) | undefined;
   /**
@@ -367,7 +363,6 @@ export function gatherWidgetSnapshot(opts: {
         : [],
     locale: opts.locale,
     isMetric: opts.isMetric,
-    formAsPercent: opts.formAsPercent,
     translate: opts.translate,
     summaryPrefs,
     // No account, no shortcuts. Every one-tap surface starts a ride directly, so

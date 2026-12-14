@@ -34,7 +34,7 @@ function runGuard(root: string): { status: number; output: string } {
   }
 }
 
-const CLEAN = { 'src/features/settings/lib/streamRetention.ts': 'export const DAYS = 30;\n' };
+const CLEAN = { 'src/features/settings/lib/units.ts': 'export const DAYS = 30;\n' };
 
 const ROOT = resolve(__dirname, '../../..');
 
@@ -49,8 +49,7 @@ describe('retiredNamesGuard', () => {
    * Scenario: "retention by `created_at`" was cited as one of the ways an
    * activity leaves the device. It never ran: the engine function had no export
    * and no caller outside two tests, the store field had a validating setter and
-   * no screen, and a doc comment beside the stream window asserted the opposite,
-   * which is what kept the belief alive.
+   * no screen.
    *
    * Expected behaviour: the guard fails any of those names coming back where it
    * was removed from, and leaves tests and generated bindings alone.
@@ -94,18 +93,6 @@ describe('retiredNamesGuard', () => {
     expect(status).toBe(1);
     expect(output).toContain('modules/veloqrs/rust/veloqrs/src/persistence/mod.rs:1');
     expect(output).toContain('modules/veloqrs/rust/veloqrs/tests/retention.rs:1');
-  });
-
-  it('fails the stream window pointing at the route settings store again', () => {
-    const root = fixture({
-      'src/features/settings/lib/streamRetention.ts':
-        '// Activities themselves are pruned by RouteSettingsStore.\nexport const DAYS = 30;\n',
-    });
-
-    const { status, output } = runGuard(root);
-
-    expect(status).toBe(1);
-    expect(output).toContain('src/features/settings/lib/streamRetention.ts:1');
   });
 
   it('leaves tests, generated bindings and other file types alone', () => {

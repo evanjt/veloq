@@ -10,7 +10,7 @@ appId: ${APP_ID}
     env: { LINK: "veloq://map?activity=demo-test-1", TARGET: "map-screen" }
 - runFlow:
     file: go.yaml
-    env: { LINK: "veloq://map?activity=demo-test-0", TARGET: "activity-popup" }
+    env: { LINK: "veloq://map?activity=demo-test-0", TARGET: "activity-popup-view-details" }
 - tapOn: { id: "activity-popup-zoom", optional: true }
 - waitForAnimationToEnd:
     timeout: 5000

@@ -48,16 +48,16 @@ describe('provisionalActivityWrite', () => {
 
   it('waits for the native commit before notifying activity readers', async () => {
     const { host, save, notify } = fixture();
-    let commit!: () => void;
+    let commit!: (key: string) => void;
     save.mockReturnValue(
-      new Promise<void>((resolve) => {
+      new Promise<string>((resolve) => {
         commit = resolve;
       })
     );
     const pending = saveProvisionalActivity(host, 'local-test', 'file:///recordings/r.fit', BODY);
     expect(notify).not.toHaveBeenCalled();
-    commit();
-    expect(await pending).toBe(true);
+    commit('local-test');
+    expect(await pending).toBe('local-test');
     expect(save).toHaveBeenCalledWith('local-test', 'file:///recordings/r.fit', BODY);
     expect(notify).toHaveBeenCalledWith('activities', 'groups');
   });
@@ -71,9 +71,9 @@ describe('provisionalActivityWrite', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
-  it('answers false without reaching Rust when the engine is closed', async () => {
+  it('answers null without reaching Rust when the engine is closed', async () => {
     const { host, save, notify } = fixture(false);
-    expect(await saveProvisionalActivity(host, 'local-test', undefined, BODY)).toBe(false);
+    expect(await saveProvisionalActivity(host, 'local-test', undefined, BODY)).toBeNull();
     expect(save).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
   });

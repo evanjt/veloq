@@ -1,17 +1,13 @@
 /**
- * Scenario: a backup copies the athlete's decisions off the device, and the stream window decides
- * how long sensor streams are kept.
+ * Scenario: a backup copies the athlete's decisions off the device, and the library keeps every
+ * activity's sensor streams.
  * Expected behaviour: the privacy page has a backup item for every place a backup can go, and its
- * retention item names every stream window the settings offer, in the markup and in all three
+ * retention item says streams are kept for every activity and offers no window, in all three
  * languages.
  */
 import * as fs from 'fs';
 import * as path from 'path';
 import { backupCarriers } from '@/features/settings/lib/autobackup/backends/carriers';
-import {
-  STREAM_RETENTION_ALL,
-  STREAM_RETENTION_CHOICES_DAYS,
-} from '@/features/settings/lib/streamRetention';
 
 const root = path.resolve(__dirname, '../../../../../../..');
 const page = fs.readFileSync(path.join(root, 'docs/privacy/index.html'), 'utf8');
@@ -78,21 +74,21 @@ describe('privacy page backup contents', () => {
 });
 
 describe('privacy page retention item', () => {
-  const windows = STREAM_RETENTION_CHOICES_DAYS.filter((d) => d !== STREAM_RETENTION_ALL);
+  const kept = [
+    /kept for every activity/,
+    /para todas las actividades/,
+    /pour toutes les activités/,
+  ];
 
-  it('has at least one window to name', () => {
-    expect(windows.length).toBeGreaterThan(0);
+  it.each([0, 1, 2])('says streams are kept for every activity, language %i', (i) => {
+    expect(translatedValue(tables[i], 'localStorage.item2')).toMatch(kept[i]);
   });
 
-  it.each(windows)('names a window of %i days in every language', (days) => {
+  it('names no window and no 7 day cache', () => {
     for (const table of tables) {
-      expect(translatedValue(table, 'localStorage.item2')).toMatch(new RegExp(`\\b${days}\\b`));
-    }
-  });
-
-  it('no longer claims a 7 day cache', () => {
-    for (const table of tables) {
-      expect(translatedValue(table, 'localStorage.item2')).not.toMatch(/\b7\b/);
+      const item = translatedValue(table, 'localStorage.item2');
+      expect(item).not.toMatch(/\b(30|90|180|365)\b/);
+      expect(item).not.toMatch(/\b7\b/);
     }
   });
 });

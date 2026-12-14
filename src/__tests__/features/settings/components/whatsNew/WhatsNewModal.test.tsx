@@ -353,8 +353,8 @@ describe('WhatsNewModal', () => {
           fireEvent.press(screen.getByTestId('whats-new-next'));
         }
         expect(screen.getByTestId('whats-new-done')).toBeTruthy();
-        expect(screen.getByText('whatsNew.v040.changesTitle')).toBeTruthy();
-        expect(screen.getByTestId('tour-changes-picture')).toBeTruthy();
+        expect(screen.getAllByText('whatsNew.v050.courseTitle').length).toBeGreaterThan(0);
+        expect(screen.getByTestId('tour-release-picture')).toBeTruthy();
       });
 
       it('sizes the pager to its pages, since the slide area has no height of its own', () => {

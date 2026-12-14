@@ -378,12 +378,21 @@ fn a_gap_in_the_stored_year_asks_back_to_the_gap() {
 fn days_marked_as_computed_here_are_not_held_wellness() {
     let _serial = crate::test_globals::serial_global_state();
     let _engine = crate::test_globals::init_global_engine("profile_gate_computed_days.db");
-    store_wellness(WELLNESS_DAYS, &[]);
     crate::persistence::with_persistent_engine(|engine| {
-        engine
-            .db
-            .execute("UPDATE wellness SET source = 'veloq'", [])
-            .expect("mark rows");
+        use crate::persistence::wellness_store::{Computed, write_computed_days};
+        let days: Vec<_> = (0..=WELLNESS_DAYS)
+            .map(|back| {
+                (
+                    days_back(back),
+                    Computed::Load {
+                        ctl: 50.0,
+                        atl: 55.0,
+                        ramp_rate: 0.0,
+                    },
+                )
+            })
+            .collect();
+        write_computed_days(&engine.db, &days).expect("computed days");
     })
     .expect("engine");
     let upstream = upstream();

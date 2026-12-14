@@ -6,6 +6,7 @@
 
 use super::{compute_section_portions, forced_portions, forced_reach_m, may_reach, strict_reach_m};
 use crate::persistence::PersistentEngine;
+use crate::persistence::sections::editing::{LineWrite, SourceAnchor};
 use crate::persistence::sections::geometry;
 use crate::persistence::sql::question_marks;
 use crate::sections::{BatchAttachSummary, CreateSectionParams, IndexActivitySummary, SectionType};
@@ -595,22 +596,19 @@ impl PersistentEngine {
                 .map_err(|e| format!("Failed to record section geometry: {}", e))?,
             );
 
-            self.write_reference_line(
+            self.write_section_line(
                 section_id,
                 &polyline,
-                (activity_id, start, end_exclusive, reversed),
-                crate::persistence::sections::SOURCE_EXACT,
-                &updated_at,
-            )?;
-            self.db
-                .execute(
-                    "UPDATE sections SET source_activity_id = ?, start_index = ?, end_index = ?
-                     WHERE id = ?",
-                    params![activity_id, start, end_exclusive - 1, section_id],
-                )
-                .map_err(|e| format!("Failed to update section: {}", e))?;
-            self.write_line_profile(section_id, &polyline)
-                .map_err(|e| format!("Failed to update section profile: {}", e))?;
+                Some((activity_id, start, end_exclusive, reversed)),
+                LineWrite {
+                    is_user_defined: Some(true),
+                    clear_backup: false,
+                    source: crate::persistence::sections::SOURCE_EXACT,
+                    anchor: SourceAnchor::Set(Some((activity_id, start, end_exclusive - 1))),
+                    updated_at: &updated_at,
+                },
+            )
+            .map_err(|e| format!("Failed to update section reference: {}", e))?;
 
             // Every member is matched against the new line, not the old one.
             departed = self.rebuild_section_junctions(section_id, &polyline)?;
@@ -710,15 +708,19 @@ impl PersistentEngine {
                     .map_err(|e| format!("Failed to record section geometry: {}", e))?,
                 );
 
-                self.write_reference_line(
+                self.write_section_line(
                     section_id,
                     &new_polyline,
-                    (activity_id, start as u32, end as u32, reversed),
-                    crate::persistence::sections::SOURCE_EXACT,
-                    &updated_at,
-                )?;
-                self.write_line_profile(section_id, &new_polyline)
-                    .map_err(|e| format!("Failed to update section profile: {}", e))?;
+                    Some((activity_id, start as u32, end as u32, reversed)),
+                    LineWrite {
+                        is_user_defined: Some(true),
+                        clear_backup: false,
+                        source: crate::persistence::sections::SOURCE_EXACT,
+                        anchor: SourceAnchor::Keep,
+                        updated_at: &updated_at,
+                    },
+                )
+                .map_err(|e| format!("Failed to update section reference: {}", e))?;
 
                 // Re-match all activities against the new polyline
                 departed = self.rematch_section_activities(section_id, &new_polyline)?;
@@ -769,59 +771,6 @@ impl PersistentEngine {
         )?;
 
         Ok(departed)
-    }
-
-    /// Write a section row's line and the triple that rebuilds it, in one
-    /// statement: the reference range, its direction, the cached line, its
-    /// length and bounds. Every reference change goes through here, so the
-    /// direction never lags the range it describes.
-    fn write_reference_line(
-        &self,
-        section_id: &str,
-        polyline: &[GpsPoint],
-        (activity_id, start, end, reversed): (&str, u32, u32, bool),
-        source: &str,
-        updated_at: &str,
-    ) -> Result<(), String> {
-        let blob = crate::persistence::codec::serialize_track_points(polyline);
-        let bounds = tracematch::geo_utils::compute_bounds(polyline);
-        self.db
-            .execute(
-                "UPDATE sections SET
-                    representative_activity_id = ?,
-                    rep_start_index = ?,
-                    rep_end_index = ?,
-                    rep_reversed = ?,
-                    geometry_source = ?,
-                    polyline_json = ?,
-                    polyline_blob = ?,
-                    distance_meters = ?,
-                    is_user_defined = 1,
-                    updated_at = ?,
-                    bounds_min_lat = ?,
-                    bounds_max_lat = ?,
-                    bounds_min_lng = ?,
-                    bounds_max_lng = ?
-                 WHERE id = ?",
-                params![
-                    activity_id,
-                    start,
-                    end,
-                    reversed,
-                    source,
-                    crate::persistence::codec::NO_POLYLINE_JSON,
-                    blob,
-                    calculate_route_distance(polyline),
-                    updated_at,
-                    bounds.min_lat,
-                    bounds.max_lat,
-                    bounds.min_lng,
-                    bounds.max_lng,
-                    section_id
-                ],
-            )
-            .map(|_| ())
-            .map_err(|e| format!("Failed to update section reference: {}", e))
     }
 
     /// Rebuild a section's junction rows against its new line, the step every
@@ -1325,7 +1274,11 @@ impl PersistentEngine {
 
     /// The sections the activity's track passes, with the portions on each.
     /// Empty when the track is too short or too far from every section.
-    fn matched_section_portions(&self, activity_id: &str) -> Vec<(String, Vec<SectionPortion>)> {
+    fn matched_section_portions(
+        &self,
+        activity_id: &str,
+        user_made_only: bool,
+    ) -> Vec<(String, Vec<SectionPortion>)> {
         let track = match self.get_gps_track(activity_id) {
             Some(t) if t.len() >= 3 => t,
             _ => return Vec::new(),
@@ -1349,6 +1302,7 @@ impl PersistentEngine {
         // rows a re-detect over the same pool would write.
         self.get_sections()
             .iter()
+            .filter(|section| !user_made_only || section.is_user_defined)
             .filter(|section| {
                 // Mirror detection's partition, or attach builds a
                 // catalogue a re-detect disagrees with.
@@ -1393,7 +1347,20 @@ impl PersistentEngine {
         activity_id: &str,
         track_changed: bool,
     ) -> Result<(u32, u32), String> {
-        let matched = self.matched_section_portions(activity_id);
+        self.attach_junctions_scoped(activity_id, track_changed, false)
+    }
+
+    /// The attach, limited to the sections the athlete made or accepted when
+    /// `user_made_only`. A detect run already writes the rows of the sections
+    /// it forms, and it never counts a ride on a section made by hand, so the
+    /// rows of those come from here.
+    fn attach_junctions_scoped(
+        &mut self,
+        activity_id: &str,
+        track_changed: bool,
+        user_made_only: bool,
+    ) -> Result<(u32, u32), String> {
+        let matched = self.matched_section_portions(activity_id, user_made_only);
 
         if matched.is_empty() && !track_changed {
             return Ok((0, 0));
@@ -1543,6 +1510,114 @@ impl PersistentEngine {
             )
             .map(|n| n == 1)
             .unwrap_or(false)
+    }
+
+    /// Join the rides a detect run has just taken in to the sections the
+    /// athlete made or accepted, whichever path stored them. Detection folds
+    /// new rides into the sections it forms and leaves these alone, so a ride
+    /// that lands after such a section was placed would otherwise never join
+    /// it. Returns the portions inserted.
+    pub(crate) fn attach_new_rides_to_user_sections(&mut self, activity_ids: &[String]) -> u32 {
+        if !self.get_sections().iter().any(|s| s.is_user_defined) {
+            return 0;
+        }
+        let mut inserted = 0;
+        for id in activity_ids {
+            match self.attach_junctions_scoped(id, false, true) {
+                Ok((_, portions)) => inserted += portions,
+                Err(e) => log::warn!("veloqrs: [attach] {} failed: {}", id, e),
+            }
+        }
+        inserted
+    }
+
+    /// Join the rides a detect run has just taken in to the sections the
+    /// athlete removed. A removed section leaves memory, so the attach never
+    /// sees it, and a restore places one before every ride it held has
+    /// arrived. Each ride is cut against the removed sections its track can
+    /// reach, as detection cuts a section. Returns the portions inserted.
+    pub(crate) fn attach_new_rides_to_removed_sections(&mut self, activity_ids: &[String]) -> u32 {
+        let removed: Vec<(String, String)> = match self.db.prepare(
+            "SELECT id, sport_type FROM sections
+             WHERE disabled = 1 AND superseded_by IS NULL",
+        ) {
+            Ok(mut stmt) => stmt
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .map(|rows| rows.flatten().collect())
+                .unwrap_or_default(),
+            Err(_) => return 0,
+        };
+        if removed.is_empty() {
+            return 0;
+        }
+        let lines: Vec<(String, String, Vec<GpsPoint>)> = removed
+            .into_iter()
+            .filter_map(|(id, sport)| {
+                let line = self.stored_section_polyline(&id).ok()?;
+                (line.len() >= 2).then_some((id, sport, line))
+            })
+            .collect();
+        let pooled = self.section_config.pool_sports;
+        let mut inserted = 0;
+        for activity_id in activity_ids {
+            let Some(track) = self.get_gps_track(activity_id).filter(|t| t.len() >= 3) else {
+                continue;
+            };
+            let Some(bounds) = tracematch::Bounds::from_points(&track) else {
+                continue;
+            };
+            let sport_type = self.sport_of_activity(activity_id);
+            let mut cut: Vec<(String, Vec<SectionPortion>)> = Vec::new();
+            for (id, sport, line) in &lines {
+                if !(pooled || sport_type.as_ref().is_none_or(|s| s == sport))
+                    || !may_reach(&bounds, line, strict_reach_m(&self.section_config))
+                {
+                    continue;
+                }
+                let portions =
+                    compute_section_portions(activity_id, &track, line, &self.section_config);
+                if !portions.is_empty() {
+                    cut.push((id.clone(), portions));
+                }
+            }
+            if cut.is_empty() {
+                continue;
+            }
+            let heartrate = self.load_heartrate_series(activity_id);
+            let power = self.load_power_series(activity_id);
+            let written = self.in_write_txn(|engine| {
+                let mut count = 0;
+                for (section_id, portions) in &cut {
+                    engine
+                        .db
+                        .execute(
+                            "DELETE FROM section_activities
+                             WHERE section_id = ?1 AND activity_id = ?2 AND excluded = 0",
+                            params![section_id, activity_id],
+                        )
+                        .map_err(|e| format!("Failed to clear section_activities: {e}"))?;
+                    for portion in portions {
+                        engine.insert_section_activity_with_sensors(
+                            section_id,
+                            activity_id,
+                            &portion.direction,
+                            portion.start_index,
+                            portion.end_index,
+                            portion.distance_meters,
+                            heartrate.as_deref(),
+                            power.as_deref(),
+                        )?;
+                        count += 1;
+                    }
+                }
+                Ok(count)
+            });
+            match written {
+                Ok(count) => inserted += count,
+                Err(e) => log::warn!("veloqrs: [attach] {} failed: {}", activity_id, e),
+            }
+        }
+        inserted
     }
 
     /// Batch tail of the attach tier: one regroup (ingest marks groups
@@ -2579,11 +2654,13 @@ mod tests {
                         kind: "heartrate".to_string(),
                         data: (0..samples).map(|i| Some(100.0 + i as f64)).collect(),
                         data2: None,
+                        lists: None,
                     },
                     StreamDto {
                         kind: "watts".to_string(),
                         data: (0..samples).map(|i| Some(200.0 + i as f64)).collect(),
                         data2: None,
+                        lists: None,
                     },
                 ],
             )

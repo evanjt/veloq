@@ -2,7 +2,7 @@
 //! days, is opened by this build.
 //!
 //! Expected behaviour: every wellness day is kept with every figure and body
-//! it held, each reads as intervals.icu's with no vitals source named, and no
+//! it held, and no
 //! other row of any table is lost.
 
 use super::migration_support;
@@ -73,7 +73,7 @@ fn days(conn: &Connection) -> Vec<Day> {
 }
 
 #[test]
-fn a_released_library_keeps_every_wellness_day_with_no_vitals_source() {
+fn a_released_library_keeps_every_wellness_day() {
     let _serial = super::serial_state();
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("library.db");
@@ -101,14 +101,6 @@ fn a_released_library_keeps_every_wellness_day_with_no_vitals_source() {
     let conn = Connection::open(&path).unwrap();
     assert_eq!(user_version(&conn), latest_version());
     assert_eq!(days(&conn), before_days);
-    let named: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM wellness WHERE vitals_source IS NOT NULL",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(named, 0, "every day kept reads as intervals.icu's");
     let after = row_counts(&conn);
     for (table, count) in &before_counts {
         assert!(

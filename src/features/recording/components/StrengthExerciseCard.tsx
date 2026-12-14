@@ -13,9 +13,15 @@ import { EmptyState } from '@/shared/ui/EmptyState';
 import { Icon } from '@/shared/ui/Icon';
 import { IconButton } from '@/shared/ui/IconButton';
 import { Stack } from '@/shared/ui/Stack';
+import { Txt } from '@/shared/ui/Txt';
 import { useGestureCallback } from '@/shared/ui/useGestureCallback';
 import { colors, darkColors, iconSize, layers, layout, spacing, stroke, typography } from '@/theme';
 
+import {
+  STRENGTH_HEADING_HEIGHT,
+  STRENGTH_SET_GAP,
+  strengthSetColumns,
+} from '../lib/strengthSetColumns';
 import { StrengthSetRow } from './StrengthSetRow';
 import { StrengthStepper } from './StrengthStepper';
 
@@ -71,6 +77,7 @@ interface StrengthExerciseCardProps {
   hasNext: boolean;
   edit: (change: LiveStrengthEdit) => void;
   toggleDone: (set: number) => void;
+  editValue: (set: number, field: 'weight' | 'reps' | 'time') => void;
   /** The handle was touched, before the drag activates. */
   onDragStart: () => void;
   /** The touch on the handle ended for any reason, a cancel included. */
@@ -93,6 +100,7 @@ export function StrengthExerciseCard({
   hasNext,
   edit,
   toggleDone,
+  editValue,
   onDragStart,
   onDragEnd,
   onDrop,
@@ -199,6 +207,17 @@ export function StrengthExerciseCard({
             title={t('strength.recorder.noSets')}
           />
         ) : null}
+        {exercise.sets.length > 0 ? (
+          <View testID={`${id}-columns`} style={styles.columns}>
+            {strengthSetColumns({ timed: exercise.timed, unit: weightUnit }).map((column) => (
+              <View key={column.key} style={{ width: column.width }}>
+                <Txt dense role="label" tone="secondary" numberOfLines={1} style={styles.heading}>
+                  {t(column.labelKey)}
+                </Txt>
+              </View>
+            ))}
+          </View>
+        ) : null}
         {exercise.sets.map((set, setIndex) => (
           <StrengthSetRow
             // A set has no id of its own; its place is its identity.
@@ -211,6 +230,7 @@ export function StrengthExerciseCard({
             current={currentSet === setIndex}
             edit={edit}
             toggleDone={() => toggleDone(setIndex)}
+            editValue={(field) => editValue(setIndex, field)}
           />
         ))}
         {exercise.sets.length === 0 ? (
@@ -250,6 +270,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   title: { flex: 1 },
+  columns: { flexDirection: 'row', gap: STRENGTH_SET_GAP, height: STRENGTH_HEADING_HEIGHT },
+  heading: { textAlign: 'center' },
   name: { ...typography.bodyCompactBold },
   rest: {
     flexDirection: 'row',

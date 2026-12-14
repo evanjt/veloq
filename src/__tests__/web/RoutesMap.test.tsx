@@ -338,7 +338,7 @@ describe('connectPageRoutesColumns', () => {
         root = create(session.wrap(<RoutesPage route={parse('#/routes')} />));
       });
       await settle();
-      expect(cellTexts(root)).not.toContain('10 min');
+      expect(cellTexts(root)).not.toContain('10:00');
 
       act(() =>
         root.root
@@ -353,7 +353,7 @@ describe('connectPageRoutesColumns', () => {
         .findByType('input');
       act(() => box.props.onChange());
 
-      expect(cellTexts(root)).toContain('10 min');
+      expect(cellTexts(root)).toContain('10:00');
       root.unmount();
     });
   });

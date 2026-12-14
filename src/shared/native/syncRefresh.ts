@@ -22,13 +22,38 @@
  * wipe both end that account, so `cancelSyncRefresh` drops it rather than
  * letting the next athlete's first sync drag it in.
  */
-import { hasStarted, isRetryableStart, FfiStartOutcome, startOutcome, sync } from 'veloqrs';
+import {
+  hasStarted,
+  isRetryableStart,
+  FfiStartOutcome,
+  settings,
+  startOutcome,
+  sync,
+} from 'veloqrs';
 
 import { readAppleHealthIfEnabled } from '@/features/health/lib/appleHealthSource';
+import { libraryOriginOf, type LibraryOrigin } from '@/shared/app/source/libraryOrigin';
 
+import { pullGarminNow } from './garminPull';
 import { getEngine } from './engine';
 
 let waiting: (() => void) | null = null;
+
+/**
+ * The sources the library holds connected. A list the engine cannot give keeps
+ * the intervals.icu path, which answers for itself.
+ */
+function connectedSources(): LibraryOrigin {
+  let sources;
+  try {
+    sources = settings.getLibrarySources();
+  } catch {
+    // empty-on-error: an engine that cannot answer keeps the intervals.icu path.
+    sources = undefined;
+  }
+  if (!sources) return { intervals: true, garmin: false };
+  return libraryOriginOf(sources, null);
+}
 
 /**
  * Drop a refresh held for a settle that no longer belongs to the athlete who
@@ -40,11 +65,23 @@ export function cancelSyncRefresh(): void {
   waiting = null;
 }
 
+/**
+ * A refresh pulls the sources the library holds. An intervals.icu library runs
+ * its sync, whose tail starts the Garmin pass after an uninterrupted run, so
+ * Garmin is not started beside it. A Garmin-only library starts the Garmin pass
+ * the connector screen starts. A files library has nothing to pull, so the
+ * refresh ends with `NotOwed`, which shows no notice.
+ */
 export function requestSyncRefresh(): FfiStartOutcome {
   const engine = getEngine();
   if (!engine) return FfiStartOutcome.NotReady;
 
   void readAppleHealthIfEnabled();
+  const origin = connectedSources();
+  if (!origin.intervals) {
+    if (!origin.garmin) return FfiStartOutcome.NotOwed;
+    return pullGarminNow() ? FfiStartOutcome.Started : FfiStartOutcome.NotOwed;
+  }
   const result = sync.syncNow(true);
   const outcome = startOutcome(result);
   if (hasStarted(result) || !isRetryableStart(result)) return outcome;

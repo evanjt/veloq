@@ -5,7 +5,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { debug } from '@/shared/debug/debug';
 import { getEngine } from '@/shared/native/engine';
 import { present } from 'veloqrs/src/delegates/optional';
-import { getStoredCredentials } from '@/shared/app/AuthStore';
+import { recordingOwnerId, ownLibraryId } from '@/shared/app/recordingOwner';
+import { DEMO_ATHLETE_ID } from '@/shared/app/source';
+import { isGarminAthleteId } from '@/shared/app/storedSession';
 import { OWNERLESS_RECORDINGS_SETTLED_KEY, adoptRecordingBackup } from './recordingBackup';
 import {
   DOCUMENTS_ROOT,
@@ -117,10 +119,11 @@ export interface SaveRecordingParams {
   /** Absent for a manual entry, which has no file to write. */
   fitBuffer?: ArrayBuffer | undefined;
   /**
-   * The request body a manual entry will post, stored beside the row so the
-   * entry survives a relaunch and drains through the same queue.
+   * What the athlete typed for a manual entry. The engine writes it with the
+   * row, so the entry survives a relaunch, drains through the same queue and
+   * is still held once the upload is confirmed.
    */
-  manualBody?: ManualActivityData | undefined;
+  manualEntry?: ManualActivityData | undefined;
   activityType: ActivityType;
   name: string;
   startTime: number;
@@ -165,7 +168,7 @@ export interface FinishStrengthParams {
 export function finishStrengthRecording(
   params: FinishStrengthParams
 ): RecordingLibraryEntry | null {
-  const signedIn = getStoredCredentials().athleteId;
+  const signedIn = recordingOwnerId();
   const othersSignedIn = !!signedIn && signedIn !== params.athleteId;
   const answer = store(true).finishStrengthRecording({
     recordingId: newRecordingId(),
@@ -194,7 +197,7 @@ export async function saveRecording(
     // The key is a pure function of the id, so it goes in with the row: an
     // upload that lands before the provisional write finds it and waits.
     const engineActivityId = activities.provisionalActivityId(id) || undefined;
-    const manual = params.manualBody !== undefined;
+    const manual = params.manualEntry !== undefined;
 
     // A manual entry names no file. The column cannot hold a null, so the empty
     // string is what "no FIT" looks like, and `kind` is what the upload reads.
@@ -205,21 +208,13 @@ export async function saveRecording(
       new File(fitPath).write(new Uint8Array(params.fitBuffer));
     }
 
-    let streamsPath: string | undefined;
-    if (manual) {
-      streamsPath = `${RECORDINGS_DIR}${id}.manual.json`;
-      written.push(streamsPath);
-      await FileSystem.writeAsStringAsync(streamsPath, JSON.stringify(params.manualBody));
-    }
-
     const kind: RecordingKind = manual ? 'manual' : 'fit';
-    const signedIn = getStoredCredentials().athleteId;
+    const signedIn = recordingOwnerId();
     const othersSignedIn = !!signedIn && signedIn !== params.athleteId;
     const entry: RecordingLibraryEntry = present({
       id,
       kind,
       fitPath,
-      streamsPath,
       engineActivityId,
       activityType: params.activityType,
       name: params.name,
@@ -243,7 +238,8 @@ export async function saveRecording(
       athleteId: params.athleteId,
     });
 
-    store().addRecording(toEngineEntry(entry));
+    if (params.manualEntry) store().addManualRecording(toEngineEntry(entry), params.manualEntry);
+    else store().addRecording(toEngineEntry(entry));
     log.log(`Saved recording ${id} (${params.name}, ${entry.uploadStatus})`);
     return entry;
   } catch (error) {
@@ -273,19 +269,6 @@ export function holdsRecordingStartingIn(from: number, to: number): boolean {
   return store()
     .listRecordings()
     .some((row) => row.kind !== 'manual' && row.startTime >= from && row.startTime <= to);
-}
-
-/** The recordings the signed-in athlete may see, newest first. */
-export async function listVisibleRecordings(): Promise<RecordingLibraryEntry[]> {
-  return store()
-    .listVisibleRecordings(getStoredCredentials().athleteId ?? undefined)
-    .map(toLibraryEntry);
-}
-
-/** One recording, null when another athlete holds it. */
-export async function getVisibleRecording(id: string): Promise<RecordingLibraryEntry | null> {
-  const row = store().getVisibleRecording(id, getStoredCredentials().athleteId ?? undefined);
-  return row ? toLibraryEntry(row) : null;
 }
 
 export async function getRecording(id: string): Promise<RecordingLibraryEntry | null> {
@@ -335,14 +318,24 @@ export async function holdRecordingsOfOtherAthletes(athleteId: string): Promise<
 }
 
 /**
- * An intervals.icu sign-in adopted a library named for a Garmin account: its
- * rides and any interrupted-ride backup take the new identity, so the library
- * still shows them and the sign-in hold leaves them queued.
+ * An intervals.icu sign-in adopted a library named for a Garmin account: the
+ * interrupted-ride backup takes the new identity. The library lists every
+ * recording whatever it names, so no row moves.
  */
-export async function adoptRecordingsIdentity(from: string, to: string): Promise<void> {
-  store().adoptRecordingsIdentity(from, to);
+export async function adoptRecordingBackups(from: string, to: string): Promise<void> {
   await adoptRecordingBackup(from, to);
-  log.log('Moved recordings to the adopting athlete');
+  log.log('Moved the interrupted-ride backup to the adopting athlete');
+}
+
+/**
+ * An intervals.icu sign-in takes over the interrupted-ride backup a files
+ * library keyed by its own id. Any other identity is left to the Garmin adoption.
+ */
+export async function adoptFilesLibraryRecordings(athleteId: string): Promise<void> {
+  if (athleteId === DEMO_ATHLETE_ID || isGarminAthleteId(athleteId)) return;
+  const libraryId = ownLibraryId();
+  if (!libraryId || libraryId === athleteId) return;
+  await adoptRecordingBackups(libraryId, athleteId);
 }
 
 /**
@@ -381,7 +374,7 @@ export function onUploadPermissionRefused(onRefused: () => void): () => void {
 // ─── Deletion after confirmation or on user request ───────────────────────────
 
 export async function deleteRecording(id: string): Promise<void> {
-  const row = store().deleteOwnRecording(id, getStoredCredentials().athleteId ?? undefined);
+  const row = store().deleteRecording(id);
   if (!row) return;
   const entry = toLibraryEntry(row);
   for (const path of [entry.fitPath, entry.streamsPath]) {
@@ -397,29 +390,21 @@ export async function deleteRecording(id: string): Promise<void> {
 
 // ─── Counts ───────────────────────────────────────────────────────────────────
 
-/**
- * Recordings not yet on intervals.icu (any status except 'uploaded') that the
- * signed-in athlete may see.
- */
-export async function getVisibleUnuploadedCount(): Promise<number> {
-  return store().unuploadedVisibleRecordingCount(getStoredCredentials().athleteId ?? undefined);
+/** Recordings not yet on intervals.icu: any status except 'uploaded'. */
+export async function getUnuploadedCount(): Promise<number> {
+  return store().unuploadedRecordingCount();
 }
 
 // ─── Legacy migration ─────────────────────────────────────────────────────────
 
 /**
  * Rides the old upload queue left in AsyncStorage reach the table with no
- * athlete, and an unstamped ride is held from every upload. They belong to the
- * athlete whose library they were adopted beside, so the first launch that
- * opens that library stamps them with that athlete, before a sign-in can wipe or
- * rename it. It runs once: a library named later is not the one the rides were
- * recorded beside. With no library to name, nothing is stamped and the pass
- * still settles. The marker waits for the legacy queue key to be gone, so a
- * partial adoption retries at the next launch.
+ * account, which the library lists and holds from automatic upload. The first
+ * launch adopts the queue and settles. It runs once, and the marker waits for
+ * the legacy queue key to be gone, so a partial adoption retries at the next
+ * launch.
  */
-export async function adoptOwnerlessRecordings(
-  libraryAthlete: () => Promise<string | null>
-): Promise<void> {
+export async function adoptOwnerlessRecordings(): Promise<void> {
   try {
     if (await AsyncStorage.getItem(OWNERLESS_RECORDINGS_SETTLED_KEY)) return;
   } catch {
@@ -427,12 +412,10 @@ export async function adoptOwnerlessRecordings(
   }
   try {
     await migrateLegacyUploadQueue();
-    const athleteId = await libraryAthlete();
-    if (athleteId) store(true).stampOwnerlessRecordings(athleteId);
     if (await AsyncStorage.getItem(LEGACY_QUEUE_KEY)) return;
     await AsyncStorage.setItem(OWNERLESS_RECORDINGS_SETTLED_KEY, '1');
   } catch (error) {
-    log.warn('Ownerless recordings left unstamped:', error);
+    log.warn('Legacy upload queue left unadopted:', error);
   }
 }
 

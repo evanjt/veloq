@@ -250,3 +250,25 @@ vaultDescribe('screenCountPlurals', () => {
     });
   });
 });
+
+describe('Italian section rank ordinal', () => {
+  /**
+   * Scenario: Italian ordinal rules select `many` for 8, 11, 80 and 800, so a
+   * bundle without that form falls back to the English "th" ordinals.
+   *
+   * Expected behaviour: every rank reads as `{{count}}º` in Italian.
+   */
+  it.each([1, 2, 3, 8, 11, 80, 800])('reads rank %i as a masculine ordinal', async (rank) => {
+    const instance = createInstance();
+    await instance.init({
+      lng: 'it',
+      fallbackLng: 'en-GB',
+      resources: {
+        it: { translation: resolvedLocale('it') },
+        'en-GB': { translation: resolvedLocale('en-GB') },
+      },
+      interpolation: { escapeValue: false },
+    });
+    expect(instance.t('sections.rankOrdinal', { count: rank, ordinal: true })).toBe(`${rank}º`);
+  });
+});

@@ -1,0 +1,93 @@
+//! Expected behaviour: the slot admits one pass and frees on drop, a phase
+//! change is announced, the record reads the settled phase, and a fetch names
+//! each activity by its upstream id and keeps the local key.
+
+use super::*;
+use std::sync::Arc;
+
+fn state() -> &'static PassState {
+    Box::leak(Box::new(PassState::new(
+        "idle",
+        Announcement::BackfillPhase,
+    )))
+}
+
+const STOPPED: (&str, RunOutcome) = ("stopped", RunOutcome::Stopped);
+
+#[test]
+fn the_slot_admits_one_pass_and_frees_on_drop() {
+    let state = state();
+    let held = state.claim().expect("the slot starts free");
+    assert!(state.claim().is_none());
+    drop(held);
+    assert!(state.claim().is_some());
+}
+
+#[test]
+fn a_waiting_phase_carries_its_resume_time_under_the_one_lock() {
+    let state = state();
+    let at = chrono::DateTime::from_timestamp_millis(1_700_000_000_000).unwrap();
+    state.set_waiting(at);
+    assert_eq!(state.phase(), (PHASE_WAITING, Some(1_700_000_000_000)));
+    state.set_phase("fetching");
+    assert_eq!(state.phase(), ("fetching", None));
+}
+
+#[test]
+fn the_outcome_reads_the_phase_the_pass_settled_on() {
+    assert_eq!(run_outcome("stopped", 0, STOPPED), RunOutcome::Stopped);
+    assert_eq!(run_outcome(PHASE_WAITING, 0, STOPPED), RunOutcome::Deferred);
+    assert_eq!(run_outcome(PHASE_FAILED, 0, STOPPED), RunOutcome::Failed);
+    assert_eq!(
+        run_outcome(PHASE_COMPLETE, 0, STOPPED),
+        RunOutcome::Complete
+    );
+    assert_eq!(run_outcome(PHASE_COMPLETE, 2, STOPPED), RunOutcome::Partial);
+    assert_eq!(run_outcome("partial", 0, STOPPED), RunOutcome::Partial);
+}
+
+#[test]
+fn a_refused_pass_leaves_no_record_and_a_failed_one_counts_nothing() {
+    let job = BackgroundJob::StreamBackfill;
+    assert!(summary(job, &Ended::Refused, PHASE_FAILED, STOPPED, 5).is_none());
+    let failed = summary(job, &Ended::Failed, PHASE_FAILED, STOPPED, 5).unwrap();
+    assert_eq!(failed.outcome, RunOutcome::Failed);
+    assert_eq!((failed.handled, failed.failed), (0, 0));
+    let ran = Ran {
+        handled: 9,
+        changed: 4,
+        retired: 1,
+        failed: 3,
+        ..Ran::default()
+    };
+    let done = summary(job, &Ended::Finished(ran), PHASE_COMPLETE, STOPPED, 5).unwrap();
+    assert_eq!(done.outcome, RunOutcome::Partial);
+    assert_eq!(
+        (done.handled, done.changed, done.retired, done.failed),
+        (9, 4, 1, 3)
+    );
+}
+
+#[test]
+fn a_fetch_names_each_activity_by_its_upstream_id_and_keeps_the_local_key() {
+    let upstream = HashMap::from([("k1".to_string(), "u1".to_string())]);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let asked = Arc::clone(&seen);
+    let mut got = futures::executor::block_on(fetch_batch(
+        [("k1".to_string(), 7u32), ("k2".to_string(), 8u32)],
+        &upstream,
+        |named, extra| {
+            let asked = Arc::clone(&asked);
+            async move {
+                asked.lock().unwrap().push(named.clone());
+                format!("{named}:{extra}")
+            }
+        },
+    ));
+    got.sort();
+    assert_eq!(
+        got,
+        vec![("k1".into(), "u1:7".into()), ("k2".into(), "k2:8".into())]
+    );
+    assert_eq!(seen.lock().unwrap().len(), 2);
+}

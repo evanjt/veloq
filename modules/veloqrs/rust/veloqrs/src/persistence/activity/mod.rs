@@ -43,7 +43,7 @@ use crate::{
 };
 use crate::{LibraryCoverage, RangeCoverage};
 
-use super::origin::{ActivityOrigin, LOCAL_KEY_PREFIX, SOURCE_KEY_PREFIX, origin_of};
+use super::origin::{ActivityOrigin, origin_of};
 
 /// Write one activity's signature row, the one writer of `signatures` rows.
 pub(super) fn write_signature(
@@ -336,10 +336,21 @@ impl PersistentEngine {
     /// reader woken here would wake into a lock it cannot take.
     pub fn add_activities_batch(
         &mut self,
-        activities: Vec<(String, Vec<GpsPoint>, String)>,
+        mut activities: Vec<(String, Vec<GpsPoint>, String)>,
     ) -> SqlResult<Vec<String>> {
         if activities.is_empty() {
             return Ok(Vec::new());
+        }
+
+        // A server id another row already claims is that row's: `ride_sources`
+        // holds one row per server id, so a ride the
+        // sync linked to a saved recording is stored under the recording's key.
+        let server_ids: Vec<String> = activities.iter().map(|(id, ..)| id.clone()).collect();
+        let claimed = self.local_ids_for_intervals_ids(&server_ids)?;
+        for (id, ..) in &mut activities {
+            if let Some(claimant) = claimed.get(id.as_str()) {
+                id.clone_from(claimant);
+            }
         }
 
         // An add that REPLACES a previously-synced activity with a
@@ -522,9 +533,9 @@ impl PersistentEngine {
         } else {
             SeriesIndex::Track
         };
-        if !series.streams.is_empty() {
-            self.write_activity_streams(id, series.streams, index)?;
-        }
+        // The clock is stored before the series: the figures kept as the series
+        // are written read their time from it, and without it they would count
+        // each reading as one second.
         if !coords.is_empty() {
             self.record_elevation_state(&[(
                 id.to_owned(),
@@ -533,6 +544,9 @@ impl PersistentEngine {
             if series.clock.len() == coords.len() {
                 self.store_time_stream(id, series.clock)?;
             }
+        }
+        if !series.streams.is_empty() {
+            self.write_activity_streams(id, series.streams, index)?;
         }
         Ok(())
     }
@@ -709,14 +723,6 @@ impl PersistentEngine {
                     id.to_owned(),
                     elevation_source_of(coords, ElevationSeries::Recorded),
                 )])?;
-                // A row the server's id names is the one a census reads its
-                // stored track under.
-                self.db.execute(
-                    "UPDATE activities SET intervals_id = (
-                         SELECT b.intervals_id FROM activity_bodies b WHERE b.activity_id = ?1)
-                     WHERE id = ?1 AND intervals_id IS NULL",
-                    params![id],
-                )?;
                 written
             };
             self.write_file_series(id, coords, series)?;
@@ -766,7 +772,7 @@ impl PersistentEngine {
             let signature = RouteSignature::from_points(id, coords, &self.match_config);
 
             self.store_activity(id, sport_type, &bounds)?;
-            self.store_gps_track(id, coords)?;
+            self.store_gps_track(id, arrived)?;
             if let Some(sig) = &signature {
                 self.store_signature(id, sig)?;
             }
@@ -803,26 +809,22 @@ impl PersistentEngine {
         // update the row in place so those links and the unnamed columns
         // (date, name, distance) survive.
         //
-        // `intervals_id` is the server's own id, kept beside the key rather
-        // than as it. An activity that came from intervals.icu is keyed by
-        // that id, so the column records it and the `024` backfill is true by
-        // construction. A key minted here, a recording or an import, carries
-        // NULL until an upload answers, which is what makes it a ride nothing
-        // upstream has named. `origin::ingest_intervals_id` decides which.
-        // `COALESCE` so a re-ingest never overwrites one already recorded.
-        let intervals_id = super::origin::ingest_intervals_id(id);
+        // The server's own id is kept beside the key rather than as it, as a
+        // `ride_sources` row. An activity that came from intervals.icu is keyed
+        // by that id, so it records the link. A key minted here, a recording or
+        // an import, carries none until an upload answers, which is what makes
+        // it a ride nothing upstream has named. `origin::ingest_intervals_id`
+        // decides which. A ride already linked keeps the id it first had.
         self.db.execute(
             "INSERT INTO activities
-                 (id, intervals_id, sport_type, min_lat, max_lat, min_lng, max_lng)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
+                 (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+             VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO UPDATE SET
-                 intervals_id = COALESCE(activities.intervals_id, excluded.intervals_id),
                  sport_type = excluded.sport_type,
                  min_lat = excluded.min_lat, max_lat = excluded.max_lat,
                  min_lng = excluded.min_lng, max_lng = excluded.max_lng",
             params![
                 id,
-                intervals_id,
                 sport_type,
                 bounds.min_lat,
                 bounds.max_lat,
@@ -830,6 +832,16 @@ impl PersistentEngine {
                 bounds.max_lng
             ],
         )?;
+        if let Some(intervals_id) = super::origin::ingest_intervals_id(id)
+            && super::ride_sources::intervals_ref_of(&self.db, id).is_none()
+        {
+            super::ride_sources::link_intervals(
+                &self.db,
+                id,
+                &intervals_id,
+                crate::clock::Clock::now().now_seconds,
+            )?;
+        }
         // On a first sync the metrics land before the activity rows, and the
         // fitness write skips a row that is not there yet. Detection and the
         // indicators read `start_date` in this same session, so the row takes
@@ -889,8 +901,11 @@ impl PersistentEngine {
         Ok(())
     }
 
-    pub(super) fn store_gps_track(&self, id: &str, coords: &[GpsPoint]) -> SqlResult<()> {
-        let track_data = codec::serialize_track_points(coords);
+    /// Store a track as it arrived: every point is kept, and what is derived
+    /// from it is derived from the usable ones.
+    pub(super) fn store_gps_track(&self, id: &str, received: &[GpsPoint]) -> SqlResult<()> {
+        let coords = &codec::as_stored(received);
+        let track_data = codec::serialize_track_points(received);
         // What was measured from the track being replaced no longer stands.
         super::sections::measures::clear_for_replaced_track(&self.db, id, &track_data)?;
         self.db.execute(
@@ -2137,12 +2152,10 @@ mod tests {
         ] {
             track_of(&mut engine, id);
         }
-        engine
-            .db
-            .execute(
-                "UPDATE activities SET intervals_id = 'i99' WHERE id = 'local-sent'",
-                [],
-            )
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+        crate::persistence::ride_sources::link_intervals(&engine.db, "local-sent", "i99", 0)
+            .unwrap();
+        crate::persistence::ride_sources::record(&engine.db, "local-sent", "phone", "", "sent", 1)
             .unwrap();
 
         let cleared = engine.clear_derived().unwrap();
@@ -2166,10 +2179,293 @@ mod tests {
         }
     }
 
+    fn keep_recording_original(engine: &PersistentEngine, key: &str, bytes: &[u8]) {
+        crate::persistence::originals::keep_original(
+            &engine.db,
+            key,
+            crate::persistence::recordings::RECORDING_SOURCE,
+            "fit",
+            bytes,
+            1,
+        )
+        .unwrap();
+    }
+
+    fn recording_original_holder(engine: &PersistentEngine, bytes: &[u8]) -> Vec<String> {
+        let mut stmt = engine
+            .db
+            .prepare("SELECT activity_id, source FROM ride_originals ORDER BY activity_id")
+            .unwrap();
+        let rows: Vec<(String, String)> = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        rows.into_iter()
+            .filter(|(id, source)| {
+                source == "recording"
+                    && crate::persistence::originals::original_of(&engine.db, id)
+                        .unwrap()
+                        .as_deref()
+                        == Some(bytes)
+            })
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    /// Scenario: a row the sync refills holds the only copy of a phone
+    /// recording's file, kept under the recording source.
+    ///
+    /// Expected behaviour: a derived clear keeps the row and its original.
+    #[test]
+    fn clearing_derived_keeps_a_row_holding_a_recording_original() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        track_of(&mut engine, "12345");
+        track_of(&mut engine, "67890");
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+        keep_recording_original(&engine, "12345", b"phone fit");
+
+        engine.clear_derived().unwrap();
+
+        assert_eq!(held_ids(&engine), vec!["12345"]);
+        assert_eq!(
+            recording_original_holder(&engine, b"phone fit"),
+            vec!["12345"]
+        );
+    }
+
+    /// Scenario: the sync stored the server's copy of a phone recording first,
+    /// then the upload answer settled the recording against it.
+    ///
+    /// Expected behaviour: the surviving row holds the recording's original,
+    /// and a derived clear keeps both.
+    #[test]
+    fn an_upload_settled_against_the_synced_copy_keeps_the_recordings_original() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        track_of(&mut engine, "local-recording-r1");
+        track_of(&mut engine, "i900");
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+        keep_recording_original(&engine, "local-recording-r1", b"phone fit");
+
+        assert!(engine.record_upload("local-recording-r1", "i900").unwrap());
+
+        assert_eq!(held_ids(&engine), vec!["i900"]);
+        assert_eq!(
+            recording_original_holder(&engine, b"phone fit"),
+            vec!["i900"]
+        );
+        engine.clear_derived().unwrap();
+        assert_eq!(held_ids(&engine), vec!["i900"]);
+        assert_eq!(
+            recording_original_holder(&engine, b"phone fit"),
+            vec!["i900"]
+        );
+    }
+
+    /// Expected behaviour: a survivor that holds an original of its own keeps
+    /// it, and the dropped row's recording original is not written over it.
+    #[test]
+    fn a_rekey_does_not_replace_the_survivors_own_original() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        track_of(&mut engine, "local-recording-r1");
+        track_of(&mut engine, "i900");
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+        keep_recording_original(&engine, "local-recording-r1", b"phone fit");
+        crate::persistence::originals::keep_original(&engine.db, "i900", "file", "fit", b"own", 1)
+            .unwrap();
+
+        assert!(engine.record_upload("local-recording-r1", "i900").unwrap());
+
+        assert_eq!(
+            crate::persistence::originals::original_of(&engine.db, "i900").unwrap(),
+            Some(b"own".to_vec())
+        );
+    }
+
+    /// Scenario: a recording's row is absorbed into the server's copy, which
+    /// is the row that remains.
+    ///
+    /// Expected behaviour: the dropped row's recording original moves to the
+    /// surviving row, and a derived clear keeps it.
+    #[test]
+    fn absorbing_the_server_copy_keeps_the_recordings_original() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        track_of(&mut engine, "local-recording-r1");
+        track_of(&mut engine, "i900");
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+        keep_recording_original(&engine, "i900", b"phone fit");
+
+        assert!(
+            engine
+                .absorb_server_copy("local-recording-r1", "i900", "i900", None)
+                .unwrap()
+        );
+
+        assert_eq!(held_ids(&engine), vec!["local-recording-r1"]);
+        assert_eq!(
+            recording_original_holder(&engine, b"phone fit"),
+            vec!["local-recording-r1"]
+        );
+    }
+
+    fn watch_sets(engine: &PersistentEngine, id: &str) {
+        let sets: Vec<crate::fit::FitExerciseSet> = (0..3)
+            .map(|order| crate::fit::FitExerciseSet {
+                set_order: order,
+                exercise_category: 0,
+                exercise_name: Some(1),
+                set_type: 0,
+                repetitions: Some(8),
+                weight_kg: Some(40.0),
+                duration_secs: None,
+                start_time: None,
+                corrected_from: None,
+            })
+            .collect();
+        engine.store_exercise_sets(id, &sets).unwrap();
+    }
+
+    fn correct_set(engine: &PersistentEngine, id: &str, order: u32) {
+        crate::persistence::exercise_corrections::correct(&engine.db, id, &[order], 28, Some(3))
+            .unwrap();
+    }
+
+    fn hides_of(engine: &PersistentEngine) -> Vec<(String, i64)> {
+        let mut stmt = engine
+            .db
+            .prepare("SELECT activity_id, hidden_at FROM heatmap_hidden_activities ORDER BY 1")
+            .unwrap();
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    }
+
+    fn correction_keys(engine: &PersistentEngine) -> Vec<String> {
+        let mut stmt = engine
+            .db
+            .prepare("SELECT activity_id FROM exercise_set_corrections ORDER BY 1")
+            .unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    }
+
+    fn set_zero(engine: &PersistentEngine, id: &str) -> (u16, Option<u16>) {
+        let sets = engine.get_exercise_sets(id).unwrap();
+        (sets[0].exercise_category, sets[0].exercise_name)
+    }
+
+    /// Scenario: a phone recording was hidden from the heatmap and has a
+    /// corrected set; the upload settles it onto the synced copy.
+    ///
+    /// Expected behaviour: the synced copy is hidden and holds the chosen
+    /// exercise, and no row of either table names the old key.
+    #[test]
+    fn an_upload_settled_onto_the_synced_copy_carries_the_hide_and_the_correction() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        track_of(&mut engine, "local-recording-r1");
+        track_of(&mut engine, "i900");
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+        watch_sets(&engine, "local-recording-r1");
+        correct_set(&engine, "local-recording-r1", 0);
+        engine
+            .set_heatmap_hidden("local-recording-r1", true)
+            .unwrap();
+        watch_sets(&engine, "i900");
+
+        assert!(engine.record_upload("local-recording-r1", "i900").unwrap());
+
+        let hidden: Vec<String> = hides_of(&engine).into_iter().map(|h| h.0).collect();
+        assert_eq!(hidden, vec!["i900"]);
+        assert!(engine.heatmap_hidden.contains("i900"));
+        assert!(!engine.heatmap_hidden.contains("local-recording-r1"));
+        assert_eq!(correction_keys(&engine), vec!["i900"]);
+        assert_eq!(set_zero(&engine, "i900"), (28, Some(3)));
+    }
+
+    /// Scenario: the same pair settled the other way, the phone row kept and
+    /// the synced copy absorbed.
+    ///
+    /// Expected behaviour: the copy's hide and correction are on the kept row.
+    #[test]
+    fn absorbing_the_server_copy_carries_its_hide_and_its_correction() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        track_of(&mut engine, "local-recording-r1");
+        track_of(&mut engine, "i900");
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+        watch_sets(&engine, "i900");
+        correct_set(&engine, "i900", 0);
+        engine.set_heatmap_hidden("i900", true).unwrap();
+        watch_sets(&engine, "local-recording-r1");
+
+        assert!(
+            engine
+                .absorb_server_copy("local-recording-r1", "i900", "i900", None)
+                .unwrap()
+        );
+
+        let hidden: Vec<String> = hides_of(&engine).into_iter().map(|h| h.0).collect();
+        assert_eq!(hidden, vec!["local-recording-r1"]);
+        assert_eq!(correction_keys(&engine), vec!["local-recording-r1"]);
+        assert_eq!(set_zero(&engine, "local-recording-r1"), (28, Some(3)));
+    }
+
+    /// Expected behaviour: with both rows hidden one hide remains, with the
+    /// earlier time, and the staying row's own correction of a set stands.
+    #[test]
+    fn two_hidden_rows_settle_to_one_hide_with_the_earlier_time() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        track_of(&mut engine, "local-recording-r1");
+        track_of(&mut engine, "i900");
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+        engine
+            .db
+            .execute_batch(
+                "INSERT INTO heatmap_hidden_activities VALUES ('local-recording-r1', 100);
+                 INSERT INTO heatmap_hidden_activities VALUES ('i900', 200);",
+            )
+            .unwrap();
+        engine.load_heatmap_hidden().unwrap();
+        watch_sets(&engine, "local-recording-r1");
+        watch_sets(&engine, "i900");
+        correct_set(&engine, "local-recording-r1", 0);
+        crate::persistence::exercise_corrections::correct(&engine.db, "i900", &[0], 23, Some(2))
+            .unwrap();
+
+        assert!(engine.record_upload("local-recording-r1", "i900").unwrap());
+
+        assert_eq!(hides_of(&engine), vec![("i900".to_string(), 100)]);
+        assert_eq!(correction_keys(&engine), vec!["i900"]);
+        assert_eq!(set_zero(&engine, "i900"), (23, Some(2)));
+    }
+
+    /// Expected behaviour: a move from a key that holds nothing changes nothing.
+    #[test]
+    fn moving_again_from_a_key_holding_nothing_changes_nothing() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        track_of(&mut engine, "i900");
+        engine.set_heatmap_hidden("i900", true).unwrap();
+        let before = hides_of(&engine);
+
+        crate::persistence::ride_rows::move_athlete_rows(
+            &mut engine,
+            "local-recording-r1",
+            "i900",
+            Some("i900"),
+        )
+        .unwrap();
+
+        assert_eq!(hides_of(&engine), before);
+        assert!(engine.heatmap_hidden.contains("i900"));
+    }
+
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn clearing_derived_activities_drops_their_metrics_from_memory() {
         let mut engine = engine_with_track("a1", bounds_at(47.0));
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
         engine
             .set_activity_metrics(vec![ActivityMetrics {
                 activity_id: "a1".to_string(),
@@ -3210,7 +3506,9 @@ mod tests {
         // library again, so a removed row is never written to through it.
         // `activity_edits` likewise: the name the athlete gave is laid over
         // the body stored again. `activity_labels` too: a ride stored again
-        // carries the labels the athlete put on it.
+        // carries the labels the athlete put on it. `ride_uploads` is where a
+        // ride was sent and what it is still owed, which the recording's own
+        // files answer for, so it stays as the recording does.
         let cascaded = [
             "gps_tracks",
             "signatures",
@@ -3226,7 +3524,9 @@ mod tests {
             "activity_edits",
             "activity_labels",
             "activity_curves",
+            "kept_lap_means",
             "import_entries",
+            "ride_uploads",
         ];
         let uncovered: Vec<&String> = tables
             .iter()
@@ -3264,7 +3564,7 @@ mod tests {
     #[test]
     fn a_failed_id_reconcile_is_an_error_and_not_an_empty_map() {
         let engine = PersistentEngine::in_memory().unwrap();
-        engine.db.execute_batch("DROP TABLE activities").unwrap();
+        engine.db.execute_batch("DROP TABLE ride_sources").unwrap();
 
         let looked_up = engine.local_ids_for_intervals_ids(&["i1".to_string()]);
 

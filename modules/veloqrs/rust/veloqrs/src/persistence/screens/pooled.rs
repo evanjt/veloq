@@ -1075,6 +1075,7 @@ pub fn route_detail_performance_to(
                     avg_hr: f64::from(*hr),
                     distance_meters: p.distance,
                     date: p.date.0,
+                    avg_power: p.avg_power.filter(|w| *w > 0).map(f64::from),
                 })
                 .collect();
             let name = group
@@ -1099,6 +1100,18 @@ pub fn activity_detail_data(
     conn: &Connection,
     activity_id: &str,
     min_route_activities: u32,
+) -> crate::FfiActivityDetailData {
+    let key_held = crate::objects::garmin_key::GARMIN_KEY.client().is_some();
+    activity_detail_data_with_key(conn, activity_id, min_route_activities, key_held)
+}
+
+/// [`activity_detail_data`] with the Garmin key's presence given, which the
+/// activity's stub verdict reads.
+pub(crate) fn activity_detail_data_with_key(
+    conn: &Connection,
+    activity_id: &str,
+    min_route_activities: u32,
+    key_held: bool,
 ) -> crate::FfiActivityDetailData {
     use crate::persistence::activities::pooled as activities;
     use crate::persistence::fitness::derivations::pooled as derivations;
@@ -1250,10 +1263,16 @@ pub fn activity_detail_data(
         ),
         pool_swim: crate::persistence::strength::pooled::pool_swim(conn, activity_id)
             .unwrap_or_default(),
+        hrv_beat_intervals: beat_intervals(conn, activity_id),
         sync_failure: crate::persistence::activity_sync_failures::of(conn, activity_id)
             .unwrap_or_default(),
         held_back: crate::persistence::activity_held_back::of(conn, activity_id)
             .unwrap_or_default(),
+        stub: body
+            .as_deref()
+            .map_or(crate::net::garmin_swap::FfiStubVerdict::NotStub, |raw| {
+                crate::persistence::activity::stub_of(conn, activity_id, raw, key_held)
+            }),
         lost_track: lost.contains(&crate::persistence::part_repairs::Part::Track),
         original_unreadable: crate::persistence::originals::original_unreadable(conn, activity_id),
         lost_series: lost
@@ -1275,6 +1294,22 @@ pub fn activity_detail_data(
             crate::persistence::screen_layout::Screen::Activity,
         ),
     }
+}
+
+/// The beat intervals of the activity's stored original, in seconds. Empty when
+/// no original is kept, it is not a FIT file or it does not read.
+fn beat_intervals(conn: &Connection, activity_id: &str) -> Vec<Option<f64>> {
+    let Ok(Some((format, bytes))) =
+        crate::persistence::originals::original_with_format_of(conn, activity_id)
+    else {
+        return Vec::new();
+    };
+    if format != "fit" {
+        return Vec::new();
+    }
+    let container =
+        crate::persistence::fit_columns::encode(&veloq_import::fit_raw::RawFit::tokenise(&bytes));
+    crate::persistence::fit_columns::hrv_beat_intervals(&container).unwrap_or_default()
 }
 
 /// Everything the insights tab is computed from.
@@ -1470,12 +1505,11 @@ pub(super) fn insights_data_at(
         else {
             continue;
         };
-        let min_efforts = match trend.direction {
-            crate::EfficiencyDirection::Improving => p.efficiency_min_efforts,
-            crate::EfficiencyDirection::Worsening => p.efficiency_declining_min_efforts,
-            crate::EfficiencyDirection::Flat => continue,
-        };
-        if trend.effort_count < min_efforts {
+        // The engine calls a direction only from its own effort floor, so
+        // Flat is every trend still short of it.
+        if trend.direction == crate::EfficiencyDirection::Flat
+            || trend.effort_count < p.efficiency_min_efforts
+        {
             continue;
         }
         if !super::hr_change_clears_floor(trend.hr_change_bpm, p.efficiency_min_hr_change_bpm) {
@@ -1905,9 +1939,10 @@ pub fn section_detail_data(conn: &Connection, section_id: &str) -> crate::FfiSec
         })
         .unwrap_or_default();
 
+    let mut metrics = activities::metrics_for_ids(conn, &activity_ids);
     let activity_rows: Vec<crate::FfiSectionActivityRow> = activity_ids
         .iter()
-        .filter_map(|id| activities::metrics_of(conn, id))
+        .filter_map(|id| metrics.remove(id))
         .map(|m| crate::FfiSectionActivityRow {
             activity_id: m.activity_id,
             name: m.name,

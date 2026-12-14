@@ -178,36 +178,76 @@ export function tileHostWarmScript(): string {
  * Chooses the camera a 3D render is drawn from so the terrain does not cover
  * the route.
  *
- * Defines `window._pickUnhiddenCamera(map, camera, coords, spans)`. It places
- * the eye for a camera (centre on the terrain, the viewport's half height over
- * tan(fov / 2) pixels back along the view), walks the ray from it to up to 200
- * route points and counts a point hidden when the rendered terrain along the
- * ray rises 3 m above it. The ray is read outward from the point at distances
- * growing with the square of the step, so the first read is a 256th of the way
- * to the eye: the ground beside the road, a valley side or a slope the road
- * runs behind, is what hides it most often, and the ray is low there, while
- * near the eye it is high enough that only a wide mountain reaches it. `queryTerrainElevation` already includes the
- * exaggeration, so heights are compared as read. A point with no loaded DEM is
- * clear. The request camera stays at 5% hidden or less. Otherwise the least
- * hidden of its turns of 180, 90 and 270 degrees and the request bearing at
- * pitch 40 is returned, the first listed winning a tie. Every candidate keeps
- * the request's centre. A page that fits its frame passes `fit`, which returns
- * a candidate camera fitted to the frame; each candidate is fitted before it
- * is scored, and the fit recentres it.
+ * `window._veloqRouteSight(map, origin, coords)` holds the sight lines to up to
+ * 200 route points. It places the eye for a camera (centre on the terrain, the
+ * viewport's half height over tan(fov / 2) pixels back along the view) and
+ * counts a point hidden when the rendered terrain along the ray from it to the
+ * eye rises 3 m above the ray. The ray is read outward from the point at
+ * distances growing with the square of the step, so the first read is a 256th
+ * of the way to the eye: the ground beside the road, a valley side or a slope
+ * the road runs behind, is what hides it most often, and the ray is low there,
+ * while near the eye it is high enough that only a wide mountain reaches it.
+ * `queryTerrainElevation` already includes the exaggeration, so heights are
+ * compared as read. A point with no loaded DEM is clear. It answers null on a
+ * map with no terrain query. `height(lng, lat)` is the terrain height it reads,
+ * and `hidden(cam)` is the fraction of points hidden.
+ * `inSight(cam, frame, allowMissed)` counts the points the camera both sees and
+ * projects inside `frame`, a box in pixels, and stops as soon as more than
+ * `allowMissed` are missed, since the count can then no longer win.
+ *
+ * `window._pickUnhiddenCamera(map, camera, coords, spans, fit)` keeps the
+ * request camera at 5% hidden or less. Otherwise the least hidden of its turns
+ * of 180, 90 and 270 degrees and the request bearing at pitch 40 is returned,
+ * the first listed winning a tie. Every candidate keeps the request's centre.
+ * A page that fits its frame passes `fit`, which returns a candidate camera
+ * fitted to the frame; each candidate is fitted before it is scored, and the
+ * fit recentres it.
+ *
+ * `window._pickClearestCamera(map, camera, coords, fit, inset)` returns the
+ * camera from `window._veloqCameraGrid(camera)` that shows the most route
+ * points unhidden and inside the frame `inset` leaves, each candidate after the
+ * first fitted by `fit` before it is scored. The grid is the request bearing
+ * and its turns in 30 degree steps, nearest first, at the request pitch, then
+ * the same turns at each lower pitch of 45 and 35. A fit is the costly step,
+ * so the grid is ranked on its sight lines as it stands, and the four that see
+ * the most, if they see more than the request camera, are the ones fitted and
+ * scored. The first listed wins a tie, so the same route over the same terrain
+ * gives the same camera, and a camera that shows every point ends the search.
  */
 export function terrainVisibilityScript(): string {
   return `
-    window._pickUnhiddenCamera = function(map, camera, coords, spans, fit) {
-      var KEEP_BELOW = 0.05, CLEARANCE_M = 3, RAY_STEPS = 16, MAX_POINTS = 200;
-      if (!map || !map.queryTerrainElevation || !map.transform || !coords || coords.length < 2) return camera;
+    window._veloqRouteSight = function(map, origin, coords) {
+      var CLEARANCE_M = 3, RAY_STEPS = 16, MAX_POINTS = 200, EDGE_PX = 1;
+      if (!map || !map.queryTerrainElevation || !map.transform || !coords || coords.length < 2) return null;
       var rad = Math.PI / 180;
       var fov = (map.transform.fov || 36.87) * rad;
       var viewH = map.transform.height || 240;
-      var centre0 = camera.center;
       var mPerDegLat = 111320;
-      var mPerDegLng = 111320 * Math.cos(centre0[1] * rad);
+      var mPerDegLng = 111320 * Math.cos(origin[1] * rad);
+      // The library's terrain query works out every tile covering the view, on every call, to
+      // choose the zoom it reads the DEM at, and that is nearly all of its cost. The view is the
+      // same for every read here, so the zoom is taken from one query and the rest read the DEM at
+      // it directly, which gives the same heights. A renderer without that lookup is read through
+      // the query.
+      var readAtZoom = (function() {
+        var terrain = map.terrain;
+        var LngLat = window.maplibregl && window.maplibregl.LngLat;
+        if (!terrain || !LngLat || typeof terrain.getElevationForLngLatZoom !== 'function') return null;
+        var lookup = terrain.getElevationForLngLatZoom;
+        var own = Object.prototype.hasOwnProperty.call(terrain, 'getElevationForLngLatZoom');
+        var zoom = null;
+        terrain.getElevationForLngLatZoom = function(at, z) { zoom = z; return lookup.call(terrain, at, z); };
+        try {
+          map.queryTerrainElevation(origin);
+        } finally {
+          if (own) terrain.getElevationForLngLatZoom = lookup;
+          else delete terrain.getElevationForLngLatZoom;
+        }
+        if (typeof zoom !== 'number') return null;
+        return function(lng, lat) { return lookup.call(terrain, new LngLat(lng, lat), zoom); };
+      })();
       function height(lng, lat) {
-        var e = map.queryTerrainElevation([lng, lat]);
+        var e = readAtZoom ? readAtZoom(lng, lat) : map.queryTerrainElevation([lng, lat]);
         return typeof e === 'number' && isFinite(e) ? e : null;
       }
       var step = Math.max(1, Math.ceil(coords.length / MAX_POINTS));
@@ -216,30 +256,80 @@ export function terrainVisibilityScript(): string {
         var ez = height(coords[i][0], coords[i][1]);
         pts.push({ lng: coords[i][0], lat: coords[i][1], z: ez === null ? 0 : ez });
       }
-      function hidden(cam) {
+      function eyeOf(cam) {
         var mpp = 40075016.686 * Math.cos(cam.center[1] * rad) / (512 * Math.pow(2, cam.zoom));
         var dist = (viewH / 2) / Math.tan(fov / 2) * mpp;
         var pitch = cam.pitch * rad, bear = cam.bearing * rad;
         var cz = height(cam.center[0], cam.center[1]);
         var horiz = dist * Math.sin(pitch);
-        var eye = {
-          e: (cam.center[0] - centre0[0]) * mPerDegLng - Math.sin(bear) * horiz,
-          n: (cam.center[1] - centre0[1]) * mPerDegLat - Math.cos(bear) * horiz,
+        return {
+          e: (cam.center[0] - origin[0]) * mPerDegLng - Math.sin(bear) * horiz,
+          n: (cam.center[1] - origin[1]) * mPerDegLat - Math.cos(bear) * horiz,
           z: (cz === null ? 0 : cz) + dist * Math.cos(pitch)
         };
-        var count = 0;
-        for (var p = 0; p < pts.length; p++) {
-          var pe = (pts[p].lng - centre0[0]) * mPerDegLng, pn = (pts[p].lat - centre0[1]) * mPerDegLat;
-          for (var s = 1; s < RAY_STEPS; s++) {
-            var t = 1 - (s / RAY_STEPS) * (s / RAY_STEPS);
-            var te = eye.e + (pe - eye.e) * t, tn = eye.n + (pn - eye.n) * t;
-            var terrain = height(centre0[0] + te / mPerDegLng, centre0[1] + tn / mPerDegLat);
-            if (terrain !== null && terrain > eye.z + (pts[p].z - eye.z) * t + CLEARANCE_M) { count++; break; }
-          }
-        }
-        return count / pts.length;
       }
-      var bestHidden = hidden(camera);
+      function blocked(eye, pt) {
+        var pe = (pt.lng - origin[0]) * mPerDegLng, pn = (pt.lat - origin[1]) * mPerDegLat;
+        for (var s = 1; s < RAY_STEPS; s++) {
+          var t = 1 - (s / RAY_STEPS) * (s / RAY_STEPS);
+          var te = eye.e + (pe - eye.e) * t, tn = eye.n + (pn - eye.n) * t;
+          var terrain = height(origin[0] + te / mPerDegLng, origin[1] + tn / mPerDegLat);
+          if (terrain !== null && terrain > eye.z + (pt.z - eye.z) * t + CLEARANCE_M) return true;
+        }
+        return false;
+      }
+      return {
+        count: pts.length,
+        height: height,
+        hidden: function(cam) {
+          var eye = eyeOf(cam);
+          var count = 0;
+          for (var p = 0; p < pts.length; p++) if (blocked(eye, pts[p])) count++;
+          return count / pts.length;
+        },
+        seen: function(cam, allowMissed) {
+          var eye = eyeOf(cam);
+          var seen = 0, missed = 0;
+          for (var p = 0; p < pts.length; p++) {
+            if (!blocked(eye, pts[p])) seen++;
+            else if (++missed > allowMissed) break;
+          }
+          return seen;
+        },
+        inSight: function(cam, frame, allowMissed) {
+          var keep = map.getCenter();
+          var before = {
+            center: keep.lng === undefined ? [keep[0], keep[1]] : [keep.lng, keep.lat],
+            zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch(),
+          };
+          map.jumpTo({ center: cam.center, zoom: cam.zoom, bearing: cam.bearing, pitch: cam.pitch });
+          var framed = [];
+          try {
+            for (var f = 0; f < pts.length; f++) {
+              var at = map.project([pts[f].lng, pts[f].lat]);
+              framed.push(isFinite(at.x) && isFinite(at.y)
+                && at.x >= frame.left - EDGE_PX && at.x <= frame.right + EDGE_PX
+                && at.y >= frame.top - EDGE_PX && at.y <= frame.bottom + EDGE_PX);
+            }
+          } finally {
+            map.jumpTo(before);
+          }
+          var eye = eyeOf(cam);
+          var seen = 0, missed = 0;
+          for (var p = 0; p < pts.length; p++) {
+            if (framed[p] && !blocked(eye, pts[p])) seen++;
+            else if (++missed > allowMissed) break;
+          }
+          return seen;
+        }
+      };
+    };
+
+    window._pickUnhiddenCamera = function(map, camera, coords, spans, fit) {
+      var KEEP_BELOW = 0.05;
+      var sight = window._veloqRouteSight(map, camera.center, coords);
+      if (!sight) return camera;
+      var bestHidden = sight.hidden(camera);
       if (bestHidden <= KEEP_BELOW) return camera;
       var best = camera;
       var turns = [180, 90, 270];
@@ -256,8 +346,62 @@ export function terrainVisibilityScript(): string {
         for (var f = 0; f < candidates.length; f++) candidates[f] = fit(candidates[f]) || candidates[f];
       }
       for (var c = 0; c < candidates.length; c++) {
-        var h = hidden(candidates[c]);
+        var h = sight.hidden(candidates[c]);
         if (h < bestHidden) { bestHidden = h; best = candidates[c]; }
+      }
+      return best;
+    };
+
+    window._veloqCameraGrid = function(camera) {
+      var TURNS = [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180];
+      var LOWER_PITCHES = [45, 35];
+      var pitches = [camera.pitch];
+      for (var lp = 0; lp < LOWER_PITCHES.length; lp++) {
+        if (LOWER_PITCHES[lp] < camera.pitch) pitches.push(LOWER_PITCHES[lp]);
+      }
+      var grid = [];
+      for (var p = 0; p < pitches.length; p++) {
+        for (var k = 0; k < TURNS.length; k++) {
+          grid.push({
+            center: camera.center, zoom: camera.zoom,
+            bearing: ((camera.bearing + TURNS[k]) % 360 + 360) % 360, pitch: pitches[p]
+          });
+        }
+      }
+      grid[0] = camera;
+      return grid;
+    };
+
+    window._pickClearestCamera = function(map, camera, coords, fit, inset) {
+      var sight = window._veloqRouteSight(map, camera.center, coords);
+      if (!sight) return camera;
+      var edges = typeof inset === 'number'
+        ? { top: inset, right: inset, bottom: inset, left: inset }
+        : inset || { top: 0, right: 0, bottom: 0, left: 0 };
+      var box = map.getContainer ? map.getContainer() : null;
+      var width = box ? box.clientWidth : map.transform.width;
+      var tall = box ? box.clientHeight : map.transform.height;
+      var frame = { left: edges.left, top: edges.top, right: width - edges.right, bottom: tall - edges.bottom };
+      var FINALISTS = 4;
+      var best = camera;
+      var bestSeen = sight.inSight(camera, frame, sight.count);
+      if (bestSeen === sight.count) return camera;
+      // A fit costs far more than a set of sight lines, so every camera in the grid is first
+      // scored as it stands, and only those that see more than the request camera, at most
+      // FINALISTS of them, most seen first and then in grid order, are fitted and scored in full.
+      var grid = window._veloqCameraGrid(camera);
+      var rough = [];
+      for (var c = 1; c < grid.length; c++) {
+        var roughSeen = sight.seen(grid[c], sight.count - bestSeen - 1);
+        if (roughSeen > bestSeen) rough.push({ at: c, seen: roughSeen });
+      }
+      rough.sort(function(a, b) { return b.seen - a.seen || a.at - b.at; });
+      var finalists = rough.slice(0, FINALISTS).sort(function(a, b) { return a.at - b.at; });
+      for (var n = 0; n < finalists.length && bestSeen < sight.count; n++) {
+        var picked = grid[finalists[n].at];
+        var candidate = fit ? fit(picked) || picked : picked;
+        var seen = sight.inSight(candidate, frame, sight.count - bestSeen - 1);
+        if (seen > bestSeen) { bestSeen = seen; best = candidate; }
       }
       return best;
     };

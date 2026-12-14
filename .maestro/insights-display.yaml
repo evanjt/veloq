@@ -48,11 +48,12 @@ tags:
 
 # Swipe inside the sheet: the first swipe lifts it to full height, the rest
 # scroll its body. A scroll from the screen's centre would start above a sheet
-# at half height.
+# at half height. The folded method is found by its toggle, the pressable
+# header, since the wrapping view carries no accessibility node of its own.
 - repeat:
     while:
       notVisible:
-        id: "methodology-section"
+        id: "methodology-toggle"
     times: 8
     commands:
       - swipe:
@@ -60,6 +61,6 @@ tags:
           end: "50%,45%"
       - waitForAnimationToEnd
 - assertVisible:
-    id: "methodology-section"
+    id: "methodology-toggle"
 
 - takeScreenshot: "screenshots/insights-display-complete"

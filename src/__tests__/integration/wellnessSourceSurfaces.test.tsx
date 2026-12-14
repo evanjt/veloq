@@ -66,6 +66,8 @@ const mover = (variable: string) => ({
   strength: 'none',
   fasterWhen: null,
   largestN: 0,
+  reading: 'none',
+  demoted: false,
   result: { tag: 'Mover', inner: { r: 0.43, n: 31, low: 0.12, high: 0.68 } },
 });
 const correlations = [mover('hrv'), mover('mood')] as never;

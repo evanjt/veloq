@@ -30,7 +30,7 @@ jest.mock('@/shared/app', () => ({
 }));
 jest.mock('@/shared/app/useTheme', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('@/shared/native/useSyncHealth', () => ({
-  useSyncHealth: () => ({ lastError: null, retryAtMs: null }),
+  useSyncHealth: () => ({ failed: [], pausedUntilMs: null, pausedSource: null }),
 }));
 jest.mock('@/shared/app/NetworkContext', () => ({
   useNetwork: () => ({ isOnline: true, offlineIndicator: 'none' }),

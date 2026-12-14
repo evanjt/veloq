@@ -193,6 +193,8 @@ export function queryFor(page: PageState, at = 0): Query {
       onlyUnaccepted: sections.chips.includes('review'),
       recentRecordDays: 0,
       recentRecordMinOutings: 0,
+      onlyWellnessLinks: false,
+      markWellnessLinks: false,
     },
     groupSportType: routes.family ? FAMILY_ASKED[routes.family] : null,
     sectionSportType: null,

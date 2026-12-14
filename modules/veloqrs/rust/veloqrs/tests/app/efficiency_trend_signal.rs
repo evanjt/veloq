@@ -1,10 +1,10 @@
 //! Scenario: the insight ranker scores an efficiency claim on how far the
 //! newest effort sits from the section's own baseline, and the engine is where
-//! the per-effort ratios are computed.
+//! the per-effort heart rates at the reference pace are computed.
 //!
 //! Expected behaviour: the trend carries that distance, in the series' own
 //! standard deviations, so the generator reads one number rather than averaging
-//! the ratios a second time. A series with no spread carries none.
+//! the heart rates a second time. A series with no spread carries none.
 //!
 //! Coordinates here are synthetic.
 //!
@@ -27,7 +27,7 @@ fn track() -> Vec<GpsPoint> {
 }
 
 /// A section five activities have travelled, each at the heart rate given and
-/// all at the same pace, so the ratio series is the heart rates scaled.
+/// all at the same pace, so the series is the heart rates.
 fn engine_with_efforts(dir: &TempDir, heart_rates: &[f64]) -> PersistentEngine {
     let path = dir.path().join("routes.db");
     let mut engine = PersistentEngine::new(path.to_str().expect("utf-8")).expect("open");
@@ -97,7 +97,11 @@ fn the_trend_carries_the_newest_effort_against_its_own_series() {
         .get_section_efficiency_trend("auto1", "Ride")
         .expect("five efforts are a trend");
 
-    let ratios: Vec<f64> = trend.points.iter().map(|p| p.hr_pace_ratio).collect();
+    let ratios: Vec<f64> = trend
+        .points
+        .iter()
+        .map(|p| p.hr_at_reference_pace)
+        .collect();
     let mean = veloqrs::signal::mean(&ratios).expect("a mean");
     let expected = veloqrs::signal::signal_delta(*ratios.last().expect("efforts"), mean, &ratios)
         .expect("the series has spread");
@@ -105,7 +109,7 @@ fn the_trend_carries_the_newest_effort_against_its_own_series() {
     assert_eq!(
         trend.signal_delta,
         Some(expected),
-        "the distance is taken where the ratios are built"
+        "the distance is taken where the series is built"
     );
     assert!(expected > 1.0, "the last effort is well off the baseline");
 }

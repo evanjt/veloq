@@ -4,18 +4,36 @@ use super::*;
 use crate::remote::protocol::METHODS;
 
 #[test]
-fn every_method_needs_the_scope_its_effect_calls_for() {
+fn the_destructive_methods_need_delete() {
+    for name in [
+        "section.delete",
+        "section.removeName",
+        "strength.deleteWorkout",
+        "labels.remove",
+    ] {
+        assert_eq!(required(name), Scope::Delete, "{name}");
+    }
+}
+
+#[test]
+fn a_write_is_read_scoped_only_when_it_exports() {
     for method in METHODS {
-        let needed = required(method.name);
-        let expected = match method.name {
-            "section.delete" | "section.removeName" | "strength.deleteWorkout" => Scope::Delete,
-            "import.begin" | "import.commit" | "import.confirm" | "import.cancel"
-            | "import.stop" => Scope::Import,
-            name if name.starts_with("export.") => Scope::Read,
-            _ if method.is_write() => Scope::Edit,
-            _ => Scope::Read,
-        };
-        assert_eq!(needed, expected, "{}", method.name);
+        if method.is_write() && method.scope == Scope::Read {
+            assert!(
+                method.name.starts_with("export.") || method.name == "link.unlink",
+                "{}",
+                method.name
+            );
+        }
+        if method.is_write() && method.name.starts_with("import.") {
+            assert_eq!(method.scope, Scope::Import, "{}", method.name);
+        }
+        if method.name == "link.unlink" {
+            assert_eq!(method.scope, Scope::Read);
+        }
+        if !method.is_write() {
+            assert_eq!(method.scope, Scope::Read, "{}", method.name);
+        }
     }
 }
 

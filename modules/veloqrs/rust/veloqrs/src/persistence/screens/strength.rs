@@ -5,8 +5,8 @@
 pub fn exercise_detail_data(
     conn: &rusqlite::Connection,
     exercise_category: u16,
-) -> Result<crate::FfiExerciseDetailData, crate::objects::error::VeloqError> {
-    use crate::objects::error::VeloqError;
+) -> Result<crate::FfiExerciseDetailData, crate::error::VeloqError> {
+    use crate::error::VeloqError;
     let rows = crate::persistence::strength::pooled::exercise_history(conn, exercise_category)
         .map_err(|error| VeloqError::database(error.to_string()))?;
     Ok(exercise_detail_from_rows(exercise_category, rows))
@@ -148,9 +148,9 @@ pub struct ExerciseIndexRow {
 /// Every exercise the athlete has done, latest first, from one read of the active sets.
 pub fn exercise_index_data(
     conn: &rusqlite::Connection,
-) -> Result<Vec<ExerciseIndexRow>, crate::objects::error::VeloqError> {
+) -> Result<Vec<ExerciseIndexRow>, crate::error::VeloqError> {
     let rows = crate::persistence::strength::pooled::all_exercise_history(conn)
-        .map_err(|error| crate::objects::error::VeloqError::database(error.to_string()))?;
+        .map_err(|error| crate::error::VeloqError::database(error.to_string()))?;
     let mut by_category: std::collections::BTreeMap<u16, Vec<HistoryRow>> = Default::default();
     for row in rows {
         by_category
@@ -288,8 +288,8 @@ pub fn exercise_picker_data(
     query: &str,
     after: Option<(u16, u16)>,
     now: i64,
-) -> Result<crate::FfiExercisePickerData, crate::objects::error::VeloqError> {
-    use crate::objects::error::VeloqError;
+) -> Result<crate::FfiExercisePickerData, crate::error::VeloqError> {
+    use crate::error::VeloqError;
     use crate::persistence::exercise_usage;
     use crate::strength::catalogue::{self, Equipment, Region};
     use crate::strength::exercise_picker::{self, PickerFilter};

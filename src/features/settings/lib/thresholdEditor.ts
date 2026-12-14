@@ -15,11 +15,11 @@ export interface ThresholdEditorInput {
   unit: string;
   /** The effective value as the field shows it, empty when no figure is in force. */
   initial: string;
-  /** The day the field opens on. */
-  initialDay: string;
+  /** The day the field opens on. Without one the sheet shows no day field. */
+  initialDay?: string;
   /** Where the figure in force came from. */
   hint: string;
-  keyboardType: 'decimal-pad' | 'numbers-and-punctuation';
+  keyboardType: 'default' | 'decimal-pad' | 'numbers-and-punctuation';
   /**
    * Called with the typed figure and the day it holds from. The sheet closes once
    * it is saved and stays open with the reason when it is not.
@@ -67,11 +67,14 @@ function athleteFigure(figure: FfiThresholdFigure, isMetric: boolean): number | 
   return figureInUnit(figure.field, figure.value, isMetric);
 }
 
-/** The figure in force as text in the athlete's unit, empty when there is none. */
-export function effectiveText(figure: FfiThresholdFigure, isMetric: boolean): string {
+/**
+ * The figure in force as text in the athlete's unit, empty when there is none.
+ * `swim` reads a pace per 100 m or 100 yd.
+ */
+export function effectiveText(figure: FfiThresholdFigure, isMetric: boolean, swim = false): string {
   if (figure.value == null) return '';
   return isPace(figure.field)
-    ? formatPaceText(figure.value, isMetric)
+    ? formatPaceText(figure.value, isMetric, swim)
     : String(figureInUnit(figure.field, figure.value, isMetric));
 }
 
@@ -79,10 +82,11 @@ export function effectiveText(figure: FfiThresholdFigure, isMetric: boolean): st
 export function figureValueText(
   t: TFunction,
   figure: FfiThresholdFigure,
-  isMetric: boolean
+  isMetric: boolean,
+  swim = false
 ): string {
   if (figure.value == null) return t('thresholds.notSet');
-  return `${effectiveText(figure, isMetric)} ${fieldUnit(t, figure.field, isMetric)}`;
+  return `${effectiveText(figure, isMetric, swim)} ${fieldUnit(t, figure.field, isMetric, swim)}`;
 }
 
 /** Where the figure in force came from, the caption under its name. */
@@ -94,8 +98,18 @@ export function figureSource(t: TFunction, figure: FfiThresholdFigure): string {
         : t('thresholds.source.athlete');
     case FfiThresholdSource.SportSettings:
       return t('thresholds.source.sportSettings');
+    case FfiThresholdSource.Profile:
+      return t('thresholds.source.profile');
     case FfiThresholdSource.File:
       return t('thresholds.source.file');
+    case FfiThresholdSource.Garmin:
+      return t('thresholds.profileSource.garmin');
+    case FfiThresholdSource.Phone:
+      return t('thresholds.profileSource.phone');
+    case FfiThresholdSource.HealthConnect:
+      return t('thresholds.profileSource.healthConnect');
+    case FfiThresholdSource.AppleHealth:
+      return t('thresholds.profileSource.appleHealth');
     default:
       return '';
   }
@@ -106,7 +120,12 @@ export function figureSource(t: TFunction, figure: FfiThresholdFigure): string {
  * A pace is read as minutes and seconds into metres per second; every other
  * figure is a number in the athlete's unit converted back.
  */
-export function readFigureEntry(figure: FfiThresholdFigure, text: string, isMetric: boolean) {
+export function readFigureEntry(
+  figure: FfiThresholdFigure,
+  text: string,
+  isMetric: boolean,
+  swim = false
+) {
   const own = athleteFigure(figure, isMetric);
   if (!isPace(figure.field)) {
     const isWeight = figure.field === FfiThresholdField.WeightKg;
@@ -116,6 +135,6 @@ export function readFigureEntry(figure: FfiThresholdFigure, text: string, isMetr
       : entry;
   }
   if (text.trim() === '') return { kind: own === null ? 'unchanged' : 'clear' } as const;
-  const value = parsePaceText(text, isMetric);
+  const value = parsePaceText(text, isMetric, swim);
   return value === null ? ({ kind: 'invalid' } as const) : ({ kind: 'set', value } as const);
 }

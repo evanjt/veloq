@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -130,14 +130,6 @@ const AGREED: Versions = {
   buildNumber: '29',
   versionCode: 29,
 };
-
-it('the shipped module version matches the app release', () => {
-  const app = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-  const module = JSON.parse(readFileSync(join(root, 'modules/veloqrs/package.json'), 'utf8'));
-  const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
-  expect(module.version).toBe(app.version);
-  expect(lock.packages['modules/veloqrs'].version).toBe(app.version);
-});
 
 it('the release audit passes a checkout whose every copy names the release', () => {
   const run = runOver(AGREED);

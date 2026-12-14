@@ -373,14 +373,6 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:tooling
 
-      # The three map pages, built as the app builds them, drawn in a headless
-      # Chromium with SwiftShader on the runner's own Chrome. The renderer is
-      # bundled outside npm, so no dependency update reaches it, and this is
-      # the one check that runs it.
-      - name: Smoke the map pages in Chromium
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: npm run test:map-pages
-
       # A personal routes.db was purged from history. Fail if the blob is
       # reachable again from any ref the checkout can see.
       - name: Purged data tripwire
@@ -391,6 +383,30 @@ jobs:
             echo "The purged routes.db blob is reachable from a fetched ref."
             exit 1
           fi
+
+  # The three map pages, built as the app builds them, drawn in a headless
+  # Chromium with SwiftShader on the runner's own Chrome. The renderer is
+  # bundled outside npm, so no dependency update reaches it, and this is the
+  # one check that runs it. A job of its own because the three browser suites
+  # took 338 s, 265 s and 161 s on a runner, which with the checks of JS Checks
+  # passed that job's 15-minute bound and cancelled it.
+  map-pages:
+    name: Map Pages
+    needs: changes
+    if: fromJSON(needs.changes.outputs.run).map-pages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        uses: ./.github/actions/npm-ci
+
+      - name: Smoke the map pages in Chromium
+        run: npm run test:map-pages
 
   verify-bindings:
     name: Verify Bindings
@@ -439,7 +455,7 @@ jobs:
   # reaches.
   ci-required:
     name: CI Required
-    needs: [changes, jest, rust, rust-lint, rust-advisories, js, verify-bindings]
+    needs: [changes, jest, rust, rust-lint, rust-advisories, js, map-pages, verify-bindings]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -465,5 +481,6 @@ jobs:
           RUST_LINT: ${{ needs.rust-lint.result }}
           RUST_ADVISORIES: ${{ needs.rust-advisories.result }}
           JS: ${{ needs.js.result }}
+          MAP_PAGES: ${{ needs.map-pages.result }}
           VERIFY_BINDINGS: ${{ needs.verify-bindings.result }}
         run: node scripts/ci-required.mjs check

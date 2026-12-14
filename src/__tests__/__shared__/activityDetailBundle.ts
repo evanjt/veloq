@@ -1,4 +1,4 @@
-import type { FfiCadenceUnit, FfiMaxHrSource } from 'veloqrs';
+import type { FfiCadenceUnit, FfiMaxHrSource, FfiStubVerdict } from 'veloqrs';
 import type {
   ActivityDetailBundle,
   useActivityDetailData,
@@ -10,6 +10,7 @@ type Overrides = { [K in keyof ActivityDetailBundle]?: ActivityDetailBundle[K] |
 // the binding module still builds the bundle.
 const ACTIVITY_ZONES = 0 as FfiMaxHrSource;
 const RPM = 0 as FfiCadenceUnit;
+const NOT_STUB = 1 as FfiStubVerdict;
 
 /**
  * The detail screen's read of one activity, with every field the type holds. A case names only
@@ -51,6 +52,7 @@ export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailB
     poolSwim: null,
     syncFailure: null,
     heldBack: null,
+    stub: NOT_STUB,
     lostTrack: false,
     lostSeries: [],
     originalUnreadable: false,

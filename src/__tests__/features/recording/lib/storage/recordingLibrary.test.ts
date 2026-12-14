@@ -5,14 +5,13 @@ import {
   getRecording,
   clearPermissionBlocked,
   deleteRecording,
-  getVisibleUnuploadedCount,
-  listVisibleRecordings,
-  getVisibleRecording,
+  getUnuploadedCount,
   holdsRecordingStartingIn,
   migrateLegacyUploadQueue,
   adoptOwnerlessRecordings,
   recordingFitExists,
   holdRecordingsOfOtherAthletes,
+  adoptFilesLibraryRecordings,
 } from '@/features/recording/lib/storage/recordingLibrary';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -126,8 +125,11 @@ jest.mock('@/shared/app/AuthStore', () =>
         apiKey: null,
         accessToken: 'token',
         athleteId: mockSignedInAthlete,
-        authMethod: 'oauth',
+        authMethod: mockAuthMethod,
       }),
+      useAuthStore: {
+        getState: () => ({ athleteId: mockSignedInAthlete, authMethod: mockAuthMethod }),
+      },
     }),
     () => jest.requireActual('@/shared/app/AuthStore'),
   ])
@@ -158,9 +160,16 @@ type Row = Record<string, unknown> & {
 
 const rows = new Map<string, Row>();
 
-function visibleTo(row: Row, athleteId?: string): boolean {
-  return row.athleteId == null || row.athleteId === athleteId;
-}
+const mockSettingStore = new Map<string, string>();
+
+const MANUAL = {
+  sport: 'Rowing',
+  name: 'Erg',
+  startTime: 1_700_000_000_000,
+  elapsedSeconds: 600,
+  trainer: false,
+  commute: false,
+};
 
 const INSTALL = 4;
 
@@ -172,6 +181,13 @@ const mockEngine = {
     rows.set(entry.id, { ...entry });
     return true;
   },
+  manualEntries: new Map<string, unknown>(),
+  addManualRecording: (entry: Row, manual: unknown) => {
+    if (!mockEngine.ready || rows.has(entry.id)) return false;
+    rows.set(entry.id, { ...entry });
+    mockEngine.manualEntries.set(entry.id, manual);
+    return true;
+  },
   listRecordings: () => [...rows.values()].sort((a, b) => b.createdAt - a.createdAt),
   getRecording: (id: string) => rows.get(id) ?? null,
   provisionalActivityId: (recordingId: string) => `local-recording-${recordingId}`,
@@ -180,9 +196,7 @@ const mockEngine = {
     if (row) row.engineActivityId = engineActivityId;
   },
   engineInstall: () => INSTALL,
-  stampOwnerlessRecordings: (athleteId: string) => {
-    for (const row of rows.values()) if (row.athleteId == null) row.athleteId = athleteId;
-  },
+  getSetting: (key: string) => mockSettingStore.get(key) ?? '',
   clearRecordingPermissionBlocked: (athleteId?: string) => {
     for (const row of rows.values()) {
       if (row.uploadStatus !== 'permissionBlocked' || row.athleteId !== athleteId) continue;
@@ -191,20 +205,13 @@ const mockEngine = {
       delete row.lastAttemptAt;
     }
   },
-  listVisibleRecordings: (athleteId?: string) =>
-    mockEngine.listRecordings().filter((r) => visibleTo(r, athleteId)),
-  getVisibleRecording: (id: string, athleteId?: string) => {
-    const row = rows.get(id);
-    return row && visibleTo(row, athleteId) ? row : null;
-  },
-  deleteOwnRecording: (id: string, athleteId?: string) => {
-    const row = mockEngine.getVisibleRecording(id, athleteId);
+  deleteRecording: (id: string) => {
+    const row = rows.get(id) ?? null;
     if (row) rows.delete(id);
     return row;
   },
-  unuploadedVisibleRecordingCount: (athleteId?: string) =>
-    [...rows.values()].filter((r) => r.uploadStatus !== 'uploaded' && visibleTo(r, athleteId))
-      .length,
+  unuploadedRecordingCount: () =>
+    [...rows.values()].filter((r) => r.uploadStatus !== 'uploaded').length,
 };
 
 const setUploadStatus = (id: string, uploadStatus: string) => {
@@ -215,6 +222,8 @@ const setUploadStatus = (id: string, uploadStatus: string) => {
 let mockEngineOpen = true;
 
 let mockSignedInAthlete: string | null = 'i296629';
+
+let mockAuthMethod: 'oauth' | 'files' = 'oauth';
 
 function makeBuffer(): ArrayBuffer {
   return new Uint8Array([0x0e, 0x10, 0x56, 0x45, 0x4c, 0x4f, 0x51]).buffer;
@@ -286,7 +295,9 @@ describe('recordingLibrary', () => {
       mockFileStore.set(path, content);
     });
     rows.clear();
+    mockSettingStore.clear();
     mockSignedInAthlete = 'i296629';
+    mockAuthMethod = 'oauth';
   });
 
   describe('saveRecording', () => {
@@ -303,8 +314,23 @@ describe('recordingLibrary', () => {
     });
 
     it('inserts a manual entry with its engine key too', async () => {
-      const entry = await saveOne({ fitBuffer: undefined, manualBody: { type: 'Ride' } as never });
+      const entry = await saveOne({ fitBuffer: undefined, manualEntry: MANUAL });
       expect(rows.get(entry.id)?.engineActivityId).toBe(`local-recording-${entry.id}`);
+    });
+
+    /**
+     * Scenario: a manual entry is saved.
+     * Expected behaviour: the typed values go to the engine with the row, and
+     * no body file is written or named by the row.
+     */
+    it('hands a manual entry its typed values and writes no file', async () => {
+      const entry = await saveOne({ fitBuffer: undefined, manualEntry: MANUAL });
+
+      expect(mockEngine.manualEntries.get(entry.id)).toEqual(MANUAL);
+      expect(rows.get(entry.id)!.streamsPath).toBeUndefined();
+      expect(rows.get(entry.id)!.fitPath).toBe('');
+      expect(mockFileStore.size).toBe(0);
+      expect(jest.mocked(FileSystem.writeAsStringAsync)).not.toHaveBeenCalled();
     });
 
     it('persists the FIT and the index entry, and no streams sidecar', async () => {
@@ -357,14 +383,13 @@ describe('recordingLibrary', () => {
      * Scenario: the files are written and the engine then refuses the row.
      * Expected behaviour: no file is left on disk that no row names.
      */
-    it('removes the FIT and the manual body when the row insert throws', async () => {
+    it('removes the FIT when the row insert throws', async () => {
       jest.spyOn(mockEngine, 'addRecording').mockImplementationOnce(() => {
         throw new Error('Database locked');
       });
       expect(
         await saveRecording({
           fitBuffer: makeBuffer(),
-          manualBody: { type: 'Ride' } as never,
           activityType: 'Ride',
           name: 'Morning Ride',
           startTime: 1_700_000_000_000,
@@ -378,32 +403,14 @@ describe('recordingLibrary', () => {
       expect([...mockFileStore.keys()].filter((path) => path.includes('/recordings/'))).toEqual([]);
     });
 
-    it('removes the FIT when the manual body cannot be written', async () => {
-      jest.mocked(FileSystem.writeAsStringAsync).mockRejectedValueOnce(new Error('Disk full'));
-      expect(
-        await saveRecording({
-          fitBuffer: makeBuffer(),
-          manualBody: { type: 'Ride' } as never,
-          activityType: 'Ride',
-          name: 'Morning Ride',
-          startTime: 1_700_000_000_000,
-          durationSeconds: 3600,
-          distanceMeters: 25_000,
-          uploadStatus: 'pending',
-          athleteId: 'athlete-a',
-        })
-      ).toBeNull();
-      expect([...mockFileStore.keys()].filter((path) => path.includes('/recordings/'))).toEqual([]);
-    });
-
-    it('removes the body file when the index insert throws on a manual entry', async () => {
-      jest.spyOn(mockEngine, 'addRecording').mockImplementationOnce(() => {
+    it('saves nothing when the engine refuses a manual entry', async () => {
+      jest.spyOn(mockEngine, 'addManualRecording').mockImplementationOnce(() => {
         throw new Error('database is locked');
       });
 
       expect(
         await saveRecording({
-          manualBody: { type: 'Ride' } as never,
+          manualEntry: MANUAL,
           activityType: 'Ride',
           name: 'Manual',
           startTime: 1_700_000_000_000,
@@ -413,7 +420,7 @@ describe('recordingLibrary', () => {
           athleteId: 'i296629',
         })
       ).toBeNull();
-      expect([...mockFileStore.keys()].filter((path) => path.endsWith('.manual.json'))).toEqual([]);
+      expect(rows.size).toBe(0);
     });
 
     it("keeps the review's notes and effort on the row, owed until sent", async () => {
@@ -486,7 +493,7 @@ describe('recordingLibrary', () => {
     it('does not count a manual entry', async () => {
       await saveOne({
         fitBuffer: undefined,
-        manualBody: { type: 'Yoga', name: 'Yoga', start_date_local: '', elapsed_time: 600 },
+        manualEntry: MANUAL,
         startTime: START + 60_000,
       });
       expect(holdsRecordingStartingIn(START, START + 3_600_000)).toBe(false);
@@ -531,31 +538,66 @@ describe('recordingLibrary', () => {
     });
   });
 
-  describe("another athlete's held rides", () => {
-    it('lists, opens and counts only what the signed-in athlete may see', async () => {
+  describe('a recording naming an account that is not connected', () => {
+    it('lists, opens, counts and deletes whatever account is signed in, or none', async () => {
       const mine = await saveOne({ name: 'Mine', athleteId: 'i100001' });
       const theirs = await saveOne({ name: 'Theirs', athleteId: 'i296629' });
-      mockSignedInAthlete = 'i100001';
 
-      expect((await listVisibleRecordings()).map((e) => e.id)).toEqual([mine.id]);
-      expect(await getVisibleRecording(theirs.id)).toBeNull();
-      expect(await getVisibleRecording(mine.id)).not.toBeNull();
-      expect(await getVisibleUnuploadedCount()).toBe(1);
-    });
+      for (const signedIn of ['i100001', null]) {
+        mockSignedInAthlete = signedIn;
+        expect((await listRecordings()).map((e) => e.id).sort()).toEqual(
+          [mine.id, theirs.id].sort()
+        );
+        expect(await getRecording(theirs.id)).not.toBeNull();
+        expect(await getRecording(mine.id)).not.toBeNull();
+        expect(await getUnuploadedCount()).toBe(2);
+      }
 
-    it('leaves the row and its FIT when another athlete is signed in', async () => {
-      const theirs = await saveOne({ athleteId: 'i296629' });
       mockSignedInAthlete = 'i100001';
       await deleteRecording(theirs.id);
-      expect(rows.has(theirs.id)).toBe(true);
-      expect(mockFileStore.has(theirs.fitPath)).toBe(true);
+      expect(rows.has(theirs.id)).toBe(false);
+      expect(mockFileStore.has(theirs.fitPath)).toBe(false);
+    });
+  });
+
+  describe("a files library's recordings", () => {
+    beforeEach(() => {
+      mockAuthMethod = 'files';
+      mockSignedInAthlete = null;
+      mockSettingStore.set('__library_id', 'lib-1');
     });
 
-    it('shows nothing stamped to anyone while signed out', async () => {
-      await saveOne({ athleteId: 'i296629' });
-      mockSignedInAthlete = null;
-      expect(await listVisibleRecordings()).toEqual([]);
-      expect(await getVisibleUnuploadedCount()).toBe(0);
+    /**
+     * Scenario: a library filled from files has no account.
+     * Expected behaviour: the ride is listed, opens, counts as not uploaded and
+     * can be deleted.
+     */
+    it('lists, opens, counts and deletes a recording saved with no account', async () => {
+      const entry = await saveOne({ athleteId: 'lib-1', uploadStatus: 'localOnly' });
+      expect((await listRecordings()).map((e) => e.id)).toEqual([entry.id]);
+      expect((await getRecording(entry.id))?.id).toBe(entry.id);
+      expect(await getUnuploadedCount()).toBe(1);
+
+      await deleteRecording(entry.id);
+      expect(rows.has(entry.id)).toBe(false);
+    });
+
+    /**
+     * Scenario: the library is signed in later as intervals.icu athlete i7.
+     * Expected behaviour: its rides stay listed and counted, still local-only,
+     * so they are sent up only by hand.
+     */
+    it('keeps its rides listed and counted after an intervals.icu sign-in', async () => {
+      const entry = await saveOne({ athleteId: 'lib-1', uploadStatus: 'localOnly' });
+      mockAuthMethod = 'oauth';
+      mockSignedInAthlete = 'i7';
+
+      await adoptFilesLibraryRecordings('i7');
+
+      expect((await listRecordings()).map((e) => e.id)).toEqual([entry.id]);
+      expect((await getRecording(entry.id))?.id).toBe(entry.id);
+      expect(rows.get(entry.id)?.uploadStatus).toBe('localOnly');
+      expect(await getUnuploadedCount()).toBe(1);
     });
   });
 
@@ -566,7 +608,7 @@ describe('recordingLibrary', () => {
       const c = await saveOne({ name: 'Done' });
       setUploadStatus(c.id, 'uploaded');
       setUploadStatus(a.id, 'failed');
-      expect(await getVisibleUnuploadedCount()).toBe(2);
+      expect(await getUnuploadedCount()).toBe(2);
     });
   });
 
@@ -810,16 +852,12 @@ describe('recordingLibrary', () => {
       const entry = await saveOne();
       const manual = await saveOne({
         fitBuffer: undefined,
-        manualBody: { type: 'Rowing', name: 'Erg' } as never,
+        manualEntry: MANUAL,
       });
 
       expect(rows.get(entry.id)!.fitPath).toBe(`recordings/${entry.id}.fit`);
-      expect(rows.get(manual.id)!.streamsPath).toBe(`recordings/${manual.id}.manual.json`);
       expect(rows.get(manual.id)!.fitPath).toBe('');
       expect(entry.fitPath).toBe(`/mock/docs/recordings/${entry.id}.fit`);
-      expect((await getRecording(manual.id))!.streamsPath).toBe(
-        `/mock/docs/recordings/${manual.id}.manual.json`
-      );
       expect((await getRecording(manual.id))!.fitPath).toBe('');
     });
 
@@ -841,48 +879,22 @@ describe('recordingLibrary', () => {
    */
 
   describe('adoptOwnerlessRecordings', () => {
-    const ownerless = (id: string): Row => ({
-      id,
-      fitPath: `recordings/${id}.fit`,
-      kind: 'fit',
-      activityType: 'Ride',
-      name: `Ride ${id}`,
-      startTime: 1_700_000_000_000,
-      durationSeconds: 3600,
-      distanceMeters: 25_000,
-      createdAt: 1_700_000_000_000,
-      uploadStatus: 'pending',
-      retryCount: 0,
-    });
-    const seed = (...ids: string[]) => ids.forEach((id) => rows.set(id, ownerless(id)));
-    const athletesOf = () => [...rows.values()].map((row) => row.athleteId);
+    it('adopts the legacy upload queue on the first launch and settles', async () => {
+      const filePath = '/mock/docs/pending_uploads/q1.fit';
+      mockFileStore.set(filePath, 'RklU');
+      mockStorage.set(
+        'veloq-upload-queue',
+        JSON.stringify([
+          { id: 'q1', filePath, activityType: 'Ride', name: 'Queued', createdAt: 1, retryCount: 0 },
+        ])
+      );
 
-    it("stamps an upgrader's ownerless rides with the library's athlete on the first launch", async () => {
-      seed('a', 'b');
+      await adoptOwnerlessRecordings();
 
-      await adoptOwnerlessRecordings(async () => 'iA');
-
-      expect(athletesOf()).toEqual(['iA', 'iA']);
-    });
-
-    it('stamps nothing at a later launch, when the library is named for someone else', async () => {
-      seed('a');
-      await adoptOwnerlessRecordings(async () => 'iA');
-      seed('b');
-
-      await adoptOwnerlessRecordings(async () => 'iB');
-
-      expect(rows.get('a')?.athleteId).toBe('iA');
-      expect(rows.get('b')?.athleteId).toBeUndefined();
-    });
-
-    it('leaves rides unstamped and settles when no athlete is cached', async () => {
-      seed('a');
-
-      await adoptOwnerlessRecordings(async () => null);
-      await adoptOwnerlessRecordings(async () => 'iB');
-
-      expect(athletesOf()).toEqual([undefined]);
+      expect([...rows.keys()]).toEqual(['q1']);
+      expect(rows.get('q1')?.athleteId).toBeUndefined();
+      expect(mockStorage.has('veloq-upload-queue')).toBe(false);
+      expect(mockStorage.has('ownerless_recordings_settled')).toBe(true);
     });
 
     it('retries on the next launch when the legacy upload queue is left behind', async () => {
@@ -898,35 +910,26 @@ describe('recordingLibrary', () => {
         throw new Error('write failed');
       });
 
-      await adoptOwnerlessRecordings(async () => 'iA');
+      await adoptOwnerlessRecordings();
       expect(mockStorage.has('veloq-upload-queue')).toBe(true);
       insert.mockRestore();
 
-      await adoptOwnerlessRecordings(async () => 'iA');
-      expect(athletesOf()).toEqual(['iA']);
+      await adoptOwnerlessRecordings();
+      expect([...rows.keys()]).toEqual(['q1']);
       expect(mockStorage.has('veloq-upload-queue')).toBe(false);
     });
 
     it('neither reads nor removes a retired index key, and still settles', async () => {
-      mockStorage.set('veloq-recording-library', JSON.stringify([ownerless('stale')]));
+      mockStorage.set(
+        'veloq-recording-library',
+        JSON.stringify([{ id: 'stale', fitPath: 'recordings/stale.fit' }])
+      );
 
-      await adoptOwnerlessRecordings(async () => 'iA');
+      await adoptOwnerlessRecordings();
 
       expect(rows.size).toBe(0);
       expect(mockStorage.has('veloq-recording-library')).toBe(true);
       expect(mockStorage.has('ownerless_recordings_settled')).toBe(true);
-    });
-
-    it('stamps nothing once an account change has settled the adoptions', async () => {
-      const {
-        settleOwnerlessAdoptions,
-      } = require('@/features/recording/lib/storage/recordingBackup');
-      seed('a');
-      await settleOwnerlessAdoptions();
-
-      await adoptOwnerlessRecordings(async () => 'iA');
-
-      expect(athletesOf()).toEqual([undefined]);
     });
   });
 
@@ -934,7 +937,7 @@ describe('recordingLibrary', () => {
     it('rejects with the engine not-open failure, so a screen names it', async () => {
       mockEngineOpen = false;
 
-      for (const read of [() => listVisibleRecordings(), () => getVisibleRecording('rec-any')]) {
+      for (const read of [() => listRecordings(), () => getRecording('rec-any')]) {
         const failure = await read().then(
           () => undefined,
           (error: unknown) => error

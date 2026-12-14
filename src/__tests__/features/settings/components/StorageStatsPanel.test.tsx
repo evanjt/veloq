@@ -98,10 +98,6 @@ jest.mock('@/features/maps/lib/storage/tileCacheSettings', () =>
   )
 );
 
-jest.mock('@/features/settings/components/StreamHistoryRow', () => ({
-  StreamHistoryRow: () => null,
-}));
-
 jest.mock('expo-router', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('expo-router', [
     () => jest.requireActual('expo-router'),

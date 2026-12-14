@@ -59,12 +59,13 @@ jest.mock('@/shared/app/NetworkContext', () => ({
   }),
 }));
 
-let mockHealth = {
-  lastError: null as string | null,
-  lastErrorReason: null as FfiSyncErrorReason | null,
+const HEALTHY = {
+  failed: [] as { kind: number; reason: FfiSyncErrorReason }[],
+  pausedUntilMs: null as number | null,
+  pausedSource: null as number | null,
   lastSuccessAt: null as string | null,
-  retryAtMs: null as number | null,
 };
+let mockHealth = HEALTHY;
 jest.mock('@/shared/native/useSyncHealth', () => ({ useSyncHealth: () => mockHealth }));
 
 let mockSyncing = false;
@@ -106,7 +107,7 @@ beforeEach(() => {
   mockBadge = false;
   mockSyncing = false;
   mockQuietStep = false;
-  mockHealth = { lastError: null, lastErrorReason: null, lastSuccessAt: null, retryAtMs: null };
+  mockHealth = HEALTHY;
   useAuthStore.setState({ isAuthenticated: true, isDemoMode: false });
 });
 
@@ -212,12 +213,7 @@ describe('the paused sync', () => {
   const RETRY_AT = Date.UTC(2026, 9, 17, 14, 30);
 
   beforeEach(() => {
-    mockHealth = {
-      lastError: 'HTTP 429',
-      lastErrorReason: FfiSyncErrorReason.RateLimited,
-      lastSuccessAt: null,
-      retryAtMs: RETRY_AT,
-    };
+    mockHealth = { ...HEALTHY, pausedUntilMs: RETRY_AT, pausedSource: 1 };
   });
 
   it('is a status pill, and the sync-error banner gives way to it', async () => {

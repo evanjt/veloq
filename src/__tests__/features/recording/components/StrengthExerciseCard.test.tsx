@@ -30,6 +30,7 @@ function mount() {
       hasNext
       edit={jest.fn()}
       toggleDone={jest.fn()}
+      editValue={jest.fn()}
       onDragStart={calls.start}
       onDragEnd={calls.end}
       onDrop={calls.drop}

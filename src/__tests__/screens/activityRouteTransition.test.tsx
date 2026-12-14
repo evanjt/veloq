@@ -323,6 +323,8 @@ jest.mock('@/features/maps', () =>
         getCameraOverride: () => null,
         setCameraOverride: jest.fn(),
         submitSectionCreation: jest.fn(),
+        mapDataLicenceEntries: jest.requireActual('@/features/maps/lib/mapSourceCredits')
+          .mapDataLicenceEntries,
         useDrawnMapStyle: jest.requireActual('@/features/maps/hooks/useDrawnMapStyle')
           .useDrawnMapStyle,
         hasTerrainPreview: (id: string, style: string, is3D: boolean) =>

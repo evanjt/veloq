@@ -31,11 +31,13 @@ pub(crate) async fn fetch_owed_record_activities(
     let athlete_id = source.account();
     let owner = athlete_id.to_string();
     let owed = crate::persistence::with_persistent_engine_blocking_for(install, move |engine| {
-        let library_owner = engine
-            .get_setting(crate::persistence::settings_keys::ATHLETE_ID)
-            .map_err(|e| e.to_string())?;
-        // Another athlete's records never spend this athlete's requests.
-        if library_owner.is_some_and(|library_owner| library_owner != owner) {
+        let library_owner = crate::persistence::library::identity::account_of(
+            &engine.db,
+            crate::persistence::library::sources::FfiSourceKind::Intervals,
+        );
+        // Another athlete's records never spend this athlete's requests, and a
+        // library with no intervals.icu account holds none of this athlete's.
+        if library_owner.is_none_or(|library_owner| library_owner != owner) {
             return Ok(Vec::new());
         }
         engine.owed_record_activities()
@@ -331,6 +333,7 @@ mod tests {
         let _dir = crate::test_globals::init_global_engine("owed.db");
         crate::objects::sync::set_credentials_from_native("api_key", "test", "i1")
             .expect("credential");
+        crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("i1").unwrap()).unwrap();
         let points: Vec<GpsPoint> = (0..80)
             .map(|i| GpsPoint::new(46.2 + f64::from(i) * 0.00009, 7.36 + f64::from(i) * 0.00011))
             .collect();
@@ -417,6 +420,7 @@ mod tests {
         let _dir = crate::test_globals::init_global_engine("owed-undated.db");
         crate::objects::sync::set_credentials_from_native("api_key", "test", "i1")
             .expect("credential");
+        crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("i1").unwrap()).unwrap();
         let points: Vec<GpsPoint> = (0..80)
             .map(|i| GpsPoint::new(46.2 + f64::from(i) * 0.00009, 7.36 + f64::from(i) * 0.00011))
             .collect();
@@ -479,6 +483,7 @@ mod tests {
         let _dir = crate::test_globals::init_global_engine("owed-refused.db");
         crate::objects::sync::set_credentials_from_native("api_key", "test", "i1")
             .expect("credential");
+        crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("i1").unwrap()).unwrap();
         let points: Vec<GpsPoint> = (0..80)
             .map(|i| GpsPoint::new(46.2 + f64::from(i) * 0.00009, 7.36 + f64::from(i) * 0.00011))
             .collect();
@@ -607,6 +612,7 @@ mod tests {
         let _dir = crate::test_globals::init_global_engine("owed-401.db");
         crate::objects::sync::set_credentials_from_native("api_key", "test", "i1")
             .expect("credential");
+        crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("i1").unwrap()).unwrap();
         let payload = json!({"version": 1, "entries": [owed_pin("old-ride")]});
         crate::persistence::with_persistent_engine(|engine| {
             engine.restore_record_json(&payload.to_string()).unwrap();
@@ -817,6 +823,7 @@ mod uploaded_recording_tests {
         let _dir = crate::test_globals::init_global_engine("uploaded-synced.db");
         crate::objects::sync::set_credentials_from_native("api_key", "test", "i1")
             .expect("credential");
+        crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("i1").unwrap()).unwrap();
         let backup = backup_from_recording_phone(true);
         let server = MockServer::start();
         let any = server.mock(|when, then| {
@@ -854,6 +861,7 @@ mod uploaded_recording_tests {
         let _dir = crate::test_globals::init_global_engine("uploaded-owed.db");
         crate::objects::sync::set_credentials_from_native("api_key", "test", "i1")
             .expect("credential");
+        crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("i1").unwrap()).unwrap();
         let backup = backup_from_recording_phone(true);
         let server = MockServer::start();
         let detail = mock_ride(&server, "i9");
@@ -891,6 +899,7 @@ mod uploaded_recording_tests {
         let _dir = crate::test_globals::init_global_engine("never-uploaded.db");
         crate::objects::sync::set_credentials_from_native("api_key", "test", "i1")
             .expect("credential");
+        crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("i1").unwrap()).unwrap();
         let backup = backup_from_recording_phone(false);
         let line = ride();
         let demo = json!({"version": 1, "entries": [pin_on("demo-test-0", &line)]});

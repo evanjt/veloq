@@ -5,9 +5,12 @@
 // location, and the wildcard `@/*` already covers the prefix, so the dead line
 // only misleads the next reader. A target is found when the index holds the
 // path itself, the path with a source extension, a directory under it or its
-// `index` file.
+// `index` file. A target under `node_modules` is an installed package, which no index tracks, so
+// it is judged by whether the install holds it.
 
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { gitFreeEnv, indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
@@ -38,6 +41,7 @@ for (const file of tracked) {
 
 const EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.d.ts', '.json'];
 const exists = (target) =>
+  (target.startsWith('node_modules/') && existsSync(join(root, target))) ||
   directories.has(target) ||
   tracked.has(target) ||
   EXTENSIONS.some((ext) => tracked.has(`${target}${ext}`));

@@ -489,6 +489,7 @@ fn the_import_check_names_the_files_the_library_holds() {
         &engine.db,
         "i1",
         crate::persistence::ride_sources::FILE,
+        "",
         &held,
         1_736_940_000,
     )
@@ -936,6 +937,7 @@ fn the_write_table_is_exactly_these_methods() {
     assert_eq!(
         writes,
         [
+            "link.unlink",
             "section.rename",
             "section.removeName",
             "section.setLift",
@@ -1034,7 +1036,7 @@ fn sample_params(method: &str) -> &'static str {
         "activity.streams" => r#"{"id":"i1","types":["time","watts"]}"#,
         "activity.range" => r#"{"id":"i1","from":0,"to":10}"#,
         "insights.data" => {
-            r#"{"currentStart":0,"currentEnd":1737050000,"prevStart":0,"prevEnd":0,"chronicStart":0,"todayStart":1737000000,"includeSections":true,"rankedLimit":50,"historyLimit":20,"activeWindowDays":90,"efficiencyPerSport":5,"efficiencyMinHrChangeBpm":1,"efficiencyLimit":2,"efficiencyMinEfforts":1,"efficiencyDecliningMinEfforts":3,"strengthMonth":{"startTs":1734630000,"endTs":1737050000},"strengthWeeks":[],"wellnessOldest":"2025-01-01","wellnessNewest":"2025-01-31","hrvWindowDays":7,"sectionChangeWindowDays":14,"staleThresholdDays":30,"staleMinGainPercent":3.0,"staleMaxOpportunities":3,"staleMinTraversals":1,"recentPrWindowDays":7,"recentPrMinOutings":3}"#
+            r#"{"currentStart":0,"currentEnd":1737050000,"prevStart":0,"prevEnd":0,"chronicStart":0,"todayStart":1737000000,"includeSections":true,"rankedLimit":50,"historyLimit":20,"activeWindowDays":90,"efficiencyPerSport":5,"efficiencyMinHrChangeBpm":1,"efficiencyLimit":2,"efficiencyMinEfforts":1,"strengthMonth":{"startTs":1734630000,"endTs":1737050000},"strengthWeeks":[],"wellnessOldest":"2025-01-01","wellnessNewest":"2025-01-31","hrvWindowDays":7,"sectionChangeWindowDays":14,"staleThresholdDays":30,"staleMinGainPercent":3.0,"staleMaxOpportunities":3,"staleMinTraversals":1,"recentPrWindowDays":7,"recentPrMinOutings":3}"#
         }
         "insights.plannedEvents" => r#"{"oldestTs":0,"newestTs":86400}"#,
         "insights.workoutSections" => r#"{"sportType":"Ride","limit":5}"#,
@@ -1162,6 +1164,7 @@ fn sample_params(method: &str) -> &'static str {
         }
         "strength.revertSets" => r#"{"activityId":"watch-1","setOrders":[0]}"#,
         "sync.changes" => r#"{"epoch":"","revision":0}"#,
+        "link.unlink" => "{}",
         "views.list" => "{}",
         "views.save" => r##"{"name":"Season","address":"#/fitness"}"##,
         "views.rename" => r#"{"id":"view-1","name":"Year"}"#,
@@ -2102,6 +2105,7 @@ fn add_powered_ride(engine: &PersistentEngine, id: &str, start: i64, watts: f64,
         kind: kind.into(),
         data: data.into_iter().map(Some).collect(),
         data2: None,
+        lists: None,
     };
     engine
         .store_trackless_streams(
@@ -2297,7 +2301,7 @@ fn best_efforts_carry_the_power_the_stored_curve_holds() {
     assert!(!got["sports"][0]["efforts"].as_array().unwrap().is_empty());
 }
 
-const INSIGHTS_ASK: &str = r#"{"currentStart":0,"currentEnd":1737050000,"prevStart":0,"prevEnd":0,"chronicStart":0,"todayStart":1737000000,"includeSections":false,"rankedLimit":50,"historyLimit":20,"activeWindowDays":28,"efficiencyPerSport":5,"efficiencyMinHrChangeBpm":1,"efficiencyLimit":2,"efficiencyMinEfforts":3,"efficiencyDecliningMinEfforts":5,"strengthMonth":{"startTs":1734600000,"endTs":1737050000},"strengthWeeks":[{"startTs":1736400000,"endTs":1737050000}],"wellnessOldest":"2025-01-01","wellnessNewest":"2025-12-31","hrvWindowDays":7,"sectionChangeWindowDays":14,"staleThresholdDays":30,"staleMinGainPercent":3.0,"staleMaxOpportunities":3,"staleMinTraversals":2,"recentPrWindowDays":14,"recentPrMinOutings":3}"#;
+const INSIGHTS_ASK: &str = r#"{"currentStart":0,"currentEnd":1737050000,"prevStart":0,"prevEnd":0,"chronicStart":0,"todayStart":1737000000,"includeSections":false,"rankedLimit":50,"historyLimit":20,"activeWindowDays":28,"efficiencyPerSport":5,"efficiencyMinHrChangeBpm":1,"efficiencyLimit":2,"efficiencyMinEfforts":3,"strengthMonth":{"startTs":1734600000,"endTs":1737050000},"strengthWeeks":[{"startTs":1736400000,"endTs":1737050000}],"wellnessOldest":"2025-01-01","wellnessNewest":"2025-12-31","hrvWindowDays":7,"sectionChangeWindowDays":14,"staleThresholdDays":30,"staleMinGainPercent":3.0,"staleMaxOpportunities":3,"staleMinTraversals":2,"recentPrWindowDays":14,"recentPrMinOutings":3}"#;
 
 /// Scenario: the page asks for the insights read with the phone's parameters,
 /// the week bounds left for the engine to fill.
@@ -2588,8 +2592,7 @@ fn recording(
     }
 }
 
-/// One recording held by each athlete and one unstamped, so the signed-in
-/// athlete's view can be told from the others.
+/// One recording queued to each account and one with none.
 fn engine_with_recordings() -> PersistentEngine {
     let engine = PersistentEngine::in_memory().expect("engine");
     for row in [
@@ -2603,63 +2606,45 @@ fn engine_with_recordings() -> PersistentEngine {
 }
 
 #[test]
-fn the_recordings_list_is_the_signed_in_athletes_view_of_the_library() {
+fn the_recordings_list_is_every_recording_whichever_account_is_signed_in() {
     let engine = engine_with_recordings();
-    let got = reply_as(
-        &engine,
-        Some("iB"),
-        r#"{"id":23,"method":"recordings.list","params":{}}"#,
-    );
-    let read = crate::persistence::recordings::pooled::list_visible(&engine.db, Some("iB"))
-        .expect("the recordings read");
-    assert!(got.get("result").is_some(), "{got}");
-    assert_eq!(got["result"], json!({ "recordings": wire(&read) }));
-    let ids: Vec<&str> = got["result"]["recordings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|row| row["id"].as_str().unwrap())
-        .collect();
-    assert_eq!(ids, ["b1", "u1"]);
+    for (id, athlete) in [(23, Some("iB")), (24, None)] {
+        let request = format!(r#"{{"id":{id},"method":"recordings.list","params":{{}}}}"#);
+        let got = reply_as(&engine, athlete, &request);
+        let read =
+            crate::persistence::recordings::pooled::list(&engine.db).expect("the recordings read");
+        assert!(got.get("result").is_some(), "{got}");
+        assert_eq!(got["result"], json!({ "recordings": wire(&read) }));
+        let ids: Vec<&str> = got["result"]["recordings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["a1", "b1", "u1"]);
+    }
 }
 
 #[test]
-fn with_nobody_signed_in_the_list_holds_only_the_unstamped_recordings() {
-    let engine = engine_with_recordings();
-    let got = reply(
-        &engine,
-        r#"{"id":24,"method":"recordings.list","params":{}}"#,
-    );
-    let ids: Vec<&str> = got["result"]["recordings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|row| row["id"].as_str().unwrap())
-        .collect();
-    assert_eq!(ids, ["u1"]);
-}
-
-#[test]
-fn a_recording_held_by_another_athlete_is_not_answered() {
+fn a_recording_stamped_for_another_account_is_answered() {
     let engine = engine_with_recordings();
     let got = reply_as(
         &engine,
         Some("iB"),
         r#"{"id":25,"method":"recordings.get","params":{"id":"a1"}}"#,
     );
+    let read = crate::persistence::recordings::pooled::recording(&engine.db, "a1")
+        .expect("the recording read");
+    assert!(read.is_some());
     assert!(got.get("result").is_some(), "{got}");
-    assert_eq!(got["result"], json!({ "recording": null }));
+    assert_eq!(got["result"], json!({ "recording": wire(&read) }));
 
     let got = reply_as(
         &engine,
         Some("iB"),
-        r#"{"id":26,"method":"recordings.get","params":{"id":"b1"}}"#,
+        r#"{"id":26,"method":"recordings.get","params":{"id":"missing"}}"#,
     );
-    let read =
-        crate::persistence::recordings::pooled::recording_visible(&engine.db, "b1", Some("iB"))
-            .expect("the recording read");
-    assert!(got.get("result").is_some(), "{got}");
-    assert_eq!(got["result"], json!({ "recording": wire(&read) }));
+    assert_eq!(got["result"], json!({ "recording": null }));
 }
 
 fn reply_from(engine: &PersistentEngine, caller: &Caller, request: &str) -> Value {
@@ -2803,7 +2788,7 @@ fn the_profile_is_the_profile_the_phone_reads() {
         .set_athlete_profile(r#"{"id":"i42","name":"Ada","icu_weight":61.5}"#)
         .unwrap();
     let got = reply(&engine, r#"{"id":1,"method":"settings.profile"}"#);
-    let profile = crate::persistence::settings::athlete_profile(&engine.db);
+    let profile = crate::persistence::profile::athlete_profile(&engine.db);
     assert_eq!(got["result"], serde_json::to_value(&profile).unwrap());
     assert_eq!(got["result"]["name"], "Ada");
 }
@@ -3517,7 +3502,6 @@ fn insights_ask(now: i64) -> crate::FfiInsightsParams {
         efficiency_min_hr_change_bpm: 1,
         efficiency_limit: 2,
         efficiency_min_efforts: 1,
-        efficiency_declining_min_efforts: 3,
         strength_month: crate::FfiTimestampRange {
             start_ts: (now - 28 * 86_400) as f64,
             end_ts: now as f64,
@@ -6370,6 +6354,42 @@ fn a_custom_section_is_cut_from_the_range_of_a_ride() {
     assert_eq!(rows[0].target_id, id);
 }
 
+/// Scenario: the page cuts a section by hand on the phone's library, and
+/// nothing else is written after it, so no detect runs to rank the catalogue.
+///
+/// Expected behaviour: once the write is announced the new section carries
+/// both scores, as a cut on the phone does.
+#[test]
+fn a_section_cut_from_the_page_is_ranked_once_announced() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _tmp = crate::test_globals::seeded_global_engine();
+    let request = r#"{"id":1,"method":"section.create","params":{"activityId":"a0","startIndex":0,"endIndex":7,"sport":"Ride"}}"#;
+    let answered =
+        crate::persistence::with_persistent_engine(|engine| answer_write(engine, BROWSER, request))
+            .expect("engine");
+    let reply: Value = serde_json::from_str(&answered.announce()).expect("a reply");
+    let id = reply["result"]["sectionId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("section.create answered {reply}"))
+        .to_owned();
+    let (pooled, sport): (Option<f64>, Option<f64>) =
+        crate::persistence::with_persistent_engine(|engine| {
+            engine
+                .db
+                .query_row(
+                    "SELECT rank_score, sport_rank_score FROM sections WHERE id = ?1",
+                    [&id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .expect("the section is stored")
+        })
+        .expect("engine");
+    assert!(
+        pooled.is_some() && sport.is_some(),
+        "the cut left the section unranked: {pooled:?}, {sport:?}"
+    );
+}
+
 #[test]
 fn a_range_the_track_does_not_hold_cuts_nothing() {
     let mut engine = engine_with_a_route_and_a_section();
@@ -7548,7 +7568,7 @@ fn an_export_begin_carrying_the_retired_originals_field_gets_the_reload_answer()
 
 fn a_pound_athlete(engine: &PersistentEngine) {
     engine
-        .set_setting("veloq-resolved-unit-system", "imperial")
+        .set_setting("veloq-unit-preference", "imperial")
         .expect("the unit system");
 }
 
@@ -7951,7 +7971,7 @@ fn the_comparison_reads_answer_through_the_dispatcher_and_refuse_the_wrong_count
 
 mod detection_preview {
     use super::*;
-    use crate::objects::error::with_reader;
+    use crate::error::with_reader;
     use crate::persistence::with_persistent_engine;
     use crate::test_globals::{init_global_engine, seeded_global_engine, serial_global_state};
 
@@ -8454,6 +8474,9 @@ type Write = (Domain, Box<dyn Fn(&mut PersistentEngine)>);
 
 #[test]
 fn a_write_moves_only_the_answers_that_declare_its_domain() {
+    // The routes screen reads the process engine's regroup flag, which a test
+    // on that engine moves at any moment unless this one holds it still.
+    let _serial = crate::test_globals::serial_global_state();
     let mut engine = engine_with_every_domain();
     let cut = create_a_section(&mut engine, 5, 30);
     crate::persistence::linked_devices::add(&engine.db, "Laptop", BROWSER, None, 1_700_000_000)

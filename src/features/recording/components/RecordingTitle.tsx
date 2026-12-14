@@ -10,7 +10,7 @@ import { View } from 'react-native';
 
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
-import { getVisibleRecording } from '@/features/recording/lib/storage/recordingLibrary';
+import { getRecording } from '@/features/recording/lib/storage/recordingLibrary';
 import { SportIcon } from '@/shared/activity/SportIcon';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import type { RecordingLibraryEntry } from '../types';
@@ -24,7 +24,7 @@ export function RecordingTitle() {
   useEffect(() => {
     let live = true;
     if (id) {
-      getVisibleRecording(id).then((found) => {
+      getRecording(id).then((found) => {
         if (live) setEntry(found);
       });
     }

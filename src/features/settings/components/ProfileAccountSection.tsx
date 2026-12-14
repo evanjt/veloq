@@ -5,11 +5,16 @@ import { ChromeIcon } from '@/shared/ui/ChromeIcon';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { useQueryClient } from '@tanstack/react-query';
 import { colors, darkColors, iconSize, layout, spacing, typography, sizes } from '@/theme';
-import { getStoredCredentials, useAuthStore } from '@/shared/app/AuthStore';
+import {
+  getStoredCredentials,
+  signOutKeepsLibraryOpen,
+  useAuthStore,
+} from '@/shared/app/AuthStore';
 import { SCHEME_LABEL_KEY, sourceFor } from '@/shared/app/source';
 import { useUploadPermissionStore } from '@/features/recording/light';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { wipeConfirmMessage } from '@/shared/storage';
+import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { endSession } from '@/features/auth';
 import { useTranslation } from 'react-i18next';
 import { settingsStyles } from './settingsStyles';
@@ -22,6 +27,8 @@ import { chooseAction, confirmAction, inform } from '@/shared/ui/dialog';
 import { Icon } from '@/shared/ui/Icon';
 import type { Athlete } from '@/types';
 import { SettingsCard } from './SettingsCard';
+import { AccountInitials } from './AccountInitials';
+import { navigateTo } from '@/shared/app/navigation';
 
 interface ProfileAccountSectionProps {
   athlete?: Athlete | undefined;
@@ -35,6 +42,7 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
   const [profileImageError, setProfileImageError] = useState(false);
   const authMethod = useAuthStore((state) => state.authMethod);
   const grantedScopes = useUploadPermissionStore((s) => s.grantedScopes);
+  const libraryOrigin = useLibraryOrigin();
 
   // Logout logic (moved from AccountSection)
   const queryClient = useQueryClient();
@@ -82,11 +90,17 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
     const signOutMessage =
       authMethod === 'files'
         ? t('alerts.signOutFilesMessage')
-        : offlineConfirmMessage(
-            t('alerts.signOutMessage'),
-            t('alerts.disconnectOffline'),
-            isOnline
-          );
+        : signOutKeepsLibraryOpen()
+          ? t(
+              authMethod === 'garmin'
+                ? 'alerts.signOutKeepsLibraryGarminMessage'
+                : 'alerts.signOutKeepsLibraryMessage'
+            )
+          : offlineConfirmMessage(
+              t('alerts.signOutMessage'),
+              t('alerts.disconnectOffline'),
+              isOnline
+            );
     confirmAction({
       title: t('alerts.signOutTitle'),
       message: signOutMessage,
@@ -102,14 +116,15 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
   // Destructive option - wipe everything. For switching to a different
   // account, freeing storage, or starting clean. The message lists what comes
   // back at the next sign-in and what is deleted for good, from the wipe's own
-  // inventory, and the athlete can take a backup before accepting.
+  // inventory read against the library's sources, and the athlete can take a
+  // backup before accepting.
   const handleLogoutAndClearData = () => {
     chooseAction({
       title: t('alerts.disconnectAndClearTitle', {
         defaultValue: 'Sign out and delete data?',
       }),
       message: offlineConfirmMessage(
-        wipeConfirmMessage(t),
+        wipeConfirmMessage(t, libraryOrigin),
         t('alerts.disconnectOffline'),
         isOnline
       ),
@@ -210,11 +225,7 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
             onError={() => setProfileImageError(true)}
           />
         ) : (
-          <Icon
-            name="account"
-            size={iconSize.xl}
-            color={isDark ? darkColors.textSecondary : colors.textSecondary}
-          />
+          <AccountInitials name={athlete?.name} iconSize={iconSize.xl} />
         )}
       </View>
       <View style={styles.profileInfo}>
@@ -253,6 +264,18 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
           {profile}
         </ExternalLinkRow>
       )}
+
+      <RowDivider />
+      <Row
+        testID="settings-edit-profile-button"
+        behaviour="navigate"
+        onPress={() => navigateTo('/athlete-thresholds')}
+        accessibilityLabel={t('settings.editProfile')}
+      >
+        <Txt style={[settingsStyles.actionRowText, isDark && settingsStyles.textLight]}>
+          {t('settings.editProfile')}
+        </Txt>
+      </Row>
 
       {/* Logout row - keeps the library. In a files library it leaves the files session. */}
       <RowDivider />

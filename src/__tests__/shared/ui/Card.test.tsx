@@ -1,10 +1,10 @@
 import React from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { fireEvent, render, within } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Card, type CardProps } from '@/shared/ui/Card';
 import { initialiseI18n } from '@/i18n';
 import { CardHeader } from '@/shared/ui/CardHeader';
-import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import {
   colors,
   colorWithOpacity,
@@ -30,7 +30,7 @@ import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariant
 import { DisplaySettings } from '@/features/settings/components/DisplaySettings';
 import { languageLabel } from '@/shared/app/LanguageStore';
 import { RangeCoverage } from 'veloqrs';
-import { InsightListCard } from '@/features/insights/components/InsightListCard';
+import { InsightsPanel } from '@/features/insights/components/InsightsPanel';
 import { InsightfulStats } from '@/features/activity/components/stats/InsightfulStats';
 import { StatCard } from '@/features/activity/components/stats/StatCard';
 import { FitnessChartCard } from '@/features/fitness/components/sections/FitnessChartCard';
@@ -160,7 +160,12 @@ function renderDisplay(language = 'en-GB') {
       onThemeChange={jest.fn()}
       unitPreference="metric"
       onUnitChange={jest.fn()}
-      intervalsUnitPreference={null}
+      formDisplay="auto"
+      onFormDisplayChange={jest.fn()}
+      computedFigures
+      onComputedFiguresChange={jest.fn()}
+      profileFormAsPercent={null}
+      resolvedUnitSystem={null}
       primarySport="Running"
       onSportChange={jest.fn()}
       language={language}
@@ -453,11 +458,22 @@ describe('Card', () => {
         }
       );
 
-      vaultIt('caps the title text size at the dense cap, as the figures it heads are', () => {
-        const { getByRole } = render(<CardHeader title="Activity calendar" />);
-        expect(getByRole('header', { name: 'Activity calendar' }).props.maxFontSizeMultiplier).toBe(
-          DENSE_TEXT_SCALE
+      vaultIt('lets the title grow with the system text size and wrap', () => {
+        const { getByRole } = render(
+          <CardHeader title="A long card title that wraps at the largest text size" />
         );
+        const title = getByRole('header', {
+          name: 'A long card title that wraps at the largest text size',
+        });
+        expect(title.props.maxFontSizeMultiplier).toBeUndefined();
+        expect(title.props.numberOfLines).toBeUndefined();
+      });
+
+      vaultIt('wraps a control under the title when the two cannot share a line', () => {
+        const { getByTestId } = render(
+          <CardHeader title="Wellness trends" accessory={<Text>3-day smoothing</Text>} testID="h" />
+        );
+        expect(flat(getByTestId('h')).flexWrap).toBe('wrap');
       });
 
       vaultIt('reads title, value and direction as one label', () => {
@@ -771,22 +787,31 @@ vaultDescribe('Card', () => {
      *
      * Expected behaviour: the insight list, fitness chart and strength progression
      * are the `Card` on the dark card surface and the shared radius, none carries a
-     * margin, the activity stats are tiles with no card around them, and a stat
-     * tile sits one step off the card ground.
+     * margin, and the activity stats are label and value rows open on the page,
+     * with no card around them and no ground of their own.
      */
 
     describe('cards off the home scroll', () => {
-      it('draws an insight entry on the dark card', async () => {
-        expectDarkCard(await render(<InsightListCard insight={insightCard} onPress={jest.fn()} />));
+      // An insight entry is a row of the one insight list, and the list is the card.
+      it('draws the insight list on the dark card', async () => {
+        const panel = await render(
+          <QueryClientProvider client={new QueryClient()}>
+            <InsightsPanel insights={[insightCard]} />
+          </QueryClientProvider>
+        );
+        expect(
+          within(panel.getByTestId('insights-surface')).getByTestId('insight-card-i1')
+        ).toBeTruthy();
+        expect(panel.UNSAFE_getAllByType(Card)[0].props.testID).toBe('insights-surface');
+        expectDarkCard(panel);
       });
 
-      // Since the activity figures were shown open, the stats draw no card of their own: each
-      // Card under them is a tinted stat tile.
-      it('draws the activity stats as tiles, with no card around them', async () => {
+      // The activity figures are label and value rows, open on the page, with no card of their
+      // own and none around them.
+      it('draws the activity stats as rows, with no card around them', async () => {
         const stats = await render(<InsightfulStats activity={ride} />);
-        const cards = stats.UNSAFE_getAllByType(Card);
-        expect(cards.length).toBeGreaterThan(0);
-        expect(cards.map((card) => card.props.variant)).toEqual(cards.map(() => 'tinted'));
+        expect(stats.getAllByTestId('stat-row').length).toBeGreaterThan(0);
+        expect(stats.UNSAFE_queryAllByType(Card)).toHaveLength(0);
       });
 
       it('draws the fitness chart on the dark card', async () => {
@@ -820,19 +845,17 @@ vaultDescribe('Card', () => {
         );
       });
 
-      it('keeps a stat tile off the card ground', async () => {
-        const card = await render(<InsightListCard insight={insightCard} onPress={jest.fn()} />);
-        const cardGround = style(card.UNSAFE_getAllByType(Card)[0].children[0] as never);
-        const tile = await render(
+      // A stat was a tile on a ground one step off the card's; it is now a row on the page.
+      it('draws a stat row on the page, with no ground of its own', async () => {
+        const row = await render(
           <StatCard
             stat={{ title: 'T', value: '1', icon: 'heart' } as never}
             isDark
             onPress={jest.fn()}
           />
         );
-        const tileGround = style(tile.toJSON() as never);
-        expect(tileGround.backgroundColor).toBeDefined();
-        expect(tileGround.backgroundColor).not.toBe(cardGround.backgroundColor);
+        expect(style(row.toJSON() as never).backgroundColor).toBeUndefined();
+        expect(style(row.getByTestId('stat-row')).backgroundColor).toBeUndefined();
       });
     });
   });

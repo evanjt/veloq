@@ -49,7 +49,8 @@ import type { WellnessData } from '@/types';
 
 import type { TimeRange } from '../hooks';
 import {
-  hrvLabel,
+  dayHrvLabel,
+  dayHrvSourceLine,
   wellnessRowDomain,
   WELLNESS_ROW_MIN_HEIGHT,
   wellnessRowMarker,
@@ -195,7 +196,6 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
   // Each row's label and value columns as they lay out at their natural height, keyed by
   // metric and column.
   const [contentHeights, setContentHeights] = useState<Record<string, number>>({});
-  // The hint names the gesture until the reader has found it.
 
   // Calculate effective smoothing window
   const effectiveWindow = useMemo(
@@ -308,7 +308,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
       metrics.push({
         key: 'hrv',
         data: hrvData,
-        label: hrvLabel(sourceKind, t),
+        label: t('metrics.hrv'),
         unit: t('units.ms'),
         formatValue: (v) => formatDecimal(v, 0),
         minSpan: MIN_SPAN.hrv,
@@ -350,7 +350,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
         minSpan: toDisplayWeight(MIN_SPAN.weightKg, isMetric),
       });
     return metrics;
-  }, [hrvData, rhrData, sleepData, sleepScoreData, weightData, t, isMetric, sourceKind]);
+  }, [hrvData, rhrData, sleepData, sleepScoreData, weightData, t, isMetric]);
 
   const hasAnyData = activeMetrics.length > 0;
 
@@ -609,7 +609,14 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
   useEffect(() => {
     onReadoutDate?.(readoutDate);
   }, [onReadoutDate, readoutDate]);
-  const sourceLine = wellnessSourceLine(sourceKind, t);
+  // The readout day names its own HRV source and method, so a chart that mixes methods
+  // says which one the figure on screen is.
+  const readoutDay = sortedData.find((d) => d.id === readoutDate);
+  const labelOf = (metric: MetricConfig): string =>
+    metric.key === 'hrv' && readoutDay ? dayHrvLabel(readoutDay, sourceKind, t) : metric.label;
+  const sourceLine =
+    (readoutDay?.hrv != null ? dayHrvSourceLine(readoutDay, sourceKind, t) : null) ??
+    wellnessSourceLine(sourceKind, t);
 
   if (!data || data.length === 0 || !hasAnyData) {
     return (
@@ -666,7 +673,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
                       isDark && chartStyles.chartLabelStrongDark,
                     ]}
                   >
-                    {metric.label}
+                    {labelOf(metric)}
                   </Text>
                   {metricDisplayValues[i]?.range ? (
                     <FitText
@@ -700,7 +707,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
                     figures="tabular"
                     align="end"
                     accessible={false}
-                    label={metric.label}
+                    label={labelOf(metric)}
                     hideLabel
                     value={
                       metricDisplayValues[i]?.displayValue

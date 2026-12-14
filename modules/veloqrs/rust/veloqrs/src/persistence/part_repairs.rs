@@ -220,7 +220,9 @@ pub(crate) fn fails_check(conn: &Connection, id: &str, part: &Part) -> SqlResult
             )?
             .query_row(params![id, kind], |row| row.get::<_, Vec<u8>>(0))
             .optional()?
-            .is_some_and(|blob| codec::decode_series(&blob).is_none())),
+            .is_some_and(|blob| {
+                codec::decode_series(&blob).is_none() && codec::decode_list_series(&blob).is_none()
+            })),
     }
 }
 

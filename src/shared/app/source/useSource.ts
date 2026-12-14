@@ -13,3 +13,12 @@ export function useSource(): Source | null {
   const athleteId = useAuthStore((s) => s.athleteId);
   return sourceFor({ authMethod, isDemoMode, athleteId });
 }
+
+/**
+ * Whether a recording can leave the device for the signed-in source. A source
+ * that cannot upload offers no upload, and with nobody signed in there is no
+ * source to decline one, so only an explicit `false` hides the upload surfaces.
+ */
+export function useCanUpload(): boolean {
+  return useSource()?.can.uploads !== false;
+}

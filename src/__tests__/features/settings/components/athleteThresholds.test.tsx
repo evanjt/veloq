@@ -38,7 +38,11 @@ const { ThresholdField, ThresholdSource, ZoneKind, ZoneSource } = jest.requireAc
   '@/__tests__/__shared__/veloqrsStub'
 );
 
+const { FfiProfileField, FfiSourceKind } = jest.requireActual('@/__tests__/__shared__/veloqrsStub');
+
 const mockSettings = jest.requireMock('veloqrs').settings as {
+  profileFields: jest.Mock;
+  setProfileField: jest.Mock;
   getThresholdsScreenData: jest.Mock;
   setThresholdOverride: jest.Mock;
   setZones: jest.Mock;
@@ -91,6 +95,27 @@ function screen(
   };
 }
 
+function withSwim(data: ReturnType<typeof screen>) {
+  return {
+    ...data,
+    sports: [
+      ...data.sports,
+      {
+        sport: 'Swim',
+        hrZones: { upper: [60, 70, 80, 90, 100], source: ZoneSource.Default },
+        powerZones: [],
+        powerZoneSource: ZoneSource.Default,
+        paceZones: { upper: [78, 88, 95, 100, 106, 999], source: ZoneSource.Default },
+        figures: [
+          figure(ThresholdField.ThresholdPace, 0.83, ThresholdSource.Athlete),
+          figure(ThresholdField.ThresholdHr, null, null),
+          figure(ThresholdField.MaxHr, null, null),
+        ],
+      },
+    ],
+  };
+}
+
 function withRun(data: ReturnType<typeof screen>) {
   return {
     ...data,
@@ -136,6 +161,32 @@ async function openEditor(
   return mockOpenSheet.mock.calls[0][1] as EditorInput;
 }
 
+const profileEntry = (
+  field: number,
+  athleteValue: string | null,
+  sourcedValue: string | null = null,
+  sourcedFrom: number | null = null
+) => ({ field, athleteValue, sourcedValue, sourcedFrom });
+
+function profileEntries(name: ReturnType<typeof profileEntry> | null = null) {
+  return [
+    name ?? profileEntry(FfiProfileField.Name, null),
+    profileEntry(FfiProfileField.Sex, null),
+    profileEntry(FfiProfileField.BirthDate, null),
+  ];
+}
+
+function withDays(data: ReturnType<typeof screen>, source: number, fitness = 42, fatigue = 7) {
+  return {
+    ...data,
+    profile: [
+      ...data.profile,
+      figure(ThresholdField.FitnessDays, fitness, source),
+      figure(ThresholdField.FatigueDays, fatigue, source),
+    ],
+  };
+}
+
 function renderScreen() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -153,6 +204,8 @@ describe('AthleteThresholds', () => {
     );
     mockSettings.setThresholdOverride = jest.fn();
     mockSettings.setZones = jest.fn();
+    mockSettings.profileFields = jest.fn(() => profileEntries());
+    mockSettings.setProfileField = jest.fn();
     mockOpenSheet.mockReset();
     mockOpenSheet.mockResolvedValue({ kind: 'cancelled' });
   });
@@ -162,6 +215,15 @@ describe('AthleteThresholds', () => {
     expect(await findByTestId('threshold-Ride-Ftp-value')).toHaveTextContent('240 units.watts');
     await findByText('thresholds.source.file');
     expect((await findAllByText('thresholds.zoneSource.default')).length).toBeGreaterThan(0);
+  });
+
+  it('names a figure another source gave by that source', async () => {
+    mockSettings.getThresholdsScreenData = jest.fn(() =>
+      screen(figure(ThresholdField.Ftp, 260, ThresholdSource.Garmin))
+    );
+    const { findByTestId, findByText } = renderScreen();
+    expect(await findByTestId('threshold-Ride-Ftp-value')).toHaveTextContent('260 units.watts');
+    await findByText('thresholds.profileSource.garmin');
   });
 
   it('holds the precedence rule and the zone defaults behind the info button', async () => {
@@ -300,6 +362,30 @@ describe('AthleteThresholds', () => {
     );
   });
 
+  it('enters a swim threshold pace per 100 m and writes it as metres per second', async () => {
+    mockSettings.getThresholdsScreenData = jest.fn(() =>
+      withSwim(screen(figure(ThresholdField.Ftp, null, null)))
+    );
+    const { findByTestId } = renderScreen();
+    const input = await openEditor(findByTestId, 'threshold-Swim-ThresholdPace');
+    expect(input.unit).toBe('/100m');
+    expect(input.initial).toBe('2:00');
+    await input.save('1:50', TODAY);
+    const [sport, field, value] = mockSettings.setThresholdOverride.mock.calls[0];
+    expect([sport, field]).toEqual(['Swim', ThresholdField.ThresholdPace]);
+    expect(value).toBeCloseTo(100 / 110, 3);
+  });
+
+  it('offers a swim heart rate and pace zones and no power zones', async () => {
+    mockSettings.getThresholdsScreenData = jest.fn(() =>
+      withSwim(screen(figure(ThresholdField.Ftp, null, null)))
+    );
+    const { findByTestId, queryByTestId } = renderScreen();
+    await findByTestId('zones-Swim-Pace');
+    expect(queryByTestId('zones-Swim-HeartRate')).not.toBeNull();
+    expect(queryByTestId('zones-Swim-Power')).toBeNull();
+  });
+
   it('writes the power zone edges the athlete types on Done, without the open top', async () => {
     const { findByTestId, getByTestId } = renderScreen();
     const input = await findByTestId('zones-Ride-Power');
@@ -341,5 +427,107 @@ describe('AthleteThresholds', () => {
     fireEvent.press(getByTestId('athlete-thresholds-done'));
     await findByText('thresholds.zonesInvalid');
     expect(mockSettings.setZones).not.toHaveBeenCalled();
+  });
+
+  describe('profile section', () => {
+    const ada = (from: number | null) =>
+      profileEntries(
+        from === null
+          ? profileEntry(FfiProfileField.Name, 'Ada')
+          : profileEntry(FfiProfileField.Name, null, 'Ada', from)
+      );
+
+    it('shows a name the athlete set with its source and a clear that gives the sourced value back', async () => {
+      mockSettings.profileFields = jest.fn(() => ada(null));
+      const { findByTestId, getByTestId } = renderScreen();
+      expect(await findByTestId('profile-Name-value')).toHaveTextContent('Ada');
+      expect(getByTestId('profile-Name-source')).toHaveTextContent('thresholds.source.athlete');
+      fireEvent.press(getByTestId('profile-Name-clear'));
+      await waitFor(() =>
+        expect(mockSettings.setProfileField).toHaveBeenCalledWith(FfiProfileField.Name, null)
+      );
+    });
+
+    it('offers no clear for a name a source supplied, and names the source', async () => {
+      mockSettings.profileFields = jest.fn(() => ada(FfiSourceKind.Intervals));
+      const { findByTestId, queryByTestId, getByTestId } = renderScreen();
+      expect(await findByTestId('profile-Name-value')).toHaveTextContent('Ada');
+      expect(getByTestId('profile-Name-source')).toHaveTextContent(
+        'thresholds.profileSource.intervals'
+      );
+      expect(queryByTestId('profile-Name-clear')).toBeNull();
+    });
+
+    it('writes a name typed in the editor, without a day field', async () => {
+      const { findByTestId } = renderScreen();
+      const input = await openEditor(findByTestId, 'profile-Name');
+      expect(input.initialDay).toBeUndefined();
+      await expect(input.save('Grace', '')).resolves.toEqual({ saved: true });
+      expect(mockSettings.setProfileField).toHaveBeenCalledWith(FfiProfileField.Name, 'Grace');
+    });
+
+    it('refuses a birth date in the future and calls nothing', async () => {
+      const { findByTestId } = renderScreen();
+      const input = await openEditor(findByTestId, 'profile-BirthDate');
+      await expect(input.save('2999-01-01', '')).resolves.toEqual({
+        saved: false,
+        field: 'value',
+        reason: 'thresholds.invalidBirthDate',
+      });
+      expect(mockSettings.setProfileField).not.toHaveBeenCalled();
+    });
+
+    it('refuses a sex that is not M or F and writes an F in capitals', async () => {
+      const { findByTestId } = renderScreen();
+      const input = await openEditor(findByTestId, 'profile-Sex');
+      await expect(input.save('x', '')).resolves.toMatchObject({ saved: false });
+      expect(mockSettings.setProfileField).not.toHaveBeenCalled();
+      await input.save('f', '');
+      expect(mockSettings.setProfileField).toHaveBeenCalledWith(FfiProfileField.Sex, 'F');
+    });
+
+    it('lets the model days be set where intervals.icu is not a source, writing both', async () => {
+      mockSettings.getThresholdsScreenData = jest.fn(() =>
+        withDays(
+          screen(figure(ThresholdField.Ftp, 240, ThresholdSource.File)),
+          ThresholdSource.Default
+        )
+      );
+      const { findByTestId } = renderScreen();
+      const input = await openEditor(findByTestId, 'profile-model');
+      expect(input.initial).toBe('42, 7');
+      await expect(input.save('50, 10', '')).resolves.toEqual({ saved: true });
+      expect(mockSettings.setThresholdOverride).toHaveBeenCalledWith(
+        'profile',
+        ThresholdField.FitnessDays,
+        50,
+        null
+      );
+      expect(mockSettings.setThresholdOverride).toHaveBeenCalledWith(
+        'profile',
+        ThresholdField.FatigueDays,
+        10,
+        null
+      );
+    });
+
+    it('shows the model days read-only and names intervals.icu when it serves them', async () => {
+      mockSettings.getThresholdsScreenData = jest.fn(() =>
+        withDays(
+          screen(figure(ThresholdField.Ftp, 240, ThresholdSource.File)),
+          ThresholdSource.IntervalsIcu,
+          45,
+          8
+        )
+      );
+      const { findByTestId, getByTestId } = renderScreen();
+      expect(await findByTestId('profile-model-value')).toHaveTextContent('45, 8');
+      expect(getByTestId('profile-model-source')).toHaveTextContent(
+        'thresholds.profileSource.intervals'
+      );
+      mockOpenSheet.mockClear();
+      fireEvent.press(getByTestId('profile-model'));
+      expect(mockOpenSheet).not.toHaveBeenCalled();
+    });
   });
 });

@@ -17,9 +17,10 @@
 //!   sets directly below that held the same value. It stops at the first set
 //!   that differs and at a done set, never moves a set above it and never
 //!   moves a done set.
-//! - A session that has not begun (`started_at` empty) is being prepared, and
-//!   its edits change the planned values with the values. Once it has begun
-//!   the planned values stay as they were set.
+//! - A start begins the workout at once. A row stored before that, with
+//!   `started_at` empty, has not begun: its edits change the planned values
+//!   with the values. Once it has begun the planned values stay as they were
+//!   set.
 //! - Any set may be done next. After a set is done the position moves to the
 //!   next set still to do: the next member of its group, else the next set of
 //!   its exercise, else the next exercise, wrapping to the first one left.
@@ -49,6 +50,12 @@ pub enum LiveError {
     },
     /// The session to start from does not exist, or is the live one.
     NoSuchSource(String),
+    /// The set is done, so it cannot be the one to do next. Reopen it first.
+    SetDone,
+    /// A weight or duration is negative or not finite, or a reps count is zero.
+    InvalidValue,
+    /// A set with neither reps nor a duration has nothing to record as done.
+    NothingToRecord,
     Sql(String),
 }
 
@@ -62,6 +69,9 @@ impl fmt::Display for LiveError {
                 write!(f, "no set {set} of exercise {exercise}")
             }
             LiveError::NoSuchSource(id) => write!(f, "no session {id} to start from"),
+            LiveError::SetDone => write!(f, "that set is already done"),
+            LiveError::InvalidValue => write!(f, "that value cannot be recorded"),
+            LiveError::NothingToRecord => write!(f, "the set has no reps or time to record"),
             LiveError::Sql(message) => write!(f, "{message}"),
         }
     }
@@ -90,7 +100,8 @@ pub enum StartFrom {
 /// One change to the live session. The phone and the browser both make these.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LiveEdit {
-    /// Start the session: from here, edits leave the planned values alone.
+    /// Begin a stored session that has not begun, at this time. A start begins
+    /// the workout itself, so only a row stored before that is begun by this.
     Begin,
     /// Append an exercise, its sets filled from the last time it was done.
     AddExercise {
@@ -199,6 +210,9 @@ pub struct LiveOutcome {
     /// For an exercise added with sets from an earlier session, the whole days
     /// since that session.
     pub prefilled_days_ago: Option<u32>,
+    /// For a change to a set's reps, weight or duration, the index of each set
+    /// below the edited one, in the same exercise, that the change carried to.
+    pub carried_to: Vec<u32>,
 }
 
 /// The categories the profile uses for a set with no named exercise.
@@ -362,6 +376,9 @@ impl StrengthSession {
             .or_else(|| self.earliest_undone())
     }
 
+    /// Set a value on a set and carry it down the sets that held the value it
+    /// replaces. Answers the indexes of the sets it carried to. A value that
+    /// `valid` refuses changes nothing.
     fn flow_down<T: Copy>(
         &mut self,
         exercise: u32,
@@ -370,11 +387,16 @@ impl StrengthSession {
         value_of: fn(&mut SessionSet) -> &mut Option<T>,
         plan_of: fn(&mut SessionSet) -> &mut Option<T>,
         same: fn(&Option<T>, &Option<T>) -> bool,
-    ) -> Result<(), LiveError> {
+        valid: fn(&T) -> bool,
+    ) -> Result<Vec<u32>, LiveError> {
         self.check_set(exercise, set)?;
+        if value.as_ref().is_some_and(|value| !valid(value)) {
+            return Err(LiveError::InvalidValue);
+        }
         let preparing = self.preparing();
         let sets = &mut self.exercises[exercise as usize].sets;
         let old = *value_of(&mut sets[set as usize]);
+        let mut carried_to = Vec::new();
         for (offset, row) in sets[set as usize..].iter_mut().enumerate() {
             if offset > 0 && (row.done || !same(value_of(row), &old)) {
                 break;
@@ -383,18 +405,31 @@ impl StrengthSession {
             if preparing {
                 *plan_of(row) = value;
             }
+            if offset > 0 {
+                carried_to.push(set + offset as u32);
+            }
         }
-        Ok(())
+        Ok(carried_to)
+    }
+
+    /// Whether a reps count can be recorded: one or more.
+    fn recordable_reps(reps: &u32) -> bool {
+        *reps > 0
+    }
+
+    /// Whether a weight or duration can be recorded: a finite amount of zero or more.
+    fn recordable_measure(value: &f64) -> bool {
+        value.is_finite() && *value >= 0.0
     }
 
     /// Change a set's reps, carrying the change down the sets that held the
-    /// same value.
+    /// same value. Zero reps are refused.
     pub fn set_reps(
         &mut self,
         exercise: u32,
         set: u32,
         value: Option<u32>,
-    ) -> Result<(), LiveError> {
+    ) -> Result<Vec<u32>, LiveError> {
         self.flow_down(
             exercise,
             set,
@@ -402,16 +437,18 @@ impl StrengthSession {
             |s| &mut s.reps,
             |s| &mut s.planned_reps,
             same_reps,
+            Self::recordable_reps,
         )
     }
 
-    /// Change a set's weight in kilograms, carrying the change down.
+    /// Change a set's weight in kilograms, carrying the change down. A negative
+    /// or non-finite weight is refused.
     pub fn set_weight(
         &mut self,
         exercise: u32,
         set: u32,
         value: Option<f64>,
-    ) -> Result<(), LiveError> {
+    ) -> Result<Vec<u32>, LiveError> {
         self.flow_down(
             exercise,
             set,
@@ -419,16 +456,18 @@ impl StrengthSession {
             |s| &mut s.weight_kg,
             |s| &mut s.planned_weight_kg,
             same_measure,
+            Self::recordable_measure,
         )
     }
 
-    /// Change a set's duration in seconds, carrying the change down.
+    /// Change a set's duration in seconds, carrying the change down. A negative
+    /// or non-finite duration is refused.
     pub fn set_duration(
         &mut self,
         exercise: u32,
         set: u32,
         value: Option<f64>,
-    ) -> Result<(), LiveError> {
+    ) -> Result<Vec<u32>, LiveError> {
         self.flow_down(
             exercise,
             set,
@@ -436,11 +475,17 @@ impl StrengthSession {
             |s| &mut s.duration_secs,
             |s| &mut s.planned_duration_secs,
             same_measure,
+            Self::recordable_measure,
         )
     }
 
     /// One stepper tap on a set's reps, carried down like any change.
-    pub fn step_reps(&mut self, exercise: u32, set: u32, direction: i32) -> Result<(), LiveError> {
+    pub fn step_reps(
+        &mut self,
+        exercise: u32,
+        set: u32,
+        direction: i32,
+    ) -> Result<Vec<u32>, LiveError> {
         self.check_set(exercise, set)?;
         let current = self.exercises[exercise as usize].sets[set as usize].reps;
         let step = step_sizes(Equipment::Other, WeightUnit::Kilogram).reps;
@@ -458,7 +503,7 @@ impl StrengthSession {
         set: u32,
         direction: i32,
         unit: WeightUnit,
-    ) -> Result<(), LiveError> {
+    ) -> Result<Vec<u32>, LiveError> {
         self.check_set(exercise, set)?;
         let found = &self.exercises[exercise as usize];
         let equipment = found
@@ -476,7 +521,7 @@ impl StrengthSession {
         exercise: u32,
         set: u32,
         direction: i32,
-    ) -> Result<(), LiveError> {
+    ) -> Result<Vec<u32>, LiveError> {
         self.check_set(exercise, set)?;
         let current = self.exercises[exercise as usize].sets[set as usize]
             .duration_secs
@@ -674,17 +719,26 @@ impl StrengthSession {
             .or(found.rest_secs)
     }
 
-    /// Point the position at a set, to do it next.
+    /// Point the position at a set, to do it next. A done set is refused and
+    /// nothing changes: reopening it is the way back to it.
     pub fn select_set(&mut self, exercise: u32, set: u32) -> Result<(), LiveError> {
         self.check_set(exercise, set)?;
+        if self.exercises[exercise as usize].sets[set as usize].done {
+            return Err(LiveError::SetDone);
+        }
         self.put_position(Some((exercise, set)));
         Ok(())
     }
 
     /// Mark a set done at `now`. A rest in progress ends, and a session still
-    /// being prepared begins.
+    /// being prepared begins. A set with neither reps nor a duration has
+    /// nothing to record, so it cannot be marked done.
     pub fn complete_set(&mut self, exercise: u32, set: u32, now: i64) -> Result<(), LiveError> {
         self.check_set(exercise, set)?;
+        let found = &self.exercises[exercise as usize].sets[set as usize];
+        if found.reps.is_none() && found.duration_secs.is_none() {
+            return Err(LiveError::NothingToRecord);
+        }
         self.end_rest(now);
         self.started_at.get_or_insert(now);
         let row = &mut self.exercises[exercise as usize].sets[set as usize];
@@ -737,26 +791,54 @@ impl StrengthSession {
         self.started_at.get_or_insert(now);
     }
 
-    pub(crate) fn apply(&mut self, edit: &LiveEdit, now: i64) -> Result<(), LiveError> {
-        match edit {
-            LiveEdit::Begin => self.begin(now),
+    /// Apply one edit and answer the indexes of the sets a value change carried
+    /// to, empty for any other edit.
+    pub(crate) fn apply(&mut self, edit: &LiveEdit, now: i64) -> Result<Vec<u32>, LiveError> {
+        Ok(match edit {
+            LiveEdit::Begin => {
+                self.begin(now);
+                Vec::new()
+            }
             LiveEdit::AddExercise { category, name } => {
                 self.insert_exercise(SessionExercise {
                     exercise_category: *category,
                     exercise_name: *name,
                     ..SessionExercise::default()
                 });
+                Vec::new()
             }
-            LiveEdit::RemoveExercise { exercise } => self.remove_exercise(*exercise)?,
-            LiveEdit::MoveExercise { from, to } => self.move_exercise(*from, *to)?,
-            LiveEdit::Group { exercise, onto } => self.group_exercises(*exercise, *onto)?,
-            LiveEdit::Ungroup { exercise } => self.ungroup(*exercise)?,
+            LiveEdit::RemoveExercise { exercise } => {
+                self.remove_exercise(*exercise)?;
+                Vec::new()
+            }
+            LiveEdit::MoveExercise { from, to } => {
+                self.move_exercise(*from, *to)?;
+                Vec::new()
+            }
+            LiveEdit::Group { exercise, onto } => {
+                self.group_exercises(*exercise, *onto)?;
+                Vec::new()
+            }
+            LiveEdit::Ungroup { exercise } => {
+                self.ungroup(*exercise)?;
+                Vec::new()
+            }
             LiveEdit::ExerciseRest { exercise, secs } => {
-                self.set_exercise_rest(*exercise, *secs)?
+                self.set_exercise_rest(*exercise, *secs)?;
+                Vec::new()
             }
-            LiveEdit::GroupRest { group_no, secs } => self.set_group_rest(*group_no, *secs)?,
-            LiveEdit::AddSet { exercise, after } => self.add_set(*exercise, *after)?,
-            LiveEdit::RemoveSet { exercise, set } => self.remove_set(*exercise, *set)?,
+            LiveEdit::GroupRest { group_no, secs } => {
+                self.set_group_rest(*group_no, *secs)?;
+                Vec::new()
+            }
+            LiveEdit::AddSet { exercise, after } => {
+                self.add_set(*exercise, *after)?;
+                Vec::new()
+            }
+            LiveEdit::RemoveSet { exercise, set } => {
+                self.remove_set(*exercise, *set)?;
+                Vec::new()
+            }
             LiveEdit::StepReps {
                 exercise,
                 set,
@@ -782,22 +864,19 @@ impl StrengthSession {
                 exercise,
                 set,
                 value,
-            } => {
-                self.set_weight(*exercise, *set, *value)?;
-            }
+            } => self.set_weight(*exercise, *set, *value)?,
             LiveEdit::SetDuration {
                 exercise,
                 set,
                 value,
-            } => {
-                self.set_duration(*exercise, *set, *value)?;
-            }
+            } => self.set_duration(*exercise, *set, *value)?,
             LiveEdit::SetSide {
                 exercise,
                 set,
                 side,
             } => {
                 self.set_side(*exercise, *set, side.clone())?;
+                Vec::new()
             }
             LiveEdit::SetWarmUp {
                 exercise,
@@ -805,14 +884,29 @@ impl StrengthSession {
                 warm_up,
             } => {
                 self.set_warm_up(*exercise, *set, *warm_up)?;
+                Vec::new()
             }
-            LiveEdit::SelectSet { exercise, set } => self.select_set(*exercise, *set)?,
-            LiveEdit::CompleteSet { exercise, set } => self.complete_set(*exercise, *set, now)?,
-            LiveEdit::ReopenSet { exercise, set } => self.reopen_set(*exercise, *set)?,
-            LiveEdit::StartRest => self.start_rest(now),
-            LiveEdit::EndRest => self.end_rest(now),
-        }
-        Ok(())
+            LiveEdit::SelectSet { exercise, set } => {
+                self.select_set(*exercise, *set)?;
+                Vec::new()
+            }
+            LiveEdit::CompleteSet { exercise, set } => {
+                self.complete_set(*exercise, *set, now)?;
+                Vec::new()
+            }
+            LiveEdit::ReopenSet { exercise, set } => {
+                self.reopen_set(*exercise, *set)?;
+                Vec::new()
+            }
+            LiveEdit::StartRest => {
+                self.start_rest(now);
+                Vec::new()
+            }
+            LiveEdit::EndRest => {
+                self.end_rest(now);
+                Vec::new()
+            }
+        })
     }
 }
 

@@ -51,8 +51,8 @@ impl PersistentEngine {
     }
 
     /// Start the live session from nothing or from a copy of an earlier one,
-    /// prepared with nothing done and not yet begun. Refused while a session is
-    /// live.
+    /// with nothing done and begun at `now`: the clock, the heart rate and the
+    /// file run from this call. Refused while a session is live.
     pub fn start_live_strength_session(
         &self,
         from: &StartFrom,
@@ -68,7 +68,7 @@ impl PersistentEngine {
                 attempt += 1;
                 id = format!("strength-{now}-{attempt}");
             }
-            let session = match from {
+            let mut session = match from {
                 StartFrom::Blank => prepared_from(
                     &StrengthSession {
                         id: String::new(),
@@ -106,6 +106,7 @@ impl PersistentEngine {
                     }
                 }
             };
+            session.begin(now);
             self.save_strength_session(&session)?;
             Ok(Ok(session))
         })?
@@ -267,9 +268,11 @@ impl PersistentEngine {
                 return Ok(Err(LiveError::NoLiveSession));
             };
             let mut prefilled_days_ago = None;
-            let mut change = session.apply(edit, now);
-            if change.is_ok()
-                && let LiveEdit::AddExercise { category, name } = edit
+            let carried_to = match session.apply(edit, now) {
+                Ok(carried_to) => carried_to,
+                Err(refused) => return Ok(Err(refused)),
+            };
+            if let LiveEdit::AddExercise { category, name } = edit
                 && let Some(last) = last_time(&self.db, *category, *name, now)?
             {
                 let added = session.exercises.len() - 1;
@@ -277,13 +280,11 @@ impl PersistentEngine {
                 session.settle_position();
                 prefilled_days_ago = Some(last.days_ago);
             }
-            if change.is_ok() {
-                change = Ok(());
-                self.save_strength_session(&session)?;
-            }
-            Ok(change.map(|()| LiveOutcome {
+            self.save_strength_session(&session)?;
+            Ok(Ok(LiveOutcome {
                 session,
                 prefilled_days_ago,
+                carried_to,
             }))
         })?
     }
@@ -745,6 +746,114 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_change_reports_the_sets_it_carried_to() {
+        let mut session = three_sets([10, 10, 10]);
+        assert_eq!(session.set_reps(0, 0, Some(12)), Ok(vec![1, 2]));
+
+        let mut session = three_sets([10, 10, 8]);
+        assert_eq!(session.set_reps(0, 0, Some(12)), Ok(vec![1]));
+
+        let mut session = three_sets([10, 10, 10]);
+        assert_eq!(session.set_reps(0, 1, Some(12)), Ok(vec![2]));
+
+        let mut session = three_sets([10, 10, 10]);
+        session.complete_set(0, 1, NOW).unwrap();
+        assert_eq!(session.set_reps(0, 0, Some(12)), Ok(vec![]));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn zero_reps_are_refused_and_zero_weight_is_not() {
+        let mut session = three_sets([10, 10, 10]);
+        let before = session.clone();
+        assert_eq!(
+            session.set_reps(0, 0, Some(0)),
+            Err(LiveError::InvalidValue)
+        );
+        assert_eq!(session, before);
+
+        assert!(session.set_weight(0, 0, Some(0.0)).is_ok());
+        assert!(session.set_duration(0, 0, Some(0.0)).is_ok());
+    }
+
+    #[test]
+    fn a_negative_or_non_finite_weight_is_refused_and_stores_nothing() {
+        for bad in [-1.0, -0.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut session = three_sets([8, 8, 8]);
+            let before = session.clone();
+            assert_eq!(
+                session.set_weight(0, 0, Some(bad)),
+                Err(LiveError::InvalidValue),
+                "weight {bad}"
+            );
+            assert_eq!(session, before, "weight {bad}");
+
+            let mut session = live(vec![exercise(
+                BENCH,
+                vec![
+                    SessionSet {
+                        duration_secs: Some(30.0),
+                        ..SessionSet::default()
+                    },
+                    SessionSet {
+                        duration_secs: Some(30.0),
+                        ..SessionSet::default()
+                    },
+                ],
+            )]);
+            let before = session.clone();
+            assert_eq!(
+                session.set_duration(0, 0, Some(bad)),
+                Err(LiveError::InvalidValue),
+                "duration {bad}"
+            );
+            assert_eq!(session, before, "duration {bad}");
+        }
+    }
+
+    #[test]
+    fn a_set_with_nothing_to_record_cannot_be_ticked() {
+        let mut session = live(vec![exercise(
+            BENCH,
+            vec![SessionSet::default(), set(8, 40.0)],
+        )]);
+        let before = session.clone();
+        assert_eq!(
+            session.complete_set(0, 0, NOW + 60),
+            Err(LiveError::NothingToRecord)
+        );
+        assert_eq!(session, before);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_refused_tick_does_not_begin_a_session_being_prepared() {
+        let mut session = live(vec![exercise(BENCH, vec![SessionSet::default()])]);
+        session.started_at = None;
+        let before = session.clone();
+        assert_eq!(
+            session.complete_set(0, 0, NOW),
+            Err(LiveError::NothingToRecord)
+        );
+        assert_eq!(session.started_at, None);
+        assert_eq!(session, before);
+    }
+
+    #[test]
+    fn a_set_with_only_a_duration_can_be_ticked() {
+        let mut session = live(vec![exercise(
+            BENCH,
+            vec![SessionSet {
+                duration_secs: Some(45.0),
+                ..SessionSet::default()
+            }],
+        )]);
+        session.complete_set(0, 0, NOW).unwrap();
+        assert!(session.exercises[0].sets[0].done);
+    }
+
+    #[test]
     fn dragging_an_exercise_moves_it_and_the_position_follows_the_set() {
         let mut session = live(vec![
             exercise(BENCH, vec![set(8, 40.0)]),
@@ -1117,6 +1226,38 @@ mod tests {
         assert_eq!(engine.live_strength_session().unwrap(), before);
     }
 
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn an_edit_answers_the_sets_it_carried_to() {
+        let (_dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        add(&engine, BENCH, NOW);
+        for _ in 0..3 {
+            engine
+                .edit_live_strength_session(
+                    &LiveEdit::AddSet {
+                        exercise: 0,
+                        after: None,
+                    },
+                    NOW,
+                )
+                .unwrap();
+        }
+        let outcome = engine
+            .edit_live_strength_session(
+                &LiveEdit::SetReps {
+                    exercise: 0,
+                    set: 0,
+                    value: Some(8),
+                },
+                NOW,
+            )
+            .unwrap();
+        assert_eq!(outcome.carried_to, vec![1, 2]);
+    }
+
     fn finished_with_two_exercises() -> StrengthSession {
         let mut session = live(vec![
             exercise(BENCH, vec![set(10, 40.0), set(8, 45.0)]),
@@ -1151,7 +1292,7 @@ mod tests {
         assert_eq!(sets.len(), 3);
 
         engine
-            .set_setting("veloq-resolved-unit-system", "imperial")
+            .set_setting("veloq-unit-preference", "imperial")
             .unwrap();
         let imperial = engine.strength_session_fit("past").unwrap().unwrap();
         assert_eq!(
@@ -1161,7 +1302,7 @@ mod tests {
     }
 
     #[test]
-    fn starting_from_a_past_session_prepares_its_exercises_with_planned_sets() {
+    fn starting_from_a_past_session_begins_it_with_planned_sets() {
         let (_dir, engine) = engine();
         let past = finished_with_two_exercises();
         engine.save_strength_session(&past).unwrap();
@@ -1172,7 +1313,7 @@ mod tests {
 
         assert_eq!(started.kind, SessionKind::Live);
         assert_ne!(started.id, "past");
-        assert_eq!(started.started_at, None);
+        assert_eq!(started.started_at, Some(NOW));
         assert_eq!(started.activity_key, None);
         assert_eq!(started.exercises.len(), 2);
         assert_eq!(started.exercises[0].group_no, past.exercises[0].group_no);
@@ -1218,7 +1359,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(started.kind, SessionKind::Live);
-        assert_eq!(started.started_at, None);
+        assert_eq!(started.started_at, Some(NOW));
         let shape: Vec<_> = started
             .exercises
             .iter()
@@ -1336,9 +1477,6 @@ mod tests {
         engine
             .start_live_strength_session(&StartFrom::Blank, NOW)
             .unwrap();
-        engine
-            .edit_live_strength_session(&LiveEdit::Begin, NOW)
-            .unwrap();
     }
 
     fn beats(session: &StrengthSession) -> Vec<(i64, u8)> {
@@ -1437,17 +1575,57 @@ mod tests {
     }
 
     #[test]
-    fn readings_before_the_session_begins_or_with_none_live_are_dropped() {
+    fn readings_before_a_legacy_session_begins_or_with_none_live_are_dropped() {
         let (_dir, engine) = engine();
-        engine.record_live_heart_rate(100, NOW).unwrap();
-        engine
-            .start_live_strength_session(&StartFrom::Blank, NOW)
-            .unwrap();
-        engine.record_live_heart_rate(100, NOW + 1).unwrap();
+        assert!(!engine.record_live_heart_rate(100, NOW).unwrap());
+
+        let mut legacy = live(Vec::new());
+        legacy.started_at = None;
+        engine.save_strength_session(&legacy).unwrap();
+        assert!(!engine.record_live_heart_rate(100, NOW + 1).unwrap());
 
         let session = engine.live_strength_session().unwrap().unwrap();
-
         assert!(session.heart_rate.is_empty());
+    }
+
+    #[test]
+    fn starting_any_source_begins_the_workout_and_keeps_heart_rate_from_then() {
+        let (_dir, engine) = engine();
+        engine
+            .save_strength_session(&finished_with_two_exercises())
+            .unwrap();
+        engine
+            .store_exercise_sets("watch-1", &[library_set(0, BENCH, 10, 40.0)])
+            .unwrap();
+        let sources = [
+            ("blank", StartFrom::Blank),
+            ("session", StartFrom::Session("past".to_string())),
+            ("activity", StartFrom::Activity("watch-1".to_string())),
+            (
+                "plan",
+                StartFrom::Plan(vec!["Goblet squat 16kg 3x10".to_string()]),
+            ),
+        ];
+        for (label, from) in sources {
+            let started = engine.start_live_strength_session(&from, NOW).unwrap();
+            assert_eq!(started.started_at, Some(NOW), "{label}");
+
+            assert!(
+                engine.record_live_heart_rate(100, NOW + 1).unwrap(),
+                "{label}"
+            );
+            engine.discard_live_strength_session().unwrap();
+        }
+    }
+
+    #[test]
+    fn selecting_a_done_set_is_refused_and_changes_nothing() {
+        let mut session = three_sets([8, 8, 8]);
+        session.complete_set(0, 1, NOW).unwrap();
+        let before = session.clone();
+
+        assert_eq!(session.select_set(0, 1), Err(LiveError::SetDone));
+        assert_eq!(session, before);
     }
 
     #[test]
@@ -1526,7 +1704,7 @@ mod tests {
             ]
         );
         assert_eq!(session.notes, ["Mobility 10 min"]);
-        assert!(session.preparing());
+        assert_eq!(session.started_at, Some(NOW));
         assert_eq!(position(&session), Some((0, 0)));
 
         let stored = engine.live_strength_session().unwrap().unwrap();

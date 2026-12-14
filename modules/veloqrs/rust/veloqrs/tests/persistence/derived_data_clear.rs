@@ -98,6 +98,7 @@ fn seed(dir: &TempDir) -> PathBuf {
         [],
     )
     .expect("age the activities");
+    crate::fixture_support::hold_synced_rows_for_intervals(&db);
     insert_section(&db, "s_auto", "auto", false, false);
     insert_section(&db, "s_trimmed", "auto", true, false);
     insert_section(&db, "s_disabled", "auto", false, true);
@@ -595,6 +596,11 @@ fn activity_keyed_seeds() -> Vec<(&'static str, &'static str)> {
              VALUES (?1, 'file', 'ref-' || ?1, 0)",
         ),
         (
+            "ride_uploads",
+            "INSERT INTO ride_uploads (activity_id, target, state, upstream_ref)
+             VALUES (?1, 'intervals', 'uploaded', 'up-' || ?1)",
+        ),
+        (
             "ride_original_extras",
             "INSERT INTO ride_original_extras
                  (activity_id, sha256, source, format, raw_len, body, kept_at)
@@ -638,6 +644,10 @@ const REACHED_OTHERWISE: &[&str] = &[
 /// among them: a row naming a removed ride would make a pull or an import
 /// skip the source as held, so the ride never came back, and the file itself
 /// stays in `ride_originals`.
+/// The seeded tables whose row outlives its ride: where a ride was sent and
+/// what it is still owed, which the recording's own files answer for.
+const OUTLIVES_THE_RIDE: &[&str] = &["ride_uploads"];
+
 const ATHLETE_DECISIONS: &[&str] = &[
     "activity_matches",
     "section_forced_matches",
@@ -702,6 +712,12 @@ fn a_clear_takes_every_row_keyed_on_a_removed_activity() {
     // take the seeded rows before the clear could.
     let mut engine = open(&path);
     let db = Connection::open(&path).expect("raw open");
+    // The kept activity's only ride_sources row is the seeded one counted below.
+    db.execute(
+        "DELETE FROM ride_sources WHERE kind = 'intervals' AND activity_id = 'rep'",
+        [],
+    )
+    .expect("drop the holder the seed added to the kept activity");
     db.execute(
         "INSERT INTO import_runs (id, origin, state, started_at) VALUES (1, 'picker', 'done', 0)",
         [],
@@ -719,11 +735,14 @@ fn a_clear_takes_every_row_keyed_on_a_removed_activity() {
 
     for (table, _) in activity_keyed_seeds() {
         let athlete_decision = ATHLETE_DECISIONS.contains(&table);
+        let outlives = OUTLIVES_THE_RIDE.contains(&table);
         assert_eq!(
             keyed_rows(&db, table, "plain"),
-            i64::from(athlete_decision),
+            i64::from(athlete_decision || outlives),
             "{table} {}",
-            if athlete_decision {
+            if outlives {
+                "lost where its ride was sent"
+            } else if athlete_decision {
                 "lost a decision of the athlete's"
             } else {
                 "still holds the removed activity"
@@ -1388,12 +1407,14 @@ fn a_clear_keeps_a_linked_file_and_recording_with_their_tracks() {
     )
     .expect("age the activities");
     db.execute(
-        "UPDATE activities SET intervals_id = 'i777' WHERE id = 'src-file-0a1b2c3d4e5f6071'",
+        "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+         VALUES ('src-file-0a1b2c3d4e5f6071', 'intervals', 'i777', 0)",
         [],
     )
     .expect("link the file");
     db.execute(
-        "UPDATE activities SET intervals_id = 'i778' WHERE id = 'local-ride'",
+        "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+         VALUES ('local-ride', 'intervals', 'i778', 0)",
         [],
     )
     .expect("link the recording");

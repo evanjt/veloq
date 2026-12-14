@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, type TextStyle, type ViewStyle } from 'react-native';
+import { StyleSheet, Text, type TextStyle, type ViewStyle } from 'react-native';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import BestEffortsScreen from '@/app/best-efforts';
@@ -747,12 +747,18 @@ vaultDescribe('best-efforts', () => {
         expect(row.props.accessibilityLabel).toBe('5 min, 312 W, Lantern Loop, 2026-03-03');
       });
 
-      it('speaks the pace and the elapsed time a run row draws', () => {
+      // A run distance leads with its finish time over its pace, and is spoken in the same order.
+      it('speaks the elapsed time and the pace in the order a run row draws them', () => {
         render(<BestEffortsScreen />);
 
+        const drawn = screen
+          .getByTestId('best-efforts-row-Running-5000-value')
+          .findAllByType(Text)
+          .map((node) => node.props.children as string);
+        expect(drawn).toEqual(['23:48', expect.stringMatching(/^\d+:\d{2}\/(km|mi)$/)]);
         const label = screen.getByTestId('best-efforts-row-Running-5000').props
           .accessibilityLabel as string;
-        expect(label).toMatch(/^5K, \d+:\d{2}\/(km|mi), 23:48, Harbour Steps, 2026-04-09$/);
+        expect(label).toBe(`5K, ${drawn.join(', ')}, Harbour Steps, 2026-04-09`);
       });
     });
   });

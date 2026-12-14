@@ -589,7 +589,7 @@ describe('render-time engine read lint', () => {
     // A file the real allowlist names, present but without the read it excuses.
     const root = withHook(
       'export function useThing() {\n  return 1;\n}\n',
-      'src/features/settings/components/StreamHistoryRow.tsx'
+      'src/features/activity/hooks/useActivityBoundsCache.ts'
     );
     const { status, output } = runLint(root);
     expect(status).toBe(1);

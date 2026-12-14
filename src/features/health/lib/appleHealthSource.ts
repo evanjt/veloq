@@ -7,7 +7,7 @@
  * so nothing here holds a native import. Without a registered reader the source
  * reads nothing.
  */
-import { FfiSourceKind, settings } from 'veloqrs';
+import { FfiSourceAdd, FfiSourceKind, settings } from 'veloqrs';
 
 import { APPLE_HEALTH_AVAILABLE } from './appleHealthAvailable';
 import { appleHealthAnchorStore } from './appleHealthAnchor';
@@ -26,6 +26,7 @@ import {
 } from './appleHealthNative';
 import { syncAppleHealth, type AppleNativePlatform } from './appleHealthSync';
 import type { HealthEngine } from './healthConnectSync';
+import { stampHealthSource } from './healthSourceStamp';
 
 interface AppleHealthReader {
   platform: AppleNativePlatform;
@@ -54,7 +55,9 @@ export function registerAppleWellnessReader(next: AppleWellnessReader | null): v
 
 /** Connect the source once the athlete has granted the read. False when it already was. */
 export function authoriseAppleHealth(): boolean {
-  return settings.addLibrarySource(FfiSourceKind.AppleHealth, null, null);
+  return !FfiSourceAdd.Unchanged.instanceOf(
+    settings.addLibrarySource(FfiSourceKind.AppleHealth, null, null)
+  );
 }
 
 /**
@@ -112,9 +115,11 @@ async function readWorkouts(): Promise<boolean> {
   if (!reader) return false;
   try {
     await syncAppleHealth(reader.platform, reader.engine, appleHealthAnchorStore);
+    stampHealthSource(FfiSourceKind.AppleHealth);
     return true;
-  } catch {
+  } catch (error) {
     // The anchor holds the last good page, so open or pull tries again.
+    stampHealthSource(FfiSourceKind.AppleHealth, { error });
     return false;
   }
 }

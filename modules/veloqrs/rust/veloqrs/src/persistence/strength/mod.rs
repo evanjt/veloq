@@ -666,10 +666,12 @@ mod tests {
         engine
             .db
             .execute(
-                "INSERT INTO activity_bodies (activity_id, date, raw, intervals_id)
-                 VALUES ('local-recording-x', 200, '{}', 'i42')",
+                "INSERT INTO activity_bodies (activity_id, date, raw)
+                 VALUES ('local-recording-x', 200, '{}')",
                 [],
             )
+            .unwrap();
+        crate::persistence::ride_sources::link_intervals(&engine.db, "local-recording-x", "i42", 0)
             .unwrap();
 
         let owed = vec!["local-recording-x".to_string()];
@@ -684,11 +686,12 @@ mod tests {
         engine
             .db
             .execute(
-                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng,
-                     intervals_id)
-                 VALUES ('local-pool', 'Swim', 0, 0, 0, 0, 'i43')",
+                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+                 VALUES ('local-pool', 'Swim', 0, 0, 0, 0)",
                 [],
             )
+            .unwrap();
+        crate::persistence::ride_sources::link_intervals(&engine.db, "local-pool", "i43", 0)
             .unwrap();
 
         assert_eq!(engine.owed_fit_ids().unwrap(), vec!["local-pool"]);

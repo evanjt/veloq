@@ -41,7 +41,8 @@ jest.mock('expo-router', () => {
   Stack.Screen = function Screen() {
     return null;
   };
-  return { ...actual, useSegments: () => [], Stack };
+  // Signed out on the login route, so the layout has no redirect to schedule.
+  return { ...actual, useSegments: () => ['login'], Stack };
 });
 
 jest.mock('react-native-gesture-handler', () => {

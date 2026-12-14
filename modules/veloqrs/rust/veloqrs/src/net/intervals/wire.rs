@@ -279,6 +279,9 @@ pub struct WellnessRecord {
     pub steps: Option<f64>,
     #[serde(default)]
     pub vo2max: Option<f64>,
+    /// Percent.
+    #[serde(default, rename = "bodyFat")]
+    pub body_fat: Option<f64>,
     #[serde(default)]
     pub soreness: Option<i32>,
     #[serde(default)]
@@ -323,6 +326,39 @@ pub struct ManualActivityBody {
     /// be found on the server before it is posted again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub external_id: Option<String>,
+}
+
+impl ManualActivityBody {
+    /// The request for a stored entry, posted under the recording's own id. The
+    /// start goes up as the wall clock the athlete read, the instant shifted by
+    /// the offset the device had when it was saved.
+    pub(crate) fn from_entry(
+        entry: &crate::persistence::manual_entries::StoredEntry,
+        external_id: &str,
+    ) -> Self {
+        let local = chrono::DateTime::from_timestamp_millis(
+            entry
+                .start_time
+                .saturating_add(entry.utc_offset_s.unwrap_or(0).saturating_mul(1000)),
+        )
+        .unwrap_or_default()
+        .format("%Y-%m-%dT%H:%M:%S")
+        .to_string();
+        ManualActivityBody {
+            activity_type: entry.sport.clone(),
+            name: entry.name.clone(),
+            start_date_local: local,
+            elapsed_time: entry.elapsed_s,
+            moving_time: entry.moving_s,
+            distance: entry.distance_m,
+            total_elevation_gain: entry.elevation_gain_m,
+            average_heartrate: entry.avg_heartrate_bpm,
+            description: entry.description.clone(),
+            trainer: entry.trainer,
+            commute: entry.commute,
+            external_id: Some(external_id.to_string()),
+        }
+    }
 }
 
 /// One activity as the upload's duplicate check lists it: the fields it
@@ -579,6 +615,18 @@ mod tests {
         assert_eq!(w[0].resting_hr, Some(48.0));
         assert_eq!(w[0].sleep_secs, Some(27000.0));
         assert_eq!(w[0].ramp_rate, Some(1.2));
+    }
+
+    #[test]
+    fn parses_wellness_body_fat() {
+        let w: Vec<WellnessRecord> = serde_json::from_value(json!([
+            {"id": "2026-06-20", "bodyFat": 14.5, "steps": 8000, "vo2max": 52.0},
+            {"id": "2026-06-21", "bodyFat": null}
+        ]))
+        .unwrap();
+        assert_eq!(w[0].body_fat, Some(14.5));
+        assert_eq!(w[0].steps, Some(8000.0));
+        assert_eq!(w[1].body_fat, None);
     }
 
     #[test]

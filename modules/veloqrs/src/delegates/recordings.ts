@@ -3,15 +3,20 @@
  *
  * The index is a table, not a JSON blob under a lock: two writers racing is
  * what SQLite answers, and the retry policy lives beside the state it reads.
- * The FIT file and a manual entry's body stay the caller's to write and delete.
+ * The FIT file stays the caller's to write and delete. A manual entry's values
+ * are a row the engine writes with the recording.
  */
 
 import { FfiStrengthFinish_Tags, FfiUploadOutcome } from '../generated/veloqrs';
 import type {
   FfiLivePace,
+  FfiManualEntry,
   FfiRecordingEntry,
   FfiRecordingFit,
+  FfiRecordingStreams,
+  FfiRecordingWindowSummary,
   FfiUploadResult,
+  RecordingWindowLike,
 } from '../generated/veloqrs';
 import type { DelegateHost } from './host';
 import { present } from './optional';
@@ -120,6 +125,22 @@ export function addRecording(host: DelegateHost, entry: RecordingEntry): boolean
   return host.timed('addRecording', () => host.engine.recordings().addRecording(toRow(entry)));
 }
 
+/**
+ * Add a manual recording and what the athlete typed for it in one write. The
+ * engine keeps the values under the ride after the recording is deleted. False
+ * means a row with that id was already there.
+ */
+export function addManualRecording(
+  host: DelegateHost,
+  entry: RecordingEntry,
+  manual: FfiManualEntry
+): boolean {
+  if (!host.ready) throw new Error('Engine not initialised');
+  return host.timed('addManualRecording', () =>
+    host.engine.recordings().addManualRecording(toRow(entry), manual)
+  );
+}
+
 /** Every recording, newest first. */
 export function listRecordings(host: DelegateHost): RecordingEntry[] {
   if (!host.ready) return [];
@@ -132,38 +153,10 @@ export function getRecording(host: DelegateHost, id: string): RecordingEntry | n
   return row ? toEntry(row) : null;
 }
 
-/** Every recording the athlete may see, newest first: theirs and unstamped ones. */
-export function listVisibleRecordings(
-  host: DelegateHost,
-  athleteId: string | undefined
-): RecordingEntry[] {
-  if (!host.ready) return [];
-  return host
-    .timed('listVisibleRecordings', () => host.engine.recordings().listVisibleRecordings(athleteId))
-    .map(toEntry);
-}
-
-/** One recording, null when it is stamped with another athlete. */
-export function getVisibleRecording(
-  host: DelegateHost,
-  id: string,
-  athleteId: string | undefined
-): RecordingEntry | null {
-  if (!host.ready) return null;
-  const row = host.timed('getVisibleRecording', () =>
-    host.engine.recordings().getVisibleRecording(id, athleteId)
-  );
-  return row ? toEntry(row) : null;
-}
-
-export function unuploadedVisibleRecordingCount(
-  host: DelegateHost,
-  athleteId: string | undefined
-): number {
+/** Recordings intervals.icu does not hold yet, every status but `uploaded`. */
+export function unuploadedRecordingCount(host: DelegateHost): number {
   if (!host.ready) return 0;
-  return host.timed('unuploadedVisibleRecordingCount', () =>
-    host.engine.recordings().unuploadedVisibleCount(athleteId)
-  );
+  return host.timed('unuploadedRecordingCount', () => host.engine.recordings().unuploadedCount());
 }
 
 export function attachRecordingEngineActivity(
@@ -188,20 +181,6 @@ export function holdRecordingsOfOtherAthletes(host: DelegateHost, athleteId: str
   host.write('holdRecordingsOfOtherAthletes', () =>
     host.engine.recordings().holdOtherAthletes(athleteId)
   );
-}
-
-/**
- * Name the library's athlete on every ride adopted from an older build's
- * storage with none. Rows of another athlete and every upload status stay as
- * they are.
- */
-export function stampOwnerlessRecordings(host: DelegateHost, athleteId: string): void {
-  host.write('stampOwnerlessRecordings', () => host.engine.recordings().stampOwnerless(athleteId));
-}
-
-/** Move the rides of an adopted library's old identity to the identity that adopted it. */
-export function adoptRecordingsIdentity(host: DelegateHost, from: string, to: string): void {
-  host.write('adoptRecordingsIdentity', () => host.engine.recordings().adoptIdentity(from, to));
 }
 
 /** Requeue the permission-blocked rides of the athlete whose scope grew, and nobody else's. */
@@ -299,6 +278,44 @@ export function writeRecordingFit(host: DelegateHost, recording: FfiRecordingFit
 }
 
 /**
+ * A handle on one recording's streams, for its figures over any window of its
+ * samples. Built once per recording, then `recordingWindowSummary` reads each
+ * window with a call that carries only its two ends.
+ */
+export type RecordingWindow = RecordingWindowLike;
+
+/**
+ * The handle for a recording's streams, or undefined while the engine is not
+ * open. Building it copies the streams across once, so it belongs on the mount
+ * of the screen that reads windows of them.
+ */
+export function recordingWindow(
+  host: DelegateHost,
+  streams: FfiRecordingStreams
+): RecordingWindow | undefined {
+  if (!host.ready) return undefined;
+  return host.timed(
+    'recordingWindow',
+    () => host.engine.recordings().recordingWindow(streams),
+    'mount'
+  );
+}
+
+/**
+ * The elevation gain and the mean heart rate, power and cadence over the
+ * samples `start..=end`, by the rules the FIT writer summarises laps with.
+ * Read once a frame while a trim handle moves.
+ */
+export function recordingWindowSummary(
+  host: DelegateHost,
+  window: RecordingWindow,
+  start: number,
+  end: number
+): FfiRecordingWindowSummary {
+  return host.timed('recordingWindowSummary', () => window.summary(start, end), 'gesture');
+}
+
+/**
  * The pace a live recording shows for a speed in metres per second, and the
  * seconds behind it. Pure arithmetic in the engine, read once a second for
  * each figure on screen, so it belongs inside a mount or tap budget. Before the
@@ -318,18 +335,9 @@ export function livePace(
   );
 }
 
-/**
- * Remove a recording the athlete may see, answering the row so its files can
- * be deleted too. A row stamped with another athlete is left and answers null.
- */
-export function deleteOwnRecording(
-  host: DelegateHost,
-  id: string,
-  athleteId: string | undefined
-): RecordingEntry | null {
+/** Remove a recording, answering the row so its files can be deleted too. */
+export function deleteRecording(host: DelegateHost, id: string): RecordingEntry | null {
   if (!host.ready) return null;
-  const row = host.timed('deleteOwnRecording', () =>
-    host.engine.recordings().deleteOwnRecording(id, athleteId)
-  );
+  const row = host.timed('deleteRecording', () => host.engine.recordings().deleteRecording(id));
   return row ? toEntry(row) : null;
 }

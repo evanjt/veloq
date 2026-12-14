@@ -16,7 +16,13 @@ export type AuthMethod = 'oauth' | 'apiKey' | 'garmin' | 'demo' | 'files' | null
 
 interface SourceCapabilities {
   /** Registers a push token. The server proves the athlete with an OAuth token alone. */
-  push: boolean;
+  remotePush: boolean;
+  /**
+   * The device announces a ride that arrives without the athlete's action.
+   * True where the library holds a source that delivers rides in the
+   * background: an intervals.icu push, or a Garmin pull. It needs no token.
+   */
+  localNotify: boolean;
   /** The credential carries scopes, so writing needs a write scope it may lack. */
   scoped: boolean;
   /**
@@ -50,31 +56,31 @@ const SOURCES = Object.freeze({
     id: 'intervals',
     scheme: 'oauth',
     links: INTERVALS_URLS,
-    can: { push: true, scoped: true, uploads: true, records: true },
+    can: { remotePush: true, localNotify: true, scoped: true, uploads: true, records: true },
   }),
   apiKey: source({
     id: 'intervals',
     scheme: 'apiKey',
     links: INTERVALS_URLS,
-    can: { push: false, scoped: false, uploads: true, records: true },
+    can: { remotePush: false, localNotify: false, scoped: false, uploads: true, records: true },
   }),
   garmin: source({
     id: 'garmin',
     scheme: 'garmin',
     links: null,
-    can: { push: false, scoped: false, uploads: false, records: true },
+    can: { remotePush: false, localNotify: true, scoped: false, uploads: false, records: true },
   }),
   demo: source({
     id: 'demo',
     scheme: 'demo',
     links: null,
-    can: { push: false, scoped: false, uploads: false, records: true },
+    can: { remotePush: false, localNotify: false, scoped: false, uploads: false, records: true },
   }),
   files: source({
     id: 'files',
     scheme: 'files',
     links: null,
-    can: { push: false, scoped: false, uploads: false, records: true },
+    can: { remotePush: false, localNotify: false, scoped: false, uploads: false, records: true },
   }),
 });
 

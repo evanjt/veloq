@@ -902,7 +902,9 @@ fn interrupted_beta_database_is_quarantined_rather_than_upgraded() {
     // re-derivable from intervals.icu. The user's own custom section is not,
     // so the quarantine salvages it.
     let conn = Connection::open(&db_path).expect("open replacement");
-    assert_eq!(count(&conn, "activities"), 0);
+    // The two rides carry no holder and the file names no connected
+    // intervals.icu, so nothing can send them again and they are kept.
+    assert_eq!(count(&conn, "activities"), 2);
     assert_eq!(count(&conn, "route_groups"), 0);
     let salvaged: String = conn
         .query_row(

@@ -77,7 +77,7 @@ jest.mock('@/features/settings/stores/MapPreferencesContext', () =>
           preferences: { defaultStyle: 'light' },
           getStyleForActivity: (activityType: string) => {
             askedFor.push(activityType);
-            return 'light';
+            return activityType === 'Run' ? 'satellite' : 'light';
           },
         }),
       }),
@@ -1022,6 +1022,24 @@ describe('SectionMapView', () => {
 
         it('is none on ground ridden and run with nothing picked, so the default style holds', async () => {
           expect(await styleAskedFor(['Ride', 'Run'])).toBeUndefined();
+        });
+
+        it('follows a sport that arrives after the first render', async () => {
+          const view = (picked?: string) => (
+            <SafeAreaProvider initialMetrics={METRICS}>
+              <SectionMapView section={sectionOfSports(['Ride', 'Run'])} sportType={picked} />
+            </SafeAreaProvider>
+          );
+          const { rerender } = await render(view());
+          expect(screen.getByTestId('map-attribution-text').props.children).toBe(
+            MAP_ATTRIBUTIONS.light
+          );
+
+          await rerender(view('Run'));
+
+          expect(screen.getByTestId('map-attribution-text').props.children).toBe(
+            MAP_ATTRIBUTIONS.satellite
+          );
         });
       });
     });

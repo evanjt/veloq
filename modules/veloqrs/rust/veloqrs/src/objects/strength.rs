@@ -5,10 +5,10 @@
 //! reads from them (a strength session's sets, a pool swim's lengths), caches
 //! it in SQLite, and returns structured data to TypeScript.
 
-use super::error::{VeloqError, with_engine, with_reader};
 use super::observer;
 use super::observer::Announcement;
 use super::sync;
+use crate::error::{VeloqError, with_engine, with_reader};
 use crate::fit;
 use crate::governor::Intent;
 use crate::net::Source;

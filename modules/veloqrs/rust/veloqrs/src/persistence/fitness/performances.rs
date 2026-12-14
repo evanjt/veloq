@@ -689,10 +689,10 @@ pub(crate) mod pooled {
 /// A key minted here, a recording or an import, that no upload has given a
 /// server id is left out: upstream has no stream to send for it, so asking
 /// would only hold a waiter until its deadline on every pass. That is
-/// `origin::intervals_upstream` over the stored id on the activity row or the
-/// body, with demo rows in as that function names them.
+/// `origin::intervals_upstream` over the id stored in `ride_sources`, with demo
+/// rows in as that function names them.
 pub(crate) fn activities_needing_time_streams(conn: &rusqlite::Connection) -> Vec<String> {
-    match conn.prepare(
+    match conn.prepare(concat!(
         "SELECT DISTINCT sa.activity_id
          FROM section_activities sa
          LEFT JOIN time_streams ts ON sa.activity_id = ts.activity_id
@@ -701,12 +701,10 @@ pub(crate) fn activities_needing_time_streams(conn: &rusqlite::Connection) -> Ve
            AND ((sa.lap_time IS NULL AND ts.activity_id IS NULL)
                 OR (ts.point_count > 0 AND ts.point_count != g.point_count))
            AND ((sa.activity_id NOT LIKE 'local-%' AND sa.activity_id NOT LIKE 'src-%')
-                OR EXISTS (SELECT 1 FROM activities a
-                           WHERE a.id = sa.activity_id AND a.intervals_id IS NOT NULL)
-                OR EXISTS (SELECT 1 FROM activity_bodies ab
-                           WHERE ab.activity_id = sa.activity_id
-                             AND ab.intervals_id IS NOT NULL))",
-    ) {
+                OR ",
+        crate::persistence::ride_sources::intervals_linked_sql!("sa.activity_id"),
+        ")"
+    )) {
         Ok(mut stmt) => stmt
             .query_map([], |row| row.get(0))
             .ok()
@@ -942,7 +940,7 @@ impl PersistentEngine {
         let tx = if inside_transaction {
             None
         } else {
-            match self.db.unchecked_transaction() {
+            match crate::persistence::WriteTxn::begin(&self.db) {
                 Ok(tx) => Some(tx),
                 Err(_) => return 0,
             }
@@ -1114,7 +1112,7 @@ impl PersistentEngine {
             }
         }
 
-        let Ok(tx) = self.db.transaction() else {
+        let Ok(tx) = crate::persistence::WriteTxn::begin(&self.db) else {
             return 0;
         };
         // The coverage updates would each recount their section's summary, so

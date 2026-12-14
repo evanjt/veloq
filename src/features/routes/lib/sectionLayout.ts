@@ -32,9 +32,6 @@ export function linkRowsAround(blocks: readonly FfiLayoutBlock[]): {
 /** The block that lists the shown direction's best efforts under the chart. */
 const SECTION_EFFORTS_BLOCK = 'efforts';
 
-/** The block of the aerobic efficiency card, which the experimental switch shows. */
-const SECTION_EFFICIENCY_BLOCK = 'efficiency';
-
 /**
  * Which side of the chart the layout puts `id` on, or null when it hides the block or the layout
  * has none.
@@ -51,19 +48,6 @@ export function blockSide(blocks: readonly FfiLayoutBlock[], id: string): 'above
 /** Which side of the chart the layout puts the best efforts on, or null when it hides them. */
 export function effortsSide(blocks: readonly FfiLayoutBlock[]): 'above' | 'below' | null {
   return blockSide(blocks, SECTION_EFFORTS_BLOCK);
-}
-
-/**
- * The section's blocks the athlete is offered: the efficiency card's block only while its
- * experimental switch is on, so the layout neither draws nor lists a card that is switched off.
- */
-export function visibleSectionBlocks(
-  blocks: readonly FfiLayoutBlock[],
-  efficiencyOn: boolean
-): FfiLayoutBlock[] {
-  return efficiencyOn
-    ? [...blocks]
-    : blocks.filter((block) => block.id !== SECTION_EFFICIENCY_BLOCK);
 }
 
 /** How many blocks the layout hides. */

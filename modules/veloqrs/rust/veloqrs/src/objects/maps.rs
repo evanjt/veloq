@@ -1,4 +1,4 @@
-use super::error::{VeloqError, with_reader};
+use crate::error::{VeloqError, with_reader};
 use std::sync::Arc;
 #[cfg(test)]
 use tracematch::Bounds;

@@ -29,12 +29,7 @@ import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { useTheme } from '@/shared/app';
 import { clearAccountData } from '@/shared/storage';
-import {
-  ExperimentalOnly,
-  GarminAccountOnly,
-  GARMIN_KEY_PAGE,
-  RestoreChooser,
-} from '@/features/settings';
+import { GarminAccountOnly, GARMIN_KEY_PAGE, RestoreChooser } from '@/features/settings';
 import {
   useAuthStore,
   INTERVALS_URLS,
@@ -139,7 +134,6 @@ function LoginScreenContent() {
     if ((await demoEntryAction()) === 'confirm-then-wipe') {
       const proceed = await confirmAccountChange({
         cachedAthleteId: (await getCachedAthleteId()) ?? UNNAMED_LIBRARY,
-        incomingKind: 'demo',
       });
       // A refusal drops a key queued offline, as a refused sign-in does.
       if (!proceed) {
@@ -251,9 +245,34 @@ function LoginScreenContent() {
               disabled={isLoading || isApiKeyLoading}
               icon="file-import-outline"
             />
+            <Button
+              testID="login-link-browser-button"
+              label={t('login.importFromComputer')}
+              variant="secondary"
+              onPress={() => handleFilesEntry('/linked-devices')}
+              disabled={isLoading || isApiKeyLoading}
+              icon="laptop"
+              style={styles.importButton}
+            />
             <Text style={[styles.demoCaption, isDark && styles.textDark]}>
               {t('filesSource.caption')}
             </Text>
+
+            {/* What each start brings, so the choice is made with the trade-off in view */}
+            <Stack gap="sm" style={styles.compare}>
+              <View testID="login-compare-intervals">
+                <Txt role="label">{t('login.compareIntervalsTitle')}</Txt>
+                <Txt role="bodySmall" tone="secondary">
+                  {t('login.compareIntervalsBody')}
+                </Txt>
+              </View>
+              <View testID="login-compare-local">
+                <Txt role="label">{t('login.compareLocalTitle')}</Txt>
+                <Txt role="bodySmall" tone="secondary">
+                  {t('login.compareLocalBody')}
+                </Txt>
+              </View>
+            </Stack>
             <Button
               testID="login-create-account-button"
               label={t('login.createAccount')}
@@ -284,7 +303,7 @@ function LoginScreenContent() {
               {t('login.demoCaption')}
             </Text>
 
-            {/* Link a browser, restore, the API key and Garmin: each enters a different way in */}
+            {/* Restore, the API key and Garmin: each enters a different way in */}
             <CollapsibleSection
               testID="login-other-ways-button"
               title={t('login.otherWays', {
@@ -295,19 +314,6 @@ function LoginScreenContent() {
               icon="dots-horizontal"
               style={styles.otherWays}
             >
-              <ExperimentalOnly feature="remoteLink">
-                <Button
-                  testID="login-link-browser-button"
-                  label={t('filesSource.linkBrowserButton')}
-                  variant="ghost"
-                  size="sm"
-                  onPress={() => handleFilesEntry('/linked-devices')}
-                  disabled={isLoading || isApiKeyLoading}
-                  icon="laptop"
-                  style={styles.restoreButton}
-                />
-              </ExperimentalOnly>
-
               {/* Restore comes before the sign-in forms, as the athlete reads down the list */}
               <Button
                 testID="login-restore-button"
@@ -399,6 +405,12 @@ function LoginScreenContent() {
 }
 
 const styles = StyleSheet.create({
+  importButton: {
+    marginTop: spacing.sm,
+  },
+  compare: {
+    marginTop: spacing.md,
+  },
   scrollContent: {
     flexGrow: 1,
     padding: layout.screenPadding,

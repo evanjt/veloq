@@ -5,7 +5,6 @@ import { StyleSheet, Text } from 'react-native';
 import { RangeCoverage } from 'veloqrs';
 import { useCalendarDayLine } from '@/features/fitness/hooks/useCalendarDayLine';
 import { initialiseI18n } from '@/i18n';
-import { useFormPreference } from '@/shared/app/FormPreferenceStore';
 import { calendarDayReadout } from '@/features/fitness/lib/calendarDayReadout';
 import { CardHeader } from '@/shared/ui/CardHeader';
 import type { WellnessData } from '@/types';
@@ -134,7 +133,6 @@ describe('CalendarDayLine', () => {
   });
 
   beforeEach(() => {
-    useFormPreference.getState().reset();
     mockGetWellnessDays.mockReset().mockReturnValue({
       days: [
         { date: '2026-06-01', ctl: 50.4, atl: 60.2, hrv: 62, restingHr: 48, sportLoad: [] },
@@ -171,10 +169,9 @@ describe('CalendarDayLine', () => {
         tsbText: ['+20%'],
         fitnessText: ['50'],
         fatigueText: ['40'],
-        formAsPercent: false,
+        formAsPercent: true,
         formZoneEdges: [-30, -10, 5, 25],
       });
-      useFormPreference.getState().setFormAsPercent(true);
       await show('2026-06-01');
 
       expect(await screen.findByText(/Fitness 50/)).toBeTruthy();

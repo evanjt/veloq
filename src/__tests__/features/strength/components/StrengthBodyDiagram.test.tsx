@@ -3,6 +3,7 @@ import { StyleSheet } from 'react-native';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 import { StrengthBodyDiagram } from '@/features/strength/components/StrengthBodyDiagram';
 import { bodyDiagram } from '@/theme';
+import { FIT_MIN_FONT_SCALE } from '@/shared/ui/FitText';
 import type { MuscleVolume } from '@/types';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -269,6 +270,16 @@ describe('StrengthBodyDiagram', () => {
           .getAllByTestId(/^strength-legend-label-/)
           .map((node) => node.props.children);
         expect(labels).toEqual(['0', '2.4', '4.8', '7.2', '9.6', '12']);
+      });
+
+      vaultIt('fits each scale figure on one line, shrinking it before it is broken', async () => {
+        await draw([2.4, 4.8, 7.2, 9.6, 12]);
+
+        for (const label of screen.getAllByTestId(/^strength-legend-label-/)) {
+          expect(label.props.numberOfLines).toBe(1);
+          expect(label.props.adjustsFontSizeToFit).toBe(true);
+          expect(label.props.minimumFontScale).toBe(FIT_MIN_FONT_SCALE);
+        }
       });
 
       it('draws each scale figure no smaller than the card title above it', async () => {

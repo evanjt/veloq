@@ -566,6 +566,14 @@ fn a_clear_takes_the_junction_rows_with_it() {
         .expect("insert the custom section");
     insert_traversal(&s.raw, "sec", "old");
     insert_traversal(&s.raw, "sec", "recent");
+    s.raw
+        .execute_batch(
+            "INSERT INTO library_sources (kind, enabled, added_at) VALUES ('intervals', 1, 0)
+             ON CONFLICT(kind) DO UPDATE SET enabled = 1;
+             INSERT OR IGNORE INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+             SELECT id, 'intervals', id, 0 FROM activities;",
+        )
+        .expect("hold the activities for intervals.icu");
 
     // Neither activity backs the section's geometry, so the clear takes both
     // and the junction rows have to go with them.

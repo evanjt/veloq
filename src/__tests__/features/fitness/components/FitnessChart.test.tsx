@@ -13,7 +13,7 @@ import type { ReactTestInstance } from 'react-test-renderer';
 import { FitnessChart } from '@/features/fitness/components/FitnessChart';
 import { formZoneColor } from '@/features/fitness/lib';
 import type { EftpChange } from '@/features/fitness/lib/eftpChanges';
-import { TriangleMark } from '@/shared/charts/ChartMarks';
+import { ChartDot, TriangleMark } from '@/shared/charts/ChartMarks';
 import { ABSENT } from '@/shared/format/absent';
 import { formatShortDate } from '@/shared/format/format';
 import {
@@ -669,6 +669,44 @@ describe('FitnessChart', () => {
       });
 
       describe('the fitness chart legend', () => {
+        it('names Veloq when a day holds Veloq figures and says nothing otherwise', async () => {
+          const marked = [
+            { id: '2026-04-01', ctl: 40, atl: 48, source: 'intervals' },
+            { id: '2026-04-02', ctl: 41, atl: 49, source: 'intervals+veloq' },
+          ] as WellnessData[];
+
+          const withShare = await render(<FitnessChart data={marked} />);
+          expect(withShare.getByTestId('fitness-legend-veloq')).toBeTruthy();
+
+          const served = await render(<FitnessChart data={LEGEND_DAYS} />);
+          expect(served.queryByTestId('fitness-legend-veloq')).toBeNull();
+        });
+
+        it('marks every day holding Veloq figures on the plot, and no served day', async () => {
+          const days = [
+            { id: '2026-04-01', ctl: 40, atl: 48, source: 'intervals' },
+            { id: '2026-04-02', ctl: 41, atl: 49, source: 'intervals+veloq' },
+            { id: '2026-04-03', ctl: 42, atl: 50, source: 'veloq' },
+            { id: '2026-04-04', ctl: 43, atl: 51, source: 'intervals+veloq' },
+          ] as WellnessData[];
+          const sized = async (data: WellnessData[]) => {
+            const tree = await render(<FitnessChart data={data} />);
+            const canvas = tree
+              .getByTestId('fitness-chart-surface')
+              .findAll((node) => node.type === View && Boolean(node.props.onLayout))[0];
+            await act(() =>
+              fireEvent(canvas, 'layout', { nativeEvent: { layout: { width: 360, height: 200 } } })
+            );
+            return tree;
+          };
+
+          const marked = await sized(days);
+          expect(marked.UNSAFE_queryAllByType(ChartDot)).toHaveLength(3);
+
+          const served = await sized(LEGEND_DAYS);
+          expect(served.UNSAFE_queryAllByType(ChartDot)).toHaveLength(0);
+        });
+
         vaultIt.each(['fitness.fitnessCTL', 'fitness.fatigueATL'])(
           'exposes %s as a switch',
           async (name) => {
@@ -787,7 +825,10 @@ describe('FitnessChart', () => {
           const plotTop = Y_LABEL_BOX / 2;
           const plotBottom = HEIGHT - Y_LABEL_BOX / 2 - Y_LABEL_BOX;
           const zeroY = plotTop + (30 / 60) * (plotBottom - plotTop);
-          expect(topOf(zero!) + Y_LABEL_BOX).toBeCloseTo(zeroY, 5);
+          // The label's box grows with the text scale, and its bottom edge sits on the line.
+          const boxHeight = StyleSheet.flatten(zero!.props.style).height as number;
+          expect(boxHeight).toBeGreaterThanOrEqual(Y_LABEL_BOX);
+          expect(topOf(zero!) + boxHeight).toBeCloseTo(zeroY, 5);
         });
 
         vaultIt('reads the shared secondary colour on every axis label in dark mode', async () => {
@@ -1118,30 +1159,31 @@ describe('FitnessChart', () => {
         });
 
         it('is never below 12px on a curve chart', async () => {
-          expectChartText(
-            await render(
-              <CurveChart
-                data={[
-                  { x: 1, y: 300 },
-                  { x: 60, y: 250 },
-                  { x: 600, y: 210 },
-                ]}
-                yDomain={[200, 320]}
-                color={colors.chartFtp}
-                xLabels={[
-                  { label: '1s', value: 1 },
-                  { label: '10m', value: 600 },
-                ]}
-                formatY={(v) => String(Math.round(v))}
-                reading={{
-                  title: 'Power',
-                  xHeader: 'Duration',
-                  formatX: (x) => `${x}s`,
-                  shape: 'curve',
-                }}
-              />
-            )
+          // The value and time labels are placed from the plot's measured box, so it is laid out first.
+          const tree = await render(
+            <CurveChart
+              data={[
+                { x: 1, y: 300 },
+                { x: 60, y: 250 },
+                { x: 600, y: 210 },
+              ]}
+              yDomain={[200, 320]}
+              color={colors.chartFtp}
+              xLabels={[
+                { label: '1s', value: 1 },
+                { label: '10m', value: 600 },
+              ]}
+              formatY={(v) => String(Math.round(v))}
+              reading={{
+                title: 'Power',
+                xHeader: 'Duration',
+                formatX: (x) => `${x}s`,
+                shape: 'curve',
+              }}
+            />
           );
+          await layoutViews(tree, 300, HEIGHT);
+          expectChartText(tree);
         });
 
         it('is never below 12px on the activity calendar', async () => {

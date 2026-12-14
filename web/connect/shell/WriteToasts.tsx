@@ -29,7 +29,7 @@ function WriteNotices() {
       queries.onWrite((event) => {
         if (event.error !== null || event.notice === undefined || event.undo === null) return;
         const undo = event.undo;
-        notify(t(event.notice), {
+        notify(String(t(event.notice, (event.noticeValues ?? {}) as never)), {
           label: t('common.undo'),
           // A failed undo is reported on the page's notice by the query layer, so the rejection stops here.
           run: () => {

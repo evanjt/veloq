@@ -289,9 +289,7 @@ fn test_fitness_reads_pooled_match_locked() {
             .set_eftp_change("r1", jan, 255.0, 3.0, "r1 name")
             .expect("eftp change");
         // Held back to the calendar's first day, so the calendar draws it.
-        engine
-            .set_setting(crate::persistence::settings_keys::ATHLETE_ID, "i1")
-            .expect("athlete");
+        engine.sign_in_for_test("i1").expect("athlete");
         engine
             .record_activity_window("i1", "2026-01-01")
             .expect("window");
@@ -585,7 +583,6 @@ fn test_insights_stale_pr_is_excluded_only_in_the_sport_of_the_recent_record() {
         efficiency_min_hr_change_bpm: 1,
         efficiency_limit: 2,
         efficiency_min_efforts: 3,
-        efficiency_declining_min_efforts: 5,
         strength_month: crate::FfiTimestampRange {
             start_ts: (now - 28 * 86_400) as f64,
             end_ts: now as f64,
@@ -742,7 +739,6 @@ fn test_sections_list_recent_record_filter_matches_the_insights_records() {
         efficiency_min_hr_change_bpm: 1,
         efficiency_limit: 2,
         efficiency_min_efforts: 3,
-        efficiency_declining_min_efforts: 5,
         strength_month: crate::FfiTimestampRange {
             start_ts: (now - 28 * 86_400) as f64,
             end_ts: now as f64,

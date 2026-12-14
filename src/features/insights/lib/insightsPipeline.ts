@@ -89,8 +89,8 @@ interface InsightsEnv {
   wellnessOn?: boolean | undefined;
   /** Which source serves the library's wellness; the HRV card names it. */
   wellnessKind?: WellnessSourceKind | undefined;
-  /** Whether the experimental aerobic efficiency trend is on. */
-  efficiencyTrendsOn: boolean;
+  /** Whether the library holds intervals.icu rows; the eFTP lines credit intervals.icu only when it does. */
+  intervalsServed?: boolean | undefined;
   /** A ledger row's `at` as an instant. */
   ledgerDate: (at: string) => Date;
   /** One line for the development log, or nothing. */
@@ -339,12 +339,7 @@ export function computeInsightsFromData(
       : [];
 
     // Aerobic efficiency trends arrive already filtered and capped by Rust.
-    // They are experimental, so they reach the list only with the
-    // experimental switch and the trend's own entry on. The caller reads that
-    // so every caller, the widget included, takes the same gate; a headless
-    // refresh that never loaded the setting reads off.
-    const efficiencyTrends =
-      env.efficiencyTrendsOn && sectionsReady ? (ffiData.efficiencyTrends ?? []) : [];
+    const efficiencyTrends = sectionsReady ? (ffiData.efficiencyTrends ?? []) : [];
 
     // Recent PRs (skip if sections aren't loaded)
     const recentPRs = sectionsReady
@@ -414,6 +409,7 @@ export function computeInsightsFromData(
         sectionChanges,
         hrvTrend: env.wellnessOn !== false ? (ffiData.hrvTrend ?? null) : null,
         hrvSource: env.wellnessKind ?? null,
+        intervalsServed: env.intervalsServed ?? true,
         stalePrOpportunities: ffiData.stalePrOpportunities ?? [],
         routeInsights: routeMatchingOn ? (ffiData.routeInsights ?? []) : [],
         routeInsightCounts: {

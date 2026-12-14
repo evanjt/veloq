@@ -1,10 +1,11 @@
 import { useMemo, useCallback } from 'react';
+import { recordings } from 'veloqrs';
 
 import type { RecordingStreams } from '@/features/recording/types';
 import { calculateSpeed } from '@/shared/math';
 import { pausedSecondsBetween, type PauseInterval } from '../lib/pausedTime';
 import { parseManualSummary } from '../lib/parseManualSummary';
-import { buildStreamPrefixes, windowAverage, windowGain } from '../lib/streamPrefixes';
+import { toFfiStreams } from '../lib/recordingFit';
 
 export interface ActivitySummary {
   /** Moving time in seconds: the window's wall-clock span less its pauses. */
@@ -59,7 +60,9 @@ interface UseActivitySummary {
 
 /**
  * Derives the activity summary (duration, distance, HR, elevation) and
- * the trim delta (difference vs full recording) from recorded streams.
+ * the trim delta (difference vs full recording) from recorded streams. The
+ * window's elevation gain and its heart rate and power averages are the
+ * engine's, by the rules the saved file is written with.
  *
  * - `getTrimmedStreams()` returns sliced stream arrays for the currently
  *   selected trim window, or the original streams when trimming is not
@@ -95,10 +98,13 @@ export function useActivitySummary({
     };
   }, [canTrim, streams, trimStartIndex, trimEnd]);
 
-  // Built once per recording. A trim handle moves once a frame and the
-  // window's averages come out of these in constant time; its gain is one
-  // allocation-free pass over the window.
-  const prefixes = useMemo(() => buildStreamPrefixes(streams), [streams]);
+  // The engine's handle on these streams, built once per recording. A trim
+  // handle moves once a frame, and each window's gain and averages are then one
+  // engine read that carries only the window's ends.
+  const engineWindow = useMemo(
+    () => (isManual ? undefined : recordings.recordingWindow(toFfiStreams(streams))),
+    [isManual, streams]
+  );
 
   // The inclusive point range actually being saved. Empty streams give an
   // empty range rather than a negative one, so every reader below can index.
@@ -150,9 +156,10 @@ export function useActivitySummary({
         : (wallMs - pausedDuration) / 1000
       : 0;
 
-    const elevGain = windowGain(prefixes, from, to);
-    const avgHr = windowAverage(prefixes.hrSum, prefixes.hrCount, prefixes, from, to);
-    const avgPwr = windowAverage(prefixes.powerSum, prefixes.powerCount, prefixes, from, to);
+    const figures =
+      engineWindow && to >= from
+        ? recordings.recordingWindowSummary(engineWindow, from, to)
+        : undefined;
 
     const points = Math.min(to, streams.latlng.length - 1) - from + 1;
 
@@ -161,9 +168,9 @@ export function useActivitySummary({
       elapsed,
       distance: totalDistance,
       avgSpeed: calculateSpeed(totalDistance, moving),
-      elevationGain: elevGain,
-      avgHeartrate: avgHr,
-      avgPower: avgPwr,
+      elevationGain: figures?.elevationGain ?? 0,
+      avgHeartrate: figures?.avgHeartrate ?? null,
+      avgPower: figures?.avgPower ?? null,
       hasGps: points > 0,
     };
   }, [
@@ -177,7 +184,7 @@ export function useActivitySummary({
     canTrim,
     trimStart,
     trimEnd,
-    prefixes,
+    engineWindow,
     savedWindow,
   ]);
 

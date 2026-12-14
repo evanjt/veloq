@@ -26,6 +26,8 @@ export interface LiveStrengthSessionHandle {
   /** Make one change. Answers the session after it, or false when the engine refused. */
   edit: (change: LiveStrengthEdit) => FfiLiveStrengthSession | null | false;
   discard: () => void;
+  /** Read the session from the engine again, after another screen changed it. */
+  refresh: () => void;
 }
 
 /**
@@ -100,5 +102,17 @@ export function useLiveStrengthSession(): LiveStrengthSessionHandle {
     setRefused(false);
   }, [answer]);
 
-  return { session, focus, prefilledDaysAgo, refused, start, startFromPlan, edit, discard };
+  const refresh = useCallback(() => answer(strength.getLiveStrengthSession()), [answer]);
+
+  return {
+    session,
+    focus,
+    prefilledDaysAgo,
+    refused,
+    start,
+    startFromPlan,
+    edit,
+    discard,
+    refresh,
+  };
 }

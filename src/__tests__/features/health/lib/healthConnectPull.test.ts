@@ -7,8 +7,9 @@
  * a read still running is not started a second time.
  */
 import { Platform } from 'react-native';
-import { FfiSourceKind, settings, type FfiLibrarySourceEntry } from 'veloqrs';
+import { FfiSourceKind, FfiSyncErrorReason, settings, type FfiLibrarySourceEntry } from 'veloqrs';
 
+import { HealthPermissionWithdrawn } from '@/features/health/lib/healthSourceStamp';
 import { pullHealthConnect } from '@/features/health/lib/healthConnectPull';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
@@ -39,7 +40,9 @@ function setPlatform(os: 'android' | 'ios') {
 
 describe('pullHealthConnect', () => {
   beforeEach(() => {
-    mockRead.mockClear();
+    mockRead.mockReset();
+    mockRead.mockResolvedValue(undefined);
+    jest.mocked(settings.stampSource).mockClear();
     mockAvailability.offered = true;
     setPlatform('android');
   });
@@ -95,9 +98,54 @@ describe('pullHealthConnect', () => {
     expect(mockRead).toHaveBeenCalledTimes(2);
   });
 
-  it('swallows a failed read so open and pull go on', async () => {
+  it('swallows a failed read so open and pull go on, and stamps it Internal', async () => {
     holdSources(row(FfiSourceKind.HealthConnect, true));
-    mockRead.mockRejectedValueOnce(new Error('permission revoked'));
+    mockRead.mockRejectedValueOnce(new Error('boom'));
+    await expect(pullHealthConnect()).resolves.toBeUndefined();
+    expect(settings.stampSource).toHaveBeenCalledWith(
+      FfiSourceKind.HealthConnect,
+      FfiSyncErrorReason.Internal
+    );
+  });
+
+  it('stamps the withdrawn-permission reason when the platform refuses the read', async () => {
+    holdSources(row(FfiSourceKind.HealthConnect, true));
+    mockRead.mockRejectedValueOnce(new HealthPermissionWithdrawn());
+    await pullHealthConnect();
+    expect(settings.stampSource).toHaveBeenCalledWith(
+      FfiSourceKind.HealthConnect,
+      FfiSyncErrorReason.PermissionWithdrawn
+    );
+  });
+
+  it('stamps success once when the read completes', async () => {
+    holdSources(row(FfiSourceKind.HealthConnect, true));
+    await pullHealthConnect();
+    expect(settings.stampSource).toHaveBeenCalledTimes(1);
+    expect(settings.stampSource).toHaveBeenCalledWith(FfiSourceKind.HealthConnect, null);
+  });
+
+  it('stamps once for two pulls that share one read', async () => {
+    holdSources(row(FfiSourceKind.HealthConnect, true));
+    await Promise.all([pullHealthConnect(), pullHealthConnect()]);
+    expect(settings.stampSource).toHaveBeenCalledTimes(1);
+  });
+
+  it('stamps nothing when the read is skipped', async () => {
+    setPlatform('ios');
+    holdSources(row(FfiSourceKind.HealthConnect, true));
+    await pullHealthConnect();
+    holdSources(row(FfiSourceKind.HealthConnect, false));
+    setPlatform('android');
+    await pullHealthConnect();
+    expect(settings.stampSource).not.toHaveBeenCalled();
+  });
+
+  it('does not fail the read when the stamp itself throws', async () => {
+    holdSources(row(FfiSourceKind.HealthConnect, true));
+    jest.mocked(settings.stampSource).mockImplementationOnce(() => {
+      throw new Error('engine closed');
+    });
     await expect(pullHealthConnect()).resolves.toBeUndefined();
   });
 });

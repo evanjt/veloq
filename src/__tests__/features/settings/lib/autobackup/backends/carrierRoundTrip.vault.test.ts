@@ -6,6 +6,7 @@
  * rule nor the removal of plain zips deletes a pack or the manifest.
  */
 import { randomBytes } from 'crypto';
+import { Platform } from 'react-native';
 
 import { folderBackend } from '@/features/settings/lib/autobackup/backends/folderBackend';
 import { googleDriveBackend } from '@/features/settings/lib/autobackup/backends/googleDriveBackend';
@@ -24,10 +25,6 @@ const mockTree = new Map<string, Uint8Array>();
 const mockClock = { driveIds: 0, at: Date.UTC(2026, 0, 1) };
 
 const DAV_BASE = 'https://dav.example.com/files/athlete/';
-
-jest.mock('react-native', () => ({
-  Platform: { OS: 'android', select: (o: Record<string, unknown>) => o.android ?? o.default },
-}));
 
 jest.mock('@/shared/debug/debug', () => {
   const noop = () => {};
@@ -130,6 +127,7 @@ jest.mock('expo-file-system', () => {
 });
 
 jest.mock('expo-file-system/legacy', () => ({
+  ...jest.requireActual('expo-file-system/legacy'),
   FileSystemUploadType: { BINARY_CONTENT: 0 },
   uploadAsync: async (url: string, localPath: string) => {
     const bytes = mockDisk.get(localPath);
@@ -230,6 +228,7 @@ function driveFetch(url: string, method: string, init: RequestInit): Response {
 }
 
 beforeEach(() => {
+  jest.replaceProperty(Platform, 'OS', 'android');
   mockDisk.clear();
   mockDav.clear();
   mockTree.clear();

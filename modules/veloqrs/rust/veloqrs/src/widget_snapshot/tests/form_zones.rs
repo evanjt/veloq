@@ -32,11 +32,10 @@ fn data() -> FfiWidgetSnapshotData {
     }
 }
 
-fn context(form_as_percent: bool) -> FfiWidgetContext {
+fn context() -> FfiWidgetContext {
     FfiWidgetContext {
         locale: "en-AU".to_string(),
         is_metric: true,
-        form_as_percent,
         ..Default::default()
     }
 }
@@ -46,7 +45,11 @@ fn snapshot(data: &FfiWidgetSnapshotData, form_as_percent: bool) -> WidgetSnapsh
         now_seconds: NOW,
         now_wall_seconds: NOW,
     };
-    compose(data, &context(form_as_percent), clock)
+    let data = FfiWidgetSnapshotData {
+        form_as_percent,
+        ..data.clone()
+    };
+    compose(&data, &context(), clock)
 }
 
 fn set_fitness(data: &mut FfiWidgetSnapshotData, fitness: Vec<i32>) {

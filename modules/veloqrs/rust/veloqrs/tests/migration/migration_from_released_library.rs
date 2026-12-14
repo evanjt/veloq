@@ -38,6 +38,12 @@ const LIBRARY_TABLES: &[&str] = &[
     "activity_census",
     "activity_streams",
     "settings",
+    "recordings",
+    "section_forced_matches",
+    "activity_held_back",
+    "sport_settings",
+    "wellness",
+    "exercise_sets",
 ];
 
 /// Names `examples/released_library.rs` writes into every release's library.
@@ -163,6 +169,60 @@ fn each_release_library_is_that_release_schema_holding_no_real_athlete_data() {
     }
 }
 
+/// Columns whose values moved to `ride_sources`, as (table, column, key column).
+/// The upgrade keeps each value as the held `'intervals'` source of the row's key.
+const MOVED_TO_RIDE_SOURCES: [(&str, &str, &str); 2] = [
+    ("activities", "intervals_id", "id"),
+    ("activity_bodies", "intervals_id", "activity_id"),
+];
+
+/// The values of a moved column that the upgraded database no longer holds as
+/// a source of the row's key.
+fn moved_values_lost(
+    table: &str,
+    columns: &[String],
+    rows: &[Vec<String>],
+    after_conn: &Connection,
+) -> Vec<String> {
+    let mut lost = Vec::new();
+    for (moved_table, column, key_column) in MOVED_TO_RIDE_SOURCES {
+        if moved_table != table {
+            continue;
+        }
+        let (Some(at), Some(key_at)) = (
+            columns.iter().position(|c| c == column),
+            columns.iter().position(|c| c == key_column),
+        ) else {
+            continue;
+        };
+        let text = |cell: &str| {
+            cell.strip_prefix("Text(\"")
+                .and_then(|rest| rest.strip_suffix("\")"))
+                .map(str::to_owned)
+        };
+        for row in rows {
+            let Some(value) = text(&row[at]) else {
+                continue;
+            };
+            let key = text(&row[key_at]).expect("a text key");
+            let held: bool = after_conn
+                .query_row(
+                    "SELECT EXISTS (SELECT 1 FROM ride_sources
+                     WHERE activity_id = ?1 AND kind = 'intervals' AND upstream_ref = ?2)",
+                    [&key, &value],
+                    |r| r.get(0),
+                )
+                .expect("read ride_sources");
+            if !held {
+                lost.push(format!(
+                    "{table}.{column}: {value} of {key} is held by no source"
+                ));
+            }
+        }
+    }
+    lost
+}
+
 /// What the library held that the opened database no longer reads as it did.
 fn rows_lost(
     before: Vec<(String, Vec<String>, Vec<Vec<String>>)>,
@@ -180,7 +240,16 @@ fn rows_lost(
             .filter(|c| kept.contains(c))
             .cloned()
             .collect();
-        let dropped: Vec<&String> = columns.iter().filter(|c| !kept.contains(c)).collect();
+        lost.extend(moved_values_lost(&table, &columns, &rows, after_conn));
+        let dropped: Vec<&String> = columns
+            .iter()
+            .filter(|c| !kept.contains(c))
+            .filter(|c| {
+                !MOVED_TO_RIDE_SOURCES
+                    .iter()
+                    .any(|(t, column, _)| *t == table && column == c)
+            })
+            .collect();
         if !dropped.is_empty() {
             lost.push(format!("{table}: columns {dropped:?} are gone"));
         }
@@ -568,6 +637,74 @@ fn seed_wellness(conn: &Connection) {
     }
 }
 
+/// Each group of a wellness day with the values it covers. A released build
+/// wrote intervals.icu's days only, so a group names intervals.icu exactly
+/// where one of its values is set.
+const GROUPS: &[(&str, &str)] = &[
+    (
+        "load_from",
+        "ctl IS NOT NULL OR atl IS NOT NULL OR ramp_rate IS NOT NULL",
+    ),
+    ("hrv_from", "hrv IS NOT NULL"),
+    ("resting_hr_from", "resting_hr IS NOT NULL"),
+    (
+        "sleep_from",
+        "sleep_secs IS NOT NULL OR sleep_score IS NOT NULL",
+    ),
+    ("weight_from", "weight IS NOT NULL"),
+    (
+        "self_report_from",
+        "soreness IS NOT NULL OR fatigue IS NOT NULL OR stress IS NOT NULL \
+         OR mood IS NOT NULL OR motivation IS NOT NULL",
+    ),
+];
+
+/// Each way the upgraded file falls short of holding a released day as
+/// intervals.icu's: a day with no row in its table, a group not naming it where
+/// a value is set or naming it where none is, and a resolve still owed.
+fn served_twin_gaps(conn: &Connection) -> Vec<String> {
+    let mut gaps = Vec::new();
+    let missing: Vec<String> = conn
+        .prepare(
+            "SELECT date FROM wellness
+              WHERE date NOT IN (SELECT date FROM wellness_intervals) ORDER BY date",
+        )
+        .expect("read the twins")
+        .query_map([], |r| r.get(0))
+        .expect("query the twins")
+        .collect::<Result<_, _>>()
+        .expect("twin dates");
+    gaps.extend(
+        missing
+            .iter()
+            .map(|d| format!("wellness {d}: no intervals.icu row")),
+    );
+    for (column, holds) in GROUPS {
+        let wrong: Vec<String> = conn
+            .prepare(&format!(
+                "SELECT date FROM wellness
+                  WHERE ({holds}) IS NOT ({column} IS 'intervals') ORDER BY date"
+            ))
+            .expect("read the groups")
+            .query_map([], |r| r.get(0))
+            .expect("query the groups")
+            .collect::<Result<_, _>>()
+            .expect("group dates");
+        gaps.extend(wrong.iter().map(|d| format!("wellness {d}.{column}")));
+    }
+    let pending: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM schema_info WHERE key = 'wellness_resolve_pending'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("read the pending flag");
+    if pending != 0 {
+        gaps.push("the resolve is still owed after the first open".to_string());
+    }
+    gaps
+}
+
 /// Scenario: a wellness day written under the schema a release's install
 /// carries, opened by this build, which rebuilds or rewrites the table on the
 /// way. The day's values are what the seed wrote, and a second open changes
@@ -602,6 +739,12 @@ fn wellness_days_keep_every_value_through_the_upgrade_from_each_release() {
             lost.is_empty(),
             "upgrading the {name} install changed what the athlete had:\n{}",
             lost.join("\n")
+        );
+        let twins = served_twin_gaps(&upgraded);
+        assert!(
+            twins.is_empty(),
+            "upgrading the {name} install did not file every day as intervals.icu's:\n{}",
+            twins.join("\n")
         );
         drop(upgraded);
 
@@ -692,7 +835,7 @@ fn an_upgraded_release_library_holding_both_rows_of_a_garmin_ride_opens_with_one
     assert_eq!(held("gps_tracks", "activity_id", original), 1, "the track");
     let named: Option<String> = conn
         .query_row(
-            "SELECT intervals_id FROM activities WHERE id = ?1",
+            "SELECT upstream_ref FROM ride_sources WHERE activity_id = ?1 AND kind = 'intervals'",
             [original],
             |r| r.get(0),
         )

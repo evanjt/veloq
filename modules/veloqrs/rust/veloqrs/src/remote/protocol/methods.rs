@@ -1,4 +1,5 @@
 use super::*;
+use crate::remote::scope::Scope;
 
 /// Every method a linked browser may ask. `answer` and `answer_write`
 /// dispatch through it, the `link.hello` answer lists it and
@@ -13,7 +14,17 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkHello",
         result: "FfiLinkHelloAnswer",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(hello),
+    },
+    Method {
+        name: "link.unlink",
+        doc: "Removes the asking browser from the phone's linked devices, with its pairing, its imports and its exports. The connection stays up long enough to carry the answer, and any later request on it is refused as not linked. A browser the phone has not linked is refused.",
+        params: "FfiLinkNoAsk",
+        result: "FfiLinkWriteDone",
+        read: None,
+        scope: Scope::Read,
+        run: Run::Link(link_unlink),
     },
     Method {
         name: "sync.changes",
@@ -21,6 +32,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkChangesAsk",
         result: "FfiLinkChanges",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(sync_changes),
     },
     Method {
@@ -33,6 +45,7 @@ pub const METHODS: &[Method] = &[
             Domain::Series,
             Domain::Settings,
         ])),
+        scope: Scope::Read,
         run: Run::Read(feed_page),
     },
     Method {
@@ -41,6 +54,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkFeedTotalsAsk",
         result: "FfiFeedTotals",
         read: Some(Reading::held(&[Domain::Activities, Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(feed_totals),
     },
     Method {
@@ -49,6 +63,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkFeedLabelTotalsAsk",
         result: "FfiFeedLabelTotals",
         read: Some(Reading::held(&[Domain::Activities, Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(feed_label_totals),
     },
     Method {
@@ -57,6 +72,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkLabelList",
         read: Some(Reading::held(&[Domain::Activities])),
+        scope: Scope::Read,
         run: Run::Read(labels_list),
     },
     Method {
@@ -68,6 +84,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Settings, Domain::Wellness])
                 .clock(&["nowWallSeconds"]),
         ),
+        scope: Scope::Read,
         run: Run::Read(feed_summary),
     },
     Method {
@@ -80,6 +97,7 @@ pub const METHODS: &[Method] = &[
             Domain::Settings,
             Domain::Wellness,
         ])),
+        scope: Scope::Read,
         run: Run::Read(feed_sparklines),
     },
     Method {
@@ -93,6 +111,7 @@ pub const METHODS: &[Method] = &[
             Domain::Routes,
             Domain::Settings,
         ])),
+        scope: Scope::Read,
         run: Run::Read(feed_highlights),
     },
     Method {
@@ -101,6 +120,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiFeedFilterBounds",
         read: Some(Reading::held(&[Domain::Activities, Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(feed_filter_bounds),
     },
     Method {
@@ -111,6 +131,7 @@ pub const METHODS: &[Method] = &[
         read: Some(
             Reading::held(&[Domain::Activities, Domain::Settings]).item(Domain::Activities, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(activity_summary),
     },
     Method {
@@ -119,6 +140,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkActivityAsk",
         result: "FfiLinkActivityPreview",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(activity_preview),
     },
     Method {
@@ -135,6 +157,7 @@ pub const METHODS: &[Method] = &[
             ])
             .item(Domain::Activities, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(activity_detail),
     },
     Method {
@@ -147,6 +170,7 @@ pub const METHODS: &[Method] = &[
                 .item(Domain::Activities, "id")
                 .stored(),
         ),
+        scope: Scope::Read,
         run: Run::Read(activity_record),
     },
     Method {
@@ -159,6 +183,7 @@ pub const METHODS: &[Method] = &[
                 .item(Domain::Series, "id")
                 .stored(),
         ),
+        scope: Scope::Read,
         run: Run::Read(activity_streams),
     },
     Method {
@@ -171,6 +196,7 @@ pub const METHODS: &[Method] = &[
                 .item(Domain::Series, "id")
                 .stored(),
         ),
+        scope: Scope::Read,
         run: Run::Read(activity_range),
     },
     Method {
@@ -181,6 +207,7 @@ pub const METHODS: &[Method] = &[
         read: Some(
             Reading::held(&[Domain::Activities, Domain::Settings]).item(Domain::Activities, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(activity_neighbours),
     },
     Method {
@@ -191,6 +218,7 @@ pub const METHODS: &[Method] = &[
         read: Some(
             Reading::held(&[Domain::Activities, Domain::Series]).item(Domain::Activities, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(activity_intervals),
     },
     Method {
@@ -202,6 +230,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Sections, Domain::Settings])
                 .item(Domain::Activities, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(activity_sections),
     },
     Method {
@@ -213,6 +242,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Strength, Domain::Settings])
                 .item(Domain::Activities, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(activity_exercise_sets),
     },
     Method {
@@ -244,6 +274,7 @@ pub const METHODS: &[Method] = &[
                 "wellnessNewest",
             ]),
         ),
+        scope: Scope::Read,
         run: Run::Read(insights_data),
     },
     Method {
@@ -252,6 +283,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkPlannedEventsAsk",
         result: "FfiLinkPlannedEvents",
         read: Some(Reading::held(&[Domain::Calendar, Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(insights_planned_events),
     },
     Method {
@@ -269,6 +301,7 @@ pub const METHODS: &[Method] = &[
             ])
             .clock(&["nowWallSeconds"]),
         ),
+        scope: Scope::Read,
         run: Run::Read(calendar_screen),
     },
     Method {
@@ -277,6 +310,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkWorkoutSectionsAsk",
         result: "FfiLinkWorkoutSections",
         read: Some(Reading::held(&[Domain::Sections, Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(insights_workout_sections),
     },
     Method {
@@ -290,6 +324,7 @@ pub const METHODS: &[Method] = &[
             Domain::Routes,
             Domain::Settings,
         ])),
+        scope: Scope::Read,
         run: Run::Read(routes_screen),
     },
     Method {
@@ -306,6 +341,7 @@ pub const METHODS: &[Method] = &[
             ])
             .item(Domain::Routes, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(route_detail),
     },
     Method {
@@ -322,6 +358,7 @@ pub const METHODS: &[Method] = &[
             ])
             .item(Domain::Routes, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(route_performance),
     },
     Method {
@@ -338,6 +375,7 @@ pub const METHODS: &[Method] = &[
             ])
             .item(Domain::Routes, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(route_series),
     },
     Method {
@@ -354,6 +392,7 @@ pub const METHODS: &[Method] = &[
             ])
             .item(Domain::Routes, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(route_attempts),
     },
     Method {
@@ -370,6 +409,7 @@ pub const METHODS: &[Method] = &[
             ])
             .item(Domain::Routes, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(route_standing),
     },
     Method {
@@ -381,6 +421,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Sections, Domain::Settings])
                 .item(Domain::Sections, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(section_detail),
     },
     Method {
@@ -392,6 +433,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Sections, Domain::Settings])
                 .item(Domain::Sections, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(section_performance),
     },
     Method {
@@ -408,6 +450,7 @@ pub const METHODS: &[Method] = &[
             ])
             .item(Domain::Sections, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(section_series),
     },
     Method {
@@ -419,6 +462,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Sections, Domain::Settings])
                 .item(Domain::Sections, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(section_standing),
     },
     Method {
@@ -430,6 +474,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Sections, Domain::Settings])
                 .item(Domain::Sections, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(section_history),
     },
     Method {
@@ -446,6 +491,7 @@ pub const METHODS: &[Method] = &[
             ])
             .item(Domain::Sections, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(section_extension_track),
     },
     Method {
@@ -457,6 +503,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Sections, Domain::Settings])
                 .item(Domain::Sections, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(section_excluded),
     },
     Method {
@@ -465,6 +512,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiRetiredMapData",
         read: Some(Reading::held(&[Domain::Sections, Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(sections_retired),
     },
     Method {
@@ -473,6 +521,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkNamedCorridors",
         read: Some(Reading::held(&[Domain::Sections, Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(sections_names),
     },
     Method {
@@ -489,6 +538,7 @@ pub const METHODS: &[Method] = &[
                 "windows.nowWallSeconds",
             ]),
         ),
+        scope: Scope::Read,
         run: Run::Read(fitness_screen),
     },
     Method {
@@ -497,6 +547,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkWellnessAsk",
         result: "FfiWellnessDays",
         read: Some(Reading::held(&[Domain::Wellness, Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(fitness_wellness),
     },
     Method {
@@ -509,6 +560,7 @@ pub const METHODS: &[Method] = &[
             Domain::Wellness,
             Domain::Settings,
         ])),
+        scope: Scope::Read,
         run: Run::Read(fitness_loads),
     },
     Method {
@@ -517,6 +569,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkPeriodsAsk",
         result: "FfiLinkPeriods",
         read: Some(Reading::held(&[Domain::Activities, Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(periods::fitness_periods),
     },
     Method {
@@ -525,6 +578,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkTotalsAsk",
         result: "FfiLinkTotals",
         read: Some(Reading::held(&[Domain::Activities, Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(fitness_totals),
     },
     Method {
@@ -533,6 +587,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkActivitiesAsk",
         result: "FfiLinkActivityColumns",
         read: Some(Reading::held(&[Domain::Activities, Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(fitness_activities),
     },
     Method {
@@ -541,6 +596,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkZonesAsk",
         result: "FfiZoneDistribution",
         read: Some(Reading::held(&[Domain::Activities, Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(fitness_zones),
     },
     Method {
@@ -549,6 +605,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkZoneSeriesAsk",
         result: "FfiZoneSeries",
         read: Some(Reading::held(&[Domain::Activities, Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(fitness_zone_series),
     },
     Method {
@@ -562,6 +619,7 @@ pub const METHODS: &[Method] = &[
             Domain::Settings,
             Domain::Wellness,
         ])),
+        scope: Scope::Read,
         run: Run::Read(fitness_power_curve),
     },
     Method {
@@ -575,6 +633,7 @@ pub const METHODS: &[Method] = &[
             Domain::Settings,
             Domain::Wellness,
         ])),
+        scope: Scope::Read,
         run: Run::Read(fitness_pace_curve),
     },
     Method {
@@ -588,6 +647,7 @@ pub const METHODS: &[Method] = &[
             Domain::Settings,
             Domain::Wellness,
         ])),
+        scope: Scope::Read,
         run: Run::Read(fitness_hr_curve),
     },
     Method {
@@ -601,6 +661,7 @@ pub const METHODS: &[Method] = &[
             Domain::Settings,
             Domain::Wellness,
         ])),
+        scope: Scope::Read,
         run: Run::Read(fitness_curve_set),
     },
     Method {
@@ -613,6 +674,7 @@ pub const METHODS: &[Method] = &[
             Domain::Series,
             Domain::Settings,
         ])),
+        scope: Scope::Read,
         run: Run::Read(compare_series),
     },
     Method {
@@ -626,6 +688,7 @@ pub const METHODS: &[Method] = &[
             Domain::Settings,
             Domain::Wellness,
         ])),
+        scope: Scope::Read,
         run: Run::Read(compare_curves),
     },
     Method {
@@ -639,6 +702,7 @@ pub const METHODS: &[Method] = &[
             Domain::Settings,
             Domain::Wellness,
         ])),
+        scope: Scope::Read,
         run: Run::Read(fitness_best_efforts),
     },
     Method {
@@ -650,6 +714,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Strength, Domain::Settings])
                 .clock(&["nowWallSeconds"]),
         ),
+        scope: Scope::Read,
         run: Run::Read(strength_screen),
     },
     Method {
@@ -658,6 +723,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkExerciseAsk",
         result: "FfiLinkExerciseDetail",
         read: Some(Reading::held(&[Domain::Strength, Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(strength_exercise),
     },
     Method {
@@ -666,6 +732,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkExerciseIndex",
         read: Some(Reading::held(&[Domain::Strength, Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(strength_exercises),
     },
     Method {
@@ -677,6 +744,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Strength, Domain::Settings])
                 .item(Domain::Activities, "activityId"),
         ),
+        scope: Scope::Read,
         run: Run::Read(strength_muscle),
     },
     Method {
@@ -685,6 +753,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkPickerAsk",
         result: "FfiLinkExercisePicker",
         read: Some(Reading::held(&[Domain::Strength, Domain::Settings]).clock(&["nowWallSeconds"])),
+        scope: Scope::Read,
         run: Run::Read(strength_picker),
     },
     Method {
@@ -693,6 +762,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkLastTimeAsk",
         result: "FfiLinkLastTimeAnswer",
         read: Some(Reading::held(&[Domain::Strength, Domain::Settings]).clock(&["nowWallSeconds"])),
+        scope: Scope::Read,
         run: Run::Read(strength_last_time),
     },
     Method {
@@ -704,6 +774,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Strength, Domain::Settings])
                 .clock(&["nowWallSeconds"]),
         ),
+        scope: Scope::Read,
         run: Run::Read(strength_groups),
     },
     Method {
@@ -712,6 +783,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkWorkouts",
         read: Some(Reading::held(&[Domain::Strength, Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(strength_workouts),
     },
     Method {
@@ -722,6 +794,7 @@ pub const METHODS: &[Method] = &[
         read: Some(
             Reading::held(&[Domain::Strength, Domain::Settings]).item(Domain::Strength, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(strength_workout),
     },
     Method {
@@ -730,23 +803,26 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkLiveAnswer",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(strength_live),
     },
     Method {
         name: "recordings.list",
-        doc: "The recordings the signed-in athlete may see, newest first.",
+        doc: "Every recording in the library, newest first.",
         params: "FfiLinkRecordingsAsk",
         result: "FfiLinkRecordingsAnswer",
         read: Some(Reading::LIVE),
-        run: Run::ReadAs(recordings_list),
+        scope: Scope::Read,
+        run: Run::Read(recordings_list),
     },
     Method {
         name: "recordings.get",
-        doc: "One recording by id, or none when it is absent or held by another athlete.",
+        doc: "One recording by id, or none when the library holds no such recording.",
         params: "FfiLinkRecordingAsk",
         result: "FfiLinkRecordingAnswer",
         read: Some(Reading::LIVE),
-        run: Run::ReadAs(recordings_get),
+        scope: Scope::Read,
+        run: Run::Read(recordings_get),
     },
     Method {
         name: "map.screen",
@@ -758,6 +834,7 @@ pub const METHODS: &[Method] = &[
             Domain::Settings,
             Domain::Sections,
         ])),
+        scope: Scope::Read,
         run: Run::Read(map_screen),
     },
     Method {
@@ -766,6 +843,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkGeoText",
         read: Some(Reading::held(&[Domain::Activities, Domain::Routes])),
+        scope: Scope::Read,
         run: Run::Read(geo_route_lines),
     },
     Method {
@@ -778,6 +856,7 @@ pub const METHODS: &[Method] = &[
             Domain::Series,
             Domain::Settings,
         ])),
+        scope: Scope::Read,
         run: Run::Read(geo_tracks),
     },
     Method {
@@ -786,6 +865,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkActivityAsk",
         result: "FfiLinkGeoText",
         read: Some(Reading::held(&[Domain::Activities, Domain::Series]).item(Domain::Series, "id")),
+        scope: Scope::Read,
         run: Run::Read(geo_track),
     },
     Method {
@@ -796,6 +876,7 @@ pub const METHODS: &[Method] = &[
         read: Some(
             Reading::held(&[Domain::Activities, Domain::Series]).item(Domain::Activities, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(export_activity_gpx),
     },
     Method {
@@ -806,6 +887,7 @@ pub const METHODS: &[Method] = &[
         read: Some(
             Reading::held(&[Domain::Activities, Domain::Series]).item(Domain::Activities, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(export_activity_fit),
     },
     Method {
@@ -817,6 +899,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Series, Domain::Routes])
                 .item(Domain::Routes, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(export_route_gpx),
     },
     Method {
@@ -828,6 +911,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Series, Domain::Routes])
                 .item(Domain::Routes, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(export_route_fit),
     },
     Method {
@@ -836,6 +920,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkCourseAsk",
         result: "FfiLinkGpxFile",
         read: Some(Reading::held(&[Domain::Sections]).item(Domain::Sections, "id")),
+        scope: Scope::Read,
         run: Run::Read(export_section_gpx),
     },
     Method {
@@ -844,6 +929,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkCourseAsk",
         result: "FfiLinkFitFile",
         read: Some(Reading::held(&[Domain::Sections]).item(Domain::Sections, "id")),
+        scope: Scope::Read,
         run: Run::Read(export_section_fit),
     },
     Method {
@@ -860,6 +946,7 @@ pub const METHODS: &[Method] = &[
             ])
             .item(Domain::Activities, "id"),
         ),
+        scope: Scope::Read,
         run: Run::Read(geo_activity_overlay),
     },
     Method {
@@ -868,6 +955,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkGeoText",
         read: Some(Reading::held(&[Domain::Sections])),
+        scope: Scope::Read,
         run: Run::Read(geo_sections),
     },
     Method {
@@ -879,6 +967,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Series, Domain::Routes])
                 .item(Domain::Routes, "groupId"),
         ),
+        scope: Scope::Read,
         run: Run::Read(geo_route),
     },
     Method {
@@ -890,6 +979,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Series, Domain::Routes])
                 .item(Domain::Routes, "groupId"),
         ),
+        scope: Scope::Read,
         run: Run::Read(geo_route_latest),
     },
     Method {
@@ -901,6 +991,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Series, Domain::Routes])
                 .item(Domain::Routes, "groupId"),
         ),
+        scope: Scope::Read,
         run: Run::Read(geo_route_attempts),
     },
     Method {
@@ -912,6 +1003,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Sections])
                 .item(Domain::Sections, "sectionId"),
         ),
+        scope: Scope::Read,
         run: Run::Read(geo_section),
     },
     Method {
@@ -923,6 +1015,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Sections])
                 .item(Domain::Sections, "sectionId"),
         ),
+        scope: Scope::Read,
         run: Run::Read(geo_section_version),
     },
     Method {
@@ -934,6 +1027,7 @@ pub const METHODS: &[Method] = &[
             Reading::held(&[Domain::Activities, Domain::Sections])
                 .item(Domain::Sections, "sectionId"),
         ),
+        scope: Scope::Read,
         run: Run::Read(geo_section_passes),
     },
     Method {
@@ -942,6 +1036,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNearbyAsk",
         result: "FfiLinkNearbyPlaces",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(nearby_places),
     },
     Method {
@@ -950,6 +1045,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkHeatmapTileAsk",
         result: "FfiLinkHeatmapTile",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(heatmap_tile),
     },
     Method {
@@ -958,6 +1054,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkHeatmapProgress",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(heatmap_progress),
     },
     Method {
@@ -966,6 +1063,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkHeatmapUnderPointAsk",
         result: "FfiActivitiesUnderPoint",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(heatmap_under_point),
     },
     Method {
@@ -974,6 +1072,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkSettingsAsk",
         result: "FfiLinkSettingsAnswer",
         read: Some(Reading::held(&[Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(settings_get),
     },
     Method {
@@ -982,6 +1081,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "AthleteProfile",
         read: Some(Reading::held(&[Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(settings_profile),
     },
     Method {
@@ -990,6 +1090,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkPreferences",
         read: Some(Reading::held(&[Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(settings_preferences),
     },
     Method {
@@ -998,6 +1099,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiThresholdsScreenData",
         read: Some(Reading::held(&[Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(settings_thresholds),
     },
     Method {
@@ -1006,6 +1108,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkThresholdHistoryAsk",
         result: "FfiThresholdHistory",
         read: Some(Reading::held(&[Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(settings_threshold_history),
     },
     Method {
@@ -1014,6 +1117,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiBackgroundJobsData",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(status_background_jobs),
     },
     Method {
@@ -1022,6 +1126,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiCacheScreenData",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(status_cache),
     },
     Method {
@@ -1030,6 +1135,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLibraryStatus",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(status_library),
     },
     Method {
@@ -1038,6 +1144,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiBackupScreenData",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(status_backup),
     },
     Method {
@@ -1046,6 +1153,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkDevicesAnswer",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::ReadAs(status_linked_devices),
     },
     Method {
@@ -1054,6 +1162,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkConnectionsAsk",
         result: "FfiLinkConnectionsAnswer",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::ReadAs(status_connections),
     },
     Method {
@@ -1062,6 +1171,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "LibraryCoverage",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(status_coverage),
     },
     Method {
@@ -1070,6 +1180,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiSyncStatus",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(status_sync),
     },
     Method {
@@ -1078,6 +1189,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkSectionRenameAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_rename),
     },
     Method {
@@ -1086,6 +1198,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNameRemoveAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Delete,
         run: Run::Write(section_remove_name),
     },
     Method {
@@ -1094,6 +1207,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkSectionLiftAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_set_lift),
     },
     Method {
@@ -1102,6 +1216,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkSectionAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_accept),
     },
     Method {
@@ -1110,6 +1225,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkSectionIdsAsk",
         result: "FfiLinkSectionsAccepted",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_accept_many),
     },
     Method {
@@ -1118,6 +1234,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkSectionsAccepted",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_accept_all),
     },
     Method {
@@ -1126,6 +1243,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkSectionIdsAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_unaccept),
     },
     Method {
@@ -1134,6 +1252,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkSectionAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_enable),
     },
     Method {
@@ -1142,6 +1261,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkSectionAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_disable),
     },
     Method {
@@ -1150,6 +1270,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkSectionIdsEnabledAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_set_enabled_many),
     },
     Method {
@@ -1158,6 +1279,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkSectionAsk",
         result: "FfiLinkSectionEdited",
         read: None,
+        scope: Scope::Delete,
         run: Run::Write(section_delete),
     },
     Method {
@@ -1166,6 +1288,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkExcludeAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_exclude_activity),
     },
     Method {
@@ -1174,6 +1297,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkExcludeAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_include_activity),
     },
     Method {
@@ -1182,6 +1306,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkLapAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_exclude_lap),
     },
     Method {
@@ -1190,6 +1315,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkLapAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_include_lap),
     },
     Method {
@@ -1198,6 +1324,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkSectionBoundsAsk",
         result: "FfiLinkSectionEdited",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_edit_bounds),
     },
     Method {
@@ -1206,6 +1333,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkSectionBoundsAsk",
         result: "FfiLinkBoundsPreview",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(section_bounds_preview),
     },
     Method {
@@ -1214,6 +1342,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkSectionCreateAsk",
         result: "FfiLinkSectionCreated",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_create),
     },
     Method {
@@ -1222,6 +1351,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkMergeAsk",
         result: "FfiLinkMergePreview",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(section_merge_preview),
     },
     Method {
@@ -1230,6 +1360,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkMergeAsk",
         result: "FfiMergeOutcome",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_merge),
     },
     Method {
@@ -1238,6 +1369,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkSectionAsk",
         result: "FfiLinkSectionEdited",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(section_restore),
     },
     Method {
@@ -1246,6 +1378,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkRouteRenameAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(route_rename),
     },
     Method {
@@ -1254,6 +1387,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkExcludeAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(route_exclude_activity),
     },
     Method {
@@ -1262,6 +1396,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkExcludeAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(route_include_activity),
     },
     Method {
@@ -1270,6 +1405,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkExcludeAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(route_set_reference),
     },
     Method {
@@ -1278,6 +1414,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkRouteAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(route_reset_reference),
     },
     Method {
@@ -1286,6 +1423,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkHeatmapHiddenAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(heatmap_set_hidden),
     },
     Method {
@@ -1294,6 +1432,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkHeatmapHiddenManyAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(heatmap_set_hidden_many),
     },
     Method {
@@ -1302,6 +1441,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkActivityEditAsk",
         result: "FfiActivityEdits",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(activity_set_edit),
     },
     Method {
@@ -1310,6 +1450,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkLabelsSetAsk",
         result: "FfiLinkLabelChanges",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(activity_set_labels),
     },
     Method {
@@ -1318,6 +1459,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkLabelRenameAsk",
         result: "FfiLinkLabelIds",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(labels_rename),
     },
     Method {
@@ -1326,6 +1468,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkLabelRemoveAsk",
         result: "FfiLinkLabelIds",
         read: None,
+        scope: Scope::Delete,
         run: Run::Write(labels_remove),
     },
     Method {
@@ -1334,6 +1477,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkReadyManyAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(activity_ready_many),
     },
     Method {
@@ -1342,6 +1486,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(activity_stop_ready_many),
     },
     Method {
@@ -1350,6 +1495,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkDetectionSettings",
         read: Some(Reading::held(&[Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(detection_settings),
     },
     Method {
@@ -1358,6 +1504,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkDetectionEnabledAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(detection_set_enabled),
     },
     Method {
@@ -1366,6 +1513,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkStrictness",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(detection_set_strictness),
     },
     Method {
@@ -1374,6 +1522,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiSectionConfig",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(detection_set_section_config),
     },
     Method {
@@ -1382,6 +1531,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkDetectionPreviewAreasAsk",
         result: "FfiLinkDetectionPreviewAreas",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(detection_preview_areas),
     },
     Method {
@@ -1390,6 +1540,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkDetectionPreviewPointAsk",
         result: "FfiLinkDetectionPreviewCurrent",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(detection_preview_current),
     },
     Method {
@@ -1398,6 +1549,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkDetectionPreviewProgress",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(detection_preview_progress),
     },
     Method {
@@ -1406,6 +1558,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkDetectionPreviewTaken",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(detection_preview_take),
     },
     Method {
@@ -1414,6 +1567,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkGroupingPreviewAsk",
         result: "FfiLinkGroupingPreview",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(detection_grouping_preview),
     },
     Method {
@@ -1422,6 +1576,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkDetectionPreviewStartAsk",
         result: "FfiLinkDetectionPreviewStarted",
         read: None,
+        scope: Scope::Edit,
         run: Run::Spool(detection_preview_start),
     },
     Method {
@@ -1430,6 +1585,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkDetectionPreviewCancelled",
         read: None,
+        scope: Scope::Edit,
         run: Run::Spool(detection_preview_cancel),
     },
     Method {
@@ -1438,6 +1594,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkSettingSetAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(settings_set),
     },
     Method {
@@ -1446,6 +1603,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkCalendarFetchAsk",
         result: "FfiLinkCalendarFetched",
         read: None,
+        scope: Scope::Edit,
         run: Run::Spool(calendar_fetch_window),
     },
     Method {
@@ -1454,6 +1612,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkThresholdAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(settings_set_threshold),
     },
     Method {
@@ -1462,6 +1621,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkZoneBoundsAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(settings_set_zones),
     },
     Method {
@@ -1470,6 +1630,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkSaveWorkoutAsk",
         result: "FfiLinkWorkoutSaved",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(strength_save_workout),
     },
     Method {
@@ -1478,6 +1639,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkWorkoutRenameAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(strength_rename_workout),
     },
     Method {
@@ -1486,6 +1648,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkWorkoutAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Delete,
         run: Run::Write(strength_delete_workout),
     },
     Method {
@@ -1494,6 +1657,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkRestoreWorkoutAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(strength_restore_workout),
     },
     Method {
@@ -1502,6 +1666,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkLiveEditAsk",
         result: "FfiLiveStrengthOutcome",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(strength_live_edit),
     },
     Method {
@@ -1510,6 +1675,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkCorrectSetsAsk",
         result: "FfiExerciseSession",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(strength_correct_sets),
     },
     Method {
@@ -1518,6 +1684,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkRevertSetsAsk",
         result: "FfiExerciseSession",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(strength_revert_sets),
     },
     Method {
@@ -1526,6 +1693,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkViewList",
         read: Some(Reading::held(&[Domain::Settings])),
+        scope: Scope::Read,
         run: Run::Read(views_list),
     },
     Method {
@@ -1534,6 +1702,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkViewSaveAsk",
         result: "FfiSavedViewSaved",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(views_save),
     },
     Method {
@@ -1542,6 +1711,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkViewRenameAsk",
         result: "FfiSavedView",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(views_rename),
     },
     Method {
@@ -1550,6 +1720,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkViewReorderAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(views_reorder),
     },
     Method {
@@ -1558,6 +1729,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkViewRemoveAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Edit,
         run: Run::Write(views_remove),
     },
     Method {
@@ -1566,6 +1738,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkImportBeginAsk",
         result: "FfiLinkImportBegun",
         read: None,
+        scope: Scope::Import,
         run: Run::Spool(import_begin),
     },
     Method {
@@ -1574,6 +1747,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkImportCheckAsk",
         result: "FfiLinkImportChecked",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(import_check),
     },
     Method {
@@ -1582,6 +1756,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkImportRef",
         result: "FfiLinkImportCommitted",
         read: None,
+        scope: Scope::Import,
         run: Run::Spool(import_commit),
     },
     Method {
@@ -1590,6 +1765,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkImportPreviewAsk",
         result: "FfiLinkImportPreview",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(import_preview),
     },
     Method {
@@ -1598,6 +1774,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkImportRef",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Import,
         run: Run::Spool(import_confirm),
     },
     Method {
@@ -1606,6 +1783,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkImportRef",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Import,
         run: Run::Spool(import_cancel),
     },
     Method {
@@ -1614,6 +1792,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Import,
         run: Run::Spool(import_stop),
     },
     Method {
@@ -1622,6 +1801,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkExportBeginAsk",
         result: "FfiLinkExportBegun",
         read: None,
+        scope: Scope::Read,
         run: Run::Spool(export_begin),
     },
     Method {
@@ -1630,6 +1810,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkExportBeginAsk",
         result: "FfiLinkExportEstimate",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(export_estimate),
     },
     Method {
@@ -1638,6 +1819,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkExportRef",
         result: "FfiLinkExportStatus",
         read: None,
+        scope: Scope::Read,
         run: Run::Spool(export_status),
     },
     Method {
@@ -1646,6 +1828,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkExportReadAsk",
         result: "FfiLinkExportBytes",
         read: None,
+        scope: Scope::Read,
         run: Run::SpoolRaw(export_read),
     },
     Method {
@@ -1654,6 +1837,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkExportRef",
         result: "FfiLinkWriteDone",
         read: None,
+        scope: Scope::Read,
         run: Run::Spool(export_done),
     },
     Method {
@@ -1662,6 +1846,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkImportRef",
         result: "FfiLinkImportStatus",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Read(import_status),
     },
     Method {
@@ -1670,6 +1855,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkGarminKeyAsk",
         result: "FfiLinkGarminAnswer",
         read: None,
+        scope: Scope::Edit,
         run: Run::Phone {
             kind: crate::remote::phone_ask::Kind::ConnectKey,
             writes: true,
@@ -1681,6 +1867,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkGarminAnswer",
         read: None,
+        scope: Scope::Edit,
         run: Run::Phone {
             kind: crate::remote::phone_ask::Kind::Disconnect,
             writes: true,
@@ -1692,6 +1879,7 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "FfiLinkGarminAnswer",
         read: Some(Reading::LIVE),
+        scope: Scope::Read,
         run: Run::Phone {
             kind: crate::remote::phone_ask::Kind::State,
             writes: false,

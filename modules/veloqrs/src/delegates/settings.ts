@@ -14,6 +14,7 @@ import type {
   FfiLayoutBlock,
   FfiLayoutChoice,
   FfiPurposeState,
+  FfiSyncErrorReason,
   ExportPrivacyPreview as FfiExportPrivacyPreview,
   GpxFile as FfiGpxFile,
   FitCourseFile as FfiFitCourseFile,
@@ -23,12 +24,18 @@ import type {
   FfiExperimentalExamples,
   FfiRecordScreenData,
   FfiBackgroundJobsData,
+  FfiProfileField,
+  FfiProfileFieldEntry,
   FfiThresholdField,
   FfiThresholdsScreenData,
   FfiZoneKind,
   FfiLibrarySourceEntry,
+  FfiLibraryState,
   FfiWellnessSource,
+  FfiSourceRemoval,
+  FfiWellnessConnectors,
   FfiSourceKind,
+  FfiSourceAdd,
   FfiSourceScheme,
   SummaryPrefs,
 } from '../generated/veloqrs';
@@ -54,6 +61,32 @@ export function setAthleteProfile(host: DelegateHost, json: string): void {
 export function getAthleteProfile(host: DelegateHost): AthleteProfile | null {
   if (!host.ready) return null;
   return host.timed('getAthleteProfile', () => host.engine.settings().getAthleteProfile()) ?? null;
+}
+
+/**
+ * Each profile field with what the athlete set and the sourced value that
+ * answers without it. Empty when the engine is not open.
+ */
+export function profileFields(host: DelegateHost): FfiProfileFieldEntry[] {
+  if (!host.ready) return [];
+  return host.timed('profileFields', () => host.engine.settings().profileFields());
+}
+
+/**
+ * Set the athlete's own value of a profile field, or clear it with `null` so
+ * the sourced value answers again. Throws when the engine refuses the value
+ * (a sex other than M or F, a birth date that is not a day or is in the
+ * future, a blank value) and when the engine is not open.
+ */
+export function setProfileField(
+  host: DelegateHost,
+  field: FfiProfileField,
+  value: string | null
+): void {
+  if (!host.ready) throw new Error('The engine is not open');
+  host.timed('setProfileField', () =>
+    host.engine.settings().setProfileField(field, value ?? undefined)
+  );
 }
 
 export function setSportSettings(host: DelegateHost, json: string): void {
@@ -104,32 +137,81 @@ export function getLibrarySources(host: DelegateHost): FfiLibrarySourceEntry[] |
   return host.timed('getLibrarySources', () => host.engine.settings().librarySources());
 }
 
+/** What the connected sources say together: which failed and why, and when the earliest paused one resumes. Undefined while the engine is closed. */
+export function getLibraryState(host: DelegateHost): FfiLibraryState | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getLibraryState', () => host.engine.settings().libraryState());
+}
+
 /** Whether a connected source serves wellness, and which, or undefined while the engine is closed. */
 export function getWellnessSource(host: DelegateHost): FfiWellnessSource | undefined {
   if (!host.ready) return undefined;
   return host.timed('getWellnessSource', () => host.engine.settings().wellnessSource());
 }
 
+/** The connected connectors that serve wellness in the athlete's order, and the one chosen alone, or undefined while the engine is closed. */
+export function wellnessConnectors(host: DelegateHost): FfiWellnessConnectors | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('wellnessConnectors', () => host.engine.settings().wellnessConnectors());
+}
+
+/**
+ * Store the connector order and the connector wellness comes from alone, none to let the order
+ * decide. The engine resolves every wellness day again on a blocking thread, so the promise ends
+ * when that is done. Throws when the engine is not open.
+ */
+export function setWellnessConnectors(
+  host: DelegateHost,
+  order: FfiSourceKind[],
+  exclusive: FfiSourceKind | undefined
+): Promise<void> {
+  if (!host.ready) return Promise.reject(new Error('The engine is not open'));
+  return host.timedAsync('setWellnessConnectors', () =>
+    host.engine.settings().setWellnessConnectors(order, exclusive)
+  );
+}
+
 /**
  * Connect a source to the library, or say again how it signs in. A removed one
- * is connected again on the same row. Throws when the engine is not open.
+ * is connected again on the same row. A different account than the source held
+ * replaces it, and the answer says how many rides the first account leaves.
+ * Throws when the engine is not open.
  */
 export function addLibrarySource(
   host: DelegateHost,
   kind: FfiSourceKind,
   scheme: FfiSourceScheme | null,
   accountRef: string | null
-): boolean {
+): FfiSourceAdd {
   if (!host.ready) throw new Error('The engine is not open');
   return host.timed('addLibrarySource', () =>
     host.engine.settings().addLibrarySource(kind, scheme ?? undefined, accountRef ?? undefined)
   );
 }
 
-/** Disconnect a source; every row it brought stays. Throws when the engine is not open. */
-export function removeLibrarySource(host: DelegateHost, kind: FfiSourceKind): boolean {
+/**
+ * Disconnect a source, stopping its run and forgetting the credential the engine
+ * holds; every row it brought stays. The answer says whether a connected source
+ * went, how many rides it left with no connected holder and which kinds are still
+ * connected. Throws when the engine is not open.
+ */
+export function removeLibrarySource(host: DelegateHost, kind: FfiSourceKind): FfiSourceRemoval {
   if (!host.ready) throw new Error('The engine is not open');
   return host.timed('removeLibrarySource', () => host.engine.settings().removeLibrarySource(kind));
+}
+
+/**
+ * Stamp a source the phone's own health store feeds: no reason is a read that ran
+ * to its end, a reason is one that failed. The engine refuses a source it pulls.
+ * Throws when the engine is not open.
+ */
+export function stampSource(
+  host: DelegateHost,
+  kind: FfiSourceKind,
+  reason: FfiSyncErrorReason | null
+): void {
+  if (!host.ready) throw new Error('The engine is not open');
+  host.timed('stampSource', () => host.engine.settings().stampSource(kind, reason ?? undefined));
 }
 
 /**
@@ -457,18 +539,6 @@ export function setNotificationTemplates(
   }
 }
 
-/** Set the window and evict what now falls outside it. */
-export function setStreamRetentionDays(host: DelegateHost, days: number): void {
-  host.write('setStreamRetentionDays', () => {
-    try {
-      host.engine.settings().setStreamRetentionDays(days);
-    } catch {
-      // A failed write leaves the previous window in force, which is the safe
-      // side: nothing is evicted that the athlete did not ask to evict.
-    }
-  });
-}
-
 export function deleteSetting(host: DelegateHost, key: string): void {
   host.write('deleteSetting', () => {
     try {
@@ -476,5 +546,12 @@ export function deleteSetting(host: DelegateHost, key: string): void {
     } catch {
       // Settings delete failed - non-critical
     }
+  });
+}
+
+/** Let the export home go: the marker, the radius and any held home, so the export trim is off. */
+export function disregardExportHome(host: DelegateHost): void {
+  host.write('disregardExportHome', () => {
+    host.engine.settings().disregardExportHome();
   });
 }

@@ -32,6 +32,7 @@ import { openThresholdEditor } from '../lib/thresholdEditorSheet';
 import { formatZoneEdges, readZoneEntry, zoneTableCells } from '../lib/zoneEntry';
 import { InfoButton } from '@/shared/ui/InfoButton';
 import { SettingsCard } from './SettingsCard';
+import { ProfileSection } from './ProfileSection';
 
 const PROFILE = 'profile';
 
@@ -39,6 +40,7 @@ function sportTitle(t: TFunction, sport: string): string {
   if (sport === PROFILE) return t('thresholds.profile');
   if (sport === 'Ride') return t('thresholds.cycling');
   if (sport === 'Run') return t('thresholds.running');
+  if (sport === 'Swim') return t('thresholds.swimming');
   return sport;
 }
 
@@ -57,17 +59,18 @@ function FigureRow({ sport, figure, today, save }: FigureRowProps) {
   const isMetric = useMetricSystem();
   const testID = `threshold-${sport}-${FfiThresholdField[figure.field]}`;
   const label = figureLabel(t, sport, figure.field);
-  const value = figureValueText(t, figure, isMetric);
+  const swim = sport === 'Swim';
+  const value = figureValueText(t, figure, isMetric, swim);
   const source = figureSource(t, figure);
   const note = { color: isDark ? darkColors.textSecondary : colors.textSecondary };
 
   const open = () =>
     void openThresholdEditor({
       label,
-      unit: fieldUnit(t, figure.field, isMetric),
-      initial: effectiveText(figure, isMetric),
+      unit: fieldUnit(t, figure.field, isMetric, swim),
+      initial: effectiveText(figure, isMetric, swim),
       initialDay: today,
-      hint: figureHint(t, figure, isMetric),
+      hint: figureHint(t, figure, isMetric, swim),
       keyboardType: isPace(figure.field) ? 'numbers-and-punctuation' : 'decimal-pad',
       save: (text, day) => save(figure, text, day),
     });
@@ -103,19 +106,24 @@ interface ZoneSpec {
 
 /**
  * The zone lists a sport's card edits, power, heart rate, then pace for a
- * sport judged by it. The enums are
+ * sport judged by it. The engine sends no power zones for a sport measured
+ * without power, so no power list is offered for it. The enums are
  * read when the screen renders rather than when the module loads, so a screen
  * that imports this one under a partial engine mock still loads.
  */
 function zonesOf(sport: FfiSportThresholds): ZoneSpec[] {
   const pace = sport.paceZones;
   return [
-    {
-      sport: sport.sport,
-      kind: FfiZoneKind.Power,
-      upper: sport.powerZones,
-      source: sport.powerZoneSource,
-    },
+    ...(sport.powerZones.length > 0
+      ? [
+          {
+            sport: sport.sport,
+            kind: FfiZoneKind.Power,
+            upper: sport.powerZones,
+            source: sport.powerZoneSource,
+          },
+        ]
+      : []),
     {
       sport: sport.sport,
       kind: FfiZoneKind.HeartRate,
@@ -231,12 +239,20 @@ interface Draft {
   errors: Record<string, string>;
 }
 
+/** The fitness and fatigue days are read by the engine and not entered on this screen. */
+function isDaysField(field: FfiThresholdField): boolean {
+  return field === FfiThresholdField.FitnessDays || field === FfiThresholdField.FatigueDays;
+}
+
 /** The athlete's own figures first, then each sport's. */
 function groupsOf(data: {
   profile: FfiThresholdFigure[];
   sports: { sport: string; figures: FfiThresholdFigure[] }[];
 }) {
-  return [{ sport: PROFILE, figures: data.profile }, ...data.sports];
+  return [
+    { sport: PROFILE, figures: data.profile.filter((f) => !isDaysField(f.field)) },
+    ...data.sports,
+  ];
 }
 
 const NO_DRAFT: Draft = { texts: {}, errors: {} };
@@ -355,7 +371,7 @@ export function AthleteThresholds() {
     text: string,
     dayText: string
   ): Promise<ThresholdSaveOutcome> => {
-    const entry = readFigureEntry(figure, text, isMetric);
+    const entry = readFigureEntry(figure, text, isMetric, sport === 'Swim');
     if (entry.kind === 'invalid') {
       const reason = t(isPace(figure.field) ? 'thresholds.invalidPace' : 'thresholds.invalid');
       return { saved: false, field: 'value', reason };
@@ -437,6 +453,10 @@ export function AthleteThresholds() {
           ].join('\n\n')}
         />
       </View>
+      <ProfileSection
+        days={data.profile.filter((f) => isDaysField(f.field))}
+        setFigure={setFigure}
+      />
       {groupsOf(data).map((sport) => (
         <SportThresholds
           key={sport.sport}

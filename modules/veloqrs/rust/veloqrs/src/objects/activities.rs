@@ -1,4 +1,4 @@
-use super::error::{VeloqError, with_engine, with_reader};
+use crate::error::{VeloqError, with_engine, with_reader};
 use crate::persistence::sections::conditioning;
 use std::sync::Arc;
 
@@ -120,36 +120,46 @@ impl ActivityManager {
     }
 
     /// Store the recording atomically; detection sees it only after commit.
+    /// Answers the key the ride is stored under, which the recording names.
     ///
     /// The track is read from the FIT the save wrote, on the worker, so it
     /// never crosses the bridge and the launch replay of a failed write reads
     /// the same file the save did. `None` is a manual entry, which has no file
     /// and gets a row with no track. A FIT that cannot be read fails the save
     /// rather than storing a ride with no track.
+    ///
+    /// A ride another source already stored, such as a Garmin push, gets no
+    /// row of its own: the phone joins that row, its file is linked to it, and
+    /// the answer is that row's key.
     async fn save_provisional(
         &self,
         activity_id: String,
         fit_path: Option<String>,
         body: crate::FfiActivityBody,
-    ) -> Result<(), VeloqError> {
+    ) -> Result<String, VeloqError> {
         // Taken at the call, not when the worker runs: a restore or an account
         // switch can reopen the engine before the worker is scheduled.
         let install = crate::persistence::engine_install();
         run_provisional_worker(move || {
-            let (coords, body) = match fit_path {
+            let (coords, body, laps) = match fit_path {
                 Some(path) => {
-                    let recording = fit_recording(&path)?;
+                    let data = fit_bytes(&path)?;
+                    if let Some(row) = join_stored_ride(install, &activity_id, &data)? {
+                        return Ok(row);
+                    }
+                    let recording = fit_recording(&data)?;
                     let body = with_session_totals(body, &recording)?;
                     let coords = recording
                         .track
                         .iter()
                         .flat_map(|p| [p.latitude, p.longitude])
                         .collect();
-                    (coords, body)
+                    (coords, body, file_laps(&data))
                 }
-                None => (Vec::new(), body),
+                None => (Vec::new(), body, None),
             };
-            save_provisional_for(install, &activity_id, coords, &body)
+            save_provisional_for(install, &activity_id, coords, &body, laps)?;
+            Ok(activity_id)
         })
         .await
     }
@@ -174,12 +184,10 @@ impl ActivityManager {
         newest: String,
     ) -> Result<Vec<crate::ffi::ActivitySportMapping>, VeloqError> {
         with_reader(|conn| {
-            let athlete_id = crate::persistence::settings::setting_from(
+            let athlete_id = crate::persistence::library::identity::account_of(
                 conn,
-                crate::persistence::settings_keys::ATHLETE_ID,
-            )
-            .ok()
-            .flatten();
+                crate::persistence::library::sources::FfiSourceKind::Intervals,
+            );
             athlete_id
                 .map(|id| {
                     crate::persistence::activities::pooled::gps_fetch_candidates(
@@ -194,12 +202,10 @@ impl ActivityManager {
     /// each with its stored name. Empty when no athlete is set.
     fn get_given_up_tracks(&self) -> Result<crate::FfiGivenUpTracks, VeloqError> {
         with_reader(|conn| {
-            let athlete_id = crate::persistence::settings::setting_from(
+            let athlete_id = crate::persistence::library::identity::account_of(
                 conn,
-                crate::persistence::settings_keys::ATHLETE_ID,
-            )
-            .ok()
-            .flatten();
+                crate::persistence::library::sources::FfiSourceKind::Intervals,
+            );
             athlete_id
                 .map(|id| crate::persistence::activities::pooled::given_up_tracks(conn, &id))
                 .unwrap_or_default()
@@ -659,51 +665,138 @@ impl ActivityManager {
 pub(crate) static PROVISIONAL_BUSY_RETRIES: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
-/// What a recording's FIT holds: its track and its session totals.
+/// The bytes of a recording's FIT.
 ///
 /// The app names the file by its documents-directory URI, so the scheme is
 /// dropped before it is opened.
-fn fit_recording(path: &str) -> Result<crate::fit::FitRecording, VeloqError> {
+fn fit_bytes(path: &str) -> Result<Vec<u8>, VeloqError> {
     let path = crate::net::transport::strip_file_scheme(path);
-    let data = std::fs::read(path)
-        .map_err(|e| VeloqError::database(format!("the recording's FIT could not be read: {e}")))?;
-    crate::fit::parse_fit_recording(&data)
-        .map_err(|e| VeloqError::database(format!("the recording's FIT could not be parsed: {e}")))
+    std::fs::read(path)
+        .map_err(|e| VeloqError::database(format!("the recording's FIT could not be read: {e}")))
 }
 
-/// The body with the elapsed time and top speed the ride's FIT records.
+/// The row of another source that holds the ride the recording under the key
+/// `activity_id` saved as `fit`, once the phone has joined it: the phone is
+/// recorded as one of the row's sources and the file is linked to it, which
+/// keeps the fuller original and supplies a track and series the row lacks.
 ///
-/// The app knows the moving time it saved and writes it; the wall-clock span,
-/// pauses included, and the top speed are the file's. A ride that never
-/// uploads keeps this row for good, so the row takes them from the file
-/// rather than from a figure the app would have to carry alongside it.
+/// `None` leaves the save to store the recording's own row: the door found no
+/// row of the ride, the key names no recording, the key already holds the
+/// ride from an earlier save, or a finished strength session holds the key,
+/// whose sets are stored under it before the save.
+fn join_stored_ride(
+    install: u64,
+    activity_id: &str,
+    fit: &[u8],
+) -> Result<Option<String>, VeloqError> {
+    use crate::net::garmin::ingest::{link_to_row, place_file, prepare_file};
+    use crate::persistence::ride_door::Placed;
+    use crate::persistence::ride_sources::PHONE;
+
+    let Some(recording_id) = crate::persistence::recordings::recording_id_of(activity_id) else {
+        return Ok(None);
+    };
+    let prepared = prepare_file(activity_id, fit);
+    let joined = crate::persistence::with_persistent_engine_for(install, |engine| {
+        if engine.has_stored_activity(activity_id)
+            || crate::persistence::strength_sessions::claims(&engine.db, activity_id)
+                .map_err(|e| VeloqError::database(e.to_string()))?
+        {
+            return Ok(None);
+        }
+        let row = match place_file(engine, &prepared, PHONE, recording_id, &[]) {
+            Placed::Held(row) | Placed::Declared(row) | Placed::Same(row) if row != activity_id => {
+                row
+            }
+            _ => return Ok(None),
+        };
+        let source = crate::persistence::recordings::RECORDING_SOURCE;
+        link_to_row(engine, &row, source, fit, &prepared, (PHONE, recording_id))
+            .map_err(|e| VeloqError::database(e.to_string()))?;
+        Ok(Some(row))
+    });
+    match joined {
+        Some(joined) => joined,
+        None if crate::persistence::engine_install() != install => Err(VeloqError::database(
+            "the library changed before the recording was saved",
+        )),
+        None => Err(VeloqError::NotInitialized),
+    }
+}
+
+/// What a recording's FIT holds: its track and its session totals.
+fn fit_recording(data: &[u8]) -> Result<crate::fit::FitRecording, VeloqError> {
+    let parse_error =
+        |e| VeloqError::database(format!("the recording's FIT could not be parsed: {e}"));
+    let mut recording = crate::fit::parse_fit_recording(data).map_err(parse_error)?;
+    recording.totals = crate::fit::parse_fit_activity(data)
+        .map_err(parse_error)?
+        .totals;
+    Ok(recording)
+}
+
+/// The laps a recording's FIT holds, as the interval body a file import
+/// stores them in, with the file's sample count. `None` for a file with fewer
+/// than two laps. A file whose activity does not decode stores no laps; its
+/// track and totals are still saved from the same bytes.
+fn file_laps(data: &[u8]) -> Option<(String, u32)> {
+    let activity = crate::fit::parse_fit_activity(data).ok()?;
+    let body = crate::persistence::intervals::lap_body(&activity)?;
+    Some((
+        body,
+        u32::try_from(activity.samples.len()).unwrap_or(u32::MAX),
+    ))
+}
+
+/// The body with the session figures the ride's FIT records.
+///
+/// The elapsed time, moving time, distance, ascent, average heart rate and top
+/// speed are the file's. A ride that never uploads keeps this row for good, so
+/// the row takes them from the file by the engine's own rules rather than from
+/// figures the app would have to sum alongside it. A figure the file does not
+/// carry leaves the body's own.
 fn with_session_totals(
     mut body: crate::FfiActivityBody,
     recording: &crate::fit::FitRecording,
 ) -> Result<crate::FfiActivityBody, VeloqError> {
-    if recording.elapsed_seconds.is_none() && recording.max_speed.is_none() {
+    let totals = &recording.totals;
+    let figures = [
+        ("elapsed_time", recording.elapsed_seconds.map(f64::round)),
+        ("max_speed", recording.max_speed),
+        ("moving_time", totals.moving_secs.map(f64::round)),
+        ("distance", totals.distance),
+        ("total_elevation_gain", totals.ascent),
+        ("average_heartrate", totals.avg_heart_rate),
+    ];
+    if figures.iter().all(|(_, value)| value.is_none()) {
         return Ok(body);
     }
     let mut raw: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&body.raw)
         .map_err(|e| {
             VeloqError::database(format!("the provisional body is not a JSON object: {e}"))
         })?;
-    if let Some(elapsed) = recording.elapsed_seconds {
-        raw.insert("elapsed_time".into(), (elapsed.round() as i64).into());
-    }
-    if let Some(speed) = recording.max_speed {
-        raw.insert("max_speed".into(), speed.into());
+    for (key, value) in figures {
+        let Some(value) = value else { continue };
+        let number = if value.fract() == 0.0 && matches!(key, "elapsed_time" | "moving_time") {
+            (value as i64).into()
+        } else {
+            value.into()
+        };
+        raw.insert(key.into(), number);
     }
     body.raw = serde_json::Value::Object(raw).to_string();
     Ok(body)
 }
 
 /// The provisional save, written into the library that was open at `install`.
+/// With `laps`, the file's interval body is stored in the same engine call as
+/// the row, so a busy retry repeats both.
 fn save_provisional_for(
     install: u64,
     activity_id: &str,
     coords: Vec<f64>,
     body: &crate::FfiActivityBody,
+    laps: Option<(String, u32)>,
 ) -> Result<(), VeloqError> {
     if !coords.len().is_multiple_of(2) {
         return Err(VeloqError::database(
@@ -721,9 +814,15 @@ fn save_provisional_for(
     let stored = loop {
         let result = crate::persistence::with_persistent_engine_for(install, |engine| {
             let existed = engine.get_activity_body(activity_id).is_some();
-            engine
+            let saved = engine
                 .try_save_provisional_activity(activity_id, &points, body)
-                .map(|()| !existed)
+                .and_then(|()| match &laps {
+                    Some((laps, file_records)) => {
+                        engine.store_file_laps(activity_id, laps, *file_records)
+                    }
+                    None => Ok(()),
+                });
+            saved.map(|()| !existed)
         });
         match result {
             Some(Ok(stored)) => break stored,
@@ -754,9 +853,9 @@ fn save_provisional_for(
     Ok(())
 }
 
-async fn run_provisional_worker(
-    work: impl FnOnce() -> Result<(), VeloqError> + Send + 'static,
-) -> Result<(), VeloqError> {
+async fn run_provisional_worker<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, VeloqError> + Send + 'static,
+) -> Result<T, VeloqError> {
     crate::runtime::ASYNC_RUNTIME
         .spawn_blocking(move || {
             pause_provisional_worker();
@@ -800,6 +899,31 @@ fn pause_provisional_worker() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Scenario: a ride is saved and never uploads, so its provisional row is
+    /// the only record of it, and the app's own body carries figures it
+    /// summed from its streams.
+    ///
+    /// Expected behaviour: moving time, distance, ascent and average heart
+    /// rate are the FIT session's, not the body's.
+    #[test]
+    fn the_provisional_row_takes_its_session_figures_from_the_fit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ride.fit");
+        std::fs::write(&path, crate::fit_synthetic::outdoor_ride().to_fit()).unwrap();
+        let recording = fit_recording(&fit_bytes(path.to_str().unwrap()).unwrap()).unwrap();
+        let body = crate::FfiActivityBody {
+            activity_id: "local-x".into(),
+            date: 1000.0,
+            raw: r#"{"id":"local-x","moving_time":999,"distance":1,"total_elevation_gain":500,"average_heartrate":99,"average_speed":1}"#.into(),
+        };
+        let body = with_session_totals(body, &recording).unwrap();
+        let raw: serde_json::Value = serde_json::from_str(&body.raw).unwrap();
+        assert_eq!(raw["moving_time"], 28);
+        assert_eq!(raw["distance"], 174.0);
+        assert_eq!(raw["total_elevation_gain"], 15.0);
+        assert_eq!(raw["average_heartrate"], 135.0);
+    }
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
@@ -1062,7 +1186,7 @@ mod tests {
             let _second = init_global_engine("provisional_second.db");
             assert_ne!(crate::persistence::engine_install(), started_against);
 
-            let saved = save_provisional_for(started_against, ID, track(), &body());
+            let saved = save_provisional_for(started_against, ID, track(), &body(), None);
 
             assert!(saved.is_err(), "a save for the old library is refused");
             assert_eq!(rows(), (0, 0, 0), "the new library holds nothing for it");
@@ -1118,8 +1242,14 @@ mod tests {
             let _serial = serial_global_state();
             let _dir = init_global_engine("provisional_current.db");
 
-            save_provisional_for(crate::persistence::engine_install(), ID, track(), &body())
-                .expect("the save");
+            save_provisional_for(
+                crate::persistence::engine_install(),
+                ID,
+                track(),
+                &body(),
+                None,
+            )
+            .expect("the save");
 
             assert_eq!(rows(), (1, 1, 1));
         }
@@ -1145,6 +1275,71 @@ mod tests {
                 .expect("a stored track");
             assert_eq!(points.len(), 30);
             assert!((points[0].latitude - 46.948).abs() < 1e-6);
+        }
+
+        /// A FIT written to a fresh file, which the caller keeps alive for the
+        /// save to read.
+        fn fit_file(data: &[u8]) -> tempfile::NamedTempFile {
+            let file = tempfile::NamedTempFile::new().unwrap();
+            std::fs::write(file.path(), data).unwrap();
+            file
+        }
+
+        /// The ride's interval body as the engine holds it.
+        fn stored_interval_body() -> Option<String> {
+            with_engine(|engine| engine.get_interval_body(ID))
+                .unwrap()
+                .unwrap()
+        }
+
+        /// Scenario: a recording whose FIT holds three laps is saved and never
+        /// uploaded, so the provisional row is the only row the ride will have.
+        ///
+        /// Expected behaviour: the ride's interval body is the three laps the
+        /// file holds, as a file import stores them.
+        #[test]
+        fn a_save_from_a_fit_with_laps_stores_them_as_the_interval_body() {
+            let _serial = serial_global_state();
+            let _dir = init_global_engine("provisional_fit_laps.db");
+            let file = fit_file(&crate::fit_synthetic::outdoor_ride_with_laps(&[
+                (0, 10.0),
+                (10, 10.0),
+                (20, 9.0),
+            ]));
+
+            crate::runtime::block_on(ActivityManager::new().save_provisional(
+                ID.into(),
+                Some(file.path().to_string_lossy().into_owned()),
+                body(),
+            ))
+            .expect("the save");
+
+            let body = stored_interval_body().expect("an interval body");
+            let laps = crate::persistence::intervals::parse_activity_intervals(&body)
+                .expect("a readable body")
+                .intervals;
+            assert_eq!(laps.len(), 3);
+        }
+
+        /// Scenario: a recording whose FIT holds one lap is saved, and one lap
+        /// is the whole ride.
+        ///
+        /// Expected behaviour: no interval body is written.
+        #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+        fn a_save_from_a_fit_with_one_lap_stores_no_interval_body() {
+            let _serial = serial_global_state();
+            let _dir = init_global_engine("provisional_fit_one_lap.db");
+            let file = fit_file(&crate::fit_synthetic::outdoor_ride_with_laps(&[(0, 29.0)]));
+
+            crate::runtime::block_on(ActivityManager::new().save_provisional(
+                ID.into(),
+                Some(file.path().to_string_lossy().into_owned()),
+                body(),
+            ))
+            .expect("the save");
+
+            assert_eq!(stored_interval_body(), None);
         }
 
         /// Scenario: the app names the ride's FIT by its documents-directory
@@ -1174,10 +1369,10 @@ mod tests {
         /// have. The body the app hands over carries its moving time alone.
         ///
         /// Expected behaviour: the row's elapsed time is the span the FIT
-        /// records and its top speed the session's, in the metrics and the
-        /// body alike, while the moving time stays the app's.
+        /// records and its top speed and moving time the session's, in the
+        /// metrics and the body alike.
         #[test]
-        fn a_save_from_a_fit_takes_the_elapsed_time_and_top_speed_the_file_holds() {
+        fn a_save_from_a_fit_takes_the_session_times_and_top_speed_the_file_holds() {
             let _serial = serial_global_state();
             let _dir = init_global_engine("provisional_fit_totals.db");
             let body = crate::FfiActivityBody {
@@ -1203,11 +1398,289 @@ mod tests {
             })
             .unwrap();
             assert_eq!(metrics.elapsed_time, 58);
-            assert_eq!(metrics.moving_time, 30);
+            assert_eq!(metrics.moving_time, 58);
             let stored: serde_json::Value = serde_json::from_str(&raw).unwrap();
             assert_eq!(stored["elapsed_time"], 58);
-            assert_eq!(stored["moving_time"], 30);
+            assert_eq!(stored["moving_time"], 58);
             assert_eq!(stored["max_speed"], 5.0);
+        }
+
+        /// The start of the synthetic ride a Garmin original is written from,
+        /// in Unix seconds.
+        const RIDE_START: i64 = 1_773_471_600;
+        const GARMIN_RIDE: i64 = 18_342_901_776;
+
+        /// Store the Garmin original of the synthetic ride, as a push does,
+        /// and answer its key.
+        fn store_garmin_original() -> String {
+            let listed: crate::net::garmin::wire::ListedActivity =
+                serde_json::from_value(serde_json::json!({
+                    "activityId": GARMIN_RIDE,
+                    "activityName": "Lake loop",
+                    "startTimeLocal": "2026-03-14 09:00:00",
+                    "startTimeGMT": "2026-03-14 07:00:00",
+                    "activityType": {"typeKey": "cycling"},
+                    "duration": 30.0,
+                    "elapsedDuration": 30.0,
+                    "distance": 174.0
+                }))
+                .unwrap();
+            let fit = crate::fit_synthetic::outdoor_ride().to_fit();
+            crate::persistence::with_persistent_engine(|e| {
+                crate::net::garmin::ingest::ingest_into(e, false, &listed, &fit)
+                    .expect("the original is stored")
+            })
+            .unwrap();
+            crate::persistence::origin::garmin_source_key(GARMIN_RIDE)
+        }
+
+        /// The phone's FIT of a 30 s ride starting `offset` seconds after the
+        /// synthetic ride, written by the app's own writer, on disk.
+        fn phone_fit(offset: i64) -> (tempfile::NamedTempFile, String) {
+            let time: Vec<f64> = (0..30).map(f64::from).collect();
+            let fit = crate::fit::recording::FfiRecordingFit {
+                activity_type: "Ride".into(),
+                start_unix_millis: ((RIDE_START + offset) * 1000) as f64,
+                streams: crate::fit::recording::FfiRecordingStreams {
+                    latitude: time.iter().map(|i| 46.5 + i * 0.0001).collect(),
+                    longitude: time.iter().map(|i| 7.25 + i * 0.00005).collect(),
+                    altitude: vec![f64::NAN; 30],
+                    heartrate: vec![130.0; 30],
+                    power: vec![None; 30],
+                    cadence: vec![0.0; 30],
+                    speed: vec![6.0; 30],
+                    distance: time.iter().map(|i| i * 6.0).collect(),
+                    time,
+                },
+                laps: Vec::new(),
+                paused_seconds: 0.0,
+            }
+            .to_fit();
+            let file = tempfile::NamedTempFile::new().unwrap();
+            std::fs::write(file.path(), fit).unwrap();
+            let path = file.path().to_string_lossy().into_owned();
+            (file, path)
+        }
+
+        /// Every key the library holds a body under.
+        fn stored_keys() -> Vec<String> {
+            with_engine(|engine| {
+                let mut stmt = engine
+                    .db
+                    .prepare("SELECT activity_id FROM activity_bodies ORDER BY activity_id")
+                    .unwrap();
+                stmt.query_map([], |r| r.get::<_, String>(0))
+                    .unwrap()
+                    .map(Result::unwrap)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap()
+        }
+
+        fn sources_of(key: &str) -> Vec<(String, String)> {
+            with_engine(|engine| {
+                let mut stmt = engine
+                    .db
+                    .prepare(
+                        "SELECT kind, upstream_ref FROM ride_sources
+                         WHERE activity_id = ?1 ORDER BY kind, upstream_ref",
+                    )
+                    .unwrap();
+                stmt.query_map([key], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .unwrap()
+                    .map(Result::unwrap)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap()
+        }
+
+        /// One page of intervals.icu holding the synthetic ride under `id`.
+        fn sync_ride(id: &str) {
+            let raw = serde_json::json!({
+                "id": id,
+                "type": "Ride",
+                "name": "Lake loop",
+                "start_date_local": "2026-03-14T09:00:00",
+                "start_date": "2026-03-14T07:00:00Z",
+                "moving_time": 28,
+                "elapsed_time": 30,
+                "distance": 174.0,
+            })
+            .to_string();
+            let local = RIDE_START + 7_200;
+            let metrics = crate::net::intervals::metrics_from_body(&raw, local, id).unwrap();
+            crate::persistence::with_persistent_engine(|e| {
+                e.store_synced_activity_bodies(
+                    "athlete",
+                    &[(id.to_string(), local, raw)],
+                    &[id.to_string()],
+                    vec![metrics],
+                )
+                .unwrap()
+            })
+            .unwrap();
+        }
+
+        /// The recording `r1` as the app writes it once the save answers, under
+        /// the key the save gave and with the id its upload was answered with.
+        fn uploaded_recording(engine_activity_id: &str, intervals_id: &str) {
+            let entry = crate::persistence::recordings::FfiRecordingEntry {
+                id: "r1".into(),
+                kind: "fit".into(),
+                fit_path: String::new(),
+                streams_path: None,
+                activity_type: "Ride".into(),
+                name: "Ride".into(),
+                start_time: (RIDE_START * 1000) as f64,
+                duration_seconds: 30.0,
+                distance_meters: 174.0,
+                elevation_gain: None,
+                avg_heartrate: None,
+                paired_event_id: None,
+                created_at: (RIDE_START * 1000) as f64,
+                upload_status: "uploaded".into(),
+                retry_count: 0,
+                last_attempt_at: None,
+                last_error: None,
+                intervals_activity_id: Some(intervals_id.into()),
+                engine_activity_id: Some(engine_activity_id.into()),
+                engine_reconciled: false,
+                athlete_id: None,
+                notes: None,
+                rpe: None,
+                rpe_sent: false,
+            };
+            crate::persistence::with_persistent_engine(|e| {
+                e.insert_recording(&entry).unwrap();
+                e.reconcile_recording_upload("r1").unwrap();
+            })
+            .unwrap();
+        }
+
+        /// Scenario: a Garmin push stores a ride, then the athlete saves the
+        /// phone's recording of the same ride, and its upload is answered.
+        ///
+        /// Expected behaviour: the library holds one row, the Garmin one,
+        /// which the save answers and which gains the phone as a source. The
+        /// upload answer gives that row its intervals.icu id, and a sync of
+        /// the id stores no further row.
+        #[test]
+        fn a_save_of_a_ride_a_garmin_push_stored_joins_that_row() {
+            let _serial = serial_global_state();
+            let _dir = init_global_engine("provisional_joins_garmin.db");
+            let garmin = store_garmin_original();
+            let (_file, path) = phone_fit(5);
+
+            let saved = crate::runtime::block_on(ActivityManager::new().save_provisional(
+                ID.into(),
+                Some(path),
+                body(),
+            ))
+            .expect("the save");
+
+            assert_eq!(saved, garmin);
+            assert_eq!(stored_keys(), vec![garmin.clone()]);
+            assert_eq!(
+                sources_of(&garmin),
+                vec![
+                    ("garmin".to_string(), GARMIN_RIDE.to_string()),
+                    ("phone".to_string(), "r1".to_string()),
+                ]
+            );
+
+            uploaded_recording(&saved, "i77");
+            sync_ride("i77");
+
+            assert_eq!(stored_keys(), vec![garmin.clone()]);
+            assert!(sources_of(&garmin).contains(&("intervals".to_string(), "i77".to_string())));
+        }
+
+        /// Scenario: the same, saved a second time, as the launch replay does
+        /// for a save whose answer never reached the app.
+        ///
+        /// Expected behaviour: the second save answers the same row and stores
+        /// nothing further.
+        #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+        fn a_second_save_of_a_joined_ride_answers_the_same_row() {
+            let _serial = serial_global_state();
+            let _dir = init_global_engine("provisional_joins_twice.db");
+            let garmin = store_garmin_original();
+            let (_file, path) = phone_fit(5);
+            let save = || {
+                crate::runtime::block_on(ActivityManager::new().save_provisional(
+                    ID.into(),
+                    Some(path.clone()),
+                    body(),
+                ))
+                .expect("the save")
+            };
+
+            assert_eq!(save(), garmin);
+            assert_eq!(save(), garmin);
+            assert_eq!(stored_keys(), vec![garmin]);
+        }
+
+        /// Scenario: a strength session finished under the recording's key,
+        /// whose sets are stored on that key before the save, at the start of
+        /// a stored ride of the same sport.
+        ///
+        /// Expected behaviour: the save keeps its own row, so the sets stay
+        /// with the ride they were stored on.
+        #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+        fn a_strength_finish_keeps_its_own_row() {
+            let _serial = serial_global_state();
+            let _dir = init_global_engine("provisional_strength_keeps_key.db");
+            store_garmin_original();
+            crate::persistence::with_persistent_engine(|e| {
+                e.db.execute(
+                    "INSERT INTO strength_sessions
+                         (id, kind, activity_key, started_at, ended_at, created_at)
+                     VALUES ('s1', 'finished', ?1, ?2, ?2, ?2)",
+                    rusqlite::params![ID, RIDE_START],
+                )
+                .unwrap();
+            })
+            .unwrap();
+            let (_file, path) = phone_fit(5);
+
+            let saved = crate::runtime::block_on(ActivityManager::new().save_provisional(
+                ID.into(),
+                Some(path),
+                body(),
+            ))
+            .expect("the save");
+
+            assert_eq!(saved, ID);
+            assert!(stored_keys().contains(&ID.to_string()));
+        }
+
+        /// Scenario: a ride ten minutes from the stored one is saved.
+        ///
+        /// Expected behaviour: it is another ride, stored under its own key.
+        #[test]
+        fn a_save_ten_minutes_from_a_stored_ride_keeps_its_own_row() {
+            let _serial = serial_global_state();
+            let _dir = init_global_engine("provisional_ten_minutes_away.db");
+            let garmin = store_garmin_original();
+            let (_file, path) = phone_fit(600);
+
+            let saved = crate::runtime::block_on(ActivityManager::new().save_provisional(
+                ID.into(),
+                Some(path),
+                body(),
+            ))
+            .expect("the save");
+
+            assert_eq!(saved, ID);
+            let mut expected = vec![garmin.clone(), ID.to_string()];
+            expected.sort();
+            assert_eq!(stored_keys(), expected);
+            assert_eq!(
+                sources_of(&garmin),
+                vec![("garmin".to_string(), GARMIN_RIDE.to_string())]
+            );
         }
 
         /// A manual entry has no file, so the body it was handed is the row.
@@ -1274,7 +1747,7 @@ mod tests {
             let install = crate::persistence::engine_install();
             crate::persistence::clear_persistent_engine();
 
-            let saved = save_provisional_for(install, ID, track(), &body());
+            let saved = save_provisional_for(install, ID, track(), &body(), None);
 
             assert!(
                 matches!(saved, Err(VeloqError::NotInitialized)),
@@ -1293,6 +1766,7 @@ mod tests {
                 ID,
                 vec![46.0, 7.0, 46.001],
                 &body(),
+                None,
             );
 
             assert!(

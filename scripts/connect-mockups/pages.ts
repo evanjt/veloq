@@ -759,7 +759,7 @@ export const LAYOUTS = `
 .mock-key-figures .mock-tile { flex-direction: column; align-items: flex-start; gap: 0; }
 .mock-activity-below { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
 .mock-activities #filters { display: flex; align-items: flex-end; gap: var(--web-space-sm-plus); }
-.mock-activities [data-kit=table] td, .mock-activities [data-kit=table] th { height: var(--web-size-row); padding-top: 0; padding-bottom: 0; }
+.mock-activities [data-kit=table] td, .mock-activities [data-kit=table] th { height: var(--web-size-row-dense); padding-top: 0; padding-bottom: 0; }
 .mock-activities .feed-table .thumb { width: var(--web-space-lg); height: var(--web-space-lg); }
 .mock-activities [data-kit=table] td > a, .mock-activities [data-kit=table] td[data-primary] { max-width: 360px; }
 .mock-hero { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); height: clamp(360px, 42vh, 520px); align-items: start; }

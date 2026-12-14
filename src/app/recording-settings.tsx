@@ -14,9 +14,9 @@ import {
   formatElevation,
 } from '@/shared/format/format';
 import { colors, darkColors, spacing, typography } from '@/theme';
-import { SettingsCard, SettingsScreen } from '@/features/settings';
-import { settingsStyles } from '@/features/settings/components/settingsStyles';
+import { SettingsCard, SettingsScreen, settingsStyles } from '@/features/settings';
 import { navigateTo } from '@/shared/app/navigation';
+import { useCanUpload } from '@/shared/app/source/useSource';
 import {
   ACCURACY_REJECT_BOUNDS_M,
   AUTO_PAUSE_DURATION_BOUNDS_MS,
@@ -82,6 +82,7 @@ function RecordingSettingsScreenContent() {
   const autoPauseThresholds = useRecordingPreferences((s) => s.autoPauseThresholds);
   const autoPauseDurationMs = useRecordingPreferences((s) => s.autoPauseDurationMs);
   const autoUploadEnabled = useRecordingPreferences((s) => s.autoUploadEnabled);
+  const canUpload = useCanUpload();
 
   const [strengthSummary, setStrengthSummary] = useState(true);
 
@@ -305,39 +306,43 @@ function RecordingSettingsScreenContent() {
           ) : null}
         </SettingsCard>
 
-        <SectionTitle
-          level="group"
-          style={settingsStyles.groupLabel}
-          testID="recording-group-upload"
-        >
-          {t('recording.settingsUpload')}
-        </SectionTitle>
-        <SettingsCard testID="settings-upload-card" padding="md">
-          <SwitchRow
-            inset="none"
-            title={t('recording.autoUpload', 'Auto-upload')}
-            description={t(
-              'recording.autoUploadDescription',
-              'Uploads recordings to intervals.icu when you save them. When off, they stay on this device until you upload them.'
-            )}
-            value={autoUploadEnabled}
-            onValueChange={handleToggleAutoUpload}
-            testID="settings-auto-upload"
-          />
-          <RowDivider inset="none" />
-          <SwitchRow
-            inset="none"
-            title={t('recording.strengthSummary', 'Strength summary')}
-            description={t(
-              'recording.strengthSummaryDescription',
-              'Adds the exercises, sets, reps and weights of a strength session to its description on intervals.icu.'
-            )}
-            value={strengthSummary}
-            onValueChange={handleToggleStrengthSummary}
-            testID="settings-strength-summary"
-          />
-          <UploadPermissionNotice />
-        </SettingsCard>
+        {canUpload ? (
+          <>
+            <SectionTitle
+              level="group"
+              style={settingsStyles.groupLabel}
+              testID="recording-group-upload"
+            >
+              {t('recording.settingsUpload')}
+            </SectionTitle>
+            <SettingsCard testID="settings-upload-card" padding="md">
+              <SwitchRow
+                inset="none"
+                title={t('recording.autoUpload', 'Auto-upload')}
+                description={t(
+                  'recording.autoUploadDescription',
+                  'Uploads recordings to intervals.icu when you save them. When off, they stay on this device until you upload them.'
+                )}
+                value={autoUploadEnabled}
+                onValueChange={handleToggleAutoUpload}
+                testID="settings-auto-upload"
+              />
+              <RowDivider inset="none" />
+              <SwitchRow
+                inset="none"
+                title={t('recording.strengthSummary', 'Strength summary')}
+                description={t(
+                  'recording.strengthSummaryDescription',
+                  'Adds the exercises, sets, reps and weights of a strength session to its description on intervals.icu.'
+                )}
+                value={strengthSummary}
+                onValueChange={handleToggleStrengthSummary}
+                testID="settings-strength-summary"
+              />
+              <UploadPermissionNotice />
+            </SettingsCard>
+          </>
+        ) : null}
       </SettingsScreen>
     </ScreenSafeAreaView>
   );

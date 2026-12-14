@@ -139,3 +139,95 @@ fn an_upgrade_moves_the_undated_map_into_the_table() {
         "the athlete's own weight stays over the one filed under a sport"
     );
 }
+
+fn sourced(conn: &Connection) -> Vec<(String, String, String, f64, Option<i64>)> {
+    conn.prepare(
+        "SELECT source, sport_key, field, value, effective_from FROM athlete_thresholds
+         ORDER BY source, sport_key, field, effective_from",
+    )
+    .unwrap()
+    .query_map([], |row| {
+        Ok((
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+        ))
+    })
+    .unwrap()
+    .collect::<Result<_, _>>()
+    .unwrap()
+}
+
+/// Scenario: a library left by the first 0.4 release, holding the undated
+/// hand-set map and the dated list of file figures an earlier build kept in
+/// the settings, is opened by this build.
+///
+/// Expected behaviour: the map's figures become the athlete's rows from the
+/// start of history, the list's become rows under the files source at the
+/// moment each file gave them, both keys leave the settings, and a second open
+/// changes nothing.
+#[test]
+fn an_upgrade_from_the_first_0_4_release_keeps_the_hand_set_map_and_the_file_figures() {
+    let _serial = super::serial_state();
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("library.db");
+    let release = RELEASES
+        .iter()
+        .find(|release| release.name == "0.4.0")
+        .expect("the 0.4.0 release row");
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(release.library.expect("a library fixture"))
+            .unwrap();
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('__threshold_overrides', ?1)",
+            [r#"{"Ride":{"ftp":250.0,"weight_kg":70.0},"Run":{"threshold_pace":3.5}}"#],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('__file_thresholds', ?1)",
+            [r#"[{"sport":"Ride","at":864000,"ftp":240.0,"max_hr":199.0},{"sport":"Run","at":1296000,"threshold_hr":180.0}]"#],
+        )
+        .unwrap();
+    }
+
+    reopen(&path);
+    let conn = Connection::open(&path).unwrap();
+    assert_eq!(user_version(&conn), latest_version());
+    let left: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM settings
+             WHERE key IN ('__threshold_overrides', '__file_thresholds')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(left, 0, "both keys leave the settings");
+    let row = |source: &str, key: &str, field: &str, value: f64, from: Option<i64>| {
+        (
+            source.to_string(),
+            key.to_string(),
+            field.to_string(),
+            value,
+            from,
+        )
+    };
+    let moved = sourced(&conn);
+    assert_eq!(
+        moved,
+        vec![
+            row("athlete", "Ride", "ftp", 250.0, None),
+            row("athlete", "Run", "threshold_pace", 3.5, None),
+            row("athlete", "__athlete", "weight_kg", 70.0, None),
+            row("files", "Ride", "ftp", 240.0, Some(864_000)),
+            row("files", "Ride", "max_hr", 199.0, Some(864_000)),
+            row("files", "Run", "threshold_hr", 180.0, Some(1_296_000)),
+        ]
+    );
+    drop(conn);
+
+    reopen(&path);
+    assert_eq!(sourced(&Connection::open(&path).unwrap()), moved);
+}

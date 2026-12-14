@@ -103,6 +103,7 @@ fn store_series(engine: &super::PersistentEngine, kind: &str, values: Vec<Option
                 kind: kind.to_string(),
                 data: values,
                 data2: None,
+                lists: None,
             }],
         )
         .unwrap();

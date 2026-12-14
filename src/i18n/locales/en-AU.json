@@ -25,7 +25,6 @@
     "disconnectOffline": "You're offline. Signing in again needs a connection, however you sign in, so wait till it's back.",
     "failedToClear": "Couldn't clear the cache. Give it another go.",
     "failedToDisconnect": "Couldn't disconnect. Give it another go.",
-    "accountChangeMessage": "This device has cached data for another account ({{cachedAthleteId}}). Signing in as a different account will permanently delete it. To hang on to it, go back and sign in to that account instead.",
     "accountChangeDemoMessage": "This device has cached data for another account ({{cachedAthleteId}}). Carrying on to demo mode will permanently delete that data. To hang on to it, go back and sign in to that account first.",
     "unnamedLibraryMessage_one": "This device holds a library of {{count}} activity that's not linked to an account. If it's yours, keep it and it'll sync to this account. Otherwise delete it.",
     "unnamedLibraryMessage_other": "This device holds a library of {{count}} activities that's not linked to an account. If it's yours, keep it and it'll sync to this account. Otherwise delete it.",
@@ -43,8 +42,6 @@
     "backupDifferentAccount": "This backup belongs to a different account. Sign in to that one to restore it.",
     "backupMissing": "The backup file's empty or missing.",
     "readerUnavailable": "The backup reader isn't available on this device.",
-    "differentAccountMessage_one": "This device holds {{count}} activity from another account ({{cachedAthleteId}}). Clearing and syncing permanently deletes it. To hang on to it, cancel and sign in to that account instead.",
-    "differentAccountMessage_other": "This device holds {{count}} activities from another account ({{cachedAthleteId}}). Clearing and syncing permanently deletes them. To hang on to them, cancel and sign in to that account instead.",
     "unplacedReadError": "Couldn't load the records waiting to be placed.",
     "importPaused": "An import got cut short before it finished, and nothing from it has been applied yet. It picks up again by itself next launch.",
     "importPausedError": "The import couldn't finish and is still paused. Nothing from it has been applied.",
@@ -105,15 +102,15 @@
     "syncError": {
       "title": "Sync's not getting through",
       "neverSynced": "No sync has finished yet",
-      "paused": "intervals.icu's put downloads on hold till {{time}}",
+      "paused": "{{source}}'s put downloads on hold till {{time}}",
       "pausedDetail": "Everything on this device still works fine",
       "reason": {
-        "unauthorized": "intervals.icu knocked back your login",
-        "rateLimited": "intervals.icu asked us to ease up, so sync is waiting a tick",
-        "server": "intervals.icu sent back something the app couldn't use",
-        "network": "Couldn't get through to intervals.icu",
+        "unauthorized": "{{source}} knocked back your login",
+        "rateLimited": "{{source}} asked us to ease up, so sync is waiting a tick",
+        "server": "{{source}} sent back something the app couldn't use",
+        "network": "Couldn't get through to {{source}}",
         "storage": "Couldn't read or write a file on this device",
-        "notConfigured": "There's no intervals.icu login on this device",
+        "notConfigured": "There's no {{source}} login on this device",
         "internal": "Sync stopped for a reason the app can't put a name to",
         "engineClosed": "Sync stopped because the library got closed partway through",
         "storageFull": "This device is out of space, so sync couldn't store what it fetched"
@@ -236,7 +233,7 @@
     "routeOverlay": {
       "empty": "No saved routes for this sport just yet."
     },
-    "signInDescription": "Recording needs your intervals.icu account, so the ride's got somewhere to go.",
+    "signInDescription": "Recording needs a library, so the ride's got somewhere to go.",
     "writePermissionLocalOnly": "Recording works without it. The ride stays on this device till you grant upload access."
   },
   "routeDetail": {

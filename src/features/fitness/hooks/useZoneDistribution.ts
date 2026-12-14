@@ -4,7 +4,7 @@ import type { ZoneDistribution } from '@/types';
 import { useTranslation } from 'react-i18next';
 import { DEFAULT_ZONE_NAME_KEYS } from '@/shared/app/zoneNameKeys';
 import { type PrimarySport } from '@/features/fitness/stores';
-import { trailingDaysWindow } from '@/shared/time/trailingWeeks';
+import { trailingDays } from '@/shared/time/trailingWeeks';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { formatLocalDate } from '@/shared/time/localDay';
 
@@ -70,7 +70,7 @@ export function useZoneDistribution({
     const sportType = SPORT_TO_ENGINE_TYPE[sport];
     if (!sportType) return undefined;
 
-    const { startTs, endTs } = trailingDaysWindow(days, new Date());
+    const { startTs, endTs } = trailingDays(days, new Date());
     const read = readActivities(() => fitness.getZoneDistribution(sportType, type, startTs, endTs));
     const defaultName: DefaultZoneName = (zoneType, zone) => {
       const key = DEFAULT_ZONE_NAME_KEYS[zoneType][zone - 1];

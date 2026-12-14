@@ -5,6 +5,7 @@ import {
   signedDuration,
   dayText,
   dayTextOf,
+  monthText,
   localDateTime,
   km,
   axisDuration,
@@ -399,6 +400,16 @@ describe('connectFormat', () => {
         setNumberLocale('de-DE');
         expect(dayText(AUG_16)).not.toBe('16 Aug 2026');
         expect(dayText(AUG_16)).toContain('2026');
+      });
+    });
+
+    describe('monthText', () => {
+      afterEach(() => setNumberLocale('en-GB'));
+
+      it('labels the first second of a month with that month in a zone behind UTC', () => {
+        const march = Date.UTC(2026, 2, 1) / 1000;
+        expect(monthText(march)).toBe('Mar 2026');
+        expect(monthText(march - 1)).toBe('Feb 2026');
       });
     });
 

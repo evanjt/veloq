@@ -6,9 +6,11 @@
 //! [`packed_entries`] and nothing here chooses it. A month is sealed again only
 //! when the bytes it would hold, or the key they are sealed under, are not
 //! what `pack_state` records for it, so a run on an unchanged library writes
-//! the manifest and nothing else. The manifest is written last, and the state
-//! is saved only once it is: a run that stops or fails leaves the state as it
-//! found it and removes what it had staged.
+//! the manifest and nothing else. The activity object (`activity`), the
+//! recorded strength sessions a record names, is sealed beside the months the
+//! same way and listed in the manifest. The manifest is written last, and the
+//! state is saved only once it is: a run that stops or fails leaves the state
+//! as it found it and removes what it had staged.
 //!
 //! The run stages objects and does not carry them. A month left out of a run's
 //! staged list is one the destination already holds from an earlier run.
@@ -18,10 +20,11 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, TransactionBehavior, params};
 
+use super::activity::{activity_rows, stage_activity, write_activity};
 use super::layout::KEY_ID_LEN;
 use super::pack::{
-    ManifestPack, Month, PACK_FORMAT_VERSION, PackRide, RideEntry, manifest_name, pack_name,
-    write_manifest, write_pack,
+    ManifestObject, ManifestPack, Month, PACK_FORMAT_VERSION, PackRide, RideEntry, activity_name,
+    manifest_name, pack_name, write_manifest_with, write_pack,
 };
 use super::ride_bytes::packed_entries;
 use super::{Randomness, Sealing};
@@ -51,11 +54,12 @@ pub struct StagedObject {
 #[uniffi(name = "FfiPackRun")]
 #[serde(rename_all = "camelCase")]
 pub struct PackRun {
-    /// The objects written this run, the months that changed in month order
-    /// and the manifest last.
+    /// The objects written this run, the months that changed in month order,
+    /// then the activity object when it changed, and the manifest last.
     pub staged: Vec<StagedObject>,
     /// Objects an earlier run listed that this manifest no longer lists: a
-    /// month that emptied, or a month sealed again under another key.
+    /// month that emptied, or a month or the activity object sealed again
+    /// under another key.
     pub removed: Vec<String>,
     /// Months the manifest lists.
     pub months: u32,
@@ -112,12 +116,13 @@ fn list_months(
 ) -> Result<BTreeMap<Month, Vec<Listed>>, String> {
     let mut statement = conn
         .prepare(&format!(
-            "SELECT b.activity_id, b.date, b.intervals_id IS NOT NULL, o.source, {RIDE_SPORT_SQL}
+            "SELECT b.activity_id, b.date, {linked}, o.source, {RIDE_SPORT_SQL}
              FROM activity_bodies b
              LEFT JOIN ride_originals o ON o.activity_id = b.activity_id
              LEFT JOIN activities a ON a.id = b.activity_id
              WHERE (?1 IS NULL OR b.date >= ?1) AND (?2 IS NULL OR b.date <= ?2)
-             ORDER BY b.date, b.activity_id"
+             ORDER BY b.date, b.activity_id",
+            linked = crate::persistence::ride_sources::intervals_linked_sql!("b.activity_id"),
         ))
         .map_err(sql)?;
     let rows = statement
@@ -257,7 +262,7 @@ fn gather(conn: &Connection, listed: &[Listed]) -> Result<Gathered, String> {
 }
 
 /// Write `bytes` to `name` in `dir` whole or not at all.
-fn stage(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+pub(super) fn stage(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     use std::io::Write;
     let mut file = tempfile::Builder::new()
         .prefix(RECORD_TEMP_PREFIX)
@@ -371,8 +376,15 @@ fn pack_months(
     if let Some(why) = stop() {
         return Err(why);
     }
+    let activity = stage_activity(conn, staging, sealing, rng, written)?;
+    staged.extend(activity.staged.clone());
+
+    if let Some(why) = stop() {
+        return Err(why);
+    }
     let listing = manifest_listing(&sealed, sealing);
-    let manifest = write_manifest(&listing, sealing, rng).map_err(pack_error)?;
+    let manifest = write_manifest_with(&listing, activity.listed.as_ref(), sealing, rng)
+        .map_err(pack_error)?;
     let name = manifest_name(&sealing.key_id);
     written.push(stage(staging, &name, &manifest)?);
     staged.push(StagedObject {
@@ -380,7 +392,7 @@ fn pack_months(
         bytes: manifest.len() as f64,
     });
 
-    let removed: Vec<String> = previous
+    let mut removed: Vec<String> = previous
         .iter()
         .filter_map(|(month, row)| {
             let key_id: [u8; KEY_ID_LEN] = row.key_id.as_slice().try_into().ok()?;
@@ -389,8 +401,10 @@ fn pack_months(
             (!kept).then_some(name)
         })
         .collect();
+    removed.extend(activity.removed.clone());
 
     save_state(conn, sealing, &sealed)?;
+    super::activity::save(conn, &activity)?;
     // The packs are staged and the state saved by now, so the marks follow.
     crate::persistence::originals::settle_after_run(conn, &unreadable, "PackRun");
 
@@ -620,8 +634,9 @@ pub(crate) struct RideWindow {
     pub narrowing: RideNarrowing,
 }
 
-/// Seal the rides inside `window` into one pack per month and a manifest,
-/// handing each object to `emit` as it is written, the manifest last.
+/// Seal the rides inside `window` into one pack per month, the activity object
+/// and a manifest, handing each object to `emit` as it is written, the
+/// manifest last. The activity object is not narrowed by the window.
 ///
 /// This is the writer of [`run_pack_backup`] without its state: every month in
 /// range is sealed whether or not a run sealed it before, and nothing is read
@@ -680,8 +695,25 @@ pub(crate) fn seal_objects(
     if let Some(why) = stop() {
         return Err(why);
     }
+    let activity = match held_read(|| activity_rows(conn))? {
+        Some(payload) => {
+            let object = write_activity(&payload, sealing, rng)?;
+            let name = activity_name(&sealing.key_id);
+            emit(&name, &object)?;
+            Some(ManifestObject {
+                name,
+                bytes: object.len() as u64,
+            })
+        }
+        None => None,
+    };
+
+    if let Some(why) = stop() {
+        return Err(why);
+    }
     let listing = manifest_listing(&sealed, sealing);
-    let manifest = write_manifest(&listing, sealing, rng).map_err(pack_error)?;
+    let manifest =
+        write_manifest_with(&listing, activity.as_ref(), sealing, rng).map_err(pack_error)?;
     emit(&manifest_name(&sealing.key_id), &manifest)?;
     let rides = sealed.iter().map(|month| month.keys.len()).sum::<usize>();
     Ok(SealedObjects {

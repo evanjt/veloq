@@ -390,13 +390,14 @@ function efficiencyTrend(): EfficiencyTrend {
     sectionId: 'larch-lane',
     sectionName: 'Larch Lane',
     sportType: 'Run',
-    points: [430, 425, 418, 410].map((hrPaceRatio, i) => ({
+    points: [430, 425, 418, 410].map((hrAtReferencePace, i) => ({
       date: 86_400 * (i + 1),
       paceSecsPerKm: 300,
       avgHr: 150,
-      hrPaceRatio,
+      hrAtReferencePace,
     })),
-    trendSlope: -0.4,
+    hrChangeIntervalBpm: 2,
+    effortsNeeded: 0,
     direction: EfficiencyDirection.Improving,
     hrChangeBpm: -6.2,
     effortCount: 12,
@@ -431,6 +432,8 @@ function inconclusiveRow(): FfiSectionCorrelation {
     familySize: 1,
     strength: 'none',
     largestN: 0,
+    reading: 'none',
+    demoted: false,
   } as unknown as FfiSectionCorrelation;
 }
 
@@ -1015,130 +1018,45 @@ describe('computeInsightsData', () => {
     /** The calendar card's body over a read that carries both experimental cards' inputs. */
 
     describe('the efficiency trend on the Insights list and the widget', () => {
-      afterEach(() => {
+      it('yields one efficiency insight with the experimental page empty, not labelled experimental', () => {
         useDebugStore.setState({ experimentalFeatures: {} });
-      });
-
-      it('yields no efficiency insight without the experimental switch', () => {
-        useDebugStore.setState({ experimentalFeatures: {} });
-        const { insights } = computeInsightsFromData(bundle(), tInsightsDataEfficiencyTrend, true);
-        expect(efficiencyInsights(insights)).toEqual([]);
-      });
-
-      it('yields one, labelled experimental, with the switch on', () => {
-        useDebugStore.setState({
-          experimentalFeatures: {
-            efficiencyTrends: true,
-            sectionCorrelations: true,
-            garminUpdate: true,
-          },
-        });
         const { insights } = computeInsightsFromData(bundle(), tInsightsDataEfficiencyTrend, true);
         const shown = efficiencyInsights(insights) as { experimental?: boolean }[];
         expect(shown).toHaveLength(1);
-        expect(shown[0].experimental).toBe(true);
+        expect(shown[0].experimental).toBeUndefined();
       });
 
-      vaultIt('follows a flip of the switch between two reads', () => {
-        useDebugStore.setState({
-          experimentalFeatures: {
-            efficiencyTrends: true,
-            sectionCorrelations: true,
-            garminUpdate: true,
-          },
-        });
-        expect(
-          efficiencyInsights(
-            computeInsightsFromData(bundle(), tInsightsDataEfficiencyTrend, true).insights
-          )
-        ).toHaveLength(1);
-
-        useDebugStore.setState({ experimentalFeatures: {} });
-        expect(
-          efficiencyInsights(
-            computeInsightsFromData(bundle(), tInsightsDataEfficiencyTrend, true).insights
-          )
-        ).toEqual([]);
-      });
-
-      vaultIt('draws the experimental label on the list card', async () => {
-        useDebugStore.setState({
-          experimentalFeatures: {
-            efficiencyTrends: true,
-            sectionCorrelations: true,
-            garminUpdate: true,
-          },
-        });
-        const { insights } = computeInsightsFromData(bundle(), tInsightsDataEfficiencyTrend, true);
-        const insight = insights.find((i) => i.category === 'efficiency_trend');
-        expect(insight).toBeDefined();
-        const screen = await render(<InsightListCard insight={insight!} onPress={() => {}} />);
-        expect(screen.getByTestId('insight-experimental')).toBeTruthy();
-      });
-
-      vaultIt('draws no experimental label on a card that is not experimental', async () => {
-        useDebugStore.setState({
-          experimentalFeatures: {
-            efficiencyTrends: true,
-            sectionCorrelations: true,
-            garminUpdate: true,
-          },
-        });
+      vaultIt('draws no experimental label on the list card', async () => {
         const { insights } = computeInsightsFromData(bundle(), tInsightsDataEfficiencyTrend, true);
         const insight = insights.find((i) => i.category === 'efficiency_trend')!;
-        const { experimental: _experimental, ...settled } = insight;
-        const screen = await render(<InsightListCard insight={settled} onPress={() => {}} />);
+        const screen = await render(<InsightListCard insight={insight} onPress={() => {}} />);
         expect(screen.queryByTestId('insight-experimental')).toBeNull();
       });
     });
 
-    describe('debug mode is not the experimental switch', () => {
+    describe('debug mode does not gate the efficiency trend', () => {
       afterEach(() => {
         useDebugStore.setState({ enabled: false, unlocked: false });
-        useDebugStore.setState({
-          experimentalFeatures: {},
-        });
       });
 
-      vaultIt('yields no efficiency insight with debug on and the experimental switch off', () => {
+      vaultIt('yields the efficiency insight with debug on', () => {
         useDebugStore.setState({ enabled: true, unlocked: true });
         const { insights } = computeInsightsFromData(bundle(), tInsightsDataEfficiencyTrend, true);
-        expect(efficiencyInsights(insights)).toEqual([]);
+        expect(efficiencyInsights(insights)).toHaveLength(1);
       });
 
-      it('yields no efficiency insight when its own entry is off under the master switch', () => {
-        useDebugStore.setState({
-          experimentalFeatures: {
-            efficiencyTrends: false,
-            sectionCorrelations: true,
-            garminUpdate: true,
-          },
-        });
-        const { insights } = computeInsightsFromData(bundle(), tInsightsDataEfficiencyTrend, true);
-        expect(efficiencyInsights(insights)).toEqual([]);
-      });
-
-      it('draws neither section card with debug on and the experimental switch off', async () => {
-        useDebugStore.setState({ enabled: true, unlocked: true });
-        const props = calendarProps();
-        const screen = await render(<CalendarBody {...props} />);
-        expect(screen.queryByTestId('section-efficiency-card')).toBeNull();
-        expect(screen.queryByTestId('section-correlation-card')).toBeNull();
-      });
-
-      it('draws one card without the other when only its entry is on', async () => {
-        useDebugStore.setState({
-          experimentalFeatures: {
-            efficiencyTrends: true,
-            sectionCorrelations: false,
-            garminUpdate: true,
-          },
-        });
-        const props = calendarProps();
-        const screen = await render(<CalendarBody {...props} subject="route" />);
-        expect(screen.getByTestId('section-efficiency-card')).toBeTruthy();
-        expect(screen.queryByTestId('section-correlation-card')).toBeNull();
-      });
+      vaultIt(
+        'draws the route card without the correlation card when only that entry is on',
+        async () => {
+          useDebugStore.setState({
+            experimentalFeatures: { sectionCorrelations: false, garminUpdate: true },
+          });
+          const props = calendarProps();
+          const screen = await render(<CalendarBody {...props} subject="route" />);
+          expect(screen.getByTestId('section-efficiency-card')).toBeTruthy();
+          expect(screen.queryByTestId('section-correlation-card')).toBeNull();
+        }
+      );
     });
 
     describe('the experimental cards on the section and route pages', () => {
@@ -1148,33 +1066,15 @@ describe('computeInsightsData', () => {
         useDebugStore.setState({ experimentalFeatures: {} });
       });
 
-      it('draws no efficiency card without the switch', async () => {
+      it('draws the efficiency card on a route with the experimental page empty, unlabelled', async () => {
         useDebugStore.setState({ experimentalFeatures: {} });
-        const screen = await render(<CalendarBody {...props} />);
-        expect(screen.queryByTestId('section-efficiency-card')).toBeNull();
-      });
-
-      vaultIt('draws the card, labelled experimental, with the switch on', async () => {
-        useDebugStore.setState({
-          experimentalFeatures: {
-            efficiencyTrends: true,
-            sectionCorrelations: true,
-            garminUpdate: true,
-          },
-        });
         const screen = await render(<CalendarBody {...props} subject="route" />);
         expect(screen.getByTestId('section-efficiency-card')).toBeTruthy();
-        expect(screen.getByTestId('section-efficiency-experimental')).toBeTruthy();
+        expect(screen.queryByTestId('section-efficiency-experimental')).toBeNull();
       });
 
-      it('leaves the efficiency card to the section card, not its calendar, with the switch on', async () => {
-        useDebugStore.setState({
-          experimentalFeatures: {
-            efficiencyTrends: true,
-            sectionCorrelations: false,
-            garminUpdate: true,
-          },
-        });
+      it('leaves the efficiency card to the section card, not its calendar', async () => {
+        useDebugStore.setState({ experimentalFeatures: {} });
         const screen = await render(<CalendarBody {...props} subject="section" />);
         expect(screen.queryByTestId('section-efficiency-card')).toBeNull();
       });
@@ -1193,7 +1093,6 @@ describe('computeInsightsData', () => {
         async (subject) => {
           useDebugStore.setState({
             experimentalFeatures: {
-              efficiencyTrends: true,
               sectionCorrelations: true,
               garminUpdate: true,
             },

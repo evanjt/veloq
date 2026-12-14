@@ -146,6 +146,8 @@ function answer(method: string, backup: object = NEVER_BACKUP) {
         bySource: [sourceRow('garmin', 40, 1_700_000_000), sourceRow('file', 3, 1_710_000_000)],
         total: { ...EMPTY_ROW, activities: 43 },
         check: null,
+        sources: [],
+        state: { running: false, resumesAtMs: null, resumesKind: null, failed: [] },
       };
     }
     case 'status.backgroundJobs':
@@ -429,6 +431,45 @@ describe('connectPageLibrary', () => {
       }
     );
 
+    it('reads each row from its own source, not from the intervals.icu sync', async () => {
+      const entry = (kind: string, over: object = {}) => ({
+        kind,
+        scheme: null,
+        accountRef: null,
+        enabled: true,
+        addedAt: 1,
+        removedAt: null,
+        lastSuccessAt: null,
+        lastError: null,
+        lastErrorReason: null,
+        run: 'idle',
+        ...over,
+      });
+      const root = await render('sources', [], (method) =>
+        method === 'status.library'
+          ? {
+              ...(answer('status.library') as object),
+              sources: [
+                entry('intervals', { run: 'running' }),
+                entry('garmin', { lastError: 'key_rejected', lastErrorReason: 'unauthorized' }),
+              ],
+            }
+          : method === 'status.sync'
+            ? { state: 'syncing' }
+            : answer(method)
+      );
+      const textOf = (node: ReactTestInstance | string): string =>
+        typeof node === 'string' ? node : node.children.map(textOf).join('');
+      const text = (id: string) => textOf(root.root.findByProps({ id: `source-row-${id}` }));
+      expect(text('garmin')).toContain('unauthorized');
+      expect(text('garmin')).not.toContain('syncing');
+      expect(text('intervals')).toContain('syncing');
+      expect(text('intervals')).not.toContain('unauthorized');
+      expect(text('file')).not.toContain('syncing');
+      expect(shown(root)).not.toContain('key_rejected');
+      root.unmount();
+    });
+
     it('opens the Garmin panel with its key field from the address', async () => {
       const root = await render('sources', [['selected', 'garmin']]);
       expect(has(root, 'garmin-pane')).toBe(true);
@@ -508,6 +549,8 @@ describe('connectPageLibrary', () => {
         bySource: [row(null, 'garmin', 12), row(null, 'file', 1)],
         total: row(null, null, 13, 3_000_000),
         check: null,
+        sources: [],
+        state: { running: false, resumesAtMs: null, resumesKind: null, failed: [] },
       };
       const failing = {
         state: 'idle',

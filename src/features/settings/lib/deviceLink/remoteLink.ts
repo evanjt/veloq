@@ -63,15 +63,13 @@ interface KeepAwake {
 
 interface RemoteLinkOptions {
   engine: RemoteLinkEngine;
-  /** Whether the remote link is switched on. Off, no room is joined at all. */
-  enabled?: () => boolean;
   /** Whether the athlete allows connecting directly on this network. Off by default. */
   direct?: () => boolean;
   open: (url: string) => RelaySocket;
   keepAwake: KeepAwake;
   /**
    * This phone's push token, null when the lookup failed. Without it no token
-   * is handed over and only switching off is passed on.
+   * is handed over.
    */
   wakeToken?: (() => Promise<string | null>) | undefined;
   /** Debug builds only: why an offer was not answered. Never a fingerprint. */
@@ -94,8 +92,8 @@ export interface RemoteLink {
   refresh(): void;
   /**
    * A wake push named this room: close its seat if it has one and sit again at
-   * once, without waiting out a backoff. Out of front, with the switch off or
-   * for a room not held, it does nothing.
+   * once, without waiting out a backoff. Out of front, or for a room not held,
+   * it does nothing.
    */
   wake(room: string): void;
   /**
@@ -103,9 +101,9 @@ export interface RemoteLink {
    * an offer, leave the relay once the browser's channel opens, and end every
    * connection with `WindowClosed` at `deadline`, a `Date.now()` time. Leaves
    * early when no offer comes within `WAKE_OFFER_WAIT_MS` or the browser that
-   * connected has gone. Resolves whether a browser connected. In front, with
-   * the switch off, for a room no link holds or while the room is already being
-   * served, it opens nothing and resolves false.
+   * connected has gone. Resolves whether a browser connected. In front, for a
+   * room no link holds or while the room is already being served, it opens
+   * nothing and resolves false.
    */
   serveWake(room: string, deadline: number): Promise<boolean>;
   /**
@@ -167,7 +165,6 @@ export function createRemoteLink({
   engine,
   open,
   keepAwake,
-  enabled = () => true,
   direct = () => false,
   wakeToken,
   diagnose,
@@ -223,7 +220,7 @@ export function createRemoteLink({
   // rebinds it when the phone's address changed. It is asked to close only
   // after it was opened, so a phone with the setting off is never touched.
   const syncDirect = () => {
-    const wanted = inFront && enabled() && direct();
+    const wanted = inFront && direct();
     if (!wanted && !listening) return;
     listening = wanted;
     try {
@@ -366,7 +363,7 @@ export function createRemoteLink({
 
   const serveWake = (room: string, deadline: number): Promise<boolean> =>
     new Promise((resolve) => {
-      if (inFront || !enabled() || wakes.has(room) || !holds(room)) {
+      if (inFront || wakes.has(room) || !holds(room)) {
         resolve(false);
         return;
       }
@@ -409,16 +406,7 @@ export function createRemoteLink({
     });
 
   const reconcile = () => {
-    const on = inFront && enabled();
-    if (inFront && !on && (seats.size > 0 || state.connected > 0)) {
-      // Switched off while in front: nothing stays connected behind the switch.
-      pairing.clear();
-      for (const seat of seats.values()) unseat(seat);
-      seats.clear();
-      engine.disconnectAll(DisconnectReason.SwitchedOff);
-      publish(0);
-    }
-    const wanted = new Set(on ? [...engine.linkedRooms(), ...pairing] : []);
+    const wanted = new Set(inFront ? [...engine.linkedRooms(), ...pairing] : []);
     for (const [room, seat] of seats) {
       if (wanted.has(room)) continue;
       seats.delete(room);
@@ -433,7 +421,7 @@ export function createRemoteLink({
     // The count is polled while a room is open, and also while a connection is
     // still counted after its room closed, so the screen is released once it ends.
     syncDirect();
-    if (on && (seats.size > 0 || state.connected > 0 || state.transferUnderWay || listening)) {
+    if (inFront && (seats.size > 0 || state.connected > 0 || state.transferUnderWay || listening)) {
       if (poll === null) poll = setInterval(tick, POLL_MS);
     } else {
       stopPoll();
@@ -441,21 +429,17 @@ export function createRemoteLink({
     publish(state.connected);
   };
 
-  // The last lookup started wins, so a slow one never undoes a later switch.
+  // The last lookup started wins, so a slow one never undoes a later lookup.
   let tokenLookup = 0;
   const handWakeToken = () => {
     const lookup = ++tokenLookup;
-    if (!enabled()) {
-      engine.setWakeToken(undefined);
-      return;
-    }
     if (!wakeToken) return;
     wakeToken()
       .catch(() => null)
       .then((token) => {
         // A failed lookup keeps what is registered: the relay drops a record
         // whose token the push service no longer knows.
-        if (lookup !== tokenLookup || !token || !enabled()) return;
+        if (lookup !== tokenLookup || !token) return;
         engine.setWakeToken(token);
       })
       .catch(() => {});
@@ -484,7 +468,7 @@ export function createRemoteLink({
     },
     wake(room) {
       const seat = seats.get(room);
-      if (!inFront || !enabled() || seat === undefined) return;
+      if (!inFront || seat === undefined) return;
       unseat(seat);
       seat.delay = FIRST_RETRY_MS;
       sit(room, seat);

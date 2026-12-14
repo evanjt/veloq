@@ -23,6 +23,7 @@ const SMALL: usize = 60;
 const LARGE: usize = 180;
 const ACTIVITIES_PER_SECTION: usize = 4;
 const POINTS_PER_TRACK: usize = 100;
+const WELLNESS_DAYS_PER_ACTIVITY: i64 = 2;
 const DAY: i64 = 86_400;
 const NOW: i64 = 1_757_000_000;
 
@@ -53,12 +54,14 @@ fn track(seed: usize) -> Vec<GpsPoint> {
         .collect()
 }
 
-/// A year of wellness days ending today, the same for both libraries. The
-/// wellness reads take today from the clock, so the days are dated from the
-/// same clock or no read reaches them.
-fn seed_wellness(engine: &mut PersistentEngine) {
+/// Wellness days ending today, a fixed number per activity so the days grow
+/// with the library. A read that loops over days costs the same constant on a
+/// library whose days do not grow, and its step ratio stays at 1 whatever it
+/// does. The wellness reads take today from the clock, so the days are dated
+/// from the same clock or no read reaches them.
+fn seed_wellness(engine: &mut PersistentEngine, activities: usize) {
     let today = chrono::Local::now().date_naive();
-    let rows: Vec<WellnessRow> = (0..365)
+    let rows: Vec<WellnessRow> = (0..activities as i64 * WELLNESS_DAYS_PER_ACTIVITY)
         .map(|back| WellnessRow {
             date: (today - chrono::Duration::days(back)).to_string(),
             ctl: Some(40.0 + (back % 30) as f64),
@@ -110,7 +113,7 @@ fn seeded(activities: usize) -> PersistentEngine {
                 .expect("create section");
         }
     }
-    seed_wellness(&mut engine);
+    seed_wellness(&mut engine, activities);
     // Grouping is lazy, and `load` reads back only what was stored.
     assert!(
         !engine.get_groups().is_empty(),
@@ -157,7 +160,6 @@ fn insights_params() -> FfiInsightsParams {
         efficiency_min_hr_change_bpm: 1,
         efficiency_limit: 10,
         efficiency_min_efforts: 3,
-        efficiency_declining_min_efforts: 5,
         strength_month: FfiTimestampRange {
             start_ts: (NOW - 30 * DAY) as f64,
             end_ts: NOW as f64,
@@ -396,10 +398,12 @@ fn step_ceiling(name: &str) -> f64 {
         "stats"
         | "activity_count"
         | "map_screen_data"
-        | "startup_data"
         | "section_detail_performance"
-        | "route_detail_performance"
-        | "widget_snapshot_data" => 1.0,
+        | "route_detail_performance" => 1.0,
+        // The summary card walks every stored wellness day for its baselines,
+        // and the seed's days grow with the library, so it grows with them and
+        // no faster.
+        "startup_data" | "widget_snapshot_data" => 2.4,
         // Both lists page through their order indexes and the totals come
         // from stored counts, so it stays level; the page's own groups differ
         // between the two libraries by a step.
@@ -414,7 +418,9 @@ fn step_ceiling(name: &str) -> f64 {
         // The layer names every route it draws and counts its activities, a
         // lookup per route, so it grows with the routes and no faster.
         "map_screen_data_with_route_lines" => 3.0,
-        "insights_data" => 1.62,
+        // The wellness correlations read the stored days, which grow with the
+        // library in the seed.
+        "insights_data" => 1.9,
         "activity_detail_data" | "section_detail_data" | "route_detail_data" => 2.6,
         other => panic!("{other} has no step ceiling"),
     }
@@ -499,6 +505,69 @@ fn route_detail_data_issues_no_more_statements_for_a_well_ridden_route() {
         b <= a,
         "route_detail_data ran {b} statements on a route of 300 and {a} on a route of 3. \
          It reads each attempt on its own, and the screen waits for every one."
+    );
+}
+
+/// The first section of a library of `library` activities ridden along one
+/// line, listing the first `members` of them, and how many activities the
+/// read lists for it.
+fn well_ridden_section(library: usize, members: usize) -> (PersistentEngine, String, usize) {
+    let mut engine = one_route(library);
+    engine
+        .create_section(CreateSectionParams {
+            sport_type: "Ride".into(),
+            polyline: track(0),
+            distance_meters: 1_100.0,
+            name: Some("Ridden line".into()),
+            source_activity_id: Some("a0".into()),
+            start_index: Some(0),
+            end_index: Some(POINTS_PER_TRACK as u32 - 1),
+        })
+        .expect("create section");
+    let section = engine.get_section_summaries()[0].id.clone();
+    for i in 0..library {
+        engine
+            .db
+            .execute(
+                "INSERT OR REPLACE INTO activity_metrics
+                 (activity_id, name, date, distance, moving_time, elapsed_time,
+                  elevation_gain, sport_type)
+                 VALUES (?1, 'Ride', ?2, 12345.0, 3600, 3600, 0, 'Ride')",
+                rusqlite::params![format!("a{i}"), NOW - (i as i64) * DAY],
+            )
+            .expect("metrics");
+    }
+    // Creating the section attaches every ride along the line; keep `members`.
+    for i in members..library {
+        engine
+            .db
+            .execute(
+                "DELETE FROM section_activities WHERE section_id = ?1 AND activity_id = ?2",
+                rusqlite::params![section, format!("a{i}")],
+            )
+            .expect("detach");
+    }
+    engine.load().expect("load");
+    let listed = engine.section_detail_data(&section).activity_rows.len();
+    (engine, section, listed)
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn section_detail_data_issues_no_more_statements_for_a_well_ridden_section() {
+    let (mut few, few_id, few_listed) = well_ridden_section(300, 3);
+    let (mut many, many_id, many_listed) = well_ridden_section(300, 300);
+    assert!(
+        many_listed > few_listed + 10,
+        "the seed lists {few_listed} and {many_listed} activities on its sections"
+    );
+
+    let a = statements_in(&mut few, |e| consume(e.section_detail_data(&few_id)));
+    let b = statements_in(&mut many, |e| consume(e.section_detail_data(&many_id)));
+    assert!(
+        b <= a,
+        "section_detail_data ran {b} statements on a section of {many_listed} activities \
+         and {a} on a section of {few_listed}. It reads each activity's metrics on its own."
     );
 }
 

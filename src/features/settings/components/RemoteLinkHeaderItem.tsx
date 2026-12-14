@@ -7,20 +7,20 @@ import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
 import { openSheet } from '@/shared/app/sheetRequest';
 import { IconButton } from '@/shared/ui';
 import { colors, darkColors, iconSize, layout, spacing } from '@/theme';
-import { useExperimental } from '../lib/experimental';
 
 type RemoteLinkHeaderState = 'connected' | 'waiting' | 'unreachable';
 
 /**
- * The state the Settings dot shows, or none while the remote link is switched
- * off or no browser is linked. A connected browser wins; otherwise the phone
- * is either waiting in an open room or cannot be reached on the relay.
+ * The state the Settings dot shows, or none while no browser is linked. A
+ * connected browser wins; otherwise the phone is either waiting in an open room
+ * or cannot be reached on the relay.
  */
-function remoteLinkHeaderState(
-  status: { connected: number; linked: number; rooms: number },
-  switchedOn: boolean
-): RemoteLinkHeaderState | null {
-  if (!switchedOn || status.linked === 0) return null;
+function remoteLinkHeaderState(status: {
+  connected: number;
+  linked: number;
+  rooms: number;
+}): RemoteLinkHeaderState | null {
+  if (status.linked === 0) return null;
   if (status.connected > 0) return 'connected';
   return status.rooms > 0 ? 'waiting' : 'unreachable';
 }
@@ -40,11 +40,10 @@ const LABEL_KEYS = {
 export function RemoteLinkHeaderItem() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const switchedOn = useExperimental('remoteLink');
   const connected = useRemoteLinkStatus((s) => s.connected);
   const linked = useRemoteLinkStatus((s) => s.linked);
   const rooms = useRemoteLinkStatus((s) => s.rooms);
-  const state = remoteLinkHeaderState({ connected, linked, rooms }, switchedOn);
+  const state = remoteLinkHeaderState({ connected, linked, rooms });
   if (state === null) return null;
 
   const palette = isDark ? darkColors : colors;

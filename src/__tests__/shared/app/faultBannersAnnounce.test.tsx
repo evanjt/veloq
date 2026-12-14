@@ -23,7 +23,7 @@ import { useEngineStatus } from '@/shared/native/engineStatus';
 import { requestSyncRefresh } from '@/shared/native/syncRefresh';
 import { StartupErrorBanner } from '@/shared/ui/StartupErrorBanner';
 import { SyncErrorBanner } from '@/shared/ui/SyncErrorBanner';
-import { FfiSyncErrorReason } from '@/__tests__/__shared__/veloqrsStub';
+import { FfiSourceKind, FfiSyncErrorReason } from '@/__tests__/__shared__/veloqrsStub';
 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
 
@@ -43,11 +43,13 @@ jest.mock('@/shared/app/NetworkContext', () => ({
   useNetwork: () => ({ isOnline: true, offlineIndicator: 'none' }),
 }));
 
-let mockHealth: {
-  lastError: string | null;
-  lastErrorReason: FfiSyncErrorReason | null;
-  lastSuccessAt: string | null;
-} = { lastError: null, lastErrorReason: null, lastSuccessAt: null };
+const HEALTHY = {
+  failed: [] as { kind: FfiSourceKind; reason: FfiSyncErrorReason }[],
+  pausedUntilMs: null,
+  pausedSource: null,
+  lastSuccessAt: null,
+};
+let mockHealth = HEALTHY;
 jest.mock('@/shared/native/useSyncHealth', () => ({ useSyncHealth: () => mockHealth }));
 
 jest.mock('@/shared/native/syncRefresh', () => ({ requestSyncRefresh: jest.fn() }));
@@ -60,7 +62,7 @@ function setOS(os: 'ios' | 'android') {
 }
 
 function failingSync(reason: FfiSyncErrorReason) {
-  mockHealth = { lastError: 'upstream said no', lastErrorReason: reason, lastSuccessAt: null };
+  mockHealth = { ...HEALTHY, failed: [{ kind: FfiSourceKind.Intervals, reason }] };
 }
 
 function paddingTop(testID: string): number {
@@ -102,7 +104,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
   mockInsets.top = 0;
-  mockHealth = { lastError: null, lastErrorReason: null, lastSuccessAt: null };
+  mockHealth = HEALTHY;
   useAuthStore.setState({ isAuthenticated: true, isDemoMode: false, hideDemoBanner: false });
   useEngineStatus.setState({ initFailed: false, initFailureReason: null });
 });

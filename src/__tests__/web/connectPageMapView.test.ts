@@ -10,6 +10,12 @@
  * and reads back to the same state, and an unknown value reads as the default.
  */
 
+import { createElement, type FunctionComponent, type ReactNode } from 'react';
+import { act, create } from 'react-test-renderer';
+
+import { QueryClient, type Transport } from '../../../web/connect/query';
+import { useMapStyle } from '../../../web/connect/map/MapControls';
+import { QueryProvider } from '../../../web/connect/useRead';
 import { parse } from '../../../web/connect/router';
 import {
   BANDS,
@@ -513,5 +519,79 @@ describe('the activities drawn as full tracks', () => {
 
   vaultIt('lists none when nothing is in view', () => {
     expect(fullTrackIds(five, [50, 50, 51, 51], 16)).toEqual([]);
+  });
+});
+
+// A map on the Connect page opens with no choice kept in the browser: it starts from the phone's
+// map style, a page choice is kept under one key, and a reset returns to the phone's.
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+type Style = ReturnType<typeof useMapStyle>;
+
+const Provider = QueryProvider as FunctionComponent<{ client: QueryClient; children?: ReactNode }>;
+
+function phoneWith(defaultStyle: string, terrainMode = 'off') {
+  const transport: Transport = {
+    methods: () => ['settings.preferences'],
+    ask: async (_method, _params) => ({
+      maps: { defaultStyle, exploreStyle: null, terrainMode, sports: [] },
+    }),
+  };
+  return new QueryClient(transport);
+}
+
+async function mount(client: QueryClient) {
+  const seen: { current?: Style } = {};
+  function Probe() {
+    seen.current = useMapStyle();
+    return null;
+  }
+  await act(async () => {
+    create(createElement(Provider, { client }, createElement(Probe)));
+  });
+  return seen as { current: Style };
+}
+
+describe('useMapStyle', () => {
+  const store = new Map<string, string>();
+
+  beforeEach(() => {
+    store.clear();
+    (globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+      removeItem: (key: string) => void store.delete(key),
+    };
+  });
+
+  afterEach(() => {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  });
+
+  it('starts from the phone when nothing is kept', async () => {
+    const style = await mount(phoneWith('satellite', 'always'));
+    expect(style.current.base).toBe('satellite');
+    expect(style.current.terrain).toBe(true);
+  });
+
+  it('keeps a choice for a fresh mount, and the stored choice wins over the phone', async () => {
+    const first = await mount(phoneWith('satellite'));
+    await act(async () => {
+      first.current.setBase('dark');
+      first.current.setTerrain(true);
+    });
+    const next = await mount(phoneWith('satellite'));
+    expect(next.current.base).toBe('dark');
+    expect(next.current.terrain).toBe(true);
+  });
+
+  it('returns to the phone on reset and forgets the kept choice', async () => {
+    const style = await mount(phoneWith('satellite'));
+    await act(async () => style.current.setBase('dark'));
+    expect(style.current.base).toBe('dark');
+    await act(async () => style.current.reset());
+    expect(style.current.base).toBe('satellite');
+    const next = await mount(phoneWith('light'));
+    expect(next.current.base).toBe('light');
   });
 });

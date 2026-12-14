@@ -31,7 +31,7 @@ import { useScrollToTopOnReselect } from '@/shared/ui/tabReselect';
 import { useSyncPillYield } from '@/shared/ui/syncPillYield';
 import { useTranslation } from 'react-i18next';
 import { useSyncHealth } from '@/shared/native/useSyncHealth';
-import { useSyncLastErrorReason, useSyncState } from '@/shared/native/useSyncStatus';
+import { useSyncState } from '@/shared/native/useSyncStatus';
 import { useEngineReadState } from '@/shared/native/useEngineSubscription';
 import { EngineUnavailableState } from '@/shared/app/EngineUnavailableState';
 import {
@@ -315,13 +315,12 @@ function FeedScreenContent() {
   // so every other loading state is already false by then. A first sync that
   // stopped short is another: the engine's reason says why nothing arrived.
   const syncState = useSyncState();
-  const lastErrorReason = useSyncLastErrorReason();
-  const { retryAtMs } = useSyncHealth();
+  const { failed, pausedUntilMs: retryAtMs } = useSyncHealth();
   const engineState = useEngineReadState();
   const emptyState = feedEmptyState({
     storedCount: filteredActivities.length,
     syncState: syncState ?? undefined,
-    lastErrorReason,
+    failed,
     retryAtMs,
     isError: searching ? search.isError : isError,
     isLoading: searching ? search.isLoading : isLoading,

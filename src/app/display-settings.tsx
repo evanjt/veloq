@@ -9,6 +9,9 @@ import {
 } from '@/shared/app/ThemeProvider';
 import { useUnitPreference, type UnitPreference } from '@/shared/app/UnitPreferenceStore';
 import { DisplaySettings, PurposeChooser, SettingsScreen } from '@/features/settings';
+import { useFormDisplay, type FormDisplay } from '@/features/settings/hooks/useFormDisplay';
+import { useComputedFigures } from '@/features/settings/hooks/useComputedFigures';
+import { useAthlete } from '@/shared/app/useAthlete';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function DisplaySettingsScreenContent() {
@@ -18,7 +21,10 @@ function DisplaySettingsScreenContent() {
   const language = useLanguageStore((s) => s.language);
   const unitPreference = useUnitPreference((s) => s.unitPreference);
   const setUnitPreference = useUnitPreference((s) => s.setUnitPreference);
-  const intervalsPreferences = useUnitPreference((s) => s.intervalsPreferences);
+  const resolvedUnitSystem = useUnitPreference((s) => s.resolvedUnitSystem);
+  const [formDisplay, setFormDisplay] = useFormDisplay();
+  const [computedFigures, setComputedFigures] = useComputedFigures();
+  const { data: athlete } = useAthlete();
 
   return (
     <ScreenSafeAreaView testID="display-settings-screen">
@@ -28,7 +34,12 @@ function DisplaySettingsScreenContent() {
           onThemeChange={(v) => setThemePreference(v as ThemePreference)}
           unitPreference={unitPreference}
           onUnitChange={(v) => setUnitPreference(v as UnitPreference)}
-          intervalsUnitPreference={intervalsPreferences}
+          formDisplay={formDisplay}
+          onFormDisplayChange={(v) => void setFormDisplay(v as FormDisplay)}
+          computedFigures={computedFigures}
+          onComputedFiguresChange={(v) => void setComputedFigures(v)}
+          profileFormAsPercent={athlete?.formAsPercent ?? null}
+          resolvedUnitSystem={resolvedUnitSystem}
           primarySport={primarySport}
           onSportChange={(v) => setPrimarySport(v as PrimarySport)}
           language={language ?? 'en-GB'}

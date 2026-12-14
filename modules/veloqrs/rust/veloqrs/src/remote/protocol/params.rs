@@ -28,7 +28,6 @@ pub const SETTING_KEYS: &[&str] = &[
     "veloq-theme-preference",
     "veloq-language-preference",
     "veloq-unit-preference",
-    "veloq-resolved-unit-system",
     "veloq-primary-sport",
     "veloq-wellness-smoothing",
     "veloq-route-settings",
@@ -1808,7 +1807,7 @@ pub struct FfiLinkRecordingAsk {
     pub id: String,
 }
 
-/// What `recordings.list` answers: the rows the signed-in athlete may see, newest first.
+/// What `recordings.list` answers: every recording in the library, newest first.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkRecordingsAnswer {
@@ -3100,6 +3099,10 @@ pub(super) enum Run {
     /// A spool method whose answer is bytes, not JSON, and goes back as raw
     /// frames.
     SpoolRaw(fn(&str, Value) -> Result<Vec<u8>, String>),
+    /// A request that changes the link itself, for the browser that made it:
+    /// answered at once on its own connection, whether or not the app is in
+    /// front, and not a write to the library.
+    Link(fn(&str, Value) -> Result<Value, String>),
     /// A request only the phone's app can answer, since it works on the
     /// keychain: held in `phone_ask` until the app answers. `writes` says
     /// whether it changes what the phone keeps.
@@ -3120,6 +3123,9 @@ pub(super) struct Written {
     /// Whether the write owes the elevation backfill a start, as the phone's
     /// switch gives it when route matching turns on.
     pub(super) starts_backfill: bool,
+    /// Whether the write added a section the catalogue's ranking has not
+    /// scored, as a cut by hand does.
+    pub(super) ranks: bool,
 }
 
 /// The answer to a write, and the announcement it owes. The announcement is
@@ -3129,11 +3135,17 @@ pub struct Answered {
     pub(super) reply: String,
     pub(super) moved: Option<&'static str>,
     pub(super) starts_backfill: bool,
+    pub(super) ranks: bool,
 }
 
 impl Answered {
-    /// Announce what moved, if the write succeeded, and return the reply.
+    /// Announce what moved, if the write succeeded, and return the reply. A
+    /// write that added a section ranks the catalogue first, off the lock, so
+    /// the screens it wakes read the new section's scores.
     pub fn announce(self) -> String {
+        if self.ranks {
+            crate::persistence::sections::rank_off_lock(crate::persistence::engine_install());
+        }
         if let Some(kind) = self.moved {
             crate::objects::observer::notify(crate::objects::observer::Announcement::RemoteWrote(
                 kind.to_owned(),
@@ -3164,6 +3176,8 @@ pub struct Method {
     /// What a read's answer depends on and how a client may keep it. A write
     /// and a spool declare none.
     pub read: Option<Reading>,
+    /// The scope a linked device needs to call it. Every row names one.
+    pub scope: crate::remote::scope::Scope,
     pub(super) run: Run,
 }
 
@@ -3241,7 +3255,7 @@ impl Method {
     /// Whether the write channel, not the read channel, answers this method.
     pub fn is_write(&self) -> bool {
         match self.run {
-            Run::Write(_) | Run::Spool(_) | Run::SpoolRaw(_) => true,
+            Run::Write(_) | Run::Spool(_) | Run::SpoolRaw(_) | Run::Link(_) => true,
             Run::Phone { writes, .. } => writes,
             Run::Read(_) | Run::ReadAs(..) => false,
         }

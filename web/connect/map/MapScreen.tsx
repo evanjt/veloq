@@ -464,19 +464,19 @@ export function MapScreen({
   // Whether the mark lit came from the map, which is what shows the hover card.
   const [hoverIsMap, setHoverIsMap] = useState(false);
 
-  const listsSettings = methods.includes('settings.get');
+  const listsProfile = methods.includes('settings.profile');
   const listsMapScreen = methods.includes('map.screen');
   const listsRouteLines = methods.includes('geo.routeLines');
   const listsSections = methods.includes('geo.sections');
   const listsProgress = methods.includes('heatmap.progress');
   const listsTrack = methods.includes('geo.track');
   const listsUnderPoint = methods.includes('heatmap.underPoint');
-  const units = useMapRead<Methods['settings.get']['result']>(
-    'settings.get',
-    { keys: ['veloq-resolved-unit-system'] },
-    listsSettings
+  const profile = useMapRead<Methods['settings.profile']['result']>(
+    'settings.profile',
+    {},
+    listsProfile
   );
-  const metric = isMetricSetting(units?.values.find((v) => v.value !== null)?.value);
+  const metric = isMetricSetting(profile?.unitSystem);
 
   /** The address for a state, carrying the camera as it is now. */
   const commit = useCallback((next: MapState) => {

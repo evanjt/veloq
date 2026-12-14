@@ -5,38 +5,21 @@
 
 import { EOX_S2CLOUDLESS_TEMPLATE } from '@/features/maps/lib/eoxTemplate';
 import { upstreamStyle } from '@/features/maps/lib/htmlBuilders/upstreamStyle';
-import {
-  BASE_MAP_ATTRIBUTION,
-  CREDIT_SEPARATOR,
-  MAP_SOURCE_CREDITS,
-} from '@/features/maps/lib/mapSourceCredits';
 import { terrainSky } from '@/features/maps/lib/terrain3DPaint';
 import { TERRAIN_UPSTREAM_TEMPLATE } from '@/features/maps/lib/terrainTemplate';
 
 import { mapPalette } from '../theme';
+import { pageGround, type PageBase } from './base';
 
-/**
- * The bases the page draws. Satellite is the global imagery alone: the
- * regional providers the phone composes over it are each another host, which
- * the page's content security policy does not name.
- */
-export type PageBase = 'light' | 'dark' | 'satellite';
-
-/** The two bases the colour scheme chooses between. */
-export type SchemeBase = Exclude<PageBase, 'satellite'>;
-
-/** The base that follows the page's colour scheme. */
-export function baseForScheme(dark: boolean): SchemeBase {
-  return dark ? 'dark' : 'light';
-}
-
-/**
- * The ramps and sport colours the base is drawn with. Satellite takes the dark
- * tokens, as the phone does, since its imagery is dark ground.
- */
-export function toneOf(base: PageBase): SchemeBase {
-  return base === 'light' ? 'light' : 'dark';
-}
+export {
+  baseForScheme,
+  pageAttribution,
+  pageGround,
+  pagePalette,
+  toneOf,
+  type PageBase,
+  type SchemeBase,
+} from './base';
 
 /** The tilt terrain eases the camera to, in degrees from straight down, as the phone's. */
 export const TERRAIN_PITCH = 60;
@@ -74,7 +57,7 @@ function satelliteStyle(): object {
       {
         id: 'background',
         type: 'background',
-        paint: { 'background-color': mapPalette('dark').land },
+        paint: { 'background-color': pageGround('satellite') },
       },
       { id: 'satellite-layer-global', type: 'raster', source: 'satellite-global' },
     ],
@@ -101,15 +84,4 @@ export function pageStyle(base: PageBase, terrain = false): object {
     terrain: { source: 'terrain', exaggeration: TERRAIN_EXAGGERATION },
     sky: terrainSky(mapPalette(base)),
   };
-}
-
-/** The line in the map's corner: the base's credit, and the elevation tiles' when terrain is on. */
-export function pageAttribution(base: PageBase = 'light', terrain = false): string {
-  const credit = base === 'satellite' ? MAP_SOURCE_CREDITS.eox.shortCredit : BASE_MAP_ATTRIBUTION;
-  return terrain ? [credit, MAP_SOURCE_CREDITS.terrain.shortCredit].join(CREDIT_SEPARATOR) : credit;
-}
-
-/** The heat steps and line colours the base is drawn with, the phone's tokens. */
-export function pagePalette(base: PageBase) {
-  return mapPalette(base);
 }

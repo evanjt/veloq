@@ -8,17 +8,16 @@ import { sourceFor } from '@/shared/app/source';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
 import { RowDivider } from '@/shared/ui/RowGroup';
-import { setLoginEntrySection } from '@/shared/app/loginEntrySection';
 import { useOAuthLogin } from '@/features/auth';
 import { InlineNotice, NavRow } from '@/shared/ui';
 import { navigateTo } from '@/shared/app/navigation';
 import { useGarminConnectorState } from '../hooks/useGarminConnectorState';
 import { useGarminAccountShown } from '../lib/experimental';
+import { openGarminConnector } from '../lib/openGarminConnector';
 import { SettingsCard } from './SettingsCard';
 
 function FilesConnections({ garminShown }: { garminShown: boolean }) {
   const { t } = useTranslation();
-  const exitFilesMode = useAuthStore((s) => s.exitFilesMode);
   const [oauthError, setOAuthError] = useState<string | null>(null);
   const { handleOAuthLogin, isLoading: oauthLoading } = useOAuthLogin({ setError: setOAuthError });
 
@@ -54,10 +53,7 @@ function FilesConnections({ garminShown }: { garminShown: boolean }) {
           <NavRow
             icon="watch"
             title={t('filesSource.connectGarmin')}
-            onPress={() => {
-              setLoginEntrySection('garmin');
-              void exitFilesMode();
-            }}
+            onPress={openGarminConnector}
             testID="settings-connect-garmin"
           />
         </>
@@ -71,7 +67,7 @@ function FilesConnections({ garminShown }: { garminShown: boolean }) {
  * demo the switch that hides the demo banner, with the connector behind the Garmin switch.
  * A library filled from files has no account, so it offers the ways to add one.
  * Connect intervals.icu signs in from the row and keeps the library; Connect Garmin
- * leaves the files source for the sign-in screen with the Garmin key field open.
+ * opens the Garmin connector and keeps the library too.
  */
 export function AccountConnectionsSection() {
   const { isDark } = useTheme();

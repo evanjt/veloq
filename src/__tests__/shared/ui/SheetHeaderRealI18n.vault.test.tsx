@@ -21,18 +21,36 @@ import { openSheet, type SheetRoute } from '@/shared/app/sheetRequest';
 import { IconButton } from '@/shared/ui/IconButton';
 import { SheetHeader } from '@/shared/ui/SheetHeader';
 import { TextField } from '@/shared/ui/TextField';
+import { SegmentedSwitch } from '@/shared/ui/SegmentedSwitch';
+import { MapPreferencesProvider } from '@/features/settings/stores/MapPreferencesContext';
 import { i18n, initialiseI18n } from '@/i18n';
 import { colors, darkColors, typography } from '@/theme';
 import { sheetScrollHandsOff } from '@/__tests__/__shared__/sheetScrollPlacement';
 
 const mockPush = jest.fn();
-let mockParams: { request?: string } = {};
+let mockParams: Record<string, string> = {};
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { push: (...a: unknown[]) => mockPush(...a), back: jest.fn() },
   useLocalSearchParams: () => mockParams,
   Stack: { Screen: () => null },
+}));
+jest.mock('@/features/recording/hooks/useLiveStrengthSession', () => ({
+  useLiveStrengthSession: () => ({
+    session: {
+      weightUnit: 0,
+      exercises: [
+        {
+          displayName: 'Bench Press',
+          weighted: true,
+          timed: false,
+          sets: [{ reps: 8, weightKg: 40, displayWeight: 40, warmUp: false, done: false }],
+        },
+      ],
+    },
+    edit: () => ({}),
+  }),
 }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('@/shared/app', () => ({
@@ -82,10 +100,18 @@ const SECTION = (id: string, name: string, visitCount: number) => ({
  */
 type Dismiss = 'cancel' | 'close' | 'own';
 
-/** Each sheet route, the input it is opened with, and how it is left. */
+/**
+ * Each sheet route, the input it is opened with, and how it is left. A route that reads a plain
+ * route param rather than a request carries it in `params`.
+ */
 const SHEETS: Record<
   string,
-  { load: () => React.ComponentType; input?: unknown; dismiss: Dismiss }
+  {
+    load: () => React.ComponentType;
+    input?: unknown;
+    params?: Record<string, string>;
+    dismiss: Dismiss;
+  }
 > = {
   'sheets/activity-type': {
     load: () => require('@/app/sheets/activity-type').default,
@@ -143,6 +169,11 @@ const SHEETS: Record<
     load: () => require('@/app/sheets/rename').default,
     input: { label: 'Section name', initial: 'Old climb', save: async () => ({ saved: true }) },
     dismiss: 'cancel',
+  },
+  'sheets/strength-set': {
+    load: () => require('@/app/sheets/strength-set').default,
+    input: { exercise: 0, set: 0, field: 'reps' },
+    dismiss: 'own',
   },
   'sheets/threshold-editor': {
     load: () => require('@/app/sheets/threshold-editor').default,
@@ -289,18 +320,39 @@ const SHEETS: Record<
     },
     dismiss: 'cancel',
   },
+  'sheets/webdav': {
+    load: () => require('@/app/sheets/webdav').default,
+    input: null,
+    dismiss: 'close',
+  },
+  'sheets/purpose': {
+    load: () => require('@/app/sheets/purpose').default,
+    dismiss: 'cancel',
+  },
+  'sheets/map-override': {
+    load: () => require('@/app/sheets/map-override').default,
+    params: { family: 'Ride' },
+    dismiss: 'cancel',
+  },
+  'sheets/explore-map-style': {
+    load: () => require('@/app/sheets/explore-map-style').default,
+    dismiss: 'cancel',
+  },
 };
 
 async function openRoute(route: string) {
   const sheet = SHEETS[route];
+  mockParams = { ...sheet.params };
   if (sheet.input !== undefined) {
     void openSheet(route as SheetRoute, sheet.input as never);
-    mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
+    mockParams.request = mockPush.mock.calls.at(-1)[0].params.request;
   }
   const Route = sheet.load();
   await render(
     <QueryClientProvider client={new QueryClient()}>
-      <Route />
+      <MapPreferencesProvider>
+        <Route />
+      </MapPreferencesProvider>
     </QueryClientProvider>
   );
 }
@@ -344,9 +396,11 @@ describe.each(Object.keys(SCREEN_SHEETS))('%s', (route) => {
         expect(StyleSheet.flatten(root?.props.style)?.backgroundColor).toBeUndefined();
       }
       const surfaces = [colors.surface, darkColors.surface];
-      // A text field fills its own box, a control on the sheet rather than the sheet's fill.
+      // A text field fills its own box, and a switch raises its chosen segment: controls on the
+      // sheet rather than the sheet's fill.
       const insideField = (node: ReactTestInstance) => {
-        for (let up = node.parent; up; up = up.parent) if (up.type === TextField) return true;
+        for (let up = node.parent; up; up = up.parent)
+          if (up.type === TextField || up.type === SegmentedSwitch) return true;
         return false;
       };
       const painted = screen.UNSAFE_root.findAll(

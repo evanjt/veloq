@@ -1082,6 +1082,7 @@ fn powered(engine: &PersistentEngine, id: &str, start: i64, watts: f64, secs: us
         kind: kind.into(),
         data: data.into_iter().map(Some).collect(),
         data2: None,
+        lists: None,
     };
     engine
         .store_trackless_streams(
@@ -1281,12 +1282,12 @@ mod seen {
         judge(&engine);
         engine.begin_best_efforts_visit(VISIT_1).unwrap();
 
-        ride_sources::record(&engine.db, "early", "intervals", "early", VISIT_1 - 10).unwrap();
+        ride_sources::record(&engine.db, "early", "intervals", "", "early", VISIT_1 - 10).unwrap();
         store_power(&engine, &[SEASON], 290, "early");
         judge(&engine);
         assert!(!has_new(&engine));
 
-        ride_sources::record(&engine.db, "late", "intervals", "late", VISIT_1 + 10).unwrap();
+        ride_sources::record(&engine.db, "late", "intervals", "", "late", VISIT_1 + 10).unwrap();
         store_power(&engine, &[SEASON], 290, "late");
         judge(&engine);
         assert!(has_new(&engine));

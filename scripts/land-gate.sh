@@ -3,7 +3,7 @@
 # so what each runs is written here and nowhere else.
 #
 # The gate proves the merged tree builds: `tsc -b`, and `cargo check` of the engine when the
-# landing touches Rust. It runs no guard, no Jest suite and no engine test. CI runs those on push,
+# landing touches Rust, and it runs the commit guards. It runs no rustfmt, no Jest suite and no engine test. CI runs those on push,
 # and the canary runs them after each landed batch.
 #
 # It runs no Android JVM test either, and the canary does not. The Gradle tests of the modules
@@ -13,10 +13,11 @@
 # Android SDK on the gate machine.
 #
 # Usage: scripts/land-gate.sh [--canary] [--list-lanes [BASE]]
-#   (none)         the gate lanes
+#   (none)         the gate lanes: types, the commit guards, and cargo check when Rust changed
 #   --canary       the whole-suite lanes: `tsc -b`, the core Jest suites once in each CI zone, the
-#                  engine lib and migration tests, `cargo audit` and the bitwise goldens when the
-#                  tracematch pin moved since the last pin the canary judged. The zones are ZONES in
+#                  engine lib and migration tests, `cargo audit`, the bitwise goldens when the
+#                  tracematch pin moved since the last pin the canary judged, and the commit
+#                  guards with `cargo fmt --check`. The zones are ZONES in
 #                  scripts/ci-required.mjs. The first zone also runs the tooling project. Each
 #                  failing lane prints `--- gate: <lane> failed`. Each lane's wall and CPU seconds
 #                  are printed as a table with the verdict on config/suite-budget.json, which
@@ -106,6 +107,7 @@ fi
 
 planned_lanes() {
   echo types
+  echo guards
   if [ -n "$canary" ]; then
     for zone in $JEST_ZONES; do echo "jest-$zone"; done
     echo rust-tests
@@ -228,6 +230,16 @@ rust_tests() {
   "$LANE_ENV" cargo nextest run -p veloqrs --features synthetic --test migration
 }
 goldens() { "$LANE_ENV" scripts/canary-goldens.sh; }
+# The commit guards are what the pre-commit hook runs, and a landing commits with no hook, so the
+# gate runs them on every landing and a batch that breaks one is refused. rustfmt runs in the canary
+# only: the gate formats the batch's files itself. The format check covers the package list CI's
+# Rust Lint checks.
+guards() {
+  node scripts/run-guards.mjs --set commit || return 1
+  if [ -n "$canary" ] && [ -d modules/veloqrs/rust ]; then
+    (cd modules/veloqrs/rust && cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-example -p veloq-cli -p veloq-python -p veloq-unseal --check) || return 1
+  fi
+}
 cargo_audit() { "$LANE_ENV" scripts/gate-cargo-audit.sh cargo audit --deny warnings; }
 
 for name in $(planned_lanes); do
@@ -242,6 +254,7 @@ for name in $(planned_lanes); do
     rust-tests) lane "$name" rust_tests ;;
     cargo-audit) lane "$name" cargo_audit ;;
     goldens) lane "$name" goldens ;;
+    guards) lane "$name" guards ;;
   esac
 done
 

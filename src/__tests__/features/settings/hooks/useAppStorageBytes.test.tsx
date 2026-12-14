@@ -10,9 +10,11 @@ import { renderHook, act } from '@testing-library/react-native';
 import { useEffect } from 'react';
 import { useFocusEffect } from 'expo-router';
 
-import { useAppStorageBytes } from '@/features/settings/hooks/useAppStorageBytes';
+import {
+  useAppStorageBytes,
+  resetAppStorageBytes,
+} from '@/features/settings/hooks/useAppStorageBytes';
 import { getAppStorageSize } from '@/shared/storage/librarySize';
-import { useAppStorageStore } from '@/features/settings/stores/AppStorageStore';
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -28,7 +30,7 @@ let focusCallback: (() => void) | null = null;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  useAppStorageStore.setState({ bytes: 0 });
+  resetAppStorageBytes();
   focusCallback = null;
   mockSize.mockResolvedValue(95_500_000);
   (useFocusEffect as jest.Mock).mockImplementation((cb: () => void) => {

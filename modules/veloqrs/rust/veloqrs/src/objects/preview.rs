@@ -1,4 +1,4 @@
-use super::error::{VeloqError, with_engine, with_reader};
+use crate::error::{VeloqError, with_engine, with_reader};
 use crate::objects::run::{FfiRunProgress, FfiRunState};
 use crate::objects::start::{FfiStartOutcome, FfiStartResult};
 use crate::persistence::attempts::{self, Claim, ClaimGuard, JobKey};

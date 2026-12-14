@@ -167,6 +167,55 @@ pub fn slope_change(points: &[(f64, f64)]) -> Option<Change> {
     })
 }
 
+/// The change in `y` per unit of `x` with a second covariate held fixed, from
+/// the least-squares fit `y = a + b * x + c * z`. `rows` are `(x, z, y)`.
+/// Returns `b` with its standard error on `n - 3` degrees of freedom, and `c`.
+/// `None` under four rows, when `x` has no spread, when `z` is constant or
+/// collinear with `x` (the fit has no second term to hold fixed), or when a
+/// value is not finite.
+pub fn adjusted_slope(rows: &[(f64, f64, f64)]) -> Option<(Change, f64)> {
+    if rows.len() < 4
+        || !rows
+            .iter()
+            .all(|(x, z, y)| x.is_finite() && z.is_finite() && y.is_finite())
+    {
+        return None;
+    }
+    let n = rows.len() as f64;
+    let mean = |pick: fn(&(f64, f64, f64)) -> f64| rows.iter().map(pick).sum::<f64>() / n;
+    let (mx, mz, my) = (mean(|r| r.0), mean(|r| r.1), mean(|r| r.2));
+    let (mut sxx, mut sxz, mut szz, mut sxy, mut szy) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for (x, z, y) in rows {
+        let (dx, dz, dy) = (x - mx, z - mz, y - my);
+        sxx += dx * dx;
+        sxz += dx * dz;
+        szz += dz * dz;
+        sxy += dx * dy;
+        szy += dz * dy;
+    }
+    let det = sxx * szz - sxz * sxz;
+    if sxx <= 0.0 || szz <= 1e-12 * n * mz * mz || det <= 1e-9 * sxx * szz {
+        return None;
+    }
+    let b = (szz * sxy - sxz * szy) / det;
+    let c = (sxx * szy - sxz * sxy) / det;
+    let dof = rows.len() - 3;
+    let residual_ss: f64 = rows
+        .iter()
+        .map(|(x, z, y)| (y - my - b * (x - mx) - c * (z - mz)).powi(2))
+        .sum();
+    let residual_variance = residual_ss / dof as f64;
+    Some((
+        Change {
+            size: b,
+            std_error: (residual_variance * szz / det).sqrt(),
+            dof,
+            spread: residual_variance.sqrt(),
+        },
+        c,
+    ))
+}
+
 /// The mean of `newer` minus the mean of `older`, with the standard error of
 /// that difference from the spread pooled across both groups, on
 /// `len - 2` degrees of freedom. `None` when either group is empty, when there

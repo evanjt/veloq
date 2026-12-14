@@ -138,6 +138,25 @@ describe('zoneBarScale', () => {
       }
     );
 
+    /**
+     * Scenario: a seven-zone histogram, every zone with time, drawn at the default text size.
+     *
+     * Expected behaviour: each row rests at its minimum height, so seven rows plus the card's
+     * 38.2 dp header and 8 dp gap fit the 220 dp figure for a seven-zone card (A167 principle 5).
+     */
+    vaultIt('rests each of seven rows at its minimum height so the card fits 220 dp', async () => {
+      const seven = [1, 2, 3, 4, 5, 6, 7].map((zone) => band(zone, zone * 600, zone * 10));
+      const view = await render(<ZoneHistogram title="Zones" bands={seven} />);
+
+      const rowNode = view.getByTestId('zone-row-1');
+      const row = StyleSheet.flatten(rowNode.props.style);
+      const time = StyleSheet.flatten(within(rowNode).getByText('600s').props.style);
+      const content = time.lineHeight + 2 * (row.paddingVertical ?? 0);
+      const resting = Math.max(row.minHeight ?? 0, content);
+
+      expect(resting * 7 + 38.2 + 8).toBeLessThanOrEqual(220);
+    });
+
     vaultIt('ends each bar in the shared 4px rounded end rather than a pill', async () => {
       const { bar } = await drawn(BANDS);
 

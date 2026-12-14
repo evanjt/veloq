@@ -1,4 +1,4 @@
-import { blocksRun } from '../../../scripts/connect-screenshots';
+import { ROUTES, blocksRun } from '../../../scripts/connect-screenshots';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -44,4 +44,19 @@ describe('connectToolsLoad', () => {
     const failure = run.stderr.split('\n').find((line) => /Error/.test(line)) ?? '';
     expect({ status: run.status, failure }).toEqual({ status: 0, failure: '' });
   }, 60_000);
+});
+
+describe('the activity edit capture', () => {
+  /**
+   * Scenario: the activity page's edit panel opens from the route's `edit=1` query.
+   *
+   * Expected behaviour: a capture named for it loads that route and is ready only once the panel
+   * is drawn.
+   */
+
+  it('opens the edit panel and waits for it', () => {
+    const capture = ROUTES['activity-edit'];
+    expect(capture?.hash).toMatch(/^#\/activity\/[^?]+\?edit=1$/);
+    expect(capture?.ready).toContain('#activity-edit');
+  });
 });

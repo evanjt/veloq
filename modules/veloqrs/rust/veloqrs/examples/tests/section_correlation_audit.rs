@@ -10,6 +10,9 @@ fn correlation(result: FfiCorrelation) -> FfiSectionCorrelation {
         strength: "none".to_string(),
         faster_when: None,
         largest_n: 0,
+        reading: "none".to_string(),
+        attempts_needed: None,
+        demoted: false,
     }
 }
 

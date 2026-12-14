@@ -84,7 +84,7 @@ export function authorizationHeader(
   >
 ): string | null {
   const { accessToken, authMethod } = credentials;
-  if (sourceFor({ authMethod })?.can.push && accessToken?.trim()) {
+  if (sourceFor({ authMethod })?.can.remotePush && accessToken?.trim()) {
     return `Bearer ${accessToken.trim()}`;
   }
   return null;

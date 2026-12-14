@@ -59,7 +59,7 @@ jest.mock('@/features/insights/components/content/InsightDetailContent', () => (
   InsightDetailContent: () => null,
 }));
 
-const insight = (id: string, title: string): Insight =>
+const insight = (id: string, title: string, target = `/section/${id}`): Insight =>
   ({
     id,
     title,
@@ -69,7 +69,7 @@ const insight = (id: string, title: string): Insight =>
     iconTone: 'info',
     timestamp: 0,
     isNew: false,
-    navigationTarget: `/section/${id}`,
+    navigationTarget: target,
   }) as Insight;
 
 beforeAll(async () => initialiseI18n('en-GB'));
@@ -80,9 +80,12 @@ beforeEach(() => {
   mockOrder.length = 0;
 });
 
-it('opens the tapped insight in a route and dismisses before opening its detail', async () => {
+/** Taps the second of two insights and opens its sheet as the route would. */
+async function openSecondInsight(target?: string) {
   await render(
-    <InsightsPanel insights={[insight('one', 'First climb'), insight('two', 'Second climb')]} />
+    <InsightsPanel
+      insights={[insight('one', 'First climb'), insight('two', 'Second climb', target)]}
+    />
   );
   await fireEvent.press(screen.getByTestId('insight-card-two'));
 
@@ -92,7 +95,13 @@ it('opens the tapped insight in a route and dismisses before opening its detail'
   });
   mockParams = { request: mockPush.mock.calls[0][0].params.request };
   await render(rootScreenLayout({ route: { name: 'sheets/insight' }, children: <InsightSheet /> }));
-  const sheet = within(screen.getByTestId('insight-detail-sheet'));
+  return within(screen.getByTestId('insight-detail-sheet'));
+}
+
+// A stack screen opens over the sheet, which stays beneath it so back returns to the insight. A
+// tab's screen cannot sit over the sheet, so the sheet is left first.
+it('opens the tapped insight in a route and opens its section over the sheet', async () => {
+  const sheet = await openSecondInsight();
   expect(sheet.getByText('Second climb')).toBeTruthy();
   expect(sheet.queryByText('First climb')).toBeNull();
 
@@ -100,6 +109,15 @@ it('opens the tapped insight in a route and dismisses before opening its detail'
 
   await fireEvent.press(sheet.getByTestId('methodology-toggle'));
   await fireEvent.press(sheet.getByTestId('insight-data-link'));
-  expect(mockOrder).toEqual(['dismiss', 'navigate']);
+  expect(mockOrder).toEqual(['navigate']);
   expect(mockNavigate).toHaveBeenCalledWith('/section/two?origin=insights');
+});
+
+it('dismisses the sheet before opening data that sits on a tab', async () => {
+  const sheet = await openSecondInsight('/fitness');
+
+  await fireEvent.press(sheet.getByTestId('methodology-toggle'));
+  await fireEvent.press(sheet.getByTestId('insight-data-link'));
+  expect(mockOrder).toEqual(['dismiss', 'navigate']);
+  expect(mockNavigate).toHaveBeenCalledWith('/fitness');
 });

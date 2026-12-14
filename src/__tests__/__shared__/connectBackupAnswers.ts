@@ -18,6 +18,8 @@ export const NEVER_BACKUP = {
   ridesTotal: 0,
   ridesBackedUp: 0,
   monthsPending: 0,
+  wellnessWrittenAt: null,
+  ridesNotOnIntervals: 0,
 };
 
 /** A library whose last backup reached two destinations, with 96 of its 120 rides backed up. */

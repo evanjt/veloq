@@ -132,16 +132,16 @@ pub(crate) fn without_refused(ids: &[String], refused: &[String]) -> Vec<String>
 /// Ask the store for each id. `None` when the install has closed.
 pub(crate) fn claim_tracks(install: u64, ids: &[String], now: i64) -> Option<TrackClaims> {
     crate::persistence::with_persistent_engine_for(install, |engine| {
-        let refused = engine
-            .get_setting(crate::persistence::settings_keys::ATHLETE_ID)
-            .ok()
-            .flatten()
-            .map(|athlete_id| {
-                let mut ids = engine.refused_track_ids(&athlete_id);
-                ids.extend(engine.unavailable_track_ids(&athlete_id));
-                ids
-            })
-            .unwrap_or_default();
+        let refused = crate::persistence::library::identity::account_of(
+            &engine.db,
+            crate::persistence::library::sources::FfiSourceKind::Intervals,
+        )
+        .map(|athlete_id| {
+            let mut ids = engine.refused_track_ids(&athlete_id);
+            ids.extend(engine.unavailable_track_ids(&athlete_id));
+            ids
+        })
+        .unwrap_or_default();
         let verdicts = without_refused(ids, &refused)
             .into_iter()
             .map(|id| {
@@ -198,11 +198,10 @@ pub(crate) fn record_settled_failures(install: u64, settled: &[String]) {
         return;
     }
     crate::persistence::with_persistent_engine_for(install, |engine| {
-        if let Some(athlete_id) = engine
-            .get_setting(crate::persistence::settings_keys::ATHLETE_ID)
-            .ok()
-            .flatten()
-        {
+        if let Some(athlete_id) = crate::persistence::library::identity::account_of(
+            &engine.db,
+            crate::persistence::library::sources::FfiSourceKind::Intervals,
+        ) {
             let _ = engine.record_track_fetch_outcomes(&athlete_id, &[], settled);
         }
     });
@@ -250,11 +249,10 @@ pub(crate) fn release_tracks(
     now: i64,
 ) {
     crate::persistence::with_persistent_engine_for(install, |engine| {
-        if let Some(athlete_id) = engine
-            .get_setting(crate::persistence::settings_keys::ATHLETE_ID)
-            .ok()
-            .flatten()
-        {
+        if let Some(athlete_id) = crate::persistence::library::identity::account_of(
+            &engine.db,
+            crate::persistence::library::sources::FfiSourceKind::Intervals,
+        ) {
             let _ = engine.record_track_refusals(&athlete_id, refused);
             let _ = engine.record_track_fetch_outcomes(&athlete_id, landed, &[]);
         }

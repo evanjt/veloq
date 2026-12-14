@@ -1,5 +1,6 @@
 //! Removing and clearing activities: the rows keyed on a ride, in-memory forgetting and the tile sweep.
 
+use super::super::ride_sources::refillable_sql;
 use super::*;
 
 /// How much of a ride a removal takes.
@@ -31,29 +32,10 @@ pub struct DerivedClear {
 /// Remove the detected catalogue and the route caches, keeping every
 /// section the athlete touched. Returns how many sections went.
 fn wipe_derived_catalogue(db: &rusqlite::Connection) -> SqlResult<usize> {
-    use super::super::sections::DERIVED_SECTION_PREDICATE;
-    // An excluded junction row is the athlete taking a lap out of a section,
-    // and the re-detect re-mints these sections under the same ids.
-    super::super::sections::hold_auto_exclusions_through_wipe(db)?;
-    // A custom section's replacement of detected ground is the athlete's
-    // decision too, and the re-detect mints that ground again.
-    super::super::sections::hold_supersessions_through_wipe(db)?;
-    db.execute(
-        &format!(
-            "DELETE FROM section_activities
-             WHERE section_id IN (SELECT id FROM sections WHERE {DERIVED_SECTION_PREDICATE})"
-        ),
-        [],
-    )?;
-    let sections = db.execute(
-        &format!("DELETE FROM sections WHERE {DERIVED_SECTION_PREDICATE}"),
-        [],
-    )?;
-    // Nothing cascades from `sections` into the indicators, and with route
-    // matching off no detect runs to rewrite them, so a record on a deleted
-    // section went on marking the ride a PR. Every row the engine writes
-    // targets a section; the legacy route kinds target route groups, which
-    // this wipe empties whole, so they go too.
+    let sections = super::super::sections::wipe_detected_sections(db)?;
+    // Every indicator row the engine writes targets a section; the legacy
+    // route kinds target route groups, which this wipe empties whole, so they
+    // go too.
     db.execute(
         "DELETE FROM activity_indicators WHERE target_id NOT IN (SELECT id FROM sections)",
         [],
@@ -210,10 +192,12 @@ pub(super) fn spawn_tile_sweep(tiles_path: String, ground: Vec<SweepGround>, rea
 pub(super) const ACTIVITY_KEYED_TABLES: &[&str] = &[
     "ride_originals",
     "ride_original_extras",
+    "original_absent",
     "file_track_checks",
     "stored_part_repairs",
     "ride_identity",
     "ride_sources",
+    "manual_entries",
     "activity_sync_failures",
     "activity_held_back",
     "garmin_link_unresolved",
@@ -314,8 +298,7 @@ pub(super) fn drop_trackless_copy(
     if tracked {
         return Ok(false);
     }
-    super::super::activity_edits::rehome(db, id, kept)?;
-    super::super::activity_labels::rehome(db, id, kept)?;
+    super::super::ride_rows::move_record_rows(db, id, kept)?;
     delete_activity_keyed_rows(db, id, KeepAthleteRows::No)?;
     Ok(true)
 }
@@ -420,21 +403,31 @@ pub(super) fn ground_needing_tile_sweep(
 }
 
 impl PersistentEngine {
-    /// Sections whose stored geometry is cut from this activity. An
-    /// activity naming any of them is the reference the triple points at,
-    /// so deleting it would leave that geometry unreadable.
+    /// Sections that depend on this activity's stream: those whose current
+    /// line is anchored to it (`sections_anchored_to`, the definition the
+    /// census and the upload answer re-anchor by), and those holding a
+    /// geometry version cut from it whose line is not stored yet.
+    /// A version with its line stored reads without the ride, so it does not
+    /// count. The athlete's delete refuses while any are listed.
     pub fn sections_referencing_activity(&self, id: &str) -> Vec<String> {
-        self.db
+        let mut ids = self.sections_anchored_to(id);
+        let unstored: Vec<String> = self
+            .db
             .prepare(
-                "SELECT id FROM sections WHERE representative_activity_id = ?1
-                 UNION
-                 SELECT DISTINCT section_id FROM section_geometry WHERE rep_activity_id = ?1",
+                "SELECT DISTINCT section_id FROM section_geometry
+                 WHERE rep_activity_id = ?1 AND length(blob) = 0",
             )
             .and_then(|mut stmt| {
                 stmt.query_map(params![id], |row| row.get::<_, String>(0))
                     .map(|rows| rows.filter_map(|r| r.ok()).collect())
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        for section_id in unstored {
+            if !ids.contains(&section_id) {
+                ids.push(section_id);
+            }
+        }
+        ids
     }
 
     /// Remove an activity.
@@ -511,7 +504,7 @@ impl PersistentEngine {
     /// points are the ones the row held before it was damaged, so nothing
     /// measured from them moves.
     pub(crate) fn restore_stored_track(&mut self, id: &str, coords: &[GpsPoint]) -> SqlResult<()> {
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         self.store_gps_track(id, coords)?;
         self.record_elevation_state(&[(
             id.to_owned(),
@@ -530,7 +523,7 @@ impl PersistentEngine {
     /// Write a ride's body back over a stored row that failed its check, from
     /// a source that holds the same body: the kept original or a sealed pack.
     pub(crate) fn restore_stored_body(&mut self, id: &str, date: i64, raw: &str) -> SqlResult<()> {
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         tx.execute(
             "UPDATE activity_bodies SET date = ?2, raw = ?3 WHERE activity_id = ?1",
             params![id, date, raw],
@@ -546,18 +539,24 @@ impl PersistentEngine {
     /// one made here, read from a file, or without a census row.
     pub(crate) fn withdraw_body(&mut self, id: &str) -> SqlResult<bool> {
         let refills: bool = self.db.query_row(
-            "SELECT EXISTS (
-                 SELECT 1 FROM activity_census c
-                 WHERE c.intervals_id = ?1
-                    OR c.intervals_id = (SELECT a.intervals_id FROM activities a WHERE a.id = ?1))
-                AND ?1 NOT LIKE 'local-%' AND ?1 NOT LIKE 'src-file-%' AND ?1 NOT LIKE 'demo-%'",
+            concat!(
+                "SELECT EXISTS (SELECT 1 FROM (SELECT ?1 AS id) a WHERE ",
+                refillable_sql!(),
+                ")
+                AND EXISTS (
+                    SELECT 1 FROM activity_census c
+                    WHERE c.intervals_id = ?1
+                       OR c.intervals_id IN (SELECT upstream_ref FROM ride_holders
+                                             WHERE activity_id = ?1 AND kind = 'intervals'
+                                               AND connected = 1))"
+            ),
             params![id],
             |row| row.get(0),
         )?;
         if !refills {
             return Ok(false);
         }
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         tx.execute(
             "DELETE FROM activity_bodies WHERE activity_id = ?1",
             params![id],
@@ -565,7 +564,9 @@ impl PersistentEngine {
         tx.execute(
             "UPDATE activity_census SET fetched_sync_date = NULL
              WHERE intervals_id = ?1
-                OR intervals_id = (SELECT a.intervals_id FROM activities a WHERE a.id = ?1)",
+                OR intervals_id IN (SELECT upstream_ref FROM ride_holders
+                                    WHERE activity_id = ?1 AND kind = 'intervals'
+                                      AND connected = 1)",
             params![id],
         )?;
         tx.commit()?;
@@ -574,7 +575,7 @@ impl PersistentEngine {
 
     /// `stamp_kept_departure` in a transaction of its own.
     pub(super) fn stamp_kept_departure(&mut self, id: &str) -> SqlResult<()> {
-        let tx = self.db.transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         stamp_kept_departure(&tx, id)?;
         tx.commit()
     }
@@ -678,19 +679,6 @@ impl PersistentEngine {
             })
             .unwrap_or_default();
 
-        // A tracked row holds its intervals.icu link only on `activities`.
-        // Moving it to the body that stays keeps the sync matching the server's
-        // page to this ride instead of storing it again.
-        if matches!(scope, Removal::Track) {
-            self.db.execute(
-                "UPDATE activity_bodies
-                 SET intervals_id = (SELECT intervals_id FROM activities WHERE id = ?1)
-                 WHERE activity_id = ?1 AND intervals_id IS NULL
-                   AND EXISTS (SELECT 1 FROM activities WHERE id = ?1 AND intervals_id IS NOT NULL)",
-                params![id],
-            )?;
-        }
-
         // Remove from database (cascade deletes signature and track)
         let had_track = self
             .db
@@ -776,7 +764,7 @@ impl PersistentEngine {
     /// `clear_wipes_every_table`, and what decides which tables belong in it is
     /// `persistence::tables`, read by that test rather than restated here.
     pub fn clear(&mut self) -> SqlResult<()> {
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         tx.execute_batch(
             "DELETE FROM section_activities;
              DELETE FROM sections;
@@ -795,10 +783,12 @@ impl PersistentEngine {
              DELETE FROM saved_views;
              DELETE FROM library_sources;
              DELETE FROM athlete_thresholds;
+             DELETE FROM profile_values;
              DELETE FROM zone_settings;
              DELETE FROM exercise_set_corrections;
              DELETE FROM activity_edits;
              DELETE FROM activity_labels;
+             DELETE FROM manual_entries;
              DELETE FROM gps_tracks;
              DELETE FROM signatures;
              DELETE FROM activities;
@@ -819,6 +809,7 @@ impl PersistentEngine {
              DELETE FROM exercise_sets;
              DELETE FROM ride_originals;
              DELETE FROM ride_original_extras;
+             DELETE FROM original_absent;
              DELETE FROM file_track_checks;
              DELETE FROM stored_part_repairs;
              DELETE FROM pack_state;
@@ -832,6 +823,9 @@ impl PersistentEngine {
              DELETE FROM pool_swims;
              DELETE FROM fit_file_status;
              DELETE FROM wellness;
+             DELETE FROM wellness_intervals;
+             DELETE FROM wellness_upstream;
+             DELETE FROM wellness_computed;
              DELETE FROM eftp_changes;
              DELETE FROM pace_history;
              DELETE FROM overlap_cache;
@@ -900,6 +894,9 @@ impl PersistentEngine {
             super::super::record_restore::NAMES_NOT_RESTORED_KEY,
             super::super::record_restore::UNAVAILABLE_KEY,
             super::super::record_restore::PAUSED_IMPORT_KEY,
+            super::super::record_restore::REPLAY_KEY,
+            super::super::record_restore::RIDES_KEY,
+            super::super::record_restore::RIDES_ASKED_KEY,
             super::super::settings_keys::EXPORT_HOME_LAT,
             super::super::settings_keys::EXPORT_HOME_LNG,
             super::super::settings_keys::EXPORT_PRIVACY_RADIUS_M,
@@ -1018,7 +1015,7 @@ impl PersistentEngine {
     pub fn clear_routes_and_sections(&mut self) -> SqlResult<()> {
         // One commit, so a kill mid-wipe cannot leave the exclusions held and
         // their rows still in place, or the rows gone and nothing held.
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         wipe_derived_catalogue(&tx)?;
         tx.commit()?;
 
@@ -1052,14 +1049,14 @@ impl PersistentEngine {
     /// stay even when linked to an intervals.icu page, and `activities_kept`
     /// counts them.
     pub fn clear_derived(&mut self) -> SqlResult<DerivedClear> {
-        let tx = self.db.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         let sections_removed = wipe_derived_catalogue(&tx)?;
         // Only a row every part of which comes back is the engine's to delete:
         // a key minted here, or an imported file's row, may be linked to a
         // page that serves no track, and has no other copy.
         let doomed = format!(
             "FROM activities a WHERE {} AND {REFERENCE_ACTIVITY_EXCLUSION}",
-            super::super::streams::CLEAR_DROPPABLE_SQL,
+            super::super::ride_sources::CLEAR_DROPPABLE_SQL,
         );
         // A row that fails to read is an unreadable dormant reference, and the
         // clear stops there rather than keep going with a partial list.
@@ -1084,13 +1081,29 @@ impl PersistentEngine {
         // Every section and many activities are about to be derived again, so
         // a copy made before the clear is read again rather than patched.
         super::super::link_feed::mint_epoch(&tx)?;
-        tx.commit()?;
-
         // A removed activity stays a phantom member of a carried section
         // otherwise, and the next apply would re-insert its junction row
-        // against a foreign key that no longer resolves.
+        // against a foreign key that no longer resolves. The purged registry
+        // is written once, inside the transaction, and published after it.
+        let mut identity = self.identity.clone();
+        let mut sections = self.sections.clone();
         for id in &removed_ids {
-            self.section_identity_purge_activity(id);
+            super::super::sections::purge_activity_from_tiers(&mut identity, &mut sections, id);
+        }
+        let blob = super::super::sections::identity_blob_for(&identity).ok_or_else(|| {
+            rusqlite::Error::ToSqlConversionFailure("Cannot encode section identity".into())
+        })?;
+        tx.execute(
+            "INSERT INTO identity_state (key, blob, updated_at)
+             VALUES (?, ?, datetime('now'))
+             ON CONFLICT(key) DO UPDATE SET blob = excluded.blob, updated_at = excluded.updated_at",
+            params![super::super::sections::SECTION_IDENTITY_KEY, blob],
+        )?;
+        tx.commit()?;
+
+        self.identity = identity;
+        self.sections = sections;
+        for id in &removed_ids {
             self.activity_metrics.remove(id);
         }
         self.processed_activity_ids.clear();
@@ -1190,8 +1203,9 @@ impl PersistentEngine {
     /// on the activity and the candidate list would go with it. `successor`
     /// is a stored copy of the same ride, tried after every member.
     ///
-    /// False when some section has nothing to move onto: the row has to stay,
-    /// and its versions are left naming the stream that still exists.
+    /// False when some section has nothing to move onto, or a geometry version
+    /// cut from it could not be stored: the row has to stay, and its versions
+    /// are left naming the stream that still exists.
     pub(super) fn release_section_references(
         &mut self,
         activity_id: &str,
@@ -1216,12 +1230,34 @@ impl PersistentEngine {
         if stranded {
             return false;
         }
-        if let Err(e) = self.materialise_geometry_cut_from(activity_id) {
-            log::warn!(
-                "veloqrs: [removal] geometry versions of {} not materialised: {}",
-                activity_id,
-                e
-            );
+        let outcome = crate::persistence::in_write_txn(&self.db, || {
+            self.materialise_geometry_cut_from(activity_id)?;
+            self.db.query_row(
+                "SELECT COUNT(*) FROM section_geometry
+                 WHERE rep_activity_id = ?1 AND length(blob) = 0
+                   AND rep_start_index IS NOT NULL AND rep_end_index IS NOT NULL",
+                params![activity_id],
+                |row| row.get::<_, i64>(0),
+            )
+        });
+        match outcome {
+            Ok(0) => {}
+            Ok(empty) => {
+                log::warn!(
+                    "veloqrs: [removal] {} geometry versions of {} cannot be rebuilt, row kept",
+                    empty,
+                    activity_id
+                );
+                return false;
+            }
+            Err(e) => {
+                log::warn!(
+                    "veloqrs: [removal] geometry versions of {} not materialised, row kept: {}",
+                    activity_id,
+                    e
+                );
+                return false;
+            }
         }
         true
     }

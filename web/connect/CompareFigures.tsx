@@ -180,7 +180,7 @@ export function CompareFigures(props: {
   };
   const lanes: LaneSeries[] = (placed?.lanes ?? []).map((lane) => {
     const spec = lanesFor(undefined).find((candidate) => candidate.key === lane.series);
-    const scale = spec?.scale ?? 1;
+    const convert = spec?.convert;
     return {
       key: lane.series,
       name: t(SERIES_NAMES[lane.series]),
@@ -193,7 +193,7 @@ export function CompareFigures(props: {
           key: entry.id,
           name: nameOf(entry.id),
           colour: lit === null || lit === entry.id ? colour : dimmed(colour),
-          values: scale === 1 ? entry.values : entry.values.map((value) => value * scale),
+          values: convert ? entry.values.map(convert) : entry.values,
         };
       }),
       ...(spec?.zero ? { zero: true } : {}),

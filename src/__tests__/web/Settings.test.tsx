@@ -81,7 +81,7 @@ async function open(handler: (method: string) => unknown, unlink = jest.fn()) {
       phone.wrap(
         <SettingsPage
           session={{ unlink } as never}
-          snapshot={{} as never}
+          snapshot={{ state: { name: 'connected' } } as never}
           route={{ id: 'linked-devices', query: [] } as never}
         />
       )
@@ -196,7 +196,12 @@ const THRESHOLDS = {
 
 const session = { importArchive: async () => undefined } as never;
 
-const snapshot = { upload: null, libraryExport: null, writeNotice: null } as never;
+const snapshot = {
+  state: { name: 'connected' },
+  upload: null,
+  libraryExport: null,
+  writeNotice: null,
+} as never;
 
 function leaves(node: ReactTestRendererJSON | ReactTestRendererJSON[] | string | null): string[] {
   if (node === null) return [];
@@ -338,6 +343,30 @@ describe('connectPageDevices', () => {
         dialog.props.onConfirm();
       });
       expect(unlink).toHaveBeenCalledTimes(1);
+      expect(unlink).toHaveBeenCalledWith(false);
+      root.unmount();
+    });
+
+    it('opens the confirm with the phone box unticked, and unlinks the phone too once it is ticked', async () => {
+      const { root, unlink } = await open(answerWith(CONNECTIONS));
+      await act(async () => {
+        root.root.findByProps({ id: 'device-unlink' }).props.onClick();
+      });
+      // The kit renders a dialog's body in a portal, so the box is read from the element it was given.
+      const box = () => {
+        const given = root.root.findByType(ConfirmDialog).props.children;
+        return (Array.isArray(given.props.children) ? given.props.children[0] : given).props;
+      };
+      expect(box().id).toBe('unlink-also-phone');
+      expect(box().checked).toBe(false);
+      await act(async () => {
+        box().onChange(true);
+      });
+      expect(box().checked).toBe(true);
+      await act(async () => {
+        root.root.findByType(ConfirmDialog).props.onConfirm();
+      });
+      expect(unlink).toHaveBeenCalledWith(true);
       root.unmount();
     });
   });

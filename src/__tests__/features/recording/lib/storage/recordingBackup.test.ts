@@ -284,6 +284,53 @@ describe('recordingBackup', () => {
       });
     });
 
+    it('carries the rides set aside under the old identity to the adopting athlete', async () => {
+      const rideA = {
+        ...buildRecordingBackup(makeState({ startTime: 1_000_000 }))!,
+        athleteId: 'garmin:1',
+      };
+      const rideB = {
+        ...buildRecordingBackup(makeState({ startTime: 2_000_000 }))!,
+        athleteId: 'garmin:1',
+      };
+      await saveRecordingBackup(rideA);
+      await saveRecordingBackup(rideB);
+
+      await adoptRecordingBackup('garmin:1', 'i5');
+      expect((await loadRecordingBackup('i5'))?.startTime).toBe(2_000_000);
+      await clearRecordingBackup('i5', { athleteId: 'i5', startTime: 2_000_000 });
+
+      expect(await loadRecordingBackup('i5')).toMatchObject({
+        athleteId: 'i5',
+        startTime: 1_000_000,
+      });
+      expect(await loadRecordingBackup('garmin:1')).toBeNull();
+    });
+
+    it('keeps an unreadable set-aside ride in place and still carries the readable ones', async () => {
+      for (const startTime of [1_000_000, 2_000_000, 3_000_000]) {
+        await saveRecordingBackup({
+          ...buildRecordingBackup(makeState({ startTime }))!,
+          athleteId: 'garmin:1',
+        });
+      }
+      const unreadable = '/mock/docs/recording_backup_garmin%3A1.interrupted.json';
+      expect(mockFileStore.has(unreadable)).toBe(true);
+      const kept = mockFileStore.get('/mock/docs/recording_backup_garmin%3A1.interrupted.1.json');
+      expect(kept).toBeDefined();
+      mockFileStore.set(unreadable, '{not json');
+
+      await adoptRecordingBackup('garmin:1', 'i5');
+
+      expect(mockFileStore.get(unreadable)).toBe('{not json');
+      expect((await loadRecordingBackup('i5'))?.startTime).toBe(3_000_000);
+      await clearRecordingBackup('i5', { athleteId: 'i5', startTime: 3_000_000 });
+      expect(await loadRecordingBackup('i5')).toMatchObject({
+        athleteId: 'i5',
+        startTime: JSON.parse(kept!).startTime,
+      });
+    });
+
     it('leaves a backup the adopting athlete already holds', async () => {
       const old = { ...buildRecordingBackup(makeState())!, athleteId: 'garmin:1' };
       const own = {
@@ -473,6 +520,28 @@ describe('recordingBackup', () => {
     const restored = await loadRecordingBackup();
     expect(restored?.streams.latlng).toEqual(backup.streams.latlng);
     expect(restored?.streams.altitude).toEqual([NaN, NaN, NaN]);
+  });
+
+  it('round-trips missing speed separately from real zero', async () => {
+    const streams = makeStreams();
+    streams.speed = [NaN, 3, 0];
+    const backup = buildRecordingBackup(makeState({ streams }))!;
+    await saveRecordingBackup(backup);
+    const restored = await loadRecordingBackup();
+    expect(restored?.streams.speed).toEqual([NaN, 3, 0]);
+  });
+
+  it.each([
+    ['absent', undefined],
+    ['not an array', 'truncated'],
+  ])('restores a backup whose speed is %s as missing samples', async (_label, speed) => {
+    const backup = buildRecordingBackup(makeState())!;
+    await saveRecordingBackup(backup);
+    const stored = JSON.parse(mockFileStore.get(BACKUP_PATH)!);
+    stored.streams.speed = speed;
+    mockFileStore.set(BACKUP_PATH, JSON.stringify(stored));
+    const restored = await loadRecordingBackup();
+    expect(restored?.streams.speed).toEqual([NaN, NaN, NaN]);
   });
 
   describe('the power stream in a stored backup', () => {

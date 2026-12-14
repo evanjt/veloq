@@ -46,7 +46,7 @@ fn pending(conn: &rusqlite::Connection, after: &str, limit: usize) -> rusqlite::
     conn.prepare_cached(
         "SELECT key, fit_path FROM (
              SELECT o.activity_id AS key, NULL AS fit_path FROM ride_originals o
-             WHERE o.format IN ('fit', 'gpx', 'tcx')
+             WHERE o.format IN ('fit', 'gpx', 'tcx', 'health')
                AND NOT EXISTS (SELECT 1 FROM activity_bodies b WHERE b.activity_id = o.activity_id)
              UNION
              SELECT r.engine_activity_id, r.fit_path FROM recordings r
@@ -130,12 +130,33 @@ pub(crate) fn prepared_original(
     let Some(bytes) = original_of(conn, key)? else {
         return Ok(None);
     };
-    Ok(prepare_kept(key, &bytes).ok())
+    Ok(prepare_kept(key, &format_of(conn, key), &bytes).ok())
 }
 
-/// Prepare the bytes of a kept original. It stands alone, so no collection
-/// index names it.
-fn prepare_kept(key: &str, bytes: &[u8]) -> Result<super::Prepared, IngestError> {
+/// The format the kept original of `key` is held under, `fit` when none is.
+fn format_of(conn: &rusqlite::Connection, key: &str) -> String {
+    conn.query_row(
+        "SELECT format FROM ride_originals WHERE activity_id = ?1",
+        [key],
+        |r| r.get(0),
+    )
+    .unwrap_or_else(|_| "fit".to_string())
+}
+
+/// Prepare the bytes of a kept original of `format`. It stands alone, so no
+/// collection index names it. A health session is parsed as a session, never
+/// by the FIT decoder.
+fn prepare_kept(key: &str, format: &str, bytes: &[u8]) -> Result<super::Prepared, IngestError> {
+    if format == "health" {
+        let session: crate::persistence::health_session::HealthSession =
+            serde_json::from_slice(bytes).map_err(|e| IngestError::Storage(e.to_string()))?;
+        return crate::net::garmin::ingest::prepare_activity(
+            key.to_string(),
+            &crate::persistence::health_session::activity_of(&session),
+            None,
+            "health",
+        );
+    }
     super::prepare_any(key, key, bytes, &super::sidecar::Index::default())
 }
 
@@ -150,7 +171,7 @@ pub fn rebuild_batch(engine: &mut PersistentEngine, after: &str, limit: usize) -
     for owed in keys {
         let key = owed.key;
         out.last = Some(key.clone());
-        let (bytes, kept) = match &owed.recording_file {
+        let (bytes, kept, format) = match &owed.recording_file {
             Some(stored) => {
                 let Some(bytes) = crate::net::upload_recording::recording_file(stored)
                     .and_then(|path| std::fs::read(path).ok())
@@ -164,10 +185,11 @@ pub fn rebuild_batch(engine: &mut PersistentEngine, after: &str, limit: usize) -
                     Kept::Table {
                         source: "recording",
                     },
+                    "fit".to_string(),
                 )
             }
             None => match original_of(&engine.db, &key) {
-                Ok(Some(bytes)) => (bytes, Kept::Nowhere),
+                Ok(Some(bytes)) => (bytes, Kept::Nowhere, format_of(&engine.db, &key)),
                 _ => {
                     out.failed.push(key.clone());
                     if let Err(e) = release_sources(&engine.db, &key) {
@@ -177,7 +199,7 @@ pub fn rebuild_batch(engine: &mut PersistentEngine, after: &str, limit: usize) -
                 }
             },
         };
-        let mut prepared = prepare_kept(&key, &bytes);
+        let mut prepared = prepare_kept(&key, &format, &bytes);
         if let (Ok(prepared), Some(given)) = (prepared.as_mut(), given_to(&engine.db, &key)) {
             prepared.body.raw = lay_over(&prepared.body.raw, &given);
         }
@@ -255,7 +277,7 @@ fn owed_count(conn: &rusqlite::Connection) -> rusqlite::Result<i64> {
 pub fn start_backfill() -> crate::objects::FfiStartOutcome {
     use crate::objects::FfiStartOutcome;
     use std::sync::atomic::Ordering;
-    match crate::objects::error::with_reader(owed_count) {
+    match crate::error::with_reader(owed_count) {
         Ok(Ok(0)) => return FfiStartOutcome::NotOwed,
         Ok(Ok(_)) => {}
         _ => return FfiStartOutcome::NotReady,

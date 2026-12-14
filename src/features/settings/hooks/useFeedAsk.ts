@@ -48,7 +48,7 @@ export function useTourOffer(): TourOffer | null {
         record,
         settledThisSession,
         tourSetupSlides: setupSlidesAnswerable(getTutorialSetupSlides(shown), {
-          push: sourceFor({ authMethod, isDemoMode })?.can.push === true,
+          push: sourceFor({ authMethod, isDemoMode })?.can.localNotify === true,
           garmin: usesGarmin,
         }),
         unavailableSlides: usesGarmin ? [] : ['garmin'],
@@ -86,9 +86,15 @@ export function useNotificationsEligible(): boolean {
   const promptLoaded = useNotificationPrompt((s) => s.isLoaded);
   const dismissed = useNotificationPrompt((s) => s.dismissed);
   const tourAnswer = useWhatsNewStore((s) => s.tourOffer.answers.notifications);
-  const canPush = isAuthenticated && sourceFor({ authMethod, isDemoMode })?.can.push === true;
+  const canNotify =
+    isAuthenticated && sourceFor({ authMethod, isDemoMode })?.can.localNotify === true;
   return (
-    canPush && preferencesLoaded && promptLoaded && !enabled && !dismissed && tourAnswer !== 'never'
+    canNotify &&
+    preferencesLoaded &&
+    promptLoaded &&
+    !enabled &&
+    !dismissed &&
+    tourAnswer !== 'never'
   );
 }
 

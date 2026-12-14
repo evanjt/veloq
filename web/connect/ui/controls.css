@@ -33,6 +33,19 @@ a:not([data-kit='button']) {
   grid-column: 2;
 }
 
+/* In a narrow content column the label stacks above its input, so the input keeps the column's
+   width rather than the label's two tracks taking it. */
+@container content (max-width: 45rem) {
+  [data-kit='field'][data-beside] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  [data-kit='field'][data-beside] > :is(label, [data-field-label]),
+  [data-kit='field'][data-beside] > :not(label, [data-field-label]) {
+    grid-column: 1;
+  }
+}
+
 /* A figure field keeps a text area of about five rems, however narrow its cell. The unit strip
    sits inside the field's end, so the field is wider than the text area by that strip. */
 [data-kit='field'][data-width='figure'] {

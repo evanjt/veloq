@@ -106,8 +106,8 @@ describe('accountChangeAction', () => {
     expect(accountChangeAction(null, '42')).toBe('keep');
   });
 
-  it('confirms before wiping another real account', () => {
-    expect(accountChangeAction('42', '7')).toBe('confirm-then-wipe');
+  it('keeps the library when another real account signs in', () => {
+    expect(accountChangeAction('42', '7')).toBe('keep');
   });
 
   it('wipes demo fixtures without asking, they are not an account', () => {

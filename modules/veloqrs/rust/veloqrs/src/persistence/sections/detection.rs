@@ -111,6 +111,29 @@ pub(crate) fn pool_is_usable(readable: usize, corrupt: usize) -> bool {
     (corrupt as f64) / (total as f64) <= MAX_CORRUPT_POOL_FRACTION
 }
 
+/// Whether an empty pool may be applied as the catalogue. `narrowed` and
+/// `held_back` pools read no rows by design, so they keep their answer.
+/// `corrupt_read` is the unreadable rows the load itself returned, and
+/// `rows_counted` is the table's row count read afterwards, `None` when that
+/// read failed. An empty pool that read an unreadable row is never verified,
+/// whatever the table holds once a repair has withdrawn it. The count only
+/// checks rows the load never returned.
+pub(crate) fn empty_pool_verified(
+    narrowed: bool,
+    held_back: bool,
+    corrupt_read: usize,
+    rows_counted: Option<i64>,
+    readable: usize,
+) -> bool {
+    if narrowed || held_back {
+        return true;
+    }
+    if corrupt_read > 0 {
+        return false;
+    }
+    rows_counted.is_some_and(|rows| rows >= 0 && rows as usize == readable)
+}
+
 /// FNV-1a over the sorted activity ids. Fixed by its own arithmetic rather
 /// than by the standard library, so the stored digest still names the same
 /// pool after a toolchain change.
@@ -318,16 +341,13 @@ pub(crate) fn worker_write(
         ));
     };
     let _lifecycle = super::super::ENGINE_LIFECYCLE.lock_recover();
-    conn.execute_batch("BEGIN IMMEDIATE")?;
-    let result = if super::super::engine_install() == install {
-        write().and_then(|()| super::super::commit_write_txn(conn))
-    } else {
-        Err(rusqlite::Error::InvalidQuery)
-    };
-    if result.is_err() {
-        let _ = conn.execute_batch("ROLLBACK");
-    }
-    result
+    super::super::in_write_txn(conn, || {
+        if super::super::engine_install() == install {
+            write()
+        } else {
+            Err(rusqlite::Error::InvalidQuery)
+        }
+    })
 }
 
 #[cfg(test)]
@@ -936,6 +956,8 @@ impl PersistentEngine {
         // processed ids are saved. A blocking caller still receives a batch to
         // hand to the apply, the last raw one or, in a fresh process, the
         // visible catalogue, and the apply recognises it and steps nothing.
+        // A registry that owes its view to the saved catalogue, as a restore
+        // leaves it, is not short-circuited: the run is what writes that view.
         //
         // Every caller holds the engine lock here, so the test reads the
         // engine in place and copies nothing first. The cache's debt is read
@@ -948,6 +970,7 @@ impl PersistentEngine {
         if nothing_new
             && self.sections.iter().any(|s| !s.is_user_defined)
             && self.evidence_cache_debt() == 0
+            && !self.section_identity_owes_apply()
         {
             log::info!(
                 "veloqrs: [SectionDetection] No new activities, skipping detection ({} already processed)",
@@ -1326,19 +1349,23 @@ impl PersistentEngine {
             // A pool held back whole for its elevation reads no rows. The count
             // below covers the whole table, which still holds the owed rows, so
             // it cannot equal what the pool read and is not a check on it.
-            let empty_pool_verified = if tracks.is_empty() {
-                narrowed_pool
-                    || held_back
-                    || conn
-                        .query_row("SELECT COUNT(*) FROM gps_tracks", [], |row| {
-                            row.get::<_, i64>(0)
-                        })
-                        .is_ok_and(|rows| rows >= 0 && rows as usize == pool.readable)
+            let empty_verified = if tracks.is_empty() {
+                let rows_counted = conn
+                    .query_row("SELECT COUNT(*) FROM gps_tracks", [], |row| {
+                        row.get::<_, i64>(0)
+                    })
+                    .ok();
+                empty_pool_verified(
+                    narrowed_pool,
+                    held_back,
+                    corrupt_tracks.len(),
+                    rows_counted,
+                    pool.readable,
+                )
             } else {
                 true
             };
-            let usable =
-                pool_is_usable(library_readable, corrupt_tracks.len()) && empty_pool_verified;
+            let usable = pool_is_usable(library_readable, corrupt_tracks.len()) && empty_verified;
             log_corrupt_tracks("SectionDetection", library_readable, &corrupt_tracks);
             progress_clone.set_pool(activity_ids.len(), corrupt_tracks.len());
 
@@ -1751,6 +1778,19 @@ impl PersistentEngine {
         }
     }
 
+    /// Write what the section registry shows as the saved catalogue, with no
+    /// detect and no arrival: the replay steps nothing and fires no event.
+    /// A restore that put a backed-up registry in place of this library's
+    /// calls it, so the library shows the backed-up catalogue at once.
+    pub(crate) fn apply_section_registry_view(&mut self) -> SqlResult<()> {
+        let mut identity = self.identity.replay_origin();
+        let applied =
+            self.section_identity_apply_into(&mut identity, SectionReplay::<()>::new(Vec::new()))?;
+        self.apply_sections_save_ranked(Vec::new(), true, Some((identity, applied)))?;
+        self.apply_sections_finalize();
+        Ok(())
+    }
+
     /// Whether `sections` is the batch the last idle detect handed out,
     /// forgetting that batch either way: it answers one apply.
     fn take_idle_batch(&mut self, sections: &[FrequentSection]) -> bool {
@@ -1841,6 +1881,14 @@ impl PersistentEngine {
         match saved {
             Ok(counts) => {
                 if let Some(u) = update {
+                    let mut taken_in: Vec<String> = u
+                        .folded_ids
+                        .difference(&self.cache_folded_ids)
+                        .cloned()
+                        .collect();
+                    taken_in.sort();
+                    self.attach_new_rides_to_user_sections(&taken_in);
+                    self.attach_new_rides_to_removed_sections(&taken_in);
                     self.section_evidence_cache = Arc::new(u.cache);
                     self.cache_folded_ids = Arc::new(u.folded_ids);
                     self.evidence_cache_restored = true;
@@ -2070,12 +2118,15 @@ impl PersistentEngine {
         self.evidence_cache_debt()
     }
 
-    /// Whether a stored activity or a restored checkpoint still needs detection.
+    /// Whether a stored activity or a restored checkpoint still needs
+    /// detection, or the section registry holds a view the saved catalogue
+    /// does not show yet.
     pub fn detection_owed(&mut self) -> bool {
         self.activity_metadata
             .keys()
             .any(|id| !self.processed_activity_ids.contains(id))
             || self.evidence_cache_debt() > 0
+            || self.section_identity_owes_apply()
     }
 
     /// Returns whether the row now holds `cache`.
@@ -2346,6 +2397,32 @@ mod tests {
     use super::*;
     use crate::poison::Recover;
     use std::thread;
+
+    #[test]
+    fn an_empty_pool_that_read_an_unreadable_row_is_not_verified() {
+        assert!(!empty_pool_verified(false, false, 1, Some(0), 0));
+    }
+
+    #[test]
+    fn an_empty_pool_with_no_unreadable_row_and_no_rows_is_verified() {
+        assert!(empty_pool_verified(false, false, 0, Some(0), 0));
+    }
+
+    #[test]
+    fn an_empty_pool_whose_table_holds_rows_the_load_never_read_is_not_verified() {
+        assert!(!empty_pool_verified(false, false, 0, Some(1), 0));
+    }
+
+    #[test]
+    fn an_empty_pool_whose_row_count_cannot_be_read_is_not_verified() {
+        assert!(!empty_pool_verified(false, false, 0, None, 0));
+    }
+
+    #[test]
+    fn a_narrowed_or_held_back_pool_with_an_unreadable_row_is_verified() {
+        assert!(empty_pool_verified(true, false, 1, Some(0), 0));
+        assert!(empty_pool_verified(false, true, 1, Some(0), 0));
+    }
 
     #[test]
     fn a_worker_that_cannot_open_its_database_dies_without_a_result() {

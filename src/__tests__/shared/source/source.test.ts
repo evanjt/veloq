@@ -108,7 +108,13 @@ describe('source', () => {
         const source = sourceFor({ authMethod: 'files' })!;
         expect(source.id).toBe('files');
         expect(source.scheme).toBe('files');
-        expect(source.can).toEqual({ push: false, scoped: false, uploads: false, records: true });
+        expect(source.can).toEqual({
+          remotePush: false,
+          localNotify: false,
+          scoped: false,
+          uploads: false,
+          records: true,
+        });
         expect(source.links).toBeNull();
         expect(Object.isFrozen(source)).toBe(true);
         expect(Object.isFrozen(source.can)).toBe(true);
@@ -162,26 +168,20 @@ describe('source', () => {
 
     describe('a later sign-in over a files library', () => {
       it('proceeds, because the library names no athlete', () => {
-        expect(launchIdentityAction(undefined, 'i1', 5)).toBe('proceed');
-        expect(launchIdentityAction(null, 'garmin:8841', 5)).toBe('proceed');
+        expect(launchIdentityAction(undefined, 'i1')).toBe('proceed');
+        expect(launchIdentityAction(null, 'garmin:8841')).toBe('proceed');
       });
 
       it('wipes nothing and asks nothing', async () => {
         const steps = {
-          adopt: jest.fn(),
           wipe: jest.fn(async () => undefined),
           reopen: jest.fn(() => true),
-          ask: jest.fn(async () => false),
           proceed: jest.fn(),
         };
-        const settled = await completeLaunchIdentity(
-          launchIdentityAction(undefined, 'i1', 5),
-          steps
-        );
+        const settled = await completeLaunchIdentity(launchIdentityAction(undefined, 'i1'), steps);
         expect(settled).toBe(true);
         expect(steps.proceed).toHaveBeenCalledTimes(1);
         expect(steps.wipe).not.toHaveBeenCalled();
-        expect(steps.ask).not.toHaveBeenCalled();
       });
     });
   });
@@ -206,11 +206,17 @@ describe('source', () => {
      */
 
     describe('the Garmin source', () => {
-      it('can neither push, scope, upload nor link anywhere', () => {
+      it('can notify locally but cannot push, scope, upload or link anywhere', () => {
         const source = sourceFor({ authMethod: 'garmin' })!;
         expect(source.id).toBe('garmin');
         expect(source.scheme).toBe('garmin');
-        expect(source.can).toEqual({ push: false, scoped: false, uploads: false, records: true });
+        expect(source.can).toEqual({
+          remotePush: false,
+          localNotify: true,
+          scoped: false,
+          uploads: false,
+          records: true,
+        });
         expect(source.links).toBeNull();
         expect(Object.isFrozen(source)).toBe(true);
       });
@@ -301,36 +307,35 @@ describe('source', () => {
 
     describe('a Garmin library at launch', () => {
       it('is kept when the identity on disk is the Garmin identity signing in', () => {
-        expect(launchIdentityAction('garmin:8841', 'garmin:8841', 400)).toBe('proceed');
+        expect(launchIdentityAction('garmin:8841', 'garmin:8841')).toBe('proceed');
       });
 
-      it('is asked about, never wiped unasked, when another account signs in over it', () => {
-        expect(launchIdentityAction('garmin:8841', 'garmin:9000', 400)).toBe('ask-first');
-        expect(launchIdentityAction('i77', 'garmin:8841', 400)).toBe('ask-first');
+      it('is kept, never wiped or asked about, when another account signs in over it', () => {
+        expect(launchIdentityAction('garmin:8841', 'garmin:9000')).toBe('proceed');
+        expect(launchIdentityAction('i77', 'garmin:8841')).toBe('proceed');
       });
 
-      it('is adopted, not asked about, when an intervals.icu athlete signs in over it', () => {
-        expect(launchIdentityAction('garmin:8841', 'i77', 400)).toBe('adopt');
-        expect(launchIdentityAction('garmin:8841', 'i77', 0)).toBe('adopt');
+      it('is kept, not asked about, when an intervals.icu athlete signs in over it', () => {
+        expect(launchIdentityAction('garmin:8841', 'i77')).toBe('proceed');
       });
 
-      it('is kept by a sign-in as the same Garmin account and confirmed for another', () => {
+      it('is kept by a sign-in as the same Garmin account and as another', () => {
         expect(accountChangeAction('garmin:8841', 'garmin:8841', 400)).toBe('keep');
-        expect(accountChangeAction('garmin:8841', 'garmin:9000', 400)).toBe('confirm-then-wipe');
+        expect(accountChangeAction('garmin:8841', 'garmin:9000', 400)).toBe('keep');
       });
 
-      it('is adopted, never wiped, by an intervals.icu sign-in', () => {
-        expect(accountChangeAction('garmin:8841', 'i77', 400)).toBe('adopt');
-        expect(accountChangeAction('garmin:8841', 'i77', 0)).toBe('adopt');
+      it('is kept, never wiped, by an intervals.icu sign-in', () => {
+        expect(accountChangeAction('garmin:8841', 'i77', 400)).toBe('keep');
+        expect(accountChangeAction('garmin:8841', 'i77', 0)).toBe('keep');
       });
 
-      it('is still confirmed before an intervals.icu library gives way to a Garmin key', () => {
-        expect(accountChangeAction('i77', 'garmin:8841', 400)).toBe('confirm-then-wipe');
+      it('is kept when a Garmin key signs in over an intervals.icu library', () => {
+        expect(accountChangeAction('i77', 'garmin:8841', 400)).toBe('keep');
       });
 
       it('is not returned to from demo mode or by an intervals.icu sign-in', () => {
         expect(accountChangeAction('demo', 'garmin:8841', 400)).toBe('wipe');
-        expect(accountChangeAction('i77', 'i88', 400)).toBe('confirm-then-wipe');
+        expect(accountChangeAction('i77', 'i88', 400)).toBe('keep');
       });
     });
 
@@ -341,7 +346,7 @@ describe('source', () => {
         (confirmAction as jest.Mock).mockReset();
       });
 
-      it('leaves the library named for intervals.icu, so a Garmin sign-in by that account asks first', async () => {
+      it('leaves the library named for intervals.icu, so a Garmin sign-in by that account keeps it', async () => {
         mockEngineState.settings.set('__athlete_id', 'i77');
         const held = new Map<string, string>();
         const io = {
@@ -362,10 +367,9 @@ describe('source', () => {
         await connectGarminKey('abc', { io, engine, setEnabled: jest.fn() });
 
         expect(await getCachedAthleteId()).toBe('i77');
-        expect(accountChangeAction('i77', 'garmin:8841', 400)).toBe('confirm-then-wipe');
-        (confirmAction as jest.Mock).mockImplementation(({ onCancel }) => onCancel());
-        await expect(resolveLoginLibrary('garmin:8841')).resolves.toBe('refused');
-        expect(confirmAction).toHaveBeenCalled();
+        expect(accountChangeAction('i77', 'garmin:8841', 400)).toBe('keep');
+        await expect(resolveLoginLibrary('garmin:8841')).resolves.toBe('keep');
+        expect(confirmAction).not.toHaveBeenCalled();
       });
     });
   });
@@ -417,16 +421,24 @@ vaultDescribe('sourceFor', () => {
       const demo = sourceFor({ authMethod: 'demo' })!;
       expect([oauth.id, oauth.can]).toEqual([
         'intervals',
-        { push: true, scoped: true, uploads: true, records: true },
+        { remotePush: true, localNotify: true, scoped: true, uploads: true, records: true },
       ]);
       expect([apiKey.id, apiKey.can]).toEqual([
         'intervals',
-        { push: false, scoped: false, uploads: true, records: true },
+        { remotePush: false, localNotify: false, scoped: false, uploads: true, records: true },
       ]);
       expect([demo.id, demo.can]).toEqual([
         'demo',
-        { push: false, scoped: false, uploads: false, records: true },
+        { remotePush: false, localNotify: false, scoped: false, uploads: false, records: true },
       ]);
+    });
+
+    it('gives local notifications to a source that delivers rides in the background', () => {
+      expect(sourceFor({ authMethod: 'garmin' })!.can).toMatchObject({
+        remotePush: false,
+        localNotify: true,
+      });
+      expect(sourceFor({ authMethod: 'files' })!.can.localNotify).toBe(false);
     });
 
     it('links a real account to intervals.icu and a demo account nowhere', () => {

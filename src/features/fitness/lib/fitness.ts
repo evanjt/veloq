@@ -1,7 +1,7 @@
 import { i18n } from '@/i18n';
 import type { FormZone, WellnessData } from '@/types';
 import { colors, colorWithOpacity, darkColors, opacity } from '@/theme';
-import { calendarDays } from '@/features/wellness/lib/calendarDays';
+import { calendarDays } from '@/features/wellness';
 
 export type { FormZone } from '@/types';
 

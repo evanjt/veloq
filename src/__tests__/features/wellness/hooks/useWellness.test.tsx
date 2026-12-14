@@ -5,6 +5,8 @@ import {
   useWellness,
   toWellnessData,
   useWellnessDays,
+  useFormScale,
+  formDisplayChanged,
 } from '@/features/wellness/hooks/useWellness';
 import { RangeCoverage, type WellnessDay, type WellnessDays } from 'veloqrs';
 import { queryKeys } from '@/shared/query/queryKeys';
@@ -207,7 +209,7 @@ describe('useWellness', () => {
         const { result } = await renderHook(() => useWellness('7d'), { wrapper: wrapper(client) });
         await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-        const key = queryKeys.wellness.byRange('7d', '2026-08-21', '2026-08-28');
+        const key = queryKeys.wellness.byRange('7d', '2026-08-22', '2026-08-28');
         expect(client.getQueryData(key)).toEqual({
           days: [],
           coverage: RangeCoverage.Empty,
@@ -235,7 +237,7 @@ describe('useWellness', () => {
         await waitFor(() => expect(second.result.current.data?.[0].id).toBe('2026-08-29'));
 
         expect(mockGetWellnessDays).toHaveBeenCalledTimes(2);
-        expect(mockGetWellnessDays).toHaveBeenLastCalledWith('2026-08-22', '2026-08-29');
+        expect(mockGetWellnessDays).toHaveBeenLastCalledWith('2026-08-23', '2026-08-29');
       });
     });
 
@@ -419,6 +421,37 @@ describe('wellnessInvalidation', () => {
       });
 
       expect(engine.reads).toBe(readsAtOpen);
+    });
+  });
+  describe('the form scale', () => {
+    /**
+     * Scenario: the form unit is the engine's, read with the wellness window,
+     * and no preference store is mounted.
+     *
+     * Expected behaviour: the scale reports the unit the engine stated, and
+     * reads again when the athlete's form display choice is written.
+     */
+    it('reports the unit the engine stated and follows a change of the choice', async () => {
+      let asPercent = true;
+      engine.getWellnessDays.mockImplementation(() => {
+        engine.reads += 1;
+        return {
+          days: [],
+          coverage: RangeCoverage.Empty,
+          ...NO_STATED_FORM,
+          formAsPercent: asPercent,
+          formZoneEdges: [-30, -10, 5, 25] as never[],
+        };
+      });
+
+      const { result } = await renderHook(() => useFormScale(), { wrapper: wrapper(client) });
+      expect(result.current).toEqual({ edges: [-30, -10, 5, 25], asPercent: true });
+
+      asPercent = false;
+      await act(async () => {
+        formDisplayChanged();
+      });
+      expect(result.current.asPercent).toBe(false);
     });
   });
 });

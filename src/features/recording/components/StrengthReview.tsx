@@ -1,5 +1,5 @@
 import { recordingOwnerId } from '@/shared/app/recordingOwner';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +7,7 @@ import { strength, type FfiLiveStrengthSession } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { returnTo } from '@/shared/app/navigation';
-import { useDiscardGuard } from '@/shared/app/useDiscardGuard';
+import { useBackIntercept } from '@/shared/app/useBackIntercept';
 import { engineErrorKey } from '@/shared/native/engineError';
 import { requestSyncRefresh } from '@/shared/native/syncRefresh';
 import { queryKeys } from '@/shared/query/queryKeys';
@@ -28,18 +28,22 @@ import { styles } from '../RecordingScreen.styles';
  * The review of a finished session: its name and effort. Saving finishes the session through the
  * engine, which writes the FIT of the sets done and queues it for upload. A session with no set
  * done has no file to write, so it falls back to the manual form, prefilled with its length.
+ *
+ * Leaving the review without saving returns to the workout through `onBack`, with every set kept.
  */
 export function StrengthReview({
   session,
   finishedAt,
   activityType,
   pairedEventId,
+  onBack,
 }: {
   session: FfiLiveStrengthSession;
   /** When the athlete finished, in epoch seconds. */
   finishedAt: number;
   activityType: ActivityType;
   pairedEventId: number | undefined;
+  onBack: () => void;
 }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -51,16 +55,10 @@ export function StrengthReview({
   const [saved, setSaved] = useState(false);
   const [noSets, setNoSets] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const settled = useRef(false);
-  // The session is a draft until the review saves it, so the engine keeps it while the review is
-  // open and drops it once the review is left unsaved. A finished session is no longer live.
-  useDiscardGuard(!saved);
-  useEffect(
-    () => () => {
-      if (!settled.current) strength.discardLiveStrengthSession();
-    },
-    []
-  );
+  // Back holds the review until it saves, and returns to the workout instead of leaving. The
+  // manual form that a session with no sets falls back to keeps its own discard guard. The save's
+  // own return to the root is not a back, so it goes through.
+  useBackIntercept(!saved && !noSets, () => onBack());
 
   const handleSave = useCallback(async () => {
     const athleteId = recordingOwnerId();
@@ -71,12 +69,10 @@ export function StrengthReview({
       const outcome = await finishStrengthSession({ name, rpe, athleteId });
       if (outcome.kind === 'noSets') {
         strength.discardLiveStrengthSession();
-        settled.current = true;
         setNoSets(true);
         setSaving(false);
         return;
       }
-      settled.current = true;
       setSaved(true);
       haptics.success();
       const noticeKey = savedNoticeKey(outcome);
@@ -142,8 +138,15 @@ export function StrengthReview({
         <View style={styles.buttonContainer}>
           <Button
             testID="strength-review-save"
-            label={t('strength.recorder.finish')}
+            label={t('strength.recorder.saveWorkout')}
             onPress={() => void handleSave()}
+            disabled={saving}
+          />
+          <Button
+            testID="strength-review-back"
+            label={t('strength.recorder.backToWorkout')}
+            variant="secondary"
+            onPress={onBack}
             disabled={saving}
           />
         </View>

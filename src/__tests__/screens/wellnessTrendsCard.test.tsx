@@ -9,8 +9,9 @@
  * before they draw; the chip opens the sheet with the current window and range,
  * a chosen preset becomes the chart's window and is kept on the device, and a
  * dismissed sheet leaves it unchanged; until the chart is drawn, or while its
- * read is cold, the card holds the chart's 200 px height with a shimmer and no
- * spinner; a failed read is named inside the card with a Retry.
+ * read is cold, the card holds the height of the four rows a typical library
+ * draws with a shimmer and no spinner; a failed read is named inside the card
+ * with a Retry.
  */
 import React from 'react';
 import { ActivityIndicator } from 'react-native';
@@ -24,6 +25,7 @@ import { signalRestoreCompleted } from '@/shared/storage/restoreSignal';
 import { TIME_RANGES } from '@/shared/app/constants';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { Shimmer } from '@/shared/ui';
+import { WELLNESS_ROW_MIN_HEIGHT } from '@/features/wellness/lib/wellnessRow';
 import { answerSheet } from '../__shared__/answerSheet';
 
 const mockPush = jest.fn();
@@ -40,6 +42,8 @@ jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'MaterialCommunityI
 jest.mock('@/features/wellness', () => {
   const { View } = require('react-native');
   return {
+    WELLNESS_ROW_MIN_HEIGHT: jest.requireActual('@/features/wellness/lib/wellnessRow')
+      .WELLNESS_ROW_MIN_HEIGHT,
     useWellnessSource: () => undefined,
     WellnessTrendsChart: ({ smoothingWindow }: { smoothingWindow: unknown }) => {
       mockChartWindows.push(smoothingWindow);
@@ -194,10 +198,10 @@ describe('wellness trends card placeholder', () => {
   vaultIt.each([
     ['before its frame', { drawn: false }],
     ['on a cold read', { wellness: undefined, isLoading: true }],
-  ])('holds a 200 px shimmer and no spinner %s', async (_name, props) => {
+  ])('holds a four-row shimmer and no spinner %s', async (_name, props) => {
     await renderCard(props);
 
-    expect(screen.UNSAFE_getByType(Shimmer).props.height).toBe(200);
+    expect(screen.UNSAFE_getByType(Shimmer).props.height).toBe(4 * WELLNESS_ROW_MIN_HEIGHT);
     expect(screen.UNSAFE_queryAllByType(ActivityIndicator)).toHaveLength(0);
     expect(screen.queryByTestId('wellness-chart-canvas')).toBeNull();
   });

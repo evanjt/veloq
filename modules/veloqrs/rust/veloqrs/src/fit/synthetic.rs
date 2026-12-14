@@ -51,6 +51,10 @@ pub(crate) struct Thresholds {
     pub max_hr: Option<u8>,
     pub resting_hr: Option<u8>,
     pub weight_kg: Option<f64>,
+    /// The profile's `gender` number: 0 female, 1 male.
+    pub gender: Option<u8>,
+    /// The profile's `age` in years.
+    pub age: Option<u8>,
     /// The profile's `hr_calc_type` number.
     pub hr_calc_type: Option<u8>,
     /// The profile's `pwr_calc_type` number.
@@ -171,9 +175,22 @@ impl Activity {
             out.push(t.hr_calc_type.unwrap_or(INVALID_UINT8));
             out.push(t.pwr_calc_type.unwrap_or(INVALID_UINT8));
         }
-        if t.weight_kg.is_some() || t.resting_hr.is_some() {
-            definition(out, 5, 3, &[(4, 2, BASE_UINT16), (8, 1, BASE_UINT8)]);
+        if t.weight_kg.is_some() || t.resting_hr.is_some() || t.gender.is_some() || t.age.is_some()
+        {
+            definition(
+                out,
+                5,
+                3,
+                &[
+                    (1, 1, BASE_ENUM),
+                    (2, 1, BASE_UINT8),
+                    (4, 2, BASE_UINT16),
+                    (8, 1, BASE_UINT8),
+                ],
+            );
             out.push(5);
+            out.push(t.gender.unwrap_or(INVALID_UINT8));
+            out.push(t.age.unwrap_or(INVALID_UINT8));
             out.extend_from_slice(&scaled_u16(t.weight_kg.map(|v| v * 10.0)).to_le_bytes());
             out.push(t.resting_hr.unwrap_or(INVALID_UINT8));
         }
@@ -364,6 +381,26 @@ pub(crate) const SPORT_CYCLING: u8 = 2;
 /// The profile's SubSport numbers the tests use.
 pub(crate) const SUB_SPORT_GENERIC: u8 = 0;
 pub(crate) const SUB_SPORT_INDOOR_CYCLING: u8 = 6;
+
+/// The outdoor ride of [`outdoor_ride`] with its laps set, as FIT bytes. Each
+/// lap is given as its start and elapsed seconds, its timer one second short
+/// of the elapsed time and its distance six metres a second.
+pub(crate) fn outdoor_ride_with_laps(laps: &[(u32, f64)]) -> Vec<u8> {
+    let mut ride = outdoor_ride();
+    ride.laps = laps
+        .iter()
+        .map(|&(start, elapsed_secs)| Lap {
+            start,
+            elapsed_secs,
+            timer_secs: Some(elapsed_secs - 1.0),
+            distance: Some(elapsed_secs * 6.0),
+            avg_heart_rate: Some(130),
+            avg_power: Some(210),
+            ..Default::default()
+        })
+        .collect();
+    ride.to_fit()
+}
 
 /// A 30 s outdoor ride at 1 Hz with every sensor, starting at 2026-03-14
 /// 07:00:00 UTC, which is 09:00:00 on the wall clock of a zone two hours ahead.

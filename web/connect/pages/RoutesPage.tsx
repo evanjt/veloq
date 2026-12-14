@@ -16,7 +16,8 @@ import { RoutesMap } from '../map/RoutesMap';
 import { useTableLabels } from '../tableLabels';
 import { filterCount } from '../ui/filterText';
 import { useFilterDraft, useLastAnswered } from '../useFilterDraft';
-import { sportMark, THUMB, trackShape } from '../preview';
+import { sportMark } from '../preview';
+import { TraceMap } from '../map/TraceMap';
 import {
   Card,
   Chip as ChipToggle,
@@ -87,26 +88,19 @@ type Row = {
   polyline: string;
 };
 
-/** The row's line fitted to a small square in its first sport's colour, or that sport's mark with no line. */
+/** The row's line on the page's base, or its first sport's mark when it has no line. */
 function RowThumb({ polyline, sports }: { polyline: string; sports: string }) {
   const sport = sportMark(sports.split(',')[0]);
-  const shape = polyline ? trackShape(polyline) : null;
-  if (!shape) {
-    return (
-      <span className="row-thumb" data-sport={sport.family} aria-hidden="true">
-        {sport.mark}
-      </span>
-    );
-  }
   return (
-    <svg
-      className="row-thumb"
-      data-sport={sport.family}
-      viewBox={`0 0 ${THUMB} ${THUMB}`}
-      aria-hidden="true"
-    >
-      <path d={shape.path} className="thumb-line" />
-    </svg>
+    <TraceMap
+      track={polyline}
+      size="row"
+      placeholder={
+        <span className="row-thumb" data-sport={sport.family} aria-hidden="true">
+          {sport.mark}
+        </span>
+      }
+    />
   );
 }
 

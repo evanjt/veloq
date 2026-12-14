@@ -1,7 +1,6 @@
 import React, { useMemo, useCallback, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTheme } from '@/shared/app';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { Group } from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
@@ -19,7 +18,7 @@ import {
   type SummaryDay,
 } from '@/shared/charts';
 import { chartHeight, colors, darkColors, spacing, iconSize, typography } from '@/theme';
-import { calendarDays } from '@/features/wellness/lib/calendarDays';
+import { calendarDays } from '@/features/wellness';
 import { sportFamilyIcon, sportFamilyLabel } from '@/shared/activity/sportCategories';
 import type { DayLoad } from 'veloqrs';
 import type { WellnessData } from '@/types';
@@ -27,7 +26,7 @@ import { stripMarks, stripKey, markFills, portionGap, noLoadMarkColour } from '.
 import { dayLoadReadout } from '../lib/dayLoadReadout';
 import { groupColor } from '../lib/dayPillTone';
 import { formatShortDate } from '@/shared/format/format';
-import { Icon, TextLink } from '@/shared/ui';
+import { FitText, Icon, TextLink } from '@/shared/ui';
 
 import { useOpenDayActivities, type DayActivity } from '@/features/activity/light';
 import { useLinkedDateSelection } from '../hooks/useLinkedDateSelection';
@@ -245,9 +244,9 @@ export const ActivityDotsChart = React.memo(function ActivityDotsChart({
             }}
           />
         ) : (
-          <Text testID="fitness-strip-chip" style={[styles.chipText, { color: mutedTextColor }]}>
+          <FitText testID="fitness-strip-chip" style={[styles.chipText, { color: mutedTextColor }]}>
             {chipText}
-          </Text>
+          </FitText>
         )}
         {shownKey.groups.map((group) => (
           <Icon

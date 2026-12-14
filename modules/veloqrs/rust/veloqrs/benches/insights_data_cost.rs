@@ -111,7 +111,6 @@ fn params(now: i64) -> veloqrs::FfiInsightsParams {
         efficiency_per_sport: EFFICIENCY_PER_SPORT,
         efficiency_limit: 2,
         efficiency_min_efforts: 3,
-        efficiency_declining_min_efforts: 5,
         efficiency_min_hr_change_bpm: 1,
         strength_month: veloqrs::FfiTimestampRange {
             start_ts: (now - 28 * day) as f64,

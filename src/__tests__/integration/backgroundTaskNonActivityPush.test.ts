@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as TaskManager from 'expo-task-manager';
 
 import { presentActivityNotification } from '@/features/settings/lib/notifications/notificationService';
-import { readInsightFingerprint } from '@/features/insights/lib/fingerprintStore';
+import { readInsightFingerprint } from '@/features/insights/lib/insightFingerprint';
 import { diffInsights, initialiseInsightsStore, useInsightsStore } from '@/features/insights/store';
 import type { Insight } from '@/features/insights/types';
 import { useAuthStore } from '@/shared/app/AuthStore';

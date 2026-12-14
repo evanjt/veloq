@@ -54,7 +54,6 @@ import type { DerivedClearResult } from '@/shared/native/engineClears';
 import { useActivitySummary } from '@/features/recording/hooks/useActivitySummary';
 import { pausedSecondsBetween } from '@/features/recording/lib/pausedTime';
 import type { RecordingStreams } from '@/features/recording/types';
-import { elevationOver } from '@/features/recording/lib/elevationChange';
 
 jest.mock('react-i18next', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('react-i18next', [
@@ -203,6 +202,13 @@ jest.mock('@/features/stats/hooks/useSeasonBests', () =>
     ]
   )
 );
+
+let mockOrigin = { intervals: true, garmin: false };
+
+jest.mock('@/shared/app/source/useLibraryOrigin', () => ({
+  ...jest.requireActual('@/shared/app/source/useLibraryOrigin'),
+  useLibraryOrigin: () => mockOrigin,
+}));
 
 jest.mock('@/shared/app', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/app', [
@@ -623,8 +629,8 @@ const rideUseActivityStats = activityRecord({
   avgHr: 140,
 });
 
-function statsUseActivityStats(activity = rideUseActivityStats) {
-  const { result } = renderHook(() => useActivityStats({ activity, isMetric: true }));
+function statsUseActivityStats(activity = rideUseActivityStats, intervalsId?: string | null) {
+  const { result } = renderHook(() => useActivityStats({ activity, isMetric: true, intervalsId }));
   return result.current.stats;
 }
 
@@ -2350,7 +2356,7 @@ describe('useActivityStats', () => {
 
         it('names intervals.icu as the cause for strain, heart rate recovery and weather', () => {
           act(() => useAuthStore.setState({ authMethod: 'garmin' }));
-          const found = statsUseActivityStats();
+          const found = statsUseActivityStats(rideUseActivityStats, null);
           const load = found.find((s) => s.title === i18n.t('metrics.trainingLoad'));
           const heart = found.find((s) => s.title === i18n.t('activity.heartRate'));
           const conditions = found.find((s) => s.title === i18n.t('activity.stats.conditions'));
@@ -2378,7 +2384,8 @@ describe('useActivityStats', () => {
               hrRecovery: 30,
               weatherTemp: 18,
               hasWeather: true,
-            })
+            }),
+            'i900'
           );
 
           expect(JSON.stringify(found)).not.toContain(needs());
@@ -2386,10 +2393,88 @@ describe('useActivityStats', () => {
 
         it('shows neither the line nor the causes on an intervals.icu source', () => {
           act(() => useAuthStore.setState({ authMethod: 'oauth' }));
-          const found = statsUseActivityStats();
+          const found = statsUseActivityStats(rideUseActivityStats, 'i900');
 
           expect(JSON.stringify(found)).not.toContain(needs());
           expect(found.some((s) => s.provenance != null)).toBe(false);
+        });
+      });
+
+      /**
+       * Scenario: strain, heart rate recovery and weather come only from intervals.icu. Whether
+       * a ride is named as missing them depends on the ride: a ride with an intervals.icu page
+       * is not, and a ride without one is, whichever source the athlete is signed in with.
+       *
+       * Expected behaviour: a ride with no page names the missing figures on a files, Garmin or
+       * intervals.icu source alike. A ride with a page shows nothing for a figure it lacks, and
+       * no reason is named until the detail read has said whether the ride has a page.
+       */
+      describe('the missing-figure reason is decided by the ride, not the source', () => {
+        beforeAll(async () => {
+          await initialiseI18n('en-GB');
+        });
+
+        afterEach(() => {
+          act(() => useAuthStore.setState({ authMethod: null }));
+        });
+
+        it('names intervals.icu for strain on a files ride with no page', () => {
+          act(() => useAuthStore.setState({ authMethod: 'files' }));
+          const load = statsUseActivityStats(rideUseActivityStats, null).find(
+            (s) => s.title === i18n.t('metrics.trainingLoad')
+          );
+
+          expect(figureRows(load)).toContainEqual({
+            label: i18n.t('activity.stats.strain'),
+            value: needs(),
+          });
+        });
+
+        it('names intervals.icu for conditions on a files ride with no page', () => {
+          act(() => useAuthStore.setState({ authMethod: 'files' }));
+          const conditions = statsUseActivityStats(rideUseActivityStats, null).find(
+            (s) => s.title === i18n.t('activity.stats.conditions')
+          );
+
+          expect(conditions?.value).toBe(needs());
+        });
+
+        it('shows no heart rate recovery reason for a files ride with a page', () => {
+          act(() => useAuthStore.setState({ authMethod: 'files' }));
+          const found = statsUseActivityStats(rideUseActivityStats, 'i900');
+
+          expect(JSON.stringify(found)).not.toContain(needs());
+        });
+
+        it('shows no heart rate recovery reason for a Garmin ride with a page', () => {
+          act(() => useAuthStore.setState({ authMethod: 'garmin' }));
+          const heart = statsUseActivityStats(rideUseActivityStats, 'i900').find(
+            (s) => s.title === i18n.t('activity.heartRate')
+          );
+
+          expect(heart?.details).not.toContainEqual(
+            expect.objectContaining({ label: i18n.t('activity.stats.hrRecovery') })
+          );
+        });
+
+        it('names the reason, not a drop, for heart rate recovery a files ride lacks', () => {
+          act(() => useAuthStore.setState({ authMethod: 'files' }));
+          const heart = statsUseActivityStats(
+            activityRecord({ ...rideUseActivityStats, avgHr: 140, hrRecovery: undefined }),
+            null
+          ).find((s) => s.title === i18n.t('activity.heartRate'));
+
+          expect(heart?.details).toContainEqual({
+            label: i18n.t('activity.stats.hrRecovery'),
+            value: needs(),
+          });
+        });
+
+        it('names no reason before the detail read says whether the ride has a page', () => {
+          act(() => useAuthStore.setState({ authMethod: 'files' }));
+          const found = statsUseActivityStats(rideUseActivityStats);
+
+          expect(JSON.stringify(found)).not.toContain(needs());
         });
       });
     });
@@ -3471,8 +3556,11 @@ describe('useActivitySummary', () => {
     });
 
     /**
-     * The window's gain and averages now come from prefixes built once, so they
-     * are pinned against a walk of the slice they are meant to describe.
+     * Scenario: the review's trim handles move over a recording.
+     *
+     * Expected behaviour: the window's gain and averages are the engine's
+     * summary of the samples the window holds, read from one handle built for
+     * the recording, and the distance is the window's own.
      */
     describe('useActivitySummary over a trimmed window', () => {
       const RICH: RecordingStreams = {
@@ -3486,10 +3574,23 @@ describe('useActivitySummary', () => {
         distance: [0, 100, 200, 300, 400, 500],
       };
 
-      async function richSummary(trimStart: number, trimEnd: number) {
+      const engine = () => jest.requireMock<typeof import('veloqrs')>('veloqrs').recordings;
+
+      afterEach(() => {
+        jest
+          .mocked(engine().recordingWindow)
+          .mockClear()
+          .mockImplementation(() => undefined);
+        jest
+          .mocked(engine().recordingWindowSummary)
+          .mockClear()
+          .mockImplementation(() => ({ elevationGain: 0 }));
+      });
+
+      async function richSummary(streams: RecordingStreams, trimStart: number, trimEnd: number) {
         const { result } = await renderHook(() =>
           useActivitySummary({
-            streams: RICH,
+            streams,
             startTime: START,
             stopTime: START + 50_000,
             pausedDuration: 0,
@@ -3504,33 +3605,59 @@ describe('useActivitySummary', () => {
         return result.current.summary;
       }
 
-      const walkedAverage = (values: number[]) => {
-        const kept = values.filter((v) => v > 0);
-        return kept.length > 0 ? kept.reduce((sum, v) => sum + v, 0) / kept.length : null;
-      };
+      it('reads the gain and averages of the window from the engine', async () => {
+        const handle = { summary: jest.fn() };
+        jest.mocked(engine().recordingWindow).mockImplementation(() => handle);
+        jest.mocked(engine().recordingWindowSummary).mockImplementation(() => ({
+          elevationGain: 37.5,
+          avgHeartrate: 151,
+          avgPower: 233,
+          avgCadence: 88,
+        }));
 
-      const walkedPowerAverage = (values: (number | null)[]) => {
-        const kept = values.filter((v): v is number => v != null && v >= 0);
-        return kept.length > 0 ? kept.reduce((sum, v) => sum + v, 0) / kept.length : null;
-      };
+        const summary = await richSummary(RICH, 1, 4);
 
-      vaultIt.each([
-        [0, 5],
-        [1, 4],
-        [2, 5],
-        [3, 3],
-        [0, 2],
-      ])('matches a walk of the slice for [%i, %i]', async (from, to) => {
-        const summary = await richSummary(from, to);
-
-        expect(summary.elevationGain).toBeCloseTo(
-          elevationOver(RICH.altitude.slice(from, to + 1)).gain,
-          9
+        expect(engine().recordingWindow).toHaveBeenCalledWith(
+          expect.objectContaining({
+            time: RICH.time,
+            altitude: RICH.altitude,
+            heartrate: RICH.heartrate,
+            power: [undefined, 200, 0, 250, 260, undefined],
+            latitude: [1, 1.001, 1.002, 1.003, 1.004, 1.005],
+          })
         );
-        expect(summary.avgHeartrate).toEqual(walkedAverage(RICH.heartrate.slice(from, to + 1)));
-        expect(summary.avgPower).toEqual(walkedPowerAverage(RICH.power.slice(from, to + 1)));
-        expect(summary.distance).toBe(RICH.distance[to] - RICH.distance[from]);
+        expect(engine().recordingWindowSummary).toHaveBeenLastCalledWith(handle, 1, 4);
+        expect(summary.elevationGain).toBe(37.5);
+        expect(summary.avgHeartrate).toBe(151);
+        expect(summary.avgPower).toBe(233);
+        expect(summary.distance).toBe(300);
         expect(summary.hasGps).toBe(true);
+      });
+
+      vaultIt('reads no gain and no averages before the engine opens', async () => {
+        const summary = await richSummary(RICH, 0, 5);
+        expect(engine().recordingWindowSummary).not.toHaveBeenCalled();
+        expect(summary.elevationGain).toBe(0);
+        expect(summary.avgHeartrate).toBeNull();
+        expect(summary.avgPower).toBeNull();
+      });
+
+      vaultIt('asks nothing of a recording with no samples', async () => {
+        jest.mocked(engine().recordingWindow).mockImplementation(() => ({ summary: jest.fn() }));
+        const empty: RecordingStreams = {
+          time: [],
+          latlng: [],
+          altitude: [],
+          heartrate: [],
+          power: [],
+          cadence: [],
+          speed: [],
+          distance: [],
+        };
+        const summary = await richSummary(empty, 0, 0);
+        expect(engine().recordingWindowSummary).not.toHaveBeenCalled();
+        expect(summary.elevationGain).toBe(0);
+        expect(summary.avgHeartrate).toBeNull();
       });
     });
 
@@ -3644,6 +3771,35 @@ describe('useActivitySummary', () => {
         const out = await summaryFor(0, 2);
         expect(out.getTrimmedStreams().time).toHaveLength(3);
         expect(out.trimDelta).not.toBeNull();
+      });
+    });
+
+    describe('the explanations of a library with no intervals.icu rows', () => {
+      const loaded = { ...activity, trainingLoad: 96, intensity: 0.8 };
+
+      afterEach(() => {
+        mockOrigin = { intervals: true, garmin: false };
+      });
+
+      async function statTitled(title: string, record: ActivityRecord) {
+        const { result } = await renderHook(() =>
+          useActivityStats({ activity: record, ...settings })
+        );
+        return result.current.stats.find((s) => s.title === title);
+      }
+
+      it('explains training load as Veloq working it out, when the library has no intervals.icu rows', async () => {
+        mockOrigin = { intervals: false, garmin: true };
+        const stat = await statTitled(i18n.t('metrics.trainingLoad'), loaded);
+
+        expect(stat?.explanation).toBe(i18n.t('activity.explanations.trainingLoadVeloq'));
+      });
+
+      it('keeps the intervals.icu explanation of training load when the library has an intervals.icu account', async () => {
+        mockOrigin = { intervals: true, garmin: false };
+        const stat = await statTitled(i18n.t('metrics.trainingLoad'), loaded);
+
+        expect(stat?.explanation).toBe(i18n.t('activity.explanations.trainingLoad'));
       });
     });
   });

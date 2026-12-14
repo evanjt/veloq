@@ -581,6 +581,44 @@ describe('the work inside the container', () => {
     });
   });
 
+  describe('a kill by the memory cap', () => {
+    function runWithCgroup(events: string | null, status = 137) {
+      const cgroup = path.join(path.dirname(work), 'cgroup');
+      fs.mkdirSync(cgroup);
+      if (events !== null) write(cgroup, 'memory.events', events);
+      write(cgroup, 'memory.max', '17179869184\n');
+      return spawnSync('sh', [entry, '--', 'sh', '-c', `exit ${status}`], {
+        cwd: work,
+        encoding: 'utf8',
+        env: {
+          ...gitFreeEnv(),
+          NODE_ENV: 'test',
+          PATH: process.env.PATH,
+          VELOQ_BUILD_SRC: src,
+          VELOQ_BUILD_WORK: work,
+          VELOQ_BUILD_CGROUP: cgroup,
+        },
+      });
+    }
+
+    it('is reported with the cap when the cgroup killed a process', () => {
+      const result = runWithCgroup('low 0\nhigh 0\nmax 4\noom 2\noom_kill 2\n');
+      expect(result.status).toBe(137);
+      expect(result.stderr).toMatch(/memory cap of 16g killed 2 processes/);
+    });
+
+    it('says nothing when the cgroup killed none', () => {
+      const result = runWithCgroup('oom 0\noom_kill 0\n', 1);
+      expect(result.status).toBe(1);
+      expect(result.stderr).not.toMatch(/memory cap/);
+    });
+
+    it('says nothing when the host has no cgroup file', () => {
+      const result = runWithCgroup(null, 1);
+      expect(result.stderr).not.toMatch(/memory cap/);
+    });
+  });
+
   it('refuses to run without the directories it syncs between', () => {
     const result = spawnSync('sh', [entry, '--', 'true'], {
       encoding: 'utf8',

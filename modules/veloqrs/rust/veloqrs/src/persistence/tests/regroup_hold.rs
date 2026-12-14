@@ -8,7 +8,7 @@
 //! rather than that routes are being computed. A regroup in flight, a regroup
 //! nothing holds and a library that owes none name no hold.
 
-use crate::objects::error::with_reader;
+use crate::error::with_reader;
 use crate::test_globals::{init_global_engine, serial_global_state};
 use crate::{FfiDetectionHold, FfiRoutesScreenData, FfiRoutesScreenQuery, with_persistent_engine};
 

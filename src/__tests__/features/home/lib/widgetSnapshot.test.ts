@@ -380,13 +380,11 @@ describe('widgetSnapshot', () => {
           const context = composeWidgetContext({
             locale: 'en-US',
             isMetric: false,
-            formAsPercent: true,
             summaryPrefs,
             dates: NO_DATES,
           });
 
           expect(context.isMetric).toBe(false);
-          expect(context.formAsPercent).toBe(true);
           expect(context.summaryCard).toEqual(summaryPrefs);
         });
 

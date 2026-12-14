@@ -51,6 +51,11 @@ pub mod settings_keys {
     /// Whether a strength session's upload carries a plain-text summary of its
     /// sets in the description. On unless `"0"`.
     pub const STRENGTH_SUMMARY: &str = "veloq-strength-summary";
+    /// Whether Veloq's own fitness, fatigue, form and ramp-rate figures are
+    /// shown: the share of rides intervals.icu does not serve, and the fold of
+    /// a library with no intervals.icu account. On unless `"0"`. Carried by a
+    /// backup with the other settings.
+    pub const USE_COMPUTED_FIGURES: &str = "veloq-use-computed-figures";
     /// Which best efforts the athlete has seen and which are new since, as
     /// JSON owned by `fitness::bests_seen`. Device-local: a backup does not
     /// carry it and `clear` removes it.
@@ -136,9 +141,9 @@ pub mod settings_keys {
     /// leaves behind. Absent or a zero radius means an export is exactly what
     /// it was before this existed.
     /// The thresholds and profile figures read out of the athlete's own
-    /// activity files, as a dated list. It describes the files the library
-    /// holds, so a clear takes it and a backup leaves it: the files are read
-    /// again.
+    /// activity files, as a dated list an earlier version kept. The open moves
+    /// them into the `athlete_thresholds` table under the files source and
+    /// removes the key.
     pub const FILE_THRESHOLDS: &str = "__file_thresholds";
     /// The thresholds and profile figures the athlete set by hand, by sport,
     /// as an earlier version kept them: undated. The open and a restore move
@@ -147,6 +152,11 @@ pub mod settings_keys {
 
     pub const EXPORT_HOME_LAT: &str = "__export_home_lat";
     pub const EXPORT_HOME_LNG: &str = "__export_home_lng";
+    /// That an export home was chosen, which a backup carries in place of the
+    /// home itself. With a radius and no home stored, the export trim reads it
+    /// and cuts both ends of every track by the radius until the athlete sets
+    /// the home again or disregards it.
+    pub const EXPORT_HOME_CHOSEN: &str = "__export_home_chosen";
     pub const EXPORT_PRIVACY_RADIUS_M: &str = "__export_privacy_radius_m";
 
     /// Whether a Garmin Personal key was connected, as earlier builds kept it.
@@ -423,10 +433,7 @@ pub fn detection_enabled_from(conn: &rusqlite::Connection) -> bool {
 /// nothing waits on them either. An engine that cannot answer reads as on,
 /// like an absent row.
 pub(crate) fn detection_switched_off() -> bool {
-    matches!(
-        crate::objects::error::with_reader(detection_enabled_from),
-        Ok(false)
-    )
+    matches!(crate::error::with_reader(detection_enabled_from), Ok(false))
 }
 
 /// Give the library on `conn` its own id when it has none, and leave one it
@@ -498,6 +505,19 @@ pub fn set_settings_on(
     Ok(written)
 }
 
+/// Turn the export trim off and forget the home, held or only marked.
+pub fn disregard_export_home_on(conn: &rusqlite::Connection) -> SqlResult<()> {
+    for key in [
+        settings_keys::EXPORT_HOME_CHOSEN,
+        settings_keys::EXPORT_PRIVACY_RADIUS_M,
+        settings_keys::EXPORT_HOME_LAT,
+        settings_keys::EXPORT_HOME_LNG,
+    ] {
+        delete_setting_on(conn, key)?;
+    }
+    Ok(())
+}
+
 /// Delete one setting on `conn`.
 pub fn delete_setting_on(conn: &rusqlite::Connection, key: &str) -> SqlResult<()> {
     conn.execute("DELETE FROM settings WHERE key = ?", params![key])?;
@@ -567,12 +587,14 @@ pub fn athlete_profile_from(conn: &rusqlite::Connection) -> Option<String> {
     .ok()
 }
 
-/// The fields of the stored intervals.icu athlete body that the screens and
-/// the widget read, typed once here.
+/// The athlete's profile as the screens and the widget read it.
 ///
-/// The body is stored as it arrived and carries far more. Each field is read
-/// leniently: missing, `null` or of another type reads as absent and costs the
-/// record nothing else.
+/// [`crate::persistence::profile::athlete_profile`] answers it resolved: the
+/// name, sex and birth date the athlete set win, then the stored intervals.icu
+/// body's, then the other sources'. Every other field is the body's, typed once
+/// here. The body is stored as it arrived and carries far more. Each field is
+/// read leniently: missing, `null` or of another type reads as absent and costs
+/// the record nothing else.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct AthleteProfile {
@@ -581,18 +603,37 @@ pub struct AthleteProfile {
     pub name: Option<String>,
     /// The URL of the athlete's medium profile photo.
     pub profile_medium: Option<String>,
-    /// `M` or `F` as intervals.icu sends it.
+    /// `M` or `F`.
     pub sex: Option<String>,
+    /// The athlete's birth date, `YYYY-MM-DD`.
+    pub birth_date: Option<String>,
+    /// The athlete's age in whole years on the day the profile is read, from
+    /// `birth_date`. Absent without one.
+    /// Unit: year.
+    pub age_years: Option<u32>,
     /// `meters` or `feet`, the units the athlete chose on intervals.icu.
     pub measurement_preference: Option<String>,
+    /// The unit system the athlete reads in, `metric` or `imperial`: the choice
+    /// stored under `veloq-unit-preference`, else `measurement_preference`, else
+    /// the device's. Set on the record the engine answers, absent on the typed
+    /// body.
+    pub unit_system: Option<String>,
+    /// What decided `unit_system`: `athlete` (the choice), `intervals.icu` (the
+    /// profile) or `device`.
+    pub unit_system_source: Option<String>,
     /// Whether the athlete reads form as a share of fitness rather than as
     /// absolute TSB, from `icu_form_as_percent`. Absent on a body from before
     /// the setting existed.
     pub form_as_percent: Option<bool>,
-    /// The athlete's weight in kilograms: `icu_weight`, which is where the body
-    /// sends it, else `weight`. Absent unless positive.
+    /// The athlete's weight in kilograms. The record the engine answers holds
+    /// what the thresholds resolve: the athlete's own figure, then the body's
+    /// `icu_weight`, else `weight`, then the files'. Absent unless positive.
     /// Unit: kilogram.
     pub weight_kg: Option<f64>,
+    /// The athlete's resting heart rate, from `icu_resting_hr`. Absent unless
+    /// positive.
+    /// Unit: beats per minute.
+    pub resting_hr: Option<f64>,
     /// `icu_garmin_sync_activities`: intervals.icu imports the athlete's Garmin
     /// activities itself.
     pub garmin_syncs_activities: Option<bool>,
@@ -614,6 +655,8 @@ struct AthleteBody {
     #[serde(deserialize_with = "lenient")]
     sex: Option<String>,
     #[serde(deserialize_with = "lenient")]
+    icu_date_of_birth: Option<String>,
+    #[serde(deserialize_with = "lenient")]
     measurement_preference: Option<String>,
     #[serde(deserialize_with = "lenient")]
     icu_form_as_percent: Option<bool>,
@@ -621,6 +664,8 @@ struct AthleteBody {
     icu_weight: Option<f64>,
     #[serde(deserialize_with = "lenient")]
     weight: Option<f64>,
+    #[serde(deserialize_with = "lenient")]
+    icu_resting_hr: Option<f64>,
     #[serde(deserialize_with = "lenient")]
     icu_garmin_sync_activities: Option<bool>,
     #[serde(deserialize_with = "lenient")]
@@ -657,9 +702,17 @@ impl From<AthleteBody> for AthleteProfile {
             name: body.name,
             profile_medium: body.profile_medium,
             sex: body.sex,
+            birth_date: body
+                .icu_date_of_birth
+                .as_deref()
+                .and_then(crate::persistence::profile::calendar_day),
+            age_years: None,
             measurement_preference: body.measurement_preference,
+            unit_system: None,
+            unit_system_source: None,
             form_as_percent: body.icu_form_as_percent,
             weight_kg: positive(body.icu_weight).or(positive(body.weight)),
+            resting_hr: positive(body.icu_resting_hr),
             garmin_syncs_activities: body.icu_garmin_sync_activities,
             garmin_downloads_wellness: body.icu_garmin_download_wellness,
             garmin_uploads_workouts: body.icu_garmin_upload_workouts,
@@ -667,10 +720,53 @@ impl From<AthleteBody> for AthleteProfile {
     }
 }
 
-/// The stored athlete profile, typed, from a connection that holds no engine
-/// lock. `None` when none is stored, the read fails, or the body is not a JSON
-/// object, which the store keeps as given.
-pub fn athlete_profile(conn: &rusqlite::Connection) -> Option<AthleteProfile> {
+/// The settings row holding the athlete's choice of unit system: `auto`,
+/// `metric` or `imperial`.
+pub(crate) const UNIT_PREFERENCE_KEY: &str = "veloq-unit-preference";
+
+/// The settings row holding the system of measurement the device reports,
+/// `metric` or `imperial`, which only the platform knows and the front end
+/// writes at launch.
+pub(crate) const DEVICE_UNIT_SYSTEM_KEY: &str = "veloq-device-unit-system";
+
+/// The unit system the athlete reads in and what decided it. The stored choice
+/// when it is `metric` or `imperial`; on `auto` the stored intervals.icu
+/// profile's `measurement_preference` (`feet` is imperial, any other value
+/// metric); else the device's; with none of those, metric.
+pub(crate) fn resolve_unit_system(conn: &rusqlite::Connection) -> (&'static str, &'static str) {
+    let system = |value: &str| {
+        if value == "imperial" {
+            "imperial"
+        } else {
+            "metric"
+        }
+    };
+    let choice = setting_from(conn, UNIT_PREFERENCE_KEY).ok().flatten();
+    if let Some(choice @ ("metric" | "imperial")) = choice.as_deref() {
+        return (system(choice), "athlete");
+    }
+    if let Some(preference) = intervals_profile(conn).and_then(|p| p.measurement_preference) {
+        let system = if preference == "feet" {
+            "imperial"
+        } else {
+            "metric"
+        };
+        return (system, "intervals.icu");
+    }
+    let device = setting_from(conn, DEVICE_UNIT_SYSTEM_KEY).ok().flatten();
+    (system(device.as_deref().unwrap_or("metric")), "device")
+}
+
+/// The unit system the athlete reads in, `metric` or `imperial`, on any
+/// connection.
+pub(crate) fn unit_system_on(conn: &rusqlite::Connection) -> &'static str {
+    resolve_unit_system(conn).0
+}
+
+/// The stored intervals.icu athlete body, typed, from a connection that holds
+/// no engine lock. `None` when none is stored, the read fails, or the body is
+/// not a JSON object, which the store keeps as given.
+pub(crate) fn intervals_profile(conn: &rusqlite::Connection) -> Option<AthleteProfile> {
     let body = athlete_profile_from(conn)?;
     serde_json::from_str::<AthleteBody>(&body)
         .ok()
@@ -837,6 +933,12 @@ impl PersistentEngine {
 mod tests {
     use super::*;
     use crate::governor::StoredBudget;
+    use crate::objects::garmin_account::record_name;
+    use crate::persistence::library_sources::{self, FfiSourceKind, FfiSourceScheme};
+    use crate::persistence::profile::{
+        FfiProfileField, FfiProfileFieldEntry, athlete_profile, athlete_profile_on, profile_fields,
+        set_profile_field,
+    };
 
     fn at(rfc3339: &str) -> chrono::DateTime<chrono::Utc> {
         chrono::DateTime::parse_from_rfc3339(rfc3339)
@@ -938,9 +1040,58 @@ mod tests {
                 measurement_preference: Some("feet".into()),
                 form_as_percent: Some(true),
                 weight_kg: Some(78.9),
+                unit_system: Some("imperial".into()),
+                unit_system_source: Some("intervals.icu".into()),
                 ..AthleteProfile::default()
             }
         );
+    }
+
+    /// Scenario: the athlete's intervals.icu body says feet and the device is metric.
+    ///
+    /// Expected behaviour: on `auto` the profile decides and the record says so;
+    /// a stated choice wins; with no body the device answers; with nothing, metric.
+    #[test]
+    fn the_unit_system_resolves_from_the_choice_then_the_profile_then_the_device() {
+        let (_dir, engine) = engine_holding_profile(r#"{"measurement_preference":"feet"}"#);
+        engine
+            .set_setting(DEVICE_UNIT_SYSTEM_KEY, "metric")
+            .unwrap();
+        engine.set_setting(UNIT_PREFERENCE_KEY, "auto").unwrap();
+        let profile = athlete_profile(&engine.db).unwrap();
+        assert_eq!(profile.unit_system.as_deref(), Some("imperial"));
+        assert_eq!(profile.unit_system_source.as_deref(), Some("intervals.icu"));
+        assert_eq!(unit_system_on(&engine.db), "imperial");
+
+        engine.set_setting(UNIT_PREFERENCE_KEY, "metric").unwrap();
+        let profile = athlete_profile(&engine.db).unwrap();
+        assert_eq!(profile.unit_system.as_deref(), Some("metric"));
+        assert_eq!(profile.unit_system_source.as_deref(), Some("athlete"));
+        assert_eq!(unit_system_on(&engine.db), "metric");
+    }
+
+    #[test]
+    fn without_a_profile_body_the_device_answers_and_then_metric() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = PersistentEngine::new(dir.path().join("unit.db").to_str().unwrap()).unwrap();
+        assert_eq!(resolve_unit_system(&engine.db), ("metric", "device"));
+        engine
+            .set_setting(DEVICE_UNIT_SYSTEM_KEY, "imperial")
+            .unwrap();
+        assert_eq!(resolve_unit_system(&engine.db), ("imperial", "device"));
+        assert_eq!(unit_system_on(&engine.db), "imperial");
+    }
+
+    /// Expected behaviour: a body that names no unit leaves the device to decide.
+    #[test]
+    fn a_body_without_a_measurement_preference_leaves_the_device_to_decide() {
+        let (_dir, engine) = engine_holding_profile(r#"{"name":"Test Rider"}"#);
+        engine
+            .set_setting(DEVICE_UNIT_SYSTEM_KEY, "imperial")
+            .unwrap();
+        let profile = athlete_profile(&engine.db).unwrap();
+        assert_eq!(profile.unit_system.as_deref(), Some("imperial"));
+        assert_eq!(profile.unit_system_source.as_deref(), Some("device"));
     }
 
     /// Expected behaviour: the three Garmin switches read as the athlete set
@@ -961,7 +1112,14 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_empty_athlete_body_reads_as_a_profile_of_absent_fields() {
         let (_dir, engine) = engine_holding_profile("{}");
-        assert_eq!(athlete_profile(&engine.db), Some(AthleteProfile::default()));
+        assert_eq!(
+            athlete_profile(&engine.db),
+            Some(AthleteProfile {
+                unit_system: Some("metric".into()),
+                unit_system_source: Some("device".into()),
+                ..AthleteProfile::default()
+            })
+        );
     }
 
     /// Expected behaviour: a field of an unexpected type reads as absent and
@@ -980,6 +1138,8 @@ mod tests {
                 id: Some("42".into()),
                 sex: Some("M".into()),
                 weight_kg: Some(81.5),
+                unit_system: Some("metric".into()),
+                unit_system_source: Some("device".into()),
                 ..AthleteProfile::default()
             }
         );
@@ -992,9 +1152,416 @@ mod tests {
     }
 
     #[test]
+    fn a_weight_the_athlete_set_reaches_the_profile_with_and_without_a_body() {
+        let (_dir, engine) = empty_engine();
+        crate::persistence::fitness::sport_settings::set_threshold_override(
+            &engine.db,
+            "Ride",
+            crate::persistence::fitness::sport_settings::ThresholdField::WeightKg,
+            Some(79.0),
+            None,
+        )
+        .unwrap();
+        assert_eq!(athlete_profile(&engine.db).unwrap().weight_kg, Some(79.0));
+
+        engine
+            .set_athlete_profile(r#"{"icu_weight":68.5,"icu_resting_hr":48}"#)
+            .unwrap();
+        let held = athlete_profile(&engine.db).unwrap();
+        assert_eq!((held.weight_kg, held.resting_hr), (Some(79.0), Some(48.0)));
+    }
+
+    #[test]
     fn a_weight_that_is_not_positive_reads_as_absent() {
         let (_dir, engine) = engine_holding_profile(r#"{"icu_weight":0,"weight":-3}"#);
         assert_eq!(athlete_profile(&engine.db).unwrap().weight_kg, None);
+    }
+
+    fn empty_engine() -> (tempfile::TempDir, PersistentEngine) {
+        let dir = tempfile::tempdir().unwrap();
+        let engine =
+            PersistentEngine::new(dir.path().join("profile.db").to_str().unwrap()).unwrap();
+        (dir, engine)
+    }
+
+    fn day(ymd: &str) -> chrono::NaiveDate {
+        chrono::NaiveDate::parse_from_str(ymd, "%Y-%m-%d").unwrap()
+    }
+
+    const TODAY: &str = "2026-06-01";
+
+    fn set(engine: &PersistentEngine, field: FfiProfileField, value: Option<&str>) {
+        set_profile_field(&engine.db, field, value, day(TODAY), 1_700_000_000).unwrap();
+    }
+
+    fn entry(engine: &PersistentEngine, field: FfiProfileField) -> FfiProfileFieldEntry {
+        profile_fields(&engine.db)
+            .into_iter()
+            .find(|entry| entry.field == field)
+            .expect("every field is answered")
+    }
+
+    /// Expected behaviour: a library that never fetched intervals.icu still
+    /// has a profile once the athlete names themselves, and the editor reads
+    /// the name as the athlete's own.
+    #[test]
+    fn a_name_the_athlete_set_makes_a_profile_without_an_intervals_body() {
+        let (_dir, engine) = empty_engine();
+        set(&engine, FfiProfileField::Name, Some("Ada"));
+
+        let profile = athlete_profile(&engine.db).expect("a profile from the athlete's name");
+        assert_eq!(profile.name.as_deref(), Some("Ada"));
+        assert_eq!(profile.id, None, "the id stays the intervals.icu id");
+        let name = entry(&engine, FfiProfileField::Name);
+        assert_eq!(name.athlete_value.as_deref(), Some("Ada"));
+        assert_eq!(name.sourced_value, None);
+        assert_eq!(name.sourced_from, None);
+    }
+
+    /// Expected behaviour: the athlete's name answers over intervals.icu's,
+    /// and clearing it gives intervals.icu's back, named as its source.
+    #[test]
+    fn the_athletes_name_wins_over_the_intervals_body_and_a_clear_restores_it() {
+        let (_dir, engine) = engine_holding_profile(r#"{"id":"i9","name":"Bea","sex":"F"}"#);
+        set(&engine, FfiProfileField::Name, Some("Ada"));
+        assert_eq!(
+            athlete_profile(&engine.db).unwrap().name.as_deref(),
+            Some("Ada")
+        );
+        let name = entry(&engine, FfiProfileField::Name);
+        assert_eq!(name.athlete_value.as_deref(), Some("Ada"));
+        assert_eq!(name.sourced_value.as_deref(), Some("Bea"));
+        assert_eq!(name.sourced_from, Some(FfiSourceKind::Intervals));
+
+        set(&engine, FfiProfileField::Name, None);
+        let profile = athlete_profile(&engine.db).unwrap();
+        assert_eq!(profile.name.as_deref(), Some("Bea"));
+        assert_eq!(profile.sex.as_deref(), Some("F"));
+        let name = entry(&engine, FfiProfileField::Name);
+        assert_eq!(name.athlete_value, None);
+        assert_eq!(name.sourced_value.as_deref(), Some("Bea"));
+        assert_eq!(name.sourced_from, Some(FfiSourceKind::Intervals));
+    }
+
+    #[test]
+    fn the_intervals_birth_date_is_read_from_the_body() {
+        let (_dir, engine) = engine_holding_profile(r#"{"icu_date_of_birth":"1990-05-01"}"#);
+        assert_eq!(
+            athlete_profile(&engine.db).unwrap().birth_date.as_deref(),
+            Some("1990-05-01")
+        );
+        assert_eq!(
+            entry(&engine, FfiProfileField::BirthDate).sourced_from,
+            Some(FfiSourceKind::Intervals)
+        );
+    }
+
+    /// Expected behaviour: the profile answers the athlete's age in whole years
+    /// on the day it is read, a birthday counting from its own day, and answers
+    /// none for a birth date after that day.
+    #[test]
+    fn the_profile_answers_the_age_on_the_day_it_is_read() {
+        let (_dir, engine) = engine_holding_profile(r#"{"icu_date_of_birth":"1990-05-01"}"#);
+        let age_on = |today: &str| {
+            athlete_profile_on(&engine.db, day(today))
+                .unwrap()
+                .age_years
+        };
+        assert_eq!(age_on("2026-12-14"), Some(36));
+        assert_eq!(age_on("2026-05-01"), Some(36));
+        assert_eq!(age_on("2026-04-30"), Some(35));
+        assert_eq!(age_on("1990-04-30"), None);
+    }
+
+    #[test]
+    fn the_age_follows_the_birth_date_the_athlete_set() {
+        let (_dir, engine) = empty_engine();
+        set(&engine, FfiProfileField::BirthDate, Some("1990-05-01"));
+        assert_eq!(
+            athlete_profile_on(&engine.db, day("2026-12-14"))
+                .unwrap()
+                .age_years,
+            Some(36)
+        );
+    }
+
+    #[test]
+    fn no_birth_date_answers_no_age() {
+        let (_dir, engine) = engine_holding_profile(r#"{"id":"i1","icu_date_of_birth":null}"#);
+        assert_eq!(
+            athlete_profile_on(&engine.db, day(TODAY))
+                .unwrap()
+                .age_years,
+            None
+        );
+    }
+
+    /// Expected behaviour: a field nobody supplied reads as absent, and a
+    /// birth date that is not a calendar day reads as absent rather than
+    /// passed on.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn an_absent_or_malformed_intervals_birth_date_reads_as_absent() {
+        for body in [
+            r#"{"icu_date_of_birth":null}"#,
+            r#"{"icu_date_of_birth":"May 1990"}"#,
+            r#"{"icu_date_of_birth":"1990-02-30"}"#,
+            r#"{"icu_date_of_birth":19900501}"#,
+        ] {
+            let (_dir, engine) = engine_holding_profile(body);
+            assert_eq!(
+                athlete_profile(&engine.db).unwrap().birth_date,
+                None,
+                "{body}"
+            );
+        }
+    }
+
+    /// Expected behaviour: a sex other than `M` or `F`, a birth date after
+    /// today and one that is not a date are refused, and nothing is written,
+    /// so the value the athlete had before still answers.
+    #[test]
+    fn a_sex_or_birth_date_outside_the_rules_is_refused_and_writes_nothing() {
+        let (_dir, engine) = empty_engine();
+        let refused = |field: FfiProfileField, value: &str| {
+            set_profile_field(&engine.db, field, Some(value), day(TODAY), 1)
+                .expect_err(&format!("{value} is refused"));
+        };
+        refused(FfiProfileField::Sex, "X");
+        refused(FfiProfileField::Sex, "");
+        refused(FfiProfileField::BirthDate, "2026-06-02");
+        refused(FfiProfileField::BirthDate, "1 May 1990");
+        refused(FfiProfileField::Name, "   ");
+        let rows: i64 = engine
+            .db
+            .query_row("SELECT count(*) FROM profile_values", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
+        assert_eq!(athlete_profile(&engine.db), None);
+
+        set(&engine, FfiProfileField::BirthDate, Some(TODAY));
+        set(&engine, FfiProfileField::Sex, Some("M"));
+        refused(FfiProfileField::Sex, "X");
+        let profile = athlete_profile(&engine.db).unwrap();
+        assert_eq!(profile.sex.as_deref(), Some("M"));
+        assert_eq!(profile.birth_date.as_deref(), Some(TODAY));
+    }
+
+    /// Expected behaviour: with no athlete value and no intervals.icu body, a
+    /// field answers from Garmin before a file, and a source this build does
+    /// not rank answers nothing over them.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn without_the_athlete_or_intervals_garmin_answers_before_a_file() {
+        let (_dir, engine) = empty_engine();
+        engine
+            .db
+            .execute_batch(
+                "INSERT INTO profile_values (source, field, value, seen_at) VALUES
+                     ('files', 'name', 'From a file', 1),
+                     ('garmin', 'name', 'From Garmin', 2),
+                     ('files', 'sex', 'F', 3);",
+            )
+            .unwrap();
+        let profile = athlete_profile(&engine.db).unwrap();
+        assert_eq!(profile.name.as_deref(), Some("From Garmin"));
+        assert_eq!(profile.sex.as_deref(), Some("F"));
+        assert_eq!(
+            entry(&engine, FfiProfileField::Sex).sourced_from,
+            Some(FfiSourceKind::Files)
+        );
+    }
+
+    fn garmin_account(name: &str) -> crate::objects::garmin_account::GarminAccount {
+        crate::objects::garmin_account::GarminAccount {
+            display_name: Some(name.into()),
+            account_id: None,
+        }
+    }
+
+    fn connect_garmin(engine: &PersistentEngine) {
+        library_sources::add(
+            &engine.db,
+            FfiSourceKind::Garmin,
+            Some(FfiSourceScheme::PersonalKey),
+            None,
+            1,
+        )
+        .unwrap();
+    }
+
+    /// Expected behaviour: a library with no intervals.icu body and a
+    /// connected Garmin source is named by the name Garmin's account carries,
+    /// the editor reads it as Garmin's, and a later read replaces it.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_garmin_account_name_makes_the_profile_without_an_intervals_body() {
+        let (_dir, engine) = empty_engine();
+        connect_garmin(&engine);
+
+        let written = record_name(&engine.db, &garmin_account("Invented Athlete"), 2).unwrap();
+        assert!(written);
+        let profile = athlete_profile(&engine.db).expect("a profile from the Garmin name");
+        assert_eq!(profile.name.as_deref(), Some("Invented Athlete"));
+        let name = entry(&engine, FfiProfileField::Name);
+        assert_eq!(name.athlete_value, None);
+        assert_eq!(name.sourced_from, Some(FfiSourceKind::Garmin));
+
+        record_name(&engine.db, &garmin_account("Invented Athlete Two"), 3).unwrap();
+        assert_eq!(
+            athlete_profile(&engine.db).unwrap().name.as_deref(),
+            Some("Invented Athlete Two")
+        );
+    }
+
+    /// Expected behaviour: the intervals.icu name answers over Garmin's, and
+    /// the name the athlete set answers over both.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_intervals_and_the_athletes_names_win_over_the_garmin_name() {
+        let (_dir, engine) = engine_holding_profile(r#"{"id":"i9","name":"Bea"}"#);
+        connect_garmin(&engine);
+
+        record_name(&engine.db, &garmin_account("Invented Athlete"), 2).unwrap();
+        assert_eq!(
+            athlete_profile(&engine.db).unwrap().name.as_deref(),
+            Some("Bea")
+        );
+        assert_eq!(
+            entry(&engine, FfiProfileField::Name).sourced_from,
+            Some(FfiSourceKind::Intervals)
+        );
+
+        set(&engine, FfiProfileField::Name, Some("Ada"));
+        assert_eq!(
+            athlete_profile(&engine.db).unwrap().name.as_deref(),
+            Some("Ada")
+        );
+    }
+
+    /// Expected behaviour: a blank name writes nothing, and nothing is written
+    /// while the Garmin source is not connected, so a removed source's name
+    /// cannot come back from a read that was in flight.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_garmin_name_is_not_written_when_blank_or_when_the_source_is_off() {
+        let (_dir, engine) = empty_engine();
+        assert!(!record_name(&engine.db, &garmin_account("Invented Athlete"), 2).unwrap());
+        assert_eq!(athlete_profile(&engine.db), None);
+
+        connect_garmin(&engine);
+        assert!(!record_name(&engine.db, &garmin_account("   "), 2).unwrap());
+        assert_eq!(athlete_profile(&engine.db), None);
+    }
+
+    /// Expected behaviour: the athlete's values travel in a record backup and
+    /// come back on a fresh library, where they answer the profile.
+    #[test]
+    fn a_record_backup_carries_the_athletes_profile_values() {
+        let (_dir, engine) = empty_engine();
+        set(&engine, FfiProfileField::Name, Some("Ada"));
+        set(&engine, FfiProfileField::BirthDate, Some("1990-05-01"));
+        let payload =
+            crate::persistence::record_backup::collect_record_payload(&engine.db).unwrap();
+        let json = serde_json::to_string(&payload).unwrap();
+
+        let (_fresh_dir, mut fresh) = empty_engine();
+        let result = fresh.restore_record_json(&json).unwrap();
+        assert_eq!(result.unplaced, 0);
+        let profile = athlete_profile(&fresh.db).expect("the restored profile");
+        assert_eq!(profile.name.as_deref(), Some("Ada"));
+        assert_eq!(profile.birth_date.as_deref(), Some("1990-05-01"));
+        assert_eq!(
+            entry(&fresh, FfiProfileField::Name)
+                .athlete_value
+                .as_deref(),
+            Some("Ada")
+        );
+    }
+
+    fn file_at(ymd: &str, sex: Option<char>, age: Option<u8>) -> (i64, crate::fit::FitThresholds) {
+        let at = day(ymd).and_hms_opt(8, 0, 0).unwrap().and_utc().timestamp();
+        let found = crate::fit::FitThresholds {
+            sex,
+            age_years: age,
+            ..Default::default()
+        };
+        (at, found)
+    }
+
+    fn keep(engine: &PersistentEngine, ymd: &str, sex: Option<char>, age: Option<u8>) {
+        let (at, found) = file_at(ymd, sex, age);
+        crate::persistence::fitness::sport_settings::record_file_thresholds(
+            &engine.db, "Ride", at, &found,
+        )
+        .unwrap();
+    }
+
+    /// Scenario: a library holds only files, and a ride written at 34 by a
+    /// female athlete is ingested.
+    ///
+    /// Expected behaviour: the profile answers sex `F` from the files source
+    /// and a birth date on the first of July whose age on the ride's date is
+    /// 34.
+    #[test]
+    fn a_file_fills_the_profiles_sex_and_an_approximate_birth_date() {
+        let (_dir, engine) = empty_engine();
+        keep(&engine, "2026-05-10", Some('F'), Some(34));
+
+        let profile = athlete_profile(&engine.db).expect("a profile from the file");
+        assert_eq!(profile.sex.as_deref(), Some("F"));
+        assert_eq!(profile.birth_date.as_deref(), Some("1991-07-01"));
+        let sex = entry(&engine, FfiProfileField::Sex);
+        assert_eq!(sex.sourced_from, Some(FfiSourceKind::Files));
+        assert_eq!(
+            entry(&engine, FfiProfileField::BirthDate).sourced_from,
+            Some(FfiSourceKind::Files)
+        );
+
+        keep(&engine, "2026-09-10", Some('F'), Some(35));
+        assert_eq!(
+            athlete_profile(&engine.db).unwrap().birth_date.as_deref(),
+            Some("1991-07-01"),
+            "after the first of July the same year is 35"
+        );
+    }
+
+    /// Expected behaviour: the newest file's figures answer, an older file
+    /// written later changes nothing, and a file with no profile message
+    /// writes nothing.
+    #[test]
+    fn an_older_file_never_replaces_a_newer_files_sex_or_birth_date() {
+        let (_dir, engine) = empty_engine();
+        keep(&engine, "2026-05-10", Some('F'), Some(34));
+        keep(&engine, "2025-03-01", Some('M'), Some(32));
+        keep(&engine, "2026-06-01", None, None);
+
+        let profile = athlete_profile(&engine.db).unwrap();
+        assert_eq!(profile.sex.as_deref(), Some("F"));
+        assert_eq!(profile.birth_date.as_deref(), Some("1991-07-01"));
+
+        keep(&engine, "2026-07-20", Some('M'), Some(35));
+        assert_eq!(
+            athlete_profile(&engine.db).unwrap().sex.as_deref(),
+            Some("M"),
+            "a newer file replaces"
+        );
+    }
+
+    /// Expected behaviour: a sex the athlete set answers over a file's.
+    #[test]
+    fn the_athletes_sex_wins_over_a_files() {
+        let (_dir, engine) = empty_engine();
+        set(&engine, FfiProfileField::Sex, Some("M"));
+        keep(&engine, "2026-05-10", Some('F'), Some(34));
+
+        let sex = entry(&engine, FfiProfileField::Sex);
+        assert_eq!(sex.athlete_value.as_deref(), Some("M"));
+        assert_eq!(sex.sourced_value.as_deref(), Some("F"));
+        assert_eq!(
+            athlete_profile(&engine.db).unwrap().sex.as_deref(),
+            Some("M")
+        );
     }
 
     #[test]

@@ -248,15 +248,20 @@ impl FfiActivityIntervals {
 }
 
 /// An activity's laps, or `None` when its body was never fetched or will not
-/// parse, either of which a fetch is what answers.
+/// parse, either of which a fetch is what answers. A ride no upstream id names
+/// has nothing to fetch, so with no body it reads as having no laps.
 pub(crate) fn activity_intervals(
     conn: &Connection,
     activity_id: &str,
 ) -> SqlResult<Option<FfiActivityIntervals>> {
-    let Some(laps) = interval_body(conn, activity_id)?
-        .as_deref()
-        .and_then(parse_activity_intervals)
-    else {
+    let laps = match interval_body(conn, activity_id)? {
+        Some(raw) => parse_activity_intervals(&raw),
+        None if names_no_upstream(conn, activity_id) => Some(FfiActivityIntervals {
+            intervals: Vec::new(),
+        }),
+        None => None,
+    };
+    let Some(laps) = laps else {
         return Ok(None);
     };
     let sport = crate::persistence::activities::pooled::activity_sport(conn, activity_id)
@@ -264,11 +269,20 @@ pub(crate) fn activity_intervals(
     Ok(Some(laps.with_pace_text(&sport)))
 }
 
+/// Whether intervals.icu cannot be asked for `activity_id`, by the rule the
+/// fetch job asks with: a stored intervals id wins, and with none a key minted
+/// here names nothing upstream.
+fn names_no_upstream(conn: &Connection, activity_id: &str) -> bool {
+    let stored = crate::persistence::ride_sources::intervals_ref_of(conn, activity_id);
+    crate::persistence::origin::intervals_upstream(activity_id, stored).is_none()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::fit::ActivityStreams;
     use crate::persistence::PersistentEngine;
+    use crate::persistence::ride_sources;
     use tempfile::TempDir;
 
     fn engine_and_reader() -> (TempDir, PersistentEngine, Connection) {
@@ -364,20 +378,7 @@ mod tests {
     }
 
     fn ride_with_laps(laps: &[(u32, f64)]) -> crate::fit::FitActivity {
-        let mut ride = crate::fit_synthetic::outdoor_ride();
-        ride.laps = laps
-            .iter()
-            .map(|&(start, elapsed_secs)| crate::fit_synthetic::Lap {
-                start,
-                elapsed_secs,
-                timer_secs: Some(elapsed_secs - 1.0),
-                distance: Some(elapsed_secs * 6.0),
-                avg_heart_rate: Some(130),
-                avg_power: Some(210),
-                ..Default::default()
-            })
-            .collect();
-        crate::fit::parse_fit_activity(&ride.to_fit()).unwrap()
+        crate::fit::parse_fit_activity(&crate::fit_synthetic::outdoor_ride_with_laps(laps)).unwrap()
     }
 
     #[test]
@@ -431,6 +432,47 @@ mod tests {
             .unwrap();
         let read = activity_intervals(&reader, "steady-1").unwrap();
         assert_eq!(read.map(|laps| laps.intervals.len()), Some(0));
+    }
+
+    #[test]
+    fn a_ride_no_upstream_names_with_no_body_reads_as_no_laps() {
+        let (_dir, _engine, reader) = engine_and_reader();
+        let read = activity_intervals(&reader, "local-recording-1").unwrap();
+        assert_eq!(read.map(|laps| laps.intervals.len()), Some(0));
+    }
+
+    #[test]
+    fn a_ride_intervals_icu_names_with_no_body_is_still_owed_a_fetch() {
+        let (_dir, _engine, reader) = engine_and_reader();
+        assert_eq!(activity_intervals(&reader, "i4242").unwrap(), None);
+    }
+
+    #[test]
+    fn an_uploaded_recording_with_no_body_is_still_owed_a_fetch() {
+        let (_dir, _engine, reader) = engine_and_reader();
+        ride_sources::record(
+            &reader,
+            "local-recording-2",
+            ride_sources::INTERVALS,
+            "",
+            "i4243",
+            0,
+        )
+        .unwrap();
+        assert_eq!(
+            activity_intervals(&reader, "local-recording-2").unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn a_file_ride_with_stored_laps_reads_them() {
+        let (_dir, mut engine, reader) = engine_and_reader();
+        engine
+            .set_interval_body("src-file-0123456789abcdef", THREE_LAPS)
+            .unwrap();
+        let read = activity_intervals(&reader, "src-file-0123456789abcdef").unwrap();
+        assert_eq!(read.map(|laps| laps.intervals.len()), Some(3));
     }
 
     #[test]

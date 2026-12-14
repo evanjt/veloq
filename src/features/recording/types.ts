@@ -1,4 +1,5 @@
 import type { ActivityType } from '@/features/activity';
+import type { FfiManualEntry } from 'veloqrs';
 import type { WorkoutFollow } from '@/features/recording/lib/planFollow';
 
 /** Recording mode determines the UI and data collection approach */
@@ -31,6 +32,10 @@ export interface RecordingStreams {
 }
 
 /** A lap marker during recording */
+/**
+ * A lap's bounds on both clocks. The engine's FIT writer summarises each lap
+ * from the samples it spans.
+ */
 export interface RecordingLap {
   index: number;
   startTime: number; // wall-clock seconds since activity start, same base as streams.time
@@ -38,27 +43,10 @@ export interface RecordingLap {
   startIndex: number; // first stream sample in the lap
   endIndex: number; // last stream sample in the lap, -1 when the lap has no samples
   movingEndTime: number; // cumulative moving seconds at the lap press
-  distance: number; // meters
-  avgSpeed: number; // m/s
-  avgHeartrate: number | null;
-  avgPower: number | null;
-  avgCadence: number | null;
 }
 
-/** Manual activity entry data */
-export interface ManualActivityData {
-  type: ActivityType;
-  name: string;
-  start_date_local: string; // ISO date
-  elapsed_time: number; // seconds
-  moving_time?: number | undefined;
-  distance?: number | undefined; // meters
-  total_elevation_gain?: number | undefined;
-  average_heartrate?: number | undefined;
-  description?: string | undefined;
-  trainer?: boolean | undefined;
-  commute?: boolean | undefined;
-}
+/** What the athlete typed for a manual entry, as the engine stores it. */
+export type ManualActivityData = FfiManualEntry;
 
 export type RecordingUploadStatus =
   'localOnly' | 'pending' | 'uploading' | 'uploaded' | 'failed' | 'permissionBlocked';

@@ -48,6 +48,10 @@ import { debug } from '@/shared/debug/debug';
 import { queryClient } from '@/shared/query/QueryProvider';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { signalRestoreCompleted } from '@/shared/storage/restoreSignal';
+import {
+  LEGACY_PREFERENCE_KEYS,
+  MIRRORED_PREFERENCE_KEYS,
+} from '@/shared/storage/settingsRegistry';
 import { plainPath } from '@/shared/native/plainPath';
 
 const log = debug.create('Backup');
@@ -249,11 +253,7 @@ function requestRecordActivities(restored: RecordRestoreOutcome): void {
 
 /** Keep preferences needed without an open engine in step with restored SQLite settings. */
 async function mirrorRestoredPreferences(): Promise<void> {
-  for (const key of [
-    'veloq-theme-preference',
-    'veloq-language-preference',
-    'veloq-notification-preferences',
-  ]) {
+  for (const key of MIRRORED_PREFERENCE_KEYS) {
     const value = settings.getSetting(key);
     if (value !== undefined && value !== null) {
       try {
@@ -350,10 +350,14 @@ export async function checkLegacyBackup(json: string): Promise<RestoreCheck> {
   return restoreCheck(await engine.checkRecordJson(JSON.stringify(record)));
 }
 
-/** Reload what a restored record changed: the activities it names, preferences and every store. */
+/**
+ * Reload what a restored record changed: the activities it names, preferences, the detection
+ * switch a restored route setting carries, and every store.
+ */
 async function settleRestoredRecord(result: RecordRestoreOutcome): Promise<void> {
   requestRecordActivities(result);
   await mirrorRestoredPreferences();
+  await adoptStoredDetectionSwitch();
   await reinitialiseAllStores();
   await queryClient.invalidateQueries();
 }
@@ -417,10 +421,7 @@ export async function resumeRecordImport(): Promise<RecordRestoreOutcome | null>
   if (!waiting.some((record) => record.reason === 'import_paused')) return null;
   // An import of no entries carries the paused one, under the same checks.
   const restored = await engine.restoreRecordJson(JSON.stringify(EMPTY_RECORD));
-  requestRecordActivities(restored);
-  await mirrorRestoredPreferences();
-  await reinitialiseAllStores();
-  await queryClient.invalidateQueries();
+  await settleRestoredRecord(restored);
   return restored;
 }
 
@@ -455,7 +456,7 @@ export async function discardUnplacedRecords(): Promise<void> {
  * table names import the settings barrel back, so a table built at load reads
  * their exports before they exist.
  */
-const storeInitialisers = (): readonly (readonly [string, () => Promise<unknown>])[] => [
+export const storeInitialisers = (): readonly (readonly [string, () => Promise<unknown>])[] => [
   ['initialiseTheme', initialiseTheme],
   ['initialiseLanguage', initialiseLanguage],
   ['initialiseSportPreference', initialiseSportPreference],
@@ -529,45 +530,6 @@ export async function convertLegacyDatabaseFile(fileUri: string, recordUri: stri
 // ============================================================================
 
 const LEGACY_BACKUP_VERSION = 2;
-
-/**
- * AsyncStorage keys for legacy JSON backup.
- *
- * Deliberately excluded (cache or device state, re-derivable, wrong to restore
- * onto another install): 'veloq-query-cache', 'terrain-preview-cache-version', 'veloq-recording-library' (the pre-table
- * index, points at local FIT files that are not in the backup),
- * 'veloq-section-health-check-v1',
- * 'veloq-push-token-refreshed-at' (device-local refresh throttle; restoring a
- * stale timestamp could suppress a needed re-registration for a day). A
- * stale timestamp must not move to another install.
- * 'veloq-upload-permission' is the scope of this install's OAuth token, which
- * only the server that granted it can state, so a restore keeps the one here.
- * Also excluded because nothing reads them any more: 'veloq-section-dismissals',
- * 'veloq-geocoded-route-ids' and 'veloq-geocoded-section-ids'.
- * 'veloq-disabled-sections' and 'veloq-superseded-sections' are not settings
- * rows either: each id converts to its own unplaced record below.
- */
-const LEGACY_PREFERENCE_KEYS = [
-  'veloq-theme-preference',
-  'veloq-language-preference',
-  'veloq-unit-preference',
-  'veloq-primary-sport',
-  'veloq-map-preferences',
-  'veloq-route-settings',
-  'veloq-debug-mode',
-  'dashboard_summary_card',
-  '@terrain_camera_overrides',
-  '@map_camera_state',
-  'veloq-map-activity-overrides',
-  'veloq-tile-cache',
-  'veloq-whats-new-seen',
-  'veloq-insights-fingerprint',
-  'veloq-notification-prompt-dismissed',
-  'veloq-recording-preferences',
-  'veloq-known-sensors',
-  'veloq-notification-preferences',
-  'veloq-support-store',
-] as const;
 
 interface RecordEntry {
   table: string;
@@ -734,10 +696,6 @@ export async function restoreBackup(json: string): Promise<RestoreResult> {
     return { refusal: 'signInRequired' };
   }
   const restored = await engine.restoreRecordJson(JSON.stringify(record));
-  requestRecordActivities(restored);
-  await mirrorRestoredPreferences();
-  await adoptStoredDetectionSwitch();
-  await reinitialiseAllStores();
-  await queryClient.invalidateQueries();
+  await settleRestoredRecord(restored);
   return { unplacedCount: restored.unplaced, drops: restored };
 }

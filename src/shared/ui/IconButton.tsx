@@ -173,7 +173,9 @@ export function IconButton({
         ...(selected === undefined ? {} : { selected }),
         disabled,
       }}
-      hitSlop={compact ? COMPACT_SLOP : ICON_SLOP}
+      hitSlop={
+        round !== undefined ? slopToMinTapTarget(round, round) : compact ? COMPACT_SLOP : ICON_SLOP
+      }
       disabled={disabled}
       fade={false}
       onPress={onPress}

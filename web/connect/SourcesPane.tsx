@@ -2,12 +2,13 @@
 // The address names the open panel (`?selected=garmin`), so a row is a link and a panel closes by
 // going back to the bare section.
 
-import type { ParseKeys } from 'i18next';
+import type { ParseKeys, TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
 import { GarminPane } from './GarminPane';
-import { dayText, groupedNumber } from './format';
+import { dayText, groupedNumber, localDateTime } from './format';
 import { IMPORT_EXPORT_HREF } from './library';
+import { reasonKey } from './libraryStatus';
 import { SOURCE_NAMES, selectedSource, sourceHref, sourceRows, type SourceRow } from './sources';
 import { Profile } from './settingsParts';
 import type { SettingsReads } from './settingsReads';
@@ -19,26 +20,31 @@ const STATE_NAMES: Record<string, ParseKeys> = {
   off: 'connectPage.settings.garmin.off',
 };
 
-/** A row's state in words: the connector's for Garmin, the sync's for intervals.icu, none for files. */
-function stateText(
-  row: SourceRow,
-  sync: string | undefined,
-  t: (key: ParseKeys) => string
-): string {
-  if (row.id === 'garmin')
-    return row.state ? t(STATE_NAMES[row.state] ?? SOURCE_STATE_UNKNOWN) : '';
-  if (row.id === 'intervals') return sync ? t(INTERVALS_STATES[sync] ?? SOURCE_STATE_UNKNOWN) : '';
-  return t('connectPage.sourcesTable.states.imported');
+/** A row's state in words: its own run, else the reason its last run failed, else its connection. */
+function stateText(row: SourceRow, t: TFunction): string {
+  const state = row.state;
+  if (!state) return '';
+  const source = t(SOURCE_NAMES[row.id]);
+  switch (state.kind) {
+    case 'running':
+      return t('connectPage.settings.syncState.syncing');
+    case 'paused':
+      return t('emptyState.syncError.paused', {
+        source,
+        time: localDateTime(state.resumesAtMs) ?? '',
+      });
+    case 'reason':
+      return t(reasonKey(state.reason), { source });
+    case 'connector':
+      return t(STATE_NAMES[state.status] ?? SOURCE_STATE_UNKNOWN);
+    case 'connected':
+      return t('connectPage.settings.garmin.connected');
+    case 'imported':
+      return t('connectPage.sourcesTable.states.imported');
+  }
 }
 
 const SOURCE_STATE_UNKNOWN: ParseKeys = 'connectPage.sourcesTable.states.unknown';
-
-const INTERVALS_STATES: Record<string, ParseKeys> = {
-  idle: 'connectPage.settings.syncState.idle',
-  syncing: 'connectPage.settings.syncState.syncing',
-  paused: 'connectPage.settings.syncState.paused',
-  authExpired: 'connectPage.settings.syncState.authExpired',
-};
 
 function Panel({ id, reads }: { id: SourceRow['id']; reads: Readonly<SettingsReads> }) {
   const { t } = useTranslation();
@@ -107,7 +113,7 @@ export function SourcesPane({
               <th scope="row">
                 <a href={sourceHref(row.id)}>{t(SOURCE_NAMES[row.id])}</a>
               </th>
-              <td>{stateText(row, reads['status.sync']?.state, t)}</td>
+              <td>{stateText(row, t)}</td>
               <td>{row.account ?? ''}</td>
               <td id={`source-count-${row.id}`}>{groupedNumber(row.activities)}</td>
               <td>{row.newest === null ? '' : dayText(row.newest)}</td>

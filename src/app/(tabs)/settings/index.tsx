@@ -11,7 +11,6 @@ import {
 } from '@/shared/ui';
 import { Stack as UiStack } from '@/shared/ui/Stack';
 import { textStyle, Txt } from '@/shared/ui/Txt';
-import { Icon } from '@/shared/ui/Icon';
 import { logScreenRender } from '@/shared/debug/renderTimer';
 import { useTabFirstFrame } from '@/shared/debug/tabSwitchTiming';
 import { useScrollToTopOnReselect } from '@/shared/ui/tabReselect';
@@ -39,16 +38,17 @@ import {
   FooterSection,
   SupportSection,
   settingsStyles,
+  useAppStorageBytes,
   useMapPreferences,
   mapsHubSubtitle,
   useDashboardPreferences,
   useGarminConnectorState,
-  useExperimental,
   useGarminAccountShown,
   accountSubtitle,
   type GarminConnectorState,
   SettingsCard,
 } from '@/features/settings';
+import { AccountInitials } from '@/features/settings/components/AccountInitials';
 import { useLanguageStore, languageLabel } from '@/shared/app/LanguageStore';
 import { useThemePreferenceStore } from '@/shared/app/ThemeProvider';
 import { useUnitPreference } from '@/shared/app/UnitPreferenceStore';
@@ -57,8 +57,7 @@ import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
 import { useOpenHistoryRangeFromLink } from '@/shared/app/historyRange';
 import { SCREEN_HEADERS, headerTitleOf } from '@/shared/app/screenHeaders';
 import { formatFileSize, formatFullDate } from '@/shared/format/format';
-import { useAppStorageBytes } from '@/features/settings/hooks/useAppStorageBytes';
-import { colors, darkColors, iconSize, layout, spacing, typography, sizes } from '@/theme';
+import { colors, darkColors, iconSize, layout, spacing, sizes } from '@/theme';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { NameText } from '@/shared/ui/NameText';
 
@@ -111,11 +110,7 @@ function AccountRow({
               onError={onProfileImageError}
             />
           ) : (
-            <Icon
-              name="account"
-              size={iconSize.lg}
-              color={isDark ? darkColors.textSecondary : colors.textSecondary}
-            />
+            <AccountInitials name={athlete?.name} iconSize={iconSize.lg} />
           )}
         </View>
         <View style={styles.accountInfo}>
@@ -123,7 +118,7 @@ function AccountRow({
             {athlete?.name || t('settings.account')}
           </NameText>
           {subtitle ? (
-            <Txt style={[styles.accountBadge, isDark && settingsStyles.textSecondary]}>
+            <Txt style={[styles.accountBadge, textStyle('caption', 'secondary', isDark)]}>
               {subtitle}
             </Txt>
           ) : null}
@@ -269,8 +264,6 @@ function SettingsScreenContent() {
           ? formatFullDate(new Date(lastBackupTimestamp))
           : t('backup.lastBackupNever');
 
-  // Linked devices is experimental, so its row shows only while its switch is on.
-  const remoteLinkOn = useExperimental('remoteLink');
   const linkedCount = useRemoteLinkStatus((s) => s.linked);
   const linkedSubtitle =
     linkedCount === 0 ? t('remoteLink.none') : t('remoteLink.linkedCount', { count: linkedCount });
@@ -393,14 +386,12 @@ function SettingsScreenContent() {
               subtitle={lastBackupText}
               testID="settings-nav-backup"
             />
-            {remoteLinkOn ? (
-              <SpokeRow
-                route="linked-devices"
-                icon="laptop"
-                subtitle={linkedSubtitle}
-                testID="settings-nav-linked-devices"
-              />
-            ) : null}
+            <SpokeRow
+              route="linked-devices"
+              icon="laptop"
+              subtitle={linkedSubtitle}
+              testID="settings-nav-linked-devices"
+            />
             <SpokeRow
               route="import-collection"
               icon="file-import-outline"
@@ -440,8 +431,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   accountBadge: {
-    ...typography.caption,
-    color: colors.textSecondary,
     marginTop: spacing.xxs,
   },
 });

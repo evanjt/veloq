@@ -618,12 +618,12 @@ describe('the insight list card mark', () => {
 });
 
 describe('the insight list card label', () => {
-  vaultIt('speaks the sentence, its tone word, then the new mark and the experimental mark', () => {
-    const insight = { ...sectionPrCard(), isNew: true, experimental: true };
+  vaultIt('speaks the sentence, its tone word, then the new mark', () => {
+    const insight = { ...sectionPrCard(), isNew: true };
     const tree = render(<InsightListCard insight={insight} onPress={jest.fn()} />);
 
     expect(tree.getByTestId(`insight-card-${insight.id}`).props.accessibilityLabel).toBe(
-      `${insight.line}, systemSurfaces.spoken.toneRecord, a11y.isNew, common.experimental`
+      `${insight.line}, systemSurfaces.spoken.toneRecord, a11y.isNew`
     );
   });
 

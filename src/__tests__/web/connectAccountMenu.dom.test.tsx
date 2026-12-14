@@ -32,8 +32,9 @@ beforeAll(async () => {
 
 function openMenu(
   device: string | null,
-  onUnlink: (() => void) | null,
-  copy: { on: boolean | null; set: (on: boolean) => void } = { on: true, set: jest.fn() }
+  onUnlink: ((alsoPhone: boolean) => void) | null,
+  copy: { on: boolean | null; set: (on: boolean) => void } = { on: true, set: jest.fn() },
+  connected = true
 ) {
   renderConnect(
     <AccountMenu
@@ -47,6 +48,7 @@ function openMenu(
       onRetry={null}
       keepCopy={copy.on}
       onKeepCopy={copy.set}
+      connected={connected}
       onUnlink={onUnlink}
     />
   );
@@ -69,7 +71,47 @@ describe('the account menu unlink', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Unlink' }));
     expect(onUnlink).toHaveBeenCalledTimes(1);
+    expect(onUnlink).toHaveBeenCalledWith(false);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('offers to remove the browser from the phone, unticked, and passes the choice on', async () => {
+    const onUnlink = jest.fn();
+    openMenu(PHONE, onUnlink);
+    fireEvent.click(document.querySelector('#account-menu #forget') as HTMLElement);
+    const dialog = await screen.findByRole('dialog');
+    const box = within(dialog).getByRole('checkbox', {
+      name: 'Also remove this browser from the phone',
+    }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect(box.checked).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Unlink' }));
+    expect(onUnlink).toHaveBeenCalledWith(true);
+  });
+
+  it('opens unticked again after a cancelled tick', async () => {
+    openMenu(PHONE, jest.fn());
+    fireEvent.click(document.querySelector('#account-menu #forget') as HTMLElement);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(document.getElementById('account-button') as HTMLElement);
+    fireEvent.click(document.querySelector('#account-menu #forget') as HTMLElement);
+    const again = await screen.findByRole('dialog');
+    expect((within(again).getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('says the phone cannot be asked when it is not connected, and unlinks this browser only', async () => {
+    const onUnlink = jest.fn();
+    openMenu(PHONE, onUnlink, undefined, false);
+    fireEvent.click(document.querySelector('#account-menu #forget') as HTMLElement);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+    expect(within(dialog).getByText(/cannot be asked now/)).not.toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Unlink' }));
+    expect(onUnlink).toHaveBeenCalledWith(false);
   });
 
   it('leaves the link intact on Cancel and on Escape', async () => {

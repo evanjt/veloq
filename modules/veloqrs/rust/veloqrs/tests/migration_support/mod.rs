@@ -79,6 +79,9 @@ pub struct SealedRelease {
     /// Bytes written by `examples/sealed_release_fixture.rs` from the release
     /// tag, under `tests/fixtures/sealed/releases/`.
     pub archive: &'static [u8],
+    /// The activity object the same run wrote beside it, for a release whose
+    /// pack run seals one.
+    pub activity: Option<&'static [u8]>,
 }
 
 /// Every release that writes the sealed container, oldest first. Cutting a
@@ -218,6 +221,43 @@ pub fn row_count(conn: &Connection, table: &str) -> Option<i64> {
         row.get(0)
     })
     .ok()
+}
+
+/// Keep `bytes` as the original of `key` in the shape `ride_originals` had
+/// when it was created: one raw deflate stream and the seven columns of its
+/// first migration. A test that seeds a library from before a later column
+/// writes the row this way, because the crate's own writer fills every column
+/// the latest schema has.
+pub fn keep_original_as_first_stored(
+    conn: &Connection,
+    key: &str,
+    source: &str,
+    format: &str,
+    bytes: &[u8],
+    kept_at: i64,
+) {
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+    let mut encoder =
+        flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(bytes).expect("deflate the original");
+    let body = encoder.finish().expect("deflate the original");
+    let digest = Sha256::digest(bytes);
+    conn.execute(
+        "INSERT INTO ride_originals
+            (activity_id, source, format, raw_len, sha256, body, kept_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        rusqlite::params![
+            key,
+            source,
+            format,
+            bytes.len() as i64,
+            digest.as_slice(),
+            body,
+            kept_at
+        ],
+    )
+    .expect("keep the original");
 }
 
 /// Column names on a table, empty when the table does not exist.

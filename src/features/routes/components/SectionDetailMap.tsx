@@ -75,10 +75,11 @@ export function SectionDetailMap({
   const matchingEnabled = useRouteSettings((s) => s.settings.enabled);
   const [refreshTick, setRefreshTick] = useState(0);
   const refresh = useCallback(() => setRefreshTick((tick) => tick + 1), []);
-  const { data: detail, allActivityTraces } = useSectionDetailData(
-    matchingEnabled ? sectionId : undefined,
-    refreshTick
-  );
+  const {
+    data: detail,
+    allActivityTraces,
+    ledger: ledgerBundle,
+  } = useSectionDetailData(matchingEnabled ? sectionId : undefined, refreshTick);
   const { section } = useSectionDataRefresh(detail?.section);
 
   const attempt = useCardAttempt(hostKey);
@@ -112,18 +113,7 @@ export function SectionDetailMap({
   );
 
   // A version History asked to show is drawn as a shadow behind the section.
-  const bundledLedger = useMemo(
-    () =>
-      detail
-        ? {
-            history: detail.history,
-            geometryVersions: detail.geometryVersions,
-            pinnedVersion: detail.pinnedVersion,
-          }
-        : undefined,
-    [detail]
-  );
-  const ledger = useSectionLedger(sectionId, bundledLedger);
+  const ledger = useSectionLedger(sectionId, ledgerBundle);
   // A version the top card's selection holds is shown and framed as it is picked.
   const shownVersion = focusedVersion(selection, previewVersion);
   const shadowTrack = useMemo<[number, number][] | undefined>(() => {

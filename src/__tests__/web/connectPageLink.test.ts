@@ -10,6 +10,7 @@ import {
   PAGE_PROTOCOL,
   REPLY_TIMEOUT_MS,
   DIRECT_LIMIT_MS,
+  UNLINK_WAIT_MS,
   Replies,
   PageStale,
   UnreadableReply,
@@ -70,14 +71,6 @@ import { createSession, type Environment } from '../../../web/connect/session';
 import * as syncModule from '../../../web/connect/sync';
 import { createClient, type Channel } from '../../../web/connect/client';
 import { HEARTBEAT_MS, PING, PONG, SILENCE_LIMIT_MS } from '../../shared/link/relayHeartbeat';
-import { demoScript, SHOWN_ACTIVITY } from '../__shared__/connectDemoLibrary';
-import {
-  buildPage,
-  findChromium,
-  launchConnectBrowser,
-  type ConnectBrowser,
-  type ConnectPage,
-} from '../__shared__/headlessConnectPage';
 
 const BROWSER = 'sha-256 AA:AA';
 
@@ -364,77 +357,6 @@ async function linkedSession() {
 }
 
 const base64urlOf = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64url');
-
-const TIMEOUT_MS = 90_000;
-
-const BROWSERConnectPreviewMarks = normaliseFingerprint('sha-256', 'AA:11:22:33');
-
-const PHONEConnectPreviewMarks = normaliseFingerprint('sha-256', 'BB:44:55:66');
-
-const SECRET = new Uint8Array(32).fill(2);
-
-const CONNECTED = `document.querySelector('#status[data-state="connected"]') !== null`;
-
-const PREVIEWED = `document.querySelector('.preview .preview-track') !== null`;
-
-const TRACK_STYLE = `(() => {
-  const svg = document.querySelector('.preview .preview-track');
-  const parts = {
-    line: document.querySelector('.preview .preview-track .thumb-line'),
-    start: document.querySelector('.preview .preview-track .thumb-start'),
-    end: document.querySelector('.preview .preview-track .thumb-end'),
-  };
-  let panel = svg;
-  while (panel && getComputedStyle(panel).backgroundColor === 'rgba(0, 0, 0, 0)') panel = panel.parentElement;
-  const box = svg.getBoundingClientRect();
-  const scale = Math.min(box.width, box.height) / svg.viewBox.baseVal.width;
-  const style = getComputedStyle(parts.line);
-  return {
-    panel: getComputedStyle(panel).backgroundColor,
-    line: getComputedStyle(parts.line).stroke,
-    lineWidth: parseFloat(style.strokeWidth) * scale,
-    start: getComputedStyle(parts.start).stroke,
-    startDiameter: parts.start.getBoundingClientRect().width,
-    end: getComputedStyle(parts.end).fill,
-    endDiameter: parts.end.getBoundingClientRect().width,
-  };
-})()`;
-
-type Style = {
-  panel: string;
-  line: string;
-  lineWidth: number;
-  start: string;
-  startDiameter: number;
-  end: string;
-  endDiameter: number;
-};
-
-const channels = (colour: string): [number, number, number] => {
-  const [r, g, b] = colour
-    .match(/\d+(\.\d+)?/g)
-    ?.slice(0, 3)
-    .map(Number) ?? [0, 0, 0];
-  return [r as number, g as number, b as number];
-};
-
-const luminance = (colour: string): number => {
-  const [r, g, b] = channels(colour).map((value) => {
-    const srgb = value / 255;
-    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * (r as number) + 0.7152 * (g as number) + 0.0722 * (b as number);
-};
-
-const contrast = (a: string, b: string): number => {
-  if (!a.startsWith('rgb') || /^rgba\(.*, 0\)$/.test(a)) return 1;
-  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
-  return (light + 0.05) / (dark + 0.05);
-};
-
-const chromium = process.env.VELOQ_VAULT === '1' ? findChromium() : null;
-
-const describeWithChromium = chromium ? describe : describe.skip;
 
 describe('connectPageLink', () => {
   /**
@@ -2899,6 +2821,83 @@ describe('connectPageLink', () => {
     });
   });
 
+  describe('unlinking asks the phone to drop this browser first when told to', () => {
+    const ADDRESS = { address: '192.0.2.10', port: 29170 };
+
+    /** A linked page whose direct channel is open, with every ask it has sent. */
+    async function openLink() {
+      const stand = standInSession(PHONE);
+      stand.kept.set('direct', true);
+      stand.kept.set('phoneAddresses', [ADDRESS]);
+      await stand.session.start();
+      await settle(() => stand.peers.length === 1 && stand.peers[0].remoteDescription !== null);
+      const [peer] = stand.peers;
+      peer.channel.onopen?.();
+      await settle(() => peer.channel.sent.length === 1);
+      const asked = () =>
+        peer.channel.sent.map((text) => JSON.parse(text) as { id: number; method: string });
+      return { ...stand, peer, asked };
+    }
+
+    it('sends the unlink over the open channel and keeps the pairing until the phone answers', async () => {
+      const { session, kept, peer, asked } = await openLink();
+      session.unlink(true);
+      await settle(() => asked().some((ask) => ask.method === 'link.unlink'));
+      const ask = asked().find((sent) => sent.method === 'link.unlink');
+      expect(ask).toBeDefined();
+      expect(kept.get('phone')).toBe(PHONE);
+      expect(kept.get('roomSecret')).toBeDefined();
+
+      peer.channel.onmessage?.({ data: JSON.stringify({ id: ask?.id, result: { ok: true } }) });
+      await settle(() => !kept.has('phone'));
+      expect(kept.has('phone')).toBe(false);
+      expect(kept.has('roomSecret')).toBe(false);
+      expect(session.get().state.name).not.toBe('connected');
+    });
+
+    it('forgets after a short wait when the phone never answers', async () => {
+      const { session, kept, clock, asked } = await openLink();
+      session.unlink(true);
+      await settle(() => asked().some((ask) => ask.method === 'link.unlink'));
+      expect(kept.get('phone')).toBe(PHONE);
+      clock.advance(UNLINK_WAIT_MS);
+      await settle(() => !kept.has('phone'));
+      expect(kept.has('roomSecret')).toBe(false);
+    });
+
+    it('forgets when the phone refuses the message, as one built before it does', async () => {
+      const { session, kept, peer, asked } = await openLink();
+      session.unlink(true);
+      await settle(() => asked().some((ask) => ask.method === 'link.unlink'));
+      const ask = asked().find((sent) => sent.method === 'link.unlink');
+      peer.channel.onmessage?.({
+        data: JSON.stringify({ id: ask?.id, error: 'unknown method: link.unlink' }),
+      });
+      await settle(() => !kept.has('phone'));
+      expect(kept.has('phone')).toBe(false);
+    });
+
+    it('sends nothing when the phone is left to keep its entry', async () => {
+      const { session, kept, asked } = await openLink();
+      session.unlink(false);
+      await settle(() => !kept.has('phone'));
+      expect(kept.has('phone')).toBe(false);
+      expect(asked().map((ask) => ask.method)).not.toContain('link.unlink');
+    });
+
+    it('forgets at once with no channel open, sending nothing', async () => {
+      const stand = standInSession(PHONE);
+      stand.kept.set('direct', true);
+      stand.kept.set('phoneAddresses', [ADDRESS]);
+      await stand.session.start();
+      await settle(() => stand.peers.length === 1);
+      stand.session.unlink(true);
+      await settle(() => !stand.kept.has('phone'));
+      expect(stand.kept.has('phone')).toBe(false);
+      expect(stand.peers[0].channel.sent).toHaveLength(0);
+    });
+  });
+
   describe('the link settings that keep a direct connection', () => {
     const ADDRESS = { address: '192.0.2.10', port: 29170 };
     const on = { direct: true, directOnly: false, address: '192.0.2.10:29170' };
@@ -3216,91 +3215,4 @@ describe('connectPageLink', () => {
       expect(JSON.parse(session.get().code ?? '{}')).not.toHaveProperty('dtls');
     });
   });
-});
-
-vaultDescribe('connectPreviewMarks', () => {
-  describeWithChromium.each(['light', 'dark'] as const)(
-    'the activity preview route in the %s scheme',
-    (scheme) => {
-      let page: { dir: string; remove: () => void };
-      let browser: ConnectBrowser;
-      let connect: ConnectPage;
-
-      beforeAll(() => {
-        page = buildPage();
-      }, TIMEOUT_MS);
-
-      afterAll(() => page.remove());
-
-      beforeEach(async () => {
-        browser = await launchConnectBrowser(chromium as string, page.dir);
-        connect = await browser.open(
-          demoScript({
-            browserFingerprint: BROWSERConnectPreviewMarks,
-            phoneFingerprint: PHONEConnectPreviewMarks,
-            phoneProof: await proof(
-              SECRET,
-              'phone',
-              BROWSERConnectPreviewMarks,
-              PHONEConnectPreviewMarks
-            ),
-          }),
-          undefined,
-          { width: 1440, height: 900, scheme }
-        );
-        await connect.until(CONNECTED, TIMEOUT_MS);
-      }, TIMEOUT_MS);
-
-      afterEach(async () => {
-        expect(connect.errors()).toEqual([]);
-        await browser.close();
-      });
-
-      it(
-        'draws the line and both marks against the panel',
-        async () => {
-          await connect.evaluate(
-            `location.hash = ${JSON.stringify(`#/activities?id=${SHOWN_ACTIVITY}`)}`
-          );
-          await connect.until(PREVIEWED, TIMEOUT_MS);
-          const style = await connect.evaluate<Style>(TRACK_STYLE);
-
-          expect(contrast(style.line, style.panel)).toBeGreaterThanOrEqual(3);
-          expect(contrast(style.start, style.panel)).toBeGreaterThanOrEqual(3);
-          expect(contrast(style.end, style.panel)).toBeGreaterThanOrEqual(3);
-        },
-        TIMEOUT_MS
-      );
-
-      it(
-        'sizes the marks in proportion to the line',
-        async () => {
-          await connect.evaluate(
-            `location.hash = ${JSON.stringify(`#/activities?id=${SHOWN_ACTIVITY}`)}`
-          );
-          await connect.until(PREVIEWED, TIMEOUT_MS);
-          const style = await connect.evaluate<Style>(TRACK_STYLE);
-
-          expect(style.startDiameter).toBeLessThanOrEqual(style.lineWidth * 2);
-          expect(style.endDiameter).toBeLessThanOrEqual(style.lineWidth * 2);
-        },
-        TIMEOUT_MS
-      );
-    }
-  );
-
-  /**
-   * Scenario: the activities page previews the shown ride, which has a GPS track, in a 1440 by 900
-   * window in the light scheme and in the dark one.
-   *
-   * Expected behaviour: the preview's route line and its start and end marks each read against the
-   * panel they sit on, at least 3 to 1, so the route stays visible end to end in both schemes; the
-   * marks are no larger than twice the line's width.
-   *
-   * Runs with `npm run test:vault` where a Chromium is installed, and is skipped elsewhere.
-   */
-
-  /** The colours and sizes the preview's track is drawn with, read from the computed style. */
-
-  /** The WCAG contrast ratio of two computed colours. A mark with no paint reads as 1 to 1. */
 });

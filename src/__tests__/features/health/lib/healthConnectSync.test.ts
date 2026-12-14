@@ -5,30 +5,52 @@
  * Expected behaviour: a first read hands every session once; a later read with
  * a stored token hands only the changes; a deletion reaches the engine by id;
  * an expired token re-reads from the last stored session start; a session
- * whose route was not granted still stores, without positions.
+ * whose route was not granted still stores, without positions; each series
+ * reaches the engine apart from the others, in milliseconds, with no samples
+ * joined here; a sync state saved before the series went apart reads as a
+ * first read once.
  */
 import {
   HEALTH_CONNECT_SOURCE,
-  joinSamples,
   syncHealthConnect,
   type HealthPlatform,
   type HealthSyncState,
   type PlatformSession,
 } from '@/features/health/lib/healthConnectSync';
+import { healthConnectSyncSettings } from '@/features/health/lib/healthConnectSyncState';
+
+const mockSettings = new Map<string, string>();
+jest.mock('@/shared/storage', () => ({
+  getSetting: jest.fn(async (key: string) => mockSettings.get(key) ?? null),
+  setSetting: jest.fn(async (key: string, value: string) => {
+    mockSettings.set(key, value);
+  }),
+  removeSetting: jest.fn(async (key: string) => {
+    mockSettings.delete(key);
+  }),
+}));
+
+type Stored = {
+  recordId: string;
+  route: Record<string, unknown>[];
+  heartRate: Record<string, unknown>[];
+  [key: string]: unknown;
+};
 
 function session(
   id: string,
   startUnix: number,
   extra: Partial<PlatformSession> = {}
 ): PlatformSession {
+  const startMs = startUnix * 1000;
   return {
     id,
     kind: 'BIKING',
     startUnix,
     endUnix: startUnix + 60,
     utcOffsetSecs: 3600,
-    route: [{ unix: startUnix, lat: 46.5, lon: 7.25, altitude: 500 }],
-    heartRate: [{ unix: startUnix, value: 120 }],
+    route: [{ timeMs: startMs, lat: 46.5, lon: 7.25, altitude: 500 }],
+    heartRate: [{ startMs, value: 120 }],
     power: [],
     speed: [],
     cadence: [],
@@ -39,14 +61,11 @@ function session(
 }
 
 function fixture(overrides: Partial<HealthPlatform> = {}) {
-  const stored: {
-    source: string;
-    json: Record<string, unknown> & { samples: Record<string, unknown>[]; recordId: string };
-  }[] = [];
+  const stored: { source: string; json: Stored }[] = [];
   const removed: { source: string; id: string }[] = [];
   const engine = {
     storeHealthSession: jest.fn(async (source: string, json: string) => {
-      stored.push({ source, json: JSON.parse(json) });
+      stored.push({ source, json: JSON.parse(json) as Stored });
     }),
     removeHealthSession: jest.fn(async (source: string, id: string) => {
       removed.push({ source, id });
@@ -87,6 +106,49 @@ describe('syncHealthConnect', () => {
     expect(f.stored.map((s) => s.json.recordId)).toEqual(['a', 'b', 'c']);
     expect(f.stored.every((s) => s.source === HEALTH_CONNECT_SOURCE)).toBe(true);
     expect(f.memory()).toEqual({ token: 'token-1', lastSessionStart: 3000 });
+  });
+
+  it('hands each series apart, in milliseconds, with no samples joined by the app', async () => {
+    const f = fixture({
+      readSessions: jest.fn(async () => ({
+        sessions: [
+          session('a', 1000, {
+            route: [
+              {
+                timeMs: 1000500,
+                lat: 46.5,
+                lon: 7.25,
+                horizontalAccuracy: 3.5,
+                verticalAccuracy: 0.25,
+              },
+            ],
+            heartRate: [
+              { startMs: 1000100, value: 120 },
+              { startMs: 1000700, value: 130 },
+            ],
+            distance: [
+              { startMs: 1000000, endMs: 1000300, metres: 500 },
+              { startMs: 1000300, endMs: 1000600, metres: 480 },
+            ],
+          }),
+        ],
+        nextPageToken: undefined,
+      })),
+    });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    const [stored] = f.stored;
+    expect(stored.json.samples).toBeUndefined();
+    expect(stored.json.route).toEqual([
+      { timeMs: 1000500, lat: 46.5, lon: 7.25, horizontalAccuracy: 3.5, verticalAccuracy: 0.25 },
+    ]);
+    expect(stored.json.heartRate).toEqual([
+      { startMs: 1000100, value: 120 },
+      { startMs: 1000700, value: 130 },
+    ]);
+    expect(stored.json.distance).toEqual([
+      { startMs: 1000000, endMs: 1000300, metres: 500 },
+      { startMs: 1000300, endMs: 1000600, metres: 480 },
+    ]);
   });
 
   it('hands only the changes when a token is stored', async () => {
@@ -152,8 +214,8 @@ describe('syncHealthConnect', () => {
     await syncHealthConnect(f.platform, f.engine, f.state);
     expect(readSessions).toHaveBeenCalledWith(expect.objectContaining({ includeRoute: false }));
     expect(f.stored).toHaveLength(1);
-    expect(f.stored[0].json.samples[0].lat).toBeUndefined();
-    expect(f.stored[0].json.samples[0].heartRate).toBe(120);
+    expect(f.stored[0].json.route).toEqual([]);
+    expect(f.stored[0].json.heartRate).toEqual([{ startMs: 1000000, value: 120 }]);
   });
 
   it('keeps the token where it was when a session fails to store', async () => {
@@ -177,22 +239,24 @@ describe('syncHealthConnect', () => {
     expect(f.stored).toEqual([]);
     expect(f.memory()).toEqual({ token: 'token-1', lastSessionStart: null });
   });
-});
 
-describe('joinSamples', () => {
-  it('joins series by second, in time order, leaving absent series unset', () => {
-    const joined = joinSamples(
-      session('a', 1000, {
-        route: [{ unix: 1001, lat: 1, lon: 2 }],
-        heartRate: [
-          { unix: 1001, value: 130 },
-          { unix: 1000, value: 120 },
-        ],
-        power: [{ unix: 1001, value: 200 }],
-      })
+  it('reads a sync state saved before the series went apart as a first read, once', async () => {
+    mockSettings.set(
+      'health_connect_sync_state',
+      JSON.stringify({ token: 'token-2', lastSessionStart: 3000 })
     );
-    expect(joined.map((s) => s.unix)).toEqual([1000, 1001]);
-    expect(joined[0]).toEqual({ unix: 1000, heartRate: 120 });
-    expect(joined[1]).toEqual({ unix: 1001, lat: 1, lon: 2, heartRate: 130, power: 200 });
+    const readSessions = jest.fn(async () => ({
+      sessions: [session('a', 1000)],
+      nextPageToken: undefined,
+    }));
+    const f = fixture({ readSessions });
+    await syncHealthConnect(f.platform, f.engine, healthConnectSyncSettings);
+    expect(readSessions).toHaveBeenCalledTimes(1);
+    expect(f.platform.readChanges).not.toHaveBeenCalled();
+    expect(f.stored.map((s) => s.json.recordId)).toEqual(['a']);
+
+    await syncHealthConnect(f.platform, f.engine, healthConnectSyncSettings);
+    expect(readSessions).toHaveBeenCalledTimes(1);
+    expect(f.platform.readChanges).toHaveBeenCalledWith('token-1', true);
   });
 });

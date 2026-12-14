@@ -72,6 +72,7 @@ fn stream(kind: &str, data: Vec<f64>) -> crate::net::types::StreamDto {
         kind: kind.into(),
         data: data.into_iter().map(Some).collect(),
         data2: None,
+        lists: None,
     }
 }
 

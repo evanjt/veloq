@@ -7,6 +7,7 @@ import { DataAttribution } from '@/features/settings';
 import { openExternal } from '@/shared/app/openExternal';
 import { VELOQ_TERMS_URL } from '@/shared/app/supportLinks';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
+import { useAuthStore } from '@/shared/app/AuthStore';
 import { FooterSection } from '@/features/settings/components/FooterSection';
 import { SupportSection } from '@/features/settings/components/SupportSection';
 
@@ -78,10 +79,58 @@ describe('aboutAppIconAndAttribution', () => {
   });
 
   describe('the data attribution block', () => {
+    beforeEach(() => {
+      useAuthStore.setState({ authMethod: 'oauth', isAuthenticated: true, athleteId: 'i1' });
+    });
+    afterEach(() => {
+      useAuthStore.setState({ authMethod: null, isAuthenticated: false, athleteId: null });
+    });
+
     it('is the one component on About', async () => {
       const screen = await render(<AboutScreen />);
       expect(screen.UNSAFE_queryAllByType(DataAttribution)).toHaveLength(1);
     });
+  });
+});
+
+/**
+ * Scenario: an athlete whose library is filled from files, with no intervals.icu
+ * account, opens About. It still listed the intervals.icu links and named four
+ * platforms, two of which Veloq never connects to.
+ *
+ * Expected behaviour: About shows the intervals.icu group and the data attribution
+ * only while an intervals.icu account is connected, and the attribution names no
+ * platform. An intervals.icu library keeps both.
+ */
+describe('About by the intervals.icu account the library holds', () => {
+  afterEach(() => {
+    useAuthStore.setState({ authMethod: null, isAuthenticated: false, athleteId: null });
+  });
+
+  it('shows no intervals.icu group and no data attribution to a files library', async () => {
+    useAuthStore.setState({ authMethod: 'files', isAuthenticated: true, athleteId: null });
+    const { queryByTestId, queryByText, UNSAFE_queryAllByType } = await render(<AboutScreen />);
+    expect(queryByText('intervals.icu')).toBeNull();
+    expect(queryByTestId('about-link-privacy')).toBeNull();
+    expect(queryByTestId('about-link-terms')).toBeNull();
+    expect(queryByTestId('about-link-api-terms')).toBeNull();
+    expect(UNSAFE_queryAllByType(DataAttribution)).toHaveLength(0);
+  });
+
+  it('keeps the intervals.icu group for an OAuth session', async () => {
+    useAuthStore.setState({ authMethod: 'oauth', isAuthenticated: true, athleteId: 'i1' });
+    const { getByTestId, getByText } = await render(<AboutScreen />);
+    expect(getByText('intervals.icu')).toBeTruthy();
+    expect(getByTestId('about-link-privacy')).toBeTruthy();
+  });
+});
+
+describe('the data attribution names no platform', () => {
+  it('names only the trademark line, with no product list', async () => {
+    const { queryByText } = await render(<DataAttribution />);
+    for (const platform of ['Garmin', 'Strava', 'Polar', 'Wahoo']) {
+      expect(queryByText(platform)).toBeNull();
+    }
   });
 });
 

@@ -627,14 +627,16 @@ fn a_ride_with_laps_stores_them_as_its_interval_body() {
             .unwrap()
             .expect("a body for the ride with laps");
     assert_eq!(laps.intervals.len(), 3);
+    let no_laps = garmin_source_key(GARMIN_ID + 1);
     assert_eq!(
-        crate::persistence::intervals::activity_intervals(
-            &reader,
-            &garmin_source_key(GARMIN_ID + 1)
-        )
-        .unwrap(),
-        None
+        crate::persistence::bodies::pooled::interval_body(&reader, &no_laps).unwrap(),
+        None,
+        "a ride that closes no lap stores no body"
     );
+    let read = crate::persistence::intervals::activity_intervals(&reader, &no_laps)
+        .unwrap()
+        .expect("a ride no upstream names reads as having no laps");
+    assert!(read.intervals.is_empty());
 }
 
 fn device_ride(serial: u32) -> crate::fit_synthetic::Activity {

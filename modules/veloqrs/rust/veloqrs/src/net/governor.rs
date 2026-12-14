@@ -955,9 +955,11 @@ impl Budget {
     ) -> AfterRefusal {
         self.roll(now);
         self.refusals_in_a_row = self.refusals_in_a_row.saturating_add(1);
-        if rate.retry_after_secs.is_none() {
-            self.headerless_in_a_row = self.headerless_in_a_row.saturating_add(1);
-        }
+        self.headerless_in_a_row = if rate.retry_after_secs.is_none() {
+            self.headerless_in_a_row.saturating_add(1)
+        } else {
+            0
+        };
         self.hold_on_low_figure(rate, now);
         let refusal = classify_refusal(rate, via, body, self.refusals_in_a_row);
         if refusal == Refusal::EdgeBurst && !probe {
@@ -2840,6 +2842,29 @@ mod tests {
             budget.refused(&RateBudget::default(), None, b"", false, now, 0.0),
             AfterRefusal::Cooldown {
                 until: at("2026-03-05T00:00:00Z")
+            }
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_refusal_with_a_retry_after_breaks_the_headerless_run() {
+        let mut budget = Budget::new(0);
+        let first = at("2026-03-04T10:00:00Z");
+        budget.refused(&RateBudget::default(), None, b"", false, first, 0.0);
+        let (rate, via) = via_app(30);
+        budget.refused(&rate, via, b"", false, at("2026-03-04T10:01:00Z"), 0.0);
+        assert_eq!(
+            budget.refused(
+                &RateBudget::default(),
+                None,
+                b"",
+                false,
+                at("2026-03-04T10:06:00Z"),
+                0.0
+            ),
+            AfterRefusal::Cooldown {
+                until: at("2026-03-04T10:21:00Z")
             }
         );
     }

@@ -168,7 +168,7 @@ fn finish(outcome: FfiInitOutcome) {
     let schema_version = outcome
         .opened()
         .then(|| {
-            crate::objects::error::with_reader(|conn| {
+            crate::error::with_reader(|conn| {
                 conn.query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0))
                     .ok()
             })

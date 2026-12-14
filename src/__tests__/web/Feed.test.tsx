@@ -4,7 +4,9 @@ import { FeedPage } from '../../../web/connect/pages/Feed';
 import { parse } from '../../../web/connect/router';
 import type { Session, Snapshot } from '../../../web/connect/session';
 import { fakePhone } from '../__shared__/connectPhone';
-import { card, newestFirst } from '../__shared__/connectDemoBase';
+import { card, encodeTrack, newestFirst } from '../__shared__/connectDemoBase';
+import { pageGround, pagePalette } from '../../../web/connect/map/style';
+import { contrastRatio } from '../__shared__/contrast';
 import { demoResults } from '../__shared__/connectDemoLibrary';
 import { Preview, type PreviewKind } from '../../../web/connect/ObjectPreview';
 import { WriteToasts } from '../../../web/connect/shell/WriteToasts';
@@ -858,6 +860,59 @@ describe('Feed', () => {
         root.unmount();
       });
 
+      it.each(['light', 'dark'] as const)(
+        'draws the track on the %s base the page uses, and no map for one with no track',
+        async (base) => {
+          const LINE: [number, number][] = [
+            [46.52, 6.56],
+            [46.53, 6.58],
+            [46.51, 6.6],
+          ];
+          const tracked = fakePhone((method) => {
+            if (method === 'activity.preview') return { ...ACTIVITY, track: encodeTrack(LINE) };
+            if (method === 'settings.preferences') {
+              return { maps: { defaultStyle: base, terrainMode: 'never' } };
+            }
+            return undefined;
+          });
+          const mapsOf = (root: ReactTestRenderer) =>
+            hostsWhere(root.root, (node) => node.props.className === 'trace-map');
+          let root!: ReactTestRenderer;
+          await act(async () => {
+            root = create(tracked.wrap(<Preview kind="activity" id="act-1" />));
+          });
+          await settleConnectPreview();
+          expect(mapsOf(root)).toHaveLength(1);
+          const [map] = mapsOf(root);
+          const ground = pageGround(base);
+          const palette = pagePalette(base);
+          expect(map!.props['data-base']).toBe(base);
+          expect(map!.props.style).toEqual({ backgroundColor: ground });
+          expect(map!.props['aria-label']).toBe('connectPage.preview.track');
+          const paint = (className: string, attribute: 'stroke' | 'fill') =>
+            hostsWhere(map!, (node) => node.props.className === className).map(
+              (node) => node.props[attribute] as string
+            );
+          expect(paint('trace-line', 'stroke')).toEqual([palette.route]);
+          expect(paint('trace-start', 'fill')).toEqual([palette.start]);
+          expect(paint('trace-end', 'fill')).toEqual([palette.ink]);
+          for (const colour of [palette.route, palette.start, palette.ink]) {
+            expect(contrastRatio(colour, ground)).toBeGreaterThanOrEqual(3);
+          }
+          root.unmount();
+
+          const { root: bare } = await mountPreview('activity', 'act-1');
+          expect(mapsOf(bare)).toEqual([]);
+          expect(
+            hostsWhere(
+              bare.root,
+              (node) => node.props['aria-label'] === 'connectPage.preview.track'
+            )
+          ).toEqual([]);
+          bare.unmount();
+        }
+      );
+
       it('opens the activity page on Enter', async () => {
         const { root } = await mountPreview('activity', 'act-1');
         const [pane] = hostsWhere(root.root, (node) => typeof node.props.onKeyDown === 'function');
@@ -1093,6 +1148,8 @@ describe('Feed', () => {
   });
 });
 
+let assigned: string[] = [];
+
 describe('connectFeedAttention', () => {
   beforeAll(() => {
     useVariant('react-i18next', 3);
@@ -1112,8 +1169,9 @@ describe('connectFeedAttention', () => {
     jest.useFakeTimers();
     failing = new Set(['ride-0', 'ride-1']);
     progress = { running: true, done: 0, failed: 0, left: 2 };
+    assigned = [];
     const location = {
-      assign: () => undefined,
+      assign: (address: string) => void assigned.push(address),
       get hash() {
         return hash;
       },
@@ -1149,6 +1207,41 @@ describe('connectFeedAttention', () => {
       const found = marks(root);
       expect(found).toHaveLength(2);
       expect(found.map((node) => node.props.title)).toEqual([FAULT, FAULT]);
+      root.unmount();
+    });
+
+    it('selects a card on a click in its body and opens only from the name, Enter or a double click', async () => {
+      const { root } = await mountConnectFeedAttention();
+      const row = () =>
+        root.root.findAll((node) => node.type === 'tr' && node.props['data-row'] === 'ride-2')[0]!;
+      const target = { closest: () => null };
+      (globalThis as { history?: unknown }).history = { replaceState: () => undefined };
+      (globalThis as { HashChangeEvent?: unknown }).HashChangeEvent = class {};
+      (window as { dispatchEvent?: unknown }).dispatchEvent = () => true;
+      await act(async () => {
+        row().props.onClick({
+          button: 0,
+          shiftKey: false,
+          ctrlKey: false,
+          metaKey: false,
+          target,
+        });
+      });
+      await settle();
+      expect(assigned).toEqual([]);
+      expect(boxOf(root, 'ride-2').props.checked).toBe(true);
+
+      await act(async () => {
+        row().props.onDoubleClick({ target });
+      });
+      expect(assigned).toEqual(['#/activity/ride-2']);
+
+      const name = root.root.findAll(
+        (node) => node.type === 'a' && node.props.href === '#/activity/ride-2'
+      )[0]!;
+      expect(name.parent!.props['data-primary']).toBe(true);
+      delete (globalThis as { history?: unknown }).history;
+      delete (globalThis as { HashChangeEvent?: unknown }).HashChangeEvent;
       root.unmount();
     });
 

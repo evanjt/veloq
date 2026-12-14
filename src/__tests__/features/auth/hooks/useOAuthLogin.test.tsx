@@ -1,3 +1,5 @@
+import { Alert } from 'react-native';
+import { initialiseI18n } from '@/i18n';
 import { act, renderHook } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { useOAuthLogin } from '@/features/auth/hooks/useOAuthLogin';
@@ -58,6 +60,7 @@ jest.mock('@/shared/storage', () =>
       getSetting: jest.fn().mockResolvedValue(null),
       setSetting: jest.fn().mockResolvedValue(undefined),
       removeSetting: jest.fn().mockResolvedValue(undefined),
+      wipeListText: jest.fn(() => ''),
       clearAccountData: jest.fn().mockResolvedValue(undefined),
       clearAuthOnly: jest.fn().mockResolvedValue(undefined),
     }),
@@ -72,9 +75,8 @@ jest.mock('@/features/auth/lib/accountChange', () =>
     }),
     () => ({
       getLibraryId: jest.fn(async () => null),
-      getCachedAthleteId: jest.fn().mockResolvedValue('i-first'),
+      getCachedAthleteId: jest.fn().mockResolvedValue(null),
       accountChangeAction: jest.fn().mockReturnValue('confirm-then-wipe'),
-      confirmAccountChange: jest.fn().mockResolvedValue(false),
     }),
   ])
 );
@@ -342,9 +344,13 @@ describe('useOAuthLogin.refusedSignInDropsQueuedKey', () => {
     useVariant('@/features/auth/lib/pendingSignIn', 1);
   });
 
+  beforeAll(async () => {
+    await initialiseI18n('en-GB');
+  });
+
   /**
    * Scenario: a key typed offline is still queued when the athlete tries OAuth
-   * as another account instead, and cancels the wipe prompt.
+   * over a library the device cannot name, and cancels the question about it.
    *
    * Expected behaviour: the refusal drops the queued key, as the API-key path's
    * own refusal does, so the next reconnect has nothing to sign its owner in with.
@@ -358,6 +364,9 @@ describe('useOAuthLogin.refusedSignInDropsQueuedKey', () => {
     jest.clearAllMocks();
     global.fetch = jest.fn().mockResolvedValue({ ok: true });
     held.key = 'queued-key';
+    jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+      buttons?.find((button) => button.style === 'cancel')?.onPress?.();
+    });
     useAuthStore.setState({ setOAuthCredentials: jest.fn().mockResolvedValue(undefined) });
     jest.mocked(WebBrowser.openAuthSessionAsync).mockResolvedValue({
       type: 'success',
@@ -370,7 +379,7 @@ describe('useOAuthLogin.refusedSignInDropsQueuedKey', () => {
     } as Awaited<ReturnType<typeof handleOAuthCallback>>);
   });
 
-  it('drops the queued key when the athlete refuses the account change', async () => {
+  it('drops the queued key when the athlete cancels the question about an unnamed library', async () => {
     const { result } = await renderHook(() => useOAuthLogin({ setError: jest.fn() }));
 
     await act(() => result.current.handleOAuthLogin());

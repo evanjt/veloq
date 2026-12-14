@@ -8,9 +8,9 @@ import { useTranslation } from 'react-i18next';
 
 import { useTextSize, type TextSizeChoice, type ThemeChoice } from '../appearance';
 import { LanguageMenu } from '../LanguageMenu';
+import { UnlinkDialog } from '../UnlinkDialog';
 import { Button } from '../ui/Button';
 import { Switch } from '../ui/Controls';
-import { ConfirmDialog } from '../ui/Dialog';
 import { IconButton } from '../ui/IconButton';
 import { PopoverFrame } from '../ui/Popover';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -26,6 +26,7 @@ export function AccountMenu({
   onRetry,
   keepCopy,
   onKeepCopy,
+  connected,
   onUnlink,
 }: {
   /** The linked phone's name; null while there is no link to name. */
@@ -43,8 +44,10 @@ export function AccountMenu({
   /** Whether this browser keeps a copy of the phone's answers; absent while pairing. */
   keepCopy: boolean | null;
   onKeepCopy: (on: boolean) => void;
+  /** Whether the phone is connected now, so unlinking can ask it to drop this browser. */
+  connected: boolean;
   /** Absent while pairing, when there is nothing to unlink. */
-  onUnlink: (() => void) | null;
+  onUnlink: ((alsoPhone: boolean) => void) | null;
 }) {
   const { t } = useTranslation();
   const [textSize, onTextSize] = useTextSize();
@@ -150,17 +153,15 @@ export function AccountMenu({
         </div>
       </PopoverFrame>
       {onUnlink ? (
-        <ConfirmDialog
+        <UnlinkDialog
           open={confirming}
           title={
             device
               ? t('connectPage.unlinkConfirm.title', { phone: device })
               : t('connectPage.unlinkConfirm.untitled')
           }
-          description={t('connectPage.unlinkConfirm.body')}
-          confirmLabel={t('connectPage.unlinkConfirm.confirm')}
-          cancelLabel={t('connectPage.unlinkConfirm.cancel')}
-          onConfirm={onUnlink}
+          connected={connected}
+          onUnlink={onUnlink}
           onClose={() => setConfirming(false)}
         />
       ) : null}

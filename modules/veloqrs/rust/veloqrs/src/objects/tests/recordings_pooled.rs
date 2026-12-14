@@ -58,9 +58,7 @@ fn test_unuploaded_count_writer_held() {
     let _tmp = init_global_engine("recordings_count_under_writer.db");
     let recordings = RecordingManager::new();
     assert_eq!(
-        read_while_writer_holds(|| recordings
-            .unuploaded_visible_count(Some("i1".into()))
-            .unwrap()),
+        read_while_writer_holds(|| recordings.unuploaded_count().unwrap()),
         0
     );
 }
@@ -111,7 +109,7 @@ fn test_pooled_reads_match_the_engine() {
             e.get_recording("new").unwrap(),
             e.get_recording("missing").unwrap(),
             e.next_pending_recording(10_001).unwrap(),
-            e.unuploaded_recording_count(Some("i1")).unwrap(),
+            e.unuploaded_recording_count().unwrap(),
         )
     })
     .unwrap();
@@ -139,11 +137,6 @@ fn test_pooled_reads_match_the_engine() {
     // The failed attempt on the older entry is still backing off, so the queue
     // skips past it to the newer one.
     assert_eq!(next.map(|r| r.id), Some("new".to_string()));
-    assert_eq!(
-        recordings
-            .unuploaded_visible_count(Some("i1".into()))
-            .unwrap(),
-        count
-    );
+    assert_eq!(recordings.unuploaded_count().unwrap(), count);
     assert_eq!(count, 2);
 }

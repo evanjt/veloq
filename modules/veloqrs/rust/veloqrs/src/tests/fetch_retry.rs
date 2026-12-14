@@ -571,11 +571,7 @@ fn switchable_server() -> FakeServer {
 /// the athlete the census names.
 fn one_owed_ride() -> String {
     let ids = synced_rides(1);
-    crate::with_persistent_engine(|e| {
-        e.set_setting(crate::persistence::settings_keys::ATHLETE_ID, "i1")
-            .expect("athlete")
-    })
-    .expect("engine");
+    crate::with_persistent_engine(|e| e.sign_in_for_test("i1").expect("athlete")).expect("engine");
     ids.into_iter().next().expect("one ride")
 }
 

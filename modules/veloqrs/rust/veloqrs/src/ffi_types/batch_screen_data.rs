@@ -183,6 +183,10 @@ pub struct FfiSectionWithPolyline {
     /// and the activity plot both mark a record; this is the same fact keyed by
     /// section, so the sections list can mark it too.
     pub latest_is_record: bool,
+    /// What the wellness card can say: `found` for a link that clears the
+    /// correction, `enough` for attempts enough to tell there is none. Set only
+    /// when the query asked for the marks.
+    pub wellness_link: Option<String>,
     /// Faster or slower in the selected sport, or the sport with most visits.
     /// Unit: code.
     pub trend: Option<i8>,
@@ -267,6 +271,12 @@ pub struct FfiSectionFilters {
     pub recent_record_days: u32,
     /// Unit: count.
     pub recent_record_min_outings: u32,
+    /// Keeps only the sections whose wellness card can say something: a link
+    /// that clears the correction, or enough attempts to tell there is none.
+    pub only_wellness_links: bool,
+    /// Marks each row with what its wellness card can say, without narrowing
+    /// the list.
+    pub mark_wellness_links: bool,
 }
 
 /// Everything the Routes screen asks for in one call. The order, the search and
@@ -370,6 +380,8 @@ impl Default for FfiRoutesScreenQuery {
                 only_unaccepted: false,
                 recent_record_days: 0,
                 recent_record_min_outings: 0,
+                only_wellness_links: false,
+                mark_wellness_links: false,
             },
             group_sport_type: None,
             section_sport_type: None,

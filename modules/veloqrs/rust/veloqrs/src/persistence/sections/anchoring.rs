@@ -9,9 +9,9 @@
 use rusqlite::{Connection, params};
 use tracematch::GpsPoint;
 use tracematch::geo_utils::haversine_distance;
-use tracematch::matching::calculate_route_distance;
 
 use crate::persistence::PersistentEngine;
+use crate::persistence::sections::editing::{LineWrite, SourceAnchor};
 use crate::persistence::sections::geometry;
 use crate::persistence::sections::history::{
     KIND_REFERENCE_ANCHORED, SOURCE_CONSENSUS, append_history_on, milestone_prior_geometry_on,
@@ -254,35 +254,19 @@ impl PersistentEngine {
         }
 
         if moved {
-            let bounds = tracematch::geo_utils::compute_bounds(&polyline);
-            self.db
-                .execute(
-                    "UPDATE sections SET
-                         polyline_json = ?, polyline_blob = ?, distance_meters = ?,
-                         updated_at = ?, representative_activity_id = ?,
-                         rep_start_index = ?, rep_end_index = ?, rep_reversed = 0,
-                         geometry_source = 'exact',
-                         bounds_min_lat = ?, bounds_max_lat = ?,
-                         bounds_min_lng = ?, bounds_max_lng = ?
-                     WHERE id = ?",
-                    params![
-                        crate::persistence::codec::NO_POLYLINE_JSON,
-                        crate::persistence::codec::serialize_track_points(&polyline),
-                        calculate_route_distance(&polyline),
-                        super::stamp_now(),
-                        triple.0,
-                        triple.1,
-                        triple.2,
-                        bounds.min_lat,
-                        bounds.max_lat,
-                        bounds.min_lng,
-                        bounds.max_lng,
-                        section_id
-                    ],
-                )
-                .map_err(|e| e.to_string())?;
-            self.write_line_profile(section_id, &polyline)
-                .map_err(|e| e.to_string())?;
+            self.write_section_line(
+                section_id,
+                &polyline,
+                Some((triple.0, triple.1, triple.2, false)),
+                LineWrite {
+                    is_user_defined: None,
+                    clear_backup: false,
+                    source: crate::persistence::sections::SOURCE_EXACT,
+                    anchor: SourceAnchor::Keep,
+                    updated_at: &super::stamp_now(),
+                },
+            )
+            .map_err(|e| e.to_string())?;
         } else {
             self.db
                 .execute(
@@ -318,6 +302,7 @@ impl PersistentEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tracematch::matching::calculate_route_distance;
 
     fn track(count: usize) -> Vec<GpsPoint> {
         (0..count)

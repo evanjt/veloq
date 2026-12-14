@@ -70,28 +70,23 @@
   white-space: nowrap;
 }
 
-/* A track drawn in the preview pane and the sport's dot in the table take the sport's colour. */
-.thumb,
+/* The sport's dot in the table takes the sport's colour. */
 .feed-table .sport-dot {
   color: var(--sport-other);
 }
 
-.thumb[data-sport='ride'],
 .feed-table .sport-dot[data-sport='ride'] {
   color: var(--sport-ride);
 }
 
-.thumb[data-sport='run'],
 .feed-table .sport-dot[data-sport='run'] {
   color: var(--sport-run);
 }
 
-.thumb[data-sport='swim'],
 .feed-table .sport-dot[data-sport='swim'] {
   color: var(--sport-swim);
 }
 
-.thumb[data-sport='walk'],
 .feed-table .sport-dot[data-sport='walk'] {
   color: var(--sport-walk);
 }
@@ -109,26 +104,6 @@
   block-size: var(--web-space-sm);
   border-radius: var(--web-radius-full);
   background: currentcolor;
-}
-
-.thumb-line {
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-/* The start is a ring and the end a solid dot, so the direction reads on either scheme. */
-.thumb-start,
-.thumb-end {
-  fill: var(--card);
-  stroke: currentcolor;
-  stroke-width: 1.5;
-}
-
-.thumb-end {
-  fill: currentcolor;
 }
 
 /* The filter row: the text filter, the period, the sport chips and Add filter on one line, which
@@ -303,13 +278,6 @@
   margin: 0;
 }
 
-.preview-track {
-  width: 100%;
-  max-width: 100%;
-  height: auto;
-  max-height: 12rem;
-}
-
 .preview-profile-line {
   stroke: var(--text-muted);
   stroke-width: var(--stroke-2);
@@ -370,25 +338,45 @@
   border-radius: var(--web-radius-sm);
 }
 
-.swatch.line-0 { background: var(--colour-chart-series); }
+.swatch.line-0 {
+  background: var(--colour-chart-series);
+}
 
-.swatch.line-1 { background: var(--colour-stream-speed); }
+.swatch.line-1 {
+  background: var(--colour-stream-speed);
+}
 
-.swatch.line-2 { background: var(--colour-sport-foot); }
+.swatch.line-2 {
+  background: var(--colour-sport-foot);
+}
 
-.swatch.line-3 { background: var(--colour-sport-ride); }
+.swatch.line-3 {
+  background: var(--colour-sport-ride);
+}
 
-.swatch.line-4 { background: var(--colour-fatigue-atl); }
+.swatch.line-4 {
+  background: var(--colour-fatigue-atl);
+}
 
-.swatch.line-5 { background: var(--colour-stream-power); }
+.swatch.line-5 {
+  background: var(--colour-stream-power);
+}
 
-.swatch.line-6 { background: var(--colour-sport-run); }
+.swatch.line-6 {
+  background: var(--colour-sport-run);
+}
 
-.swatch.line-7 { background: var(--colour-sport-strength); }
+.swatch.line-7 {
+  background: var(--colour-sport-strength);
+}
 
-.swatch.line-8 { background: var(--colour-stream-heartrate); }
+.swatch.line-8 {
+  background: var(--colour-stream-heartrate);
+}
 
-.swatch.line-9 { background: var(--colour-zone-3); }
+.swatch.line-9 {
+  background: var(--colour-zone-3);
+}
 
 [data-trend='faster'] {
   color: var(--colour-success-text);

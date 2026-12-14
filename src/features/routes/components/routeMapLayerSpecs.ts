@@ -20,6 +20,7 @@ import {
   type MapSourceSpec,
   type MapSubjectSpecs,
 } from '@/features/maps';
+import { SUBJECT_CASING_WIDTH, SUBJECT_LINE_WIDTH } from '@/features/maps/lib/mapLineWidths';
 import { EFFORT_HIT_LAYER_ID } from '../lib/effortAtTap';
 import { buildScrubLayers, SCRUB_SOURCE_ID, scrubMarkerCollection } from '../lib/scrubMarker';
 
@@ -159,7 +160,7 @@ export function buildRouteLayers({
             'line-color': palette.casing,
             // Context lines carry no casing.
             'line-opacity': routeContext ? 0 : 1,
-            'line-width': 5 * scale,
+            'line-width': SUBJECT_CASING_WIDTH * scale,
           },
         },
         {
@@ -171,7 +172,7 @@ export function buildRouteLayers({
             ...(deltaBands
               ? { 'line-gradient': lineBandExpression(deltaBands, palette) }
               : { 'line-color': routeContext ? palette.muted : palette.route }),
-            'line-width': 4 * scale,
+            'line-width': SUBJECT_LINE_WIDTH * scale,
           },
         },
       ]
@@ -190,7 +191,7 @@ export function buildRouteLayers({
       },
     },
     ...routeLayers,
-    buildDeltaGapLayer(palette, 4 * scale),
+    buildDeltaGapLayer(palette, SUBJECT_LINE_WIDTH * scale),
     ...(includeRoute
       ? [
           buildDirectionLayer({
@@ -206,16 +207,16 @@ export function buildRouteLayers({
       type: 'line',
       source: 'highlighted-trace',
       layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': palette.casing, 'line-width': 5 * scale },
+      paint: { 'line-color': palette.casing, 'line-width': SUBJECT_CASING_WIDTH * scale },
     },
     {
       id: 'highlighted-line',
       type: 'line',
       source: 'highlighted-trace',
       layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': palette.ink, 'line-width': 4 * scale },
+      paint: { 'line-color': palette.ink, 'line-width': SUBJECT_LINE_WIDTH * scale },
     },
-    ...buildEndpointLayers(palette),
-    ...buildScrubLayers(palette),
+    ...buildEndpointLayers(palette, { scale }),
+    ...buildScrubLayers(palette, scale),
   ];
 }

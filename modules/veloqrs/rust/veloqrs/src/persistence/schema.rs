@@ -14,7 +14,10 @@ pub(super) mod template;
 /// pass and read by the post-migration hooks. `PRAGMA user_version` is the
 /// other record, the one `rusqlite_migration` skips on, and it ends one for
 /// one with the migration list.
-pub const SUPPORTED_SCHEMA_VERSION: i32 = 138;
+pub const SUPPORTED_SCHEMA_VERSION: i32 = 153;
+
+/// The number of migrations applied once `013_wellness_raw_body.sql` has run.
+const WELLNESS_RAW_MIGRATION: i64 = 13;
 
 /// The migration SQL in application order. The stamp and the list must end
 /// together: a merge of two branches that each add one migration writes the
@@ -158,6 +161,21 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/m20261211_215926_activity_labels.sql"),
     include_str!("../migrations/m20261212_004046_heatmap_daily_total.sql"),
     include_str!("../migrations/m20261212_214534_linked_connection_route.sql"),
+    include_str!("../migrations/m20261214_004919_phone_sources.sql"),
+    include_str!("../migrations/m20261214_010000_intervals_link_holders.sql"),
+    include_str!("../migrations/m20261214_025521_profile_values.sql"),
+    include_str!("../migrations/m20261214_035641_manual_entries.sql"),
+    include_str!("../migrations/m20261214_042302_kept_lap_means.sql"),
+    include_str!("../migrations/m20261214_074415_ride_holders.sql"),
+    include_str!("../migrations/m20261214_090000_original_absent.sql"),
+    include_str!("../migrations/m20261214_091500_original_body_codec.sql"),
+    include_str!("../migrations/m20261214_094800_drop_stream_retention.sql"),
+    include_str!("../migrations/m20261214_100000_wellness_sources.sql"),
+    include_str!("../migrations/m20261214_110000_drop_intervals_id_columns.sql"),
+    include_str!("../migrations/m20261214_103730_wellness_marks_dropped.sql"),
+    include_str!("../migrations/m20261214_110001_ride_uploads.sql"),
+    include_str!("../migrations/m20261214_112546_recording_accounts.sql"),
+    include_str!("../migrations/m20261214_115138_threshold_sources.sql"),
 ];
 
 const _: () = assert!(
@@ -596,6 +614,13 @@ impl PersistentEngine {
             None
         };
 
+        // A pragma that counts 013 as applied on a file without its column
+        // would fail every later migration that reads `wellness.raw`, so the
+        // column goes in ahead of the pass as well as after it.
+        if applied_migrations >= WELLNESS_RAW_MIGRATION {
+            Self::ensure_wellness_raw_column(conn)?;
+        }
+
         // Run all pending migrations
         let migrations_started = std::time::Instant::now();
         // 054 drops the cutover archive tables, and what they hold is carried
@@ -648,6 +673,8 @@ impl PersistentEngine {
         Self::ensure_sections_geometry_provenance(conn)?;
         Self::backfill_custom_section_reference(conn)?;
         Self::ensure_wellness_raw_column(conn)?;
+        // Once, after the migration that split the wellness sources.
+        super::wellness_store::resolve_if_pending(conn)?;
         Self::ensure_gps_track_elevation_state(conn)?;
         Self::ensure_gps_track_elevation_attempts(conn)?;
         Self::ensure_gps_track_elevation_source(conn)?;
@@ -663,8 +690,9 @@ impl PersistentEngine {
         // After every rebuild of a feeding table, which drops the triggers
         // named on it with the old table.
         super::link_feed::ensure_triggers(conn)?;
-        // Idempotent: a file with no undated map stored moves nothing.
+        // Idempotent: a file with no undated map or file list stored moves nothing.
         super::fitness::sport_settings::adopt_legacy_overrides(conn)?;
+        super::fitness::sport_settings::adopt_file_thresholds(conn)?;
         if current_version < EXERCISE_USAGE_VERSION {
             super::exercise_usage::rebuild(conn)?;
         }
@@ -815,7 +843,9 @@ impl PersistentEngine {
     /// Add `wellness.raw` when a `user_version` overstating what was applied
     /// skipped migration 013. Keyed on column presence, not on the version.
     fn ensure_wellness_raw_column(conn: &Connection) -> SqlResult<()> {
-        if conn.prepare("SELECT raw FROM wellness LIMIT 0").is_err() {
+        if conn.prepare("SELECT 1 FROM wellness LIMIT 0").is_ok()
+            && conn.prepare("SELECT raw FROM wellness LIMIT 0").is_err()
+        {
             conn.execute("ALTER TABLE wellness ADD COLUMN raw TEXT", [])?;
         }
         Ok(())
@@ -992,7 +1022,7 @@ impl PersistentEngine {
         // live table, so a column or index a later migration adds survives a
         // rebuild that predates it.
         let index_ddl = Self::sections_index_ddl(conn)?;
-        let tx = conn.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(conn)?;
         tx.execute_batch(
             "DROP TABLE IF EXISTS sections_rebuild;
              CREATE TABLE sections_rebuild (
@@ -1637,7 +1667,7 @@ WHERE activity_count IS NOT NULL GROUP BY activity_count;"#
             renames.push((old, new));
         }
 
-        let tx = conn.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(conn)?;
         tx.execute("PRAGMA defer_foreign_keys = ON", [])?;
         for (old, new) in &renames {
             for sql in [
@@ -1724,7 +1754,7 @@ WHERE activity_count IS NOT NULL GROUP BY activity_count;"#
             })?
             .flatten()
             .collect();
-        let tx = conn.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(conn)?;
         let mut promoted = 0usize;
         for (id, polyline_json, blob, rep_id, start, end) in rows {
             // Read forwards: a footprint is the same ground whichever way the
@@ -1766,7 +1796,7 @@ WHERE activity_count IS NOT NULL GROUP BY activity_count;"#
         if schema_info::get(conn, MARKER)?.is_some() {
             return Ok(());
         }
-        let tx = conn.unchecked_transaction()?;
+        let tx = crate::persistence::WriteTxn::begin(conn)?;
         tx.execute(
             "UPDATE sections SET superseded_by = NULL
              WHERE superseded_by IS NOT NULL

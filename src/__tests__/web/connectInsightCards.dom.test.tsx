@@ -24,7 +24,7 @@ import { renderConnect } from '../__shared__/connectMantine';
 // chart library's ES modules, which the dom project does not transform. The page's own
 // structure is what these suites test, so the data layer and the chart are stood in for.
 jest.mock('../../../web/connect/insights', () => ({
-  insightsSettings: () => ({ routeMatchingOn: true, efficiencyTrendsOn: false, isMetric: true }),
+  insightsSettings: () => ({ routeMatchingOn: true, isMetric: true }),
   insightsOf: () => ({ insights: mockInsights, failed: false }),
 }));
 let mockInsights: unknown[] = [];

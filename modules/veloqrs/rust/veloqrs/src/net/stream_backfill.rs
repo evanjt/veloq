@@ -1,15 +1,12 @@
-//! One-shot fetch of the per-metric series the retention window already threw
-//! away.
+//! One-shot fetch of the per-metric series a library holds none of.
 //!
-//! The default window was ninety days, so on any install older than that most
-//! of the library downloaded only the three series the track needs and its
-//! cadence, heart rate, power and temperature were never asked for. Widening
-//! the default fixes what the next sync stores and nothing about what is
-//! already on the device: there is no row in `activity_streams` to find and
-//! nothing re-reads the decision. This pass is what goes back for them.
+//! An activity synced before the library kept every series downloaded only the
+//! three series the track needs, and its cadence, heart rate, power and
+//! temperature were never asked for. Nothing re-reads that decision for what
+//! is already on the device: there is no row in `activity_streams` to find.
+//! This pass is what goes back for them.
 //!
-//! The queue is derived, never stored: every activity with a track, inside the
-//! window as it stands now, that has no `activity_streams` rows and has not
+//! The queue is derived, never stored: every activity with a track that has no `activity_streams` rows and has not
 //! been asked [`STREAM_ATTEMPT_LIMIT`] times already. A crash or a kill costs
 //! the activities in flight and nothing else, because the stored rows of the
 //! ones that landed take them out of the queue on their own.
@@ -43,18 +40,19 @@
 //! whole library on rejected requests.
 //!
 //! A sync that settles successfully starts the pass by itself when activities
-//! inside the window still owe their series, and so does the detector
+//! still owe their series, and so does the detector
 //! cutover's settle on an upgrade ([`autostart_stream_backfill`] decides for
 //! both). It defers while the elevation backfill still owes or a cutover is
 //! pending or running, so it never competes with the work the cutover waits
 //! on. With Route Matching off neither of those runs, so it waits only on a
 //! cutover already running. The athlete can still stop it, and
 //! [`stop_stream_backfill`] takes effect at the next batch boundary. A stop
-//! holds the automatic start until the retention window next changes
+//! holds the automatic start until the athlete says yes
 //! ([`release_autostart_hold`]); the Download action on the settings row starts
 //! a pass regardless.
 
 use crate::governor::Lane;
+use crate::net::backfill_pass::{self, BATCH, Ended, PassState, Ran, RunGuard};
 use crate::net::intervals::endpoints::DEFAULT_STREAM_TYPES;
 use crate::net::source::Source;
 use crate::net::transport::{NetError, Transport};
@@ -63,20 +61,10 @@ use crate::net::types::{
 };
 use crate::net::{LiveSource, live_source};
 use crate::objects::FfiStartOutcome;
-use crate::persistence::attempts::now_ms;
-use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
+use crate::objects::observer::Announcement;
+use crate::persistence::job_runs::{BackgroundJob, RunOutcome};
 use crate::persistence::{PersistentEngine, StreamGap, engine_install, with_persistent_engine_for};
-use crate::poison::Recover;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-
-/// Activities asked for per batch. The cancel flag and the connectivity state
-/// are read at the boundary, so this is also how long a stop takes to land.
-const BATCH: usize = 20;
-
-/// Requests in flight at once. Under the governor's shared pace, so the pace is
-/// the limiter rather than this number.
-const FETCH_CONCURRENCY: usize = 6;
 
 /// Consecutive failures that end the pass. One whole batch: the results inside
 /// a batch arrive unordered, so reaching this means a full batch came back with
@@ -139,10 +127,9 @@ pub const WIRE_BYTES_PER_MOVING_SECOND: u64 = 21;
 /// ask.
 pub const STREAM_CONSENT_KEY: &str = "__stream_backfill_consent";
 
-/// The settings row holding the athlete's stop: the retention window, in days
-/// with zero for keep everything, that the stop was given under. The automatic
-/// start stays quiet while the window still reads that. A row of its own, so a
-/// stop after a yes leaves the yes for the window that comes next.
+/// The settings row holding the athlete's stop. The automatic start stays quiet
+/// while it is present. A row of its own, so a stop after a yes leaves the yes
+/// in place.
 pub const STREAM_HOLD_KEY: &str = "__stream_backfill_held";
 
 /// What the stream pass would download, in the units the ask states: the
@@ -165,51 +152,39 @@ pub(crate) fn queue_estimate(conn: &rusqlite::Connection) -> rusqlite::Result<(u
 }
 
 struct BackfillState {
-    running: AtomicBool,
+    pass: PassState,
     cancelled: AtomicBool,
     /// The last pass ended because the connection was gone, and none has
     /// started since. Read by the online edge to ask for the pass again.
     stopped_offline: AtomicBool,
-    completed: AtomicU32,
-    total: AtomicU32,
     stored: AtomicU32,
-    failed: AtomicU32,
     estimate_requests: AtomicU32,
     estimate_bytes: AtomicU64,
-    /// The phase, and when a waiting one resumes in epoch milliseconds, under
-    /// one lock so no reader sees a resume time beside another phase.
-    phase: Mutex<(&'static str, Option<i64>)>,
+}
+
+impl std::ops::Deref for BackfillState {
+    type Target = PassState;
+    fn deref(&self) -> &PassState {
+        &self.pass
+    }
 }
 
 static BACKFILL: BackfillState = BackfillState {
-    running: AtomicBool::new(false),
+    pass: PassState::new(STREAM_PHASE_IDLE, Announcement::StreamBackfillPhase),
     cancelled: AtomicBool::new(false),
     stopped_offline: AtomicBool::new(false),
-    completed: AtomicU32::new(0),
-    total: AtomicU32::new(0),
     stored: AtomicU32::new(0),
-    failed: AtomicU32::new(0),
     estimate_requests: AtomicU32::new(0),
     estimate_bytes: AtomicU64::new(0),
-    phase: Mutex::new((STREAM_PHASE_IDLE, None)),
 };
 
 pub(crate) fn set_phase(phase: &'static str) {
-    set_phase_resuming(phase, None);
+    BACKFILL.set_phase(phase);
 }
 
 /// Settle on [`STREAM_PHASE_WAITING`], resuming at `at`.
 fn set_waiting(at: chrono::DateTime<chrono::Utc>) {
-    set_phase_resuming(STREAM_PHASE_WAITING, Some(at.timestamp_millis()));
-}
-
-fn set_phase_resuming(phase: &'static str, resumes_at_ms: Option<i64>) {
-    *BACKFILL.phase.lock_recover() = (phase, resumes_at_ms);
-    // The guard above is a temporary of the statement it is in, so the
-    // announcement is made with the phase lock already released.
-    crate::objects::observer::notify(crate::objects::observer::Announcement::StreamBackfillPhase(
-        phase.to_string(),
-    ));
+    BACKFILL.set_waiting(at);
 }
 
 /// What a poller sees while the pass runs and after it settles.
@@ -246,7 +221,7 @@ impl StreamBackfillSnapshot {
 
 /// The current state, safe to read from any thread at any time.
 pub fn stream_backfill_progress() -> StreamBackfillSnapshot {
-    let (phase, resumes_at_ms) = *BACKFILL.phase.lock_recover();
+    let (phase, resumes_at_ms) = BACKFILL.phase();
     StreamBackfillSnapshot {
         phase,
         completed: BACKFILL.completed.load(Ordering::Relaxed),
@@ -265,11 +240,11 @@ pub fn stream_backfill_progress() -> StreamBackfillSnapshot {
 /// The queue is derived, so a stopped pass and a crashed one resume
 /// identically. What is persisted is the stop itself, in [`STREAM_HOLD_KEY`],
 /// so the automatic start leaves the queue alone across launches until the
-/// window changes.
+/// athlete says yes.
 ///
 /// Stopping a pass the engine is holding for the athlete's answer is the no:
 /// nothing is fetched, the phase reads stopped, and the automatic start stays
-/// quiet until the window changes.
+/// quiet until the athlete says yes.
 pub fn stop_stream_backfill() {
     BACKFILL.cancelled.store(true, Ordering::SeqCst);
     if BACKFILL.running.load(Ordering::SeqCst) {
@@ -280,20 +255,9 @@ pub fn stop_stream_backfill() {
     }
 }
 
-/// The retention window as the hold records it: days, zero for keep
-/// everything.
-fn retention_window(conn: &rusqlite::Connection) -> String {
-    crate::persistence::streams::pooled::retention_days(conn)
-        .unwrap_or(0)
-        .to_string()
-}
-
-/// Record the athlete's stop under the window it was given in.
+/// Record the athlete's stop.
 fn hold_autostart() {
-    let recorded = crate::objects::error::with_engine(|e| {
-        let window = retention_window(&e.db);
-        e.set_setting(STREAM_HOLD_KEY, &window)
-    });
+    let recorded = crate::error::with_engine(|e| e.set_setting(STREAM_HOLD_KEY, "held"));
     if !matches!(recorded, Ok(Ok(()))) {
         log::warn!(
             "[StreamBackfill] the stop could not be recorded, so the next sync may ask again"
@@ -301,24 +265,22 @@ fn hold_autostart() {
     }
 }
 
-/// Whether a stop holds the automatic start: one was recorded and the window
-/// still reads what it was recorded under.
+/// Whether a stop holds the automatic start: one was recorded and no yes has
+/// lifted it since.
 fn autostart_held(conn: &rusqlite::Connection) -> rusqlite::Result<bool> {
     let held = crate::persistence::settings::setting_from(conn, STREAM_HOLD_KEY)?;
-    Ok(held.is_some_and(|w| w == retention_window(conn)))
+    Ok(held.is_some())
 }
 
-/// Lift the hold a stop left. Called when the retention window changes, which
-/// is what the stop was about, and on a yes. A window changed and changed
-/// back is still a change, which comparing the windows alone would miss.
+/// Lift the hold a stop left. Called on a yes.
 pub fn release_autostart_hold() {
-    let _ = crate::objects::error::with_engine(|e| e.delete_setting(STREAM_HOLD_KEY));
+    let _ = crate::error::with_engine(|e| e.delete_setting(STREAM_HOLD_KEY));
 }
 
 /// What the automatic start reads.
 #[derive(Debug, Clone, Copy)]
 struct AutostartInputs {
-    /// Activities inside the window still owing their series.
+    /// Activities still owing their series.
     owed: u64,
     /// Tracks the elevation backfill still owes.
     elevation_owed: u64,
@@ -342,7 +304,7 @@ enum AutostartVerdict {
     NotOwed,
     /// The elevation backfill or the cutover still has work that will run.
     Deferred,
-    /// The athlete stopped the pass and the window has not changed since.
+    /// The athlete stopped the pass and has not said yes since.
     Held,
 }
 
@@ -350,8 +312,7 @@ enum AutostartVerdict {
 /// whichever pass would do it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SeriesPermission {
-    /// The athlete stopped the stream pass and the window has not changed
-    /// since.
+    /// The athlete stopped the stream pass and has not said yes since.
     Held,
     /// The owed queue is past the large-download threshold and nothing says
     /// yes.
@@ -437,7 +398,7 @@ pub(crate) fn hold_autostart_for_test() {
 /// sync and after a cutover settles. Answers what the start did, so a caller
 /// that cares can read it; the others ignore it.
 pub fn autostart_stream_backfill() -> Option<FfiStartOutcome> {
-    let inputs = crate::objects::error::with_reader(|conn| {
+    let inputs = crate::error::with_reader(|conn| {
         let (owed, bytes) = queue_estimate(conn)?;
         let elevation_owed =
             crate::net::elevation_backfill::pooled_elevation_backfill_remaining(conn)?;
@@ -492,7 +453,15 @@ pub fn autostart_stream_backfill() -> Option<FfiStartOutcome> {
     }
     match verdict {
         AutostartVerdict::Start => Some(start_stream_backfill()),
-        _ => None,
+        _ => {
+            // Nothing owed to the stream pass, or it waits: the originals
+            // pass does not compete with it for the connection, so it starts
+            // only when that pass is not running.
+            if !BACKFILL.running.load(Ordering::SeqCst) {
+                crate::net::original_backfill::autostart_original_backfill();
+            }
+            None
+        }
     }
 }
 
@@ -519,12 +488,12 @@ pub(crate) fn reconnected() -> Option<FfiStartOutcome> {
 /// for its series too, and the automatic start after it takes what is left,
 /// so starting here would ask for the same tracks twice.
 pub fn consent_stream_backfill() -> FfiStartOutcome {
-    let recorded = crate::objects::error::with_engine(|e| e.set_setting(STREAM_CONSENT_KEY, "yes"));
+    let recorded = crate::error::with_engine(|e| e.set_setting(STREAM_CONSENT_KEY, "yes"));
     if !matches!(recorded, Ok(Ok(()))) {
         return FfiStartOutcome::NotReady;
     }
     release_autostart_hold();
-    let elevation_owed = crate::objects::error::with_reader(
+    let elevation_owed = crate::error::with_reader(
         crate::net::elevation_backfill::pooled_elevation_backfill_remaining,
     );
     let busy =
@@ -548,26 +517,6 @@ pub fn stream_backfill_cancelled() -> bool {
 #[cfg(test)]
 pub(crate) fn pass_running() -> bool {
     BACKFILL.running.load(Ordering::SeqCst)
-}
-
-/// Holds the single-run slot. Release is structural, so a panic cannot leave
-/// the backfill permanently unstartable.
-struct RunGuard;
-
-impl Drop for RunGuard {
-    fn drop(&mut self) {
-        BACKFILL.running.store(false, Ordering::SeqCst);
-    }
-}
-
-impl RunGuard {
-    fn claim() -> Option<Self> {
-        BACKFILL
-            .running
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .ok()
-            .map(|_| RunGuard)
-    }
 }
 
 /// What one pass did.
@@ -638,12 +587,16 @@ enum Fetched {
 
 /// Whether this failure is upstream answering for the one activity asked
 /// about, so the ask counts against it. A refused credential speaks for the
-/// whole account and is not counted, and neither is a connectivity failure:
-/// a 404 or a body that will not parse is upstream replying about one
-/// activity, and counting those would wedge the queue, since it is derived in
-/// the same order every pass.
-fn says_something_about_the_activity(e: &NetError) -> bool {
-    !e.is_connectivity() && !e.is_refusal() && !matches!(e, NetError::Unauthorized)
+/// whole account and is not counted. A 404 or a body that will not parse is
+/// upstream replying about one activity, and not counting those would wedge
+/// the queue, since it is derived in the same order every pass.
+///
+/// A connectivity failure speaks for the activity only when the link is known
+/// to work (`link_works`): another ask in the batch was answered, or a response
+/// to some other request arrived recently. Otherwise it is indistinguishable
+/// from the connection being down, and counts nothing.
+fn says_something_about_the_activity(e: &NetError, link_works: bool) -> bool {
+    !e.is_refusal() && !matches!(e, NetError::Unauthorized) && (link_works || !e.is_connectivity())
 }
 
 /// One activity's series, reduced to the index space its stored track is in,
@@ -705,29 +658,20 @@ fn reduce(body: &[u8], points: Option<usize>, named: &str) -> Fetched {
     Fetched::Series(series, clock)
 }
 
-/// One batch of asks, at [`FETCH_CONCURRENCY`] in flight.
+/// One batch of asks, naming each activity by its upstream id.
 async fn fetch_batch(
     source: &impl Source,
     batch: &[StreamGap],
     upstream: &std::collections::HashMap<String, String>,
 ) -> Vec<(String, Fetched)> {
-    use futures::stream::{self, StreamExt};
-
-    stream::iter(batch.iter().cloned())
-        .map(|gap| {
-            let named = crate::persistence::origin::upstream_or_key(
-                &gap.activity_id,
-                upstream.get(&gap.activity_id).map(String::as_str),
-            )
-            .to_string();
-            async move {
-                let fetched = fetch_one(source, &named, gap.point_count).await;
-                (gap.activity_id, fetched)
-            }
-        })
-        .buffer_unordered(FETCH_CONCURRENCY)
-        .collect()
-        .await
+    backfill_pass::fetch_batch(
+        batch
+            .iter()
+            .map(|gap| (gap.activity_id.clone(), gap.point_count)),
+        upstream,
+        |named, points| async move { fetch_one(source, &named, points).await },
+    )
+    .await
 }
 
 /// What one batch's store step did.
@@ -749,6 +693,10 @@ impl PersistentEngine {
     /// store would fail the same way.
     fn apply_stream_batch(&mut self, results: &[(String, Fetched)]) -> Result<Applied, NetError> {
         let mut applied = Applied::default();
+        let link_works = results
+            .iter()
+            .any(|(_, f)| !matches!(f, Fetched::Failed(_)))
+            || crate::net::connectivity::has_link_proof();
         for (id, result) in results {
             match result {
                 Fetched::Series(series, clock) => {
@@ -794,7 +742,7 @@ impl PersistentEngine {
                     }
                 }
                 Fetched::Failed(e) => {
-                    if says_something_about_the_activity(e)
+                    if says_something_about_the_activity(e, link_works)
                         && let Err(e) = self.record_stream_backfill_attempt(id)
                     {
                         log::warn!("[Streams] counting the ask for {} failed: {}", id, e);
@@ -825,7 +773,7 @@ fn storage_failure_ends_batch(id: &str, e: &rusqlite::Error) -> Result<(), NetEr
 
 /// Run a pass over the queue, claiming the single-run slot first.
 pub fn run_stream_backfill(transport: &Transport, athlete_id: &str) -> StreamBackfillRun {
-    let Some(slot) = RunGuard::claim() else {
+    let Some(slot) = BACKFILL.claim() else {
         log::info!("[Streams] backfill refused: a pass is already in flight");
         return StreamBackfillRun::Refused;
     };
@@ -839,49 +787,32 @@ pub fn run_stream_backfill(transport: &Transport, athlete_id: &str) -> StreamBac
 fn run_in_slot(_slot: RunGuard, install: u64, session: &LiveSource) -> StreamBackfillRun {
     let run = run_pass(install, session);
     record_run(install, &run);
+    drop(_slot);
+    crate::net::original_backfill::autostart_original_backfill();
     run
 }
 
 /// The pass's one exit: the last-run summary is written here, from the phase
 /// the pass settled on, so no early return can skip it.
 fn record_run(install: u64, run: &StreamBackfillRun) {
-    let phase = stream_backfill_progress().phase;
-    let summary = match run {
-        StreamBackfillRun::Refused => return,
-        StreamBackfillRun::Failed(_) => JobRun {
-            job: BackgroundJob::StreamBackfill,
-            finished_at: crate::WholeNumber(now_ms()),
-            outcome: RunOutcome::Failed,
-            handled: 0,
-            added: 0,
-            changed: 0,
-            retired: 0,
-            failed: 0,
-        },
-        StreamBackfillRun::Finished(outcome) => JobRun {
-            job: BackgroundJob::StreamBackfill,
-            finished_at: crate::WholeNumber(now_ms()),
-            outcome: run_outcome(phase, outcome.failed),
+    let ended = match run {
+        StreamBackfillRun::Refused => Ended::Refused,
+        StreamBackfillRun::Failed(_) => Ended::Failed,
+        StreamBackfillRun::Finished(outcome) => Ended::Finished(Ran {
             handled: outcome.queued,
             added: 0,
             changed: outcome.stored,
             retired: 0,
             failed: outcome.failed,
-        },
+        }),
     };
-    let _ = with_persistent_engine_for(install, |engine| record_job_run(&engine.db, &summary));
-}
-
-/// How a finished pass reads in the last-run summary. A pass that walked its
-/// whole queue but left activities for the next one is partial, not complete.
-fn run_outcome(phase: &str, failed: u32) -> RunOutcome {
-    match phase {
-        STREAM_PHASE_STOPPED => RunOutcome::Stopped,
-        STREAM_PHASE_WAITING => RunOutcome::Deferred,
-        STREAM_PHASE_FAILED => RunOutcome::Failed,
-        STREAM_PHASE_COMPLETE if failed == 0 => RunOutcome::Complete,
-        _ => RunOutcome::Partial,
-    }
+    backfill_pass::record_run(
+        install,
+        BackgroundJob::StreamBackfill,
+        &ended,
+        stream_backfill_progress().phase,
+        (STREAM_PHASE_STOPPED, RunOutcome::Stopped),
+    );
 }
 
 /// The queue without the activities another pass asks for their series.
@@ -1162,7 +1093,7 @@ fn drain_queue(
 pub fn start_stream_backfill() -> FfiStartOutcome {
     // A count, so it reads through the pool rather than waiting on the write
     // lock behind a sync page: the screen that taps start is on the JS thread.
-    let remaining = crate::objects::error::with_reader(|conn| {
+    let remaining = crate::error::with_reader(|conn| {
         crate::persistence::streams::pooled::backfill_remaining(conn, STREAM_ATTEMPT_LIMIT)
     });
     match remaining {
@@ -1176,7 +1107,7 @@ pub fn start_stream_backfill() -> FfiStartOutcome {
     // Claimed here rather than on the thread, so a `Started` means a pass holds
     // the slot: a second start in the same instant is refused rather than
     // spawning alongside.
-    let Some(slot) = RunGuard::claim() else {
+    let Some(slot) = BACKFILL.claim() else {
         return FfiStartOutcome::Busy;
     };
     BACKFILL.stopped_offline.store(false, Ordering::SeqCst);
@@ -1186,7 +1117,7 @@ pub fn start_stream_backfill() -> FfiStartOutcome {
     }
     let Some(Ok(session)) = crate::objects::current_session() else {
         log::info!("[Streams] backfill deferred: no credential yet");
-        return FfiStartOutcome::NotConfigured;
+        return crate::objects::start::refusal_without_session_now();
     };
 
     // Which library this pass belongs to, read here rather than on the worker:
@@ -1211,8 +1142,11 @@ mod tests {
         let deferred = NetError::Deferred {
             until: chrono::Utc::now(),
         };
-        assert!(!says_something_about_the_activity(&deferred));
-        assert!(!says_something_about_the_activity(&NetError::RateLimited));
+        assert!(!says_something_about_the_activity(&deferred, true));
+        assert!(!says_something_about_the_activity(
+            &NetError::RateLimited,
+            true
+        ));
     }
 
     /// Scenario: intervals.icu refuses the pass's first batch, or the budget
@@ -1321,12 +1255,12 @@ mod tests {
         (outcome, stopped, asked.get())
     }
 
-    /// Scenario: a sync settles on a library whose activities inside the window
-    /// have tracks and no series.
+    /// Scenario: a sync settles on a library whose activities have tracks and
+    /// no series.
     ///
     /// Expected behaviour: the pass starts by itself, unless nothing is owed,
     /// the elevation backfill or a cutover still has work, or the athlete
-    /// stopped the pass and the window has not changed since.
+    /// stopped the pass and has not said yes since.
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_automatic_start_waits_for_what_the_cutover_waits_on() {
@@ -1584,7 +1518,7 @@ mod tests {
 
     /// Whether the automatic start reads as held, from the stored rows.
     fn held() -> bool {
-        crate::objects::error::with_reader(autostart_held)
+        crate::error::with_reader(autostart_held)
             .expect("reader")
             .expect("hold")
     }
@@ -1592,7 +1526,7 @@ mod tests {
     /// Scenario: the athlete answers the ask.
     ///
     /// Expected behaviour: a stop while the pass is held holds the automatic
-    /// start until the window changes and reads as stopped, not as still asking.
+    /// start until a yes and reads as stopped, not as still asking.
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn stopping_a_held_pass_is_the_no_and_holds_the_automatic_start() {
@@ -1622,10 +1556,7 @@ mod tests {
         crate::net::connectivity::reset();
         release_autostart_hold();
         set_phase(STREAM_PHASE_IDLE);
-        crate::persistence::with_persistent_engine(|e| e.set_stream_retention_days(0))
-            .expect("engine")
-            .expect("keep every series");
-        let (owed, elevation_owed) = crate::objects::error::with_reader(|conn| {
+        let (owed, elevation_owed) = crate::error::with_reader(|conn| {
             (
                 queue_estimate(conn).expect("series queue").0,
                 crate::net::elevation_backfill::pooled_elevation_backfill_remaining(conn)
@@ -1653,23 +1584,19 @@ mod tests {
     }
 
     /// Scenario: the athlete answers Not now to the ask, the app is closed,
-    /// and the next launch's first sync settles under the same window. Then
-    /// the athlete changes the window.
+    /// and the next launch's first sync settles. Then the athlete says yes.
     ///
     /// Expected behaviour: the no outlives the process, so the automatic start
-    /// stays quiet and does not ask again; a changed window asks again.
+    /// stays quiet and does not ask again; a yes lifts it.
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn not_now_survives_a_relaunch_until_the_window_changes() {
+    fn not_now_survives_a_relaunch_until_a_yes() {
         let _serial = crate::test_globals::serial_global_state();
         let _tmp = crate::test_globals::seeded_global_engine();
         crate::net::connectivity::reset();
         release_autostart_hold();
-        crate::persistence::with_persistent_engine(|e| e.set_stream_retention_days(0))
-            .expect("engine")
-            .expect("keep every series");
         let permission = || {
-            crate::objects::error::with_reader(current_series_permission)
+            crate::error::with_reader(current_series_permission)
                 .expect("reader")
                 .expect("permission")
         };
@@ -1682,20 +1609,8 @@ mod tests {
         assert_eq!(autostart_stream_backfill(), None);
         assert_eq!(stream_backfill_progress().phase, STREAM_PHASE_IDLE);
 
-        crate::persistence::with_persistent_engine(|e| e.set_stream_retention_days(30))
-            .expect("engine")
-            .expect("narrow the window");
-        assert_ne!(permission(), SeriesPermission::Held);
-
-        crate::persistence::with_persistent_engine(|e| e.set_stream_retention_days(0))
-            .expect("engine")
-            .expect("widen the window");
         release_autostart_hold();
-        assert_ne!(
-            permission(),
-            SeriesPermission::Held,
-            "a window changed and changed back is still a change"
-        );
+        assert_ne!(permission(), SeriesPermission::Held);
         set_phase(STREAM_PHASE_IDLE);
     }
 
@@ -1711,7 +1626,7 @@ mod tests {
         let _tmp = crate::test_globals::seeded_global_engine();
         release_autostart_hold();
         set_phase(STREAM_PHASE_AWAITING_CONSENT);
-        let elevation_owed = crate::objects::error::with_reader(
+        let elevation_owed = crate::error::with_reader(
             crate::net::elevation_backfill::pooled_elevation_backfill_remaining,
         )
         .expect("reader")
@@ -1720,7 +1635,7 @@ mod tests {
 
         assert_eq!(consent_stream_backfill(), FfiStartOutcome::Held);
 
-        let consent = crate::objects::error::with_reader(|conn| {
+        let consent = crate::error::with_reader(|conn| {
             crate::persistence::settings::setting_from(conn, STREAM_CONSENT_KEY)
         })
         .expect("reader")
@@ -1730,13 +1645,13 @@ mod tests {
         assert!(!BACKFILL.running.load(Ordering::SeqCst));
     }
 
-    /// Scenario: the athlete stops a running pass, then widens the window.
+    /// Scenario: the athlete stops a running pass.
     ///
-    /// Expected behaviour: the stop holds the automatic start until the window
-    /// changes, and a stop with no pass running holds nothing.
+    /// Expected behaviour: the stop holds the automatic start until it is
+    /// released, and a stop with no pass running holds nothing.
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_stop_holds_the_automatic_start_until_the_window_changes() {
+    fn a_stop_holds_the_automatic_start_until_it_is_released() {
         let _serial = crate::test_globals::serial_global_state();
         let _tmp = crate::test_globals::seeded_global_engine();
         release_autostart_hold();
@@ -1925,6 +1840,7 @@ mod tests {
         engine
             .add_activity(id.to_string(), track, "Ride".into())
             .unwrap();
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
         (dir, engine)
     }
 
@@ -2061,6 +1977,8 @@ mod tests {
                 },
             ]
         };
+        let _serial = crate::test_globals::serial_global_state();
+        crate::net::connectivity::forget_link_proof();
         let (_dir, mut engine) = engine_holding("a1");
         for _ in 0..=STREAM_ATTEMPT_LIMIT {
             for e in failures() {
@@ -2070,6 +1988,59 @@ mod tests {
             }
         }
         assert_eq!(still_owed(&engine), 1);
+    }
+
+    /// Scenario: one activity's series ask answers 5xx or times out on every
+    /// pass while the link is known to work, from an answer to another request
+    /// or from another activity in the same batch.
+    ///
+    /// Expected behaviour: the failure is about that activity, so each ask
+    /// counts and it leaves the queue after `STREAM_ATTEMPT_LIMIT` passes.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_failure_beside_proof_of_the_link_retires_the_activity() {
+        let _serial = crate::test_globals::serial_global_state();
+        let failure = |i: usize| {
+            [
+                NetError::Http {
+                    status: 500,
+                    body: String::new(),
+                },
+                NetError::Transport("timed out".to_string()),
+            ]
+            .into_iter()
+            .nth(i)
+            .unwrap()
+        };
+
+        for i in 0..2 {
+            let e = failure(i);
+            crate::net::connectivity::forget_link_proof();
+            crate::net::connectivity::note_link_proof();
+            let (_dir, mut engine) = engine_holding("a1");
+            for _ in 0..STREAM_ATTEMPT_LIMIT {
+                assert_eq!(still_owed(&engine), 1);
+                engine
+                    .apply_stream_batch(&[("a1".to_string(), Fetched::Failed(failure(i)))])
+                    .unwrap();
+            }
+            assert_eq!(still_owed(&engine), 0, "{e:?} with link proof");
+        }
+
+        crate::net::connectivity::forget_link_proof();
+        for i in 0..2 {
+            let e = failure(i);
+            let (_dir, mut engine) = engine_holding("a1");
+            for _ in 0..STREAM_ATTEMPT_LIMIT {
+                engine
+                    .apply_stream_batch(&[
+                        ("a1".to_string(), Fetched::Failed(failure(i))),
+                        ("a2".to_string(), Fetched::Nothing),
+                    ])
+                    .unwrap();
+            }
+            assert_eq!(still_owed(&engine), 0, "{e:?} beside an answered ask");
+        }
     }
 
     fn body(series: &[(&str, &str)]) -> Vec<u8> {
@@ -2117,6 +2088,63 @@ mod tests {
             panic!("the answer was not reduced to series to store");
         };
         assert!(series.iter().any(|s| s.kind == "watts"));
+    }
+
+    /// Scenario: the answer carries `heartrate` and a list-valued `hrv`, the
+    /// lists of beat intervals with null and empty samples between.
+    ///
+    /// Expected behaviour: the answer parses, `heartrate` is stored, and `hrv`
+    /// reads back from its stored form as exactly the samples that arrived.
+    #[test]
+    fn a_list_valued_series_is_stored_beside_the_scalar_ones() {
+        let body = body(&[
+            ("latlng", &latlng(4)),
+            ("heartrate", "[120,121,122,123]"),
+            ("hrv", "[[812,799],null,[],[805]]"),
+        ]);
+        let Fetched::Series(series, _) = reduce(&body, Some(4), "a1") else {
+            panic!("the answer was not reduced to series to store");
+        };
+        assert!(series.iter().any(|s| s.kind == "heartrate"));
+        let packed = crate::persistence::streams::pack_activity_streams(
+            &series,
+            crate::persistence::streams::SeriesIndex::Track,
+        );
+        let (_, blob, samples) = packed
+            .iter()
+            .find(|(kind, _, _)| *kind == "hrv")
+            .expect("hrv is stored");
+        assert_eq!(*samples, 4);
+        assert_eq!(
+            crate::persistence::codec::decode_list_series(blob),
+            Some(vec![
+                Some(vec![812.0, 799.0]),
+                None,
+                Some(vec![]),
+                Some(vec![805.0])
+            ])
+        );
+        assert!(crate::persistence::codec::decode_series(blob).is_none());
+    }
+
+    /// Scenario: one series in the answer holds samples of a shape the parser
+    /// has no form for.
+    ///
+    /// Expected behaviour: that series is left out and the others are stored.
+    #[test]
+    fn a_series_of_an_unknown_shape_does_not_cost_the_others() {
+        let body = body(&[
+            ("latlng", &latlng(3)),
+            ("heartrate", "[120,121,122]"),
+            ("labels", "[\"a\",\"b\",\"c\"]"),
+            ("blobs", "[{\"x\":1},null,{}]"),
+            ("mixed", "[[1],2,null]"),
+        ]);
+        let Fetched::Series(series, _) = reduce(&body, Some(3), "a1") else {
+            panic!("the answer was not reduced to series to store");
+        };
+        let kinds: Vec<&str> = series.iter().map(|s| s.kind.as_str()).collect();
+        assert_eq!(kinds, ["heartrate"]);
     }
 
     /// Scenario: upstream re-processed an activity after this device stored its
@@ -2253,7 +2281,7 @@ mod tests {
         #[test]
         fn the_crate_lock_waits_for_a_stream_pass_in_flight() {
             let _serial = crate::test_globals::serial_global_state();
-            let held = RunGuard::claim().expect("the slot starts free");
+            let held = BACKFILL.claim().expect("the slot starts free");
             let release = std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(300));
                 drop(held);
@@ -2297,6 +2325,7 @@ mod tests {
                         .add_activity(id.to_string(), track(i as f64 * 0.05), "Ride".into())
                         .expect("add activity");
                 }
+                crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
             })
             .expect("engine");
             tmp
@@ -2399,7 +2428,7 @@ mod tests {
         }
 
         /// Scenario: a strength session recorded with heart rate and no
-        /// coordinates sits inside the window beside a ride with a track, and
+        /// coordinates sits beside a ride with a track, and
         /// the census says upstream holds a series for it.
         ///
         /// Expected behaviour: one pass asks about both and stores both, the
@@ -2428,6 +2457,7 @@ mod tests {
                     }],
                 )
                 .expect("census");
+                crate::persistence::streams::connect_intervals_holding_synced_rows(&e.db);
             })
             .expect("engine");
 
@@ -2515,7 +2545,7 @@ mod tests {
                 then.status(404);
             });
 
-            let held = RunGuard::claim().expect("the slot starts free");
+            let held = BACKFILL.claim().expect("the slot starts free");
             run_stream_backfill(&transport(&server), "1");
             drop(held);
             let none_yet =
@@ -2631,9 +2661,6 @@ mod tests {
             release_autostart_hold();
             forget_process_state_for_test();
             let _tmp = engine_with(&["i1", "i2"]);
-            crate::persistence::with_persistent_engine(|e| e.set_stream_retention_days(0))
-                .expect("engine")
-                .expect("keep every series");
             let server = MockServer::start();
             server.mock(|when, then| {
                 when.method(GET);
@@ -2754,7 +2781,7 @@ mod tests {
                 then.status(200).body("[]");
             });
 
-            let held = RunGuard::claim().expect("the slot starts free");
+            let held = BACKFILL.claim().expect("the slot starts free");
             assert_eq!(
                 run_stream_backfill(&transport(&server), "1"),
                 StreamBackfillRun::Refused
@@ -2764,7 +2791,7 @@ mod tests {
 
             any.assert_calls(0);
             assert!(
-                RunGuard::claim().is_some(),
+                BACKFILL.claim().is_some(),
                 "dropping the holder frees the slot"
             );
         }
@@ -2806,7 +2833,22 @@ mod tests {
             connectivity::reset();
 
             assert_eq!(start_stream_backfill(), FfiStartOutcome::NotConfigured);
-            assert!(RunGuard::claim().is_some(), "neither refusal kept the slot");
+            assert!(BACKFILL.claim().is_some(), "neither refusal kept the slot");
+
+            crate::persistence::with_persistent_engine(|engine| {
+                crate::persistence::library::sources::remove(
+                    &engine.db,
+                    crate::persistence::library::sources::FfiSourceKind::Intervals,
+                    1,
+                )
+            })
+            .expect("engine")
+            .expect("disconnect the intervals source");
+            assert_eq!(
+                start_stream_backfill(),
+                FfiStartOutcome::NotOwed,
+                "a library with no intervals source has no stream pass owed to it"
+            );
         }
     }
 }

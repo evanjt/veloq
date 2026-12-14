@@ -547,7 +547,7 @@ mod engine {
             )
         );
         set_in_front(true);
-        let ids = crate::objects::error::with_engine(|engine| {
+        let ids = crate::error::with_engine(|engine| {
             clients
                 .iter()
                 .map(|client| {
@@ -590,7 +590,7 @@ mod engine {
         assert_eq!(hello["direct"]["address"], "127.0.0.1");
         assert_eq!(hello["direct"]["port"], address.port());
         assert_eq!(direct_address(), Some(address));
-        let written = crate::objects::error::with_engine(|engine| {
+        let written = crate::error::with_engine(|engine| {
             linked_devices::recent_connections(&engine.db, &ids[0], 5).unwrap()
         })
         .unwrap();
@@ -606,7 +606,7 @@ mod engine {
     }
 
     fn set_direct_setting(value: &str) {
-        crate::objects::error::with_engine(|engine| {
+        crate::error::with_engine(|engine| {
             engine.set_setting("link_direct", value).unwrap();
         })
         .unwrap();
@@ -633,7 +633,7 @@ mod engine {
         assert_eq!(direct_listen_on(true, loopback), None);
         assert_eq!(direct_announcement(), None);
 
-        let linked = crate::objects::error::with_engine(|engine| {
+        let linked = crate::error::with_engine(|engine| {
             linked_devices::add(
                 &engine.db,
                 "Laptop",
@@ -645,7 +645,7 @@ mod engine {
         })
         .unwrap();
         assert!(direct_listen_on(true, loopback).is_some());
-        crate::objects::error::with_engine(|engine| {
+        crate::error::with_engine(|engine| {
             linked_devices::remove(&engine.db, &linked).unwrap();
         })
         .unwrap();
@@ -869,7 +869,7 @@ mod engine {
         assert!(crate::remote::service::confirm_pairing(true).unwrap());
 
         assert!(feed(&mut connection), "the paired client reads");
-        let linked = crate::objects::error::with_engine(|engine| {
+        let linked = crate::error::with_engine(|engine| {
             linked_devices::room_keys(&engine.db, now()).unwrap()
         })
         .unwrap();
@@ -967,7 +967,7 @@ mod engine {
         let client = Identity::generate().unwrap();
         let live = Identity::generate().unwrap();
         let (phone, _) = library(&dir, &[&live]);
-        crate::objects::error::with_engine(|engine| {
+        crate::error::with_engine(|engine| {
             let lapsed = now() - veloq_link::pairing::LINK_TTL_SECS - 1;
             linked_devices::add(
                 &engine.db,

@@ -73,8 +73,8 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
         assert_eq!(epoch.len(), 32, "{}: epoch {epoch:?}", release.name);
         assert_eq!(revision, 0, "{}", release.name);
         // The open mints the library's own id, a settings write, and rebuilds
-        // the calendar rows the activities domain carries. Nothing else is
-        // marked.
+        // the calendar rows the activities domain carries. The library's
+        // strength sets mark the strength domain. Nothing else is marked.
         let marks: Vec<(String, String)> = conn
             .prepare("SELECT domain, item FROM link_marks ORDER BY domain, item")
             .unwrap()
@@ -86,7 +86,8 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
             marks,
             [
                 ("activities".to_string(), String::new()),
-                ("settings".to_string(), String::new())
+                ("settings".to_string(), String::new()),
+                ("strength".to_string(), String::new())
             ],
             "{}",
             release.name
@@ -121,7 +122,12 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
         let marked: Vec<Domain> = changes.domains.iter().map(|d| d.domain).collect();
         assert_eq!(
             marked,
-            vec![Domain::Activities, Domain::Routes, Domain::Settings],
+            vec![
+                Domain::Activities,
+                Domain::Routes,
+                Domain::Strength,
+                Domain::Settings
+            ],
             "{}",
             release.name
         );

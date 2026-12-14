@@ -14,7 +14,7 @@ import { useSingleExport } from './useSingleExport';
 import { dayText, elapsed, km } from './format';
 import { useSportName } from './names';
 import { Trend } from './pages/SectionParts';
-import { PREVIEW_MARK_RADIUS, sportMark, THUMB, trackShape } from './preview';
+import { TraceMap } from './map/TraceMap';
 import { standingAsk, type PreviewKind } from './previewReads';
 import { go } from './router';
 import type {
@@ -100,7 +100,6 @@ function ActivityPreview({ id, compact }: { id: string; compact: boolean }) {
 function ActivityBody({ data, compact }: { data: FfiLinkActivityPreview; compact: boolean }) {
   const { t } = useTranslation();
   const sportName = useSportName();
-  const shape = data.track === '' ? null : trackShape(data.track);
   return (
     <>
       <h3 className="panel-title">{data.name}</h3>
@@ -125,29 +124,7 @@ function ActivityBody({ data, compact }: { data: FfiLinkActivityPreview; compact
           </>
         )}
       </dl>
-      {shape ? (
-        <svg
-          className="thumb preview-track"
-          data-sport={sportMark(data.sportType).family}
-          viewBox={`0 0 ${THUMB} ${THUMB}`}
-          role="img"
-          aria-label={t('connectPage.preview.track')}
-        >
-          <path d={shape.path} className="thumb-line" />
-          <circle
-            cx={shape.start[0]}
-            cy={shape.start[1]}
-            r={PREVIEW_MARK_RADIUS}
-            className="thumb-start"
-          />
-          <circle
-            cx={shape.end[0]}
-            cy={shape.end[1]}
-            r={PREVIEW_MARK_RADIUS}
-            className="thumb-end"
-          />
-        </svg>
-      ) : null}
+      <TraceMap track={data.track} size="pane" label={t('connectPage.preview.track')} />
       {data.profile.length >= 2 ? (
         <Sparkline
           className="preview-profile"

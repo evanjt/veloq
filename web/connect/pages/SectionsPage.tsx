@@ -4,14 +4,14 @@
 // filters, selection and view; the engine orders, filters and counts, and this
 // draws its answer.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { registerShortcuts } from '../shortcuts';
 import { useTranslation } from 'react-i18next';
 import { routePalette } from '@/theme/colors';
 
 import { attemptTime, dayText, dayTextOf, km } from '../format';
-import { THUMB, trackShape } from '../preview';
+import { TraceMap } from '../map/TraceMap';
 import { CompareAdd } from '../CompareAdd';
 import { feedPageAsk, refusalText } from '../link';
 import { compareAction } from '../compareAction';
@@ -923,13 +923,7 @@ function NamesTable({
   );
 }
 
-/** The footprint fitted to a small square, as the row thumbnail draws a line. */
+/** The footprint on the page's base, as a list row draws its line. */
 function FootprintThumb({ track }: { track: string }) {
-  const shape = useMemo(() => trackShape(track), [track]);
-  if (!shape) return null;
-  return (
-    <svg className="row-thumb" viewBox={`0 0 ${THUMB} ${THUMB}`} aria-hidden="true">
-      <path d={shape.path} className="thumb-line" />
-    </svg>
-  );
+  return <TraceMap track={track} size="row" />;
 }

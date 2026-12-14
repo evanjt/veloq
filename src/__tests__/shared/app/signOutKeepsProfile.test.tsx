@@ -35,7 +35,7 @@ jest.mock('@/shared/native/engine', () => ({
 }));
 
 jest.mock('@/shared/app/UnitPreferenceStore', () => {
-  const state = { setIntervalsPreferences: jest.fn() };
+  const state = { setResolvedFromProfile: jest.fn() };
   return { useUnitPreference: (selector: (s: unknown) => unknown) => selector(state) };
 });
 

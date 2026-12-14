@@ -12,7 +12,7 @@ import type { TFunction } from 'i18next';
 import { ABSENT } from '@/shared/format/absent';
 
 /** One plotted value and the label of where it sits on the x axis, such as its day. */
-export interface SummaryPoint {
+interface SummaryPoint {
   label: string;
   value: number | null | undefined;
   /** Tells two rows with the same label apart. Defaults to the label. */

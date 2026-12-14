@@ -7,6 +7,7 @@
 //! lacks; an intervals.icu write clears the method of the HRV it replaces.
 
 use crate::persistence::PersistentEngine;
+use crate::persistence::library_sources::FfiSourceKind;
 use crate::persistence::wellness::{HealthPlatformDay, WellnessRow, pooled};
 
 fn platform_day(date: &str, hrv: f64, method: &str) -> HealthPlatformDay {
@@ -242,4 +243,75 @@ fn a_platform_total_replaced_by_intervals_icu_stays_intervals_icu() {
         .upsert_health_platform_wellness(&[sleep_day("2026-03-01", 10_000)])
         .unwrap();
     assert_eq!(sleep_of(&engine, "2026-03-01"), Some(25_200));
+}
+
+fn hrv_from(engine: &PersistentEngine, date: &str) -> Option<String> {
+    engine
+        .db
+        .query_row(
+            "SELECT hrv_from FROM wellness WHERE date = ?",
+            [date],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+/// Scenario: intervals.icu holds no HRV for a day the health platform
+/// measured, and a later refresh serves the day again, still without one.
+/// Expected behaviour: the platform's HRV stays the day's HRV, with its method,
+/// because each source keeps its own row and the refresh replaces only its own.
+#[test]
+fn an_intervals_icu_refresh_serving_no_hrv_keeps_the_platform_hrv() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .upsert_wellness(&[server_day("2026-03-01", None)])
+        .unwrap();
+    engine
+        .upsert_health_platform_wellness(&[platform_day("2026-03-01", 38.5, "sdnn")])
+        .unwrap();
+
+    engine
+        .upsert_wellness(&[server_day("2026-03-01", None)])
+        .unwrap();
+
+    let day = &pooled::wellness_days(&engine.db, "2026-03-01", "2026-03-01").unwrap()[0];
+    assert_eq!(day.hrv, Some(38.5), "the refresh erased the platform's HRV");
+    assert_eq!(method_of(&engine, "2026-03-01").as_deref(), Some("sdnn"));
+    assert_eq!(
+        hrv_from(&engine, "2026-03-01").as_deref(),
+        Some("apple_health")
+    );
+    assert_eq!(day.ctl, Some(40.0), "the served load still shows");
+}
+
+/// Scenario: a library holds intervals.icu HRV days beside Garmin HRV days.
+/// Expected behaviour: each day names the source its own HRV came from, and
+/// the Garmin day names no method; a day whose load Veloq computed says so.
+#[test]
+fn each_day_names_the_source_of_its_own_hrv() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .upsert_wellness(&[server_day("2026-03-01", Some(62.0))])
+        .unwrap();
+    engine
+        .store_garmin_vitals(&[crate::net::garmin::wellness::GarminDay {
+            date: "2026-03-02".into(),
+            hrv: Some(48.0),
+            ..Default::default()
+        }])
+        .unwrap();
+    engine
+        .upsert_health_platform_wellness(&[platform_day("2026-03-03", 38.5, "sdnn")])
+        .unwrap();
+
+    let days = pooled::wellness_days(&engine.db, "2026-03-01", "2026-03-03").unwrap();
+    assert_eq!(days[0].hrv_source, Some(FfiSourceKind::Intervals));
+    assert_eq!(days[0].hrv_method, None);
+    assert_eq!(days[0].load_source, Some(FfiSourceKind::Intervals));
+    assert!(!days[0].load_computed);
+    assert_eq!(days[1].hrv_source, Some(FfiSourceKind::Garmin));
+    assert_eq!(days[1].hrv_method, None);
+    assert_eq!(days[2].hrv_source, Some(FfiSourceKind::AppleHealth));
+    assert_eq!(days[2].hrv_method.as_deref(), Some("sdnn"));
+    assert_eq!(days[2].load_source, None);
 }

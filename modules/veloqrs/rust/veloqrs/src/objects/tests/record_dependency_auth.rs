@@ -40,6 +40,7 @@ fn a_401_ends_the_record_dependency_fetch_and_parks_only_when_confirmed() {
         let server = MockServer::start();
         let _base = test_base_url(server.base_url());
         set_credentials_from_native("api_key", "key", "1").expect("credential");
+        crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("1").unwrap()).unwrap();
         let asked: Vec<_> = ["old-1", "old-2", "old-3"]
             .iter()
             .map(|id| {
@@ -111,6 +112,7 @@ fn a_sign_out_ends_the_record_dependency_fetch() {
     let server = MockServer::start();
     let _base = test_base_url(server.base_url());
     set_credentials_from_native("api_key", "key", "1").expect("credential");
+    crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("1").unwrap()).unwrap();
     let first = server.mock(|when, then| {
         when.method(GET).path("/activity/old-1");
         then.status(200)

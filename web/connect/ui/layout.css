@@ -66,7 +66,7 @@
   grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
   gap: var(--web-space-sm);
   padding-block: var(--web-space-xs);
-  min-height: var(--web-size-row);
+  min-height: var(--web-size-row-dense);
 }
 
 /* A scrolling table fills up to 70vh; its placeholder holds that box. */
@@ -316,6 +316,10 @@
 
 [data-kit='preview-frame'] {
   min-width: 0;
+}
+
+[data-kit='detail-back'] {
+  flex: none;
 }
 
 [data-kit='detail-steps'] {

@@ -1,5 +1,6 @@
 /**
- * Carrying the month packs and the manifest the engine stages beside the record.
+ * Carrying the month packs, the manifest and the wellness object the engine
+ * stages beside the record.
  *
  * The record decides whether a backup is safe, so a run writes, carries and
  * stamps it first. Only then does the engine stage one sealed pack per changed
@@ -107,8 +108,32 @@ interface Staging {
   staged: { name: string }[];
 }
 
-/** The engine call that stages the packs, off the JS thread. */
+/** The engine call that stages the packs, or the wellness object, off the JS thread. */
 type StagePacks = (stagingDir: string, seal: FfiSeal) => Promise<Staging>;
+
+/**
+ * Stage into the staging directory, kept out of the device backup. Null when
+ * there is no directory or the engine failed, which is logged.
+ */
+async function stageObjects(
+  stage: StagePacks,
+  seal: FfiSeal,
+  what: string
+): Promise<{ dir: string; run: Staging } | null> {
+  const dir = ridePackStagingUri();
+  if (!dir) return null;
+  try {
+    await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => {});
+    // Every run, not once: a wipe deletes the directory and its attribute with it.
+    if (excludeFromBackup(dir) === false) {
+      log.warn('the ride-pack staging directory is not excluded from the device backup');
+    }
+    return { dir, run: await stage(dir, seal) };
+  } catch (error) {
+    log.warn(`Staging ${what} failed:`, errorMessage(error));
+    return null;
+  }
+}
 
 function mergeOwed(owed: OwedObjects | undefined, packs: string[], manifest: string | null) {
   const merged = [...(owed?.packs ?? [])];
@@ -130,25 +155,32 @@ export async function carryStagedPacks(
   absent: string[],
   stillCurrent: () => boolean
 ): Promise<void> {
-  const dir = ridePackStagingUri();
-  if (!dir) return;
-  let run: Staging;
-  try {
-    await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => {});
-    // Every run, not once: a wipe deletes the directory and its attribute with it.
-    if (excludeFromBackup(dir) === false) {
-      log.warn('the ride-pack staging directory is not excluded from the device backup');
-    }
-    run = await stage(dir, seal);
-  } catch (error) {
-    log.warn('Staging the ride packs failed:', errorMessage(error));
-    return;
-  }
-  if (!stillCurrent()) return;
+  const staging = await stageObjects(stage, seal, 'the ride packs');
+  if (!staging || !stillCurrent()) return;
   // The engine stages the months in order and the manifest last.
-  const names = run.staged.map((object) => object.name);
+  const names = staging.run.staged.map((object) => object.name);
   const manifest = names.at(-1) ?? null;
-  await carry(dir, recipients, absent, names.slice(0, -1), manifest, stillCurrent);
+  await carry(staging.dir, recipients, absent, names.slice(0, -1), manifest, stillCurrent);
+}
+
+/**
+ * Stage the wellness object for a run whose record has been carried, and
+ * carry it to `recipients` the way a pack is carried: a carrier that misses it
+ * is owed it, and `absent` carriers are owed it too. The engine stages nothing
+ * when the athlete has not chosen the wellness scope or its rows are unchanged.
+ */
+export async function carryStagedWellness(
+  stage: StagePacks,
+  seal: FfiSeal,
+  recipients: BackupBackend[],
+  absent: string[],
+  stillCurrent: () => boolean
+): Promise<void> {
+  const staging = await stageObjects(stage, seal, 'the wellness object');
+  if (!staging || !stillCurrent()) return;
+  const names = staging.run.staged.map((object) => object.name);
+  if (names.length === 0) return;
+  await carry(staging.dir, recipients, absent, names, null, stillCurrent);
 }
 
 /**

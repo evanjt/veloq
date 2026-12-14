@@ -19,6 +19,7 @@ type Plan = { areas: Record<string, boolean>; run: Record<string, boolean>; zone
 const ALL_PASSED: Results = {
   jest: 'success',
   js: 'success',
+  'map-pages': 'success',
   rust: 'success',
   'rust-lint': 'success',
   'rust-advisories': 'success',
@@ -126,6 +127,7 @@ describe('plan', () => {
     expect(out.run).toEqual({
       jest: true,
       js: true,
+      'map-pages': true,
       rust: true,
       'rust-lint': true,
       'rust-advisories': false,
@@ -340,6 +342,7 @@ describe('check', () => {
   const passed = {
     JEST: 'success',
     JS: 'success',
+    MAP_PAGES: 'success',
     RUST: 'success',
     RUST_LINT: 'success',
     RUST_ADVISORIES: 'skipped',

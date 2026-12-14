@@ -16,6 +16,7 @@ use super::super::{Dek, Sealing, pack_run::run_pack_backup};
 use super::*;
 use crate::net::types::ActivityCensusEntry;
 use crate::persistence::PersistentEngine;
+use crate::persistence::originals::keep_original;
 
 const SYNC_A: &str = "2023-11-14T10:05:00Z";
 const SYNC_B: &str = "2023-11-14T10:06:00Z";
@@ -370,6 +371,78 @@ fn a_file_held_beside_the_original_survives_a_pack_and_its_restore() {
     );
 }
 
+/// Scenario: a library holds a ride's rows but lost its original, and the
+/// pack carries that original.
+///
+/// Expected behaviour: the restore keeps the packed original though the ride's
+/// rows were not newly stored, and leaves an original the library holds alone.
+#[test]
+fn a_pack_gives_back_an_original_to_a_ride_whose_rows_the_library_holds() {
+    use crate::persistence::originals::{drop_original, original_of};
+    let dir = tempfile::tempdir().unwrap();
+    let source = engine();
+    let packed = seed_imported_ride(&source, "src-file-aa");
+    let sealing = cheap_sealing(b"1234");
+    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    let pack = pack_bytes(dir.path(), &sealing, "2023-11");
+
+    let target = engine();
+    import_pack(&target.db, &pack, &sealing.dek).unwrap();
+    drop_original(&target.db, "src-file-aa").unwrap();
+    assert_eq!(original_of(&target.db, "src-file-aa").unwrap(), None);
+
+    let again = import_pack(&target.db, &pack, &sealing.dek).unwrap();
+
+    assert_eq!(again.stored, 0);
+    assert_eq!(
+        original_of(&target.db, "src-file-aa").unwrap(),
+        Some(packed.clone())
+    );
+
+    let other = crate::fit_synthetic::outdoor_ride().to_fit();
+    crate::persistence::originals::keep_original(
+        &target.db,
+        "src-file-aa",
+        "garmin",
+        "fit",
+        &other,
+        5,
+    )
+    .unwrap();
+    import_pack(&target.db, &pack, &sealing.dek).unwrap();
+    assert_eq!(original_of(&target.db, "src-file-aa").unwrap(), Some(other));
+}
+
+/// Scenario: a ride holds a GPX file beside its FIT original, is sealed, and a
+/// fresh library restores it from the pack.
+///
+/// Expected behaviour: the restored extra is the same bytes with format `gpx`.
+#[test]
+fn a_gpx_extra_restores_as_gpx() {
+    use crate::persistence::originals::{extra_files_of, keep_fuller, original_of};
+    let dir = tempfile::tempdir().unwrap();
+    let source = engine();
+    let fit = seed_imported_ride(&source, "src-file-aa");
+    let gpx = b"<gpx><trk/></gpx>".to_vec();
+    keep_fuller(&source.db, "src-file-aa", "import", "gpx", &gpx, 2).unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    let target = engine();
+
+    import_pack(
+        &target.db,
+        &pack_bytes(dir.path(), &sealing, "2023-11"),
+        &sealing.dek,
+    )
+    .unwrap();
+
+    assert_eq!(original_of(&target.db, "src-file-aa").unwrap(), Some(fit));
+    assert_eq!(
+        extra_files_of(&target.db, "src-file-aa").unwrap(),
+        vec![("gpx".to_string(), gpx)]
+    );
+}
+
 /// Scenario: rides keep a GPX original and a TCX original, are sealed, and a
 /// fresh library restores them from the pack.
 ///
@@ -381,6 +454,23 @@ fn a_gpx_or_tcx_original_keeps_its_format_through_a_pack_and_its_restore() {
     let source = engine();
     seed_imported_ride(&source, "src-file-aa");
     seed_imported_ride(&source, "src-file-bb");
+    // Two rides of one athlete start further apart than the door's tolerance
+    // and come from two recordings.
+    source
+        .db
+        .execute(
+            "UPDATE activity_bodies SET date = date + 7200 WHERE activity_id = 'src-file-bb'",
+            [],
+        )
+        .unwrap();
+    source
+        .db
+        .execute(
+            "UPDATE ride_identity SET created_unix = created_unix + 7200
+             WHERE activity_id = 'src-file-bb'",
+            [],
+        )
+        .unwrap();
     keep_original(
         &source.db,
         "src-file-aa",
@@ -433,6 +523,88 @@ fn a_gpx_or_tcx_original_keeps_its_format_through_a_pack_and_its_restore() {
     assert_eq!(rows(&target.db), rows(&source.db));
 }
 
+/// Scenario: a ride keeps a health-store session as its original, and a ride
+/// keeps an original of a format no pack entry names. Both are sealed and
+/// restored into a fresh library.
+///
+/// Expected behaviour: the health original is packed as `original.health.json`
+/// holding the kept bytes and restored under format `health` with the same
+/// digest; the unnamed format is packed with no `original.fit` and is never
+/// restored as a FIT.
+#[test]
+fn a_health_original_has_its_own_entry_and_an_unnamed_format_has_none() {
+    use crate::persistence::originals::original_of;
+    use crate::persistence::seal::ride_bytes::packed_entries;
+    let dir = tempfile::tempdir().unwrap();
+    let source = engine();
+    seed_imported_ride(&source, "src-file-aa");
+    seed_imported_ride(&source, "src-file-bb");
+    let session = br#"{"recordId":"r1","kind":"Running","startUnix":1700000000}"#;
+    keep_original(
+        &source.db,
+        "src-file-aa",
+        "health",
+        "health",
+        session,
+        1_700_000_001,
+    )
+    .unwrap();
+    keep_original(
+        &source.db,
+        "src-file-bb",
+        "import",
+        "xyz",
+        b"not a fit",
+        1_700_000_002,
+    )
+    .unwrap();
+
+    let health = packed_entries(&source.db, "src-file-aa").unwrap();
+    assert!(
+        health
+            .iter()
+            .any(|(kind, bytes)| kind.file_name() == "original.health.json" && bytes == session)
+    );
+    assert!(
+        health
+            .iter()
+            .all(|(kind, _)| *kind != EntryKind::OriginalFit)
+    );
+    let unnamed = packed_entries(&source.db, "src-file-bb").unwrap();
+    assert!(
+        unnamed
+            .iter()
+            .all(|(kind, _)| kind.original_format().is_none())
+    );
+
+    let sealing = cheap_sealing(b"1234");
+    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    let target = engine();
+    import_pack(
+        &target.db,
+        &pack_bytes(dir.path(), &sealing, "2023-11"),
+        &sealing.dek,
+    )
+    .unwrap();
+
+    let format_of = |key: &str| -> Option<String> {
+        target
+            .db
+            .query_row(
+                "SELECT format FROM ride_originals WHERE activity_id = ?1",
+                [key],
+                |r| r.get(0),
+            )
+            .ok()
+    };
+    assert_eq!(format_of("src-file-aa").as_deref(), Some("health"));
+    assert_eq!(format_of("src-file-bb"), None);
+    assert_eq!(
+        original_of(&target.db, "src-file-aa").unwrap().as_deref(),
+        Some(session.as_slice())
+    );
+}
+
 /// Scenario: a phone recording saved before its FIT was kept as the ride's
 /// original has no original, and a pack run seals the ride.
 ///
@@ -480,4 +652,72 @@ fn a_pack_run_keeps_a_recordings_fit_as_the_rides_original() {
 
     let kept = original_of(&target.db, "rec-ride").unwrap();
     assert_eq!(kept.as_deref(), Some(fit.as_slice()));
+}
+
+fn an_hour_at_250_watts() -> Vec<crate::net::types::StreamDto> {
+    let stream = |kind: &str, data: Vec<f64>| crate::net::types::StreamDto {
+        kind: kind.into(),
+        data: data.into_iter().map(Some).collect(),
+        data2: None,
+        lists: None,
+    };
+    vec![
+        stream("time", (0..3600).map(f64::from).collect()),
+        stream("watts", vec![250.0; 3600]),
+    ]
+}
+
+#[test]
+fn a_restored_library_with_no_account_gets_its_curves_and_fitness_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = engine();
+    seed_imported_ride(&source, "src-file-aa");
+    source
+        .db
+        .execute(
+            "UPDATE activity_bodies SET raw = ?1 WHERE activity_id = 'src-file-aa'",
+            [r#"{"id":"src-file-aa","type":"Ride","name":"Evening spin","moving_time":3600,"icu_training_load":65}"#],
+        )
+        .unwrap();
+    source
+        .store_trackless_streams("src-file-aa", &an_hour_at_250_watts())
+        .unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
+    let target = engine();
+
+    import_pack(&target.db, &bytes, &sealing.dek).unwrap();
+    assert!(
+        count(&target, "activity_curves") > 0,
+        "the ride's own curves"
+    );
+    let power_curves: i64 = target
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM curve_bodies
+              WHERE kind = 'power' AND sport = 'Ride' AND days = 0 AND gap = 0 AND source = 'veloq'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(power_curves, 1, "the all-time power curve");
+
+    let fitted_days: i64 = target
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM wellness WHERE source = 'veloq' AND ctl > 0",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(fitted_days > 0, "the fitness the ride's load builds");
+
+    let curves = count(&target, "activity_curves");
+    import_pack(&target.db, &bytes, &sealing.dek).unwrap();
+    assert_eq!(
+        count(&target, "activity_curves"),
+        curves,
+        "a second restore folds nothing more"
+    );
 }

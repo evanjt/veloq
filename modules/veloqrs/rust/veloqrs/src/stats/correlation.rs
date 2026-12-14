@@ -44,6 +44,9 @@ pub struct Estimate {
     pub low: f64,
     /// Upper bound of the same interval.
     pub high: f64,
+    /// How many series were held fixed. The standard error reads `n - 3 -
+    /// controls`.
+    pub controls: usize,
 }
 
 impl Correlation {
@@ -72,6 +75,7 @@ impl Correlation {
 /// `floor` is the caller's, not this module's: how many attempts are enough
 /// before an athlete is shown a number about themselves is a product decision,
 /// and putting a default here would make it silently.
+#[cfg(test)]
 pub fn correlate(xs: &[Option<f64>], ys: &[Option<f64>], floor: usize) -> Correlation {
     let pairs: Vec<(f64, f64)> = xs
         .iter()
@@ -86,15 +90,70 @@ pub fn correlate(xs: &[Option<f64>], ys: &[Option<f64>], floor: usize) -> Correl
     if n < floor.max(MIN_FISHER_SAMPLES) {
         return Correlation::TooFew { n };
     }
+    match pearson(&pairs) {
+        Some(r) => classify(r, n, 0),
+        None => Correlation::Undefined { n },
+    }
+}
 
-    let count = n as f64;
+/// Partial correlation of `xs` and `ys` holding `control` fixed, over the
+/// triples where all three have a value.
+///
+/// A drift both series share with the control (the date, over seasons) is not
+/// a link between them, so it is removed before the coefficient is read. The
+/// interval and p-value lose one degree of freedom for the control. A control
+/// that never varies has no drift to hold fixed, so the plain coefficient is
+/// returned. A series collinear with the control leaves nothing to correlate
+/// and is `Undefined`.
+pub fn correlate_controlled(
+    xs: &[Option<f64>],
+    ys: &[Option<f64>],
+    control: &[Option<f64>],
+    floor: usize,
+) -> Correlation {
+    let triples: Vec<(f64, f64, f64)> = xs
+        .iter()
+        .zip(ys.iter())
+        .zip(control.iter())
+        .filter_map(|((x, y), z)| match (x, y, z) {
+            (Some(x), Some(y), Some(z)) if x.is_finite() && y.is_finite() && z.is_finite() => {
+                Some((*x, *y, *z))
+            }
+            _ => None,
+        })
+        .collect();
+
+    let n = triples.len();
+    if n < floor.max(MIN_FISHER_SAMPLES + 1) {
+        return Correlation::TooFew { n };
+    }
+    let xy: Vec<(f64, f64)> = triples.iter().map(|t| (t.0, t.1)).collect();
+    let xz: Vec<(f64, f64)> = triples.iter().map(|t| (t.0, t.2)).collect();
+    let yz: Vec<(f64, f64)> = triples.iter().map(|t| (t.1, t.2)).collect();
+    let Some(rxy) = pearson(&xy) else {
+        return Correlation::Undefined { n };
+    };
+    let (Some(rxz), Some(ryz)) = (pearson(&xz), pearson(&yz)) else {
+        // Only the control is constant here, since both series varied above.
+        return classify(rxy, n, 0);
+    };
+    let denominator = ((1.0 - rxz * rxz) * (1.0 - ryz * ryz)).sqrt();
+    if !denominator.is_finite() || denominator < 1e-9 {
+        return Correlation::Undefined { n };
+    }
+    classify((rxy - rxz * ryz) / denominator, n, 1)
+}
+
+/// Pearson's r over the pairs, or `None` when either series is constant.
+fn pearson(pairs: &[(f64, f64)]) -> Option<f64> {
+    let count = pairs.len() as f64;
     let mean_x = pairs.iter().map(|(x, _)| x).sum::<f64>() / count;
     let mean_y = pairs.iter().map(|(_, y)| y).sum::<f64>() / count;
 
     let mut covariance = 0.0;
     let mut var_x = 0.0;
     let mut var_y = 0.0;
-    for (x, y) in &pairs {
+    for (x, y) in pairs {
         let dx = x - mean_x;
         let dy = y - mean_y;
         covariance += dx * dy;
@@ -107,15 +166,23 @@ pub fn correlate(xs: &[Option<f64>], ys: &[Option<f64>], floor: usize) -> Correl
     let constant =
         |values: &dyn Fn(&(f64, f64)) -> f64| pairs.iter().all(|p| values(p) == values(&pairs[0]));
     if constant(&|p| p.0) || constant(&|p| p.1) || var_x <= 0.0 || var_y <= 0.0 {
-        return Correlation::Undefined { n };
+        return None;
     }
-
     // Clamped because the accumulation above can land a hair outside [-1, 1]
     // on a perfect relationship, and `atanh` of exactly 1 is infinite.
-    let r = (covariance / (var_x * var_y).sqrt()).clamp(-1.0, 1.0);
+    Some((covariance / (var_x * var_y).sqrt()).clamp(-1.0, 1.0))
+}
 
-    let (low, high) = interval(r, n);
-    let estimate = Estimate { r, n, low, high };
+fn classify(r: f64, n: usize, controls: usize) -> Correlation {
+    let r = r.clamp(-1.0, 1.0);
+    let (low, high) = interval(r, n, controls);
+    let estimate = Estimate {
+        r,
+        n,
+        low,
+        high,
+        controls,
+    };
     if low > 0.0 || high < 0.0 {
         Correlation::Mover(estimate)
     } else {
@@ -131,7 +198,7 @@ pub const FAMILY_ALPHA: f64 = 0.05;
 /// the interval is built on, so a p under 0.05 and an interval that excludes
 /// zero are the same verdict for a single variable.
 pub fn p_value(estimate: &Estimate) -> f64 {
-    let z = estimate.r.atanh() * ((estimate.n as f64) - 3.0).sqrt();
+    let z = estimate.r.atanh() * ((estimate.n - estimate.controls) as f64 - 3.0).sqrt();
     erfc(z.abs() / std::f64::consts::SQRT_2).clamp(0.0, 1.0)
 }
 
@@ -183,6 +250,36 @@ pub fn adjust_family(family: Vec<Correlation>) -> (Vec<Correlation>, usize) {
     (out, tested.len())
 }
 
+/// Smallest sample at which a link of size `abs_r` clears Holm's first step
+/// in a family of `family_size` tests: `atanh(|r|) * sqrt(n - 3)` at or above
+/// the two-sided normal quantile of [`FAMILY_ALPHA`] over the family. A row
+/// that clears that step holds whatever the other rows do, so this is the
+/// count below which a row cannot show a link of that size. A target of zero
+/// or one outside (0, 1) returns `usize::MAX`, a size no sample reaches.
+pub fn attempts_to_clear_holm(abs_r: f64, family_size: usize, controls: usize) -> usize {
+    if !(abs_r > 0.0 && abs_r < 1.0) {
+        return usize::MAX;
+    }
+    let threshold = FAMILY_ALPHA / family_size.max(1) as f64;
+    // erfc(z / sqrt 2) is the two-sided p of z and falls as z rises.
+    let (mut low, mut high) = (0.0_f64, 40.0_f64);
+    for _ in 0..80 {
+        let mid = (low + high) / 2.0;
+        if erfc(mid / std::f64::consts::SQRT_2) > threshold {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    let ratio = high / abs_r.atanh();
+    let mut n = (ratio * ratio).ceil() as usize + 3 + controls;
+    // The ceiling can land one short through rounding in the quantile.
+    while (abs_r.atanh() * ((n - 3 - controls) as f64).sqrt()) < high {
+        n += 1;
+    }
+    n.max(MIN_FISHER_SAMPLES + controls)
+}
+
 /// The complementary error function, by the Chebyshev fit in Press et al.,
 /// *Numerical Recipes*, section 6.2: fractional error under 1.2e-7 for every
 /// `x`, which is far inside what a 0.05 / m threshold can tell apart.
@@ -206,9 +303,9 @@ fn erfc(x: f64) -> f64 {
 ///
 /// A perfect relationship has an interval of exactly itself, which is honest:
 /// `atanh(1)` is infinite and `tanh` of that is 1 again.
-fn interval(r: f64, n: usize) -> (f64, f64) {
+fn interval(r: f64, n: usize, controls: usize) -> (f64, f64) {
     let z = r.atanh();
-    let standard_error = 1.0 / ((n as f64) - 3.0).sqrt();
+    let standard_error = 1.0 / ((n - controls) as f64 - 3.0).sqrt();
     let low = (z - Z_95 * standard_error).tanh();
     let high = (z + Z_95 * standard_error).tanh();
     (low.clamp(-1.0, 1.0), high.clamp(-1.0, 1.0))
@@ -517,8 +614,14 @@ mod tests {
     }
 
     fn estimate(r: f64, n: usize) -> Estimate {
-        let (low, high) = interval(r, n);
-        Estimate { r, n, low, high }
+        let (low, high) = interval(r, n, 0);
+        Estimate {
+            r,
+            n,
+            low,
+            high,
+            controls: 0,
+        }
     }
 
     /// Known answers from the normal distribution directly, `erfc(|z| / sqrt 2)`
@@ -673,5 +776,159 @@ mod tests {
                 e.high
             );
         }
+    }
+
+    #[test]
+    fn attempts_a_link_needs_to_clear_holms_first_step() {
+        assert_eq!(attempts_to_clear_holm(0.3, 7, 0), 79);
+        assert_eq!(attempts_to_clear_holm(0.4, 7, 0), 44);
+        assert_eq!(attempts_to_clear_holm(0.5, 7, 0), 27);
+        assert_eq!(attempts_to_clear_holm(0.3, 12, 0), 89);
+    }
+
+    #[test]
+    fn a_family_of_one_needs_what_the_unadjusted_test_needs() {
+        let n = attempts_to_clear_holm(0.3, 1, 0);
+        let at = |n: usize| {
+            let e = Estimate {
+                r: 0.3,
+                n,
+                low: 0.0,
+                high: 0.0,
+                controls: 0,
+            };
+            p_value(&e)
+        };
+        assert!(at(n) <= FAMILY_ALPHA, "n {n} gives p {}", at(n));
+        assert!(
+            at(n - 1) > FAMILY_ALPHA,
+            "n {} gives p {}",
+            n - 1,
+            at(n - 1)
+        );
+    }
+
+    #[test]
+    fn a_degenerate_target_needs_no_figure() {
+        assert_eq!(attempts_to_clear_holm(0.0, 7, 0), usize::MAX);
+        assert_eq!(
+            attempts_to_clear_holm(0.3, 0, 0),
+            attempts_to_clear_holm(0.3, 1, 0)
+        );
+    }
+
+    /// Deterministic wobble that is not a trend in the index.
+    fn wobble(i: usize, salt: usize) -> f64 {
+        let mut z = (i as u64)
+            .wrapping_add((salt as u64) << 32)
+            .wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        (z >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+    }
+
+    /// Scenario: speed and a wellness value each rise with the date and share
+    /// nothing else.
+    /// Expected behaviour: the plain r is near one, the partial r is not a
+    /// mover.
+    #[test]
+    fn a_drift_both_series_share_with_the_control_is_not_a_link() {
+        let n = 30;
+        let control: Vec<Option<f64>> = (0..n).map(|i| Some(i as f64)).collect();
+        let xs: Vec<Option<f64>> = (0..n)
+            .map(|i| Some(i as f64 + 3.0 * wobble(i, 1)))
+            .collect();
+        let ys: Vec<Option<f64>> = (0..n)
+            .map(|i| Some(i as f64 + 3.0 * wobble(i, 2)))
+            .collect();
+        let plain = correlate(&xs, &ys, 11).estimate().cloned().unwrap();
+        assert!(plain.r > 0.9, "plain r {}", plain.r);
+        let held = correlate_controlled(&xs, &ys, &control, 11);
+        let e = held.estimate().expect("an estimate").clone();
+        assert!(
+            e.low < 0.0 && e.high > 0.0,
+            "interval {}..{}",
+            e.low,
+            e.high
+        );
+        assert!(!held.is_mover());
+        assert_eq!(e.controls, 1);
+    }
+
+    #[test]
+    fn a_pair_that_moves_together_after_the_control_is_removed_stays_a_mover() {
+        let n = 30;
+        let control: Vec<Option<f64>> = (0..n).map(|i| Some(i as f64)).collect();
+        let shared: Vec<f64> = (0..n).map(|i| 5.0 * wobble(i, 3)).collect();
+        let xs: Vec<Option<f64>> = (0..n)
+            .map(|i| Some(i as f64 + shared[i] + 0.2 * wobble(i, 4)))
+            .collect();
+        let ys: Vec<Option<f64>> = (0..n)
+            .map(|i| Some(i as f64 + shared[i] + 0.2 * wobble(i, 5)))
+            .collect();
+        assert!(correlate_controlled(&xs, &ys, &control, 11).is_mover());
+    }
+
+    #[test]
+    fn the_control_costs_one_degree_of_freedom_in_the_interval() {
+        let n = 12;
+        let control: Vec<Option<f64>> = (0..n).map(|i| Some(i as f64)).collect();
+        let xs: Vec<Option<f64>> = (0..n).map(|i| Some(wobble(i, 6))).collect();
+        let ys: Vec<Option<f64>> = (0..n)
+            .map(|i| Some(0.5 * wobble(i, 6) + wobble(i, 7)))
+            .collect();
+        let held = correlate_controlled(&xs, &ys, &control, 11)
+            .estimate()
+            .cloned()
+            .unwrap();
+        let (low, high) = interval(held.r, 11, 0);
+        assert!((held.low - low).abs() < 1e-12 && (held.high - high).abs() < 1e-12);
+        assert_eq!(held.n, 12);
+    }
+
+    #[test]
+    fn a_series_collinear_with_the_control_is_undefined() {
+        let n = 15;
+        let control: Vec<Option<f64>> = (0..n).map(|i| Some(i as f64)).collect();
+        let xs: Vec<Option<f64>> = (0..n).map(|i| Some(2.0 * i as f64)).collect();
+        let ys: Vec<Option<f64>> = (0..n).map(|i| Some(wobble(i, 8))).collect();
+        assert_eq!(
+            correlate_controlled(&xs, &ys, &control, 11),
+            Correlation::Undefined { n: 15 }
+        );
+    }
+
+    #[test]
+    fn a_control_that_never_varies_falls_back_to_the_plain_r() {
+        let n = 14;
+        let control: Vec<Option<f64>> = vec![Some(5.0); n];
+        let xs: Vec<Option<f64>> = (0..n).map(|i| Some(i as f64)).collect();
+        let ys: Vec<Option<f64>> = (0..n).map(|i| Some(i as f64 + wobble(i, 9))).collect();
+        let held = correlate_controlled(&xs, &ys, &control, 11);
+        assert_eq!(held, correlate(&xs, &ys, 11));
+        assert_eq!(held.estimate().unwrap().controls, 0);
+    }
+
+    #[test]
+    fn the_floor_counts_complete_triples() {
+        let control: Vec<Option<f64>> = (0..11).map(|i| Some(i as f64)).collect();
+        let xs: Vec<Option<f64>> = (0..11).map(|i| Some(wobble(i, 10))).collect();
+        let ys: Vec<Option<f64>> = (0..11).map(|i| Some(wobble(i, 11))).collect();
+        assert!(
+            correlate_controlled(&xs, &ys, &control, 11)
+                .estimate()
+                .is_some()
+        );
+        assert_eq!(
+            correlate_controlled(&xs[..10], &ys[..10], &control[..10], 11),
+            Correlation::TooFew { n: 10 }
+        );
+    }
+
+    #[test]
+    fn a_control_raises_the_attempts_a_link_needs_by_one() {
+        assert_eq!(attempts_to_clear_holm(0.3, 7, 1), 80);
+        assert_eq!(attempts_to_clear_holm(0.4, 7, 1), 45);
     }
 }

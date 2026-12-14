@@ -76,16 +76,24 @@ fn library() -> (TempDir, PersistentEngine) {
         .expect("store body");
     }
     c.execute(
-        "INSERT INTO activity_bodies (activity_id, date, raw, intervals_id)
-         VALUES ('local-d', unixepoch('2025-01-01'), '{}', 'i40')",
+        "INSERT INTO activity_bodies (activity_id, date, raw)
+         VALUES ('local-d', unixepoch('2025-01-01'), '{}')",
         [],
     )
     .expect("a body that carries the only upstream id");
     c.execute(
-        "UPDATE activities SET intervals_id = 'demo-1700000000000' WHERE id = 'local-r'",
+        "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+         VALUES ('local-d', 'intervals', 'i40', 0)",
+        [],
+    )
+    .expect("the id it was given");
+    c.execute(
+        "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+         VALUES ('local-r', 'intervals', 'demo-1700000000000', 0)",
         [],
     )
     .expect("an upload made in demo mode");
+    crate::fixture_support::hold_synced_rows_for_intervals(&c);
     drop(c);
     assert!(
         engine
@@ -112,7 +120,9 @@ fn names(ids: &[&str]) -> Vec<String> {
 fn stored_intervals_id(dir: &TempDir, id: &str) -> Option<String> {
     conn(dir)
         .query_row(
-            "SELECT intervals_id FROM activities WHERE id = ?1",
+            "SELECT (SELECT upstream_ref FROM ride_sources
+                     WHERE activity_id = ?1 AND kind = 'intervals'
+                     ORDER BY first_seen, rowid LIMIT 1)",
             [id],
             |row| row.get(0),
         )
@@ -129,7 +139,7 @@ fn the_ingest_records_an_upstream_id_only_for_a_key_upstream_can_have_minted() {
         Some("demo-x")
     );
     assert_eq!(stored_intervals_id(&dir, "local-a"), None);
-    assert_eq!(stored_intervals_id(&dir, "local-d"), None);
+    assert_eq!(stored_intervals_id(&dir, "local-d").as_deref(), Some("i40"));
     assert_eq!(stored_intervals_id(&dir, "src-file-a"), None);
 }
 
@@ -148,6 +158,7 @@ fn the_census_compares_only_rows_upstream_has_named() {
             ("i2".to_string(), "i2".to_string()),
             ("local-b".to_string(), "i20".to_string()),
             ("local-c".to_string(), "i30".to_string()),
+            ("local-d".to_string(), "i40".to_string()),
         ]
     );
 }
@@ -167,7 +178,7 @@ fn the_interval_body_queue_asks_for_every_named_row_and_the_demo_ones() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_stream_queue_reads_only_the_activity_row_for_an_upstream_id() {
+fn the_stream_queue_asks_for_every_ride_the_server_named_whichever_row_took_the_id() {
     // A demo key names no upstream activity, so no series can be fetched for it.
     let (_dir, engine) = library();
 
@@ -175,7 +186,7 @@ fn the_stream_queue_reads_only_the_activity_row_for_an_upstream_id() {
 
     assert_eq!(
         sorted(queue.into_iter().map(|gap| gap.activity_id).collect()),
-        names(&["i1", "local-b", "local-r"])
+        names(&["i1", "local-b", "local-d", "local-r"])
     );
 }
 

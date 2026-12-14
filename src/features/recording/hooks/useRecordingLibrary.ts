@@ -3,8 +3,8 @@ import { useFocusEffect } from 'expo-router';
 import type { FfiUploadResult } from 'veloqrs';
 
 import {
-  listVisibleRecordings,
-  getVisibleRecording,
+  listRecordings,
+  getRecording,
   deleteRecording,
   onRecordingsChanged,
   recordingFitExists,
@@ -43,7 +43,7 @@ export function useRecordingLibrary(): UseRecordingLibrary {
   // rather than a spinner nothing clears.
   const refresh = useCallback(async () => {
     try {
-      setEntries(await listVisibleRecordings());
+      setEntries(await listRecordings());
       setError(null);
     } catch (e) {
       setError(e);
@@ -78,9 +78,9 @@ export function useRecordingLibrary(): UseRecordingLibrary {
     async (id: string): Promise<FfiUploadResult | null> => {
       setUploadingId(id);
       try {
-        // Only a ride this athlete may see is offered. The engine holds
-        // another athlete's ride for them whatever this screen shows.
-        if (!(await getVisibleRecording(id))) return null;
+        // The engine holds another athlete's ride from the queue whatever
+        // this screen shows.
+        if (!(await getRecording(id))) return null;
         return await uploadRecordingNow(id);
       } finally {
         setUploadingId(null);
@@ -112,7 +112,7 @@ export function useRecordingLibrary(): UseRecordingLibrary {
 }
 
 export interface VisibleRecording {
-  /** The recording, or null when it is not there or another athlete holds it. */
+  /** The recording, or null when the library holds none with the id. */
   entry: RecordingLibraryEntry | null;
   coordinates: [number, number][];
   fitAvailable: boolean;
@@ -128,7 +128,7 @@ async function readVisibleRecording(id: string | undefined): Promise<{
   fitAvailable: boolean;
   coordinates: [number, number][];
 }> {
-  const entry = id ? await getVisibleRecording(id) : null;
+  const entry = id ? await getRecording(id) : null;
   if (!entry) return { entry, fitAvailable: false, coordinates: [] };
   return {
     entry,
@@ -138,7 +138,7 @@ async function readVisibleRecording(id: string | undefined): Promise<{
 }
 
 /**
- * One recording the signed-in athlete may see, with its track. Every read ends
+ * One recording of the library, with its track. Every read ends
  * the load: loaded, not found, or failed with the error kept for a retry.
  */
 export function useVisibleRecording(id: string | undefined): VisibleRecording {

@@ -4,10 +4,12 @@
  */
 
 import { router } from 'expo-router';
+import { settings } from 'veloqrs';
 import type { TFunction } from 'i18next';
 
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
+import { chooseAction } from '@/shared/ui/dialog';
 import { NOTICE_LONG_MS, showNotice } from '@/shared/ui/Notice';
 
 /** What the latest restore gave up on, every pass so far included, as the engine counts it. */
@@ -21,8 +23,9 @@ interface RestoreDrops {
 /** What a restore that went through reports, as the engine answers it. */
 export interface RestoreReport extends RestoreDrops {
   /**
-   * The file left out the export privacy home, as an automatic backup
-   * does, so the home is unset and has to be set again.
+   * The file says a home was chosen for export privacy and holds none, as no
+   * backup does, so exports stay trimmed until the athlete sets it again or
+   * disregards it.
    */
   exportHomeLeftOut: boolean;
 }
@@ -52,17 +55,26 @@ export function showRestoreNotice(outcome: RestoreOutcome, t: TFunction): void {
   const garminOnly = sourceFor({ authMethod: useAuthStore.getState().authMethod })?.id === 'garmin';
   const restored = garminOnly ? 'backup.recordRestoredGarmin' : 'backup.recordRestored';
   const lines = [t(restored), ...restoreDropLines(outcome, t)];
-  if (!outcome.exportHomeLeftOut) {
-    showNotice({ message: lines.join('\n'), duration: NOTICE_LONG_MS });
-    return;
-  }
-  showNotice({
-    message: [...lines, t('backup.exportHomeLeftOut')].join('\n'),
-    // The export privacy row sits on the backup screen.
-    action: {
-      label: t('backup.setExportHome'),
-      onPress: () => router.navigate('/backup-settings'),
-    },
-    duration: NOTICE_LONG_MS,
+  showNotice({ message: lines.join('\n'), duration: NOTICE_LONG_MS });
+  if (outcome.exportHomeLeftOut) askAboutExportHome(t);
+}
+
+/** The restore holds no home, and the trim stays on until the athlete chooses one of the two. */
+function askAboutExportHome(t: TFunction): void {
+  chooseAction({
+    title: t('settings.exportPrivacyTitle'),
+    message: t('backup.exportHomeLeftOut'),
+    actions: [
+      {
+        label: t('backup.disregardExportHome'),
+        destructive: true,
+        onPress: () => settings.disregardExportHome(),
+      },
+      {
+        label: t('backup.setExportHome'),
+        // The export privacy row sits on the backup screen.
+        onPress: () => router.navigate('/backup-settings'),
+      },
+    ],
   });
 }

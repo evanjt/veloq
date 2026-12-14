@@ -8,6 +8,7 @@ import { spacing } from '@/theme';
 import type { DecouplingSource } from '@/features/activity';
 import { navigateTo } from '@/shared/app/navigation';
 import { formatPercent } from '@/shared/format';
+import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 
 interface DecouplingChartProps {
   /** The ride and the decoupling intervals.icu stored for it, null when none has one */
@@ -27,6 +28,7 @@ interface DecouplingChartProps {
  */
 export function DecouplingChart({ source, coverage }: DecouplingChartProps) {
   const { t } = useTranslation();
+  const { intervals } = useLibraryOrigin();
 
   if (!source) {
     return (
@@ -66,7 +68,7 @@ export function DecouplingChart({ source, coverage }: DecouplingChartProps) {
         style={styles.sourceRide}
       />
       <Txt role="caption" tone="secondary" style={styles.provenance}>
-        {t('stats.decouplingProvenance')}
+        {t(intervals ? 'stats.decouplingProvenance' : 'stats.decouplingProvenanceVeloq')}
       </Txt>
 
       <Txt role="caption" tone="secondary" style={styles.explanation}>

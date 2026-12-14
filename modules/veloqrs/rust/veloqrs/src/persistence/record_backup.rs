@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::sql::{has_column, table_exists};
+use super::tables::{BackupScope, Scoping, record_rows_of, scoping_of};
 use super::{PersistentEngine, codec};
 
 pub(crate) const RECORD_VERSION: u32 = 1;
@@ -72,6 +73,7 @@ fn conversion_directory(destination: &Path) -> Result<tempfile::TempDir, String>
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct RecordPayload {
     pub(crate) version: u32,
+    /// The intervals.icu account the record was written under.
     #[serde(default)]
     pub(crate) athlete_id: Option<String>,
     pub(crate) entries: Vec<RecordRow>,
@@ -80,6 +82,12 @@ pub(crate) struct RecordPayload {
     /// places the record on it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) upstream_ids: BTreeMap<String, String>,
+    /// What names each stored ride the entries mention, by its key: the
+    /// sources that hold it and its start and sport, with no device serial or
+    /// file time. A restore into a library that keys the ride differently
+    /// finds it by these. A record written before this field carries none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) rides: BTreeMap<String, super::ride_door::RideRef>,
     /// When the record was written, RFC 3339 in UTC. The file's own time is
     /// not kept by every restore that carries it back, so a record dates
     /// itself. A record written before this field reads as `None`.
@@ -91,9 +99,19 @@ pub(crate) struct RecordPayload {
     /// destination that leaves nothing out, names none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) left_out: Vec<String>,
+    /// The detected sections the library showed and the changes pending
+    /// behind them, keyed by ground. A restore onto a library with no
+    /// sections of its own seeds its section registry from it, so the
+    /// restored library shows what this one showed rather than a cold cut. A
+    /// record written before this field carries none and restores cold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) shown_sections: Option<String>,
 }
 
-/// Where a record backup is going, which decides what it may hold.
+/// Where a record backup is going, which decides what it may hold. Either
+/// holds the metadata scope alone: the recorded sessions travel in the
+/// activity object beside the packs, and the body figures in the wellness
+/// object.
 ///
 /// The wire carries the variant's position, so the order here is the contract:
 /// append, never reorder. The discriminants start at one so no member is
@@ -102,7 +120,7 @@ pub(crate) struct RecordPayload {
 #[serde(rename_all = "camelCase")]
 #[repr(u8)]
 pub enum RecordScope {
-    /// Everything the record carries, for a file the athlete exports and
+    /// Every setting the record carries, for a file the athlete exports and
     /// keeps or shares by choice.
     Whole = 1,
     /// An automatic backup, whichever destination takes it: the device's
@@ -135,6 +153,11 @@ pub(crate) struct RecordGround {
     /// grouping picked on that device.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) activity_ids: Option<Vec<String>>,
+    /// Whether the library kept the geometry version a row names as a
+    /// milestone. Left out for a row that names no version, and by a build
+    /// that did not carry it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) milestone: Option<bool>,
 }
 
 /// The `rep_reversed` column of `table` as a select term, or a forward `0` for a file
@@ -162,15 +185,41 @@ const LINE_COLUMNS: &[(&str, &str, &str)] = &[
 /// A recording's file paths name a disk the restored phone does not have, and
 /// its retry count describes this phone's queue, so only the athlete's own
 /// columns, the keys that name the ride, the figures its row lists and the
-/// upload state travel. The state tells a restore whether the ride still owes
-/// its upload. A manual entry's body is read from its file into
+/// state, reference and link of its ride's intervals.icu upload travel, as
+/// `state`, `upstream_ref` and `engine_reconciled`. The state tells a restore whether the ride
+/// still owes its upload. A manual entry's body is read from its file into
 /// `manual_body`, since the file does not travel.
-const RECORD_COLUMNS: &[(&str, &str)] = &[(
-    "recordings",
-    "id, athlete_id, kind, activity_type, start_time, name, notes, rpe, paired_event_id, \
-     intervals_activity_id, upload_status, duration_seconds, distance_meters, elevation_gain, \
-     avg_heartrate, streams_path",
-)];
+const RECORD_COLUMNS: &[(&str, &str)] = &[
+    (
+        "recordings",
+        "id, athlete_id, kind, activity_type, start_time, name, notes, rpe, paired_event_id, \
+         (SELECT u.upstream_ref FROM ride_uploads u \
+          WHERE u.activity_id = COALESCE(recordings.engine_activity_id, \
+                                         'local-recording-' || recordings.id) \
+            AND u.target = 'intervals' \
+          ORDER BY u.account_ref = COALESCE(recordings.athlete_id, '') DESC LIMIT 1) \
+             AS upstream_ref, \
+         (SELECT u.state FROM ride_uploads u \
+          WHERE u.activity_id = COALESCE(recordings.engine_activity_id, \
+                                         'local-recording-' || recordings.id) \
+            AND u.target = 'intervals' \
+          ORDER BY u.account_ref = COALESCE(recordings.athlete_id, '') DESC LIMIT 1) \
+             AS state, \
+         (SELECT u.linked FROM ride_uploads u \
+          WHERE u.activity_id = COALESCE(recordings.engine_activity_id, \
+                                         'local-recording-' || recordings.id) \
+            AND u.target = 'intervals' \
+          ORDER BY u.account_ref = COALESCE(recordings.athlete_id, '') DESC LIMIT 1) \
+             AS engine_reconciled, \
+         duration_seconds, distance_meters, elevation_gain, avg_heartrate, streams_path",
+    ),
+    // The choice alone: the members and the bounds are the grouping's, and the
+    // row's ground names the route it belongs to.
+    (
+        "route_groups",
+        "id, representative_id, representative_chosen",
+    ),
+];
 
 /// Replace a recording row's `streams_path` with the body it names, for a
 /// manual entry whose file can be read.
@@ -189,14 +238,27 @@ fn carry_manual_body(values: &mut Map<String, Value>) {
     }
 }
 
+/// A recording's columns read off a library from before the upload was the
+/// ride's own row, which held it on the recording, under the names the
+/// recording gave them.
+const LEGACY_RECORDING_COLUMNS: &str = "id, athlete_id, kind, activity_type, start_time, name, \
+     notes, rpe, paired_event_id, intervals_activity_id, upload_status, engine_reconciled, \
+     duration_seconds, distance_meters, elevation_gain, avg_heartrate, streams_path";
+
 fn rows(db: &Connection, table: &str, filter: &str) -> Result<Vec<RecordRow>, String> {
     if !table_exists(db, table).map_err(|e| e.to_string())? {
         return Ok(Vec::new());
     }
+    let legacy =
+        table == "recordings" && !table_exists(db, "ride_uploads").map_err(|e| e.to_string())?;
     let columns = RECORD_COLUMNS
         .iter()
-        .find_map(|(name, columns)| (*name == table).then_some(*columns))
-        .unwrap_or("*");
+        .find_map(|(name, columns)| (*name == table && !legacy).then_some(*columns))
+        .unwrap_or(if legacy {
+            LEGACY_RECORDING_COLUMNS
+        } else {
+            "*"
+        });
     let sql = format!("SELECT {columns} FROM {table} WHERE {filter}");
     let mut statement = db.prepare(&sql).map_err(|e| e.to_string())?;
     let columns: Vec<String> = statement.column_names().map(str::to_string).collect();
@@ -268,9 +330,17 @@ fn geometry_ground(
         return Ok(None);
     }
     let reversed = reversed_column(db, "section_geometry")?;
+    let milestone = if version.is_some()
+        && has_column(db, "section_geometry", "milestone").map_err(|e| e.to_string())?
+    {
+        "milestone"
+    } else {
+        "NULL"
+    };
     let mut statement = db
         .prepare(&format!(
-            "SELECT rep_activity_id, rep_start_index, rep_end_index, point_count, blob, {reversed}
+            "SELECT rep_activity_id, rep_start_index, rep_end_index, point_count, blob, {reversed},
+                 {milestone}
          FROM section_geometry WHERE section_id = ?1 AND (?2 IS NULL OR version = ?2)
          ORDER BY version DESC LIMIT 1"
         ))
@@ -291,6 +361,7 @@ fn geometry_ground(
                 point_count: row.get(3)?,
                 polyline_json,
                 activity_ids: None,
+                milestone: row.get(6)?,
             })
         })
         .optional()
@@ -383,6 +454,7 @@ fn section_row_ground(db: &Connection, section_id: &str) -> Result<Option<Record
                     point_count: None,
                     polyline_json,
                     activity_ids: None,
+                    milestone: None,
                 };
                 Ok((ground, exact_cut))
             },
@@ -420,6 +492,7 @@ fn row_ground(db: &Connection, row: &RecordRow) -> Result<Option<RecordGround>, 
             point_count: None,
             polyline_json: string(values, "polyline_json").map(str::to_string),
             activity_ids: None,
+            milestone: None,
         })),
         "section_activities" => {
             string(values, "section_id").map_or(Ok(None), |id| section_ground(db, id, None))
@@ -437,8 +510,13 @@ fn row_ground(db: &Connection, row: &RecordRow) -> Result<Option<RecordGround>, 
         "section_forced_matches" => {
             string(values, "section_id").map_or(Ok(None), |id| section_ground(db, id, None))
         }
-        "route_names" | "route_numbers" | "activity_matches" => {
-            let Some(route_id) = string(values, "route_id") else {
+        "route_names" | "route_numbers" | "activity_matches" | "route_groups" => {
+            let key = if row.table == "route_groups" {
+                "id"
+            } else {
+                "route_id"
+            };
+            let Some(route_id) = string(values, key) else {
                 return Ok(None);
             };
             if !table_exists(db, "route_groups").map_err(|e| e.to_string())? {
@@ -475,29 +553,76 @@ fn row_ground(db: &Connection, row: &RecordRow) -> Result<Option<RecordGround>, 
                 point_count: None,
                 polyline_json: None,
                 activity_ids: Some(members),
+                milestone: None,
             }))
         }
         _ => Ok(None),
     }
 }
 
-/// Put the numbered section's type on its number row, so a restore looks for
-/// a hand-cut among hand-cuts and a detected section among detected ones.
+/// The key a ledger or number row carries when its section has left the list:
+/// removed, or retired and no longer a section at all. A restore places such a
+/// row under the id it names, since a section on its ground is another one.
+pub(crate) const DEPARTED: &str = "departed";
+
+/// Mark a ledger or number row whose section is not shown: it has no row in
+/// `sections`, or its row is removed. A section a hand-cut covers is not
+/// removed, and is left to the grounds it is placed by. An `archived` row is a kept state a
+/// restore places by ground, so it is left unmarked.
+fn mark_departed(db: &Connection, row: &mut RecordRow) -> Result<(), String> {
+    if string(&row.values, "kind") == Some(super::sections::KIND_ARCHIVED) {
+        return Ok(());
+    }
+    let Some(section_id) = string(&row.values, "section_id") else {
+        return Ok(());
+    };
+    if !table_exists(db, "sections").map_err(|e| e.to_string())? {
+        return Ok(());
+    }
+    let shown: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sections
+                 WHERE id = ?1 AND (disabled = 0 OR superseded_by IS NOT NULL))",
+            [section_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if !shown {
+        row.values.insert(DEPARTED.to_string(), Value::from(1));
+    }
+    Ok(())
+}
+
+/// Put the numbered section's type and birth on its number row, so a restore
+/// looks for a hand-cut among hand-cuts and a detected section among detected
+/// ones, and the section it lands on keeps the birth it had.
 fn carry_section_type(db: &Connection, row: &mut RecordRow) -> Result<(), String> {
     let Some(id) = string(&row.values, "section_id") else {
         return Ok(());
     };
-    let section_type: Option<String> = db
+    if !table_exists(db, "sections").map_err(|e| e.to_string())? {
+        return Ok(());
+    }
+    let birth = if has_column(db, "sections", "created_at").map_err(|e| e.to_string())? {
+        "created_at"
+    } else {
+        "NULL"
+    };
+    let carried: Option<(Option<String>, Option<String>)> = db
         .query_row(
-            "SELECT section_type FROM sections WHERE id = ?1",
+            &format!("SELECT section_type, {birth} FROM sections WHERE id = ?1"),
             [id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()
         .map_err(|e| e.to_string())?;
-    if let Some(section_type) = section_type {
-        row.values
-            .insert("section_type".to_string(), Value::String(section_type));
+    let Some((section_type, created_at)) = carried else {
+        return Ok(());
+    };
+    for (key, value) in [("section_type", section_type), ("created_at", created_at)] {
+        if let Some(value) = value {
+            row.values.insert(key.to_string(), Value::String(value));
+        }
     }
     Ok(())
 }
@@ -507,8 +632,8 @@ fn carry_section_type(db: &Connection, row: &mut RecordRow) -> Result<(), String
 ///
 /// It is the declaration's `Record` set, the record part of each mixed table,
 /// and the settings. `identity_state` is not here: its ids and tombstones name
-/// this library's sections, and a restored library rebuilds its own registry
-/// from what it places. A past catalogue state needs no table of its own, it is
+/// this library's sections. What the section registry shows travels keyed by
+/// ground in the payload's `shown_sections`, under ids a restore mints. A past catalogue state needs no table of its own, it is
 /// an `archived` row of `section_history` grounded on the version it names.
 /// No activity is carried, so an activity with no intervals.icu copy would not
 /// survive a restore.
@@ -516,10 +641,13 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     // Which settings travel is `is_record_setting`, applied to every row read.
     ("settings", "1 = 1"),
     ("route_names", "1 = 1"),
+    // The routes whose reference the athlete picked. A restore sets it on the
+    // route its members land in, once the route stands.
+    ("route_groups", "representative_chosen = 1"),
     (
         "sections",
         concat!(
-            "section_type = 'custom' OR is_user_defined != 0 OR name IS NOT NULL OR ",
+            "section_type = 'custom' OR is_user_defined != 0 OR name IS NOT NULL OR (disabled != 0 AND superseded_by IS NULL) OR ",
             crate::persistence::sections::has_original_line!()
         ),
     ),
@@ -536,17 +664,25 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     // A restore places the source and its account, not where its pull stands.
     ("library_sources", "1 = 1"),
     ("athlete_thresholds", "1 = 1"),
+    ("profile_values", "1 = 1"),
     ("zone_settings", "1 = 1"),
+    // intervals.icu's zones and thresholds, which the scope declaration puts
+    // with the metadata so a library restored offline has them.
+    ("sport_settings", "1 = 1"),
     // The session first, so a restore has its row before the rows that hang
     // off it. A restore writes the sets to the library once all are placed.
+    // A saved workout travels in the record, and a recorded session with its
+    // heart rate in the activity object, as the scope declaration divides them.
     ("strength_sessions", "1 = 1"),
     ("strength_session_exercises", "1 = 1"),
     ("strength_session_sets", "1 = 1"),
     ("strength_session_groups", "1 = 1"),
     ("strength_session_rests", "1 = 1"),
     ("strength_session_heart_rate", "1 = 1"),
-    // Keyed on the intervals.icu activity id and the set's order in its file.
+    // Keyed on the ride key and the set's order in its file.
     ("exercise_set_corrections", "1 = 1"),
+    // Before the recordings, so a manual recording is placed beside its values.
+    ("manual_entries", "1 = 1"),
     ("recordings", "1 = 1"),
     ("section_activities", "excluded != 0"),
     ("activity_matches", "excluded != 0"),
@@ -591,7 +727,6 @@ pub(crate) const RESTORE_REWRITES: &[(&str, &str, &str)] = &[
 /// library's own state, so neither a backup writes it nor a restore places
 /// it.
 const RECORD_INTERNAL_SETTINGS: &[&str] = &[
-    "__athlete_id",
     "__match_min_match_pct",
     "__match_endpoint_threshold",
     "__section_proximity_threshold",
@@ -599,11 +734,12 @@ const RECORD_INTERNAL_SETTINGS: &[&str] = &[
     "__section_min_activities",
     "__section_config_json",
     "__detection_enabled",
-    "__export_home_lat",
-    "__export_home_lng",
+    super::settings_keys::EXPORT_HOME_CHOSEN,
     "__export_privacy_radius_m",
-    "__stream_retention_days",
     "__auto_backup_enabled",
+    // intervals.icu's fitness and fatigue days, which no device computation
+    // can derive and which set each day's constants for the fitness series.
+    super::settings::settings_keys::FITNESS_MODEL_EVENTS,
     // An absent key reads as on, so a restore that dropped a switch the
     // athlete turned off would write the library to that destination again.
     "__backup_icloud_enabled",
@@ -611,19 +747,57 @@ const RECORD_INTERNAL_SETTINGS: &[&str] = &[
     // Only a backup made before the dated table carries it, and a restore moves
     // its figures into that table.
     super::settings_keys::THRESHOLD_OVERRIDES,
+    // The athlete's connector order and the connector wellness comes from
+    // alone: what each wellness day shows.
+    super::wellness_order::ORDER_KEY,
+    super::wellness_order::EXCLUSIVE_KEY,
 ];
 
-/// The export privacy home, which an automatic record leaves out.
-/// The coordinates say where the athlete lives, and a backup destination can be
-/// read by other apps, a computer or a cloud account. The radius says
-/// nothing on its own, so it travels.
+/// The export privacy home. The coordinates say where the athlete lives, and
+/// a record can be read by other apps, a computer or a cloud account, so no
+/// record of any scope carries them. A record carries the marker that a home
+/// was chosen instead, and the restore asks the athlete to set it again.
 pub(crate) const EXPORT_HOME: &[&str] = &[
     super::settings_keys::EXPORT_HOME_LAT,
     super::settings_keys::EXPORT_HOME_LNG,
 ];
 
-/// What an automatic record leaves out.
-const AUTOMATIC_LEFT_OUT: &[&str] = EXPORT_HOME;
+/// What an automatic record leaves out. The home is not here because no record
+/// carries it.
+const AUTOMATIC_LEFT_OUT: &[&str] = &[];
+
+fn setting_row(key: &str, value: &str) -> RecordRow {
+    let mut values = Map::new();
+    values.insert("key".to_string(), Value::String(key.to_string()));
+    values.insert("value".to_string(), Value::String(value.to_string()));
+    RecordRow {
+        table: "settings".to_string(),
+        values,
+        ground: None,
+    }
+}
+
+/// Replace any export home in `entries` with the marker that one was chosen,
+/// and answer whether the entries now carry it. A record from an earlier
+/// release that still holds the pair reads the same as one that carries only
+/// the marker. `also` is a reason beyond the rows to carry it.
+pub(crate) fn home_as_marker(entries: &mut Vec<RecordRow>, also: bool) -> bool {
+    let before = entries.len();
+    entries.retain(|row| !names_setting(row, EXPORT_HOME));
+    let chosen = also
+        || entries.len() != before
+        || entries
+            .iter()
+            .any(|row| names_setting(row, &[super::settings_keys::EXPORT_HOME_CHOSEN]));
+    if chosen
+        && !entries
+            .iter()
+            .any(|row| names_setting(row, &[super::settings_keys::EXPORT_HOME_CHOSEN]))
+    {
+        entries.push(setting_row(super::settings_keys::EXPORT_HOME_CHOSEN, "1"));
+    }
+    chosen
+}
 
 /// The settings without the `__` prefix that belong to this library or
 /// install rather than to the athlete, so neither a backup writes them nor a
@@ -725,32 +899,40 @@ fn upstream_ids(
             }
         });
     }
-    let mut sources = Vec::new();
-    for (table, key_column) in [("activities", "id"), ("activity_bodies", "activity_id")] {
-        if table_exists(db, table).map_err(|e| e.to_string())?
-            && has_column(db, table, "intervals_id").map_err(|e| e.to_string())?
-        {
-            sources.push(format!(
-                "SELECT intervals_id FROM {table} WHERE {key_column} = ?1 AND intervals_id IS NOT NULL"
-            ));
-        }
-    }
     let mut upstream = BTreeMap::new();
-    if sources.is_empty() {
+    if !table_exists(db, "ride_sources").map_err(|e| e.to_string())? {
         return Ok(upstream);
     }
-    let sql = format!("{} LIMIT 1", sources.join(" UNION ALL "));
-    let mut statement = db.prepare(&sql).map_err(|e| e.to_string())?;
     for key in keys {
-        let id: Option<String> = statement
-            .query_row([&key], |row| row.get(0))
-            .optional()
-            .map_err(|e| e.to_string())?;
-        if let Some(id) = id {
+        if let Some(id) = super::ride_sources::intervals_ref_of(db, &key) {
             upstream.insert(key, id);
         }
     }
     Ok(upstream)
+}
+
+/// The reference of every stored ride the entries name, by its key. A string
+/// that is not a stored ride's key, a section id for one, has no entry.
+fn ride_refs(
+    db: &Connection,
+    entries: &[RecordRow],
+) -> Result<BTreeMap<String, super::ride_door::RideRef>, String> {
+    let mut strings = BTreeSet::new();
+    for row in entries {
+        let mut value = serde_json::to_value(row).map_err(|e| e.to_string())?;
+        super::record_restore::for_each_activity_key(&mut value, &mut |text| {
+            strings.insert(text.clone());
+        });
+    }
+    let mut rides = BTreeMap::new();
+    for key in strings {
+        if let Some(reference) =
+            super::ride_door::RideRef::of(db, &key).map_err(|e| e.to_string())?
+        {
+            rides.insert(key, reference);
+        }
+    }
+    Ok(rides)
 }
 
 /// The heart rate readings of each session as one row, in the form
@@ -805,23 +987,116 @@ fn packed_heart_rate(db: &Connection) -> Result<Vec<RecordRow>, String> {
 }
 
 /// Read only the athlete's decisions from one consistent SQLite snapshot,
-/// whole.
+/// whole: every row of every table a record names, of every scope. It is the
+/// open library export's `record.json`, which the athlete places by hand, and
+/// what a record written before the scopes divided held.
 pub(crate) fn collect_record_payload(db: &Connection) -> Result<RecordPayload, String> {
-    collect_record_payload_for(db, RecordScope::Whole)
+    let tables: Vec<(&'static str, String)> = RECORD_TABLES
+        .iter()
+        .map(|&(table, filter)| (table, filter.to_string()))
+        .collect();
+    collect_rows_of(db, &tables, None, RecordScope::Whole)
 }
 
-/// Read the athlete's decisions for a record going to `scope`.
+/// Read the athlete's decisions for a record going to `scope`: the rows of the
+/// metadata scope alone. What was measured during an activity travels in the
+/// activity object beside the packs ([`collect_activity_payload`]), and the
+/// body figures in the wellness object.
+///
+/// A table the declaration divides by column travels whole here, since a
+/// restore places a recording's row in one piece.
 pub(crate) fn collect_record_payload_for(
     db: &Connection,
     scope: RecordScope,
 ) -> Result<RecordPayload, String> {
-    let mut athlete_id = if table_exists(db, "settings").map_err(|e| e.to_string())? {
-        setting(db, "__athlete_id")?
-    } else {
-        None
-    };
+    collect_rows_of(
+        db,
+        &record_rows_of(BackupScope::Metadata),
+        Some(BackupScope::Metadata),
+        scope,
+    )
+}
+
+/// The rows of the activity scope among the tables a record names, as the
+/// activity object a pack run seals carries them: the recorded strength
+/// sessions and what hangs off them. A table divided by column is left to the
+/// record, which carries it whole.
+pub(crate) fn collect_activity_payload(db: &Connection) -> Result<RecordPayload, String> {
+    let tables: Vec<(&'static str, String)> = record_rows_of(BackupScope::Activity)
+        .into_iter()
+        .filter(|(table, _)| !matches!(scoping_of(table), Some(Scoping::Columns { .. })))
+        .collect();
+    let mut payload =
+        collect_rows_of(db, &tables, Some(BackupScope::Activity), RecordScope::Whole)?;
+    payload.shown_sections = None;
+    Ok(payload)
+}
+
+/// The scope an owed row belongs to, read from the declaration: a table that
+/// divides its rows is asked its conditions over the row's own values. A row of
+/// a table the declaration does not scope, or of one divided by column, is the
+/// record's.
+fn owed_scope(db: &Connection, row: &RecordRow) -> BackupScope {
+    match scoping_of(&row.table) {
+        Some(Scoping::Whole(scope)) => *scope,
+        Some(Scoping::Split(parts)) => parts
+            .iter()
+            .find(|(_, condition)| row_meets(db, row, condition))
+            .map_or(BackupScope::Metadata, |(scope, _)| *scope),
+        Some(Scoping::Columns { .. }) | None => BackupScope::Metadata,
+    }
+}
+
+/// Whether the SQL `condition` holds for `row`'s values. A condition naming a
+/// column the row lacks does not hold.
+fn row_meets(db: &Connection, row: &RecordRow, condition: &str) -> bool {
+    if row.values.is_empty() {
+        return false;
+    }
+    let names: Vec<String> = row
+        .values
+        .keys()
+        .map(|name| format!("\"{}\"", name.replace('"', "\"\"")))
+        .collect();
+    let marks: Vec<String> = (1..=names.len()).map(|n| format!("?{n}")).collect();
+    let values: Vec<rusqlite::types::Value> = row
+        .values
+        .values()
+        .map(|value| match value {
+            Value::Null => rusqlite::types::Value::Null,
+            Value::Bool(b) => rusqlite::types::Value::Integer(i64::from(*b)),
+            Value::Number(n) => n.as_i64().map_or_else(
+                || rusqlite::types::Value::Real(n.as_f64().unwrap_or_default()),
+                rusqlite::types::Value::Integer,
+            ),
+            Value::String(text) => rusqlite::types::Value::Text(text.clone()),
+            other => rusqlite::types::Value::Text(other.to_string()),
+        })
+        .collect();
+    db.query_row(
+        &format!(
+            "WITH r({}) AS (VALUES ({})) SELECT EXISTS (SELECT 1 FROM r WHERE {condition})",
+            names.join(", "),
+            marks.join(", ")
+        ),
+        rusqlite::params_from_iter(values.iter()),
+        |r| r.get::<_, bool>(0),
+    )
+    .unwrap_or(false)
+}
+
+/// Read the rows `tables` name, each with its condition, and the owed rows of
+/// `scope` (every owed row when it is `None`), for a record going to `to`.
+fn collect_rows_of(
+    db: &Connection,
+    tables: &[(&'static str, String)],
+    scope: Option<BackupScope>,
+    to: RecordScope,
+) -> Result<RecordPayload, String> {
+    let mut athlete_id = super::library::identity::backup_account(db);
     let mut entries = Vec::new();
-    for &(table, filter) in RECORD_TABLES {
+    for (table, filter) in tables {
+        let table = *table;
         if table == super::strength_sessions::HEART_RATE_TABLE {
             entries.extend(packed_heart_rate(db)?);
             continue;
@@ -833,8 +1108,11 @@ pub(crate) fn collect_record_payload_for(
             if table == "section_forced_matches" && row.ground.is_none() {
                 continue;
             }
-            if table == "section_numbers" {
+            if matches!(table, "section_numbers" | "section_forced_matches") {
                 carry_section_type(db, &mut row)?;
+            }
+            if matches!(table, "section_history" | "section_numbers") {
+                mark_departed(db, &mut row)?;
             }
             entries.push(row);
         }
@@ -860,25 +1138,35 @@ pub(crate) fn collect_record_payload_for(
             .map(serde_json::to_string)
             .collect::<Result<_, _>>()
             .map_err(|e| e.to_string())?;
-        for row in owed
-            .into_iter()
-            .filter(|row| travels(&row.table) && carried(row))
-        {
+        for row in owed.into_iter().filter(|row| {
+            travels(&row.table)
+                && carried(row)
+                && scope.is_none_or(|scope| owed_scope(db, row) == scope)
+        }) {
             let key = serde_json::to_string(&row).map_err(|e| e.to_string())?;
             if seen.insert(key) {
                 entries.push(row);
             }
         }
     }
-    let left_out = leave_out(&mut entries, scope);
+    let home_held = EXPORT_HOME
+        .iter()
+        .any(|key| setting(db, key).ok().flatten().is_some());
+    if scope.is_none_or(|scope| scope == BackupScope::Metadata) {
+        home_as_marker(&mut entries, home_held);
+    }
+    let left_out = leave_out(&mut entries, to);
     let upstream_ids = upstream_ids(db, &entries)?;
+    let rides = ride_refs(db, &entries)?;
     Ok(RecordPayload {
         version: RECORD_VERSION,
         athlete_id,
         entries,
         upstream_ids,
+        rides,
         written_at: Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
         left_out,
+        shown_sections: super::sections::shown_sections_for_backup(db),
     })
 }
 
@@ -927,32 +1215,44 @@ impl<W: std::io::Write> std::io::Write for BoundedWriter<W> {
     }
 }
 
+/// Write `payload` into `writer` as the record zip: one deflated `record.json`.
+fn write_record_zip_into<W: std::io::Write + Seek>(
+    payload: &RecordPayload,
+    writer: W,
+) -> Result<W, String> {
+    let mut zip = zip::ZipWriter::new(writer);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .compression_level(Some(6));
+    zip.start_file("record.json", options)
+        .map_err(|e| e.to_string())?;
+    let mut bounded = BoundedWriter {
+        inner: &mut zip,
+        written: 0,
+    };
+    serde_json::to_writer(&mut bounded, payload).map_err(|e| {
+        if bounded.written > RECORD_JSON_LIMIT {
+            format!("Record backup is over the {RECORD_JSON_LIMIT} byte size limit")
+        } else {
+            e.to_string()
+        }
+    })?;
+    zip.finish().map_err(|e| e.to_string())
+}
+
+/// The record zip of `payload`, in memory.
+pub(crate) fn record_zip_bytes(payload: &RecordPayload) -> Result<Vec<u8>, String> {
+    write_record_zip_into(payload, std::io::Cursor::new(Vec::new()))
+        .map(std::io::Cursor::into_inner)
+}
+
 /// Write one deflated JSON entry beside `path`, ready to replace it.
 fn stage_record_zip(
     payload: &RecordPayload,
     path: &str,
 ) -> Result<tempfile::NamedTempFile, String> {
     let mut temporary = record_temporary(Path::new(path))?;
-    {
-        let mut zip = zip::ZipWriter::new(temporary.as_file_mut());
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated)
-            .compression_level(Some(6));
-        zip.start_file("record.json", options)
-            .map_err(|e| e.to_string())?;
-        let mut bounded = BoundedWriter {
-            inner: &mut zip,
-            written: 0,
-        };
-        serde_json::to_writer(&mut bounded, payload).map_err(|e| {
-            if bounded.written > RECORD_JSON_LIMIT {
-                format!("Record backup is over the {RECORD_JSON_LIMIT} byte size limit")
-            } else {
-                e.to_string()
-            }
-        })?;
-        zip.finish().map_err(|e| e.to_string())?;
-    }
+    write_record_zip_into(payload, temporary.as_file_mut())?;
     temporary.as_file().sync_all().map_err(|e| e.to_string())?;
     Ok(temporary)
 }
@@ -1229,7 +1529,7 @@ fn read_record_file_by(
 
 /// The record in `archive`. `alone` demands it be the archive's only entry,
 /// which a record backup is and a library export is not.
-fn read_record_archive<R: Read + Seek>(
+pub(crate) fn read_record_archive<R: Read + Seek>(
     mut archive: zip::ZipArchive<R>,
     alone: bool,
 ) -> Result<RecordPayload, String> {
@@ -1351,6 +1651,14 @@ impl PersistentEngine {
             let _ = tx.send(result);
         });
         super::BackupHandle { receiver: rx }
+    }
+
+    /// The record a whole backup of this library carries, as the JSON a
+    /// restore reads. Test-only, behind `synthetic`.
+    #[cfg(feature = "synthetic")]
+    #[doc(hidden)]
+    pub fn record_backup_json(&self) -> Result<String, String> {
+        serde_json::to_string(&collect_record_payload(&self.db)?).map_err(|e| e.to_string())
     }
 }
 
@@ -2017,7 +2325,7 @@ mod tests {
     /// names them as left out, the whole one holds them, and both keep the
     /// radius.
     #[test]
-    fn test_automatic_record_backup_leaves_the_export_home_out() {
+    fn test_no_record_scope_carries_the_export_home_only_the_marker() {
         use crate::persistence::settings_keys::{
             EXPORT_HOME_LAT, EXPORT_HOME_LNG, EXPORT_PRIVACY_RADIUS_M,
         };
@@ -2050,46 +2358,36 @@ mod tests {
         let whole = write("whole.zip", super::RecordScope::Whole);
         let automatic = write("automatic.zip", super::RecordScope::Automatic);
 
-        let whole_settings = settings_in(&whole);
-        assert_eq!(
-            whole_settings.get(EXPORT_HOME_LAT).map(String::as_str),
-            Some("46.2044")
-        );
-        assert_eq!(
-            whole_settings.get(EXPORT_HOME_LNG).map(String::as_str),
-            Some("6.1432")
-        );
-        assert!(
-            read_record_zip(whole.to_str().unwrap())
-                .unwrap()
-                .left_out
-                .is_empty()
-        );
-
-        let automatic_settings = settings_in(&automatic);
-        assert!(!automatic_settings.contains_key(EXPORT_HOME_LAT));
-        assert!(!automatic_settings.contains_key(EXPORT_HOME_LNG));
-        assert_eq!(
-            automatic_settings
-                .get(EXPORT_PRIVACY_RADIUS_M)
-                .map(String::as_str),
-            Some("250")
-        );
-        let raw = std::fs::read(&automatic).unwrap();
-        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(raw)).unwrap();
-        let mut json = String::new();
-        std::io::Read::read_to_string(&mut archive.by_name("record.json").unwrap(), &mut json)
-            .unwrap();
-        assert!(
-            !json.contains("46.2044") && !json.contains("6.1432"),
-            "the automatic copy names no home coordinate anywhere"
-        );
-        assert_eq!(
-            read_record_zip(automatic.to_str().unwrap())
-                .unwrap()
-                .left_out,
-            vec![EXPORT_HOME_LAT.to_string(), EXPORT_HOME_LNG.to_string()]
-        );
+        for file in [&whole, &automatic] {
+            let settings = settings_in(file);
+            assert!(!settings.contains_key(EXPORT_HOME_LAT));
+            assert!(!settings.contains_key(EXPORT_HOME_LNG));
+            assert_eq!(
+                settings.get(EXPORT_PRIVACY_RADIUS_M).map(String::as_str),
+                Some("250")
+            );
+            assert_eq!(
+                settings
+                    .get(crate::persistence::settings_keys::EXPORT_HOME_CHOSEN)
+                    .map(String::as_str),
+                Some("1")
+            );
+            let raw = std::fs::read(file).unwrap();
+            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(raw)).unwrap();
+            let mut json = String::new();
+            std::io::Read::read_to_string(&mut archive.by_name("record.json").unwrap(), &mut json)
+                .unwrap();
+            assert!(
+                !json.contains("46.2044") && !json.contains("6.1432"),
+                "no record names a home coordinate anywhere"
+            );
+            assert!(
+                read_record_zip(file.to_str().unwrap())
+                    .unwrap()
+                    .left_out
+                    .is_empty()
+            );
+        }
     }
 
     /// Scenario: a library with no export privacy home is written as an
@@ -2440,7 +2738,7 @@ mod tests {
             .prepare(&format!(
                 "SELECT name, type FROM pragma_table_info('{table}')
                  WHERE (\"notnull\" = 1 AND dflt_value IS NULL) OR (pk > 0 AND type = 'TEXT')
-                    OR name = 'excluded'"
+                    OR name IN ('excluded', 'representative_chosen')"
             ))
             .unwrap()
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
@@ -2512,12 +2810,23 @@ mod tests {
             .map(|row| row.table.as_str())
             .filter(|table| *table != "settings")
             .collect();
-        let declared: std::collections::BTreeSet<&str> =
-            tables_of(TableClass::Record).chain(mixed).collect();
+        // A mirror table the scope declaration puts with the metadata is the
+        // athlete's own record of what intervals.icu holds for them.
+        let metadata_mirrors = tables_of(TableClass::Mirror).filter(|table| {
+            crate::persistence::tables::record_rows_of(
+                crate::persistence::tables::BackupScope::Metadata,
+            )
+            .iter()
+            .any(|(name, _)| name == table)
+        });
+        let declared: std::collections::BTreeSet<&str> = tables_of(TableClass::Record)
+            .chain(mixed)
+            .chain(metadata_mirrors)
+            .collect();
 
         assert_eq!(
             carried, declared,
-            "the tables a backup carries are the ones the declaration calls record"
+            "the tables a backup carries are the ones the declaration calls record, and the mirror tables it scopes to the metadata"
         );
         assert!(!carried.contains("identity_state"));
         for (table, column, _) in RESTORE_REWRITES {
@@ -2589,7 +2898,7 @@ mod tests {
             "veloq-support-store",
             "veloq-usage",
         ];
-        for key in local.iter().chain(&["veloq-resolved-unit-system"]) {
+        for key in local.iter().chain(&["veloq-device-unit-system"]) {
             db.execute(
                 "INSERT INTO settings (key, value) VALUES (?1, 'stored')",
                 [key],
@@ -2605,7 +2914,7 @@ mod tests {
             .filter_map(|row| super::string(&row.values, "key").map(str::to_string))
             .collect();
 
-        assert!(keys.contains(&"veloq-resolved-unit-system".to_string()));
+        assert!(keys.contains(&"veloq-device-unit-system".to_string()));
         for key in local {
             assert!(
                 !keys.contains(&key.to_string()),
@@ -2685,6 +2994,236 @@ mod tests {
         assert_eq!(ground.rep_end_index, Some(40));
     }
 
+    /// A stored ride of sport Ride starting at `start`, held by the given
+    /// `(kind, account, reference)` holders in that order.
+    fn stored_ride(
+        engine: &crate::persistence::PersistentEngine,
+        key: &str,
+        start: i64,
+        holders: &[(&str, &str, &str)],
+    ) {
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, ?2, ?3)",
+                rusqlite::params![key, start, r#"{"type":"Ride"}"#],
+            )
+            .unwrap();
+        for (index, (kind, account, upstream)) in holders.iter().enumerate() {
+            crate::persistence::ride_sources::record(
+                &engine.db,
+                key,
+                kind,
+                account,
+                upstream,
+                10 + index as i64,
+            )
+            .unwrap();
+        }
+    }
+
+    fn holder(
+        kind: &str,
+        account: &str,
+        upstream: &str,
+    ) -> crate::persistence::ride_door::HolderRef {
+        crate::persistence::ride_door::HolderRef {
+            kind: kind.to_string(),
+            account_ref: account.to_string(),
+            upstream_ref: upstream.to_string(),
+        }
+    }
+
+    /// Scenario: a ride synced from intervals.icu also holds a file and a
+    /// health record, and carries a label.
+    ///
+    /// Expected behaviour: the record names the ride by its three holders
+    /// with their accounts, its start and its sport, and not by the device
+    /// serial of its file.
+    #[test]
+    fn a_ride_the_record_names_carries_its_holders_start_and_sport() {
+        let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
+        stored_ride(
+            &engine,
+            "i5001",
+            1_773_479_000,
+            &[
+                ("intervals", "athlete-a", "i5001"),
+                ("file", "", "digest-1"),
+                ("health", "store-1", "session-9"),
+            ],
+        );
+        crate::persistence::ride_identity::record(
+            &engine.db,
+            "i5001",
+            &crate::persistence::ride_identity::RideIdentity {
+                device_serial: Some(777),
+                created_unix: Some(1_773_479_100),
+                start_local: 1_773_479_000,
+                start_utc: Some(1_773_475_400),
+                sport: "Ride".to_string(),
+            },
+        )
+        .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_labels (activity_id, label, label_key, added_at)
+                 VALUES ('i5001', 'Commute', 'commute', 1)",
+                [],
+            )
+            .unwrap();
+        let payload = collect_record_payload(&engine.db).unwrap();
+        let reference = payload.rides.get("i5001").expect("the ride has an entry");
+        assert_eq!(
+            reference.holders,
+            vec![
+                holder("intervals", "athlete-a", "i5001"),
+                holder("file", "", "digest-1"),
+                holder("health", "store-1", "session-9"),
+            ]
+        );
+        assert_eq!(reference.start_local, Some(1_773_479_000));
+        assert_eq!(reference.start_utc, Some(1_773_475_400));
+        assert_eq!(reference.sport.as_deref(), Some("Ride"));
+        assert_eq!(reference.device_serial, None);
+        assert_eq!(reference.created_unix, None);
+        assert!(!serde_json::to_string(&payload).unwrap().contains("777"));
+    }
+
+    /// Scenario: rides named only inside a ledger row's details and as a
+    /// route's member.
+    ///
+    /// Expected behaviour: each has an entry, a section id has none.
+    #[test]
+    fn a_ride_named_only_in_ledger_details_or_a_route_member_has_an_entry() {
+        let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
+        stored_ride(
+            &engine,
+            "i6001",
+            1_773_480_000,
+            &[("intervals", "a", "i6001")],
+        );
+        stored_ride(
+            &engine,
+            "i6002",
+            1_773_490_000,
+            &[("intervals", "a", "i6002")],
+        );
+        stored_ride(
+            &engine,
+            "i6003",
+            1_773_500_000,
+            &[("intervals", "a", "i6003")],
+        );
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_history (section_id, kind, details)
+                 VALUES ('sec-1', 'formed', '{\"activity_ids\":[\"i6001\"]}')",
+                [],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO route_groups
+                    (id, representative_id, activity_ids, sport_type, representative_chosen)
+                 VALUES ('route-1', 'i6002', '[\"i6002\",\"i6003\"]', 'Ride', 1)",
+                [],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO route_names (route_id, custom_name) VALUES ('route-1', 'Lake loop')",
+                [],
+            )
+            .unwrap();
+        let payload = collect_record_payload(&engine.db).unwrap();
+        for key in ["i6001", "i6002", "i6003"] {
+            assert!(payload.rides.contains_key(key), "{key} has an entry");
+        }
+        assert!(!payload.rides.contains_key("sec-1"));
+        assert!(!payload.rides.contains_key("route-1"));
+    }
+
+    /// Scenario: an unuploaded phone recording with an edit, and a Garmin
+    /// original with a label.
+    ///
+    /// Expected behaviour: the phone ride's entry holds its phone holder, the
+    /// Garmin ride's its Garmin id; a holder the source stopped serving still
+    /// travels.
+    #[test]
+    fn a_phone_recording_and_a_garmin_original_name_their_holders() {
+        let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
+        stored_ride(
+            &engine,
+            "phone-1",
+            1_773_510_000,
+            &[("phone", "", "device-a")],
+        );
+        stored_ride(
+            &engine,
+            "garmin-424242",
+            1_773_520_000,
+            &[("garmin", "g-1", "424242")],
+        );
+        crate::persistence::ride_sources::depart(&engine.db, "garmin", "g-1", "424242", 99)
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "UPDATE activity_edits SET name = 'Hill reps', edited_at = 5 WHERE activity_id = 'phone-1'",
+                [],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT OR IGNORE INTO activity_edits (activity_id, name, edited_at)
+                 VALUES ('phone-1', 'Hill reps', 5)",
+                [],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_labels (activity_id, label, label_key, added_at)
+                 VALUES ('garmin-424242', 'Race', 'race', 1)",
+                [],
+            )
+            .unwrap();
+        let payload = collect_record_payload(&engine.db).unwrap();
+        assert_eq!(
+            payload.rides["phone-1"].holders,
+            vec![holder("phone", "", "device-a")]
+        );
+        assert_eq!(
+            payload.rides["garmin-424242"].holders,
+            vec![holder("garmin", "g-1", "424242")]
+        );
+    }
+
+    /// Scenario: a record from before rides were carried, and a library with
+    /// no ride tables.
+    ///
+    /// Expected behaviour: the old record parses with no entries and the
+    /// field is left out of what the writer emits when empty.
+    #[test]
+    fn a_record_without_rides_parses_and_writes_none() {
+        let old = serde_json::json!({"version": 1, "entries": []});
+        let parsed: super::RecordPayload = serde_json::from_value(old).unwrap();
+        assert!(parsed.rides.is_empty());
+        let payload = collect_record_payload(&fixture()).unwrap();
+        assert!(payload.rides.is_empty());
+        assert!(
+            !serde_json::to_string(&payload)
+                .unwrap()
+                .contains("\"rides\"")
+        );
+    }
+
     #[test]
     fn a_real_value_comes_back_bit_for_bit_through_a_record_zip() {
         let dir = tempfile::tempdir().unwrap();
@@ -2707,8 +3246,10 @@ mod tests {
                 row("athlete_thresholds", "value", threshold),
             ],
             upstream_ids: Default::default(),
+            rides: Default::default(),
             written_at: None,
             left_out: Vec::new(),
+            shown_sections: None,
         };
         write_record_zip(&payload, path.to_str().unwrap()).unwrap();
         let read = read_record_zip(path.to_str().unwrap()).unwrap();
@@ -2846,8 +3387,10 @@ mod tests {
             athlete_id: None,
             entries,
             upstream_ids: Default::default(),
+            rides: Default::default(),
             written_at: None,
             left_out: Vec::new(),
+            shown_sections: None,
         };
         engine.restore_record_payload(payload).unwrap();
         let restored = Connection::open(&target).unwrap();
@@ -2877,8 +3420,10 @@ mod tests {
                 ground: None,
             }],
             upstream_ids: Default::default(),
+            rides: Default::default(),
             written_at: None,
             left_out: Vec::new(),
+            shown_sections: None,
         };
         assert!(write_record_zip(&payload, path.to_str().unwrap()).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"prior");

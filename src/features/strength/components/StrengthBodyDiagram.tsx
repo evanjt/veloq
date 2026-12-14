@@ -192,7 +192,7 @@ export const StrengthBodyDiagram = React.memo(function StrengthBodyDiagram({
                           { backgroundColor: step.fill },
                         ]}
                       />
-                      <Text
+                      <FitText
                         testID={`strength-legend-label-${i}`}
                         style={[
                           chartStyles.chartLabel,
@@ -201,7 +201,7 @@ export const StrengthBodyDiagram = React.memo(function StrengthBodyDiagram({
                         ]}
                       >
                         {step.label}
-                      </Text>
+                      </FitText>
                     </View>
                   ))}
                 </View>
@@ -314,9 +314,7 @@ const styles = StyleSheet.create({
   },
   // A scale figure is a figure, so it draws at the metric role and not below the title over it.
   legendFigure: {
-    fontSize: typography.metricValue.fontSize,
-    lineHeight: typography.metricValue.lineHeight,
-    fontWeight: typography.metricValue.fontWeight,
+    ...typography.metricValue,
   },
   legendSwatch: {
     alignSelf: 'stretch',

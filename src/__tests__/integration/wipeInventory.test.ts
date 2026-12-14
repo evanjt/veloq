@@ -16,7 +16,7 @@ import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import {
   readInsightFingerprint,
   writeInsightFingerprint,
-} from '@/features/insights/lib/fingerprintStore';
+} from '@/features/insights/lib/insightFingerprint';
 import { useInsightsStore } from '@/features/insights/store';
 import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
 import { getWebdavConfig, setWebdavConfig } from '@/features/settings/lib/autobackup/webdavConfig';
@@ -199,6 +199,10 @@ const mockEngine = {
 
 const mockAsyncStorage = new Map<string, string>();
 
+const FILES_ONLY = { intervals: false, garmin: false };
+const INTERVALS = { intervals: true, garmin: false };
+const GARMIN_ONLY = { intervals: false, garmin: true };
+
 afterAll(settleVariants);
 
 describe('wipeInventory', () => {
@@ -252,6 +256,52 @@ describe('wipeInventory', () => {
       const listed = [...wipeLines('returns'), ...wipeLines('deleted'), ...wipeLines('kept')];
       expect(listed.sort()).toEqual(Object.keys(WIPE_INVENTORY).sort());
     });
+
+    describe('the fate of activities, wellness and sections follows the library sources', () => {
+      const sourced = ['activities', 'wellness', 'detectedSections'];
+
+      it('deletes them for good from a files library', () => {
+        expect(wipeLines('deleted', FILES_ONLY)).toEqual(expect.arrayContaining(sourced));
+        expect(wipeLines('returns', FILES_ONLY)).toEqual([]);
+      });
+
+      it('brings them back while intervals.icu is connected', () => {
+        expect(wipeLines('returns', INTERVALS)).toEqual(sourced);
+      });
+
+      it('brings them back for a Garmin-only library, once its key is entered again', () => {
+        expect(wipeLines('returns', GARMIN_ONLY)).toEqual(sourced);
+      });
+
+      it('deletes them for good when the library has no source at all', () => {
+        expect(wipeLines('deleted', { intervals: false, garmin: false })).toEqual(
+          expect.arrayContaining(sourced)
+        );
+      });
+
+      it('leaves every other line under its own fate whatever the sources', () => {
+        expect(wipeLines('deleted', FILES_ONLY)).toEqual(
+          expect.arrayContaining(['localBackups', 'garminKey', 'importedActivities'])
+        );
+        expect(wipeLines('kept', FILES_ONLY)).toEqual(['recordings']);
+      });
+
+      it('gives every line exactly one fate for a files library', () => {
+        const listed = [
+          ...wipeLines('returns', FILES_ONLY),
+          ...wipeLines('deleted', FILES_ONLY),
+          ...wipeLines('kept', FILES_ONLY),
+        ];
+        expect(listed.sort()).toEqual(Object.keys(WIPE_INVENTORY).sort());
+      });
+
+      it('names a Garmin-only library activities as returning with the key, and a files library as phone-only', () => {
+        const t = translator('en-GB');
+        expect(wipeLineText('activities', t, GARMIN_ONLY)).toMatch(/Garmin key/);
+        expect(wipeLineText('activities', t, FILES_ONLY)).toMatch(/only on this phone/);
+        expect(wipeLineText('activities', t, INTERVALS)).toMatch(/synced from your account/);
+      });
+    });
   });
 
   describe('the confirm message', () => {
@@ -285,6 +335,16 @@ describe('wipeInventory', () => {
       expect(returns).not.toMatch(/[Ii]mported/);
     });
 
+    it('lists a files library activities as deleted for good, never as synced from an account', () => {
+      const filesMessage = wipeConfirmMessage(t, FILES_ONLY);
+      const deleted = listUnder(filesMessage, t('alerts.wipeList.deleted')).join('\n');
+      const returns = listUnder(filesMessage, t('alerts.wipeList.returns')).join('\n');
+
+      expect(deleted).toMatch(/only on this phone/);
+      expect(returns).toBe('');
+      expect(filesMessage).not.toMatch(/synced from your account/);
+    });
+
     it('no longer says that everything is synced again', () => {
       const returns = listUnder(message, t('alerts.wipeList.returns')).join('\n');
 
@@ -296,13 +356,18 @@ describe('wipeInventory', () => {
 
     it.each(locales)('%s shows every line under its fate, each in its own words', (locale) => {
       const tl = translator(locale);
-      const built = wipeConfirmMessage(tl);
 
-      for (const fate of ['returns', 'deleted', 'kept'] as const) {
-        const lines = wipeLines(fate).map((line) => `• ${wipeLineText(line, tl)}`);
-        expect(listUnder(built, tl(`alerts.wipeList.${fate}`))).toEqual(lines);
+      for (const sources of [undefined, INTERVALS, GARMIN_ONLY, FILES_ONLY]) {
+        const built = wipeConfirmMessage(tl, sources);
+
+        for (const fate of ['returns', 'deleted', 'kept'] as const) {
+          const lines = wipeLines(fate, sources).map(
+            (line) => `• ${wipeLineText(line, tl, sources)}`
+          );
+          expect(listUnder(built, tl(`alerts.wipeList.${fate}`))).toEqual(lines);
+        }
+        expect(built).not.toMatch(/alerts\./);
       }
-      expect(built).not.toMatch(/alerts\./);
     });
   });
 });

@@ -409,6 +409,60 @@ describe('the map pages in a headless Chromium', () => {
     PAGE_TIMEOUT_MS
   );
 
+  describe('the sight lines a 3D camera is chosen by', () => {
+    // The renderer's terrain query works out every tile covering the view on each call to choose
+    // the zoom it reads at, so the sight lines read the DEM at the zoom one query chose. That
+    // reaches past the renderer's public surface, so a bump that changes it fails here rather than
+    // choosing cameras from wrong heights or at the old cost.
+    it(
+      'reads the heights the terrain query answers, working out the covering tiles once',
+      async () => {
+        const page = await openSurface(browser);
+        try {
+          await page.evaluate(
+            `window.__terrainOn(${JSON.stringify(terrain3DSource())}, 'terrain on')`
+          );
+          const read = await page.evaluate<{ sight: number[]; query: number[]; coverings: number }>(
+            `(function() {
+              var map = window.map;
+              var coords = ${JSON.stringify(ROUTE)};
+              var terrain = map.terrain;
+              var cover = terrain.getElevationForLngLat;
+              var coverings = 0;
+              terrain.getElevationForLngLat = function() {
+                coverings++;
+                return cover.apply(terrain, arguments);
+              };
+              var sight;
+              try {
+                var c = map.getCenter();
+                var camera = { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: 0, pitch: 60 };
+                sight = window._veloqRouteSight(map, coords[0], coords);
+                sight.seen(camera, coords.length);
+                sight.seen(Object.assign({}, camera, { bearing: 180 }), coords.length);
+              } finally {
+                delete terrain.getElevationForLngLat;
+              }
+              return {
+                sight: coords.map(function(p) { return sight.height(p[0], p[1]); }),
+                query: coords.map(function(p) { return map.queryTerrainElevation(p); }),
+                coverings: coverings,
+              };
+            })()`
+          );
+
+          expect(read.coverings).toBe(1);
+          expect(read.query.every((h) => typeof h === 'number' && h !== 0)).toBe(true);
+          expect(read.sight).toEqual(read.query);
+          expect(page.errors()).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      },
+      PAGE_TIMEOUT_MS
+    );
+  });
+
   describe('the opening camera over terrain', () => {
     // The pick is replaced by one that records its call and answers with a turned camera,
     // so the page's decision to ask, and what it does with the answer, is what is measured.

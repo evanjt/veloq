@@ -15,7 +15,6 @@ import {
   verdictColor,
 } from '@/theme';
 import { Row } from '@/shared/ui/Row';
-import { Badge } from '@/shared/ui/Badge';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import type { Insight } from '@/types';
 import { InsightRowTrend, rowTrendHistory } from './InsightRowTrend';
@@ -43,7 +42,7 @@ const ROW_HEIGHT = layout.minTapTarget;
 /**
  * One insight in the list, as one row: its one icon, the category's in the
  * colour of its tone or the trophy for a record, the sentence at most two
- * lines at one type size, the experimental badge and the new dot, a small
+ * lines at one type size, the new dot, a small
  * trend for the types whose shape answers the card, and the chevron. The whole
  * row opens the sheet, which holds the full history labelled.
  */
@@ -71,8 +70,7 @@ export const InsightListCard = React.memo(function InsightListCard({
       accessibilityLabel={composeAccessibilityLabel(
         insight.line,
         toneKey ? t(toneKey) : null,
-        insight.isNew && t('a11y.isNew'),
-        insight.experimental && t('common.experimental')
+        insight.isNew && t('a11y.isNew')
       )}
       testID={`insight-card-${insight.id}`}
     >
@@ -93,15 +91,6 @@ export const InsightListCard = React.memo(function InsightListCard({
           >
             {insight.line}
           </Text>
-          {insight.experimental ? (
-            <Badge
-              testID="insight-experimental"
-              tone="neutral"
-              size="sm"
-              text={t('common.experimental')}
-              isDark={isDark}
-            />
-          ) : null}
           {insight.isNew ? (
             <View style={[styles.newDot, { backgroundColor: palette.actionPrimary }]} />
           ) : null}

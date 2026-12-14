@@ -444,7 +444,12 @@ describe('label edits', () => {
     return calls[0] as [
       string,
       object,
-      { notice: string; invalidates: string[]; undo: (p: unknown, r: unknown) => unknown },
+      {
+        notice: string;
+        noticeValues?: object;
+        invalidates: string[];
+        undo: (p: unknown, r: unknown) => unknown;
+      },
     ];
   };
 
@@ -559,6 +564,20 @@ describe('label edits', () => {
       params: { activityIds: ['a1', 'a4'], add: ['gravel'], remove: [] },
     });
     expect(options.undo({}, { activityIds: [] })).toBeNull();
+  });
+
+  it('names the label and the count in each label notice', async () => {
+    const labelled = await sent({
+      kind: 'labels',
+      activityIds: ['a1', 'a2', 'a3'],
+      add: ['gravel'],
+      remove: [],
+    });
+    expect(labelled[2].noticeValues).toEqual({ count: 3 });
+    const renamed = await sent({ kind: 'renameLabel', from: 'a', to: 'b', merges: false });
+    expect(renamed[2].noticeValues).toEqual({ from: 'a', to: 'b' });
+    const removed = await sent({ kind: 'removeLabel', label: 'gravel', count: 4 });
+    expect(removed[2].noticeValues).toEqual({ label: 'gravel', count: 4 });
   });
 
   it('lists every label write in the policy table', () => {

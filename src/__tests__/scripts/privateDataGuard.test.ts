@@ -313,7 +313,8 @@ describe('the gates', () => {
       encoding: 'utf8',
     });
 
-  vaultIt.each(['commit', 'land', 'all'])('run the whole-tree mode in the %s set', (set) => {
+  // There is no land set: the canary's guards lane runs the commit set, so the commit case covers it.
+  vaultIt.each(['commit', 'all'])('run the whole-tree mode in the %s set', (set) => {
     const guards = JSON.parse(listed(set)) as { cmd: string[] }[];
     expect(guards.map((g) => g.cmd.join(' '))).toContain(
       'bash scripts/check-no-private-data.sh --all'

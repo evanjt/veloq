@@ -169,6 +169,8 @@ const acceptPrivacy = jest.fn();
 
 let alertSpy: jest.SpyInstance;
 
+const realSetEnabled = useNotificationPreferences.getState().setEnabled;
+
 function givenFirstRun() {
   useNotificationPreferences.setState({
     enabled: false,
@@ -708,6 +710,90 @@ vaultDescribe('sourceScreens', () => {
   });
 });
 
+describe('local notifications without a push token', () => {
+  beforeAll(() => {
+    useVariant('@/shared/app', 1);
+    useVariant('@/shared/app/AuthStore', 2);
+    useVariant('expo-notifications', 2);
+    useVariant('@/shared/storage', 0);
+    useVariant('@/shared/native/engineStatus', 0);
+    useVariant('veloqrs', 0);
+    useVariant('@/shared/app/TopSafeAreaContext', 1);
+    useVariant('@tanstack/react-query', 1);
+  });
+
+  /**
+   * Scenario: a library fed by a Garmin pull announces a ride from the device
+   * alone, with no intervals.icu push. A files library receives nothing in the
+   * background.
+   *
+   * Expected behaviour: the Garmin switch is enabled and turns on with no token
+   * registered and no server privacy notice; the files switch stays disabled
+   * and says why; an OAuth session still registers a token.
+   */
+
+  beforeEach(() => {
+    useNotificationPreferences.setState({
+      enabled: false,
+      privacyAccepted: false,
+      isLoaded: true,
+      setEnabled: realSetEnabled,
+    } as never);
+    mockGetPermissions.mockReset().mockResolvedValue({ status: 'undetermined', canAskAgain: true });
+    mockRequestPermissions.mockReset().mockResolvedValue({ status: 'granted', canAskAgain: true });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('turns the Garmin switch on without registering a token or asking for server consent', async () => {
+    const registration = require('@/features/settings/lib/notifications/pushTokenRegistration');
+    const register = jest.spyOn(registration, 'registerPushToken').mockResolvedValue(true);
+    useAuthStore.setState({ authMethod: 'garmin', isDemoMode: false, athleteId: 'g1' });
+    const { getByTestId } = await render(<NotificationSection />);
+    expect(getByTestId('settings-notifications-toggle')).toBeEnabled();
+
+    await act(async () => {
+      fireEvent(getByTestId('settings-notifications-toggle'), 'valueChange', true);
+    });
+    await flush();
+
+    expect(useNotificationPreferences.getState().enabled).toBe(true);
+    expect(register).not.toHaveBeenCalled();
+  });
+
+  it('leaves the files switch disabled and says alerts come with a source that sends rides', async () => {
+    useAuthStore.setState({ authMethod: 'files', isDemoMode: false, athleteId: null });
+    const { getByTestId } = await render(<NotificationSection />);
+
+    expect(getByTestId('settings-notifications-toggle')).toBeDisabled();
+    expect(getByTestId('settings-notifications-unavailable')).toBeTruthy();
+    expect(
+      notificationAvailability({
+        source: sourceFor({ authMethod: 'files' }),
+        enabled: false,
+        intervalsOrigin: false,
+      }).notice
+    ).toBe('notifications.settings.requiresRideSource');
+  });
+
+  it('still registers a token for an OAuth session', async () => {
+    const registration = require('@/features/settings/lib/notifications/pushTokenRegistration');
+    const register = jest.spyOn(registration, 'registerPushToken').mockResolvedValue(true);
+    useNotificationPreferences.setState({ privacyAccepted: true });
+    useAuthStore.setState({ authMethod: 'oauth', isDemoMode: false, athleteId: 'i1' });
+    const { getByTestId } = await render(<NotificationSection />);
+
+    await act(async () => {
+      fireEvent(getByTestId('settings-notifications-toggle'), 'valueChange', true);
+    });
+    await flush();
+
+    expect(register).toHaveBeenCalledWith('i1');
+  });
+});
+
 vaultDescribe('notificationAvailability', () => {
   /**
    * Scenario: the settings card asks whether push is possible for the source it
@@ -759,7 +845,7 @@ vaultDescribe('notificationAvailability', () => {
   vaultIt('says a library with no intervals.icu account needs one to be connected', () => {
     expect(
       notificationAvailability({
-        source: sourceFor({ authMethod: 'garmin' }),
+        source: sourceFor({ authMethod: 'apiKey' }),
         enabled: false,
         intervalsOrigin: false,
       })

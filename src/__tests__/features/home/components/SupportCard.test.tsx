@@ -469,8 +469,16 @@ vaultDescribe('SupportCard', () => {
         return StyleSheet.flatten(screen.getByTestId('support-card-actions').props.style);
       }
 
-      it('stacks the three actions when a third of the row cannot hold a word', async () => {
-        expect((await layoutOf(240)).flexDirection).toBeUndefined();
+      it('wraps the three actions at their own widths when a third of the row cannot hold a word', async () => {
+        const style = await layoutOf(240);
+        expect(style.flexDirection).toBe('row');
+        expect(style.flexWrap).toBe('wrap');
+      });
+
+      it('stacks the three actions when the whole row cannot hold a word', async () => {
+        const style = await layoutOf(WORD_WIDTH / 2);
+        expect(style.flexDirection).toBeUndefined();
+        expect(style.flexWrap).toBeUndefined();
       });
 
       it('sets them side by side when every share holds its word', async () => {

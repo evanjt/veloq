@@ -76,13 +76,12 @@ it('adopts a library with its own id and no athlete id without a prompt', async 
   expect(accountChange.settleBeforeNamingLibrary).toHaveBeenCalled();
 });
 
-it('still asks before another athlete replaces a library that has its own id', async () => {
+it('keeps a library that has its own id, without a prompt, when another athlete signs in', async () => {
   jest.mocked(accountChange.getLibraryId).mockResolvedValue('library-1');
   jest.mocked(accountChange.getCachedAthleteId).mockResolvedValue('i-a');
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  void resolveLoginLibrary('i-b');
-  await new Promise(process.nextTick);
-  expect(alert).toHaveBeenCalled();
+  const alert = jest.spyOn(Alert, 'alert');
+  expect(await resolveLoginLibrary('i-b')).toBe('keep');
+  expect(alert).not.toHaveBeenCalled();
 });
 
 it('keeps the same account without a prompt', async () => {
@@ -99,12 +98,18 @@ it('keeps a Garmin-only library without a prompt when an intervals.icu athlete s
   expect(alert).not.toHaveBeenCalled();
 });
 
-it('still asks before one intervals.icu athlete replaces another', async () => {
+it('keeps the library of one intervals.icu athlete when another signs in, and never wipes', async () => {
   jest.mocked(accountChange.getCachedAthleteId).mockResolvedValue('i-a');
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  void resolveLoginLibrary('i-b');
-  await new Promise(process.nextTick);
-  expect(alert).toHaveBeenCalled();
+  const alert = jest.spyOn(Alert, 'alert');
+  expect(await resolveLoginLibrary('i-b')).toBe('keep');
+  expect(alert).not.toHaveBeenCalled();
+});
+
+it('still clears leftover demo fixtures without asking when a real athlete signs in', async () => {
+  jest.mocked(accountChange.getCachedAthleteId).mockResolvedValue('demo');
+  const alert = jest.spyOn(Alert, 'alert');
+  expect(await resolveLoginLibrary('i-b')).toBe('wipe');
+  expect(alert).not.toHaveBeenCalled();
 });
 
 it('does not name an unnamed library for the incoming athlete when settlement fails', async () => {

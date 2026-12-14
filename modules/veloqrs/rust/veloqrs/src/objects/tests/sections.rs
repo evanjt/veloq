@@ -140,3 +140,36 @@ fn test_get_sections_empty_filter_ignores_unstored_catalogue_entry() {
         "the pooled list only shows stored catalogue entries"
     );
 }
+
+/// The pooled and within-sport scores stored for `section_id`.
+fn stored_rank(section_id: &str) -> (Option<f64>, Option<f64>) {
+    with_reader(|conn| {
+        conn.query_row(
+            "SELECT rank_score, sport_rank_score FROM sections WHERE id = ?1",
+            [section_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("the section is stored")
+    })
+    .expect("reader")
+}
+
+/// Scenario: the athlete cuts a section by hand, and nothing else is written
+/// after it, so no detect runs to rank the catalogue.
+///
+/// Expected behaviour: once the cut returns the new section carries both
+/// scores, so a list ordered by rank places it among the other sections
+/// rather than after every one of them.
+#[test]
+fn a_section_cut_by_hand_is_ranked_once_the_cut_returns() {
+    let _guard = serial_global_state();
+    let _tmp = seeded_global_engine();
+    let id = SectionManager::new()
+        .create("Ride".into(), None, "a0".into(), 0, 7)
+        .unwrap();
+    let (pooled, sport) = stored_rank(&id);
+    assert!(
+        pooled.is_some() && sport.is_some(),
+        "the cut left the section unranked: {pooled:?}, {sport:?}"
+    );
+}

@@ -1033,11 +1033,12 @@ fn seed_file_and_synced_rides(db_str: &str) {
         .unwrap();
     }
     conn.execute(
-        "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+        "INSERT OR IGNORE INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
          VALUES (?1, 'intervals', ?1, 0)",
         [SYNCED_RIDE],
     )
     .unwrap();
+    crate::fixture_support::hold_synced_rows_for_intervals(&conn);
 }
 
 fn rows_for(conn: &rusqlite::Connection, table: &str, id: &str) -> i64 {
@@ -1275,6 +1276,13 @@ fn a_released_library_quarantined_keeps_its_recorded_ride() {
         ))
         .unwrap();
     }
+    // A signed-in 0.4.0 library names its athlete in the settings, which is
+    // how the upgrade knows intervals.icu is connected.
+    conn.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES ('__athlete_id', 'i12345')",
+        [],
+    )
+    .unwrap();
     drop(conn);
 
     take_quarantine_report();

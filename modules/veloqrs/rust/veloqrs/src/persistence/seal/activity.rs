@@ -1,0 +1,221 @@
+//! The activity object: the rows of the activity scope among the tables a
+//! record names, sealed as one object per library under the data key alone.
+//!
+//! The record every run writes holds the metadata scope only, and on iOS it is
+//! the one object that may reach the platform's cloud. What was measured
+//! during an activity and exists on no server (the recorded strength sessions,
+//! their sets and their heart rate) travels here instead, beside the packs,
+//! so it goes only where the rides go. Which rows travel is read from the
+//! scope declaration (`tables.rs`) by `record_backup::collect_activity_payload`.
+//!
+//! The plaintext is the record zip a record backup seals, so a restore places
+//! the rows through the record restore, after the record. The object is named
+//! by key id (`pack::activity_name`) and listed in the manifest. A run seals it
+//! again only when the rows it would hold, or the key, are not what the last
+//! run recorded, and seals none for a library that holds no such row.
+
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+
+use super::layout::KEY_ID_LEN;
+use super::pack::{ManifestObject, PackError, activity_name, require_kind, seal_bare};
+use super::pack_run::{StagedObject, stage};
+use super::{Dek, Kind, Randomness, Sealing, open_with_dek};
+use crate::persistence::export::held_read;
+use crate::persistence::record_backup::{
+    RecordPayload, collect_activity_payload, read_record_archive, record_zip_bytes,
+};
+use crate::persistence::suspension;
+use crate::remote::digest::Sha256Stream;
+
+/// The setting the last run's object is recorded under: its key id, the digest
+/// of the rows it holds and its length.
+pub const ACTIVITY_STATE_KEY: &str = "__activity_object";
+
+/// The activity rows of the library, or `None` when it holds none.
+///
+/// # Errors
+///
+/// Fails when the library cannot be read.
+pub(crate) fn activity_rows(conn: &Connection) -> Result<Option<RecordPayload>, String> {
+    let payload = collect_activity_payload(conn)?;
+    Ok((!payload.entries.is_empty()).then_some(payload))
+}
+
+/// Seal the activity rows.
+///
+/// # Errors
+///
+/// Fails when the rows cannot be written or sealed.
+pub(crate) fn write_activity(
+    payload: &RecordPayload,
+    sealing: &Sealing,
+    rng: &mut dyn Randomness,
+) -> Result<Vec<u8>, String> {
+    seal_bare(&record_zip_bytes(payload)?, Kind::Activity, sealing, rng).map_err(|e| e.to_string())
+}
+
+/// Open an activity object under the data key.
+///
+/// # Errors
+///
+/// Fails when the bytes are not an activity object, the key does not
+/// authenticate them, or the rows inside are not a record this build reads.
+pub(crate) fn read_activity(bytes: &[u8], dek: &Dek) -> Result<RecordPayload, String> {
+    require_kind(bytes, Kind::Activity).map_err(|e| e.to_string())?;
+    let opened = open_with_dek(bytes, dek.clone()).map_err(|e| PackError::from(e).to_string())?;
+    let archive = zip::ZipArchive::new(Cursor::new(opened.plaintext)).map_err(|e| e.to_string())?;
+    read_record_archive(archive, true)
+}
+
+/// What the last run sealed, as the state setting holds it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct State {
+    key_id: String,
+    digest: String,
+    bytes: u64,
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn key_id_of(text: &str) -> Option<[u8; KEY_ID_LEN]> {
+    if text.len() != KEY_ID_LEN * 2 {
+        return None;
+    }
+    let mut out = [0u8; KEY_ID_LEN];
+    for (i, byte) in out.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(text.get(i * 2..i * 2 + 2)?, 16).ok()?;
+    }
+    Some(out)
+}
+
+fn read_state(conn: &Connection) -> Result<Option<State>, String> {
+    let raw = crate::persistence::settings::setting_from(conn, ACTIVITY_STATE_KEY)
+        .map_err(|e| e.to_string())?;
+    // A state this build cannot read is no state: the object is sealed again.
+    Ok(raw.and_then(|raw| serde_json::from_str(&raw).ok()))
+}
+
+/// The digest of what the object holds, apart from when it was written.
+fn digest_of(payload: &RecordPayload) -> Result<String, String> {
+    let mut rows = payload.clone();
+    rows.written_at = None;
+    let mut digest = Sha256Stream::new();
+    digest.update(&serde_json::to_vec(&rows).map_err(|e| e.to_string())?);
+    Ok(hex(&digest.finish()))
+}
+
+/// What a pack run did with the activity object.
+#[derive(Debug, Default)]
+pub(super) struct Staged {
+    /// The object as the manifest lists it, none when the library holds no
+    /// activity rows.
+    pub listed: Option<ManifestObject>,
+    /// The object written this run, none when the rows and key are what the
+    /// last run sealed.
+    pub staged: Option<StagedObject>,
+    /// The object an earlier run listed that this one no longer does.
+    pub removed: Option<String>,
+    /// The state to save once the manifest is staged.
+    state: Option<State>,
+}
+
+/// Seal the activity rows into `staging` when they or the key changed since
+/// the last run. The state is saved by [`save`] once the run's manifest is.
+///
+/// # Errors
+///
+/// Fails when the library cannot be read or the object cannot be sealed or
+/// written.
+pub(super) fn stage_activity(
+    conn: &Connection,
+    staging: &Path,
+    sealing: &Sealing,
+    rng: &mut dyn Randomness,
+    written: &mut Vec<PathBuf>,
+) -> Result<Staged, String> {
+    let previous = held_read(|| read_state(conn))?;
+    let key_id = hex(&sealing.key_id);
+    let removed_of = |listed: bool| {
+        previous
+            .as_ref()
+            .filter(|state| !listed || state.key_id != key_id)
+            .and_then(|state| key_id_of(&state.key_id))
+            .map(|old| activity_name(&old))
+    };
+    let Some(payload) = held_read(|| activity_rows(conn))? else {
+        return Ok(Staged {
+            removed: removed_of(false),
+            ..Staged::default()
+        });
+    };
+    let digest = digest_of(&payload)?;
+    let name = activity_name(&sealing.key_id);
+    if let Some(state) = previous
+        .as_ref()
+        .filter(|state| state.key_id == key_id && state.digest == digest)
+    {
+        return Ok(Staged {
+            listed: Some(ManifestObject {
+                name,
+                bytes: state.bytes,
+            }),
+            ..Staged::default()
+        });
+    }
+    let object = write_activity(&payload, sealing, rng)?;
+    written.push(stage(staging, &name, &object)?);
+    let bytes = object.len() as u64;
+    Ok(Staged {
+        listed: Some(ManifestObject {
+            name: name.clone(),
+            bytes,
+        }),
+        staged: Some(StagedObject {
+            name,
+            bytes: bytes as f64,
+        }),
+        removed: removed_of(true),
+        state: Some(State {
+            key_id,
+            digest,
+            bytes,
+        }),
+    })
+}
+
+/// Save what a run staged as the state the next run compares against. A run
+/// that left the object as it was keeps the state, and one that found no rows
+/// clears it.
+///
+/// # Errors
+///
+/// Fails when the state cannot be written.
+pub(super) fn save(conn: &Connection, staged: &Staged) -> Result<(), String> {
+    if staged.listed.is_some() && staged.state.is_none() {
+        return Ok(());
+    }
+    let _write = suspension::begin_write()
+        .ok_or_else(|| "The backup was refused while the engine is suspended".to_string())?;
+    match &staged.state {
+        Some(state) => {
+            let value = serde_json::to_string(state).map_err(|e| e.to_string())?;
+            crate::persistence::settings::set_settings_on(
+                conn,
+                &[(ACTIVITY_STATE_KEY.to_string(), value)],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+        }
+        None => conn
+            .execute("DELETE FROM settings WHERE key = ?1", [ACTIVITY_STATE_KEY])
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+    }
+}

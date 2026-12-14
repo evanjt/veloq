@@ -8,12 +8,7 @@ import { formatWeight } from '@/shared/format/weight';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { Row, SheetHeader, sheetScrollProps } from '@/shared/ui';
-import {
-  ALL_DATA_FIELDS,
-  CALORIES_ASSUMED_AGE,
-  groupDataFields,
-  useCaloriesWeight,
-} from '@/features/recording';
+import { ALL_DATA_FIELDS, groupDataFields, useCaloriesWeight } from '@/features/recording';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import type { DataFieldType } from '@/types';
 import { goBack } from '@/shared/app/navigation';
@@ -82,7 +77,9 @@ function FieldPickerSheetContent() {
                 </Text>
                 {field === 'calories' ? (
                   <Text style={[styles.rowNote, { color: textSecondary }]}>
-                    {t('recording.caloriesMethod', { age: CALORIES_ASSUMED_AGE })}
+                    {caloriesWeight.ageAssumed
+                      ? t('recording.caloriesMethod', { age: caloriesWeight.ageYears })
+                      : t('recording.caloriesMethodProfileAge')}
                     {caloriesWeight.assumed
                       ? ` ${t('recording.caloriesDefaultWeight', { weight: formatWeight(caloriesWeight.weightKg, isMetric) })}`
                       : null}

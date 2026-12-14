@@ -41,7 +41,12 @@ jest.mock('@/shared/app/NetworkContext', () => ({
 }));
 
 jest.mock('@/shared/native/useSyncHealth', () => ({
-  useSyncHealth: () => ({ lastError: null, lastErrorReason: null, lastSuccessAt: null }),
+  useSyncHealth: () => ({
+    failed: [],
+    pausedUntilMs: null,
+    pausedSource: null,
+    lastSuccessAt: null,
+  }),
 }));
 
 function paddingTop(node: { props: { style?: unknown } }): number {

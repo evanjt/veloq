@@ -464,3 +464,12 @@ export function trail(
   const next = parents[0]?.text ?? title;
   return group && say(group) !== next ? [{ text: say(group), href: null }, ...parents] : parents;
 }
+
+/** The list a detail page returns to: the nearest page above it, at the address it was left at. */
+export function backLink(
+  page: PageInfo,
+  say: (key: ParseKeys) => string
+): { list: string; href: string } | null {
+  const parent = page.parents[page.parents.length - 1];
+  return parent ? { list: say(parent.title), href: parent.href } : null;
+}

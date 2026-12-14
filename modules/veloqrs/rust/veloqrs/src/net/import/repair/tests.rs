@@ -145,6 +145,7 @@ fn series(kind: &str, data: &[Option<f64>]) -> StreamDto {
         kind: kind.to_string(),
         data: data.to_vec(),
         data2: None,
+        lists: None,
     }
 }
 
@@ -176,6 +177,7 @@ fn synced_ride(engine: &PersistentEngine, id: &str) {
             &[series("watts", &samples), series("heartrate", &samples)],
         )
         .unwrap();
+    crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
 }
 
 #[test]
