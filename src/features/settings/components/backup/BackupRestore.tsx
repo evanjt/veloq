@@ -20,7 +20,7 @@ export function BackupRestoreView({ restore }: { restore: BackupRestoreState }) 
   const { isDark } = useTheme();
   const { t } = useTranslation();
   const iconColor = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const labelStyle = [settingsStyles.actionRowText, isDark && settingsStyles.textLight];
+  const labelStyle = [textStyle('body', 'primary', isDark), settingsStyles.actionRowFill];
   const detailStyle = textStyle('caption', 'secondary', isDark);
   const divider = <RowDivider />;
   const {

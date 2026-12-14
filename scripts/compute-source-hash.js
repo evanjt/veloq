@@ -211,7 +211,12 @@ function workingContent(full) {
  */
 function submoduleContent(dir, recorded) {
   if (!existsSync(path.join(dir, '.git'))) return recorded;
-  const head = git(['rev-parse', 'HEAD'], dir).trim();
+  let head;
+  try {
+    head = git(['rev-parse', 'HEAD'], dir).trim();
+  } catch {
+    head = 'unborn';
+  }
   const status = git(['status', '--porcelain', '--untracked-files=all'], dir);
   if (head === recorded && status === '') return recorded;
   const hash = createHash('sha256').update(`submodule\0${head}\0`);
@@ -267,6 +272,8 @@ function computeSourceHash(
     const full = path.join(cwd, file);
     let content;
     if (mode === '160000') content = local ? submoduleContent(full, object) : object;
+    // Git lists an untracked nested repository as one directory entry.
+    else if (file.endsWith('/')) content = Buffer.from(submoduleContent(full, ''));
     else if (local || mode === '120000') content = workingContent(full);
     else content = readFileSync(full);
     if (native && file === 'package-lock.json') content = nativeLockContent(cwd, content);

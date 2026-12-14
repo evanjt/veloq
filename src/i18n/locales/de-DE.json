@@ -70,6 +70,7 @@
       "power": "Durchschnittliche Leistungsabgabe in Watt.",
       "trainingLoad": "Die Trainingsbelastung berechnet intervals.icu aus Leistung, Herzfrequenz oder Tempo, je nach den Daten der Aktivität und deinen Sporteinstellungen. Sie gewichtet die Dauer nach der Intensität relativ zu deiner Schwelle.",
       "trainingLoadVeloq": "Die Trainingsbelastung berechnet Veloq auf dem Telefon aus Leistung, Herzfrequenz oder Tempo, je nach den Daten der Aktivität. Sie gewichtet die Dauer nach der Intensität relativ zu deiner Schwelle.",
+      "loadJudgedByEstimate": "Diese Belastung wurde an einer FTP von {{ftp}} W gemessen, die Veloq aus deinen Fahrten geschätzt hat.",
       "yourForm": "Deine Form (TSB) an diesem Tag. Dies ist ein Tageswert basierend auf deinem Gesamttraining, nicht spezifisch für diese Aktivität. TSB = Fitness (CTL) minus Ermüdung (ATL).",
       "speed": "Durchschnitts- und Höchstgeschwindigkeit, wie intervals.icu sie für diese Aktivität gespeichert hat.",
       "pace": "Durchschnittliche und schnellste Pace, wie intervals.icu sie für diese Aktivität gespeichert hat.",
@@ -2364,6 +2365,7 @@
     "zoneDefaults": "Die Standardzonen von Veloq, die gelten, wenn die Sporteinstellungen keine enthalten, enden bei {{percents}} Prozent der maximalen Herzfrequenz.",
     "holdsFrom": "Gilt ab",
     "holdsFromHint": "Tag als JJJJ-MM-TT. Frühere Fahrten behalten ihren eigenen Wert.",
+    "keepEstimate": "Als eigenen Wert behalten",
     "invalidPace": "Gib Minuten und Sekunden ein, etwa 4:30",
     "invalidDay": "Gib einen Tag als JJJJ-MM-TT ein",
     "zoneEdges": {

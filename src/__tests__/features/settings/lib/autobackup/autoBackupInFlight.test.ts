@@ -94,7 +94,7 @@ jest.mock('@/shared/native/engine', () =>
         engineInstall: () => 1,
         runRecordBackup: async (path: string, scope: number) => {
           mockFiles.set(
-            `file://${path}`,
+            `file://${path.replace(/\.zip$/, '.sealed')}`,
             scope === mockRecordScope.Automatic ? MOCK_AUTOMATIC_ZIP_BYTES : MOCK_ZIP_BYTES
           );
         },
@@ -108,7 +108,10 @@ jest.mock('@/shared/native/engine', () =>
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
         runRecordBackup: async (path: string) => {
-          mockFiles.set(`file://${path}`, MOCK_ZIP_BYTESGoogleDriveBackupCarrier);
+          mockFiles.set(
+            `file://${path.replace(/\.zip$/, '.sealed')}`,
+            MOCK_ZIP_BYTESGoogleDriveBackupCarrier
+          );
         },
       }),
     }),
@@ -455,7 +458,7 @@ async function untilUploading(nth = 1) {
   if (upload.mock.calls.length < nth) throw new Error(`upload ${nth} never started`);
 }
 
-const RECORD_URI = 'file:///docs/veloq-decisions.zip';
+const RECORD_URI = 'file:///docs/veloq-decisions.sealed';
 
 const MOCK_ZIP_BYTES = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 7, 7, 7]);
 
@@ -463,7 +466,7 @@ const MOCK_AUTOMATIC_ZIP_BYTES = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 5, 5]);
 
 const TREE_URI = 'content://com.example.documents/tree/primary%3ATraining';
 
-const RUN_NAME = backupFileName('2026-03-14T06:30:00.000Z');
+const RUN_NAME = backupFileName('2026-03-14T06:30:00.000Z', true);
 
 const IOS_FOLDER_URI = 'file:///private/var/mobile/Library/Mobile%20Documents/Training/';
 
@@ -1096,9 +1099,9 @@ describe('autoBackupInFlight', () => {
         expect([...mockShared.files.keys()]).toEqual([RUN_NAME]);
         expect(mockShared.files.get(RUN_NAME)).toEqual(MOCK_AUTOMATIC_ZIP_BYTES);
         expect(mockNative.writeSharedDocument).toHaveBeenCalledWith(
-          '/docs/veloq-decisions.zip',
+          '/docs/veloq-decisions.sealed',
           RUN_NAME,
-          'application/zip',
+          'application/octet-stream',
           false
         );
         expect([...mockFiles.keys()].filter((uri) => uri.startsWith('file:///cache/'))).toEqual([]);
@@ -1217,7 +1220,7 @@ describe('autoBackupInFlight', () => {
         expect(result.carriers.folder).toEqual({ status: 'written' });
         expect(mockNative.writeToBookmarkedFolder).toHaveBeenCalledWith(
           'Ym9va21hcmstMQ==',
-          '/docs/veloq-decisions.zip',
+          '/docs/veloq-decisions.sealed',
           RUN_NAME,
           false
         );
@@ -1443,7 +1446,7 @@ describe('googleDriveBackupCarrier', () => {
       const files = driveFiles();
       expect(files).toHaveLength(1);
       expect(files[0].parents).toEqual(['appDataFolder']);
-      expect(files[0].name).toMatch(/^veloq-backup-\d{4}-\d{2}-\d{2}-\d{6}\.zip$/);
+      expect(files[0].name).toMatch(/^veloq-backup-\d{4}-\d{2}-\d{2}-\d{6}\.sealed$/);
       expect(files[0].bytes).toEqual(MOCK_ZIP_BYTESGoogleDriveBackupCarrier);
       expect(mockDrive.requests).toContain(`GET /drive/v3/files/${[...mockDrive.files.keys()][0]}`);
       expect(getDestinationLastBackup('googleDrive')).not.toBeNull();
@@ -1533,7 +1536,7 @@ describe('googleDriveBackupCarrier', () => {
       expect(new Date(entries[0].timestamp).getTime()).toBeGreaterThanOrEqual(
         new Date(entries[1].timestamp).getTime()
       );
-      expect(entries[0].id).toMatch(/\.zip$/);
+      expect(entries[0].id).toMatch(/\.sealed$/);
       expect(entries[0].sizeBytes).toBe(MOCK_ZIP_BYTESGoogleDriveBackupCarrier.length);
 
       await googleDriveBackend.download(entries[1].id, 'file:///cache/restore.zip');
@@ -1644,7 +1647,7 @@ describe('googleDriveBackupCarrier', () => {
         const at = new Date(Date.now() - (i + 1) * day);
         const pad = (n: number) => String(n).padStart(2, '0');
         mockDrive.files.set(`old-${i}`, {
-          name: `veloq-backup-${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}-073000.zip`,
+          name: `veloq-backup-${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}-073000.sealed`,
           parents: ['appDataFolder'],
           createdTime: at.toISOString(),
           bytes: MOCK_ZIP_BYTESGoogleDriveBackupCarrier,

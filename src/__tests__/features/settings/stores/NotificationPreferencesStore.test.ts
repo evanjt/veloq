@@ -301,3 +301,25 @@ describe('NotificationPreferencesStore.pendingUnregisterSurvivesSignOut', () => 
     });
   });
 });
+
+describe('parseNotificationPreferences', () => {
+  const {
+    parseNotificationPreferences,
+  } = require('@/features/settings/stores/NotificationPreferencesStore');
+
+  it('fills the category defaults for a stored row without categories', () => {
+    expect(parseNotificationPreferences('{"enabled":true}').categories).toEqual({
+      sectionPr: true,
+      fitnessMilestone: true,
+    });
+  });
+
+  it('returns null for an absent or unparsable row', () => {
+    expect(parseNotificationPreferences(null)).toBeNull();
+    expect(parseNotificationPreferences('{nope')).toBeNull();
+  });
+
+  it('carries an enabled row with no privacy flag as accepted', () => {
+    expect(parseNotificationPreferences('{"enabled":true}').privacyAccepted).toBe(true);
+  });
+});

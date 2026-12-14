@@ -1103,6 +1103,40 @@ mod saved_hr_zones {
 /// Expected behaviour: each bound is converted with the activity's own FTP,
 /// the sentinel leaves the top zone open, and the time in each zone is read
 /// by its id so sweet spot never takes a slot.
+mod estimated_ftp_basis {
+    use super::*;
+
+    fn read(body: &str) -> Option<f64> {
+        let mut engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+        engine
+            .upsert_activity_bodies(&[("a1".into(), 1_700_000_000, body.into())])
+            .expect("body");
+        pooled::activity_detail_data(&engine.db, "a1", 1).estimated_ftp
+    }
+
+    #[test]
+    fn a_ride_scored_against_an_estimate_answers_the_figure() {
+        let body = r#"{"type":"Ride","icu_ftp":212,"veloq_ftp_basis":"estimate"}"#;
+        assert_eq!(read(body), Some(212.0));
+    }
+
+    #[test]
+    fn a_ride_scored_against_a_set_figure_answers_none() {
+        assert_eq!(read(r#"{"type":"Ride","icu_ftp":212}"#), None);
+        assert_eq!(read(r#"{"type":"Ride"}"#), None);
+    }
+
+    #[test]
+    fn an_estimate_mark_without_a_positive_figure_answers_none() {
+        let mark = r#""veloq_ftp_basis":"estimate""#;
+        assert_eq!(read(&format!(r#"{{"type":"Ride",{mark}}}"#)), None);
+        assert_eq!(
+            read(&format!(r#"{{"type":"Ride","icu_ftp":0,{mark}}}"#)),
+            None
+        );
+    }
+}
+
 mod saved_power_zones {
     use super::*;
 

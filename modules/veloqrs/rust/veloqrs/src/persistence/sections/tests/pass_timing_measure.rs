@@ -16,8 +16,7 @@ use std::path::{Path, PathBuf};
 
 use tracematch::sections::{FrequentSection, GROUND_TOL_M};
 use tracematch::{
-    GpsPoint, SectionConfig, SectionEvidenceCache, SectionUpdatePolicy,
-    sections::detect_sections_incremental_dated,
+    DetectInput, GpsPoint, SectionConfig, SectionEvidenceCache, SectionUpdatePolicy, detect_fold,
 };
 
 use crate::persistence::sections::lap_timing::{PassSpan, SectionTiming, is_estimated, time_pass};
@@ -238,17 +237,18 @@ fn fold(c: &Corpus) -> Vec<FrequentSection> {
         .iter()
         .map(|(id, _)| c.seconds.get(id).map_or(&[][..], |s| s.as_slice()))
         .collect();
-    detect_sections_incremental_dated(
+    detect_fold(
         &mut SectionEvidenceCache::new(),
         &[],
-        &c.tracks,
+        &DetectInput::new(&c.tracks, &c.fold_sports)
+            .with_seconds(&seconds)
+            .with_start_epochs(&c.starts),
         &ids,
-        &seconds,
-        &c.fold_sports,
-        &c.starts,
         &SectionConfig::default(),
         &SectionUpdatePolicy::default(),
+        None,
     )
+    .expect("a fold with no observer is never stopped")
     .catalogue
 }
 

@@ -53,7 +53,6 @@ function imported(record: object, rides = { stored: 0, skipped: 0, refused: 0 })
 
 // Mock the route engine
 const mockEngine = {
-  getSectionsByType: jest.fn().mockReturnValue([]),
   getAllSectionNames: jest.fn().mockReturnValue({}),
   // Coordinate-encoded; the `decodeCoords` mock above reads the points back out.
   getGpsTrack: jest.fn().mockReturnValue({ points: [] }),
@@ -276,7 +275,6 @@ beforeEach(() => {
     buttons?.find((button) => button.style === 'destructive')?.onPress?.();
   });
   // Reset engine mocks to defaults
-  mockEngine.getSectionsByType.mockReturnValue([]);
   mockEngine.getAllSectionNames.mockReturnValue({});
   mockEngine.getGpsTrack.mockReturnValue({ points: [] });
   mockEngine.getSetting.mockReturnValue(null);

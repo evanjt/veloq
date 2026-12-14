@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useSheetRequest } from '@/shared/app/sheetRequest';
-import { SheetActions, SheetHeader, TextField } from '@/shared/ui';
+import { Button, SheetActions, SheetHeader, TextField } from '@/shared/ui';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { layout, spacing } from '@/theme';
 import { goBack } from '@/shared/app/navigation';
@@ -23,8 +23,8 @@ function ThresholdEditorContent() {
   // Text left as it opened is the figure already in force, so there is nothing to write.
   const canSave = text !== input.initial && !saving;
 
-  const save = async () => {
-    if (!canSave) return;
+  const save = async (force = false) => {
+    if (!(canSave || (force && !saving))) return;
     setSaving(true);
     const outcome = await input.save(text, day);
     setSaving(false);
@@ -68,6 +68,15 @@ function ThresholdEditorContent() {
           autoFocus
           selectTextOnFocus
         />
+        {input.keepLabel !== undefined && text === input.initial ? (
+          <Button
+            testID="threshold-editor-keep"
+            label={input.keepLabel}
+            variant="primary"
+            disabled={saving}
+            onPress={() => void save(true)}
+          />
+        ) : null}
         {input.initialDay === undefined ? null : (
           <TextField
             testID="threshold-editor-day"

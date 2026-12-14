@@ -3720,6 +3720,18 @@
           "description": "The beat intervals of the stored original's `hrv` messages, in file\norder. A slot the device left unset is None, so a gap stays a gap.\nEmpty when the original holds none, is not a FIT file or is not kept.",
           "unit": "second"
         },
+        "estimatedFtp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The FTP Veloq estimated, when that estimate is what judged this ride's\nload. None when a figure the athlete or a source gave judged it, and\nwhen the ride has none.",
+          "unit": "watt"
+        },
         "syncFailure": {
           "anyOf": [
             {
@@ -3826,6 +3838,7 @@
         "intervalsId",
         "poolSwim",
         "hrvBeatIntervals",
+        "estimatedFtp",
         "syncFailure",
         "heldBack",
         "stub",

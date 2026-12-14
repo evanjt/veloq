@@ -194,6 +194,21 @@ describe('the local identity of a working tree', () => {
     expect(computeSourceHash(root, 'android', { local: true })).not.toBe(initial);
   });
 
+  it('reads an untracked nested repository under a build directory instead of failing', () => {
+    const nested = path.join(root, 'modules/engine/clone');
+    fs.mkdirSync(nested, { recursive: true });
+    fs.writeFileSync(path.join(nested, 'lib.rs'), 'pub fn one() {}');
+    runGit(['init', '--quiet'], nested);
+    runGit(['add', '.'], nested);
+    runGit(['-c', 'user.name=f', '-c', 'user.email=f@f.invalid', 'commit', '-qm', 'one'], nested);
+    const before = computeSourceHash(root, 'android', { local: true });
+
+    fs.writeFileSync(path.join(nested, 'lib.rs'), 'pub fn two() {}');
+    const edited = computeSourceHash(root, 'android', { local: true });
+    expect(edited).not.toBe(before);
+    expect(computeSourceHash(root)).toBe(computeSourceHash(root));
+  });
+
   it('reads a dirty submodule from its working tree and a clean one from its commit', () => {
     const sub = path.join(root, 'modules/engine/core');
     fs.mkdirSync(sub, { recursive: true });

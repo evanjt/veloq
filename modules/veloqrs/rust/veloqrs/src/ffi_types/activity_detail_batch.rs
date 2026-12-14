@@ -128,6 +128,11 @@ pub struct FfiActivityDetailData {
     /// Empty when the original holds none, is not a FIT file or is not kept.
     /// Unit: second.
     pub hrv_beat_intervals: Vec<Option<f64>>,
+    /// The FTP Veloq estimated, when that estimate is what judged this ride's
+    /// load. None when a figure the athlete or a source gave judged it, and
+    /// when the ride has none.
+    /// Unit: watt.
+    pub estimated_ftp: Option<f64>,
     /// The fault the last sync met readying this activity, which the screen
     /// marks with a retry. None when its last readying was clean.
     pub sync_failure: Option<crate::persistence::activity_sync_failures::ActivitySyncFailure>,

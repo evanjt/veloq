@@ -433,6 +433,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     intervalsId: a.id,
     poolSwim: a.sport.family === 'water' && !a.sport.gps ? poolSwim(a) : null,
     hrvBeatIntervals: [],
+    estimatedFtp: null,
     syncFailure: null,
     heldBack: null,
     stub: 'notStub',

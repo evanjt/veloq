@@ -584,6 +584,18 @@ pub(super) fn activity_summary(
     }
 }
 
+/// The FTP Veloq estimated, when that estimate judged the ride the body holds.
+/// The scorer marks a body whose `icu_ftp` it took from an estimate, so a body
+/// without the mark, or with no positive figure, answers `None`.
+pub(crate) fn estimated_ftp(body: Option<&str>) -> Option<f64> {
+    use crate::persistence::fitness::ride_metrics::{FTP_BASIS_ESTIMATE, FTP_BASIS_KEY};
+    let body: serde_json::Value = serde_json::from_str(body?).ok()?;
+    if body.get(FTP_BASIS_KEY)?.as_str()? != FTP_BASIS_ESTIMATE {
+        return None;
+    }
+    positive(body.get("icu_ftp")?.as_f64())
+}
+
 /// The saved activity's power zone bands in watts and the time spent in each,
 /// or `None` when there is no time to show or no bounds to place it in.
 ///

@@ -87,6 +87,8 @@ export interface ActivityDetailBundle {
   ledgerChanges: ActivityLedgerChange[];
   /** The intervals.icu id a web link may name; null when intervals.icu holds no page for it */
   intervalsId: string | null;
+  /** The FTP Veloq estimated when that judged the ride's load; undefined when a set figure did */
+  estimatedFtp: number | undefined;
   /** A pool swim's lengths, rests, SWOLF and per-stroke totals; null for every sport but a pool swim */
   poolSwim: FfiPoolSwim | null;
   /** The fault the last sync met readying this activity; null when its last readying was clean */
@@ -187,6 +189,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       summary: result.summary,
       ledgerChanges: result.ledgerChanges,
       intervalsId: result.intervalsId ?? null,
+      estimatedFtp: result.estimatedFtp,
       poolSwim: result.poolSwim ?? null,
       syncFailure: result.syncFailure ?? null,
       heldBack: result.heldBack ?? null,

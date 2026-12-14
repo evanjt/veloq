@@ -70,6 +70,7 @@
       "power": "Potência média em watts.",
       "trainingLoad": "O intervals.icu calcula a carga de treino a partir da potência, da frequência cardíaca ou do ritmo, conforme os dados da atividade e as suas configurações de esporte. Ela pondera a duração pela intensidade relativa ao seu limiar.",
       "trainingLoadVeloq": "O Veloq calcula a carga de treino no celular a partir da potência, da frequência cardíaca ou do ritmo, conforme os dados da atividade. Ela pondera a duração pela intensidade relativa ao seu limiar.",
+      "loadJudgedByEstimate": "Esta carga foi avaliada com uma FTP de {{ftp}} W que o Veloq estimou a partir dos seus treinos.",
       "yourForm": "Sua Forma (TSB) neste dia. Este é um valor diário baseado no seu treino geral, não específico desta atividade. TSB = Condicionamento (CTL) menos Fadiga (ATL).",
       "speed": "Velocidade média e máxima como o intervals.icu as salvou para esta atividade.",
       "pace": "Ritmo médio e mais rápido como o intervals.icu os salvou para esta atividade.",
@@ -2364,6 +2365,7 @@
     "zoneDefaults": "As zonas padrão do Veloq, usadas quando as configurações do esporte não trazem nenhuma, terminam em {{percents}} por cento da frequência cardíaca máxima.",
     "holdsFrom": "Vale desde",
     "holdsFromHint": "Dia como AAAA-MM-DD. Os treinos anteriores mantêm o próprio valor.",
+    "keepEstimate": "Manter como meu valor",
     "invalidPace": "Digite minutos e segundos, como 4:30",
     "invalidDay": "Digite um dia como AAAA-MM-DD",
     "zoneEdges": {

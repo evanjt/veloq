@@ -1,11 +1,17 @@
 import { FfiThresholdField, FfiThresholdSource, type FfiThresholdFigure } from 'veloqrs';
 import { i18n, initialiseI18n } from '@/i18n';
 import {
-  figureHint,
   fromThresholdDisplay,
   readThresholdEntry,
   toThresholdDisplay,
 } from '@/features/settings/lib/thresholdEntry';
+import {
+  effectiveText,
+  figureHint,
+  figureSource,
+  offersKeep,
+  readFigureEntry,
+} from '@/features/settings/lib/thresholdEditor';
 
 const t = i18n.t.bind(i18n);
 
@@ -131,5 +137,42 @@ describe('figureHint', () => {
       effectiveFrom: '2026-11-01',
     });
     expect(figureHint(t, own, true)).toBe('Set by you, from 2026-11-01');
+  });
+});
+
+/**
+ * Scenario: a figure in force that the athlete did not give, from Veloq's estimate or the
+ * wellness days, shows where it came from, and an estimate can be kept as the athlete's own.
+ */
+describe("a figure that is not the athlete's", () => {
+  const ftp = (source: FfiThresholdSource, value = 212): FfiThresholdFigure => ({
+    field: FfiThresholdField.Ftp,
+    value,
+    source,
+  });
+
+  it('captions an estimate and a wellness figure as such', () => {
+    expect(figureSource(t, ftp(FfiThresholdSource.Estimate))).toBe(
+      "Veloq's estimate from your rides"
+    );
+    expect(figureSource(t, ftp(FfiThresholdSource.Wellness))).toBe('From your wellness days');
+  });
+
+  it('offers to keep an estimate and nothing else', () => {
+    expect(offersKeep(ftp(FfiThresholdSource.Estimate))).toBe(true);
+    expect(offersKeep(ftp(FfiThresholdSource.Wellness))).toBe(false);
+    expect(offersKeep(ftp(FfiThresholdSource.Athlete))).toBe(false);
+    expect(offersKeep({ field: FfiThresholdField.Ftp, source: FfiThresholdSource.Estimate })).toBe(
+      false
+    );
+  });
+
+  it('keeps the estimate by saving the figure the editor opens with', () => {
+    const estimate = ftp(FfiThresholdSource.Estimate);
+    expect(effectiveText(estimate, true)).toBe('212');
+    expect(readFigureEntry(estimate, effectiveText(estimate, true), true)).toEqual({
+      kind: 'set',
+      value: 212,
+    });
   });
 });

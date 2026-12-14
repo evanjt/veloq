@@ -1263,6 +1263,7 @@ pub(crate) fn activity_detail_data_with_key(
         pool_swim: crate::persistence::strength::pooled::pool_swim(conn, activity_id)
             .unwrap_or_default(),
         hrv_beat_intervals: beat_intervals(conn, activity_id),
+        estimated_ftp: super::estimated_ftp(body.as_deref()),
         sync_failure: crate::persistence::activity_sync_failures::of(conn, activity_id)
             .unwrap_or_default(),
         held_back: crate::persistence::activity_held_back::of(conn, activity_id)

@@ -7309,6 +7309,13 @@ export type FfiActivityDetailData = {
    */
   hrvBeatIntervals: Array<number | undefined>;
   /**
+   * The FTP Veloq estimated, when that estimate is what judged this ride's
+   * load. None when a figure the athlete or a source gave judged it, and
+   * when the ride has none.
+   * Unit: watt.
+   */
+  estimatedFtp?: number;
+  /**
    * The fault the last sync met readying this activity, which the screen
    * marks with a retry. None when its last readying was clean.
    */
@@ -7431,6 +7438,7 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
         intervalsId: FfiConverterOptionalString.readFromCursor(c),
         poolSwim: FfiConverterOptionalTypeFfiPoolSwim.readFromCursor(c),
         hrvBeatIntervals: FfiConverterSequenceOptionalFloat64.readFromCursor(c),
+        estimatedFtp: FfiConverterOptionalFloat64.readFromCursor(c),
         syncFailure:
           FfiConverterOptionalTypeFfiActivitySyncFailure.readFromCursor(c),
         heldBack: FfiConverterOptionalTypeFfiActivityHeldBack.readFromCursor(c),
@@ -7511,6 +7519,7 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
         value.hrvBeatIntervals,
         c,
       );
+      FfiConverterOptionalFloat64.writeIntoCursor(value.estimatedFtp, c);
       FfiConverterOptionalTypeFfiActivitySyncFailure.writeIntoCursor(
         value.syncFailure,
         c,
@@ -7587,6 +7596,7 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
         FfiConverterSequenceOptionalFloat64.allocationSize(
           value.hrvBeatIntervals,
         ) +
+        FfiConverterOptionalFloat64.allocationSize(value.estimatedFtp) +
         FfiConverterOptionalTypeFfiActivitySyncFailure.allocationSize(
           value.syncFailure,
         ) +
@@ -69612,15 +69622,6 @@ export interface SectionManagerLike {
    */
   getRetiredMap() /*throws*/ : FfiRetiredMapData;
   /**
-   * The sections a read wants, with the corridor-name overlay applied.
-   *
-   * One call rather than four: the filter narrows by sport, visit floor,
-   * type and activity, and an empty filter is every visible section. The
-   * overlay is applied here, once, so the name an athlete gave a corridor
-   * reads the same on every screen.
-   */
-  getSections(filter: FfiSectionFilter) /*throws*/ : Array<FfiSection>;
-  /**
    * Section summaries for a filter, with the total count beside them.
    *
    * `sort_key` accepts "visits", "distance" and "name"; anything else, and
@@ -70168,38 +70169,6 @@ export class SectionManager
     );
     try {
       return FfiConverterTypeFfiRetiredMapData.lift(__rb);
-    } finally {
-      nativeModule().rustbuffer_free(__rb);
-    }
-  }
-
-  /**
-   * The sections a read wants, with the corridor-name overlay applied.
-   *
-   * One call rather than four: the filter narrows by sport, visit floor,
-   * type and activity, and an empty filter is every visible section. The
-   * overlay is applied here, once, so the name an athlete gave a corridor
-   * reads the same on every screen.
-   */
-  getSections(filter: FfiSectionFilter): Array<FfiSection> /*throws*/ {
-    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
-      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
-        FfiConverterTypeVeloqError,
-      ),
-      /*caller:*/ (callStatus) => {
-        return nativeModule().ubrn_uniffi_veloqrs_fn_method_sectionmanager_get_sections(
-          uniffiTypeSectionManagerObjectFactory.clonePointer(this),
-          FfiConverterTypeFfiSectionFilter.lower(
-            filter,
-            nativeModule().rustbuffer_alloc,
-          ),
-          callStatus,
-        );
-      },
-      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-    );
-    try {
-      return FfiConverterSequenceTypeFfiSection.lift(__rb);
     } finally {
       nativeModule().rustbuffer_free(__rb);
     }
@@ -81808,14 +81777,6 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_sectionmanager_get_retired_map",
-    );
-  }
-  if (
-    nativeModule().ubrn_uniffi_veloqrs_checksum_method_sectionmanager_get_sections() !==
-    20128
-  ) {
-    throw new UniffiInternalError.ApiChecksumMismatch(
-      "uniffi_veloqrs_checksum_method_sectionmanager_get_sections",
     );
   }
   if (

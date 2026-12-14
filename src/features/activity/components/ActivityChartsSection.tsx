@@ -183,6 +183,8 @@ interface ActivityChartsSectionProps {
   heldBack?: FfiActivityHeldBack | null | undefined;
   /** The intervals.icu page the ride has, from the detail screen read; null for none */
   intervalsId?: string | null | undefined;
+  /** The FTP Veloq estimated when that judged the ride's load, from the detail screen read */
+  estimatedFtp?: number | undefined;
   /** The cards and lanes in the athlete's order, from the detail screen read; hidden ones included */
   blocks?: readonly FfiLayoutBlock[] | undefined;
   /** The layout was changed in the editor, so the detail screen reads it again */
@@ -227,6 +229,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   provenance,
   heldBack,
   intervalsId,
+  estimatedFtp,
   blocks = NO_BLOCKS,
   onLayoutChanged,
   transitionSettled,
@@ -663,6 +666,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                     heldBack={heldBack}
                     provenance={provenance}
                     intervalsId={intervalsId}
+                    estimatedFtp={estimatedFtp}
                     shownLanes={statLanesShown}
                   />
                 </ComponentErrorBoundary>

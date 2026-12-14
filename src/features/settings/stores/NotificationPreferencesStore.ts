@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import { getSetting, setSetting } from '@/shared/storage';
 
-const STORAGE_KEY = 'veloq-notification-preferences';
+/** The settings row the preferences are stored under. */
+export const NOTIFICATION_PREFERENCES_KEY = 'veloq-notification-preferences';
+const STORAGE_KEY = NOTIFICATION_PREFERENCES_KEY;
 
 export interface NotificationPreferences {
   /** User has explicitly opted in to push notifications */
@@ -33,6 +35,45 @@ const DEFAULT_PREFERENCES: NotificationPreferences = {
     fitnessMilestone: true,
   },
 };
+
+function storedObject(raw: string | null): Partial<NotificationPreferences> | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed !== null && typeof parsed === 'object'
+      ? (parsed as Partial<NotificationPreferences>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a stored row is the old `enabled` beside `privacyAccepted` false. */
+function consentWasCarried(raw: string | null): boolean {
+  const parsed = storedObject(raw);
+  return parsed !== null && (parsed.enabled ?? false) && parsed.privacyAccepted !== true;
+}
+
+/**
+ * Reads the stored preferences row, filling every field a row from an earlier
+ * release or a backup lacks. An earlier release stored `enabled` beside
+ * `privacyAccepted` false; the athlete turned notifications on and granted the
+ * OS permission, so that answer is the consent. Null when there is no row or it
+ * is not an object.
+ */
+export function parseNotificationPreferences(raw: string | null): NotificationPreferences | null {
+  const parsed = storedObject(raw);
+  if (parsed === null) return null;
+  const enabled = parsed.enabled ?? false;
+  return {
+    enabled,
+    privacyAccepted:
+      (enabled && parsed.privacyAccepted !== true) || (parsed.privacyAccepted ?? false),
+    pendingUnregister: parsed.pendingUnregister ?? false,
+    pendingUnregisterAthleteId: parsed.pendingUnregisterAthleteId ?? null,
+    categories: { ...DEFAULT_PREFERENCES.categories, ...parsed.categories },
+  };
+}
 
 interface NotificationPreferencesState extends NotificationPreferences {
   isLoaded: boolean;
@@ -72,23 +113,14 @@ export const useNotificationPreferences = create<NotificationPreferencesState>((
   initialise: async () => {
     try {
       const stored = await getSetting(STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored) as Partial<NotificationPreferences>;
-        const enabled = parsed.enabled ?? false;
+      const loaded = parseNotificationPreferences(stored);
+      if (loaded) {
+        set({ ...loaded, isLoaded: true });
         // An earlier release stored `enabled` beside `privacyAccepted` false.
         // The athlete turned notifications on and granted the OS permission, so
         // that answer is the consent and is written back rather than asked for
         // again.
-        const carriedConsent = enabled && parsed.privacyAccepted !== true;
-        const loaded: NotificationPreferences = {
-          enabled,
-          privacyAccepted: carriedConsent || (parsed.privacyAccepted ?? false),
-          pendingUnregister: parsed.pendingUnregister ?? false,
-          pendingUnregisterAthleteId: parsed.pendingUnregisterAthleteId ?? null,
-          categories: { ...DEFAULT_PREFERENCES.categories, ...parsed.categories },
-        };
-        set({ ...loaded, isLoaded: true });
-        if (carriedConsent) persist(loaded);
+        if (consentWasCarried(stored)) persist(loaded);
         return;
       }
     } catch {

@@ -21,6 +21,11 @@ export interface ThresholdEditorInput {
   hint: string;
   keyboardType: 'default' | 'decimal-pad' | 'numbers-and-punctuation';
   /**
+   * The label of the action that keeps the figure in force as the athlete's own,
+   * set only for a figure Veloq estimated. It saves `initial` from the day shown.
+   */
+  keepLabel?: string;
+  /**
    * Called with the typed figure and the day it holds from. The sheet closes once
    * it is saved and stays open with the reason when it is not.
    */
@@ -29,6 +34,11 @@ export interface ThresholdEditorInput {
 
 export type ThresholdSaveOutcome =
   { saved: true } | { saved: false; field: 'value' | 'day'; reason: string };
+
+/** Whether the figure in force is Veloq's estimate, which the athlete can keep as their own. */
+export function offersKeep(figure: FfiThresholdFigure): boolean {
+  return figure.source === FfiThresholdSource.Estimate && figure.value != null;
+}
 
 /** Whether a figure is a pace, which the athlete enters as minutes and seconds. */
 export function isPace(field: FfiThresholdField): boolean {
@@ -117,6 +127,28 @@ export function figureSource(t: TFunction, figure: FfiThresholdFigure): string {
     default:
       return '';
   }
+}
+
+/**
+ * The hint under a threshold field whose figure the athlete has not typed in. An
+ * inherited figure shows its value, unit and source, because the field is empty
+ * for it and the number would otherwise show nowhere. The athlete's own figure
+ * shows the day it holds from, since its value is already in the field. A figure
+ * with no value is not set.
+ */
+export function figureHint(
+  t: TFunction,
+  figure: FfiThresholdFigure,
+  isMetric: boolean,
+  swim = false
+): string {
+  if (figure.value == null || figure.source == null) return t('thresholds.notSet');
+  if (figure.source === FfiThresholdSource.Athlete) return figureSource(t, figure);
+  return t('thresholds.inForce', {
+    value: effectiveText(figure, isMetric, swim),
+    unit: fieldUnit(t, figure.field, isMetric, swim),
+    source: figureSource(t, figure),
+  });
 }
 
 /**

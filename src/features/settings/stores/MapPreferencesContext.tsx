@@ -56,23 +56,7 @@ interface MapPreferencesContextValue {
   restoreActivityCamera: (activityId: string, previous: ActivityCameraState) => void;
 }
 
-type MapPreferenceActions = Pick<
-  MapPreferencesContextValue,
-  | 'setDefaultStyle'
-  | 'setSmartFallback'
-  | 'setGlobalMapStyle'
-  | 'setActivityGroupStyle'
-  | 'setTerrain3DMode'
-  | 'setTerrain3DModeGroup'
-  | 'setActivityOverride'
-  | 'clearActivityOverride'
-  | 'captureActivityCamera'
-  | 'restoreActivityCamera'
->;
-
 const MapPreferencesContext = createContext<MapPreferencesContextValue | null>(null);
-// Setters get their own context so a writer does not render on every value change.
-const MapPreferenceActionsContext = createContext<MapPreferenceActions | null>(null);
 
 /**
  * Forget every per-activity override, in each mounted provider and stored.
@@ -98,6 +82,8 @@ export async function reloadMapPreferences(): Promise<void> {
 
 export function MapPreferencesProvider({ children }: { children: ReactNode }) {
   const [preferences, setPreferences] = useState<MapPreferences>(DEFAULT_PREFERENCES);
+  // The newest preferences, so two setters called in one tick each build on the other's result.
+  const latestPreferences = useRef<MapPreferences>(DEFAULT_PREFERENCES);
   const [activityOverrides, setActivityOverrides] = useState<Record<string, ActivityMapOverride>>(
     {}
   );
@@ -121,6 +107,7 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
           // Invalid JSON
         }
       }
+      latestPreferences.current = nextPreferences;
       setPreferences(nextPreferences);
       const valid = savedOverrides ? parseStoredOverrides(savedOverrides) : {};
       setActivityOverrides(valid);
@@ -151,61 +138,53 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
     [loadStored]
   );
 
-  // Set default style - persist inside callback to fix React 18 batching issue
-  const setDefaultStyle = useCallback(
-    async (style: MapStyleChoice) => {
-      setPreferences((prev) => {
-        const newPrefs = { ...prev, defaultStyle: style };
-        savePreferences(newPrefs).catch((error) => {
-          if (__DEV__) {
-            console.warn('[MapPreferences] Failed to persist:', error);
-          }
-        });
-        return newPrefs;
+  // Computes the next preferences from the newest ones, shows them and persists them.
+  const updatePreferences = useCallback(
+    (update: (prev: MapPreferences) => MapPreferences) => {
+      const next = update(latestPreferences.current);
+      latestPreferences.current = next;
+      setPreferences(next);
+      savePreferences(next).catch((error) => {
+        if (__DEV__) {
+          console.warn('[MapPreferences] Failed to persist:', error);
+        }
       });
     },
     [savePreferences]
+  );
+
+  const setDefaultStyle = useCallback(
+    async (style: MapStyleChoice) => {
+      updatePreferences((prev) => ({ ...prev, defaultStyle: style }));
+    },
+    [updatePreferences]
   );
 
   const setSmartFallback = useCallback(
     async (fallback: SmartFallback) => {
-      setPreferences((prev) => {
-        const newPrefs = { ...prev, smartFallback: fallback };
-        savePreferences(newPrefs).catch((error) => {
-          if (__DEV__) {
-            console.warn('[MapPreferences] Failed to persist:', error);
-          }
-        });
-        return newPrefs;
-      });
+      updatePreferences((prev) => ({ ...prev, smartFallback: fallback }));
     },
-    [savePreferences]
+    [updatePreferences]
   );
 
   const setGlobalMapStyle = useCallback(
     async (style: MapStyleChoice | null) => {
-      setPreferences((prev) => {
+      updatePreferences((prev) => {
         const { globalMapStyle: _cleared, ...rest } = prev;
-        const newPrefs: MapPreferences = style === null ? rest : { ...rest, globalMapStyle: style };
-        savePreferences(newPrefs).catch((error) => {
-          if (__DEV__) {
-            console.warn('[MapPreferences] Failed to persist:', error);
-          }
-        });
-        return newPrefs;
+        return style === null ? rest : { ...rest, globalMapStyle: style };
       });
     },
-    [savePreferences]
+    [updatePreferences]
   );
 
   const getGlobalMapStyle = useCallback((): MapStyleChoice => {
     return preferences.globalMapStyle ?? preferences.defaultStyle;
   }, [preferences.globalMapStyle, preferences.defaultStyle]);
 
-  // Set style for a group of activity types (batch update) - persist inside callback
+  // Set style for a group of activity types (batch update)
   const setActivityGroupStyle = useCallback(
     async (activityTypes: ActivityType[], style: MapStyleChoice | null) => {
-      setPreferences((prev) => {
+      updatePreferences((prev) => {
         const newStyles = { ...prev.activityTypeStyles };
         for (const activityType of activityTypes) {
           if (style === null) {
@@ -214,16 +193,10 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
             newStyles[activityType] = style;
           }
         }
-        const newPrefs = { ...prev, activityTypeStyles: newStyles };
-        savePreferences(newPrefs).catch((error) => {
-          if (__DEV__) {
-            console.warn('[MapPreferences] Failed to persist:', error);
-          }
-        });
-        return newPrefs;
+        return { ...prev, activityTypeStyles: newStyles };
       });
     },
-    [savePreferences]
+    [updatePreferences]
   );
 
   // Get style for a specific activity type, with optional per-activity override
@@ -248,35 +221,25 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
   // Set 3D terrain mode - null activityType sets the default
   const setTerrain3DMode = useCallback(
     async (activityType: ActivityType | null, mode: Terrain3DMode) => {
-      setPreferences((prev) => {
-        let newPrefs: MapPreferences;
-        if (activityType === null) {
-          newPrefs = { ...prev, terrain3DMode: mode };
+      updatePreferences((prev) => {
+        if (activityType === null) return { ...prev, terrain3DMode: mode };
+        const newByType = { ...prev.terrain3DModeByType };
+        if (mode === prev.terrain3DMode) {
+          // Remove override if it matches default
+          delete newByType[activityType];
         } else {
-          const newByType = { ...prev.terrain3DModeByType };
-          if (mode === prev.terrain3DMode) {
-            // Remove override if it matches default
-            delete newByType[activityType];
-          } else {
-            newByType[activityType] = mode;
-          }
-          newPrefs = { ...prev, terrain3DModeByType: newByType };
+          newByType[activityType] = mode;
         }
-        savePreferences(newPrefs).catch((error) => {
-          if (__DEV__) {
-            console.warn('[MapPreferences] Failed to persist:', error);
-          }
-        });
-        return newPrefs;
+        return { ...prev, terrain3DModeByType: newByType };
       });
     },
-    [savePreferences]
+    [updatePreferences]
   );
 
   // Set 3D terrain mode for a group of activity types (batch update)
   const setTerrain3DModeGroup = useCallback(
     async (activityTypes: ActivityType[], mode: Terrain3DMode) => {
-      setPreferences((prev) => {
+      updatePreferences((prev) => {
         const newByType = { ...prev.terrain3DModeByType };
         for (const activityType of activityTypes) {
           if (mode === prev.terrain3DMode) {
@@ -285,16 +248,10 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
             newByType[activityType] = mode;
           }
         }
-        const newPrefs: MapPreferences = { ...prev, terrain3DModeByType: newByType };
-        savePreferences(newPrefs).catch((error) => {
-          if (__DEV__) {
-            console.warn('[MapPreferences] Failed to persist:', error);
-          }
-        });
-        return newPrefs;
+        return { ...prev, terrain3DModeByType: newByType };
       });
     },
-    [savePreferences]
+    [updatePreferences]
   );
 
   // Get 3D terrain mode for a specific activity type, with optional per-activity override
@@ -379,52 +336,13 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
     ]
   );
 
-  const actions = useMemo<MapPreferenceActions>(
-    () => ({
-      setDefaultStyle,
-      setSmartFallback,
-      setGlobalMapStyle,
-      setActivityGroupStyle,
-      setTerrain3DMode,
-      setTerrain3DModeGroup,
-      setActivityOverride,
-      clearActivityOverride,
-      captureActivityCamera,
-      restoreActivityCamera,
-    }),
-    [
-      setDefaultStyle,
-      setSmartFallback,
-      setGlobalMapStyle,
-      setActivityGroupStyle,
-      setTerrain3DMode,
-      setTerrain3DModeGroup,
-      setActivityOverride,
-      clearActivityOverride,
-      captureActivityCamera,
-      restoreActivityCamera,
-    ]
-  );
-
-  return (
-    <MapPreferenceActionsContext.Provider value={actions}>
-      <MapPreferencesContext.Provider value={value}>{children}</MapPreferencesContext.Provider>
-    </MapPreferenceActionsContext.Provider>
-  );
+  return <MapPreferencesContext.Provider value={value}>{children}</MapPreferencesContext.Provider>;
 }
 
 export function useMapPreferences(): MapPreferencesContextValue {
   const context = useContext(MapPreferencesContext);
   if (!context) {
     throw new Error('useMapPreferences must be used within a MapPreferencesProvider');
-  }
-  return context;
-}
-
-export function useMapPreferenceActions(): MapPreferenceActions {
-  const context = useContext(MapPreferenceActionsContext);
-  if (!context) {
-    throw new Error('useMapPreferenceActions must be used within a MapPreferencesProvider');
   }
   return context;
 }

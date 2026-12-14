@@ -47,6 +47,8 @@ interface InsightfulStatsProps {
   provenance?: FfiActivityProvenance | null | undefined;
   /** The intervals.icu page the ride has, from the detail screen read; null for none. */
   intervalsId?: string | null | undefined;
+  /** The FTP Veloq estimated when that judged the ride's load, from the detail screen read */
+  estimatedFtp?: number | undefined;
   /** The streams whose lanes are drawn on the chart, whose titles already print their figure. */
   shownLanes?: readonly StatStream[] | undefined;
 }
@@ -67,6 +69,7 @@ export function InsightfulStats({
   heldBack,
   provenance,
   intervalsId,
+  estimatedFtp,
   shownLanes = NO_LANES,
 }: InsightfulStatsProps) {
   const { isDark } = useTheme();
@@ -87,6 +90,7 @@ export function InsightfulStats({
     heldBack,
     provenance,
     intervalsId,
+    estimatedFtp,
   });
 
   const handleStatPress = useCallback(

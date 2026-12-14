@@ -18,13 +18,15 @@ import {
 } from 'veloqrs';
 import { useThresholdsScreen } from '../hooks/useThresholdsScreen';
 import { settingsStyles } from './settingsStyles';
-import { figureHint, fieldUnit } from '../lib/thresholdEntry';
+import { fieldUnit } from '../lib/thresholdEntry';
 import {
   effectiveText,
   figureLabel,
+  figureHint,
   figureSource,
   figureValueText,
   isPace,
+  offersKeep,
   readFigureEntry,
   type ThresholdSaveOutcome,
 } from '../lib/thresholdEditor';
@@ -72,6 +74,7 @@ function FigureRow({ sport, figure, today, save }: FigureRowProps) {
       initialDay: today,
       hint: figureHint(t, figure, isMetric, swim),
       keyboardType: isPace(figure.field) ? 'numbers-and-punctuation' : 'decimal-pad',
+      ...(offersKeep(figure) ? { keepLabel: t('thresholds.keepEstimate') } : {}),
       save: (text, day) => save(figure, text, day),
     });
 

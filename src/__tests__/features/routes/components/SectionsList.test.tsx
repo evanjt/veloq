@@ -1268,7 +1268,6 @@ describe('SectionsList', () => {
             return (...args: unknown[]) => {
               mockCalls.push(name);
               if (name === 'deleteSection') return true;
-              if (name === 'getSectionsByType') return [];
               return args.length ? undefined : null;
             };
           },
@@ -1339,7 +1338,6 @@ describe('SectionsList', () => {
         });
 
         expect(mockCalls).toContain('deleteSection');
-        expect(mockCalls).not.toContain('getSectionsByType');
       });
 
       vaultIt('offers pull to refresh when given a handler, and the pull calls it', async () => {

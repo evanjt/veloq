@@ -7,6 +7,7 @@
 use serde_json::Value;
 
 use tracematch::GpsPoint;
+use tracematch::geo_utils::{LineTie, project_onto_line};
 
 use super::history::KIND_FORMED;
 
@@ -268,7 +269,7 @@ fn split_point<'a>(records: &[&'a Value], line: &[GpsPoint]) -> Option<(&'a Valu
     let mut best: Option<(bool, f64, f64, &'a Value)> = None;
     for record in records {
         let Some(at) = place(record) else { continue };
-        let Some((gap, along)) = project(line, &at) else {
+        let Some((gap, along)) = project_onto_line(line, &at, LineTie::Earliest) else {
             continue;
         };
         if gap > reach_of(record) {
@@ -348,42 +349,6 @@ fn apart(a: &GpsPoint, b: &GpsPoint) -> bool {
 
 fn length(line: &[GpsPoint]) -> f64 {
     tracematch::matching::calculate_route_distance(line)
-}
-
-/// The nearest point of `line` to `at`: its distance from `at` and how far
-/// along the line it lies, both in metres. Planar within a segment, which is
-/// exact enough over the few hundred metres a segment spans.
-fn project(line: &[GpsPoint], at: &GpsPoint) -> Option<(f64, f64)> {
-    const METRES_PER_DEGREE: f64 = 111_194.9;
-    let mut travelled = 0.0;
-    let mut best: Option<(f64, f64)> = None;
-    for pair in line.windows(2) {
-        let (a, b) = (&pair[0], &pair[1]);
-        let lon_scale = a.latitude.to_radians().cos().abs().max(0.01);
-        let (dx, dy) = (
-            (b.longitude - a.longitude) * lon_scale,
-            b.latitude - a.latitude,
-        );
-        let (tx, ty) = (
-            (at.longitude - a.longitude) * lon_scale,
-            at.latitude - a.latitude,
-        );
-        let length_sq = dx * dx + dy * dy;
-        let fraction = if length_sq > 0.0 {
-            ((tx * dx + ty * dy) / length_sq).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let gap = ((tx - fraction * dx).powi(2) + (ty - fraction * dy).powi(2)).sqrt()
-            * METRES_PER_DEGREE;
-        let segment = tracematch::geo_utils::haversine_distance(a, b);
-        let along = travelled + fraction * segment;
-        if best.is_none_or(|(g, _)| gap < g) {
-            best = Some((gap, along));
-        }
-        travelled += segment;
-    }
-    best
 }
 
 /// Fold the record moves a re-cut wrote beside it onto its summary, so the

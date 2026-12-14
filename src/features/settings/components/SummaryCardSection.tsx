@@ -1,6 +1,5 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTheme } from '@/shared/app';
 import { useTranslation } from 'react-i18next';
 import {
@@ -13,11 +12,10 @@ import {
   type HeroMetricId,
 } from '../stores/summaryCardPreferences';
 import { useSummaryCardData, SummaryCard } from '@/features/home';
-import { colors, spacing, themedStyles, typography } from '@/theme';
-import { SwitchRow, ToggleButton, ToggleButtonRow } from '@/shared/ui';
+import { spacing, themedStyles, typography } from '@/theme';
+import { SwitchRow, ToggleButton, ToggleButtonRow, Txt } from '@/shared/ui';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { SubsectionHeader } from './SubsectionHeader';
-import { settingsStyles } from './settingsStyles';
 import { SettingsCard } from './SettingsCard';
 
 const HERO_LABEL_KEYS = {
@@ -109,9 +107,7 @@ export function SummaryCardSection() {
             onValueChange={(value) => setSummaryCardPreferences({ showSparkline: value })}
             testID="settings-summary-card-sparkline-toggle"
           />
-          <Text style={[styles.summaryCardLabel, isDark && settingsStyles.textLight]}>
-            {t('settings.heroMetric')}
-          </Text>
+          <Txt style={styles.summaryCardLabel}>{t('settings.heroMetric')}</Txt>
           <ToggleButtonRow
             value={summaryCard.heroMetric}
             onValueChange={(value) => {
@@ -147,6 +143,5 @@ const makeStyles = () =>
       ...typography.bodySmallBold,
       marginTop: spacing.sm,
       marginBottom: spacing.sm,
-      color: colors.textPrimary,
     },
   });

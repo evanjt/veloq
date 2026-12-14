@@ -70,6 +70,7 @@
       "power": "Gemiddeld vermogen in watt.",
       "trainingLoad": "intervals.icu berekent de trainingsbelasting uit vermogen, hartslag of tempo, afhankelijk van de gegevens van de activiteit en je sportinstellingen. Ze weegt de duur naar de intensiteit ten opzichte van je drempel.",
       "trainingLoadVeloq": "Veloq berekent de trainingsbelasting op de telefoon uit vermogen, hartslag of tempo, afhankelijk van de gegevens van de activiteit. Ze weegt de duur naar de intensiteit ten opzichte van je drempel.",
+      "loadJudgedByEstimate": "Deze belasting is beoordeeld aan de hand van een FTP van {{ftp}} W die Veloq uit je ritten heeft geschat.",
       "yourForm": "Je vorm (TSB) op deze dag. Dit is een dagwaarde gebaseerd op je totale training, niet specifiek voor deze activiteit. TSB = Fitheid (CTL) min Vermoeidheid (ATL).",
       "speed": "Gemiddelde en maximale snelheid zoals intervals.icu ze voor deze activiteit heeft opgeslagen.",
       "pace": "Gemiddeld en snelste tempo zoals intervals.icu ze voor deze activiteit heeft opgeslagen.",
@@ -2364,6 +2365,7 @@
     "zoneDefaults": "De standaardzones van Veloq, die gelden als de sportinstellingen er geen hebben, eindigen bij {{percents}} procent van de maximale hartslag.",
     "holdsFrom": "Geldt vanaf",
     "holdsFromHint": "Dag als JJJJ-MM-DD. Eerdere ritten houden hun eigen waarde.",
+    "keepEstimate": "Bewaren als mijn eigen waarde",
     "invalidPace": "Voer minuten en seconden in, zoals 4:30",
     "invalidDay": "Voer een dag in als JJJJ-MM-DD",
     "zoneEdges": {

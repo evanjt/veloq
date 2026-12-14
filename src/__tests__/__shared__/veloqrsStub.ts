@@ -1036,7 +1036,6 @@ export const sections = {
   getSectionDetailData: jest.fn(),
   getSectionDetailPerformance: jest.fn(),
   loadSectionDetailPerformance: jest.fn(),
-  getSectionsByType: jest.fn(),
   createSectionFromIndices: jest.fn(),
   deleteSection: jest.fn(),
   disableSection: jest.fn(() => false),

@@ -1,6 +1,5 @@
 import React, { useCallback, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
@@ -11,8 +10,7 @@ import { useNotificationPermission } from '@/shared/app/permissions/notification
 import { useLeaveDemo } from '@/shared/app/DemoBanner';
 import { notificationAvailability } from '@/features/settings/lib/notifications/notificationAvailability';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
-import { settingsStyles } from './settingsStyles';
-import { Button, InlineNotice, PermissionNotice, SwitchRow, PressTarget } from '@/shared/ui';
+import { Button, InlineNotice, PermissionNotice, SwitchRow, PressTarget, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { confirmAction } from '@/shared/ui/dialog';
 import { openExternal } from '@/shared/app/openExternal';
@@ -217,9 +215,9 @@ export function NotificationSection() {
               size={iconSize.sm}
               color={isDark ? darkColors.textSecondary : colors.textSecondary}
             />
-            <Text style={[styles.privacyText, isDark && settingsStyles.textSecondary]}>
+            <Txt tone="secondary" style={styles.privacyText}>
               {t('notifications.settings.privacyHint')}
-            </Text>
+            </Txt>
           </PressTarget>
         ) : null}
       </SettingsCard>
@@ -242,7 +240,6 @@ const styles = StyleSheet.create({
   },
   privacyText: {
     ...typography.label,
-    color: colors.textSecondary,
     textTransform: 'none',
   },
 });

@@ -89,8 +89,6 @@ function engine() {
 
 const INPUT = { sourceActivityId: 'a1', startIndex: 0, endIndex: 10, sportType: 'Ride' };
 
-const AUTO_IDS = Array.from({ length: 40 }, (_, i) => `auto-${i}`);
-
 function createdSection() {
   return {
     id: 'custom-1',
@@ -103,11 +101,6 @@ function createdSection() {
 
 function engineSupersededIsOneEngineRead() {
   return {
-    getSectionsByType: jest.fn((type: string) =>
-      type === 'auto'
-        ? AUTO_IDS.map((id) => ({ id, encodedPolyline: '', sportTypes: ['Ride'] }))
-        : []
-    ),
     createSectionFromIndices: jest.fn(() => 'custom-1'),
     getSectionById: jest.fn(() => createdSection()),
   };
@@ -132,7 +125,6 @@ async function createOne(mock: ReturnType<typeof engineSupersededIsOneEngineRead
 }
 
 const engineUseCustomSections = {
-  getSectionsByType: jest.fn(() => []),
   getActivityCount: jest.fn(() => 0),
   subscribe: jest.fn(() => () => {}),
 };
@@ -159,8 +151,7 @@ const nativeSection = {
 
 function engineCustomSectionName() {
   return {
-    getSectionsByType: jest.fn(() => []),
-    createSectionFromIndices: jest.fn((..._args: unknown[]) => 'custom-1'),
+      createSectionFromIndices: jest.fn((..._args: unknown[]) => 'custom-1'),
     getSectionById: jest.fn(() => ({
       id: 'custom-1',
       encodedPolyline: '',
@@ -301,13 +292,6 @@ describe('supersededIsOneEngineRead', () => {
       expect(mock.createSectionFromIndices).toHaveBeenCalledTimes(1);
     });
 
-    vaultIt('never reads the auto section list into JavaScript', async () => {
-      const mock = engineSupersededIsOneEngineRead();
-      await createOne(mock);
-
-      expect(mock.getSectionsByType).not.toHaveBeenCalledWith('auto');
-    });
-
     it('propagates a failed atomic creation without reading a partial section', async () => {
       const mock = engineSupersededIsOneEngineRead();
       mock.createSectionFromIndices.mockImplementation(() => {
@@ -393,7 +377,6 @@ vaultDescribe('useCustomSections', () => {
         );
 
         await waitFor(() => expect(result.current.sections).toHaveLength(1));
-        expect(engineUseCustomSections.getSectionsByType).not.toHaveBeenCalled();
       });
 
       it('reads no custom sections when the bundle carried an empty list', async () => {
@@ -402,7 +385,6 @@ vaultDescribe('useCustomSections', () => {
         });
 
         expect(result.current.sections).toEqual([]);
-        expect(engineUseCustomSections.getSectionsByType).not.toHaveBeenCalled();
       });
 
       it('reads no activity count when the bundle already carried it', async () => {

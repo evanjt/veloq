@@ -613,6 +613,7 @@ export function ActivityDetailCard({
             provenance={detail?.provenance}
             heldBack={detail?.heldBack}
             intervalsId={detail?.intervalsId}
+            estimatedFtp={detail?.estimatedFtp}
             blocks={detail?.blocks}
             onLayoutChanged={refreshDetail}
             transitionSettled={transitionSettled}

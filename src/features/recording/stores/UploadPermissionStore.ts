@@ -2,6 +2,7 @@ import { create } from 'zustand';
 
 import { getSetting, setSetting, removeSetting } from '@/shared/storage';
 import { debug } from '@/shared/debug/debug';
+import { scopeIncludesWrite } from '@/features/auth/light';
 
 const log = debug.create('UploadPermission');
 const STORAGE_KEY = 'veloq-upload-permission';
@@ -47,17 +48,6 @@ interface UploadPermissionState {
   /** Forget that, once the ride it belonged to has ended. */
   clearWithoutScope: () => void;
   reset: () => void;
-}
-
-/**
- * Check if an OAuth scope string includes ACTIVITY:WRITE.
- * Scopes are comma-separated: "ACTIVITY:READ,ACTIVITY:WRITE,WELLNESS:READ"
- */
-function scopeIncludesWrite(scope: string): boolean {
-  return scope
-    .split(',')
-    .map((s) => s.trim().toUpperCase())
-    .includes('ACTIVITY:WRITE');
 }
 
 function persistPermission(

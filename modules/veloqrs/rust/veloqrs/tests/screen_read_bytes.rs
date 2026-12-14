@@ -270,6 +270,7 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         intervals_id,
         pool_swim,
         hrv_beat_intervals => |v: &FfiActivityDetailData| v.hrv_beat_intervals.len(),
+        estimated_ftp,
         sync_failure,
         held_back,
         stub,

@@ -224,6 +224,27 @@ describe('InsightfulStats', () => {
       mockIsMetric = true;
     });
 
+    describe('the training load explanation', () => {
+      const loaded = activityRecord({ ...ride, trainingLoad: 100 });
+      const explanationFor = async (estimatedFtp: number | undefined) => {
+        const { result } = await renderHook(() =>
+          useActivityStats({ activity: loaded, isMetric: true, estimatedFtp })
+        );
+        return result.current.stats.find((stat) => stat.title === 'metrics.trainingLoad')
+          ?.explanation;
+      };
+
+      it('names the FTP Veloq estimated when that judged the load', async () => {
+        expect(await explanationFor(212)).toContain(
+          'activity.explanations.loadJudgedByEstimate:{"ftp":"212"}'
+        );
+      });
+
+      it('says nothing of an estimate when a set figure judged it', async () => {
+        expect(await explanationFor(undefined)).not.toContain('loadJudgedByEstimate');
+      });
+    });
+
     describe('InsightfulStats', () => {
       it('shows the engine impact beside training load', async () => {
         const activity = activityRecord({ ...ride, trainingLoad: 100 });

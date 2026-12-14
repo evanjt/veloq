@@ -3,7 +3,6 @@ import { View, StyleSheet } from 'react-native';
 import { useTheme } from '@/shared/app';
 import { useTranslation } from 'react-i18next';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
-import { settingsStyles } from './settingsStyles';
 import { type PrimarySport } from '@/features/fitness';
 import { languageLabel } from '@/shared/app/LanguageStore';
 import { navigateTo } from '@/shared/app/navigation';
@@ -117,7 +116,7 @@ function DisplaySettingsComponent({
         />
       </View>
       {unitPreference === 'auto' ? (
-        <Txt style={[styles.subsectionHint, isDark && settingsStyles.textSecondary]}>
+        <Txt tone="secondary" style={styles.subsectionHint}>
           {resolvedUnitSystem?.decidedBy === 'intervals.icu'
             ? t('settings.unitsAutoHintWithIntervals', {
                 setting:
@@ -154,7 +153,7 @@ function DisplaySettingsComponent({
         />
       </View>
       {formDisplay === 'auto' ? (
-        <Txt style={[styles.subsectionHint, isDark && settingsStyles.textSecondary]}>
+        <Txt tone="secondary" style={styles.subsectionHint}>
           {t('settings.formDisplayAutoHint', {
             setting:
               profileFormAsPercent === true
@@ -230,7 +229,6 @@ const styles = StyleSheet.create({
   },
   subsectionHint: {
     ...typography.label,
-    color: colors.textSecondary,
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.xs,
     textTransform: 'none',

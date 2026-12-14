@@ -20,6 +20,8 @@ export { refreshPushTokenRegistration } from './lib/notifications/pushTokenRegis
 export { shareCopyAs, shareText, type ShareAnchor } from '@/shared/native/shareFile';
 export {
   getNotificationPreferences,
+  parseNotificationPreferences,
+  NOTIFICATION_PREFERENCES_KEY,
   type NotificationPreferences,
 } from './stores/NotificationPreferencesStore';
 export { runLinkWakeDeferred } from './lib/deviceLink/runLinkWakeDeferred';

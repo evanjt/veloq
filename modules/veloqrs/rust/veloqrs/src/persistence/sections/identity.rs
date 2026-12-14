@@ -47,6 +47,7 @@ use serde::{Deserialize, Serialize};
 use crate::persistence::codec;
 use crate::persistence::sections::{DERIVED_SECTION_PREDICATE, geometry};
 use crate::persistence::{ActivityMetadata, PersistentEngine};
+use tracematch::geo_utils::{LineTie, project_onto_line};
 use tracematch::{
     CandidateFate, CandidateSection, FrequentSection, GpsPoint, HysteresisParams, HysteresisState,
     PendingChange, SectionConfig, shares_ground,
@@ -85,30 +86,7 @@ fn relabel_by_member_sport(
 /// point on the new parent piece would lose the line's original start.
 fn split_piece_progress(parent: &[GpsPoint], piece: &[GpsPoint]) -> Option<f64> {
     let target = piece.get(piece.len() / 2)?;
-    let mut travelled = 0.0;
-    let mut best: Option<(f64, f64)> = None;
-    for pair in parent.windows(2) {
-        let (a, b) = (&pair[0], &pair[1]);
-        let lon_scale = a.latitude.to_radians().cos().abs().max(0.01);
-        let dx = (b.longitude - a.longitude) * lon_scale;
-        let dy = b.latitude - a.latitude;
-        let tx = (target.longitude - a.longitude) * lon_scale;
-        let ty = target.latitude - a.latitude;
-        let length_sq = dx * dx + dy * dy;
-        let fraction = if length_sq > 0.0 {
-            ((tx * dx + ty * dy) / length_sq).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let gap_sq = (tx - fraction * dx).powi(2) + (ty - fraction * dy).powi(2);
-        let length = tracematch::geo_utils::haversine_distance(a, b);
-        let progress = travelled + fraction * length;
-        if best.is_none_or(|(gap, along)| gap_sq < gap || (gap_sq == gap && progress < along)) {
-            best = Some((gap_sq, progress));
-        }
-        travelled += length;
-    }
-    best.map(|(_, progress)| progress)
+    project_onto_line(parent, target, LineTie::LowestAlong).map(|(_, along)| along)
 }
 
 /// `identity_state.key` for the section registry blob.

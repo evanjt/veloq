@@ -209,7 +209,12 @@ function useBackgroundJobsData(): BackgroundJobsData | undefined {
   );
 }
 
-function backfillState(phase: string): BackgroundJobState {
+/**
+ * A fetch pass's engine phase as a job state. The request budget or a refusal
+ * holds a `waiting` pass, and the engine resumes it on its own. Only a pass
+ * the athlete can pause reads `paused`, so for the rest that phase is idle.
+ */
+function phaseState(phase: string, pausable: boolean): BackgroundJobState {
   switch (phase) {
     case 'fetching':
       return 'running';
@@ -217,14 +222,12 @@ function backfillState(phase: string): BackgroundJobState {
       return 'complete';
     case 'partial':
       return 'partial';
-    // The request budget or a refusal holds the rest, and the engine resumes
-    // it on its own.
     case 'waiting':
       return 'waiting';
     case 'failed':
       return 'failed';
     case 'paused':
-      return 'paused';
+      return pausable ? 'paused' : 'idle';
     default:
       return 'idle';
   }
@@ -237,27 +240,6 @@ function cutoverState(phase: string, running: boolean): BackgroundJobState {
   // still did not finish and is still owed.
   if (phase === 'failed' || phase === 'failed_after_apply') return 'failed';
   return 'idle';
-}
-
-/**
- * The stream pass's phase as a job state. A pass held for the athlete's
- * consent is not running, it is owed, so it rests on its count.
- */
-function streamState(phase: string): BackgroundJobState {
-  switch (phase) {
-    case 'fetching':
-      return 'running';
-    case 'complete':
-      return 'complete';
-    case 'partial':
-      return 'partial';
-    case 'waiting':
-      return 'waiting';
-    case 'failed':
-      return 'failed';
-    default:
-      return 'idle';
-  }
 }
 
 /**
@@ -339,7 +321,7 @@ function jobsFromStatus(
     },
     {
       id: 'elevationBackfill',
-      state: backfillState(elevation?.phase ?? 'idle'),
+      state: phaseState(elevation?.phase ?? 'idle', true),
       completed: elevation?.completed ?? 0,
       total: elevation?.total ?? 0,
       percent: null,
@@ -367,7 +349,7 @@ function jobsFromStatus(
     },
     {
       id: 'streamBackfill',
-      state: streamState(stream?.phase ?? 'idle'),
+      state: phaseState(stream?.phase ?? 'idle', false),
       completed: stream?.completed ?? 0,
       total: stream?.total ?? 0,
       percent: null,

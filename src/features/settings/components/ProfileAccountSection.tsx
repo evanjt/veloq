@@ -16,6 +16,7 @@ import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { wipeConfirmMessage } from '@/shared/storage';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { endSession } from '@/features/auth';
+import { parseScopes } from '@/features/auth/light';
 import { useTranslation } from 'react-i18next';
 import { settings } from 'veloqrs';
 import { settingsStyles } from './settingsStyles';
@@ -37,7 +38,6 @@ interface ProfileAccountSectionProps {
 
 function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps) {
   const { isDark } = useTheme();
-  const errorText = isDark ? darkColors.errorText : colors.errorText;
   const { t } = useTranslation();
   const isOnline = useIsOnline();
   const [profileImageError, setProfileImageError] = useState(false);
@@ -169,12 +169,8 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
   const source = sourceFor({ authMethod });
   const authBadge = source ? t(SCHEME_LABEL_KEY[source.scheme]) : '';
 
-  /**
-   * Parse OAuth scope string into display-friendly permission summary.
-   * Input:  "ACTIVITY:WRITE,WELLNESS:READ,CALENDAR:READ,SETTINGS:READ"
-   * Output: [{ label: "Activities", level: "Write" }, { label: "Wellness", level: "Read" }, ...]
-   */
-  const parseScopes = (scopes: string): { label: string; level: string }[] => {
+  /** The granted scope as display rows: each category's label and its level. */
+  const scopeRows = (scopes: string): { label: string; level: string }[] => {
     const categoryNames: Record<string, string> = {
       ACTIVITY: t('settings.activities', 'Activities'),
       WELLNESS: t('navigation.wellness', 'Wellness'),
@@ -183,26 +179,11 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
       CHATS: t('settings.scopeChats', 'Chats'),
       LIBRARY: t('settings.scopeLibrary', 'Library'),
     };
-    const map = new Map<string, Set<string>>();
-    for (const s of scopes.split(',')) {
-      const [cat, perm] = s.trim().split(':');
-      if (!cat || !perm) continue;
-      let perms = map.get(cat);
-      if (!perms) {
-        perms = new Set();
-        map.set(cat, perms);
-      }
-      perms.add(perm.toUpperCase());
-    }
-    const result: { label: string; level: string }[] = [];
-    for (const [cat, perms] of map) {
-      const label = categoryNames[cat] ?? cat.charAt(0) + cat.slice(1).toLowerCase();
-      // WRITE implies READ per intervals.icu spec
-      const hasWrite = perms.has('WRITE');
-      const level = hasWrite ? t('settings.scopeWrite', 'Write') : t('settings.scopeRead', 'Read');
-      result.push({ label, level });
-    }
-    return result;
+    return [...parseScopes(scopes)].map(([cat, level]) => ({
+      label: categoryNames[cat] ?? cat.charAt(0) + cat.slice(1).toLowerCase(),
+      level:
+        level === 'WRITE' ? t('settings.scopeWrite', 'Write') : t('settings.scopeRead', 'Read'),
+    }));
   };
 
   const isDemo = source?.id === 'demo';
@@ -218,7 +199,7 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
       ? authBadge
       : `intervals.icu · ${authBadge}`;
   const isOAuth = source?.can.scoped === true;
-  const parsedScopes = isOAuth && grantedScopes ? parseScopes(grantedScopes) : [];
+  const parsedScopes = isOAuth && grantedScopes ? scopeRows(grantedScopes) : [];
   const profile = (
     <>
       <View style={[styles.profilePhoto, isDark && styles.profilePhotoDark]}>
@@ -236,12 +217,12 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
       </View>
       <View style={styles.profileInfo}>
         <Txt role="bodyBold">{athlete?.name || t('settings.athleteFallback', 'Athlete')}</Txt>
-        <Txt style={[styles.profileEmail, isDark && settingsStyles.textSecondary]}>
+        <Txt tone="secondary" style={styles.profileEmail}>
           {accountLine}
         </Txt>
         {isOAuth && parsedScopes.length > 0 ? (
           <View style={styles.scopeContainer}>
-            <Txt style={[styles.scopeTitle, isDark && settingsStyles.textSecondary]}>
+            <Txt tone="secondary" style={styles.scopeTitle}>
               {t('settings.permissions', 'Permissions')}
             </Txt>
             <View style={styles.scopeRow}>
@@ -278,9 +259,7 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
         onPress={() => navigateTo('/athlete-thresholds')}
         accessibilityLabel={t('settings.editProfile')}
       >
-        <Txt style={[settingsStyles.actionRowText, isDark && settingsStyles.textLight]}>
-          {t('settings.editProfile')}
-        </Txt>
+        <Txt style={settingsStyles.actionRowFill}>{t('settings.editProfile')}</Txt>
       </Row>
 
       {/* Logout row - keeps the library. In a files library it leaves the files session. */}
@@ -296,9 +275,7 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
           size={iconSize.lg}
           color={isDark ? darkColors.textSecondary : colors.textSecondary}
         />
-        <Txt style={[settingsStyles.actionRowText, isDark && settingsStyles.textLight]}>
-          {signOutLabel}
-        </Txt>
+        <Txt style={settingsStyles.actionRowFill}>{signOutLabel}</Txt>
       </Row>
 
       {/* Destructive sign-out - wipes activities/GPS/sections too */}
@@ -312,7 +289,9 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
             accessibilityLabel={clearLabel}
           >
             <ChromeIcon name="delete" size={iconSize.lg} color={colors.errorText} />
-            <Txt style={[settingsStyles.actionRowText, { color: errorText }]}>{clearLabel}</Txt>
+            <Txt tone="danger" style={settingsStyles.actionRowFill}>
+              {clearLabel}
+            </Txt>
           </Row>
         </>
       )}
@@ -341,7 +320,6 @@ const styles = StyleSheet.create({
   },
   profileEmail: {
     ...typography.bodySmall,
-    color: colors.textSecondary,
     marginTop: spacing.xxs,
   },
   scopeContainer: {
@@ -349,7 +327,6 @@ const styles = StyleSheet.create({
   },
   scopeTitle: {
     ...typography.caption,
-    color: colors.textSecondary,
     marginBottom: spacing.xxs,
   },
   scopeRow: {

@@ -355,6 +355,13 @@ export type FfiActivityDetailDataItem = {
    */
   hrvBeatIntervals: (number | null)[];
   /**
+   * The FTP Veloq estimated, when that estimate is what judged this ride's
+   * load. None when a figure the athlete or a source gave judged it, and
+   * when the ride has none.
+   * Unit: watt.
+   */
+  estimatedFtp: number | null;
+  /**
    * The fault the last sync met readying this activity, which the screen
    * marks with a retry. None when its last readying was clean.
    */

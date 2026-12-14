@@ -2,7 +2,7 @@ import React from 'react';
 import { Platform, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { Row, SwitchRow, Txt, SectionTitle } from '@/shared/ui';
+import { Row, SwitchRow, Txt, SectionTitle, textStyle } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { RowDivider, RowGroup } from '@/shared/ui/RowGroup';
 import { useTheme } from '@/shared/app';
@@ -25,7 +25,7 @@ export function BackupDestinationsView({
   const { isDark } = useTheme();
   const { t } = useTranslation();
   const iconColor = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const labelStyle = [settingsStyles.actionRowText, isDark && settingsStyles.textLight];
+  const labelStyle = [textStyle('body', 'primary', isDark), settingsStyles.actionRowFill];
   const {
     folderName,
     driveSupported,

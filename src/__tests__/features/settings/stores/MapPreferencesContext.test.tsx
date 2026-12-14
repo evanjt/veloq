@@ -21,9 +21,6 @@ import {
   useMapPreferences as useMapPreferencesSmartSatelliteSetting,
   MapPreferencesProvider as MapPreferencesProviderDemoMapStyle,
   useMapPreferences as useMapPreferencesDemoMapStyle,
-  MapPreferencesProvider as MapPreferencesProviderMapPreferenceActions,
-  useMapPreferenceActions,
-  useMapPreferences as useMapPreferencesMapPreferenceActions,
   MapPreferencesProvider as MapPreferencesProviderMapPreferencesWrite,
   useMapPreferences as useMapPreferencesMapPreferencesWrite,
 } from '@/features/settings/stores/MapPreferencesContext';
@@ -301,7 +298,7 @@ async function mountProvider() {
   const onProbe = jest.fn();
   function Probe() {
     onProbe({
-      actions: useMapPreferenceActions(),
+      actions: useMapPreferencesMapPreferencesWrite(),
       loaded: useMapPreferencesMapPreferencesWrite().isLoaded,
     });
     return null;
@@ -675,60 +672,6 @@ vaultDescribe('demoMapStyle', () => {
   });
 });
 
-vaultDescribe('mapPreferenceActions', () => {
-  beforeAll(() => {
-    useVariant('react-i18next', 3);
-    useVariant('@/shared/storage', 3);
-    useVariant('react-native-iap', 0);
-    useVariant('@/features/settings/components/MapStylePreviewPicker', 0);
-  });
-
-  /**
-   * Scenario: a component that only writes map preferences sits under the provider
-   * while an activity override changes.
-   *
-   * Expected behaviour: the writer does not render again, and a reader of
-   * `getStyleForActivity` sees the new style.
-   */
-
-  describe('map preference actions', () => {
-    it('does not re-render a setter-only consumer when a preference changes', async () => {
-      const onWriter = jest.fn();
-      const onReader = jest.fn();
-
-      function Writer() {
-        onWriter(useMapPreferenceActions());
-        return null;
-      }
-      function Reader() {
-        const prefs = useMapPreferencesMapPreferenceActions();
-        onReader({ loaded: prefs.isLoaded, style: prefs.getStyleForActivity('Ride', 'a1') });
-        return null;
-      }
-
-      await render(
-        <MapPreferencesProviderMapPreferenceActions>
-          <Writer />
-          <Reader />
-        </MapPreferencesProviderMapPreferenceActions>
-      );
-      await waitFor(() => expect(onReader.mock.lastCall?.[0].loaded).toBe(true));
-      const rendersBefore = onWriter.mock.calls.length;
-      const actionsBefore = onWriter.mock.lastCall![0];
-      const setterBefore = actionsBefore.setActivityOverride;
-      expect(onReader.mock.lastCall![0].style).toBe('light');
-
-      await act(async () => {
-        await actionsBefore.setActivityOverride('a1', { style: 'satellite' });
-      });
-
-      await waitFor(() => expect(onReader.mock.lastCall![0].style).toBe('satellite'));
-      expect(onWriter.mock.calls.length).toBe(rendersBefore);
-      expect(onWriter.mock.lastCall![0].setActivityOverride).toBe(setterBefore);
-    });
-  });
-});
-
 describe('mapPreferencesWrite', () => {
   beforeAll(() => {
     useVariant('react-i18next', 3);
@@ -786,6 +729,25 @@ describe('mapPreferencesWrite', () => {
       await waitFor(() => expect(mockSet).toHaveBeenCalled());
       const [, written] = mockSet.mock.calls.at(-1)!;
       expect(Object.keys(JSON.parse(written)).sort()).toEqual(['a2', 'a4']);
+    });
+  });
+
+  describe('two writes in one tick', () => {
+    it('persists the preferences both changes built, not the first alone', async () => {
+      mockGet.mockResolvedValue(null);
+      const actions = await mountProvider();
+
+      await act(async () => {
+        await actions().setDefaultStyle('satellite');
+        await actions().setSmartFallback('dark');
+      });
+
+      await waitFor(() => expect(mockSet.mock.calls.length).toBeGreaterThanOrEqual(2));
+      const [, written] = mockSet.mock.calls.at(-1)!;
+      expect(JSON.parse(written)).toMatchObject({
+        defaultStyle: 'satellite',
+        smartFallback: 'dark',
+      });
     });
   });
 });

@@ -70,6 +70,7 @@
       "power": "Average power output in watts.",
       "trainingLoad": "intervals.icu calculates training load from power, heart rate or pace, whichever the activity has. It weighs duration by intensity against your threshold.",
       "trainingLoadVeloq": "Veloq works out training load on this phone from power, heart rate or pace, whichever the activity has. It weighs duration by intensity against your threshold.",
+      "loadJudgedByEstimate": "This load was judged against an FTP of {{ftp}} W that Veloq estimated from your rides.",
       "yourForm": "Your Form (TSB) that day, from all your training rather than this activity alone. TSB is Fitness (CTL) minus Fatigue (ATL).",
       "speed": "Average and maximum speed as intervals.icu stored them for this activity.",
       "pace": "Average and fastest pace as intervals.icu stored them for this activity.",
@@ -2364,6 +2365,7 @@
     "zoneDefaults": "Veloq's default zones, used when your sport settings list none, end at {{percents}} percent of maximum heart rate.",
     "holdsFrom": "Holds from",
     "holdsFromHint": "Day as YYYY-MM-DD. Earlier rides keep their own figure.",
+    "keepEstimate": "Keep as my own",
     "invalidPace": "Enter minutes and seconds, such as 4:30",
     "invalidDay": "Enter a day as YYYY-MM-DD",
     "zoneEdges": {

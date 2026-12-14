@@ -70,6 +70,7 @@
       "power": "平均功率输出，单位为瓦特。",
       "trainingLoad": "训练负荷由 intervals.icu 根据活动的数据和您的运动设置，从功率、心率或配速计算得出。它按相对于您阈值的强度对持续时间加权。",
       "trainingLoadVeloq": "训练负荷由 Veloq 在本手机上根据活动的数据，从功率、心率或配速计算得出。它按相对于您阈值的强度对持续时间加权。",
+      "loadJudgedByEstimate": "此训练负荷是按 Veloq 根据你的骑行估算的 FTP {{ftp}} W 评定的。",
       "yourForm": "您这天的状态 (TSB)。这是基于您整体训练的每日值，而非特定于此活动。TSB = 体能 (CTL) 减去疲劳 (ATL)。",
       "speed": "intervals.icu 为此活动保存的平均速度和最高速度。",
       "pace": "intervals.icu 为此活动保存的平均配速和最快配速。",
@@ -2364,6 +2365,7 @@
     "zoneDefaults": "运动设置未列出心率区间时，Veloq 的默认区间上限为最大心率的以下百分比：{{percents}}。",
     "holdsFrom": "生效日期",
     "holdsFromHint": "日期写作 2026-01-01 的形式。更早的活动保留其原有数值。",
+    "keepEstimate": "保留为我自己的值",
     "invalidPace": "请输入分和秒，例如 4:30",
     "invalidDay": "请按 2026-01-01 的形式输入日期",
     "zoneEdges": {

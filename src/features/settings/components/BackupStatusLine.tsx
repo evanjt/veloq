@@ -5,6 +5,7 @@ import type { TFunction } from 'i18next';
 import { FfiBackupScope, type FfiBackupScreenData } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
+import { textStyle } from '@/shared/ui';
 import { formatFullDate } from '@/shared/format/format';
 import { carrierName } from '@/features/settings/lib/backup/restorePoints';
 import { settingsStyles } from './settingsStyles';
@@ -99,7 +100,7 @@ export function BackupStatusLine({ status, running, testID }: BackupStatusLinePr
   const text = backupStatusText(t, status, running);
   if (text === null) return null;
   const wellness = wellnessUnprotectedText(t, status);
-  const style = [settingsStyles.actionRowText, isDark && settingsStyles.textLight];
+  const style = [textStyle('body', 'primary', isDark), settingsStyles.actionRowFill];
   return (
     <>
       <Text testID={testID} style={style}>

@@ -70,6 +70,7 @@
       "power": "Gennemsnitlig kraftudvikling i watt.",
       "trainingLoad": "Træningsbelastning beregnes af intervals.icu ud fra kraft, puls eller tempo, alt efter aktivitetens data og dine sportsindstillinger. Den vægter varighed efter intensitet i forhold til din tærskel.",
       "trainingLoadVeloq": "Veloq beregner træningsbelastning på telefonen ud fra watt, puls eller tempo, alt efter hvad aktiviteten har. Den vægter varighed efter intensitet i forhold til din tærskel.",
+      "loadJudgedByEstimate": "Belastningen er vurderet mod en FTP på {{ftp}} W, som Veloq har estimeret ud fra dine ture.",
       "yourForm": "Din form (TSB) på denne dag. Dette er en daglig værdi baseret på din samlede træning, ikke specifik for denne aktivitet. TSB = Fitness (CTL) minus Træthed (ATL).",
       "speed": "Gennemsnitlig og maksimal fart, som intervals.icu gemte dem for denne aktivitet.",
       "pace": "Gennemsnitligt og hurtigste tempo, som intervals.icu gemte dem for denne aktivitet.",
@@ -2364,6 +2365,7 @@
     "zoneDefaults": "Veloqs standardzoner, der bruges når sportsindstillingerne ingen har, slutter ved {{percents}} procent af maksimalpulsen.",
     "holdsFrom": "Gælder fra",
     "holdsFromHint": "Dag som ÅÅÅÅ-MM-DD. Tidligere ture beholder deres egen værdi.",
+    "keepEstimate": "Behold som min egen",
     "invalidPace": "Angiv minutter og sekunder, for eksempel 4:30",
     "invalidDay": "Angiv en dag som ÅÅÅÅ-MM-DD",
     "zoneEdges": {

@@ -83,16 +83,6 @@ export function getSectionById(host: DelegateHost, sectionId: string): FfiSectio
   return host.timed('getSectionById', () => host.engine.sections().getById(sectionId)) ?? null;
 }
 
-export function getSectionsByType(
-  host: DelegateHost,
-  sectionType?: 'auto' | 'custom'
-): FfiSection[] {
-  if (!host.ready) return [];
-  return host.timed('getSectionsByType', () =>
-    host.engine.sections().getSections(present({ sectionType }))
-  );
-}
-
 export function getSectionPerformances(
   host: DelegateHost,
   sectionId: string,

@@ -49,6 +49,7 @@ export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailB
     summary: { cadenceUnit: RPM },
     ledgerChanges: [],
     intervalsId: null,
+    estimatedFtp: undefined,
     poolSwim: null,
     syncFailure: null,
     heldBack: null,

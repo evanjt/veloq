@@ -70,6 +70,7 @@
       "power": "Średnia moc w watach.",
       "trainingLoad": "intervals.icu oblicza obciążenie treningowe na podstawie mocy, tętna lub tempa, zależnie od danych aktywności i Twoich ustawień sportu. Waży czas trwania intensywnością względem Twojego progu.",
       "trainingLoadVeloq": "Veloq oblicza obciążenie treningowe na telefonie na podstawie mocy, tętna lub tempa, zależnie od danych aktywności. Waży czas trwania intensywnością względem Twojego progu.",
+      "loadJudgedByEstimate": "To obciążenie oceniono względem FTP {{ftp}} W oszacowanego przez Veloq na podstawie twoich przejazdów.",
       "yourForm": "Twoja forma (TSB) w tym dniu. To dzienna wartość oparta na ogólnym treningu, nie specyficzna dla tej aktywności. TSB = Kondycja (CTL) minus Zmęczenie (ATL).",
       "speed": "Średnia i maksymalna prędkość zapisane przez intervals.icu dla tej aktywności.",
       "pace": "Średnie i najszybsze tempo zapisane przez intervals.icu dla tej aktywności.",
@@ -2560,6 +2561,7 @@
     "zoneDefaults": "Domyślne strefy Veloq, używane gdy ustawienia sportu żadnych nie podają, kończą się na {{percents}} procentach tętna maksymalnego.",
     "holdsFrom": "Obowiązuje od",
     "holdsFromHint": "Dzień w formacie RRRR-MM-DD. Wcześniejsze przejazdy zachowują własną wartość.",
+    "keepEstimate": "Zachowaj jako moją wartość",
     "invalidPace": "Wpisz minuty i sekundy, na przykład 4:30",
     "invalidDay": "Wpisz dzień w formacie RRRR-MM-DD",
     "zoneEdges": {

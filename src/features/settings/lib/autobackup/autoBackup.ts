@@ -314,17 +314,15 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
   try {
     const recordPath = platformRecordUri();
     if (!recordPath) throw new Error('Device documents directory not available');
-    // The engine seals exactly when it is handed a seal, and the sealed file
-    // takes the `.sealed` name and removes the plain zip, so every carrier is
-    // handed whichever file the run wrote.
-    const sealed = seal !== undefined;
+    // The engine seals the record, and the sealed file takes the `.sealed` name
+    // and removes the plain zip, so every carrier is handed the sealed file.
     await inBackupSlot(() =>
       libraryMoved()
         ? Promise.resolve()
         : engine.runRecordBackup(plainPath(recordPath), RecordScope.Automatic, seal)
     );
     if (libraryMoved()) return NOTHING_WRITTEN;
-    const writtenUri = platformRecordUri(sealed) ?? recordPath;
+    const writtenUri = platformRecordUri(true) ?? recordPath;
     // This library wrote the zip, so a later launch never offers it back.
     markPlatformRecordAnswered();
     stampDestination('device', Date.now());
@@ -333,14 +331,14 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     if (!fileInfo.exists) {
       throw new Error('Record archive was not created');
     }
-    if (sealed) writeWaitingOnKey(false);
+    writeWaitingOnKey(false);
     clearBackupFailure(DEVICE_FAILURE_ID);
 
     const entry: Omit<BackupEntry, 'id'> = {
       timestamp,
       sizeBytes: 'size' in fileInfo ? fileInfo.size || 0 : 0,
       appVersion: APP_VERSION,
-      sealed,
+      sealed: true,
     };
 
     // Each read once, and only when a carrier has taken that zip to compare against.
@@ -423,7 +421,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
       }
       if (libraryMoved()) return NOTHING_WRITTEN;
       await pruneCarrier(carrier, backupId);
-      if (sealed) await removePlainBackups(carrier);
+      await removePlainBackups(carrier);
       clearBackupFailure(carrier.id);
       stampDestination(carrier.id, Date.now());
       carriers[carrier.id] = { status: 'written' };

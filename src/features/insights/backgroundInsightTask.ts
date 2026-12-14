@@ -11,6 +11,8 @@ import {
   presentActivityNotification,
   refreshPushTokenRegistration,
   runLinkWakeDeferred,
+  parseNotificationPreferences,
+  NOTIFICATION_PREFERENCES_KEY,
   type NotificationPreferences,
 } from '@/features/settings/light';
 
@@ -23,8 +25,6 @@ import { BACKGROUND_INSIGHT_TASK } from './backgroundInsightRegistration';
 
 export { BACKGROUND_INSIGHT_TASK } from './backgroundInsightRegistration';
 const log = debug.create('BackgroundInsight');
-
-const PREFS_KEY = 'veloq-notification-preferences';
 
 /** Max time to wait for the engine to store the activity's detail body. */
 const ACTIVITY_DETAIL_TIMEOUT_MS = 15_000;
@@ -42,9 +42,7 @@ const ACTIVITY_READY_TIMEOUT_MS = 15_000;
  */
 async function readPrefsFromStorage(): Promise<NotificationPreferences | null> {
   try {
-    const raw = await getSetting(PREFS_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw) as NotificationPreferences;
+    return parseNotificationPreferences(await getSetting(NOTIFICATION_PREFERENCES_KEY));
   } catch {
     return null;
   }

@@ -127,7 +127,7 @@ jest.mock('@/shared/native/engine', () =>
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
         runRecordBackup: async (path: string) => {
-          mockFilesAutoBackupReadBack.set(`file://${path}`, MOCK_ZIP);
+          mockFilesAutoBackupReadBack.set(`file://${path.replace(/\.zip$/, '.sealed')}`, MOCK_ZIP);
         },
       }),
     }),
@@ -167,7 +167,10 @@ jest.mock('@/shared/native/engine', () =>
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
         runRecordBackup: async (path: string) => {
-          mockFilesIcloudBackupCarrier.set(`file://${path}`, MOCK_ZIP_BYTES);
+          mockFilesIcloudBackupCarrier.set(
+            `file://${path.replace(/\.zip$/, '.sealed')}`,
+            MOCK_ZIP_BYTES
+          );
         },
       }),
     }),
@@ -1143,8 +1146,8 @@ describe('autoBackupCarriers', () => {
     it('uploads the same zip to every available carrier', async () => {
       const result = await performBackup();
 
-      expect(webdavUpload.mock.calls[0][0]).toBe('file:///docs/veloq-decisions.zip');
-      expect(folderUpload.mock.calls[0][0]).toBe('file:///docs/veloq-decisions.zip');
+      expect(webdavUpload.mock.calls[0][0]).toBe('file:///docs/veloq-decisions.sealed');
+      expect(folderUpload.mock.calls[0][0]).toBe('file:///docs/veloq-decisions.sealed');
       expect(result).toEqual({
         wroteZip: true,
         carriers: { webdav: { status: 'written' }, folder: { status: 'written' } },
@@ -1229,7 +1232,10 @@ describe('autoBackupCarriers', () => {
 
       expect(FileSystem.copyAsync).not.toHaveBeenCalled();
       expect(FileSystem.writeAsStringAsync).not.toHaveBeenCalled();
-      expect(FileSystem.makeDirectoryAsync).not.toHaveBeenCalled();
+      expect(FileSystem.makeDirectoryAsync).not.toHaveBeenCalledWith(
+        expect.stringMatching(/backups/),
+        expect.anything()
+      );
     });
 
     it('retires the carrier choice at launch and keeps the switch', () => {
@@ -1612,7 +1618,7 @@ describe('autoBackupOwedCopy', () => {
       await settle();
 
       expect(remoteUpload).toHaveBeenCalledTimes(1);
-      expect(remoteUpload.mock.calls[0][0]).toBe('file:///docs/veloq-decisions.zip');
+      expect(remoteUpload.mock.calls[0][0]).toBe('file:///docs/veloq-decisions.sealed');
       expect(folderUpload).toHaveBeenCalledTimes(1);
     });
 
@@ -2022,7 +2028,7 @@ describe('autoBackupRecordArchive', () => {
       );
     });
 
-    it('deletes the plain zips a carrier holds once the sealed copy is verified, and none on a plain run', async () => {
+    it('deletes the plain zips a carrier holds once the sealed copy is verified', async () => {
       const deleteBackup = jest.fn(async (_id: string) => {});
       const holder: BackupBackend = {
         ...remoteBackend,
@@ -2047,10 +2053,6 @@ describe('autoBackupRecordArchive', () => {
       mockCarriers.length = 0;
       mockCarriers.push(holder);
 
-      await performBackup();
-      expect(deleteBackup).not.toHaveBeenCalled();
-
-      setBackupSealSource(async () => ({ dek: new ArrayBuffer(32) }) as unknown as FfiSeal);
       await performBackup(true);
 
       expect(deleteBackup.mock.calls).toEqual([['veloq-backup-2026-03-13-073005.zip']]);
@@ -2123,10 +2125,10 @@ describe('autoBackupRecordArchive', () => {
       expect(mockRunRecordBackupAutoBackupRecordArchive).toHaveBeenCalledWith(
         '/docs/veloq-decisions.zip',
         expect.anything(),
-        undefined
+        expect.anything()
       );
       expect(uploadAutoBackupRecordArchive).toHaveBeenCalledWith(
-        'file:///docs/veloq-decisions.zip',
+        'file:///docs/veloq-decisions.sealed',
         expect.anything()
       );
       expect(uploadAutoBackupRecordArchive.mock.calls[0][1]).toMatchObject({ sizeBytes: 4096 });
@@ -2178,7 +2180,7 @@ describe('autoBackupRecordArchive', () => {
       expect(mockRunRecordBackupAutoBackupRecordArchive).toHaveBeenCalledWith(
         '/docs/veloq-decisions.zip',
         expect.anything(),
-        undefined
+        expect.anything()
       );
       expect(deleteAsync()).not.toHaveBeenCalled();
     });
@@ -2561,7 +2563,7 @@ describe('icloudBackupCarrier', () => {
 
       expect(result.carriers.icloud).toEqual({ status: 'written' });
       expect(containerFiles()).toHaveLength(1);
-      expect(containerFiles()[0]).toMatch(/^\/Veloq\/veloq-.*\.zip$/);
+      expect(containerFiles()[0]).toMatch(/^\/Veloq\/veloq-.*\.sealed$/);
       expect(mockCloud.writes.filter((w) => w.startsWith('uploadFile'))).toHaveLength(1);
       expect(mockCloud.calls.some((c) => c.startsWith('triggerSync /Veloq/'))).toBe(true);
       expect(JSON.parse(mockSettings.get('__last_backup_by_destination') ?? '{}')).toHaveProperty(

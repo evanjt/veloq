@@ -221,9 +221,18 @@ fn probe() {
         let config = SectionConfig::default();
         let policy = tracematch::SectionUpdatePolicy::default();
         let mut warm_cache = cache.clone();
-        let warm = tracematch::sections::detect_sections_incremental_dated(
-            &mut warm_cache, &cold, &c.tracks, &[], &seconds, &c.sports, &c.starts, &config, &policy,
-        );
+        let warm = tracematch::detect_fold(
+            &mut warm_cache,
+            &cold,
+            &tracematch::DetectInput::new(&c.tracks, &c.sports)
+                .with_seconds(&seconds)
+                .with_start_epochs(&c.starts),
+            &[],
+            &config,
+            &policy,
+            None,
+        )
+        .expect("a fold with no observer is never stopped");
         println!(
             "TENET {name} warm_cache_nothing_new digest {} set {} sections {} added {} dissolved {}",
             if digests(&warm.catalogue) == d { "same" } else { "DIFFERS" },

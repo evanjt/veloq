@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { spacing } from '@/theme';
 
 export const settingsStyles = StyleSheet.create({
   // The scroll view of every settings screen: the first card sits 16 dp under the header and the
@@ -17,18 +17,8 @@ export const settingsStyles = StyleSheet.create({
     marginBottom: spacing.md,
   },
 
-  // Text inside action row
-  actionRowText: {
-    ...typography.body,
+  // A label that takes the row's remaining width.
+  actionRowFill: {
     flex: 1,
-    color: colors.textPrimary,
-  },
-
-  // Standard dark mode text overrides
-  textLight: {
-    color: colors.textOnFill,
-  },
-  textSecondary: {
-    color: darkColors.textSecondary,
   },
 });

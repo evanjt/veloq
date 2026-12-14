@@ -95,6 +95,11 @@ interface UseActivityStatsOptions {
    * any source. Nothing is named before the read says whether there is a page.
    */
   intervalsId?: string | null | undefined;
+  /**
+   * The FTP Veloq estimated, when that estimate judged the ride's load. The load
+   * explanation names it; a ride a set figure judged carries none.
+   */
+  estimatedFtp?: number | undefined;
 }
 
 interface UseActivityStatsResult {
@@ -113,6 +118,7 @@ export function useActivityStats({
   heldBack,
   provenance,
   intervalsId,
+  estimatedFtp,
 }: UseActivityStatsOptions): UseActivityStatsResult {
   const { t } = useTranslation();
   // A Garmin-only library's rides are worked out on the phone, whatever their link.
@@ -146,11 +152,20 @@ export function useActivityStats({
           intensity == null
             ? undefined
             : t('activity.stats.intensityContext', { percent: formatPercent(intensity, 0) }),
-        explanation: t(
-          (intervalsServed
-            ? METRIC_EXPLANATION_KEYS['Training Load']
-            : 'activity.explanations.trainingLoadVeloq') as never
-        ),
+        explanation: [
+          t(
+            (intervalsServed
+              ? METRIC_EXPLANATION_KEYS['Training Load']
+              : 'activity.explanations.trainingLoadVeloq') as never
+          ),
+          ...(estimatedFtp == null
+            ? []
+            : [
+                t('activity.explanations.loadJudgedByEstimate', {
+                  ftp: formatDecimal(estimatedFtp, 0),
+                }),
+              ]),
+        ].join('\n\n'),
         provenance: workedOutHere ? t('activity.provenance.veloqNumbers') : undefined,
         groups: loadStatGroups(
           {

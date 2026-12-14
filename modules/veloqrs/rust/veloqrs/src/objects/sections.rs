@@ -307,13 +307,8 @@ pub(crate) fn workout_sections_read(
     )
 }
 
-#[uniffi::export]
+#[cfg(test)]
 impl SectionManager {
-    #[uniffi::constructor]
-    pub fn new() -> Arc<Self> {
-        Arc::new(Self { _private: () })
-    }
-
     /// The sections a read wants, with the corridor-name overlay applied.
     ///
     /// One call rather than four: the filter narrows by sport, visit floor,
@@ -378,6 +373,14 @@ impl SectionManager {
             }
             sections
         })
+    }
+}
+
+#[uniffi::export]
+impl SectionManager {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self { _private: () })
     }
 
     fn get_by_id(&self, section_id: String) -> Result<Option<crate::FfiSection>, VeloqError> {
