@@ -53,6 +53,8 @@ mod section_reference_reanchor;
 
 mod section_summary_sports;
 
+#[cfg(feature = "vault")]
 mod section_filter_one_call;
 
+#[cfg(feature = "vault")]
 mod section_combined_filter_floor;

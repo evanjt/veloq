@@ -180,12 +180,14 @@ describe('the table words', () => {
     expect(Object.keys(SOURCE_KEYS).sort()).toEqual([
       'appleHealth',
       'athlete',
+      'estimate',
       'file',
       'garmin',
       'healthConnect',
       'phone',
       'profile',
       'sportSettings',
+      'wellness',
     ]);
   });
 });

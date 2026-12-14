@@ -307,7 +307,9 @@ pub(crate) fn workout_sections_read(
     )
 }
 
-#[cfg(test)]
+// Not exported over the FFI: the screens read sections through their own screen reads. The
+// vault tests call it directly to check the filter and the name overlay.
+#[cfg(any(test, feature = "vault"))]
 impl SectionManager {
     /// The sections a read wants, with the corridor-name overlay applied.
     ///

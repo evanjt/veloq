@@ -308,6 +308,9 @@ const mockDetail = {
   ],
 };
 
+// One ledger slice for the life of the test, as the engine read hands the same one back.
+const mockLedgerBundle = { history: [], geometryVersions: [], pinnedVersion: null };
+
 const mockUseSectionLedger = jest.fn((..._args: unknown[]) => ({
   pinnedVersion: null,
   history: [],
@@ -367,7 +370,12 @@ function mockRoutes() {
     sectionStreamsState: jest.requireActual(
       '@/features/routes/components/section/SectionPerformanceSection'
     ).sectionStreamsState,
-    useSectionDetailData: () => ({ data: mockDetail, status: 'ready', retirement: undefined }),
+    useSectionDetailData: () => ({
+      data: mockDetail,
+      status: 'ready',
+      retirement: undefined,
+      ledger: mockLedgerBundle,
+    }),
     useSectionDetailPerformance: (...args: unknown[]) => mockUseSectionDetailPerformance(...args),
     useSectionTimeStreamSync: (...args: unknown[]) => mockUseSectionTimeStreamSync(...args),
     useSectionChartData: () => ({ chartData: [] }),

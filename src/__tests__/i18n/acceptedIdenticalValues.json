@@ -4,7 +4,7 @@
     "settings.formDisplayAuto": "Abbreviation of the Danish label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
-    "settings.storageShareBelow": "A less-than sign and a percentage placeholder, the same in this language.",
+    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate.",
     "feed.filter.distance": "Danish word or phrase with the same spelling.",
     "backup.entryAppVersion": "Danish word or phrase with the same spelling.",
     "backup.carrierFolderStop": "Danish word or phrase with the same spelling.",
@@ -206,8 +206,6 @@
     "exerciseLabels.donkey_kick": "Gym exercise name used as written in English.",
     "exerciseLabels.pull_apart": "Gym exercise name used as written in English.",
     "exerciseLabels.front_squat": "Gym exercise name used as written in English.",
-    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
-    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "connectPage.settings.preferences.terrain.smart": "Danish word or phrase with the same spelling.",
     "connectPage.settings.preferences.card.sparkline": "Danish word or phrase with the same spelling.",
     "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
@@ -273,14 +271,15 @@
     "connectPage.volume.measure.distance": "Same word in this language.",
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
     "recording.autoUploadQuestionUpload": "The loanword this language uses for the action, spelt the same.",
-    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
+    "strength.recorder.superset": "Loanword for a paired set, spelled the same in this language."
   },
   "de-CH": {
     "settings.formDisplay": "The German word for training form is spelled the same.",
     "settings.formDisplayAuto": "Abbreviation of the German label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
-    "settings.storageShareBelow": "A less-than sign and a percentage placeholder, the same in this language.",
+    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate.",
     "activity.stats.maxLabel": "Abbreviation of the German label with the same spelling.",
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
     "activity.stats.wind": "German word or phrase with the same spelling.",
@@ -427,8 +426,6 @@
     "remoteLink.internet": "German word or phrase with the same spelling.",
     "remoteLink.renameLabel": "German word or phrase with the same spelling.",
     "connectPage.preview.renameLabel": "German word or phrase with the same spelling.",
-    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
-    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "connectPage.read.subject.fitness": "German word or phrase with the same spelling.",
     "connectPage.settings.preferences.card.sparkline": "German word or phrase with the same spelling.",
     "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
@@ -495,14 +492,16 @@
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
     "connectPage.labels.listTitle": "German and Dutch word for the same noun, spelt the same.",
     "connectPage.labels.chips": "Word with the same spelling in this language.",
-    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
+    "backup.scopeWellness": "The German scope label is the loanword Wellness, spelled the same.",
+    "thresholds.fields.name": "The German word for the field name is spelled the same."
   },
   "de-DE": {
     "settings.formDisplay": "The German word for training form is spelled the same.",
     "settings.formDisplayAuto": "Abbreviation of the German label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
-    "settings.storageShareBelow": "A less-than sign and a percentage placeholder, the same in this language.",
+    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate.",
     "backup.entryAppVersion": "German word or phrase with the same spelling.",
     "about.version": "German word or phrase with the same spelling.",
     "activity.stats.fitnessCTL": "Established German loanword or technical term.",
@@ -674,8 +673,6 @@
     "remoteLink.internet": "German word or phrase with the same spelling.",
     "remoteLink.renameLabel": "German word or phrase with the same spelling.",
     "connectPage.preview.renameLabel": "German word or phrase with the same spelling.",
-    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
-    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "connectPage.read.subject.fitness": "German word or phrase with the same spelling.",
     "connectPage.settings.preferences.card.sparkline": "German word or phrase with the same spelling.",
     "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
@@ -744,13 +741,15 @@
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
     "connectPage.labels.listTitle": "German and Dutch word for the same noun, spelt the same.",
     "connectPage.labels.chips": "Word with the same spelling in this language.",
-    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
+    "backup.scopeWellness": "The German scope label is the loanword Wellness, spelled the same.",
+    "thresholds.fields.name": "The German word for the field name is spelled the same."
   },
   "es-419": {
     "settings.formDisplayAuto": "Abbreviation of the Spanish label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
-    "settings.storageShareBelow": "A less-than sign and a percentage placeholder, the same in this language.",
+    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate.",
     "activity.stats.maxLabel": "Abbreviation of the Spanish label with the same spelling.",
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
     "activityTypes.Crossfit": "Spanish sport name or established sport loanword.",
@@ -850,8 +849,6 @@
     "exerciseLabels.push_jerk": "Gym exercise name used as written in English.",
     "exerciseLabels.face_pull": "Gym exercise name used as written in English.",
     "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
-    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
-    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Spanish word or phrase with the same spelling.",
@@ -891,13 +888,13 @@
     "connectPage.panels.experimental": "Same word in this language.",
     "connectPage.libraryStatus.total": "Same word in this language.",
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
-    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language."
   },
   "es-ES": {
     "settings.formDisplayAuto": "Abbreviation of the Spanish label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
-    "settings.storageShareBelow": "A less-than sign and a percentage placeholder, the same in this language.",
+    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate.",
     "activity.stats.maxLabel": "Abbreviation of the Spanish label with the same spelling.",
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
     "activityTypes.Crossfit": "Spanish sport name or established sport loanword.",
@@ -1002,8 +999,6 @@
     "exerciseLabels.push_jerk": "Gym exercise name used as written in English.",
     "exerciseLabels.face_pull": "Gym exercise name used as written in English.",
     "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
-    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
-    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Spanish word or phrase with the same spelling.",
@@ -1043,13 +1038,13 @@
     "connectPage.panels.experimental": "Same word in this language.",
     "connectPage.libraryStatus.total": "Same word in this language.",
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
-    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language."
   },
   "es": {
     "settings.formDisplayAuto": "Abbreviation of the Spanish label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
-    "settings.storageShareBelow": "A less-than sign and a percentage placeholder, the same in this language.",
+    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate.",
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
     "activityTypes.Crossfit": "Spanish sport name or established sport loanword.",
     "activityTypes.Golf": "Spanish sport name or established sport loanword.",
@@ -1146,8 +1141,6 @@
     "exerciseLabels.push_jerk": "Gym exercise name used as written in English.",
     "exerciseLabels.face_pull": "Gym exercise name used as written in English.",
     "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
-    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
-    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Spanish word or phrase with the same spelling.",
@@ -1187,13 +1180,13 @@
     "connectPage.panels.experimental": "Same word in this language.",
     "connectPage.libraryStatus.total": "Same word in this language.",
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
-    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language."
   },
   "fr": {
     "settings.formDisplayAuto": "Abbreviation of the French label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
-    "settings.storageShareBelow": "A less-than sign and a percentage placeholder, the same in this language.",
+    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate.",
     "feed.filter.distance": "French word or phrase with the same spelling.",
     "feed.filter.date": "French word or phrase with the same spelling.",
     "connectPage.library.distance": "French word or phrase with the same spelling.",
@@ -1419,8 +1412,6 @@
     "exerciseLabels.hip_drop": "Gym exercise name used as written in English.",
     "connectPage.compare.byDistance": "French word or phrase with the same spelling.",
     "connectPage.compare.series.cadence": "French word or phrase with the same spelling.",
-    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
-    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "connectPage.strength.records": "Word spelled the same in this language.",
     "connectPage.read.subject.section": "French word or phrase with the same spelling.",
     "connectPage.settings.preferences.style.satellite": "French word or phrase with the same spelling.",
@@ -1494,13 +1485,15 @@
     "connectPage.libraryStatus.total": "Same word in this language.",
     "connectPage.volume.measure.distance": "Same word in this language.",
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
-    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
+    "strength.recorder.superset": "Loanword for a paired set, spelled the same in this language.",
+    "strength.recorder.circuit": "Loanword for a circuit, spelled the same in this language."
   },
   "it": {
     "settings.formDisplayAuto": "Abbreviation of the Italian label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
-    "settings.storageShareBelow": "A less-than sign and a percentage placeholder, the same in this language.",
+    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate.",
     "activity.stats.maxLabel": "Abbreviation of the Italian label with the same spelling.",
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
     "activityTypes.Badminton": "Italian sport name or established sport loanword.",
@@ -1683,8 +1676,6 @@
     "exerciseLabels.front_squat": "Gym exercise name used as written in English.",
     "exerciseLabels.hip_drop": "Gym exercise name used as written in English.",
     "exerciseLabels.y_fly": "Gym exercise name used as written in English.",
-    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
-    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "connectPage.settings.preferences.style.satellite": "Italian word or phrase with the same spelling.",
     "connectPage.settings.preferences.card.sparkline": "Italian word or phrase with the same spelling.",
     "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
@@ -1733,11 +1724,11 @@
     "connectPage.panels.record": "Same word in this language.",
     "connectPage.volume.chartLabel": "Same word in this language.",
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
-    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language."
   },
   "ja": {
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
-    "settings.storageShareBelow": "A less-than sign and a percentage placeholder, the same in this language.",
+    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate.",
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
     "activityTypes.HighIntensityIntervalTraining": "International training abbreviation.",
     "backgroundJobs.progressPercent": "Numeric percentage template.",
@@ -1819,13 +1810,14 @@
     "connectPage.settings.thresholds.zones.watts": "Placeholders and a unit symbol only; no translatable words.",
     "connectPage.settings.thresholds.history.eftp": "Conventional training or recording abbreviation.",
     "connectPage.curves.calendarYear": "Placeholders and punctuation only, no translatable words.",
-    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
+    "strength.recorder.warmUpShort": "One-letter warm-up marker kept as a Latin initial in this language."
   },
   "nl": {
     "settings.formDisplayAuto": "Abbreviation of the Dutch label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
-    "settings.storageShareBelow": "A less-than sign and a percentage placeholder, the same in this language.",
+    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate.",
     "routes.filters": "Established Dutch loanword or technical term.",
     "routes.filtersCount": "Established Dutch loanword or technical term.",
     "backupDestinations.googleDrive": "Service and product names.",
@@ -2191,8 +2183,6 @@
     "exerciseLabels.reverse_plank": "Gym exercise name used as written in English.",
     "exerciseLabels.squat_jump": "Gym exercise name used as written in English.",
     "connectPage.compare.map": "Dutch word or phrase with the same spelling.",
-    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
-    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "connectPage.strength.records": "Word spelled the same in this language.",
     "connectPage.read.subject.routes": "Dutch word or phrase with the same spelling.",
     "connectPage.settings.preferences.card.sparkline": "Dutch word or phrase with the same spelling.",
@@ -2271,13 +2261,19 @@
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
     "connectPage.labels.listTitle": "German and Dutch word for the same noun, spelt the same.",
     "connectPage.labels.chips": "Word with the same spelling in this language.",
-    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
+    "strength.recorder.superset": "Loanword for a paired set, spelled the same in this language.",
+    "strength.recorder.circuit": "Loanword for a circuit, spelled the same in this language.",
+    "strength.recorder.columnSet": "Dutch uses the same word for a set of repetitions.",
+    "strength.recorder.setRowLabel": "Dutch uses the same word for a set, and the placeholders are unchanged.",
+    "strength.recorder.addSetShort": "Dutch uses the same word for a set.",
+    "strength.recorder.warmUpShort": "One-letter warm-up marker, the same initial in this language."
   },
   "pl": {
     "settings.formDisplayAuto": "Abbreviation of the Polish label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
-    "settings.storageShareBelow": "A less-than sign and a percentage placeholder, the same in this language.",
+    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate.",
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
     "activityTypes.Badminton": "Polish sport name or established sport loanword.",
     "activityTypes.Crossfit": "Polish sport name or established sport loanword.",
@@ -2399,8 +2395,6 @@
     "exerciseLabels.wall_ball": "Gym exercise name used as written in English.",
     "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
     "exerciseLabels.pull_apart": "Gym exercise name used as written in English.",
-    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
-    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
@@ -2444,13 +2438,13 @@
     "connectPage.import.columnStart": "Same word in this language.",
     "connectPage.curves.calendarYear": "Placeholders and punctuation only, no translatable words.",
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
-    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language."
   },
   "pt-BR": {
     "settings.formDisplayAuto": "Abbreviation of the Portuguese label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
-    "settings.storageShareBelow": "A less-than sign and a percentage placeholder, the same in this language.",
+    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate.",
     "activity.stats.maxLabel": "Abbreviation of the Brazilian Portuguese label with the same spelling.",
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
     "activityTypes.Crossfit": "Brazilian Portuguese sport name or established sport loanword.",
@@ -2579,8 +2573,6 @@
     "exerciseLabels.leg_press": "Gym exercise name used as written in English.",
     "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
     "exerciseLabels.pull_apart": "Gym exercise name used as written in English.",
-    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
-    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Portuguese word or phrase with the same spelling.",
@@ -2621,13 +2613,13 @@
     "connectPage.panels.experimental": "Same word in this language.",
     "connectPage.libraryStatus.total": "Same word in this language.",
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
-    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language."
   },
   "pt": {
     "settings.formDisplayAuto": "Abbreviation of the Portuguese label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
-    "settings.storageShareBelow": "A less-than sign and a percentage placeholder, the same in this language.",
+    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate.",
     "activity.stats.maxLabel": "Abbreviation of the Portuguese label with the same spelling.",
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
     "activityTypes.Crossfit": "Portuguese sport name or established sport loanword.",
@@ -2759,8 +2751,6 @@
     "exerciseLabels.leg_press": "Gym exercise name used as written in English.",
     "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
     "exerciseLabels.pull_apart": "Gym exercise name used as written in English.",
-    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
-    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Portuguese word or phrase with the same spelling.",
@@ -2797,11 +2787,11 @@
     "connectPage.panels.experimental": "Same word in this language.",
     "connectPage.libraryStatus.total": "Same word in this language.",
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
-    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language."
   },
   "zh-Hans": {
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
-    "settings.storageShareBelow": "A less-than sign and a percentage placeholder, the same in this language.",
+    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate.",
     "backgroundJobs.progressPercent": "Numeric percentage template.",
     "cache.stageProgress": "A stage and its percentage, no words to translate.",
     "backupDestinations.webdav": "Service and product names.",
@@ -2873,6 +2863,6 @@
     "connectPage.settings.thresholds.zones.watts": "Placeholders and a unit symbol only; no translatable words.",
     "connectPage.settings.thresholds.history.eftp": "Conventional training or recording abbreviation.",
     "connectPage.curves.calendarYear": "Placeholders and punctuation only, no translatable words.",
-    "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language."
   }
 }
