@@ -25,6 +25,10 @@ import { layout, spacing } from '@/theme';
 
 let mockFocused = true;
 
+jest.mock('@/features/recording/lib/recordingOwner', () =>
+  require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
+);
+
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useSegments: () => ['(tabs)'],

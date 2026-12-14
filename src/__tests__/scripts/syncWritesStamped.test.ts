@@ -8,16 +8,15 @@
  * it is, in the module root or in any of its child modules. Stamped writes,
  * reads, and the test modules at the foot of a file pass.
  */
-import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { gitFreeEnv } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 
 const GUARD = path.resolve(__dirname, '../../../scripts/lint-sync-writes-stamped.mjs');
-const SYNC = 'modules/veloqrs/rust/veloqrs/src/objects/sync.rs';
-const CHILD = 'modules/veloqrs/rust/veloqrs/src/objects/sync/passes.rs';
+const SYNC = 'modules/veloqrs/rust/veloqrs/src/net/sync/mod.rs';
+const CHILD = 'modules/veloqrs/rust/veloqrs/src/net/sync/passes.rs';
 
 function runGuard(source: string | null, children: Record<string, string> = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'veloq-sync-stamped-'));
@@ -28,15 +27,7 @@ function runGuard(source: string | null, children: Record<string, string> = {}) 
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
       fs.writeFileSync(path.join(root, file), text);
     }
-    const stdout = execFileSync('node', [GUARD, '--root', root], {
-      encoding: 'utf8',
-      env: gitFreeEnv(),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output: stdout };
-  } catch (error) {
-    const e = error as { status: number; stdout: string; stderr: string };
-    return { status: e.status, output: `${e.stdout}${e.stderr}` };
+    return runScript(GUARD, ['--root', root]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

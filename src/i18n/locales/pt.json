@@ -342,7 +342,6 @@
     "failedToClear": "Falha ao limpar cache. Tente novamente.",
     "failedToDisconnect": "Falha ao desligar. Tente novamente.",
     "accountChangeTitle": "Conta diferente detetada",
-    "accountChangeDemoMessage": "Este dispositivo tem dados em cache de outra conta ({{cachedAthleteId}}). Continuar para o modo demo eliminará permanentemente esses dados. Volte atrás e inicie sessão nessa conta primeiro para os manter.",
     "unnamedLibraryMessage_one": "Este dispositivo guarda uma biblioteca com {{count}} atividade que não indica nenhuma conta. Se for sua, mantenha-a e ela será sincronizada com esta conta. Caso contrário, elimine-a.",
     "unnamedLibraryMessage_other": "Este dispositivo guarda uma biblioteca com {{count}} atividades que não indica nenhuma conta. Se for sua, mantenha-a e ela será sincronizada com esta conta. Caso contrário, elimine-a.",
     "unnamedLibraryMine": "É minha",
@@ -359,9 +358,10 @@
       "returns": "Volta quando iniciar sessão de novo:",
       "deleted": "Eliminado para sempre:",
       "kept": "Fica neste telemóvel:",
-      "activities": "Atividades sincronizadas da sua conta e os seus trilhos GPS",
-      "garminActivities": "Atividades do Garmin e os seus trilhos GPS, quando a chave pessoal do Garmin for introduzida novamente",
-      "phoneActivities": "Atividades e os seus trilhos GPS, que existem apenas neste telemóvel",
+      "activitiesReturn_one": "{{count}} atividade do intervals.icu e o seu trajeto GPS",
+      "activitiesReturn_other": "{{count}} atividades do intervals.icu e os seus trajetos GPS",
+      "activitiesDeleted_one": "{{count}} atividade e o seu trajeto GPS, que nenhuma fonte ligada guarda",
+      "activitiesDeleted_other": "{{count}} atividades e os seus trajetos GPS, que nenhuma fonte ligada guarda",
       "importedActivities": "Atividades importadas de ficheiros",
       "wellness": "Bem-estar e forma",
       "detectedSections": "Troços e percursos encontrados nas suas atividades",
@@ -421,6 +421,8 @@
     "title": "Cópia de segurança e restauro",
     "lastBackup": "Última cópia: {{date}}",
     "lastBackupNever": "Nunca efetuada",
+    "wellnessUnprotected": "Os dias de bem-estar de {{sources}} anteriores a {{date}} não podem ser lidos de novo a partir daí e não têm cópia de segurança.",
+    "wellnessSourceFiles": "Ficheiros importados",
     "pausedForKey": "As cópias de segurança estão em pausa até guardar a sua chave de recuperação",
     "pausedForKeyAction": "Guardar chave de recuperação",
     "exportSaveKeyFirst": "Guarda primeiro a chave de recuperação",
@@ -439,7 +441,6 @@
     "carrierGoogleDriveSignOut": "Terminar sessão",
     "carrierGoogleDriveSignInFailed": "Não foi possível iniciar sessão no Google. Verifique a ligação e tente novamente.",
     "carrierGoogleDriveDescription": "Guardadas numa pasta oculta do seu Google Drive que só o Veloq consegue abrir. Ao terminar a sessão, as cópias ficam lá.",
-    "icloudEarlierCopies": "As cópias anteriores estão em iCloud Drive › Veloq. São lidas apenas para restaurar.",
     "carrierOlderOnDevice": "Cópias antigas neste dispositivo",
     "serverUrl": "URL do servidor",
     "username": "Nome de utilizador",
@@ -463,6 +464,19 @@
     "discardWaitingError": "Não foi possível descartar os registos em espera. Continuam em espera.",
     "unplacedActivityPending": "A obter as atividades a que a cópia de segurança se refere",
     "autoBackupScope": "Faz a cópia de tudo o que o intervals.icu não guarda: os nomes das suas secções, as edições e as definições, todos os dias após a sincronização.",
+    "sectionWhat": "O que é guardado",
+    "scopeMetadata": "Nomes, secções e definições",
+    "scopeMetadataCaption": "Sempre guardados. As saídas regressam do intervals.icu após uma restauração.",
+    "scopeMetadataCaptionLost_one": "As saídas regressam do intervals.icu após uma restauração, exceto {{count}} saída que ele não tem.",
+    "scopeMetadataCaptionLost_other": "As saídas regressam do intervals.icu após uma restauração, exceto {{count}} saídas que ele não tem.",
+    "scopeActivity": "Dados de atividade",
+    "scopeActivityCaption": "Ficheiros de saídas, fluxos e os valores calculados a partir deles.",
+    "scopeWellness": "Bem-estar",
+    "scopeWellnessCaption": "Sono, frequência cardíaca em repouso, VFC e peso.",
+    "icloudReason": "O iCloud Drive aceita apenas nomes, secções e definições. A Apple não permite dados de saúde e condição física no iCloud.",
+    "scopeIcloudStopsTitle": "As cópias do iCloud vão parar",
+    "scopeIcloudStopsMessage": "O iCloud Drive aceita apenas nomes, secções e definições. Ativar isto para as cópias no iCloud Drive.",
+    "scopeTurnOn": "Ativar",
     "recordSavedLocal": "Cópia guardada neste telemóvel. Desinstalar o Veloq apaga-a.",
     "recordSavedWebdav": "Arquivo de dados guardado em {{destination}}.",
     "carrierNotWritten": "Não guardado em {{destination}}.",
@@ -524,6 +538,7 @@
     "backupFailedTransport": "O Veloq não conseguiu contactar o servidor. Tentará novamente mais tarde.",
     "backupFailedFolder": "O Veloq já não consegue aceder à pasta de cópias. Escolha a pasta novamente.",
     "backupFailedIcloud": "O iCloud Drive está desativado para o Veloq, ou este iPhone não tem sessão iniciada no iCloud. Ative-o nas Definições do iPhone.",
+    "backupFailedIcloudScope": "Esta pasta está no iCloud Drive, que só aceita nomes, secções e definições. Escolha uma pasta noutro local ou desative os dados de atividade e o bem-estar.",
     "backupFailedDevice": "O Veloq não conseguiu gravar a cópia neste telemóvel. Verifique se há armazenamento livre e faça a cópia novamente.",
     "backupFailedUnverified": "O Veloq escreveu a cópia, mas não a conseguiu ler de volta para a verificar. Tentará novamente mais tarde.",
     "backupFailedAddress": "O endereço do servidor WebDAV tem de ser um endereço https:// válido. Verifique-o nas definições de cópia de segurança.",
@@ -593,13 +608,13 @@
   },
   "backupDestinations": {
     "device": "este dispositivo",
+    "icloud": "iCloud Drive",
     "webdav": "WebDAV / Nextcloud",
     "webdavSetUp": "Configurar",
     "webdavEdit": "Editar",
     "webdavNotSetUp": "Não configurado",
     "folder": "Pasta",
-    "googleDrive": "Google Drive",
-    "icloud": "iCloud Drive"
+    "googleDrive": "Google Drive"
   },
   "bestEffortsScreen": {
     "title": "Melhores esforços",
@@ -1010,12 +1025,6 @@
     "sectionsChangedProgress": "Ver progresso",
     "sectionsChangedSee": "Ver",
     "sectionsChangedDismiss": "Agora não",
-    "backupMovedTitle": "As cópias já não vão para o iCloud Drive",
-    "backupMovedBody": "As cópias automáticas já não vão para o iCloud Drive. As anteriores continuam em Ficheiros › iCloud Drive › Veloq e ainda podem ser restauradas. Para guardar uma cópia fora deste iPhone, escolha uma pasta ou um servidor WebDAV.",
-    "backupMovedBodySet": "As cópias automáticas já não vão para o iCloud Drive. As anteriores continuam em Ficheiros › iCloud Drive › Veloq e ainda podem ser restauradas. As suas cópias vão para: {{destinations}}.",
-    "backupMovedChoose": "Escolher um destino",
-    "backupMovedReview": "Ver destinos",
-    "backupMovedDismiss": "Entendi",
     "notificationsTitle": "Está a perder as notificações personalizadas",
     "notificationsBody": "O Veloq pode avisá-lo quando uma saída alcança um recorde pessoal ou um tempo mais rápido num percurso, com o nome do percurso."
   },
@@ -1036,7 +1045,8 @@
     "noDataCause": "A condição, a fadiga e a forma vêm do intervals.icu, que não tem nada guardado para este período.",
     "restDay": "Dia de descanso",
     "selectActivity": "Selecionar atividade",
-    "noDataCauseOwnLoad": "A forma, a fadiga e o frescor precisam da carga de treino, da qual o Veloq não tem nada para este período."
+    "noDataCauseOwnLoad": "A forma, a fadiga e o frescor precisam da carga de treino, da qual o Veloq não tem nada para este período.",
+    "noDataCauseFiguresOff": "A condição, a fadiga e a forma são aqui valores próprios do Veloq e estão desativados nas Definições."
   },
   "fitnessScreen": {
     "atl": "ATL",
@@ -2440,7 +2450,9 @@
       "files": "Dos seus arquivos de atividade",
       "phone": "Deste telefone",
       "healthConnect": "Do Health Connect",
-      "appleHealth": "Do Apple Saúde"
+      "appleHealth": "Do Apple Saúde",
+      "wellness": "Dos seus dias de bem-estar",
+      "estimate": "Estimativa do Veloq a partir dos seus treinos"
     }
   },
   "settings": {
@@ -3332,18 +3344,8 @@
       "increase": "Aumentar {{what}}",
       "decrease": "Diminuir {{what}}",
       "noSets": "Ainda sem séries",
-      "prefilled_one": "Séries de há {{count}} d",
-      "prefilled_many": "Séries de há {{count}} d",
-      "prefilled_other": "Séries de há {{count}} d",
-      "groupLabel": "Grupo {{n}}",
       "ungroup": "Retirar do grupo",
       "dragHandle": "Arraste para reordenar, ou largue sobre outro exercício para agrupar",
-      "rest": "Descanso depois de",
-      "restNone": "Nenhum",
-      "restSeconds_one": "{{count}} s",
-      "restSeconds_many": "{{count}} s",
-      "restSeconds_other": "{{count}} s",
-      "restGroup": "Descanso depois do grupo",
       "resting": "A descansar {{time}}",
       "skipRest": "Saltar descanso",
       "refused": "Essa alteração foi recusada.",
@@ -3351,7 +3353,6 @@
       "moveUp": "Subir",
       "moveDown": "Descer",
       "groupWithPrevious": "Agrupar com o exercício acima",
-      "addFirstSet": "Adicionar uma série",
       "groupAgo_zero": "hoje",
       "groupAgo_one": "há {{count}} dia",
       "groupAgo_many": "há {{count}} de dias",
@@ -3359,7 +3360,21 @@
       "groupDone_one": "feito uma vez",
       "groupDone_many": "feito {{count}} de vezes",
       "groupDone_other": "feito {{count}} vezes",
-      "groupCaption": "{{when}} · {{done}}"
+      "groupCaption": "{{when}} · {{done}}",
+      "lastAgo_one": "Última vez há {{count}} dia",
+      "lastAgo_other": "Última vez há {{count}} dias",
+      "addSetShort": "+ Série",
+      "moreOnExercise": "Mais opções para {{name}}",
+      "groupWithNext": "Agrupar com o exercício abaixo",
+      "restOff": "Sem descanso",
+      "firstTime": "Primeira vez",
+      "lastAgo_zero": "Última vez hoje",
+      "lastAgo_many": "Última vez há {{count}} de dias",
+      "groupRestTitle": "Descanso após cada ronda",
+      "superset": "Superssérie",
+      "circuit": "Circuito",
+      "groupHeader": "{{name}} · Descanso de {{time}} após cada ronda",
+      "captionJoin": "{{last}} · {{rest}}"
     }
   },
   "support": {
@@ -4466,7 +4481,8 @@
         "sportSettings": "as definições do desporto",
         "file": "ficheiros de atividade que carregou",
         "default": "o valor predefinido",
-        "connector": "uma fonte ligada"
+        "connector": "uma fonte ligada",
+        "estimate": "a estimativa do Veloq a partir da sua maior frequência cardíaca"
       },
       "provenance": {
         "intervals": "Sincronizada a partir do intervals.icu",
@@ -4821,7 +4837,9 @@
           "healthConnect": "Health Connect",
           "appleHealth": "Apple Health",
           "default": "Predefinição do Veloq",
-          "athleteFrom": "Definido aqui, desde {{day}}"
+          "athleteFrom": "Definido aqui, desde {{day}}",
+          "wellness": "Dias de bem-estar",
+          "estimate": "Estimativa do Veloq a partir das suas atividades"
         },
         "zones": {
           "title": "Zonas de frequência cardíaca de {{sport}}",

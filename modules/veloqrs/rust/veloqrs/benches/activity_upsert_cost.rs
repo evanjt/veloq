@@ -1,6 +1,6 @@
 //! What the launch re-fetch costs after the download, which was measured cheap on the wire.
 //!
-//! `sync_activity_window` in `objects/sync.rs` does three things under the write lock:
+//! `sync_activity_window` in `net/sync/mod.rs` does three things under the write lock:
 //! one `local_ids_for_intervals_ids` read over every id the page carried, then one
 //! `upsert_activity_bodies` and one `set_activity_metrics` in a second hold. Every launch pays
 //! all three for the whole history, and every screen read waits behind the second hold.

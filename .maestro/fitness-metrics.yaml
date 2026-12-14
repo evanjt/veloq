@@ -42,7 +42,6 @@ tags:
     text: "undefined"
 - tapOn:
     id: "fitness-range-6m"
-    optional: true
 - extendedWaitUntil:
     visible:
       id: "fitness-ctl"
@@ -54,7 +53,6 @@ tags:
 - takeScreenshot: "screenshots/fitness-metrics-range-6m"
 - tapOn:
     id: "fitness-range-1y"
-    optional: true
 - extendedWaitUntil:
     visible:
       id: "fitness-ctl"
@@ -66,7 +64,6 @@ tags:
 - takeScreenshot: "screenshots/fitness-metrics-range-1y"
 - tapOn:
     id: "fitness-range-3m"
-    optional: true
 - extendedWaitUntil:
     visible:
       id: "fitness-ctl"

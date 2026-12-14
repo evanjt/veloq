@@ -11,7 +11,7 @@ import { act, renderHook } from '@testing-library/react-native';
 
 import { FfiNearbyKind } from 'veloqrs';
 
-import { useNearbyRouteOverlay } from '@/shared/app/useNearbyRouteOverlay';
+import { useNearbyRouteOverlay } from '@/features/recording/hooks/useNearbyRouteOverlay';
 import { useRecordingLiveStore, useRecordingStore } from '@/features/recording';
 
 const mockGetNearby = jest.fn();

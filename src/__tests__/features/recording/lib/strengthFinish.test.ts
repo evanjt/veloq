@@ -13,6 +13,15 @@ import { finishStrengthSession, savedNoticeKey } from '@/features/recording/lib/
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/veloqrsStub').withOverrides({
     recordings: { finishStrengthRecording: jest.fn(), uploadRecording: jest.fn() },
+    settings: {
+      getLibrarySources: () => [
+        {
+          kind: require('@/__tests__/__shared__/veloqrsStub').FfiSourceKind.Intervals,
+          accountRef: 'i42',
+          enabled: true,
+        },
+      ],
+    },
   })
 );
 
@@ -72,8 +81,7 @@ function finishedRow(id: string) {
     createdAt: 1000,
     uploadStatus: 'pending',
     retryCount: 0,
-    engineReconciled: false,
-    rpeSent: false,
+    uploads: [],
   };
 }
 
@@ -93,7 +101,7 @@ describe('finishing a strength session', () => {
     const outcome = await finishStrengthSession({
       name: 'Strength session',
       rpe: 7,
-      athleteId: 'i42',
+      ownerId: 'lib-42',
     });
 
     expect(mockFinish).toHaveBeenCalledTimes(1);
@@ -113,7 +121,7 @@ describe('finishing a strength session', () => {
   });
 
   it('leaves the effort absent when the slider was never moved', async () => {
-    await finishStrengthSession({ name: 'Strength session', rpe: null, athleteId: 'i42' });
+    await finishStrengthSession({ name: 'Strength session', rpe: null, ownerId: 'lib-42' });
 
     expect(mockFinish.mock.calls[0]?.[0].rpe).toBeUndefined();
   });
@@ -124,7 +132,7 @@ describe('finishing a strength session', () => {
     const outcome = await finishStrengthSession({
       name: 'Strength session',
       rpe: null,
-      athleteId: 'i42',
+      ownerId: 'lib-42',
     });
 
     expect(outcome).toEqual({ kind: 'noSets' });
@@ -145,7 +153,7 @@ describe('finishing a strength session', () => {
     const outcome = await finishStrengthSession({
       name: 'Strength session',
       rpe: null,
-      athleteId: 'i42',
+      ownerId: 'lib-42',
     });
 
     expect(mockFinish.mock.calls[0]?.[0].keepOnDevice).toBe(true);
@@ -159,7 +167,7 @@ describe('finishing a strength session', () => {
     });
 
     await expect(
-      finishStrengthSession({ name: 'Strength session', rpe: null, athleteId: 'i42' })
+      finishStrengthSession({ name: 'Strength session', rpe: null, ownerId: 'lib-42' })
     ).rejects.toThrow('no strength session is live');
     expect(mockUpload).not.toHaveBeenCalled();
   });

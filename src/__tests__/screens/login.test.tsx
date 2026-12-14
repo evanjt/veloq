@@ -17,7 +17,7 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { takePostEntryRoute } from '@/shared/app/postEntryRoute';
 import { clearAccountData } from '@/shared/storage';
 import { navigateTo } from '@/shared/app/navigation';
-import { rememberCachedAthleteId, forgetCachedAthleteId } from '@/shared/storage/cachedAthleteId';
+import { rememberLibraryId, forgetLibraryIdMirror } from '@/shared/storage/libraryMirror';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 import { ProfileAccountSection } from '@/features/settings/components/ProfileAccountSection';
 
@@ -313,6 +313,12 @@ async function settle() {
   await act(async () => {
     await Promise.resolve();
   });
+}
+
+/** A library kept on the device for the athlete whose session ended. */
+async function keptLibraryOf(athleteId: string) {
+  await rememberLibraryId('library-1');
+  useAuthStore.setState({ expiredAthleteId: athleteId });
 }
 
 async function showExpiry() {
@@ -996,8 +1002,8 @@ describe('login', () => {
 
     beforeEach(async () => {
       reportLoginError = null;
-      useAuthStore.setState({ sessionExpired: null });
-      await forgetCachedAthleteId();
+      useAuthStore.setState({ sessionExpired: null, expiredAthleteId: null });
+      await forgetLibraryIdMirror();
     });
 
     /**
@@ -1009,14 +1015,14 @@ describe('login', () => {
 
     describe('a signed-out session', () => {
       it('does not use the login failure slot', async () => {
-        await rememberCachedAthleteId(ATHLETE);
+        await keptLibraryOf(ATHLETE);
         await showExpiry();
 
         expect(screen.queryByTestId('login-error-text')).toBeNull();
       });
 
       vaultIt('says the library is still on the device', async () => {
-        await rememberCachedAthleteId(ATHLETE);
+        await keptLibraryOf(ATHLETE);
         await showExpiry();
 
         expect(
@@ -1025,7 +1031,7 @@ describe('login', () => {
       });
 
       vaultIt('names the athlete a sign-in restores', async () => {
-        await rememberCachedAthleteId(ATHLETE);
+        await keptLibraryOf(ATHLETE);
         await showExpiry();
 
         expect(screen.getByText(`Sign in again as ${ATHLETE} to get them back.`)).toBeTruthy();
@@ -1044,7 +1050,7 @@ describe('login', () => {
       /// A 401 is all the app has. It cannot tell an expiry from another device
       /// taking the credential, so it claims neither.
       vaultIt('claims neither an expiry nor a revocation the server never signalled', async () => {
-        await rememberCachedAthleteId(ATHLETE);
+        await keptLibraryOf(ATHLETE);
         await showExpiry();
 
         expect(screen.getByText('You have been signed out.')).toBeTruthy();
@@ -1053,7 +1059,7 @@ describe('login', () => {
       });
 
       it('clears the flag so a later visit to the screen is clean', async () => {
-        await rememberCachedAthleteId(ATHLETE);
+        await keptLibraryOf(ATHLETE);
         await showExpiry();
 
         expect(useAuthStore.getState().sessionExpired).toBeNull();
@@ -1074,7 +1080,7 @@ describe('login', () => {
       }
 
       vaultIt('says the key was rejected rather than talking about a token', async () => {
-        await rememberCachedAthleteId(ATHLETE);
+        await keptLibraryOf(ATHLETE);
         await showKeyRejected();
 
         expect(screen.getByText('Your API key was rejected.')).toBeTruthy();
@@ -1082,7 +1088,7 @@ describe('login', () => {
       });
 
       vaultIt('keeps the reassurance the signed-out notice gives', async () => {
-        await rememberCachedAthleteId(ATHLETE);
+        await keptLibraryOf(ATHLETE);
         await showKeyRejected();
 
         expect(
@@ -1094,7 +1100,7 @@ describe('login', () => {
 
     describe('a login failure', () => {
       it('keeps the red error slot to itself', async () => {
-        await rememberCachedAthleteId(ATHLETE);
+        await keptLibraryOf(ATHLETE);
         await render(<LoginScreen />);
 
         await act(() => reportLoginError?.('Sign in failed. Please try again.'));
@@ -1106,7 +1112,7 @@ describe('login', () => {
       });
 
       it('takes the slot back from a notice that came first', async () => {
-        await rememberCachedAthleteId(ATHLETE);
+        await keptLibraryOf(ATHLETE);
         await showExpiry();
 
         await act(() => reportLoginError?.('Sign in failed. Please try again.'));
@@ -1118,7 +1124,7 @@ describe('login', () => {
       });
 
       it('does not survive an expiry that arrives after it', async () => {
-        await rememberCachedAthleteId(ATHLETE);
+        await keptLibraryOf(ATHLETE);
         await render(<LoginScreen />);
         await act(() => reportLoginError?.('Sign in failed. Please try again.'));
 

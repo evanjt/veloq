@@ -6,21 +6,10 @@
 //! the database cutover and engine open.
 
 use crate::persistence::schema_info;
-use crate::poison::Recover;
 
 use log::info;
 
 use crate::init_logging;
-#[cfg(test)]
-use crate::net::tracks::run::{
-    FetchThread, TrackRefusal, counts_as_failure, elevation_state_of, fetch_and_index_activity,
-    final_refusal, next_fetch_run, park_track_auth_failure, start_fetch_and_store,
-    start_fetch_and_store_ending_with_fetcher, start_fetch_and_store_with_fetcher,
-    store_downloaded_track, store_fetch_run_result, store_track, take_fetch_run_result,
-    track_points, usable_track,
-};
-#[cfg(test)]
-use crate::objects::sync::TIME_STREAM_CONCURRENCY;
 
 #[derive(Debug, Clone, Copy, serde::Serialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
@@ -37,6 +26,28 @@ pub fn set_engine_log_level(level: EngineLogLevel) {
         EngineLogLevel::Boot => crate::log_level(),
         EngineLogLevel::Info => log::LevelFilter::Info,
     });
+}
+
+/// Kilograms in the athlete's weight unit, unrounded: pounds when `is_metric` is false.
+#[uniffi::export]
+pub fn weight_in_display_unit(kg: f64, is_metric: bool) -> f64 {
+    use crate::strength::weight::{unit_for_metric, weight_in_unit};
+    weight_in_unit(kg, unit_for_metric(is_metric))
+}
+
+/// A weight the athlete entered in their unit, back to the kilograms that are stored.
+#[uniffi::export]
+pub fn weight_to_kilograms(entered: f64, is_metric: bool) -> f64 {
+    use crate::strength::weight::{stored_weight_kg, unit_for_metric};
+    stored_weight_kg(entered, unit_for_metric(is_metric))
+}
+
+/// The symbol printed beside a weight in the athlete's unit, `"kg"` or `"lb"`.
+#[uniffi::export]
+pub fn weight_unit_symbol(is_metric: bool) -> String {
+    crate::strength::weight::unit_for_metric(is_metric)
+        .symbol()
+        .to_string()
 }
 
 /// Result of polling download progress.
@@ -65,8 +76,8 @@ pub struct DownloadProgressResult {
 pub async fn validate_credentials(
     method: String,
     secret: String,
-) -> crate::objects::FfiCallOutcome {
-    crate::objects::sync::validate_credentials_detached(method, secret).await
+) -> crate::net::sync::FfiCallOutcome {
+    crate::net::sync::validate_credentials_detached(method, secret).await
 }
 
 /// Check a pasted Garmin Personal key and report the account it belongs to,
@@ -78,8 +89,8 @@ pub async fn validate_credentials(
 /// key leaves nothing behind. The app keeps an accepted key in the keychain,
 /// and the engine is given it once the library is open.
 #[uniffi::export]
-pub async fn check_garmin_key(key: String) -> crate::objects::garmin_key::GarminKeyCheck {
-    crate::objects::garmin_key::check_garmin_key(key).await
+pub async fn check_garmin_key(key: String) -> crate::net::garmin_key::GarminKeyCheck {
+    crate::net::garmin_key::check_garmin_key(key).await
 }
 
 /// Ask one fetch-and-store run to stop. Returns whether that run was still in
@@ -245,7 +256,7 @@ pub struct FfiGpsPassStart {
     /// ends, `Held` keeps it owed until the request budget's hold lifts,
     /// `Offline` keeps it owed until the connection returns, `NotOwed` has no
     /// track to fetch.
-    pub outcome: crate::objects::start::FfiStartOutcome,
+    pub outcome: crate::persistence::start::FfiStartOutcome,
     /// The fetch run to follow with `get_fetch_run_progress` and
     /// `take_fetch_and_store_result`, 0 when nothing started.
     pub run: f64,
@@ -264,7 +275,7 @@ pub struct FfiGpsPassStart {
 #[uniffi::export]
 pub fn start_gps_pass(oldest: String, newest: String, head: Vec<String>) -> FfiGpsPassStart {
     init_logging();
-    let started = crate::objects::gps_pass::request(crate::objects::gps_pass::PassRange {
+    let started = crate::net::gps_pass::request(crate::net::gps_pass::PassRange {
         oldest,
         newest,
         head,
@@ -353,10 +364,10 @@ pub struct ElevationBackfillProgress {
 pub fn set_network_online(online: bool, foregrounded: bool) {
     init_logging();
     if crate::net::connectivity::set_online(online) {
-        crate::objects::sync::reconnected();
+        crate::net::sync::reconnected();
     }
     if foregrounded {
-        crate::objects::sync::foregrounded();
+        crate::net::sync::foregrounded();
     }
 }
 
@@ -462,7 +473,7 @@ pub fn get_elevation_backfill_progress() -> ElevationBackfillProgress {
 
 /// Record the athlete's yes to a large automatic download and start the pass.
 #[uniffi::export]
-pub fn consent_stream_backfill() -> crate::objects::FfiStartOutcome {
+pub fn consent_stream_backfill() -> crate::persistence::start::FfiStartOutcome {
     init_logging();
     crate::net::stream_backfill::consent_stream_backfill()
 }
@@ -598,19 +609,10 @@ pub struct FfiRoutesStatusData {
 /// Read every routes background-job figure at once. Safe to poll at any time.
 #[uniffi::export]
 pub fn get_routes_status_data() -> FfiRoutesStatusData {
-    let detection = {
-        let handle =
-            crate::persistence::persistent_engine_ffi::SECTION_DETECTION_HANDLE.lock_recover();
-        handle.as_ref().map(|handle| {
-            let (phase, completed, total) = handle.get_progress();
-            crate::FfiDetectionProgress {
-                phase,
-                completed,
-                total,
-                percent: handle.progress.get_percent(),
-            }
-        })
-    };
+    let detection = crate::objects::DetectionManager::new()
+        .get_progress()
+        .ok()
+        .flatten();
 
     let detection_outcome = crate::objects::DetectionManager::new().last_outcome();
 
@@ -669,7 +671,7 @@ pub fn get_cutover_progress() -> CutoverProgress {
 /// it with the one blocking call. [`get_engine_open_progress`] is polled for
 /// the terminal state; a second start while one runs answers `Busy`.
 #[uniffi::export]
-pub fn start_engine_open(db_path: String) -> crate::objects::FfiStartOutcome {
+pub fn start_engine_open(db_path: String) -> crate::persistence::start::FfiStartOutcome {
     crate::persistence::open_run::start_open(db_path)
 }
 
@@ -704,20 +706,8 @@ fn parse_cutover_diff(json: &str) -> Option<crate::FfiCutoverDiff> {
 }
 
 #[cfg(test)]
-#[path = "tests/track_auth.rs"]
-mod track_auth_tests;
-
-#[cfg(test)]
 #[path = "tests/ffi_backfill.rs"]
 mod ffi_backfill_tests;
-
-#[cfg(test)]
-#[path = "tests/fetch_retention.rs"]
-mod fetch_retention_tests;
-
-#[cfg(test)]
-#[path = "tests/fetch_retry.rs"]
-mod fetch_retry_tests;
 
 #[cfg(test)]
 #[path = "tests/cutover_reads_under_a_writer.rs"]
@@ -726,10 +716,6 @@ mod cutover_reads_under_a_writer_tests;
 #[cfg(test)]
 #[path = "tests/ffi_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "tests/fetch_and_store_results.rs"]
-mod fetch_and_store_results;
 
 #[cfg(test)]
 /// Scenario: the cutover diff is persisted as JSON in a settings row and

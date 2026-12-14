@@ -99,12 +99,12 @@ pub fn correct(
             changes.push((order, file));
         }
         let before = detach(conn, activity_id)?;
+        let now = chrono::Utc::now().timestamp();
         for (order, file) in changes {
             if file == chosen {
                 remove_correction(conn, activity_id, order)?;
             } else {
-                let made = chrono::Utc::now().timestamp();
-                store_correction(conn, activity_id, order, file, chosen, made)?;
+                store_correction(conn, activity_id, order, file, chosen, now)?;
             }
             write_exercise(conn, activity_id, order, chosen)?;
         }
@@ -156,7 +156,7 @@ pub(super) fn apply(
         })?
         .collect::<SqlResult<_>>()?
     };
-    for (order, chosen, made) in stored {
+    for (order, chosen, corrected_at) in stored {
         let Some(set) = parsed.iter().find(|set| set.set_order == order) else {
             continue;
         };
@@ -167,7 +167,7 @@ pub(super) fn apply(
         if file == chosen {
             remove_correction(conn, activity_id, order)?;
         } else {
-            store_correction(conn, activity_id, order, file, chosen, made)?;
+            store_correction(conn, activity_id, order, file, chosen, corrected_at)?;
             write_exercise(conn, activity_id, order, chosen)?;
         }
     }
@@ -255,20 +255,30 @@ fn correction_source(
     .optional()
 }
 
+/// Write a correction row. The time is the one the athlete made the choice at,
+/// which a re-parse of the file does not change.
 fn store_correction(
     conn: &Connection,
     activity_id: &str,
     order: u32,
     file: Exercise,
     chosen: Exercise,
-    made: i64,
+    corrected_at: i64,
 ) -> SqlResult<()> {
     conn.execute(
         "INSERT OR REPLACE INTO exercise_set_corrections
          (activity_id, set_order, from_category, from_name,
           exercise_category, exercise_name, corrected_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![activity_id, order, file.0, file.1, chosen.0, chosen.1, made],
+        params![
+            activity_id,
+            order,
+            file.0,
+            file.1,
+            chosen.0,
+            chosen.1,
+            corrected_at
+        ],
     )?;
     Ok(())
 }

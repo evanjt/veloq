@@ -3,21 +3,24 @@
  * lets the kit inject its variables and global classes.
  *
  * Expected behaviour: the primary filled button resolves to the app's brand blue in both schemes,
- * no Mantine default colour, font or radius is left, the type scale and control heights are in rem
- * from the token file, and the fluid root font size gives the desktop scale at 1440 and a larger
- * one at 2560x1600 and with a raised browser default.
+ * no Mantine default colour, font or radius is left, and the type scale and control heights are in
+ * rem from the token file. The root font size and the token file's units are held by
+ * `scripts/check-connect-root-scale.mjs`.
  */
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { Badge, Button, DEFAULT_THEME } from '@mantine/core';
+import { Badge, Button, DEFAULT_THEME, mergeMantineTheme } from '@mantine/core';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { Button as ConnectButton } from '../../../web/connect/ui/Button';
 import { ConnectProvider } from '../../../web/connect/ui/Provider';
-import { resolvedTheme } from '../../../web/connect/ui/theme';
+import { veloqTheme } from '../../../web/connect/ui/theme';
+
+/** The theme as the provider resolves it: the app's overrides over Mantine's defaults. */
+const resolvedTheme = () => mergeMantineTheme(DEFAULT_THEME, veloqTheme);
 
 const root = join(__dirname, '../../../web/connect');
 const tokensCss = readFileSync(join(root, 'tokens.generated.css'), 'utf8');
@@ -229,54 +232,5 @@ describe('the connect provider', () => {
         .root['--button-height'];
     expect(rootVars('md')).toBe('1.875rem');
     expect(rootVars('xs')).toBe('1.5rem');
-  });
-});
-
-describe('the page root font size', () => {
-  const css = readFileSync(join(root, 'connect.css'), 'utf8');
-  const declaration = /html\s*\{[^}]*font-size:\s*([^;]+);/.exec(css)?.[1].trim() ?? '';
-  const clampTerms = /clamp\(([^()]+)\)/.exec(declaration)?.[1].split(',') ?? [];
-
-  vaultIt('is a clamp of percent, viewport width and rem terms', () => {
-    expect(clampTerms).toHaveLength(3);
-    const [min, preferred, max] = clampTerms.map((term) => term.trim());
-    expect(min).toMatch(/^[\d.]+%$/);
-    expect(max).toMatch(/^[\d.]+%$/);
-    expect(preferred.split('+').map((term) => term.trim())).toEqual([
-      expect.stringMatching(/^[\d.]+vw$/),
-      expect.stringMatching(/^[\d.]+rem$/),
-    ]);
-  });
-
-  vaultIt('holds no pixel length, so the browser default and zoom both count', () => {
-    expect(declaration).not.toMatch(/px/);
-  });
-
-  vaultIt('is scaled by the text size multiplier, which is 1 until a choice sets it', () => {
-    expect(declaration).toMatch(/\*\s*var\(--text-scale,\s*1\)/);
-  });
-
-  vaultIt('gives the smaller choice a multiplier under 1 and the larger one over 1', () => {
-    const multiplier = (choice: string) =>
-      Number(
-        new RegExp(
-          `html\\[data-text-size=['"]${choice}['"]\\]\\s*\\{[^}]*--text-scale:\\s*([\\d.]+)`
-        ).exec(css)?.[1]
-      );
-    expect(multiplier('smaller')).toBeLessThan(1);
-    expect(multiplier('smaller')).toBeGreaterThan(0);
-    expect(multiplier('larger')).toBeGreaterThan(1);
-  });
-});
-
-describe('the web scale tokens', () => {
-  vaultIt('writes every length in rem', () => {
-    const lengths = tokensCss
-      .split('\n')
-      .filter((line) => /^\s*--web-(type-[a-zA-Z]+-(size|line)|size|radius|layout)-/.test(line));
-    expect(lengths.length).toBeGreaterThan(0);
-    for (const line of lengths) expect(line).not.toMatch(/px/);
-    expect(tokensCss).toContain('--web-type-body-size: 0.875rem;');
-    expect(tokensCss).toContain('--web-size-control: 1.875rem;');
   });
 });

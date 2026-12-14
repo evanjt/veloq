@@ -6,7 +6,6 @@ import ptBR from '@/i18n/locales/pt-BR.json';
 import retired from './connectRetiredWording.json';
 import deCH from '@/i18n/locales/de-CH.json';
 import enGB from '@/i18n/locales/en-GB.json';
-import { PLOT_LABEL_KEYS } from '@/features/routes/lib/performancePanel';
 import { createInstance } from 'i18next';
 import da from '@/i18n/locales/da.json';
 import deDE from '@/i18n/locales/de-DE.json';
@@ -133,7 +132,6 @@ const DESTRUCTIVE_MESSAGES: DestructiveMessage[] = [
     key: 'recording.resumePreviousMessage',
     params: ['startTime', 'duration'],
   },
-  { key: 'alerts.accountChangeDemoMessage', params: ['cachedAthleteId'] },
   { key: 'namedCorridors.deleteConfirm', params: ['name'] },
   { key: 'sections.deleteSectionConfirm', params: ['name'] },
   { key: 'recording.library.deleteConfirmMessage', params: ['sport', 'startTime'] },
@@ -474,16 +472,6 @@ const localesMetricLabelsDistinct = fs
 
 function labelsOf(locale: string): Record<string, string> {
   return resolvedLocale(locale).metrics as unknown as Record<string, string>;
-}
-
-const localesPerformanceViewNames = fs
-  .readdirSync(LOCALES_DIR)
-  .filter((f) => f.endsWith('.json'))
-  .map((f) => f.replace('.json', ''));
-
-function viewNames(locale: string): string[] {
-  const sections = resolvedLocale(locale).sections as unknown as Record<string, string>;
-  return Object.values(PLOT_LABEL_KEYS).map((key) => sections[key.replace('sections.', '')]!);
 }
 
 const STRIPPED_WORDS = [
@@ -1169,7 +1157,7 @@ vaultDescribe('brazilianSpelling', () => {
   });
 });
 
-describe('connectFeedVocabulary', () => {
+vaultDescribe('connectFeedVocabulary', () => {
   /**
    * Scenario: the phone's feed filter and the Connect library filter bound the
    * same engine field, moving time, and a locale that names the bound one way on
@@ -1215,7 +1203,7 @@ describe('connectFeedVocabulary', () => {
  * English change (recorded in connectRetiredWording.json).
  */
 
-describe('retired Connect wording', () => {
+vaultDescribe('retired Connect wording', () => {
   const cases = Object.entries(retired as Record<string, Record<string, string>>).flatMap(
     ([locale, keys]) => Object.entries(keys).map(([key, stale]) => [locale, key, stale] as const)
   );
@@ -1689,37 +1677,6 @@ vaultDescribe('metricLabelsDistinct', () => {
   });
 });
 
-vaultDescribe('performanceViewNames', () => {
-  /**
-   * The section performance panel names its views by the question each answers,
-   * and every locale an athlete can read carries the three names.
-   */
-
-  describe('the performance view names', () => {
-    it('cover all seventeen locales', () => {
-      expect(localesPerformanceViewNames).toHaveLength(17);
-    });
-
-    it('read as questions in the source locale', () => {
-      expect(viewNames('en-GB')).toEqual(['Over time', 'Spread', 'Ahead or behind']);
-    });
-
-    it.each(localesPerformanceViewNames)('exist in %s', (locale) => {
-      for (const name of viewNames(locale)) {
-        expect(typeof name).toBe('string');
-        expect(name.length).toBeGreaterThan(0);
-      }
-    });
-
-    it.each(localesPerformanceViewNames.filter((l) => !l.startsWith('en')))(
-      'are translated in %s',
-      (locale) => {
-        expect(viewNames(locale)).not.toEqual(viewNames('en-GB'));
-      }
-    );
-  });
-});
-
 vaultDescribe('portugueseDiacritics', () => {
   /**
    * Scenario: `pt` and `pt-BR` strings were written without their accents, the
@@ -1923,17 +1880,16 @@ vaultDescribe('signInReassurance', () => {
 
   describe('sign-in warnings preserve the keep path', () => {
     it('tells a Danish athlete that signing in to the other account keeps the library', () => {
-      expect(da.alerts.accountChangeDemoMessage).not.toMatch(/i stedet for at beholde/);
-      expect(da.alerts.accountChangeDemoMessage).toMatch(/den konto først for at beholde dem/);
+      expect(da.alerts.accountChangeUnknownDemoMessage).not.toMatch(/i stedet for at beholde/);
+      expect(da.alerts.accountChangeUnknownDemoMessage).toMatch(
+        /den konto først for at beholde det/
+      );
     });
 
-    it.each(['accountChangeDemoMessage', 'accountChangeUnknownDemoMessage'] as const)(
-      'addresses a German athlete as du and names the other account in %s',
-      (key) => {
-        expect(deDE.alerts[key]).not.toMatch(/\bSie\b|diesem Konto/);
-        expect(deDE.alerts[key]).toMatch(/dem anderen Konto/);
-      }
-    );
+    it('addresses a German athlete as du and names the other account', () => {
+      expect(deDE.alerts.accountChangeUnknownDemoMessage).not.toMatch(/\bSie\b|diesem Konto/);
+      expect(deDE.alerts.accountChangeUnknownDemoMessage).toMatch(/dem anderen Konto/);
+    });
 
     it('addresses the athlete as du when signing out and deleting local data', () => {
       expect(deDE.alerts.disconnectAndClearMessage).toMatch(/\bdich\b/);

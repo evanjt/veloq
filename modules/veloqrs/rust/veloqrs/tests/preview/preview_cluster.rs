@@ -18,9 +18,10 @@ use tempfile::TempDir;
 use tracematch::GpsPoint;
 use tracematch::sections::{Tunables, shares_ground};
 use veloqrs::FfiSectionConfig;
-use veloqrs::objects::start::FfiStartOutcome::Started;
-use veloqrs::objects::{FfiRunState, SectionPreview};
+use veloqrs::objects::SectionPreview;
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
+use veloqrs::persistence::run::FfiRunState;
+use veloqrs::persistence::start::FfiStartOutcome::Started;
 use veloqrs::persistence::with_persistent_engine;
 
 /// Activities per riding spot; enough for a section at min_activities 3.
@@ -153,11 +154,8 @@ fn a_preview_over_a_component_matches_the_cold_batch_over_its_activities() {
         .filter(|(id, _, _)| id.starts_with("chain"))
         .map(|(id, _, epoch)| (id.clone(), *epoch))
         .collect();
-    let cold = tracematch::detect_sections_dated(
-        &component,
-        &[],
-        &sport_map,
-        &epochs,
+    let cold = tracematch::detect_batch(
+        &tracematch::DetectInput::new(&component, &sport_map).with_start_epochs(&epochs),
         &cfg,
         &Tunables::DEFAULT,
     );

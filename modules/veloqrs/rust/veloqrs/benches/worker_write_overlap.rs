@@ -30,7 +30,7 @@ use tempfile::TempDir;
 use tracematch::scenarios::{LifecycleActivity, LifecycleConfig, LifecycleCorpus};
 use veloqrs::PersistentEngine;
 use veloqrs::objects::DetectionManager;
-use veloqrs::objects::observer::set_observer;
+use veloqrs::observer::set_observer;
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
 use veloqrs::persistence::with_persistent_engine;
 

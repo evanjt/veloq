@@ -14,7 +14,7 @@ import {
   castOffScale,
   ensureFinite,
 } from '@/shared/ffi/ffiConversions';
-import type { FfiSectionChartData } from 'veloqrs';
+import type { FfiSectionChartData, FfiSectionChartPoint } from 'veloqrs';
 import type { PerformanceDataPoint } from '@/types';
 
 interface UseSectionChartDataParams {
@@ -36,6 +36,38 @@ export interface UseSectionChartDataResult {
   lastActivityDate: Date | null;
 }
 
+/** One engine chart point as the chart's data point; the one converter for counted and excluded attempts. */
+export function toChartPoint(
+  p: FfiSectionChartPoint,
+  idx: number,
+  lapCount: number
+): PerformanceDataPoint & { x: number } {
+  return {
+    x: idx,
+    id: p.lapId,
+    activityId: p.activityId,
+    speed: ensureFinite(p.speed, 0),
+    speedPace: p.speedPace ?? undefined,
+    date: fromWallClockSeconds(p.activityDate) ?? new Date(),
+    activityName: p.activityName,
+    direction: castDirection(p.direction),
+    sectionTime: ensureFinite(p.sectionTime, 0),
+    sectionDistance: ensureFinite(p.sectionDistance, 0),
+    lapCount,
+    isBest: p.isBest,
+    avgPower: p.avgPower ?? undefined,
+    // A route attempt's band and match; false and absent on a section.
+    outsideDistanceBand: p.outsideDistanceBand,
+    matchPercentage: p.matchPercentage ?? undefined,
+    offScale: castOffScale(p.offScale),
+    recordGapSecs: p.recordGapSecs ?? undefined,
+    recordGapSpeed: p.recordGapSpeed ?? undefined,
+    recordGapPace: p.recordGapPace ?? undefined,
+    rank: p.rank ?? undefined,
+    estimated: p.estimated,
+  };
+}
+
 export function useSectionChartData({
   preComputedChart,
   lapCounts,
@@ -52,30 +84,9 @@ export function useSectionChartData({
 
     // The axis range is the engine's focus range, so nothing here pads or
     // bounds the speeds.
-    const chartData: (PerformanceDataPoint & { x: number })[] = rustChart.points.map((p, idx) => ({
-      x: idx,
-      id: p.lapId,
-      activityId: p.activityId,
-      speed: ensureFinite(p.speed, 0),
-      speedPace: p.speedPace ?? undefined,
-      date: fromWallClockSeconds(p.activityDate) ?? new Date(),
-      activityName: p.activityName,
-      direction: castDirection(p.direction),
-      sectionTime: ensureFinite(p.sectionTime, 0),
-      sectionDistance: ensureFinite(p.sectionDistance, 0),
-      lapCount: lapCounts?.get(p.activityId) ?? 1,
-      isBest: p.isBest,
-      avgPower: p.avgPower ?? undefined,
-      // A route attempt's band and match; false and absent on a section.
-      outsideDistanceBand: p.outsideDistanceBand,
-      matchPercentage: p.matchPercentage ?? undefined,
-      offScale: castOffScale(p.offScale),
-      recordGapSecs: p.recordGapSecs ?? undefined,
-      recordGapSpeed: p.recordGapSpeed ?? undefined,
-      recordGapPace: p.recordGapPace ?? undefined,
-      rank: p.rank ?? undefined,
-      estimated: p.estimated,
-    }));
+    const chartData = rustChart.points.map((p, idx) =>
+      toChartPoint(p, idx, lapCounts?.get(p.activityId) ?? 1)
+    );
 
     return {
       chartData,

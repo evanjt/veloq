@@ -9,8 +9,9 @@ use super::upgrade_scale::seed_v12_library;
 use rusqlite::Connection;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
-use veloqrs::objects::{FfiInitOutcome, FfiStartOutcome};
+use veloqrs::persistence::init::FfiInitOutcome;
 use veloqrs::persistence::open_run::FfiOpenPhase;
+use veloqrs::persistence::start::FfiStartOutcome;
 
 const ACTIVITIES: usize = 5_000;
 

@@ -18,7 +18,7 @@ import * as SecureStore from 'expo-secure-store';
 import LoginScreen from '@/app/login';
 import { ApiKeyLoginForm } from '@/features/auth/components/ApiKeyLoginForm';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { rememberCachedAthleteId, forgetCachedAthleteId } from '@/shared/storage/cachedAthleteId';
+import { rememberLibraryId, forgetLibraryIdMirror } from '@/shared/storage/libraryMirror';
 import { clearAccountData } from '@/shared/storage';
 import { demoEntryAction } from '@/features/auth/lib/storedActivityCount';
 import { confirmAccountChange } from '@/features/auth/lib/accountChange';
@@ -104,6 +104,7 @@ const mockGetItemAsync = SecureStore.getItemAsync as jest.MockedFunction<
 
 const ATHLETE = 'i123456';
 const STORED_KEY = 'stored-key-abc';
+const LIBRARY = 'library-1';
 
 function keychain(entries: Record<string, string | null>) {
   mockGetItemAsync.mockImplementation(async (key) => entries[key] ?? null);
@@ -114,8 +115,8 @@ beforeEach(async () => {
   mockQueuedMessage = null;
   jest.mocked(clearAccountData).mockResolvedValue(undefined);
   keychain({});
-  useAuthStore.setState({ sessionExpired: null });
-  await forgetCachedAthleteId();
+  useAuthStore.setState({ sessionExpired: null, expiredAthleteId: null });
+  await forgetLibraryIdMirror();
 });
 
 it('offers a control to discard the queued offline key', async () => {
@@ -165,6 +166,12 @@ async function settle() {
   });
 }
 
+/** A library kept on the device for the athlete whose session ended. */
+async function keptLibraryOf(athleteId: string) {
+  await rememberLibraryId(LIBRARY);
+  useAuthStore.setState({ expiredAthleteId: athleteId });
+}
+
 async function reEnter() {
   useAuthStore.setState({ sessionExpired: 'key_rejected' });
   await render(<LoginScreen />);
@@ -172,8 +179,8 @@ async function reEnter() {
 }
 
 describe('a re-entry after a rejected key', () => {
-  it('restores the notice and prefill after a relaunch', async () => {
-    await rememberCachedAthleteId(ATHLETE);
+  it('restores the notice and prefill after a relaunch, with only the library id mirrored', async () => {
+    await rememberLibraryId(LIBRARY);
     keychain({ intervals_api_key: STORED_KEY, intervals_api_key_athlete_id: ATHLETE });
     await useAuthStore.getState().initialise();
     await render(<LoginScreen />);
@@ -181,7 +188,7 @@ describe('a re-entry after a rejected key', () => {
     expect(screen.getByTestId('login-apikey-input').props.value).toBe(STORED_KEY);
   });
   vaultIt('brings the key back into the field', async () => {
-    await rememberCachedAthleteId(ATHLETE);
+    await keptLibraryOf(ATHLETE);
     keychain({ intervals_api_key: STORED_KEY, intervals_api_key_athlete_id: ATHLETE });
 
     await reEnter();
@@ -192,7 +199,7 @@ describe('a re-entry after a rejected key', () => {
   vaultIt(
     'opens the key section, or the prefill is behind a tap nobody knows to make',
     async () => {
-      await rememberCachedAthleteId(ATHLETE);
+      await keptLibraryOf(ATHLETE);
       keychain({ intervals_api_key: STORED_KEY, intervals_api_key_athlete_id: ATHLETE });
 
       await reEnter();
@@ -202,7 +209,7 @@ describe('a re-entry after a rejected key', () => {
   );
 
   it('keeps the section shut when the key belongs to another athlete', async () => {
-    await rememberCachedAthleteId(ATHLETE);
+    await keptLibraryOf(ATHLETE);
     keychain({ intervals_api_key: STORED_KEY, intervals_api_key_athlete_id: 'i999999' });
 
     await reEnter();
@@ -211,6 +218,7 @@ describe('a re-entry after a rejected key', () => {
   });
 
   it('keeps the section shut when the device holds no library to match against', async () => {
+    useAuthStore.setState({ expiredAthleteId: ATHLETE });
     keychain({ intervals_api_key: STORED_KEY, intervals_api_key_athlete_id: ATHLETE });
 
     await reEnter();
@@ -219,7 +227,7 @@ describe('a re-entry after a rejected key', () => {
   });
 
   vaultIt('keeps the section shut after an explicit sign-out, which deletes the key', async () => {
-    await rememberCachedAthleteId(ATHLETE);
+    await keptLibraryOf(ATHLETE);
     keychain({});
 
     await reEnter();
@@ -230,7 +238,7 @@ describe('a re-entry after a rejected key', () => {
 
 describe('a first sign-in', () => {
   vaultIt('leaves the field empty, because there is no re-entry to prefill', async () => {
-    await rememberCachedAthleteId(ATHLETE);
+    await keptLibraryOf(ATHLETE);
     keychain({ intervals_api_key: STORED_KEY, intervals_api_key_athlete_id: ATHLETE });
 
     await render(<LoginScreen />);

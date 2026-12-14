@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 use crate::GpsPoint;
-use crate::objects::observer::Announcement;
+use crate::observer::Announcement;
 use crate::persistence::codec;
 use crate::persistence::schema_info;
 use crate::poison::Recover;
@@ -785,7 +785,7 @@ impl<S> Drop for DetectionEnded<S> {
         if let Some(slot) = self.completion_slot.take() {
             slot.mark_worker_finished();
         }
-        crate::objects::observer::notify(Announcement::DetectionApplied);
+        crate::observer::notify(Announcement::DetectionApplied);
     }
 }
 
@@ -1515,20 +1515,19 @@ impl PersistentEngine {
                         ControlFlow::Continue(())
                     }
                 };
-                let fold = match tracematch::detect_sections_incremental_observed(
+                let fold = match tracematch::detect_fold(
                     &mut cache,
                     &existing_sections,
-                    &tracks,
+                    &tracematch::DetectInput::new(&tracks, &sport_map)
+                        .with_seconds(&seconds_view)
+                        .with_start_epochs(&start_epochs),
                     &new_id_refs,
-                    &seconds_view,
-                    &sport_map,
-                    &start_epochs,
                     &section_config,
                     &tracematch::SectionUpdatePolicy {
                         pinned_ids,
                         freeze_all_geometry: false,
                     },
-                    &mut observe,
+                    Some(&mut observe),
                 ) {
                     Ok(fold) => fold,
                     Err(stopped) => {
@@ -2265,7 +2264,7 @@ impl PersistentEngine {
     /// check alike.
     pub(crate) fn detect_pool_ids(&self) -> Vec<String> {
         let mut ids = self.sorted_activity_ids();
-        if !crate::objects::credentials_held() {
+        if !crate::net::sync::credentials_held() {
             return ids;
         }
         match crate::net::elevation_backfill::pooled_elevation_owed_ids(&self.db) {
@@ -2780,8 +2779,8 @@ mod tests {
         );
     }
 
-    use crate::objects::observer::recorder::Recorder;
-    use crate::objects::observer::set_observer;
+    use crate::observer::recorder::Recorder;
+    use crate::observer::set_observer;
     use crate::persistence::route_identity::restore_identity;
     use crate::test_globals::serial_global_state;
 
@@ -2806,14 +2805,14 @@ mod tests {
         // load, which fails a merge battery for a branch that touched nothing
         // near here. It still fails when the notice never lands: the drain
         // returns as soon as the queue is empty either way.
-        crate::objects::observer::flush();
+        crate::observer::flush();
 
         assert_eq!(
             recorder.events(),
             vec!["detection_applied"],
             "a dead worker still ends the run on screen"
         );
-        crate::objects::observer::flush();
+        crate::observer::flush();
         set_observer(None);
     }
 
@@ -2840,7 +2839,7 @@ mod tests {
         .expect("worker");
         // Delivery is queued on the announce thread; the join only says the
         // run ended. See the flush above.
-        crate::objects::observer::flush();
+        crate::observer::flush();
 
         assert_eq!(recorder.events(), vec!["detection_applied"]);
         assert!(
@@ -2850,7 +2849,7 @@ mod tests {
             ),
             "the sender is already gone when the notice lands"
         );
-        crate::objects::observer::flush();
+        crate::observer::flush();
         set_observer(None);
     }
 
@@ -2887,9 +2886,9 @@ mod tests {
             // The observer is what reads the channels, and it reads them on
             // the announce thread. Taking it away before the delivery leaves
             // both answers `None`.
-            crate::objects::observer::flush();
+            crate::observer::flush();
 
-            crate::objects::observer::flush();
+            crate::observer::flush();
             set_observer(None);
             assert_eq!(
                 seen.result_disconnected(),
@@ -2949,7 +2948,7 @@ mod tests {
         }
     }
 
-    impl crate::objects::observer::EngineObserver for ChannelAtNotice {
+    impl crate::observer::EngineObserver for ChannelAtNotice {
         fn remote_wrote(&self, _kind: String) {}
         fn sync_progress(&self) {}
         fn sync_settled(&self) {}

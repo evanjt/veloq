@@ -1,5 +1,5 @@
 use super::*;
-use crate::objects::{test_base_url, test_credentials};
+use crate::net::sync::{test_base_url, test_credentials};
 use crate::persistence::attempts::{Claim, JobKey, now_ms};
 use crate::test_globals::serial_global_state;
 use crate::widget_snapshot::FfiWidgetContext;

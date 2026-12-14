@@ -133,3 +133,19 @@ export function closePause(
   if (!startTime || !pauseStart) return intervals;
   return [...intervals, { start: (pauseStart - startTime) / 1000, end: (now - startTime) / 1000 }];
 }
+
+/**
+ * The paused time after a pause that began at `from` ends at `now`: the total and the interval
+ * list move together, so no transition updates one without the other. A `from` of null is no
+ * open pause and leaves both as they were.
+ */
+export function withPauseClosed(
+  state: { pausedDuration: number; pauseIntervals: PauseInterval[]; startTime: number | null },
+  from: number | null,
+  now: number
+): { pausedDuration: number; pauseIntervals: PauseInterval[] } {
+  return {
+    pausedDuration: state.pausedDuration + (from ? now - from : 0),
+    pauseIntervals: closePause(state.pauseIntervals, state.startTime, from, now),
+  };
+}

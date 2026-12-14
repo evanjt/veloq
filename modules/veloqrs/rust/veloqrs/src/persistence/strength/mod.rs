@@ -76,8 +76,12 @@ impl ParsedFit {
         data: &[u8],
     ) -> Result<ParsedFit, crate::fit::FitParseError> {
         match intake {
-            FitIntake::Strength => crate::fit::parse_fit_strength_sets(data).map(ParsedFit::Sets),
-            FitIntake::PoolSwim => crate::fit::parse_fit_pool_swim(data).map(ParsedFit::PoolSwim),
+            FitIntake::Strength => {
+                crate::fit::parse::parse_fit_strength_sets(data).map(ParsedFit::Sets)
+            }
+            FitIntake::PoolSwim => {
+                crate::fit::parse::parse_fit_pool_swim(data).map(ParsedFit::PoolSwim)
+            }
         }
     }
 
@@ -338,7 +342,7 @@ fn pool_unit_of(pool_length_m: Option<f64>) -> crate::FfiPoolUnit {
 
 /// A swim speed as pace text per 100 m and per 100 yd.
 fn swim_pace(speed: f64) -> Option<crate::FfiPaceText> {
-    crate::widget_snapshot::sport_pace_text(speed, "Swim").map(|(metric_text, imperial_text)| {
+    crate::units::sport_pace_text(speed, "Swim").map(|(metric_text, imperial_text)| {
         crate::FfiPaceText {
             metric_text,
             imperial_text,
@@ -576,6 +580,7 @@ mod tests {
                 params![id, date, sport],
             )
             .unwrap();
+        crate::persistence::ride_sources::hold_stored_rides(&engine.db);
     }
 
     fn rows(engine: &PersistentEngine, table: &str, id: &str) -> i64 {
@@ -671,8 +676,7 @@ mod tests {
                 [],
             )
             .unwrap();
-        crate::persistence::ride_sources::link_intervals(&engine.db, "local-recording-x", "i42", 0)
-            .unwrap();
+        crate::persistence::ride_sources::hold_for_test(&engine.db, "local-recording-x", "i42");
 
         let owed = vec!["local-recording-x".to_string()];
         assert_eq!(owed_reads(&engine), (owed.clone(), owed, 1));
@@ -691,24 +695,22 @@ mod tests {
                 [],
             )
             .unwrap();
-        crate::persistence::ride_sources::link_intervals(&engine.db, "local-pool", "i43", 0)
-            .unwrap();
+        crate::persistence::ride_sources::hold_for_test(&engine.db, "local-pool", "i43");
 
         assert_eq!(engine.owed_fit_ids().unwrap(), vec!["local-pool"]);
     }
 
-    /// A key that names its own upstream activity, a server id or a demo key,
-    /// is owed with no stored id, so the exclusion of minted keys leaves it
-    /// alone.
+    /// A server id is owed through its own holder, and a demo key, which
+    /// no upstream holds, is not.
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_key_that_names_its_own_upstream_activity_is_owed_without_a_stored_id() {
+    fn a_server_id_is_owed_and_a_demo_key_is_not() {
         let (_dir, engine) = engine();
         add_activity(&engine, "i123", "WeightTraining", 200);
         add_activity(&engine, "demo-x", "WeightTraining", 300);
 
-        let owed = vec!["demo-x".to_string(), "i123".to_string()];
-        assert_eq!(owed_reads(&engine), (owed.clone(), owed, 2));
+        let owed = vec!["i123".to_string()];
+        assert_eq!(owed_reads(&engine), (owed.clone(), owed, 1));
     }
 
     #[test]
@@ -736,7 +738,7 @@ mod tests {
     fn a_pool_swim_file_stores_its_lengths_and_leaves_the_queue() {
         let (_dir, mut engine) = engine();
         add_activity(&engine, "pool", "Swim", 200);
-        let swim = crate::fit::parse_fit_pool_swim(&crate::fit::pool_swim_fit()).unwrap();
+        let swim = crate::fit::parse::parse_fit_pool_swim(&crate::fit::pool_swim_fit()).unwrap();
 
         let commits = commit_counter::watch(&mut engine);
         engine.settle_pool_swim("pool", &swim).unwrap();
@@ -764,7 +766,7 @@ mod tests {
     #[test]
     fn a_stored_length_keeps_its_order_and_fields() {
         let (_dir, engine) = engine();
-        let swim = crate::fit::parse_fit_pool_swim(&crate::fit::pool_swim_fit()).unwrap();
+        let swim = crate::fit::parse::parse_fit_pool_swim(&crate::fit::pool_swim_fit()).unwrap();
 
         engine.settle_pool_swim("pool", &swim).unwrap();
 
@@ -806,7 +808,8 @@ mod tests {
     fn a_file_with_no_lengths_settles_a_swim_empty_with_no_rows() {
         let (_dir, engine) = engine();
         add_activity(&engine, "pool", "Swim", 200);
-        let ride = crate::fit::parse_fit_pool_swim(&crate::fit::recorded_ride_fit()).unwrap();
+        let ride =
+            crate::fit::parse::parse_fit_pool_swim(&crate::fit::recorded_ride_fit()).unwrap();
 
         engine.settle_pool_swim("pool", &ride).unwrap();
 
@@ -821,7 +824,7 @@ mod tests {
     #[test]
     fn storing_a_swim_again_replaces_its_lengths() {
         let (_dir, engine) = engine();
-        let swim = crate::fit::parse_fit_pool_swim(&crate::fit::pool_swim_fit()).unwrap();
+        let swim = crate::fit::parse::parse_fit_pool_swim(&crate::fit::pool_swim_fit()).unwrap();
         engine.settle_pool_swim("pool", &swim).unwrap();
 
         let none = crate::fit::FitPoolSwim::default();
@@ -839,7 +842,7 @@ mod tests {
         let (_dir, engine) = engine();
         add_activity(&engine, "pool", "Swim", 200);
         engine.db.execute_batch("DROP TABLE pool_swims").unwrap();
-        let swim = crate::fit::parse_fit_pool_swim(&crate::fit::pool_swim_fit()).unwrap();
+        let swim = crate::fit::parse::parse_fit_pool_swim(&crate::fit::pool_swim_fit()).unwrap();
 
         assert!(engine.settle_pool_swim("pool", &swim).is_err());
         assert!(engine.db.is_autocommit());
@@ -863,7 +866,7 @@ mod tests {
     fn a_read_pool_swim_carries_its_lengths_swolf_and_stroke_totals() {
         let (_dir, engine) = engine();
         add_activity(&engine, "pool", "Swim", 200);
-        let swim = crate::fit::parse_fit_pool_swim(&crate::fit::pool_swim_fit()).unwrap();
+        let swim = crate::fit::parse::parse_fit_pool_swim(&crate::fit::pool_swim_fit()).unwrap();
         engine.settle_pool_swim("pool", &swim).unwrap();
 
         let read = pooled::pool_swim(&engine.db, "pool").unwrap().unwrap();
@@ -1087,7 +1090,7 @@ mod tests {
 pub(crate) mod pooled {
     use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
-    use crate::fit::FitExerciseSet;
+    use crate::fit::{FitExerciseSet, STORED_ACTIVE};
 
     pub(crate) fn exercise_history(
         conn: &Connection,
@@ -1120,7 +1123,7 @@ pub(crate) mod pooled {
              FROM exercise_sets es
              INNER JOIN activity_metrics am ON am.activity_id = es.activity_id
              WHERE am.sport_type = 'WeightTraining' AND {category_filter}
-               AND es.set_type = 0
+               AND es.set_type = {STORED_ACTIVE}
              ORDER BY am.date, es.activity_id, es.set_order"
         ))?;
         stmt.query_map([exercise_category], |row| {
@@ -1149,7 +1152,7 @@ pub(crate) mod pooled {
         start_ts: i64,
         end_ts: i64,
     ) -> SqlResult<Vec<(String, FitExerciseSet)>> {
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT es.activity_id, es.set_order, es.exercise_category, es.exercise_name,
                     es.set_type, es.repetitions, es.weight_kg, es.duration_secs, es.start_time
              FROM exercise_sets es
@@ -1157,9 +1160,9 @@ pub(crate) mod pooled {
              WHERE am.sport_type = 'WeightTraining'
                AND am.date >= ?
                AND am.date <= ?
-               AND es.set_type = 0
+               AND es.set_type = {STORED_ACTIVE}
              ORDER BY am.date DESC, es.activity_id, es.set_order",
-        )?;
+        ))?;
 
         let results = stmt
             .query_map(params![start_ts, end_ts], |row| {
@@ -1186,11 +1189,13 @@ pub(crate) mod pooled {
     /// How many WeightTraining activities have at least one working set.
     pub(crate) fn strength_activity_count(conn: &Connection) -> SqlResult<u32> {
         let count: i32 = conn.query_row(
-            "SELECT COUNT(DISTINCT es.activity_id)
+            &format!(
+                "SELECT COUNT(DISTINCT es.activity_id)
              FROM exercise_sets es
              INNER JOIN activity_metrics am ON es.activity_id = am.activity_id
              WHERE am.sport_type = 'WeightTraining'
-               AND es.set_type = 0",
+               AND es.set_type = {STORED_ACTIVE}"
+            ),
             [],
             |row| row.get(0),
         )?;
@@ -1279,7 +1284,7 @@ pub(crate) mod pooled {
                AND {}
              ORDER BY m.date DESC",
             super::OWED_FIT_SPORTS,
-            crate::persistence::origin::NAMED_UPSTREAM_SQL,
+            crate::persistence::ride_sources::NAMED_UPSTREAM_SQL,
         ))?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         rows.collect()
@@ -1374,7 +1379,7 @@ pub(crate) mod pooled {
              WHERE m.sport_type = 'WeightTraining' AND f.activity_id IS NULL
                AND {}
              ORDER BY m.date DESC",
-            crate::persistence::origin::NAMED_UPSTREAM_SQL,
+            crate::persistence::ride_sources::NAMED_UPSTREAM_SQL,
         ))?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         Ok(rows.filter_map(|r| r.ok()).collect())
@@ -1395,7 +1400,7 @@ pub(crate) mod pooled {
                  WHERE m.sport_type = 'WeightTraining' AND f.activity_id IS NULL
                    AND {}
                    AND m.date >= ? AND m.date <= ?",
-                crate::persistence::origin::NAMED_UPSTREAM_SQL,
+                crate::persistence::ride_sources::NAMED_UPSTREAM_SQL,
             ),
             params![start_ts, end_ts],
             |row| row.get(0),

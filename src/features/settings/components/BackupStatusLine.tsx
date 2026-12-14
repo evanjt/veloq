@@ -2,7 +2,7 @@ import React from 'react';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import type { FfiBackupScreenData } from 'veloqrs';
+import { FfiBackupScope, type FfiBackupScreenData } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { formatFullDate } from '@/shared/format/format';
@@ -12,7 +12,14 @@ import { settingsStyles } from './settingsStyles';
 /** The fields of the engine's backup screen read that the status line prints. */
 export type BackupStatus = Pick<
   FfiBackupScreenData,
-  'lastBackupAt' | 'destinations' | 'sealed' | 'ridesTotal' | 'ridesBackedUp' | 'monthsPending'
+  | 'lastBackupAt'
+  | 'destinations'
+  | 'sealed'
+  | 'ridesTotal'
+  | 'ridesBackedUp'
+  | 'monthsPending'
+  | 'wellnessUnprotected'
+  | 'scopes'
 >;
 
 /**
@@ -42,7 +49,8 @@ function backupStatusText(
       : t('backup.lastBackup', { date }),
   ];
   if (status.sealed) parts.push(t('backup.statusEncrypted'));
-  if (status.ridesBackedUp > 0)
+  // Rides are held only while the backup carries activity data.
+  if (status.ridesBackedUp > 0 && status.scopes.includes(FfiBackupScope.Activity))
     parts.push(t('backup.statusRides', { count: status.ridesBackedUp }));
   if (running && status.monthsPending > 0) {
     parts.push(
@@ -50,6 +58,32 @@ function backupStatusText(
     );
   }
   return parts.join(', ');
+}
+
+const WELLNESS_SOURCE_NAMES: Record<string, string> = {
+  garmin: 'Garmin',
+  health_connect: 'Health Connect',
+  apple_health: 'Apple Health',
+};
+
+/**
+ * The wellness days no source could give back, which the engine reads while
+ * the backup holds no wellness. Null when the engine names none.
+ */
+export function wellnessUnprotectedText(
+  t: TFunction,
+  status: BackupStatus | undefined
+): string | null {
+  const held = status?.wellnessUnprotected ?? [];
+  if (held.length === 0) return null;
+  const sources = held
+    .map((entry) => WELLNESS_SOURCE_NAMES[entry.source] ?? t('backup.wellnessSourceFiles'))
+    .join(', ');
+  const oldest = held.map((entry) => entry.oldestDate).sort()[0];
+  return t('backup.wellnessUnprotected', {
+    sources,
+    date: formatFullDate(new Date(`${oldest}T00:00:00`)),
+  });
 }
 
 interface BackupStatusLineProps {
@@ -64,12 +98,18 @@ export function BackupStatusLine({ status, running, testID }: BackupStatusLinePr
   const { isDark } = useTheme();
   const text = backupStatusText(t, status, running);
   if (text === null) return null;
+  const wellness = wellnessUnprotectedText(t, status);
+  const style = [settingsStyles.actionRowText, isDark && settingsStyles.textLight];
   return (
-    <Text
-      testID={testID}
-      style={[settingsStyles.actionRowText, isDark && settingsStyles.textLight]}
-    >
-      {text}
-    </Text>
+    <>
+      <Text testID={testID} style={style}>
+        {text}
+      </Text>
+      {wellness !== null && (
+        <Text testID={testID ? `${testID}-wellness` : undefined} style={style}>
+          {wellness}
+        </Text>
+      )}
+    </>
   );
 }

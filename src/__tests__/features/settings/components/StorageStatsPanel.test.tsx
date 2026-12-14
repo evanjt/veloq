@@ -1078,7 +1078,7 @@ vaultDescribe('StorageStatsPanel', () => {
 
       // Every other locale is held to the reference one in translations.test.ts,
       // key for key and leaf for leaf.
-      it('names every segment in the reference locale', () => {
+      vaultIt('names every segment in the reference locale', () => {
         const settings = JSON.parse(
           fs.readFileSync(path.join(LOCALES_DIR, 'en-GB.json'), 'utf-8')
         ).settings;
@@ -1088,7 +1088,7 @@ vaultDescribe('StorageStatsPanel', () => {
         }
       });
 
-      it('leaves no locale with the whole legend in English', () => {
+      vaultIt('leaves no locale with the whole legend in English', () => {
         const locales = fs.readdirSync(LOCALES_DIR).filter((f) => f.endsWith('.json'));
         const english = resolvedLocale('en-AU').settings;
         for (const file of locales.filter((f) => !f.startsWith('en-'))) {

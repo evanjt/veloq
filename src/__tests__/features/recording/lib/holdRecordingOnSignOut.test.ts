@@ -11,6 +11,10 @@ const mockResumeBackup = jest.fn(async () => '/recording/review');
 const mockRestoreBackup = jest.fn((_backup: unknown) => '/recording/review');
 const mockLibraryHoldsRide = jest.fn((_backup: unknown) => false);
 
+jest.mock('@/features/recording/lib/recordingOwner', () =>
+  require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
+);
+
 jest.mock('@/features/recording/lib/storage/recordingBackup', () => ({
   ...jest.requireActual('@/features/recording/lib/storage/recordingBackup'),
   saveRecordingBackup: jest.fn(async () => true),

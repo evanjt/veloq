@@ -7,7 +7,7 @@
 //! out the row the session made and nothing a file also holds.
 
 use super::*;
-use crate::fit_synthetic::outdoor_ride;
+use crate::fit::synthetic::outdoor_ride;
 use crate::net::garmin::ingest::{Ingested, link_to_row, place_file, prepare_file, settle};
 use crate::persistence::origin::file_source_key;
 

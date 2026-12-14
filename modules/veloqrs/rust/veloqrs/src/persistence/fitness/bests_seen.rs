@@ -17,8 +17,8 @@ use rusqlite::{Connection, Result as SqlResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::clock::Clock;
 use crate::persistence::settings::{self, settings_keys};
-use crate::widget_snapshot::Clock;
 
 /// The periods the Best Efforts page offers, in its order, in days. Zero is
 /// all time.

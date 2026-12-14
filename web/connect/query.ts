@@ -120,7 +120,7 @@ export type WriteEvent = {
 };
 
 /** Methods whose answer for an id never changes once stored. */
-const STABLE_METHODS = new Set(['activity.streams', 'activity.track']);
+const STABLE_METHODS: ReadonlySet<string> = new Set<keyof Methods>(['activity.streams']);
 /** Entries nothing watches that are kept for the next visit, the oldest dropped past it. */
 const UNWATCHED_LIMIT = 200;
 
@@ -336,6 +336,12 @@ export class QueryClient {
    * large or too short-lived to keep, such as a map tile. It still goes through
    * the one transport, so a withdrawn `slot` and a dropped link behave the same.
    */
+  ask<M extends keyof Methods>(
+    method: M,
+    params: Methods[M]['params'],
+    slot?: string
+  ): Promise<Methods[M]['result']>;
+  ask(method: string, params: object, slot?: string): Promise<unknown>;
   ask(method: string, params: object, slot?: string): Promise<unknown> {
     const listed = this.transport.methods();
     if (listed !== null && !listed.includes(method)) {

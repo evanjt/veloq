@@ -25,16 +25,40 @@ pub fn backup_screen_data(
         Ok(setting(key)?.and_then(|raw| raw.parse().ok()).unwrap_or(0))
     };
     let status = backup_status(conn)?;
+    let wellness_written_at = crate::persistence::seal::wellness::wellness_carried_at(conn)
+        .map_err(VeloqError::database)?;
+    let scopes =
+        crate::persistence::seal::scope_choice::chosen_scopes(conn, cfg!(target_os = "ios"))
+            .map_err(|error| VeloqError::database(error.to_string()))?;
+    let scopes_hold_wellness = scopes.contains(&crate::persistence::tables::BackupScope::Wellness);
+    // Packs are not sent while activity data is off, so nothing is owing.
+    let sending_packs = scopes.contains(&crate::persistence::tables::BackupScope::Activity);
     Ok(crate::FfiBackupScreenData {
         last_backup_at: status.last_backup_at,
         destinations: status.destinations,
         sealed: status.sealed,
+        scopes: scopes.into_iter().map(Into::into).collect(),
         rides_total: status.rides_total,
-        rides_backed_up: status.rides_backed_up,
-        months_pending: status.months_pending,
-        wellness_written_at: crate::persistence::seal::wellness::wellness_carried_at(conn)
-            .map_err(VeloqError::database)?
-            .map(|seconds| seconds as f64 * 1000.0),
+        rides_backed_up: if sending_packs {
+            status.rides_backed_up
+        } else {
+            0
+        },
+        months_pending: if sending_packs {
+            status.months_pending
+        } else {
+            0
+        },
+        wellness_unprotected: if scopes_hold_wellness && wellness_written_at.is_some() {
+            Vec::new()
+        } else {
+            crate::persistence::wellness_unprotected::wellness_unprotected(
+                conn,
+                chrono::Local::now().date_naive(),
+            )
+            .map_err(|error| VeloqError::database(error.to_string()))?
+        },
+        wellness_written_at: wellness_written_at.map(|seconds| seconds as f64 * 1000.0),
         rides_not_on_intervals: u32::try_from(
             crate::persistence::origin::rides_intervals_does_not_hold(conn)
                 .map_err(|error| VeloqError::database(error.to_string()))?
@@ -199,7 +223,7 @@ pub fn library_status(
         let year = chrono::DateTime::from_timestamp(start, 0)
             .map(|at| at.year().max(0) as u32)
             .unwrap_or(0);
-        let source = library_source_of(&key);
+        let source = library_source_of(conn, &key);
         let rank = source as u8;
         let add = |target: &mut crate::FfiLibraryRow| {
             if target.activities == 0 {
@@ -462,8 +486,8 @@ pub fn background_jobs_data(
 ) -> Result<crate::FfiBackgroundJobsData, crate::error::VeloqError> {
     background_jobs_data_under(
         conn,
-        crate::governor::backfill_allowance_now(),
-        crate::governor::backfill_day_today(),
+        crate::net::governor::backfill_allowance_now(),
+        crate::net::governor::backfill_day_today(),
     )
 }
 
@@ -473,11 +497,11 @@ pub fn background_jobs_data(
 /// drawn of it.
 pub(crate) fn background_jobs_data_under(
     conn: &rusqlite::Connection,
-    allowance: crate::governor::Allowance,
+    allowance: crate::net::governor::Allowance,
     today: (Option<u32>, u32),
 ) -> Result<crate::FfiBackgroundJobsData, crate::error::VeloqError> {
     let (share_today, drawn_today) = today;
-    let left_today = crate::governor::share_left(share_today, drawn_today).unwrap_or_default();
+    let left_today = crate::net::governor::share_left(share_today, drawn_today).unwrap_or_default();
     let runs = crate::persistence::job_runs::job_runs(conn)
         .map_err(|error| crate::error::VeloqError::database(error.to_string()))?;
     let detection_awaiting =
@@ -486,7 +510,7 @@ pub(crate) fn background_jobs_data_under(
             .map(|owed| owed.try_into().unwrap_or(u32::MAX));
     let stream_days_to_finish = crate::net::stream_backfill::queue_estimate(conn)
         .ok()
-        .and_then(|(owed, _)| crate::governor::days_to_draw(owed, allowance, left_today));
+        .and_then(|(owed, _)| crate::net::governor::days_to_draw(owed, allowance, left_today));
     let hold = crate::net::resume::downloads_hold();
     Ok(crate::FfiBackgroundJobsData {
         runs,
@@ -497,17 +521,17 @@ pub(crate) fn background_jobs_data_under(
         garmin_pull: crate::net::garmin::pull::screen_read(conn),
         downloads_held_until_ms: hold.map(|hold| hold.until.timestamp_millis() as f64),
         downloads_held_cause: hold.map(|hold| crate::FfiHoldCause::from(hold.cause)),
-        daily_limit: crate::governor::daily_limit(),
+        daily_limit: crate::net::governor::daily_limit(),
         pass_recount_running: conn
             .path()
             .is_some_and(crate::persistence::sections::pass_rule::pass_recount_running),
-        ready_many: Some(crate::objects::ready_many::READY_MANY.progress())
+        ready_many: Some(crate::net::ready_many::READY_MANY.progress())
             .filter(|progress| *progress != Default::default()),
         staged_history: crate::persistence::cutover::pooled::staged_history(conn).map(
             |(done, total)| crate::FfiStagedHistory {
                 done,
                 total,
-                days_to_finish: crate::governor::days_to_draw(
+                days_to_finish: crate::net::governor::days_to_draw(
                     u64::from(total.saturating_sub(done)),
                     allowance,
                     left_today,

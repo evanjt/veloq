@@ -11,7 +11,6 @@
 
 import { useMemo } from 'react';
 
-import { convertLatLngTuples } from '@/shared/geo/polyline';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import type { ActivityBoundsItem } from '@/types';
 import { getActivityCategory, sportMarkColour } from '../lib/activityCategories';
@@ -60,11 +59,11 @@ export function useMapGeoJSON({
   isDark,
 }: UseMapGeoJSONOptions): UseMapGeoJSONResult {
   // ===========================================
-  // 1. ACTIVITY MARKERS - Point features for CircleLayer hit detection
+  // 1. ACTIVITY MARKERS - Point features, tapped through the page's hit test
   // ===========================================
-  // NOTE: Does NOT include isSelected - use MapLibre expressions with selectedActivityId
-  // iOS crash fix: Filter out activities with undefined/invalid centers to prevent
-  // -[__NSArrayM insertObject:atIndex:]: object cannot be nil (MLRNMapView.m:207)
+  // NOTE: Does NOT include isSelected - the page styles the selection from selectedActivityId.
+  // An activity with an undefined or non-finite centre is left out: a NaN position
+  // in a source makes the renderer draw nothing for it, or fail.
   // The points come from allActivities, the list the map read returned after its window,
   // sport, distance band and name filters. That whole list goes to the cluster source, so
   // its index holds every activity the read returned, at each zoom level.
@@ -75,12 +74,9 @@ export function useMapGeoJSON({
     const nowWall = localWallClockToEpochSeconds(new Date(Date.now()));
     const features = allActivities
       .map((activity) => {
-        // Use pre-computed center (no format detection during render!)
+        // The centre computed once for the list.
         const center = activityCenters[activity.id];
-        // iOS crash fix: guard against undefined activity centers
-        // -[__NSArrayM insertObject:atIndex:]: object cannot be nil (MLRNMapView.m:207)
         if (!center) return null;
-        // Skip if center has invalid coordinates (prevents iOS crash)
         if (!Number.isFinite(center[0]) || !Number.isFinite(center[1])) {
           skippedCount++;
           if (__DEV__) {
@@ -134,68 +130,15 @@ export function useMapGeoJSON({
   );
 
   // ===========================================
-  // 8. SELECTED ACTIVITY ROUTE - Full route line for selected activity
+  // 8. SELECTED ACTIVITY ROUTE - the stored track, which the page fetches from the engine
   // ===========================================
-  // The engine's URL when it holds the track, else any line the popup's
-  // mapData carries.
   // Never null: with no route, the shared empty collection keeps the source unsent
-  const routeGeoJSON = useMemo((): MapGeoJSONData => {
-    // Priority 1: the page fetches the stored track from the engine
-    if (selected && selectedTrackUrl) return selectedTrackUrl;
+  const routeGeoJSON: MapGeoJSONData = selected
+    ? (selectedTrackUrl ?? EMPTY_FEATURE_COLLECTION)
+    : EMPTY_FEATURE_COLLECTION;
 
-    // Priority 2: Fall back to mapData.latlngs from API
-    if (!selected?.mapData?.latlngs) return EMPTY_FEATURE_COLLECTION;
-
-    // Filter out null values first
-    const nonNullCoords = selected.mapData.latlngs.filter((c): c is [number, number] => c !== null);
-
-    if (nonNullCoords.length === 0) {
-      if (__DEV__) {
-        console.warn(
-          `[useMapGeoJSON] routeGeoJSON: no non-null coords for activity=${selected.activity.id}`
-        );
-      }
-      return EMPTY_FEATURE_COLLECTION;
-    }
-
-    // Convert to LatLng objects using the same function as ActivityMapView
-    const latLngCoords = convertLatLngTuples(nonNullCoords);
-
-    // Filter valid coordinates (including Infinity check) and convert to GeoJSON format [lng, lat]
-    const validCoords = latLngCoords
-      .filter(
-        (c) =>
-          Number.isFinite(c.latitude) &&
-          Number.isFinite(c.longitude) &&
-          !isNaN(c.latitude) &&
-          !isNaN(c.longitude)
-      )
-      .map((c) => [c.longitude, c.latitude]);
-
-    if (validCoords.length < 2) {
-      if (__DEV__) {
-        console.warn(
-          `[useMapGeoJSON] routeGeoJSON: insufficient valid coords for activity=${selected.activity.id} original=${nonNullCoords.length} valid=${validCoords.length}`
-        );
-      }
-      return EMPTY_FEATURE_COLLECTION;
-    }
-
-    return {
-      type: 'Feature' as const,
-      properties: {},
-      geometry: {
-        type: 'LineString' as const,
-        coordinates: validCoords,
-      },
-    };
-  }, [selected, selectedTrackUrl]);
-
-  // Helper to check if routeGeoJSON has data
-  const routeHasData =
-    typeof routeGeoJSON === 'string' ||
-    routeGeoJSON.type === 'Feature' ||
-    (routeGeoJSON.type === 'FeatureCollection' && routeGeoJSON.features.length > 0);
+  // The empty collection is the only non-URL value, so a URL is the whole of "has data"
+  const routeHasData = typeof routeGeoJSON === 'string';
 
   return {
     markersGeoJSON,

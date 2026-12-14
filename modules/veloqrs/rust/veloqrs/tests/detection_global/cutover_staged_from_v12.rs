@@ -19,9 +19,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use tracematch::GpsPoint;
-use veloqrs::governor::{AuthMethod, Governor, NoopPolicy};
 use veloqrs::net::Transport;
 use veloqrs::net::elevation_backfill::{BackfillRun, run_elevation_backfill};
+use veloqrs::net::governor::{AuthMethod, Governor, NoopPolicy};
 use veloqrs::persistence::persistent_engine_ffi::{
     SECTION_DETECTION_HANDLE, persistent_engine_init_without_owed_work,
 };
@@ -62,7 +62,7 @@ fn open(path: &Path) {
 }
 
 fn live_session() {
-    veloqrs::objects::set_credentials_from_native("api_key", "k", ATHLETE)
+    veloqrs::net::sync::set_credentials_from_native("api_key", "k", ATHLETE)
         .expect("api_key is a known auth method");
 }
 

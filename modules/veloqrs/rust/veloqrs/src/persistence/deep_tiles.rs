@@ -19,8 +19,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::tiles;
-
 type TileKey = (u8, u32, u32);
 
 /// The share of the budget an eviction brings the total down to, so the draw
@@ -76,7 +74,7 @@ impl DeepTileIndex {
                     let Some((stem, extension)) = name.rsplit_once('.') else {
                         continue;
                     };
-                    if extension != "png" && extension != tiles::EMPTY_MARKER_EXT {
+                    if extension != "png" && extension != crate::heatmap::raster::EMPTY_MARKER_EXT {
                         continue;
                     }
                     let (Ok(y), Ok(meta)) = (stem.parse::<u32>(), row.metadata()) else {
@@ -182,7 +180,7 @@ fn bytes_on_disk(meta: &Metadata) -> u64 {
 fn tile_bytes(dir: &Path, (z, x, y): TileKey) -> u64 {
     [
         tile_path(dir, (z, x, y), "png"),
-        tile_path(dir, (z, x, y), tiles::EMPTY_MARKER_EXT),
+        tile_path(dir, (z, x, y), crate::heatmap::raster::EMPTY_MARKER_EXT),
     ]
     .iter()
     .filter_map(|path| std::fs::metadata(path).ok())
@@ -244,7 +242,7 @@ pub(super) fn tile_drawn(dir: &Path, zooms: RangeInclusive<u8>, key: TileKey, bu
     let index = index_for(&mut held, dir, zooms);
     index.drawn(key, tile_bytes(dir, key));
     for gone in index.evict(budget, key) {
-        for extension in ["png", tiles::EMPTY_MARKER_EXT] {
+        for extension in ["png", crate::heatmap::raster::EMPTY_MARKER_EXT] {
             match std::fs::remove_file(tile_path(dir, gone, extension)) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -263,7 +261,7 @@ mod tests {
 
     /// A 2 KB tile, one block on disk.
     fn write_tile(dir: &Path, key: TileKey, modified: u64) {
-        tiles::save_tile(dir, key.0, key.1, key.2, &[7u8; 2048]).expect("tile");
+        crate::heatmap::raster::save_tile(dir, key.0, key.1, key.2, &[7u8; 2048]).expect("tile");
         let file = std::fs::File::options()
             .write(true)
             .open(tile_path(dir, key, "png"))
@@ -280,7 +278,7 @@ mod tests {
         for k in 0..10u32 {
             write_tile(dir, (16, 100, k), 1_000 + u64::from(k));
         }
-        tiles::save_tile(dir, 14, 1, 1, &[7u8; 2048]).expect("shallow tile");
+        crate::heatmap::raster::save_tile(dir, 14, 1, 1, &[7u8; 2048]).expect("shallow tile");
         let mut index = DeepTileIndex::seed(dir, ZOOMS);
         assert_eq!(
             index.total(),

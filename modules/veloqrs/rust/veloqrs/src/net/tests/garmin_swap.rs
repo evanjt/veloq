@@ -6,8 +6,8 @@
 //! reported, a refusal changes nothing, and undo restores the earlier file.
 
 use super::*;
-use crate::fit_synthetic::{indoor_ride, outdoor_ride};
-use crate::objects::sync::FfiCallKind;
+use crate::fit::synthetic::{indoor_ride, outdoor_ride};
+use crate::net::sync::FfiCallKind;
 use std::cell::RefCell;
 use tempfile::TempDir;
 
@@ -298,7 +298,7 @@ fn a_refused_grant_is_reported_as_permission() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_refused_grant_raises_the_permission_announcement_and_an_expired_credential_does_not() {
-    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::observer::{recorder::Recorder, set_observer};
     let _serial = crate::test_globals::serial_global_state();
     let recorder = Recorder::new();
     set_observer(Some(recorder.clone()));

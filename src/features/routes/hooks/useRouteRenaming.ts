@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { setRouteName } from '../lib/nameCommands';
 import type { NameSaveOutcome } from '../lib/sectionRenameFailure';
@@ -18,11 +18,17 @@ export function useRouteRenaming(
 ) {
   const [customName, setCustomName] = useState<string | null>(null);
 
-  useEffect(() => {
+  // Taken while rendering, so the previous route's name is never painted for
+  // one commit on the next.
+  const [adopted, setAdopted] = useState<{ id?: string | undefined; name?: string | undefined }>(
+    {}
+  );
+  if (adopted.id !== id || adopted.name !== shownName) {
+    setAdopted({ id, name: shownName });
     if (id && shownName) {
       setCustomName(shownName);
     }
-  }, [id, shownName]);
+  }
 
   // A refused name stays in the sheet with the reason under it, so nothing
   // typed is lost. An empty name clears the typed name and the route's

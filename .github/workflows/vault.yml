@@ -85,3 +85,11 @@ jobs:
         working-directory: modules/veloqrs/rust
         run: |
           cargo nextest run -p veloqrs --features synthetic --profile vault --run-ignored ignored-only --partition hash:${{ matrix.partition }}/3
+
+      # The `lock-trace` module is compiled only under its own feature, which no other leg enables, so
+      # its tests would never build here. Leg 1 builds and runs them so the measurement tool cannot rot
+      # unseen.
+      - name: Run the lock-trace tests
+        if: matrix.partition == 1
+        working-directory: modules/veloqrs/rust
+        run: cargo nextest run -p veloqrs --lib --features synthetic,lock-trace --profile vault --run-ignored ignored-only -E 'test(/lock_trace/)'

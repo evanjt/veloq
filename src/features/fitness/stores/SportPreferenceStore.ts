@@ -13,6 +13,13 @@ export const PRIMARY_SPORT_FAMILY: Record<PrimarySport, SportFamily> = {
   Swimming: 'Water',
 };
 
+/** The engine's activity type for each preference. */
+export const PRIMARY_SPORT_ENGINE_TYPE = {
+  Cycling: 'Ride',
+  Running: 'Run',
+  Swimming: 'Swim',
+} as const satisfies Record<PrimarySport, string>;
+
 const SPORT_DEFAULT_KEY = 'veloq-primary-sport-default';
 
 const SPORTS: readonly string[] = ['Cycling', 'Running', 'Swimming'];

@@ -13,7 +13,7 @@ static SERIAL: Mutex<()> = Mutex::new(());
 /// would count every failed ask against a track as the track's own.
 fn serial_state() -> MutexGuard<'static, ()> {
     let guard = SERIAL.lock().unwrap_or_else(|error| error.into_inner());
-    veloqrs::objects::clear_credentials_from_native();
+    veloqrs::net::sync::clear_credentials_from_native();
     veloqrs::net::connectivity::forget_link_proof();
     guard
 }

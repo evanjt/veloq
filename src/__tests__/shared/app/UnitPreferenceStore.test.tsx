@@ -9,7 +9,6 @@ import {
 } from '@/shared/app/UnitPreferenceStore';
 import { FitnessTrendSections } from '@/features/fitness/components/sections/FitnessTrendSections';
 import { PaceCurveChart } from '@/features/stats/components/PaceCurveChart';
-import { SwimPaceCurveChart } from '@/features/stats/components/SwimPaceCurveChart';
 import { StyleSheet } from 'react-native';
 import { Line } from '@shopify/react-native-skia';
 import { CurveChart } from '@/shared/charts/CurveChart';
@@ -585,7 +584,7 @@ describe('curvePaceText', () => {
 
   describe('the swim pace curve', () => {
     it('prints the engine text in the description and the threshold', async () => {
-      await render(<SwimPaceCurveChart />);
+      await render(<PaceCurveChart sport="Swim" />);
 
       expect(described(100)).toMatch(/5:11\/100m$/);
       expect(chartProps.current!.referenceLine!.label).toBe('CSS 6:41/100m');
@@ -593,14 +592,14 @@ describe('curvePaceText', () => {
 
     it('prints the imperial text per 100 yd when imperial', async () => {
       useUnitPreference.setState({ unitPreference: 'imperial' });
-      await render(<SwimPaceCurveChart />);
+      await render(<PaceCurveChart sport="Swim" />);
 
       expect(described(200)).toMatch(/5:22\/100yd$/);
       expect(chartProps.current!.referenceLine!.label).toBe('CSS 6:42/100yd');
     });
 
     it('prints the header pace of the longest effort, the absent mark where it has no text', async () => {
-      await render(<SwimPaceCurveChart />);
+      await render(<PaceCurveChart sport="Swim" />);
 
       expect(screen.getByText(/^--:--\/100m$/)).toBeTruthy();
     });
@@ -709,7 +708,7 @@ describe('curveThresholdLabel', () => {
   describe('the curve plot height', () => {
     vaultIt.each([
       ['pace', () => <PaceCurveChart />],
-      ['swim', () => <SwimPaceCurveChart />],
+      ['swim', () => <PaceCurveChart sport="Swim" />],
       ['power', () => <PowerCurveChart ftp={300} />],
     ])('gives the %s plot a height of its own beside the header and footer', async (_, chart) => {
       const tree = await render(chart());
@@ -755,7 +754,7 @@ describe('curveThresholdLabel', () => {
     });
 
     vaultIt('labels the CSS on its line', async () => {
-      const tree = await render(<SwimPaceCurveChart />);
+      const tree = await render(<PaceCurveChart sport="Swim" />);
       await layoutViews(tree, 320, 200);
 
       expect(screen.getByTestId('swim-pace-curve-css-label')).toHaveTextContent(/^CSS 1:20\/100m$/);
@@ -774,7 +773,7 @@ describe('curveThresholdLabel', () => {
   describe('the swim curve distance readout', () => {
     it('reads pool distances in metres whatever the unit setting', async () => {
       useUnitPreference.setState({ unitPreference: 'imperial' });
-      const tree = await render(<SwimPaceCurveChart />);
+      const tree = await render(<PaceCurveChart sport="Swim" />);
       const plot = tree.UNSAFE_getByType(CurveChart);
 
       expect(plot.props.reading.formatX(Math.log10(100))).toBe('100 m');
@@ -950,7 +949,7 @@ describe('imperialShortSurfaces', () => {
       useUnitPreference.setState({ unitPreference: 'imperial' });
 
       const legend = await showPerKg();
-      expect(legend).toHaveTextContent(/at 176 lbs$/);
+      expect(legend).toHaveTextContent(/at 176 lb$/);
       expect(legend).not.toHaveTextContent(/\d kg/);
     });
   });

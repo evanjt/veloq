@@ -1,6 +1,7 @@
 //! Numbers the widget prints, written with the separators the app's locale
 //! hands over, so a widget reads "72,5 kg" where the app does.
 
+use super::super::format::{format_distance, number_text};
 use super::super::*;
 
 fn context(decimal: &str, group: &str, minimum_grouping_digits: u32) -> FfiWidgetContext {

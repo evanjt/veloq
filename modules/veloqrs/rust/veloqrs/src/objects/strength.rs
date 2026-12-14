@@ -5,20 +5,21 @@
 //! reads from them (a strength session's sets, a pool swim's lengths), caches
 //! it in SQLite, and returns structured data to TypeScript.
 
-use super::observer;
-use super::observer::Announcement;
-use super::sync;
 use crate::error::{VeloqError, with_engine, with_reader};
 use crate::fit;
-use crate::governor::Intent;
 use crate::net::Source;
+use crate::net::governor::Intent;
+use crate::net::sync;
 use crate::net::tracks::fetcher::ActivityFetcher;
 use crate::net::transport::NetError;
+use crate::observer;
+use crate::observer::Announcement;
 use crate::persistence::attempts::JobKey;
 use crate::persistence::strength::{ParsedFit, pooled};
 use crate::persistence::with_persistent_engine_blocking_for;
 use crate::persistence::{FitIntake, FitOutcome};
 use crate::strength::muscles;
+use crate::strength::volume::set_volume_kg;
 use crate::{
     FfiExerciseContribution, FfiExerciseGroup, FfiExerciseSession, FfiExerciseSet, FfiMuscleGroup,
     FfiMuscleGroupDetail, FfiMuscleVolume, FfiStrengthCardSummary, FfiStrengthProgression,
@@ -235,7 +236,7 @@ fn demo_pool_swim(activity_id: &str) -> fit::FitPoolSwim {
 /// swim settles from its lengths, a strength session from its sets, and a
 /// strength session the corpus does not hold is left to the download, as is any
 /// activity that is not a demo one.
-fn settle_demo_fit(activity_id: &str) -> Option<crate::objects::start::FfiStartResult> {
+fn settle_demo_fit(activity_id: &str) -> Option<crate::persistence::start::FfiStartResult> {
     if crate::persistence::origin::origin_of(activity_id)
         != crate::persistence::origin::ActivityOrigin::Demo
     {
@@ -260,7 +261,7 @@ fn settle_demo_fit(activity_id: &str) -> Option<crate::objects::start::FfiStartR
     match settled {
         Ok(Ok(true)) => {
             observer::notify(Announcement::FitParsed(activity_id.to_string()));
-            Some(crate::objects::start::FfiStartOutcome::Started.into())
+            Some(crate::persistence::start::FfiStartOutcome::Started.into())
         }
         Ok(Ok(false)) => None,
         // Nothing was stored, so the ordinary path answers for it.
@@ -292,9 +293,10 @@ pub(crate) fn import_fit_sets_under(
     activity_id: &str,
     fit_bytes: &[u8],
 ) -> Result<u32, VeloqError> {
-    let sets = fit::parse_fit_strength_sets(fit_bytes).map_err(|e| VeloqError::ParseError {
-        msg: format!("{}", e),
-    })?;
+    let sets =
+        fit::parse::parse_fit_strength_sets(fit_bytes).map_err(|e| VeloqError::ParseError {
+            msg: format!("{}", e),
+        })?;
     let count = sets.len() as u32;
 
     info!(
@@ -430,7 +432,7 @@ impl StrengthManager {
     fn fetch_and_parse_exercise_sets(
         &self,
         activity_id: String,
-    ) -> crate::objects::start::FfiStartResult {
+    ) -> crate::persistence::start::FfiStartResult {
         if let Some(started) = settle_demo_fit(&activity_id) {
             return started;
         }
@@ -445,7 +447,7 @@ impl StrengthManager {
                 };
                 // A card the athlete has open is waiting on this one.
                 let downloaded = fetcher
-                    .download_fit_file(&upstream, crate::governor::Lane::Interactive)
+                    .download_fit_file(&upstream, crate::net::governor::Lane::Interactive)
                     .await;
                 settle_fit_download(install, &activity_id, downloaded).await
             },
@@ -469,18 +471,18 @@ impl StrengthManager {
     /// the strength queue and pass it straight back, and a sport the caller
     /// did not know about never reached the download. Runs in the background
     /// because the loop is one request per activity.
-    fn batch_fetch_owed_fit_files(&self) -> crate::objects::start::FfiStartResult {
+    fn batch_fetch_owed_fit_files(&self) -> crate::persistence::start::FfiStartResult {
         let owed = match with_reader(pooled::owed_fit_queue) {
             Ok(Ok(owed)) => owed,
             Ok(Err(e)) => {
                 log::error!("[FIT] Failed to read the owed queue: {}", e);
-                return crate::objects::start::FfiStartOutcome::NotReady.into();
+                return crate::persistence::start::FfiStartOutcome::NotReady.into();
             }
-            Err(_) => return crate::objects::start::FfiStartOutcome::NotReady.into(),
+            Err(_) => return crate::persistence::start::FfiStartOutcome::NotReady.into(),
         };
         if owed.is_empty() {
             // An empty queue is not a refusal to work, it is no work.
-            return crate::objects::start::FfiStartOutcome::NotOwed.into();
+            return crate::persistence::start::FfiStartOutcome::NotOwed.into();
         }
 
         info!(
@@ -506,7 +508,7 @@ impl StrengthManager {
                                 return Ok(false);
                             };
                             match fetcher
-                                .download_fit_file(&upstream, crate::governor::Lane::Backfill)
+                                .download_fit_file(&upstream, crate::net::governor::Lane::Backfill)
                                 .await
                             {
                                 Ok(data) => {
@@ -657,7 +659,7 @@ pub(crate) fn revert_session(
 }
 
 /// The one rule for what a session's active sets, exercise groups and totals
-/// are. Rest, warmup and cooldown sets (`set_type != 0`) never count.
+/// are. Rest, warmup and cooldown sets (`set_type != STORED_ACTIVE`) never count.
 pub fn summarise_session(sets: Vec<FfiExerciseSet>) -> FfiExerciseSession {
     let mut groups: Vec<FfiExerciseGroup> = Vec::new();
     let mut names = std::collections::HashSet::new();
@@ -665,7 +667,10 @@ pub fn summarise_session(sets: Vec<FfiExerciseSet>) -> FfiExerciseSession {
     let mut total_volume_kg = 0.0;
     let mut total_duration_secs = 0.0;
 
-    for set in sets.iter().filter(|s| s.set_type == 0) {
+    for set in sets
+        .iter()
+        .filter(|s| s.set_type == crate::fit::STORED_ACTIVE)
+    {
         active_set_count += 1;
         total_volume_kg += set_volume_kg(set.weight_kg, set.repetitions);
         total_duration_secs += set.duration_secs.unwrap_or(0.0);
@@ -812,13 +817,6 @@ fn muscle_contribution(set: &fit::FitExerciseSet, intensity: u8) -> MuscleContri
         reps: f64::from(set.repetitions.unwrap_or(0)) * share,
         volume_kg: set_volume_kg(set.weight_kg, set.repetitions) * share,
     }
-}
-
-/// A set's volume is weight × reps, so a set with no rep count, such as a
-/// carry or a hold, adds none. Every volume the engine reports goes through
-/// this, so a session total and its muscles never disagree.
-fn set_volume_kg(weight_kg: Option<f64>, repetitions: Option<u16>) -> f64 {
-    weight_kg.unwrap_or(0.0) * f64::from(repetitions.unwrap_or(0))
 }
 
 /// The number of shades the body diagram steps through, one per colour of
@@ -1075,8 +1073,7 @@ pub(crate) fn screen_windows(
 ) -> (i64, i64, Vec<FfiTimestampRange>) {
     const DAY: i64 = 86_400;
     let today = now_wall.div_euclid(DAY);
-    let (start, end) =
-        crate::widget_snapshot::trailing_days_bounds(now_wall, i64::from(period_days.max(1)));
+    let (start, end) = crate::clock::trailing_days_bounds(now_wall, i64::from(period_days.max(1)));
     let ranges = (0..weeks)
         .rev()
         .map(|back| {
@@ -1259,7 +1256,7 @@ fn progressions_for<'a>(
             // Over the figures the record reports, so the reading and the card
             // agree number for number.
             let signal_delta =
-                crate::signal::signal_delta(recent_average, baseline_average, &weeks);
+                crate::stats::signal::signal_delta(recent_average, baseline_average, &weeks);
 
             FfiStrengthProgression {
                 muscle_slug: slug.to_string(),
@@ -1338,7 +1335,7 @@ fn balance_pairs(muscle_volumes: &[FfiMuscleVolume]) -> Vec<crate::FfiStrengthBa
 
 /// Group active sets by exercise display name, resolve primary/secondary
 /// role per exercise against `muscle_slug`, and return aggregated totals.
-/// Skips warmup/cooldown/rest sets (`set_type != 0`). Primary role wins
+/// Skips warmup/cooldown/rest sets (`set_type != STORED_ACTIVE`). Primary role wins
 /// over secondary when an exercise has multiple sets with differing roles.
 fn aggregate_muscle_detail(
     muscle_slug: &str,
@@ -1354,7 +1351,7 @@ fn aggregate_muscle_detail(
     let mut by_name: std::collections::BTreeMap<String, ExAgg> = std::collections::BTreeMap::new();
 
     for set in sets {
-        if set.set_type != 0 {
+        if set.set_type != crate::fit::STORED_ACTIVE {
             continue;
         }
         let muscles = muscles::exercise_muscle_groups(set.exercise_category);
@@ -1424,8 +1421,8 @@ fn aggregate_muscle_detail(
 
 #[cfg(test)]
 mod tests {
-    use super::observer::{recorder::Recorder, set_observer};
     use super::*;
+    use crate::observer::{recorder::Recorder, set_observer};
     use crate::test_globals::{init_global_engine, serial_global_state};
 
     #[test]
@@ -1817,7 +1814,7 @@ mod tests {
             "a1",
             &[],
         ));
-        crate::objects::observer::flush();
+        crate::observer::flush();
         set_observer(None);
 
         assert_eq!(recorder.events(), vec!["fit_parsed:a1"]);
@@ -1858,7 +1855,7 @@ mod tests {
             "a4",
             &file,
         ));
-        crate::objects::observer::flush();
+        crate::observer::flush();
         set_observer(None);
 
         assert_eq!(recorder.events(), vec!["fit_parsed:a4"]);
@@ -1894,6 +1891,7 @@ mod tests {
                 rusqlite::params![id, sport],
             )
             .unwrap();
+            crate::persistence::ride_sources::hold_stored_rides(&e.db);
         })
         .unwrap();
     }
@@ -1927,7 +1925,7 @@ mod tests {
             "swim-1",
             &crate::fit::pool_swim_fit(),
         ));
-        crate::objects::observer::flush();
+        crate::observer::flush();
         set_observer(None);
 
         assert_eq!(recorder.events(), vec!["fit_parsed:swim-1"]);
@@ -1960,7 +1958,7 @@ mod tests {
         for id in [DEMO_POOL_SWIM_KEY, "demo-other-swim", "demo-lift", "i90210"] {
             manager.fetch_and_parse_exercise_sets(id.to_string());
         }
-        crate::objects::observer::flush();
+        crate::observer::flush();
         set_observer(None);
 
         assert_eq!(
@@ -2012,7 +2010,7 @@ mod tests {
         for id in ["demo-strength-push-0", "demo-strength-swim-0"] {
             manager.fetch_and_parse_exercise_sets(id.to_string());
         }
-        crate::objects::observer::flush();
+        crate::observer::flush();
         set_observer(None);
 
         assert_eq!(
@@ -2085,13 +2083,13 @@ mod tests {
 
         assert_eq!(
             manager.batch_fetch_owed_fit_files().outcome,
-            crate::objects::start::FfiStartOutcome::NotOwed
+            crate::persistence::start::FfiStartOutcome::NotOwed
         );
 
         add_activity("swim-4", "Swim");
         assert_ne!(
             manager.batch_fetch_owed_fit_files().outcome,
-            crate::objects::start::FfiStartOutcome::NotOwed,
+            crate::persistence::start::FfiStartOutcome::NotOwed,
             "an owed pool swim is work for the batch"
         );
     }
@@ -2113,7 +2111,7 @@ mod tests {
             },
         ))
         .expect("an absent file settles rather than fails");
-        crate::objects::observer::flush();
+        crate::observer::flush();
         set_observer(None);
 
         assert_eq!(recorder.events(), vec!["fit_parsed:a2"]);
@@ -2138,7 +2136,7 @@ mod tests {
             ))
             .is_err()
         );
-        crate::objects::observer::flush();
+        crate::observer::flush();
         set_observer(None);
 
         assert!(recorder.events().is_empty());
@@ -2157,7 +2155,7 @@ mod tests {
 
         let install = crate::persistence::engine_install();
         assert!(import_fit_sets_under(install, "a4", b"not a fit file").is_err());
-        crate::objects::observer::flush();
+        crate::observer::flush();
         set_observer(None);
 
         assert!(recorder.events().is_empty());
@@ -2222,7 +2220,7 @@ mod tests {
             import_fit_sets_under(install, "a7", &fit_file_of(&body)).unwrap(),
             1
         );
-        crate::objects::observer::flush();
+        crate::observer::flush();
         set_observer(None);
 
         let mut events = recorder.events();
@@ -2427,7 +2425,7 @@ mod tests {
     }
 
     /// Scenario: the HRV and efficiency insights take their distance from
-    /// `crate::signal::signal_delta`, and strength progression computed its own
+    /// `crate::stats::signal::signal_delta`, and strength progression computed its own
     /// copy in TypeScript, so a change to the rule moved two categories and not
     /// the third.
     ///
@@ -2459,7 +2457,7 @@ mod tests {
         );
         assert_eq!(
             biceps.signal_delta,
-            crate::signal::signal_delta(
+            crate::stats::signal::signal_delta(
                 biceps.recent_average,
                 biceps.baseline_average,
                 &biceps.weekly_weighted_sets
@@ -2504,7 +2502,7 @@ mod tests {
 
         assert_eq!(
             quads.signal_delta,
-            crate::signal::signal_delta(2.0, 1.3, &[1.3, 1.3, 2.0, 2.0])
+            crate::stats::signal::signal_delta(2.0, 1.3, &[1.3, 1.3, 2.0, 2.0])
         );
     }
 

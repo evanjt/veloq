@@ -14,7 +14,7 @@ pub(crate) fn with_week_bounds(mut params: crate::FfiInsightsParams) -> crate::F
 
 fn insights_week_bounds(now_wall_seconds: i64) -> (i64, i64, i64, i64, i64) {
     let (current_start, current_end, prev_start, prev_end) =
-        crate::widget_snapshot::week_bounds(now_wall_seconds);
+        crate::clock::week_bounds(now_wall_seconds);
     (
         current_start,
         current_end,
@@ -56,7 +56,7 @@ impl FitnessManager {
                 conn,
                 &sport,
                 days,
-                crate::widget_snapshot::Clock::now(),
+                crate::clock::Clock::now(),
             )
             .map_err(|err| VeloqError::database(err.to_string()))
         })??;
@@ -68,7 +68,7 @@ impl FitnessManager {
     /// only committed rows.
     fn get_best_efforts_data(&self, days: f64) -> Result<crate::FfiBestEffortsData, VeloqError> {
         let days = crate::ffi_types::int_from_wire(days);
-        let clock = crate::widget_snapshot::Clock::now();
+        let clock = crate::clock::Clock::now();
         with_reader(|conn| {
             crate::persistence::screens::pooled::best_efforts_data(conn, days, clock)
                 .map_err(|err| VeloqError::database(format!("{}", err)))
@@ -90,7 +90,7 @@ impl FitnessManager {
                 &sport,
                 days,
                 gap,
-                crate::widget_snapshot::Clock::now(),
+                crate::clock::Clock::now(),
             )
             .map_err(|err| VeloqError::database(err.to_string()))
         })??;
@@ -173,7 +173,7 @@ impl FitnessManager {
         now_wall_seconds: f64,
     ) -> Result<crate::FfiSummaryCardData, VeloqError> {
         let (current_start, current_end, prev_start, prev_end) =
-            crate::widget_snapshot::week_bounds(crate::ffi_types::int_from_wire(now_wall_seconds));
+            crate::clock::week_bounds(crate::ffi_types::int_from_wire(now_wall_seconds));
         with_reader(|conn| {
             crate::persistence::screens::pooled::summary_card(
                 conn,
@@ -207,7 +207,7 @@ impl FitnessManager {
     /// last visit are marked in the reads that follow, and the next visit
     /// finds none marked. One row write.
     fn begin_best_efforts_visit(&self) -> Result<(), VeloqError> {
-        let now = crate::widget_snapshot::Clock::now().now_seconds;
+        let now = crate::clock::Clock::now().now_seconds;
         with_engine(|e| {
             e.begin_best_efforts_visit(now)
                 .map_err(|err| VeloqError::database(format!("{}", err)))
@@ -240,7 +240,7 @@ impl FitnessManager {
         // One announcement for the write, and none when it changed no day, so
         // a screen refreshes exactly when what it shows moved.
         if !changed.is_empty() {
-            super::observer::notify(super::observer::Announcement::BodyStored {
+            crate::observer::notify(crate::observer::Announcement::BodyStored {
                 kind: "wellness".to_string(),
                 activity_id: String::new(),
             });
@@ -314,7 +314,7 @@ impl FitnessManager {
         // does not hold the first screen the athlete sees.
         let params = with_week_bounds(params);
         let install = crate::persistence::engine_install();
-        let remote_search = crate::objects::sync::SYNC_SERVICE.remote_search_offered();
+        let remote_search = crate::net::sync::SYNC_SERVICE.remote_search_offered();
         let (data, refilled) = with_reader(|conn| {
             crate::persistence::screens::pooled::startup_data_refilling(
                 conn,
@@ -351,7 +351,7 @@ impl FitnessManager {
     ) -> Result<String, VeloqError> {
         let now_seconds = crate::ffi_types::int_from_wire(now_seconds);
         let now_wall_seconds = crate::ffi_types::int_from_wire(now_wall_seconds);
-        let clock = crate::widget_snapshot::Clock {
+        let clock = crate::clock::Clock {
             now_seconds,
             now_wall_seconds,
         };

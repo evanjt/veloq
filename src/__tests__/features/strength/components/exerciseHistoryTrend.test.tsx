@@ -105,8 +105,8 @@ describe('the exercise history trend', () => {
     await render(<ExerciseDetailScreen />);
     await layout();
 
-    expect(screen.getByTestId('insight-series-axis-top').props.children).toMatch(/\d lbs$/);
-    expect(screen.getByTestId('insight-series-readout-value').props.children).toBe('74.1 lbs');
+    expect(screen.getByTestId('insight-series-axis-top').props.children).toMatch(/\d lb$/);
+    expect(screen.getByTestId('insight-series-readout-value').props.children).toBe('74.1 lb');
   });
 
   it('shows the records strip with each best and the day it was set', async () => {

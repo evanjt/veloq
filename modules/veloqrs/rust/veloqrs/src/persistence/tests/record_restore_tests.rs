@@ -40,6 +40,7 @@ fn test_restore_pin_waits_for_its_activity_and_then_places_on_local_ground() {
     let dir = TempDir::new().unwrap();
     let mut engine =
         PersistentEngine::new(dir.path().join("restore.db").to_str().unwrap()).unwrap();
+    connect_source(&engine, "intervals", "");
     let line = ride();
     let payload = json!({
         "version": 1,
@@ -90,6 +91,7 @@ fn version_line(engine: &PersistentEngine, section_id: &str, version: i64) -> Ve
 fn test_restore_forced_match_waits_for_its_ride_then_cuts_and_records_it() {
     let dir = TempDir::new().unwrap();
     let mut engine = PersistentEngine::new(dir.path().join("forced.db").to_str().unwrap()).unwrap();
+    connect_source(&engine, "intervals", "");
     let line = ride();
     let section_line = line[10..40].to_vec();
     let section_id = engine
@@ -359,6 +361,7 @@ fn test_history_on_a_ride_still_owed_keeps_waiting() {
     let dir = TempDir::new().unwrap();
     let mut engine =
         PersistentEngine::new(dir.path().join("history-owed.db").to_str().unwrap()).unwrap();
+    connect_source(&engine, "intervals", "");
     let result = engine
         .restore_record_json(&grounded_history("owed-ride", 80, None))
         .unwrap();
@@ -372,6 +375,7 @@ fn test_history_with_a_carried_line_on_a_ride_still_owed_survives_a_detection_sa
     let dir = TempDir::new().unwrap();
     let mut engine =
         PersistentEngine::new(dir.path().join("history-owed-line.db").to_str().unwrap()).unwrap();
+    connect_source(&engine, "intervals", "");
     engine
         .add_activity("other-ride".to_string(), ride(), "Ride".to_string())
         .unwrap();
@@ -761,6 +765,7 @@ fn test_restore_fetches_activities_named_by_a_placed_ledger_row() {
     let dir = TempDir::new().unwrap();
     let mut engine =
         PersistentEngine::new(dir.path().join("ledger-ids.db").to_str().unwrap()).unwrap();
+    connect_source(&engine, "intervals", "");
     engine
         .add_activity("recent".to_string(), ride(), "Ride".to_string())
         .unwrap();
@@ -1788,6 +1793,7 @@ fn test_archived_state_without_its_ground_stays_dormant_and_not_retired() {
 
     let mut restored =
         PersistentEngine::new(dir.path().join("archived-empty.db").to_str().unwrap()).unwrap();
+    connect_source(&restored, "intervals", "");
     let result = restored.restore_record_json(&payload.to_string()).unwrap();
 
     assert_eq!(result.unplaced, 1);
@@ -2036,6 +2042,7 @@ fn test_payload_read_from_a_zip_places_a_route_name_by_its_members() {
         written_at: None,
         left_out: Vec::new(),
         shown_sections: None,
+        library_rows: Vec::new(),
         athlete_id: None,
         entries: vec![RecordRow {
             table: "route_names".to_string(),
@@ -2829,7 +2836,7 @@ fn test_restore_keeps_this_install_upload_grant() {
 /// a key it lacks is not placed from the file.
 #[test]
 fn test_restore_keeps_this_library_sync_and_prompt_state() {
-    use crate::objects::sync::{ACTIVITY_YEAR_COUNTS_KEY, OLDEST_ACTIVITY_DATE_KEY};
+    use crate::net::sync::{ACTIVITY_YEAR_COUNTS_KEY, OLDEST_ACTIVITY_DATE_KEY};
     use crate::persistence::settings::settings_keys::SYNC_LAST_SUCCESS_AT;
     let dir = TempDir::new().unwrap();
     let mut engine = PersistentEngine::new(dir.path().join("synced.db").to_str().unwrap()).unwrap();
@@ -3326,7 +3333,6 @@ fn test_restore_into_a_library_with_no_intervals_source_names_no_account() {
         ),
         None
     );
-    assert_eq!(engine.get_setting("__athlete_id").unwrap(), None);
     let accounts: i64 = engine
         .db
         .query_row(
@@ -3349,7 +3355,11 @@ fn test_restore_accepts_an_account_the_library_held_before_it_moved() {
         Some("miles")
     );
     assert_eq!(
-        engine.get_setting("__athlete_id").unwrap().as_deref(),
+        crate::persistence::library::identity::account_of(
+            &engine.db,
+            crate::persistence::library::sources::FfiSourceKind::Intervals
+        )
+        .as_deref(),
         Some("i2")
     );
 }
@@ -3369,7 +3379,6 @@ fn test_restore_refuses_an_account_the_library_never_held() {
 fn test_a_backup_from_a_library_whose_intervals_source_is_removed_names_its_account() {
     let engine = PersistentEngine::in_memory().unwrap();
     engine.sign_in_for_test("i1").unwrap();
-    engine.delete_setting("__athlete_id").unwrap();
     crate::persistence::library::sources::remove(
         &engine.db,
         crate::persistence::library::sources::FfiSourceKind::Intervals,
@@ -3598,6 +3607,68 @@ fn a_record_and_pack_run_restored_give_back_the_recorded_session_whole() {
     assert_eq!(session_rows(&restored.db), session_rows(&source.db));
 }
 
+/// Scenario: a library holding no ride keeps the planned workouts and a curve
+/// intervals.icu served, and a pack run seals it; the carrier's activity object
+/// is restored on a fresh engine.
+///
+/// Expected behaviour: the object carries those rows, and the restore gives
+/// them back as they were stored, a float, a NULL and an empty string included.
+#[test]
+fn a_pack_runs_activity_object_restores_the_library_wide_mirror_rows() {
+    use crate::persistence::seal::activity::read_activity;
+    use crate::persistence::seal::pack::activity_name;
+    use crate::persistence::seal::tests::{Counter, cheap_sealing};
+    let dir = TempDir::new().unwrap();
+    let source = PersistentEngine::new(dir.path().join("source.db").to_str().unwrap()).unwrap();
+    source
+        .db
+        .execute_batch(
+            "INSERT INTO calendar_event_bodies (event_id, date, raw, updated_at)
+                 VALUES ('ev-1', 1700000000, '', NULL), ('ev-2', 1700086400, '{}', 1700000123.25);
+             INSERT INTO curve_bodies (kind, sport, days, gap, raw, updated_at)
+                 VALUES ('power', 'Ride', 42, 0, '{\"watts\":[401.5]}', 1700000456.75);",
+        )
+        .unwrap();
+    let sealing = cheap_sealing(b"secret");
+    let staging = dir.path().join("staging");
+    std::fs::create_dir(&staging).unwrap();
+    crate::persistence::seal::pack_run::run_pack_backup(
+        &source.db,
+        &staging,
+        &sealing,
+        &mut Counter(7),
+        &|| None,
+    )
+    .unwrap();
+
+    let activity = read_activity(
+        &std::fs::read(staging.join(activity_name(&sealing.key_id))).unwrap(),
+        &sealing.dek,
+    )
+    .unwrap();
+    let path = dir.path().join("restored.db");
+    let mut restored = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+    restored.restore_activity_payload(activity).unwrap();
+
+    let rows = |db: &rusqlite::Connection, sql: &str| -> Vec<Vec<rusqlite::types::Value>> {
+        let mut statement = db.prepare(sql).unwrap();
+        let width = statement.column_count();
+        statement
+            .query_map([], |r| (0..width).map(|i| r.get(i)).collect())
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    for sql in [
+        "SELECT * FROM calendar_event_bodies ORDER BY event_id",
+        "SELECT * FROM curve_bodies ORDER BY kind",
+    ] {
+        let held = rows(&source.db, sql);
+        assert!(!held.is_empty(), "{sql}");
+        assert_eq!(rows(&restored.db, sql), held, "{sql}");
+    }
+}
+
 /// Scenario: a record written before the recorded sessions left it, which holds
 /// them with their heart rate, is restored on a fresh engine.
 ///
@@ -3617,4 +3688,309 @@ fn a_record_holding_the_recorded_sessions_still_restores_them() {
     let mut restored = PersistentEngine::new(path.to_str().unwrap()).unwrap();
     restored.restore_record_payload(earlier).unwrap();
     assert_eq!(session_rows(&restored.db), session_rows(&source.db));
+}
+
+const MANUAL_BODY: &str =
+    r#"{"type":"Ride","name":"Gym","start_date_local":"2023-11-14T22:13:20","elapsed_time":1800}"#;
+
+fn measured_recordings(dir: &TempDir) -> PersistentEngine {
+    let body = dir.path().join("m1.manual.json");
+    std::fs::write(&body, MANUAL_BODY).unwrap();
+    let engine =
+        PersistentEngine::new(dir.path().join("recordings-source.db").to_str().unwrap()).unwrap();
+    for (id, kind, streams, avg_heartrate, notes) in [
+        ("phone-1", "fit", None, Some(148.0), "Cold start"),
+        (
+            "m1",
+            "manual",
+            Some(body.to_string_lossy().into_owned()),
+            None,
+            "Indoors",
+        ),
+    ] {
+        engine
+            .insert_recording(&crate::persistence::recordings::FfiRecordingEntry {
+                id: id.to_string(),
+                kind: kind.to_string(),
+                fit_path: if kind == "fit" {
+                    format!("/disk/{id}.fit")
+                } else {
+                    String::new()
+                },
+                streams_path: streams,
+                activity_type: "Ride".to_string(),
+                name: format!("Name of {id}"),
+                start_time: 1_700_000_000_000.0,
+                duration_seconds: 3600.0,
+                distance_meters: 20_000.0,
+                elevation_gain: Some(120.0),
+                avg_heartrate,
+                paired_event_id: None,
+                created_at: 1_700_000_100_000.0,
+                upload_status: "localOnly".to_string(),
+                retry_count: 0,
+                last_attempt_at: None,
+                last_error: None,
+                engine_activity_id: None,
+                athlete_id: Some("athlete-1".to_string()),
+                notes: Some(notes.to_string()),
+                rpe: Some(6),
+                uploads: Vec::new(),
+            })
+            .unwrap();
+    }
+    engine
+}
+
+const MEASURED: [&str; 4] = [
+    "duration_seconds",
+    "distance_meters",
+    "elevation_gain",
+    "avg_heartrate",
+];
+
+fn manual_body_rows(engine: &PersistentEngine) -> i64 {
+    engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM manual_entries WHERE recording_id = 'm1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+fn recording_rows(
+    payload: &crate::persistence::record_backup::RecordPayload,
+) -> Vec<serde_json::Map<String, serde_json::Value>> {
+    let mut rows: Vec<_> = payload
+        .entries
+        .iter()
+        .filter(|row| row.table == "recordings")
+        .map(|row| row.values.clone())
+        .collect();
+    rows.sort_by_key(|values| values["id"].as_str().map(str::to_owned));
+    rows
+}
+
+fn with_rides(engine: &PersistentEngine) {
+    for id in ["phone-1", "m1"] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+                 VALUES (?1, 'Ride', 1, 1, 1, 1)",
+                [id],
+            )
+            .unwrap();
+    }
+}
+
+/// Scenario: a library with a phone recording holding an average heart rate
+/// and a manual entry holding a body.
+///
+/// Expected behaviour: the automatic record names each recording and its
+/// notes and carries no measured column; the activity object carries them, and
+/// the two restored on a fresh engine give back every column.
+#[test]
+fn a_recordings_measured_columns_travel_in_the_activity_object_and_come_back() {
+    use crate::persistence::record_backup::{
+        RecordScope, collect_activity_payload, collect_record_payload, collect_record_payload_for,
+    };
+    let dir = TempDir::new().unwrap();
+    let source = measured_recordings(&dir);
+    let record = collect_record_payload_for(&source.db, RecordScope::Automatic).unwrap();
+    let rows = recording_rows(&record);
+    assert_eq!(rows.len(), 2);
+    for values in &rows {
+        assert!(values.contains_key("name") && values.contains_key("notes"));
+        for column in MEASURED.iter().chain(&["manual_body"]) {
+            assert!(
+                !values.contains_key(*column),
+                "{column} travels in the record"
+            );
+        }
+    }
+    let activity = collect_activity_payload(&source.db).unwrap();
+    let parts = recording_rows(&activity);
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[1]["avg_heartrate"], 148.0);
+    assert_eq!(parts[0]["manual_body"], MANUAL_BODY);
+    assert!(!parts[0].contains_key("name"));
+
+    let mut restored =
+        PersistentEngine::new(dir.path().join("restored.db").to_str().unwrap()).unwrap();
+    with_rides(&restored);
+    restored.restore_record_payload(record).unwrap();
+    restored.restore_activity_payload(activity).unwrap();
+
+    assert_eq!(manual_body_rows(&restored), 1);
+    let want = recording_rows(&collect_record_payload(&source.db).unwrap());
+    let got = recording_rows(&collect_record_payload(&restored.db).unwrap());
+    assert_eq!(got.len(), want.len());
+    for (got, want) in got.iter().zip(&want) {
+        for column in MEASURED.iter().chain(&["name", "notes", "rpe"]) {
+            assert_eq!(got.get(*column), want.get(*column), "{column}");
+        }
+    }
+}
+
+/// Scenario: the record is restored while its rides are not stored yet, then
+/// the activity object, then the rides arrive.
+///
+/// Expected behaviour: the pending rows take the figures and the recordings
+/// place with them.
+#[test]
+fn a_pending_recording_takes_its_measured_columns_from_the_activity_object() {
+    use crate::persistence::record_backup::{
+        RecordScope, collect_activity_payload, collect_record_payload, collect_record_payload_for,
+    };
+    let dir = TempDir::new().unwrap();
+    let source = measured_recordings(&dir);
+    let record = collect_record_payload_for(&source.db, RecordScope::Automatic).unwrap();
+    let activity = collect_activity_payload(&source.db).unwrap();
+    let mut restored =
+        PersistentEngine::new(dir.path().join("restored.db").to_str().unwrap()).unwrap();
+    restored.restore_record_payload(record).unwrap();
+    restored.restore_activity_payload(activity).unwrap();
+    with_rides(&restored);
+    assert_eq!(restored.retry_record_restore().unwrap().unplaced, 0);
+    assert_eq!(manual_body_rows(&restored), 1);
+
+    let want = recording_rows(&collect_record_payload(&source.db).unwrap());
+    let got = recording_rows(&collect_record_payload(&restored.db).unwrap());
+    assert_eq!(got.len(), want.len());
+    for (got, want) in got.iter().zip(&want) {
+        for column in MEASURED {
+            assert_eq!(got.get(column), want.get(column), "{column}");
+        }
+    }
+}
+
+fn connect_source(engine: &PersistentEngine, kind: &str, account: &str) {
+    engine
+        .db
+        .execute(
+            "INSERT INTO library_sources (kind, account_ref, enabled, added_at)
+             VALUES (?1, ?2, 1, 0)
+             ON CONFLICT(kind) DO UPDATE SET account_ref = excluded.account_ref, enabled = 1",
+            rusqlite::params![kind, account],
+        )
+        .unwrap();
+}
+
+/// A record whose one history row sits on `ride_key`, with the holders the
+/// backed-up library knew that ride by.
+fn history_with_holders(ride_key: &str, holders: &[(&str, &str, &str)]) -> String {
+    let mut payload: serde_json::Value =
+        serde_json::from_str(&grounded_history(ride_key, 80, None)).unwrap();
+    let holders: Vec<_> = holders
+        .iter()
+        .map(|(kind, account, upstream)| {
+            json!({"kind": kind, "account_ref": account, "upstream_ref": upstream})
+        })
+        .collect();
+    payload["rides"] = json!({ ride_key: {"holders": holders} });
+    payload.to_string()
+}
+
+#[test]
+fn test_a_ride_held_under_another_account_is_not_owed() {
+    let dir = TempDir::new().unwrap();
+    let mut engine =
+        PersistentEngine::new(dir.path().join("owed-other-account.db").to_str().unwrap()).unwrap();
+    connect_source(&engine, "intervals", "i2");
+    engine
+        .restore_record_json(&history_with_holders("i77", &[("intervals", "i1", "i77")]))
+        .unwrap();
+    assert!(engine.owed_record_activities().unwrap().is_empty());
+    engine.settle_record_restore().unwrap();
+    assert_eq!(unavailable_ids(&engine), vec!["i77".to_string()]);
+    engine.settle_record_restore().unwrap();
+    assert!(engine.owed_record_activities().unwrap().is_empty());
+    assert_eq!(unavailable_ids(&engine), vec!["i77".to_string()]);
+}
+
+#[test]
+fn test_a_file_ride_held_by_the_connected_account_is_owed_as_its_holder() {
+    let dir = TempDir::new().unwrap();
+    let mut engine =
+        PersistentEngine::new(dir.path().join("owed-file-holder.db").to_str().unwrap()).unwrap();
+    connect_source(&engine, "intervals", "i1");
+    engine
+        .restore_record_json(&history_with_holders(
+            "src-file-abc",
+            &[("file", "", "abc"), ("intervals", "i1", "i55")],
+        ))
+        .unwrap();
+    assert_eq!(
+        engine.owed_record_activities().unwrap(),
+        vec!["i55".to_string()]
+    );
+    engine.settle_record_restore().unwrap();
+    assert_eq!(
+        engine.owed_record_activities().unwrap(),
+        vec!["i55".to_string()]
+    );
+    assert!(unavailable_ids(&engine).is_empty());
+}
+
+#[test]
+fn test_a_ride_whose_intervals_holder_is_gone_is_not_owed() {
+    let dir = TempDir::new().unwrap();
+    let mut engine =
+        PersistentEngine::new(dir.path().join("owed-gone-holder.db").to_str().unwrap()).unwrap();
+    connect_source(&engine, "intervals", "i1");
+    engine
+        .db
+        .execute(
+            "INSERT INTO ride_sources (activity_id, kind, account_ref, upstream_ref, first_seen, gone_at)
+             VALUES ('other-row', 'intervals', 'i1', 'i88', 0, 5)",
+            [],
+        )
+        .unwrap();
+    engine
+        .restore_record_json(&history_with_holders("i88", &[("intervals", "i1", "i88")]))
+        .unwrap();
+    assert!(engine.owed_record_activities().unwrap().is_empty());
+}
+
+#[test]
+fn test_a_garmin_original_waits_for_the_backfill_only_while_garmin_is_connected() {
+    let dir = TempDir::new().unwrap();
+    let mut engine =
+        PersistentEngine::new(dir.path().join("owed-garmin.db").to_str().unwrap()).unwrap();
+    connect_source(&engine, "intervals", "i1");
+    connect_source(&engine, "garmin", "g1");
+    let payload = history_with_holders(
+        "src-file-xyz",
+        &[("file", "", "xyz"), ("garmin", "g1", "9001")],
+    );
+    engine.restore_record_json(&payload).unwrap();
+    engine.settle_record_restore().unwrap();
+    assert!(unavailable_ids(&engine).is_empty());
+    assert!(engine.owed_record_activities().unwrap().is_empty());
+
+    engine
+        .db
+        .execute(
+            "UPDATE library_sources SET enabled = 0 WHERE kind = 'garmin'",
+            [],
+        )
+        .unwrap();
+    engine.settle_record_restore().unwrap();
+    assert_eq!(unavailable_ids(&engine), vec!["src-file-xyz".to_string()]);
+}
+
+#[test]
+fn test_no_intervals_source_owes_no_ride() {
+    let dir = TempDir::new().unwrap();
+    let mut engine =
+        PersistentEngine::new(dir.path().join("owed-no-source.db").to_str().unwrap()).unwrap();
+    engine
+        .restore_record_json(&grounded_history("i77", 80, None))
+        .unwrap();
+    assert!(engine.owed_record_activities().unwrap().is_empty());
+    engine.settle_record_restore().unwrap();
+    assert_eq!(unavailable_ids(&engine), vec!["i77".to_string()]);
 }

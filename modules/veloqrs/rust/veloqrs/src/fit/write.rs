@@ -27,6 +27,11 @@ pub(crate) const APP_NAME: &str = "Veloq";
 
 pub(crate) const MESG_FILE_ID: u16 = 0;
 pub(crate) const MESG_SESSION: u16 = 18;
+
+/// The profile's `set_type` numbers, which name only these two. The stored convention is the
+/// reverse, see `fit::STORED_ACTIVE`.
+pub(crate) const FIT_SET_TYPE_REST: u8 = 0;
+pub(crate) const FIT_SET_TYPE_ACTIVE: u8 = 1;
 pub(crate) const MESG_LAP: u16 = 19;
 pub(crate) const MESG_RECORD: u16 = 20;
 pub(crate) const MESG_EVENT: u16 = 21;

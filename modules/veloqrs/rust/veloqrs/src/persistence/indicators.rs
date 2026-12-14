@@ -374,7 +374,7 @@ impl PersistentEngine {
                     0
                 } else {
                     let avg = running_sum / count as f64;
-                    crate::trend::classify_time(avg, *lap_time, TREND_DEADBAND).unwrap_or(0)
+                    crate::stats::trend::classify_time(avg, *lap_time, TREND_DEADBAND).unwrap_or(0)
                 };
 
                 // PR forces trend to 1 (improving by definition)

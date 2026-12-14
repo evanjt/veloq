@@ -122,8 +122,8 @@ pub enum Halt {
 impl Halt {
     /// The reason the source's row keeps as its last error, or `None` for a
     /// halt that is not a failure: the athlete stopped it, or it waits.
-    fn reason(&self) -> Option<crate::objects::sync::FfiSyncErrorReason> {
-        use crate::objects::sync::FfiSyncErrorReason as Reason;
+    fn reason(&self) -> Option<crate::net::sync::FfiSyncErrorReason> {
+        use crate::net::sync::FfiSyncErrorReason as Reason;
         match self {
             Halt::Cancelled | Halt::Paused { .. } => None,
             Halt::KeyRejected => Some(Reason::Unauthorized),
@@ -235,7 +235,7 @@ impl PullStore for InstallStore {
         if matches!(written, Some(Err(_))) {
             log::warn!("veloqrs: [garmin] the pull's end did not write");
         }
-        crate::objects::observer::notify(crate::objects::observer::Announcement::SyncSettled);
+        crate::observer::notify(crate::observer::Announcement::SyncSettled);
     }
 
     fn completed(&self, ids: &[i64]) -> HashSet<i64> {
@@ -379,7 +379,7 @@ fn progress_from(setting: &dyn Fn(&str) -> Option<String>) -> Progress {
 /// checkpoints on this device. `None` while no Garmin key is held, since the
 /// pull is not the athlete's then.
 pub(crate) fn screen_read(conn: &rusqlite::Connection) -> Option<crate::FfiGarminPull> {
-    crate::objects::garmin_key::GARMIN_KEY.client()?;
+    crate::net::garmin_key::GARMIN_KEY.client()?;
     let seen = progress_from(&|key| checkpoint(conn, key));
     Some(report(&state(), &seen))
 }
@@ -818,7 +818,7 @@ async fn wait_out(until: DateTime<Utc>, cancel: &AtomicBool) -> bool {
             return true;
         }
         let step = left.min(WAIT_STEP);
-        crate::governor::pause(step).await;
+        crate::net::governor::pause(step).await;
         left -= step;
     }
     !cancel.load(Ordering::SeqCst)
@@ -877,7 +877,7 @@ impl Drop for Active {
 /// Start a pass for the library open at `install` on a thread of its own,
 /// unless one is running or no key is held. Returns whether one started.
 pub(crate) fn start(install: u64) -> bool {
-    let Some(client) = crate::objects::garmin_key::GARMIN_KEY.client() else {
+    let Some(client) = crate::net::garmin_key::GARMIN_KEY.client() else {
         return false;
     };
     let Some(active) = Active::take() else {
@@ -929,7 +929,7 @@ pub(crate) fn pull_now(install: u64) -> bool {
 /// pass runs or sleeps out a hold, since it reads and writes the same rows.
 /// Returns whether a pass started.
 pub(crate) fn retry_given_up(install: u64) -> bool {
-    if is_active() || crate::objects::garmin_key::GARMIN_KEY.client().is_none() {
+    if is_active() || crate::net::garmin_key::GARMIN_KEY.client().is_none() {
         return false;
     }
     clear_given_up(&InstallStore(install));

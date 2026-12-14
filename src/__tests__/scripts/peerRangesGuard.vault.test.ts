@@ -6,10 +6,10 @@
  * allowlist does not name, passes once the allowlist names it with a reason,
  * and fails on an allowlist entry that no longer matches anything.
  */
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = resolve(__dirname, '../../../scripts/check-peer-ranges.mjs');
 
@@ -48,11 +48,7 @@ function runGuard(
   writeFileSync(join(root, 'package-lock.json'), lockfile(declared, locked));
   writeFileSync(join(root, '.npmrc'), 'legacy-peer-deps=true\n');
   writeFileSync(join(root, 'allow.json'), JSON.stringify(allow));
-  const result = spawnSync('node', [SCRIPT, '--root', root, '--allow', join(root, 'allow.json')], {
-    cwd: root,
-    encoding: 'utf8',
-  });
-  return { status: result.status, output: `${result.stdout}${result.stderr}` };
+  return runScript(SCRIPT, ['--root', root, '--allow', join(root, 'allow.json')], { cwd: root });
 }
 
 const declared = { 'example-host': '1.0.0', 'example-peer': '1.0.0' };

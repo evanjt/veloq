@@ -138,16 +138,18 @@ describe('demoData', () => {
       expect(ftpValues.size).toBeGreaterThan(3);
     });
 
-    vaultIt('CTL has a visible dip from illness block - not monotonically increasing', () => {
-      const wellness = fixtures.wellness;
-      const ctlValues = wellness.map((w) => w.ctl);
-      let hasDecline = false;
-      for (let i = 10; i < ctlValues.length; i++) {
-        if (ctlValues[i] < ctlValues[i - 10] - 3) {
-          hasDecline = true;
-          break;
-        }
+    vaultIt('ride load has a visible dip from illness block - not monotonically increasing', () => {
+      const perDay = new Map<string, number>();
+      demoActivities.forEach((a) => {
+        const day = a.start_date_local.slice(0, 10);
+        perDay.set(day, (perDay.get(day) ?? 0) + (a.icu_training_load ?? 0));
+      });
+      const days = [...perDay.keys()].sort();
+      const windows: number[] = [];
+      for (let i = 0; i + 28 <= days.length; i++) {
+        windows.push(days.slice(i, i + 28).reduce((sum, d) => sum + (perDay.get(d) ?? 0), 0));
       }
+      const hasDecline = windows.some((w, i) => i >= 10 && w < windows[i - 10] - 100);
       expect(hasDecline).toBe(true);
     });
 

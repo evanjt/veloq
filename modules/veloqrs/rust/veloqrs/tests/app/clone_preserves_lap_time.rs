@@ -86,7 +86,7 @@ fn clone_preserves_cached_lap_time_and_pace() {
     assert_eq!(rows.len(), 2, "expected two clone rows");
     for (activity_id, lap_time, lap_pace) in &rows {
         assert!(
-            activity_id.starts_with("src-1_clone_"),
+            activity_id.starts_with("local-"),
             "unexpected clone id: {activity_id}"
         );
         assert_eq!(*lap_time, Some(123.45), "clone lap_time lost");

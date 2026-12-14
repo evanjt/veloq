@@ -68,18 +68,13 @@ it('draws the badge glyph in the activity popup stat', async () => {
       selected={{
         activity: {
           id: 'g',
-          bounds: [
-            [46.1, 7.1],
-            [46.2, 7.2],
-          ],
+          bounds: { minLat: 46.1, minLng: 7.1, maxLat: 46.2, maxLng: 7.2 },
           type: 'GravelRide',
           name: 'Gravel',
           date: 0,
           distance: 1000,
           duration: 60,
         },
-        mapData: null,
-        isLoading: false,
       }}
       bottom={0}
       onZoom={jest.fn()}

@@ -16,6 +16,10 @@ import { navigateTo } from '@/shared/app/navigation';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
+jest.mock('@/features/recording/lib/recordingOwner', () =>
+  require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
+);
+
 jest.mock('@/features/recording/components/GpsSignalIndicator', () =>
   require('../__shared__/moduleVariants').variants(
     '@/features/recording/components/GpsSignalIndicator',

@@ -711,13 +711,11 @@ const DEVICE_WRITES: DeviceWrite[] = [
     confirm: [],
     where:
       "settings-table keys Rust's clear deletes: owner, detector, cutover, record restore, curve stamps",
-    writers: [
-      'src/features/auth/lib/accountChange.ts',
-      'modules/veloqrs/src/delegates/settings.ts',
-    ],
-    holds:
-      'the athlete id, the Garmin account it was adopted from, the detector configuration, activity ids owed to a restore',
-    wiped: { engine: 'clear_forgets_the_record_restore_state' },
+    writers: ['src/shared/storage/libraryMirror.ts', 'modules/veloqrs/src/delegates/settings.ts'],
+    holds: 'the demo marker, the detector configuration, activity ids owed to a restore',
+    wiped: {
+      engine: 'clear_forgets_the_record_restore_state and clear_forgets_that_the_library_was_demo',
+    },
   },
   {
     confirm: [],
@@ -1398,10 +1396,11 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['backupSetup'],
     where:
-      "the backup backend, toggle, last run, last failure, the carriers still owed, each destination's last backup, the iCloud Drive switch and the answered notice that backups left iCloud Drive",
+      "the backup backend, toggle, last run, last failure, the carriers still owed, each destination's last backup and the iCloud Drive switch",
     writers: [
       'src/features/settings/lib/autobackup/autoBackup.ts',
       'src/features/settings/lib/autobackup/backupLedger.ts',
+      'src/features/settings/lib/autobackup/backends/icloudBackend.ts',
       'src/features/settings/lib/backup/owedPackLedger.ts',
     ],
     holds: "where and when the athlete's records were sent",
@@ -1416,6 +1415,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
         '__pack_restore_owed',
         '__last_backup_by_destination',
         '__backup_icloud_enabled',
+        // Written by an earlier build, not by any write in this entry's files, and cleared by a wipe.
         '__backup_icloud_notice_answered',
       ],
     },
@@ -1462,10 +1462,10 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: [],
-    where: 'cached_athlete_id, stored_activity_count and cached_library_id in AsyncStorage',
-    writers: ['src/shared/storage/cachedAthleteId.ts'],
-    holds: "the athlete id, the size of the library and the library's own id",
-    wiped: { storage: ['cached_athlete_id', 'stored_activity_count', 'cached_library_id'] },
+    where: 'stored_activity_count, cached_library_id and demo_library in AsyncStorage',
+    writers: ['src/shared/storage/libraryMirror.ts'],
+    holds: "the size of the library, the library's own id and whether it holds the demo fixtures",
+    wiped: { storage: ['stored_activity_count', 'cached_library_id', 'demo_library'] },
   },
 
   {
@@ -1594,7 +1594,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
     where:
       'the excluded-from-backup attribute on the tile, preview and local backup directories and the set-aside library copies',
     writers: [
-      'modules/veloq-backup-exclusion/ios/VeloqBackupExclusionModule.swift',
+      'modules/veloq-device-storage/ios/VeloqBackupExclusionModule.swift',
       'src/features/settings/lib/backup/quarantineReport.ts',
     ],
     holds: 'a file attribute',
@@ -1603,7 +1603,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the platform key for a sealed backup, in the synced keychain',
-    writers: ['modules/veloq-backup-exclusion/ios/PlatformKeychain.swift'],
+    writers: ['modules/veloq-device-storage/ios/PlatformKeychain.swift'],
     holds: 'a random 32-byte key and no athlete data, which opens a sealed backup',
     kept: 'the wipe leaves the sealed backups it opens in place, and a restore after a wipe opens them without a typed secret',
   },

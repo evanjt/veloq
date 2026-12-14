@@ -202,8 +202,10 @@ pub struct LibraryExportResult {
     pub rides: u32,
     /// Rides whose original file is in the archive.
     pub originals: u32,
-    /// Library tables written as table files. The encrypted form has none: its
-    /// tables travel inside the sealed record.
+    /// Library tables written as table files. The encrypted form writes none:
+    /// the library-wide rows of the activity scope travel in the sealed
+    /// activity object, the wellness rows in the wellness object and the zones
+    /// in the sealed record.
     pub tables: u32,
     pub total_bytes: f64,
     /// Rides whose kept original no longer matches its digest. The archive
@@ -509,7 +511,7 @@ fn table_sizes(conn: &Connection, table: &str) -> Result<Vec<(String, u64)>, Str
 /// The mirror tables that are written as table files: the ones the
 /// declaration calls mirror and no ride owns. A ride owns the rows of a table
 /// that names it in `activity_id`, and `activities` itself, whose key is `id`.
-fn library_tables(conn: &Connection) -> Result<Vec<&'static str>, String> {
+pub(crate) fn library_tables(conn: &Connection) -> Result<Vec<&'static str>, String> {
     let mut names = Vec::new();
     for table in declared_tables() {
         if table.class != TableClass::Mirror || table.name == "activities" {

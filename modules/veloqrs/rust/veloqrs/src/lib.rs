@@ -30,9 +30,6 @@ pub mod runtime;
 // Names for the pool and the workers, so a sampler can tell them apart
 pub mod threads;
 
-// Alias kept for one round; callers move to `net::governor`
-pub use net::governor;
-
 // Consolidated intervals.icu networking: transport + endpoint fetchers
 pub mod net;
 
@@ -49,9 +46,10 @@ pub use error::VeloqError;
 
 // Domain objects (UniFFI Object API)
 pub mod objects;
-pub use objects::{
-    FfiQuarantineReport, LibraryCoverage, RangeCoverage, VeloqEngine, take_quarantine_report,
-};
+pub mod observer;
+pub use objects::{FfiQuarantineReport, VeloqEngine, take_quarantine_report};
+pub use persistence::coverage::RangeCoverage;
+pub use persistence::library_coverage::LibraryCoverage;
 
 // App-layer types that were moved out of tracematch (persistence/UI data containers)
 pub mod types;
@@ -59,9 +57,6 @@ pub use types::*;
 
 // Trend verdicts, claims, signals and correlation
 pub mod stats;
-// Aliases kept for one round; callers move to `stats::`
-pub use stats::signal;
-pub(crate) use stats::{claim, correlation, trend, trend_curve, trend_table};
 
 pub mod clock;
 /// The one sport taxonomy, three questions of an open sport string.
@@ -75,20 +70,12 @@ pub(crate) mod metrics;
 pub mod fit;
 pub mod strength;
 
-// Aliases kept for one round; callers move to `fit::`
-pub use fit::recording as fit_recording;
-#[cfg(test)]
-pub(crate) use fit::synthetic as fit_synthetic;
-pub(crate) use fit::{course as fit_course, strength as fit_strength, write as fit_write};
-
 // The pace a live recording shows and speaks
 pub(crate) mod live_pace;
 pub use live_pace::FfiLivePace;
 
 // The heatmap rasteriser and its colour ramp
 pub mod heatmap;
-// Alias kept for one round; callers move to `heatmap::raster`
-pub use heatmap::raster as tiles;
 
 // Files written through a temp file and a rename
 pub(crate) mod atomic_file;

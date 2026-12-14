@@ -5,7 +5,7 @@
 //! navigates a course reads the line from the `record` messages.
 
 use crate::GpsPoint;
-use crate::fit_write::{
+use crate::fit::write::{
     APP_NAME, BASE_ENUM, BASE_SINT32, BASE_STRING, BASE_UINT16, BASE_UINT32, FIT_EPOCH_UNIX,
     MANUFACTURER_DEVELOPMENT, MESG_EVENT, MESG_FILE_ID, MESG_LAP, MESG_RECORD, PRODUCT_ID,
     altitude_field, definition, scaled_u32, semicircles, wrap,
@@ -229,7 +229,7 @@ fn name_field(name: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fit_write::crc;
+    use crate::fit::write::crc;
 
     fn climb() -> Vec<GpsPoint> {
         (0..6)

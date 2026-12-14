@@ -1,11 +1,12 @@
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { gitFreeEnv, initFixtureRepo } from './gitFixture';
 
-export type ScriptResult = { status: number; output: string };
+/** A script's exit status, with `output` the two streams joined as `stdout` then `stderr`. */
+export type ScriptResult = { status: number; output: string; stdout: string; stderr: string };
 
 const trees: string[] = [];
 
@@ -33,22 +34,30 @@ export function writeTree(
   return root;
 }
 
+type RunOptions = { cwd?: string; env?: NodeJS.ProcessEnv };
+
+/** Runs `command` with `args` and returns its exit status with stdout and stderr joined. */
+export function runCommand(
+  command: string,
+  args: string[] = [],
+  { cwd, env = gitFreeEnv() }: RunOptions = {}
+): ScriptResult {
+  const run = spawnSync(command, args, {
+    cwd,
+    encoding: 'utf8',
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const stdout = run.stdout ?? '';
+  const stderr = run.stderr ?? '';
+  return { status: run.status as number, output: `${stdout}${stderr}`, stdout, stderr };
+}
+
 /** Runs a node script and returns its exit status with stdout and stderr joined. */
 export function runScript(
   script: string,
   args: string[] = [],
-  { cwd, env = gitFreeEnv() }: { cwd?: string; env?: NodeJS.ProcessEnv } = {}
+  options: RunOptions = {}
 ): ScriptResult {
-  try {
-    const output = execFileSync('node', [script, ...args], {
-      cwd,
-      encoding: 'utf8',
-      env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runCommand('node', [script, ...args], options);
 }

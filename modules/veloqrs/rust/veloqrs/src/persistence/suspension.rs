@@ -39,7 +39,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use crate::objects::sync::Interrupted;
+use crate::net::sync::Interrupted;
 use crate::persistence::sections::conditioning::DetectionSuspendGuard;
 
 struct State {
@@ -276,7 +276,7 @@ pub fn prepare_for_suspension(deadline: Duration) -> bool {
     };
     if newly {
         // Outside the state lock, because the sync service takes its own.
-        let interrupted = crate::objects::sync::interrupt_sync();
+        let interrupted = crate::net::sync::interrupt_sync();
         let mut state = state();
         if state.resumes == resumes {
             // A wake's resume leaves the sync an earlier stop cut short kept,
@@ -284,7 +284,7 @@ pub fn prepare_for_suspension(deadline: Duration) -> bool {
             state.sync = interrupted.or_else(|| state.sync.take());
         } else {
             drop(state);
-            crate::objects::sync::resume_sync_after_clear(interrupted);
+            crate::net::sync::resume_sync_after_clear(interrupted);
         }
     }
 
@@ -344,7 +344,7 @@ pub fn resume_after_suspension() {
             for write in deferred {
                 write_or_defer(write);
             }
-            crate::objects::sync::resume_sync_after_clear(sync);
+            crate::net::sync::resume_sync_after_clear(sync);
             crate::persistence::sections::conditioning::condition_pending();
         });
     }
@@ -371,7 +371,7 @@ pub fn resume_for_wake() -> bool {
         std::mem::take(&mut state.deferred)
     };
     if !deferred.is_empty() {
-        crate::threads::spawn_background("veloq-wake-resume", move || {
+        crate::threads::spawn_background("veloq-wake-res", move || {
             for write in deferred {
                 write_or_defer(write);
             }

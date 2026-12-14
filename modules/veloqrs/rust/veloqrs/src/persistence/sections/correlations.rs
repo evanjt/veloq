@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use crate::correlation::{
+use crate::stats::correlation::{
     Correlation, adjust_family, attempts_to_clear_holm, correlate_controlled,
 };
 use crate::{FfiCorrelation, FfiSectionCorrelation, FfiWellnessDay};
@@ -537,7 +537,7 @@ mod tests {
     }
 
     fn inconclusive(n: usize) -> Correlation {
-        Correlation::Inconclusive(crate::correlation::Estimate {
+        Correlation::Inconclusive(crate::stats::correlation::Estimate {
             r: 0.38,
             n,
             low: -0.22,
@@ -568,7 +568,7 @@ mod tests {
 
     #[test]
     fn the_reading_splits_on_attempts_and_not_on_the_observed_r() {
-        let weak = Correlation::Inconclusive(crate::correlation::Estimate {
+        let weak = Correlation::Inconclusive(crate::stats::correlation::Estimate {
             r: 0.01,
             n: 13,
             low: -0.5,
@@ -926,7 +926,7 @@ mod tests {
             speeds.push(Some(speed));
             weights.push(Some(weight));
         }
-        let plain = crate::correlation::correlate(&weights, &speeds, MIN_PAIRS);
+        let plain = crate::stats::correlation::correlate(&weights, &speeds, MIN_PAIRS);
         assert!(plain.is_mover(), "the plain r must read a mover: {plain:?}");
         let out = section_correlations(&result(records), i64::MIN, i64::MAX, &wellness, true);
         assert!(

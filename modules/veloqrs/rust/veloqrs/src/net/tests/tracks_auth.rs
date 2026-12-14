@@ -1,7 +1,7 @@
 use super::fetcher::*;
 use super::queue::*;
 use super::*;
-use crate::governor::{AuthMethod, Governor, NoopPolicy};
+use crate::net::governor::{AuthMethod, Governor, NoopPolicy};
 use crate::net::transport::Transport;
 use httpmock::prelude::*;
 use std::sync::Arc;

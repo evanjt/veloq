@@ -61,7 +61,7 @@ const ENGINE_ONLY_KEYS = new Map([
     'health_connect_sync_state',
     'Engine sync state for the Health Connect read: a wipe clears it and the next read starts over, so no stored value predates it',
   ],
-  ['__athlete_id', 'Engine library identity'],
+  ['__demo_library', 'Engine library marker: the demo fixtures are loaded, taken by a clear'],
   ['__detection_enabled', 'Engine-only detection preference'],
   ['__export_home_lat', 'Engine-only export privacy preference'],
   ['__export_home_lng', 'Engine-only export privacy preference'],

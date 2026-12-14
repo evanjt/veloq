@@ -115,8 +115,8 @@ fn removing_an_activity_takes_its_original_with_it() {
     assert_eq!(original_of(&engine.db, "src-1").unwrap(), None);
 }
 
-fn ride_with_ftp(mut ride: crate::fit_synthetic::Activity) -> Vec<u8> {
-    ride.thresholds = Some(crate::fit_synthetic::Thresholds {
+fn ride_with_ftp(mut ride: crate::fit::synthetic::Activity) -> Vec<u8> {
+    ride.thresholds = Some(crate::fit::synthetic::Thresholds {
         ftp: Some(250),
         ..Default::default()
     });
@@ -131,8 +131,8 @@ fn ride_with_ftp(mut ride: crate::fit_synthetic::Activity) -> Vec<u8> {
 #[test]
 fn a_fuller_file_that_lacks_a_field_of_the_kept_one_leaves_that_file_kept() {
     let engine = engine();
-    let first = ride_with_ftp(crate::fit_synthetic::indoor_ride());
-    let second = crate::fit_synthetic::outdoor_ride().to_fit();
+    let first = ride_with_ftp(crate::fit::synthetic::indoor_ride());
+    let second = crate::fit::synthetic::outdoor_ride().to_fit();
 
     keep_fuller(&engine.db, "r", "import", "fit", &first, 1).unwrap();
     keep_fuller(&engine.db, "r", "garmin", "fit", &second, 2).unwrap();
@@ -149,8 +149,8 @@ fn a_fuller_file_that_lacks_a_field_of_the_kept_one_leaves_that_file_kept() {
 #[test]
 fn a_file_the_kept_one_covers_or_a_repeat_stores_nothing_more() {
     let engine = engine();
-    let first = ride_with_ftp(crate::fit_synthetic::indoor_ride());
-    let second = crate::fit_synthetic::outdoor_ride().to_fit();
+    let first = ride_with_ftp(crate::fit::synthetic::indoor_ride());
+    let second = crate::fit::synthetic::outdoor_ride().to_fit();
     keep_fuller(&engine.db, "r", "garmin", "fit", &second, 1).unwrap();
     keep_fuller(&engine.db, "r", "import", "fit", &first, 2).unwrap();
     keep_fuller(&engine.db, "r", "import", "fit", &first, 3).unwrap();
@@ -168,8 +168,8 @@ fn a_file_the_kept_one_covers_or_a_repeat_stores_nothing_more() {
 #[test]
 fn a_fuller_file_that_covers_the_kept_one_replaces_it_and_keeps_it_beside() {
     let engine = engine();
-    let first = ride_with_ftp(crate::fit_synthetic::indoor_ride());
-    let second = ride_with_ftp(crate::fit_synthetic::outdoor_ride());
+    let first = ride_with_ftp(crate::fit::synthetic::indoor_ride());
+    let second = ride_with_ftp(crate::fit::synthetic::outdoor_ride());
 
     keep_fuller(&engine.db, "r", "import", "fit", &first, 1).unwrap();
     keep_fuller(&engine.db, "r", "garmin", "fit", &second, 2).unwrap();
@@ -184,12 +184,12 @@ fn a_fuller_file_that_covers_the_kept_one_replaces_it_and_keeps_it_beside() {
 #[test]
 fn a_file_with_the_same_fields_and_other_values_is_held_beside_the_original() {
     let engine = engine();
-    let mut other = crate::fit_synthetic::indoor_ride();
-    other.thresholds = Some(crate::fit_synthetic::Thresholds {
+    let mut other = crate::fit::synthetic::indoor_ride();
+    other.thresholds = Some(crate::fit::synthetic::Thresholds {
         ftp: Some(300),
         ..Default::default()
     });
-    let first = ride_with_ftp(crate::fit_synthetic::indoor_ride());
+    let first = ride_with_ftp(crate::fit::synthetic::indoor_ride());
     let second = other.to_fit();
     assert_ne!(first, second);
 
@@ -214,7 +214,7 @@ fn a_file_with_the_same_fields_and_other_values_is_held_beside_the_original() {
 #[test]
 fn a_gpx_file_offered_onto_a_fit_original_is_held_as_gpx() {
     let engine = engine();
-    let fit = crate::fit_synthetic::outdoor_ride().to_fit();
+    let fit = crate::fit::synthetic::outdoor_ride().to_fit();
     let gpx = b"<gpx><trk/></gpx>".to_vec();
 
     keep_fuller(&engine.db, "r", "import", "fit", &fit, 1).unwrap();
@@ -237,7 +237,7 @@ fn dropping_an_original_drops_its_extras() {
         "r",
         "import",
         "fit",
-        &ride_with_ftp(crate::fit_synthetic::indoor_ride()),
+        &ride_with_ftp(crate::fit::synthetic::indoor_ride()),
         1,
     )
     .unwrap();
@@ -246,7 +246,7 @@ fn dropping_an_original_drops_its_extras() {
         "r",
         "import",
         "fit",
-        &crate::fit_synthetic::outdoor_ride().to_fit(),
+        &crate::fit::synthetic::outdoor_ride().to_fit(),
         2,
     )
     .unwrap();

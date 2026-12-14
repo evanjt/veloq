@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::*;
-use crate::objects::observer::{recorder::Recorder, set_observer};
+use crate::observer::{recorder::Recorder, set_observer};
 use crate::persistence::sections::detection::ApplyOn;
 use crate::persistence::{WorkerPoll, engine_install};
 use crate::test_globals::{init_global_engine, serial_global_state};
@@ -610,14 +610,14 @@ fn test_finalizing_hold_announces_the_cleared_flag_after_the_adopting_hold() {
         engine.groups_dirty_epoch
     })
     .expect("engine");
-    crate::objects::observer::flush();
+    crate::observer::flush();
     let after_adopting_hold = recorder.events();
     with_persistent_engine(|engine| {
         engine.adopt_run_groups(false, epoch);
         assert!(!engine.groups_are_dirty());
     })
     .expect("engine");
-    crate::objects::observer::flush();
+    crate::observer::flush();
     let events = recorder.events();
     set_observer(None);
 
@@ -669,7 +669,7 @@ fn test_superseded_pass_is_silent_and_its_rerun_announces_once() {
 /// with it, and reads the catalogue that was adopted.
 mod reads_the_engine_when_told {
     use super::*;
-    use crate::objects::observer::EngineObserver;
+    use crate::observer::EngineObserver;
     use std::sync::Mutex;
 
     type Catalogue = Vec<(String, Vec<String>)>;
@@ -717,7 +717,7 @@ fn test_listener_reading_the_engine_when_told_sees_the_adopted_groups() {
 
     assert!(schedule());
     assert!(wait_for_every_regroup(WAIT));
-    crate::objects::observer::flush();
+    crate::observer::flush();
     set_observer(None);
 
     let groups = with_persistent_engine(|engine| engine.groups.clone()).expect("engine");

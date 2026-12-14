@@ -85,6 +85,7 @@ fn test_feed_page_answers_the_row_key_for_a_synced_upload() {
         )])
         .expect("provisional body");
     assert!(engine.record_upload("local-ride-1", "i900").unwrap());
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
     engine
         .store_synced_activity_bodies(
             "athlete",

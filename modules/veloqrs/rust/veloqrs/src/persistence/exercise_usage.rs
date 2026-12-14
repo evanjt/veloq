@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 use rusqlite::{Connection, Result as SqlResult, params};
 
 use super::PersistentEngine;
+use crate::fit::STORED_ACTIVE;
 
 /// The e-folding time of an exercise's relevance, in days. Each session adds
 /// `exp(-age_days / RELEVANCE_DECAY_DAYS)`, so a session this many days old
@@ -100,7 +101,7 @@ pub(super) fn session_sequence(
 ) -> SqlResult<Vec<ExerciseKey>> {
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT exercise_category, exercise_name FROM exercise_sets
-         WHERE activity_id = ?1 AND set_type = 0
+         WHERE activity_id = ?1 AND set_type = {STORED_ACTIVE}
            AND exercise_category NOT IN {UNNAMED_CATEGORIES}
          ORDER BY set_order"
     ))?;
@@ -169,7 +170,7 @@ fn recompute_usage(conn: &Connection, key: ExerciseKey) -> SqlResult<()> {
         "SELECT {SESSION_DAY}
          FROM exercise_sets es
          LEFT JOIN activity_metrics am ON am.activity_id = es.activity_id
-         WHERE es.exercise_category = ?1 AND es.exercise_name IS ?2 AND es.set_type = 0
+         WHERE es.exercise_category = ?1 AND es.exercise_name IS ?2 AND es.set_type = {STORED_ACTIVE}
          GROUP BY es.activity_id",
     ))?;
     let days: Vec<i64> = stmt
@@ -218,7 +219,7 @@ pub(crate) fn rebuild(conn: &Connection) -> SqlResult<()> {
     let keys: Vec<ExerciseKey> = conn
         .prepare(&format!(
             "SELECT DISTINCT exercise_category, exercise_name FROM exercise_sets
-             WHERE set_type = 0 AND exercise_category NOT IN {UNNAMED_CATEGORIES}"
+             WHERE set_type = {STORED_ACTIVE} AND exercise_category NOT IN {UNNAMED_CATEGORIES}"
         ))?
         .query_map([], |row| Ok(ExerciseKey::new(row.get(0)?, row.get(1)?)))?
         .collect::<SqlResult<_>>()?;
@@ -288,7 +289,7 @@ pub(crate) fn last_time(
             "SELECT es.activity_id, {SESSION_DAY} AS day
              FROM exercise_sets es
              LEFT JOIN activity_metrics am ON am.activity_id = es.activity_id
-             WHERE es.exercise_category = ?1 AND es.exercise_name IS ?2 AND es.set_type = 0
+             WHERE es.exercise_category = ?1 AND es.exercise_name IS ?2 AND es.set_type = {STORED_ACTIVE}
              GROUP BY es.activity_id
              HAVING day IS NOT NULL
              ORDER BY day DESC, es.activity_id
@@ -303,12 +304,12 @@ pub(crate) fn last_time(
         Err(error) => return Err(error),
     };
     let sets = conn
-        .prepare_cached(
+        .prepare_cached(&format!(
             "SELECT repetitions, weight_kg, duration_secs FROM exercise_sets
              WHERE activity_id = ?1 AND exercise_category = ?2 AND exercise_name IS ?3
-               AND set_type = 0
+               AND set_type = {STORED_ACTIVE}
              ORDER BY set_order",
-        )?
+        ))?
         .query_map(params![activity_id, key.category, key.name()], |row| {
             Ok(LastTimeSet {
                 reps: row.get::<_, Option<u32>>(0)?,

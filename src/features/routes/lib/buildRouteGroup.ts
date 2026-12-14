@@ -1,18 +1,28 @@
 import { decodeCoords, type RouteDetailData, type RouteGroup as EngineRouteGroup } from 'veloqrs';
+import type { RouteGroup } from '@/types';
 import { toActivityType } from '../types';
 import type { LatLngShort } from '@/shared/geo/distance';
 import { shortCoordsFromNative } from '@/shared/ffi/shortPoints';
 
-export function buildRouteGroupBase(engineGroup: EngineRouteGroup | null | undefined) {
-  if (!engineGroup) return null;
+/**
+ * The app's route group for an engine group. Unnamed stays unnamed: the number
+ * belongs to whoever writes it durably, which is the engine, and it numbers on
+ * an ordering no list here shares.
+ */
+export function toRouteGroup(engineGroup: EngineRouteGroup): RouteGroup {
   return {
     id: engineGroup.groupId,
     name: engineGroup.customName ?? '',
     type: toActivityType(undefined),
     activityIds: engineGroup.activityIds,
     activityCount: engineGroup.activityIds.length,
-    firstDate: '', // Not available from engine
-    lastDate: '', // Will be computed from activities
+  };
+}
+
+export function buildRouteGroupBase(engineGroup: EngineRouteGroup | null | undefined) {
+  if (!engineGroup) return null;
+  return {
+    ...toRouteGroup(engineGroup),
     signature: null as { points: LatLngShort[]; distance: number } | null,
   };
 }

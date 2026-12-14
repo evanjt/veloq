@@ -245,7 +245,7 @@ export interface InsightsComputation {
   failed: boolean;
 }
 
-export function computeInsightsFromData(
+export function computeInsightsWithEnv(
   ffiData: InsightsData | null,
   t: TFunc,
   isMetric: boolean,

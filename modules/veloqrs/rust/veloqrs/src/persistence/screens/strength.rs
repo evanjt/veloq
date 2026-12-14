@@ -40,9 +40,7 @@ pub(super) fn exercise_detail_from_rows(
             estimated_one_rep_max_kg: estimated_one_rep_max(&set),
         };
         let weight = set.weight_kg.filter(|weight| weight.is_finite());
-        let set_volume = weight.map_or(0.0, |weight| {
-            f64::from(set.repetitions.unwrap_or(0)) * weight
-        });
+        let set_volume = crate::strength::volume::set_volume_kg(set.weight_kg, set.repetitions);
         if sessions
             .last()
             .is_none_or(|session| session.activity_id != activity_id)
@@ -300,10 +298,10 @@ pub fn exercise_picker_data(
             .iter()
             .map(|e| e.slug().to_string())
             .collect(),
-        muscles: exercise_picker::MUSCLES
+        muscles: crate::strength::muscles::MUSCLES
             .iter()
             .filter_map(|slug| {
-                exercise_picker::muscle_region(slug).map(|region| crate::FfiPickerMuscle {
+                crate::strength::muscles::muscle_region(slug).map(|region| crate::FfiPickerMuscle {
                     slug: (*slug).to_string(),
                     region: region.slug().to_string(),
                 })
@@ -316,7 +314,7 @@ pub fn exercise_picker_data(
     let (Some(equipment), true) = (equipment, region.is_none_or(|r| r.is_some())) else {
         return Ok(vocabulary);
     };
-    if muscle.is_some_and(|m| !exercise_picker::MUSCLES.contains(&m)) {
+    if muscle.is_some_and(|m| !crate::strength::muscles::MUSCLES.contains(&m)) {
         return Ok(vocabulary);
     }
     let filter = PickerFilter {

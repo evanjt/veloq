@@ -22,7 +22,7 @@ import { errorMessage } from '@/shared/format/errorMessage';
 import { getEngine } from '@/shared/native/engine';
 import { excludeFromBackup } from '@/shared/native/backupExclusion';
 import { readBackCopyUri } from '@/shared/storage/cacheFiles';
-import type { BackupBackend } from './backends/types';
+import type { BackupCarrier } from './backends/types';
 
 const log = debug.create('RidePacks');
 
@@ -70,6 +70,16 @@ function writeOwed(owed: OwedByCarrier): void {
   settings.setSetting(SETTING_OWED_OBJECTS, value);
 }
 
+/**
+ * Whether a carrier may hold ride packs and the wellness object: it has a
+ * `putObject` and takes a backup with both scopes on. Veloq's iCloud container
+ * takes the metadata record alone, so no object reaches it whatever list the
+ * object is in.
+ */
+export function holdsObjects(carrier: BackupCarrier): boolean {
+  return carrier.putObject !== undefined && carrier.takes({ activity: true, wellness: true });
+}
+
 /** The carrier ids that still owe objects, for the triggers that retry them. */
 export function carriersOwedObjects(): string[] {
   return Object.keys(readOwed());
@@ -78,6 +88,46 @@ export function carriersOwedObjects(): string[] {
 /** Forget every owed object, as the wipe forgets the carriers. */
 export function forgetOwedObjects(): void {
   settings.deleteSetting(SETTING_OWED_OBJECTS);
+}
+
+/** The prefix of the wellness object's name, which the engine names by key. */
+const WELLNESS_OBJECT_PREFIX = 'veloq-wellness-';
+
+/**
+ * Forget what carriers are owed for a scope the athlete has turned off, and
+ * delete the staged files nothing else is owed. Activity data owns every
+ * object but the wellness one, the manifest included. A carrier that holds no
+ * objects is owed none. What a destination already holds stays there, since
+ * nothing is deleted on a carrier.
+ */
+export async function forgetOwedObjectsOutside(
+  scopes: { activity: boolean; wellness: boolean },
+  carriers: readonly BackupCarrier[]
+): Promise<void> {
+  const refusing = new Set(carriers.filter((c) => !holdsObjects(c)).map((c) => c.id));
+  if (scopes.activity && scopes.wellness && refusing.size === 0) return;
+  const owed = readOwed();
+  const next: OwedByCarrier = {};
+  const dropped: string[] = [];
+  for (const [id, entry] of Object.entries(owed)) {
+    if (refusing.has(id)) {
+      dropped.push(...entry.packs);
+      if (entry.manifest) dropped.push(entry.manifest);
+      continue;
+    }
+    const packs = entry.packs.filter((name) => {
+      const keep = name.startsWith(WELLNESS_OBJECT_PREFIX) ? scopes.wellness : scopes.activity;
+      if (!keep) dropped.push(name);
+      return keep;
+    });
+    const manifest = scopes.activity ? entry.manifest : null;
+    if (entry.manifest && !manifest) dropped.push(entry.manifest);
+    if (packs.length > 0 || manifest) next[id] = { packs, manifest };
+  }
+  if (dropped.length === 0) return;
+  writeOwed(next);
+  const dir = ridePackStagingUri();
+  if (dir) await deleteUnowed(dir, dropped, next);
 }
 
 /** Delete the staged packs and the manifest, as the wipe takes the library. */
@@ -151,7 +201,7 @@ function mergeOwed(owed: OwedObjects | undefined, packs: string[], manifest: str
 export async function carryStagedPacks(
   stage: StagePacks,
   seal: FfiSeal,
-  recipients: BackupBackend[],
+  recipients: BackupCarrier[],
   absent: string[],
   stillCurrent: () => boolean
 ): Promise<void> {
@@ -172,7 +222,7 @@ export async function carryStagedPacks(
 export async function carryStagedWellness(
   stage: StagePacks,
   seal: FfiSeal,
-  recipients: BackupBackend[],
+  recipients: BackupCarrier[],
   absent: string[],
   stillCurrent: () => boolean
 ): Promise<void> {
@@ -188,7 +238,7 @@ export async function carryStagedWellness(
  * staged. A run with no new record calls this alone.
  */
 export async function carryOwedObjects(
-  recipients: BackupBackend[],
+  recipients: BackupCarrier[],
   stillCurrent: () => boolean
 ): Promise<void> {
   const dir = ridePackStagingUri();
@@ -207,7 +257,7 @@ async function fileSha256(uri: string): Promise<string> {
  * size and SHA-256. A copy that differs, or cannot be read, throws, so the
  * object stays owed. The fetched copy is deleted either way.
  */
-async function verifyCarried(carrier: BackupBackend, name: string, stagedUri: string) {
+async function verifyCarried(carrier: BackupCarrier, name: string, stagedUri: string) {
   let copyUri: string | null = null;
   try {
     copyUri = await readBackCopyUri(`${carrier.id}-${name}`);
@@ -227,19 +277,21 @@ async function verifyCarried(carrier: BackupBackend, name: string, stagedUri: st
 }
 
 /** Put one staged object on a carrier and confirm the carrier holds the same bytes. */
-async function putVerified(carrier: BackupBackend, dir: string, name: string) {
+async function putVerified(carrier: BackupCarrier, dir: string, name: string) {
+  if (!carrier.putObject) throw new Error(`${carrier.id} holds no objects`);
   await carrier.putObject(name, `${dir}${name}`);
   await verifyCarried(carrier, name, `${dir}${name}`);
 }
 
 async function carry(
   dir: string,
-  recipients: BackupBackend[],
+  allRecipients: BackupCarrier[],
   absent: string[],
   newPacks: string[],
   newManifest: string | null,
   stillCurrent: () => boolean
 ): Promise<void> {
+  const recipients = allRecipients.filter(holdsObjects);
   const owed = readOwed();
   // A carrier not reached keeps what it was owed, and a new object is owed to
   // every carrier a run staged it for, so an absent one is sent it later.
@@ -320,7 +372,7 @@ async function carry(
  */
 function markTakenPacks(
   names: string[],
-  recipients: BackupBackend[],
+  recipients: BackupCarrier[],
   plans: Map<string, OwedObjects>,
   remaining: Map<string, OwedObjects>
 ): void {

@@ -110,6 +110,10 @@ export function figureSource(t: TFunction, figure: FfiThresholdFigure): string {
       return t('thresholds.profileSource.healthConnect');
     case FfiThresholdSource.AppleHealth:
       return t('thresholds.profileSource.appleHealth');
+    case FfiThresholdSource.Wellness:
+      return t('thresholds.profileSource.wellness');
+    case FfiThresholdSource.Estimate:
+      return t('thresholds.profileSource.estimate');
     default:
       return '';
   }

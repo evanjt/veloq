@@ -4,7 +4,7 @@
  * app holds. It reads the range and the sport the opening card was on, so it describes the
  * attempts that card showed.
  */
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
@@ -21,18 +21,10 @@ import {
 } from '../components/section';
 import { RANGE_DAYS, type SectionTimeRange } from '../constants';
 import { useRouteDetailData } from '../hooks/useRouteDetailData';
-import { useRouteReference } from '../hooks';
-import { useSectionActions } from '../hooks/useSectionActions';
-import { useSectionDataRefresh } from '../hooks/useSectionDataRefresh';
-import {
-  useRouteDetailPerformance,
-  useSectionDetailData,
-  useSectionDetailPerformance,
-} from '../hooks/useSectionDetailData';
-import { useSectionTimeStreamSync } from '../hooks/useSectionPerformances';
+import { useSectionCardReads } from '../hooks/useSectionCardReads';
+import { useRouteDetailPerformance } from '../hooks/useSectionDetailData';
 import { attemptBasis } from '../lib/attemptBasis';
 import { scopeLabels } from '../lib/heroStats';
-import { isSectionRetired, portionActivityIds } from '../lib/sectionFacts';
 import { sportCountFor } from '../lib/sectionSport';
 import { SheetCardScroll, type CardScrollProps } from './SheetCardScroll';
 
@@ -144,29 +136,11 @@ export function SectionCalendarCard({
   const { isDark } = useTheme();
   const [refreshTick, setRefreshTick] = useState(0);
   const refresh = useCallback(() => setRefreshTick((tick) => tick + 1), []);
-  const { data: detail, status } = useSectionDetailData(id, refreshTick);
-  const { section, sectionRefreshKey, handleTrimRefresh } = useSectionDataRefresh(detail?.section);
-  const handleSectionRefresh = useCallback(() => {
-    handleTrimRefresh();
-    refresh();
-  }, [handleTrimRefresh, refresh]);
-  const { effectiveReferenceId } = useSectionActions({
-    id,
-    isCustomId: section?.sectionType === 'custom',
-    section,
-    isSectionDisabled: isSectionRetired(section),
-    onSectionRefresh: handleSectionRefresh,
-    sectionRefreshKey,
-    preComputedExcludedActivityIds: detail?.excludedActivityIds,
-  });
   const timeRange = rangeOf(range);
-  const activityIds = useMemo(() => portionActivityIds(detail?.section), [detail]);
-  const streamSync = useSectionTimeStreamSync(activityIds, detail?.missingTimeStreamIds);
-  const { data: performance } = useSectionDetailPerformance(
+  const { detail, status, streamSync, performance } = useSectionCardReads(
     id,
-    RANGE_DAYS[timeRange],
+    timeRange,
     sport || undefined,
-    streamSync.ready,
     refreshTick
   );
   const days = useCacheDays(detail?.activityCount);
@@ -189,7 +163,7 @@ export function SectionCalendarCard({
       sport={sport || undefined}
       recordsSettled={streamSync.outstanding === 0}
       days={days}
-      referenceActivityId={effectiveReferenceId}
+      referenceActivityId={detail.section.representativeActivityId ?? undefined}
       Scroll={Scroll}
     />
   );
@@ -206,7 +180,6 @@ export function RouteCalendarCard({
   const { isDark } = useTheme();
   const [refreshKey, setRefreshKey] = useState(0);
   const { data: detail, status } = useRouteDetailData(id, refreshKey);
-  const { effectiveRepresentativeId } = useRouteReference(id, detail?.group?.representativeId, t);
   const timeRange = rangeOf(range);
   const { data: performance } = useRouteDetailPerformance(
     id,
@@ -234,7 +207,7 @@ export function RouteCalendarCard({
       sport={sport || undefined}
       recordsSettled
       days={days}
-      referenceActivityId={effectiveRepresentativeId}
+      referenceActivityId={detail.group.representativeId ?? undefined}
       Scroll={Scroll}
     />
   );

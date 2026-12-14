@@ -101,17 +101,27 @@ export function buildPushMessages(
     });
   }
 
-  // Silent data-only push: no title, body, channelId or sound, or Expo emits an
-  // FCM notification message and the OS draws a blank tray entry instead of the
-  // task being woken. iOS wants apns-priority 5 for a content-available push;
-  // "high" risks throttling or a silent drop. Android keeps high priority so
-  // aggressive OEMs deliver it promptly.
-  messages.push({
+  messages.push(silentPush(token, data, platform));
+
+  return messages;
+}
+
+/**
+ * The silent data-only push: no title, body, channelId or sound, or Expo emits
+ * an FCM notification message and the OS draws a blank tray entry instead of the
+ * task being woken. iOS wants apns-priority 5 for a content-available push;
+ * "high" risks throttling or a silent drop. Android keeps high priority so
+ * aggressive OEMs deliver it promptly.
+ */
+export function silentPush(
+  token: string,
+  data: Record<string, unknown>,
+  platform?: string
+): Record<string, unknown> {
+  return {
     to: token,
     data,
     priority: platform === 'ios' ? 'normal' : 'high',
     _contentAvailable: true,
-  });
-
-  return messages;
+  };
 }

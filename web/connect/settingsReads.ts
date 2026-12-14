@@ -4,7 +4,7 @@
 
 import { useMemo } from 'react';
 
-import { SETTING_LABELS } from './link';
+import { SETTING_LABELS } from './settings';
 import type { ReadError, ReadState } from './query';
 import type { Methods } from './schema';
 import { useReads, useRetryFailed } from './useRead';

@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { View, StatusBar, Image, useWindowDimensions } from 'react-native';
 import { FullscreenSurface } from '@/shared/ui/FullscreenSurface';
 
-import { LatLng } from '@/shared/geo/polyline';
+import { LatLng, placeablePoints } from '@/shared/geo/polyline';
 import { useMapStyleToggle } from '@/features/maps/hooks/useDrawnMapStyle';
 import { computeAttribution } from '@/features/maps/lib/computeAttribution';
 import { buildUserLocationCollection } from '@/features/maps/lib/userLocationLayer';
@@ -41,7 +41,7 @@ import { paddedFit, terrainOpeningCamera } from '@/features/maps/lib/cameraPaddi
 import { restoredCamera } from '@/features/maps/lib/settledCamera';
 import type { MapSideCover } from '@/features/maps/lib/selectionFrame';
 import { useSettleCamera } from '@/features/maps/hooks/useSettleCamera';
-import type { ActivityType, ActivityStreams, RoutePoint } from '@/types';
+import type { ActivityType, ActivityStreams } from '@/types';
 import { BaseMapView } from './BaseMapView';
 import { type MapCameraState, type MapPressEvent } from './MapSurface';
 import { SlottedMapSurface, useInMapSurfaceSlot, useMapSurfaceSlotLive } from './MapSurfaceSlot';
@@ -111,14 +111,14 @@ export type { SectionCreationError } from './SectionCreationOverlay';
 
 /** Result of section creation */
 export interface SectionCreationResult {
-  /** GPS points for the section */
-  polyline: RoutePoint[];
-  /** Start index in activity coordinates */
+  /**
+   * Position of the start in the placeable track: the coordinates with the
+   * points the map cannot place removed. That track is the stored track, so
+   * this is the index the engine slices.
+   */
   startIndex: number;
-  /** End index in activity coordinates */
+  /** Position of the end in the placeable track, as `startIndex`. */
   endIndex: number;
-  /** Distance in meters */
-  distanceMeters: number;
 }
 
 interface ActivityMapViewProps {
@@ -310,9 +310,7 @@ export const ActivityMapView = memo(function ActivityMapView({
   }, [providedCoordinates]);
 
   // Filter valid coordinates for bounds and route display
-  const validCoordinates = useMemo(() => {
-    return coordinates.filter((c) => !isNaN(c.latitude) && !isNaN(c.longitude));
-  }, [coordinates]);
+  const validCoordinates = useMemo(() => placeablePoints(coordinates), [coordinates]);
 
   // ----- Camera management (position, bounds, ready state, bearing, location) -----
   const {

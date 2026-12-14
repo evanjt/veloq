@@ -212,7 +212,7 @@ describe('inScreenNoticeGround', () => {
     it('draws an expired session on the warning ground with the body ink', async () => {
       await render(
         <SessionExpiredNotice
-          notice={{ reason: 'signed_out', cachedAthleteId: null, heldRideStart: null }}
+          notice={{ reason: 'signed_out', athleteId: null, heldRideStart: null }}
         />
       );
       const title = screen.getByText('login.sessionSignedOut') as unknown as Node;

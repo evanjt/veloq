@@ -11,7 +11,7 @@
 
 import type { InsightsData } from 'veloqrs';
 
-import { computeInsightsFromData } from '@/features/insights/lib/insightsPipeline';
+import { computeInsightsWithEnv } from '@/features/insights/lib/insightsPipeline';
 import {
   EFFICIENCY_DIRECTION,
   IMPROVEMENT_BASIS,
@@ -242,7 +242,7 @@ describe('the cards from the reply', () => {
 
   it('are the cards the engine record makes', () => {
     const fromReply = insightsOf(reply(), on, t);
-    const fromRecord = computeInsightsFromData(engineRecord(), t, true, env(on));
+    const fromRecord = computeInsightsWithEnv(engineRecord(), t, true, env(on));
     expect(fromReply.failed).toBe(false);
     expect(fromReply.insights.length).toBeGreaterThan(0);
     const strip = (cards: typeof fromReply.insights) =>

@@ -85,6 +85,7 @@ fn store(engine: &mut PersistentEngine, id: &str, date: i64, track: Vec<GpsPoint
     engine
         .update_activity_metadata(id, Some(date), None, None, None)
         .expect("update_activity_metadata");
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
 }
 
 /// Apply `raw` as an ingest's batch and mark every stored activity processed,
@@ -315,7 +316,7 @@ fn a_wholly_owed_library_keeps_its_catalogue_through_a_detect() {
     let standing = visible_ids(&engine);
     assert!(!standing.is_empty(), "the orchard forms a section");
 
-    let _creds = crate::objects::test_credentials();
+    let _creds = crate::net::sync::test_credentials();
     assert!(engine.detect_pool_ids().is_empty());
     let digest = super::super::section_config_digest(&engine.section_config);
     engine

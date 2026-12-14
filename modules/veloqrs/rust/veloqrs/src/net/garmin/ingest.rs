@@ -789,14 +789,9 @@ pub fn ingest_original_in_batch(
     .ok_or(IngestError::EngineClosed)??;
     if keep_for_upload
         && matches!(ingested, Ingested::Stored { .. })
-        && let Some(athlete) = crate::objects::sync::signed_in_athlete()
+        && let Some(athlete) = crate::net::sync::signed_in_athlete()
     {
-        crate::net::upload_recording::offer_garmin_originals(
-            install,
-            &athlete,
-            chrono::Utc::now().timestamp_millis(),
-            &mut false,
-        );
+        crate::net::upload_recording::offer_garmin_originals(install, &athlete, &mut false);
     }
     if ingested == (Ingested::Stored { tracked: true }) {
         use crate::persistence::sections::conditioning;

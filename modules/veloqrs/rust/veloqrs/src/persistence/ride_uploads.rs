@@ -390,6 +390,31 @@ impl UploadStatus {
     }
 }
 
+/// The one state that stands for a ride's uploads in a list: the least
+/// settled among them, in the order a failure, a block on a permission, an
+/// attempt in flight, one waiting, one kept on the device and one landed.
+/// A ride with no upload is `localOnly`.
+pub fn summary_state<'a>(states: impl IntoIterator<Item = &'a str>) -> String {
+    const LEAST_SETTLED_FIRST: [UploadStatus; 6] = [
+        UploadStatus::Failed,
+        UploadStatus::PermissionBlocked,
+        UploadStatus::Uploading,
+        UploadStatus::Pending,
+        UploadStatus::LocalOnly,
+        UploadStatus::Uploaded,
+    ];
+    let rank = |state: &str| {
+        UploadStatus::parse(state)
+            .and_then(|s| LEAST_SETTLED_FIRST.iter().position(|x| *x == s))
+            .unwrap_or(0)
+    };
+    states
+        .into_iter()
+        .min_by_key(|s| rank(s))
+        .unwrap_or(UploadStatus::LocalOnly.as_str())
+        .to_string()
+}
+
 /// Every move an upload's state makes, the account-wide ones and the launch
 /// release included, so the states each may leave from have one table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

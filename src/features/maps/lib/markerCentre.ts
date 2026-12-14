@@ -14,8 +14,6 @@
 
 import type { ActivityBoundsItem } from '@/types';
 
-import { getBoundsCenter } from '@/shared/geo/polyline';
-
 /** `[longitude, latitude]`, the order GeoJSON and MapLibre take. */
 type LngLat = [number, number];
 
@@ -32,5 +30,6 @@ function startLngLat(start: ActivityBoundsItem['startPoint']): LngLat | null {
 }
 
 export function startCenterFor(activity: ActivityBoundsItem): LngLat {
-  return startLngLat(activity.startPoint) ?? getBoundsCenter(activity.bounds);
+  const { minLat, maxLat, minLng, maxLng } = activity.bounds;
+  return startLngLat(activity.startPoint) ?? [(minLng + maxLng) / 2, (minLat + maxLat) / 2];
 }

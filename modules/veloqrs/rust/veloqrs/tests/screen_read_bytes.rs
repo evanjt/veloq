@@ -435,6 +435,7 @@ fn fitness(v: FfiFitnessScreenData) -> Lowered {
         comparisons,
         counted_imports,
         uncounted_imports,
+        figures_withheld,
     )
 }
 
@@ -589,7 +590,7 @@ fn reads() -> Vec<(&'static str, Shape, Read)> {
                 || {
                     e.best_efforts_data(
                         0,
-                        veloqrs::widget_snapshot::Clock {
+                        veloqrs::clock::Clock {
                             now_seconds: NOW,
                             now_wall_seconds: NOW,
                         },

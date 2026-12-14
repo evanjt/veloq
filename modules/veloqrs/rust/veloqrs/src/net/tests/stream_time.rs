@@ -6,7 +6,7 @@
 //! `time,latlng` request for that activity. A clock of another length is not.
 
 use super::*;
-use crate::governor::{AuthMethod, Governor, NoopPolicy};
+use crate::net::governor::{AuthMethod, Governor, NoopPolicy};
 use crate::persistence::with_persistent_engine;
 use crate::test_globals::{init_global_engine, serial_global_state};
 use httpmock::prelude::*;
@@ -26,7 +26,7 @@ fn line() -> Vec<GpsPoint> {
 fn library() -> TempDir {
     let tmp = init_global_engine("stream_time.db");
     crate::net::connectivity::reset();
-    crate::objects::sync::set_credentials_from_native("api_key", "secret", "1")
+    crate::net::sync::set_credentials_from_native("api_key", "secret", "1")
         .expect("test credential");
     with_persistent_engine(|engine| {
         engine

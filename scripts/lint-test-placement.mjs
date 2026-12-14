@@ -43,7 +43,8 @@
 import { createRequire } from 'node:module';
 import { join, posix } from 'node:path';
 
-import { refuseEmptyListing, trackedText, treeSources } from './lib/indexedSources.mjs';
+import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
+import { holdCeilings } from './lib/suiteCeilings.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
 
 const args = process.argv.slice(2);
@@ -51,7 +52,6 @@ const root = guardRoot(import.meta.url);
 
 const showHomes = args.includes('--homes');
 
-const CEILINGS = 'config/suite-ceilings.json';
 const TEST_FILE = /(^|\/)__tests__\/.*\.test\.tsx?$/;
 const EXEMPT_NAME = /upgrade|migration|cutover|checksum/i;
 const MOCK_SPLIT = /\b(resetModules|isolateModules)\b|^\/\/ Mock split: \S/m;
@@ -283,29 +283,7 @@ if (showHomes) {
   process.exit(0);
 }
 
-let ceilings;
-try {
-  ceilings = JSON.parse(trackedText(root, CEILINGS) ?? '');
-} catch {
-  console.error(`${CEILINGS} is missing or is not JSON, so the test counts have no ceiling.`);
-  process.exit(1);
-}
-
-const failures = [];
-for (const [key, count] of Object.entries(counts)) {
-  const ceiling = ceilings[key];
-  if (!Number.isInteger(ceiling)) {
-    failures.push(`${CEILINGS} has no integer for ${key}.`);
-  } else if (count > ceiling) {
-    failures.push(`${key} is ${count}, over its ceiling of ${ceiling}.`);
-    failures.push(...(detail[key] ?? []).map((line) => `  ${line}`));
-  } else if (count < ceiling) {
-    console.log(
-      `${key} is ${count}, under its ceiling of ${ceiling}. Lower the ceiling to ${count}.`
-    );
-  }
-}
-
+const failures = holdCeilings(root, counts, detail);
 if (failures.length > 0) {
   console.error(failures.join('\n'));
   console.error('');

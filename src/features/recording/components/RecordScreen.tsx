@@ -27,7 +27,7 @@ import * as haptics from '@/shared/ui/haptics';
 import { useTranslation } from 'react-i18next';
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { recordingOwnerId } from '@/shared/app/recordingOwner';
+import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
 import { canTurnOnLocationServices } from '@/shared/app/permissions/locationServices';
 import {
   colors,
@@ -67,7 +67,7 @@ import { OutsideAppNotice } from './OutsideAppNotice';
 import { RecordingGate } from './RecordingGate';
 import { MAP_OVERLAY_RIGHT_INSET, RecordingMap } from './RecordingMap';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
-import { useNearbyRouteOverlay } from '@/shared/app/useNearbyRouteOverlay';
+import { useNearbyRouteOverlay } from '../hooks/useNearbyRouteOverlay';
 import { getEngine } from '@/shared/native/engine';
 import { BODY_STORED_CHANNEL, payloadKind } from '@/shared/native/engineChannels';
 import { readPlannedWorkouts, refreshPlannedWorkouts } from '@/features/home/light';

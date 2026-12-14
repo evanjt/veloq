@@ -3,21 +3,12 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { gitFreeEnv, initFixtureRepo, runGit } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-jest-mock-partial.mjs');
 
 function runGuard(root?: string): { status: number; output: string } {
-  try {
-    const output = execFileSync('node', root ? [SCRIPT, '--root', root] : [SCRIPT], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: gitFreeEnv(),
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runScript(SCRIPT, root ? ['--root', root] : []);
 }
 
 const roots: string[] = [];
@@ -59,17 +50,7 @@ function runGuardTestTempDirsGuard(files: Record<string, string>): {
     mkdirSync(join(full, '..'), { recursive: true });
     writeFileSync(full, contents);
   }
-  try {
-    const output = execFileSync('node', [SCRIPTTestTempDirsGuard, '--root', root], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: gitFreeEnv(),
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runScript(SCRIPTTestTempDirsGuard, ['--root', root]);
 }
 
 const SCRIPTS = join(__dirname, '../../../scripts');
@@ -436,9 +417,9 @@ function write(root: string, path: string, contents: string): void {
 }
 
 function runGuardWholeTreeGuardsReadIndex(root: string, spec: Case): number | null {
-  const args = [join(SCRIPTS, spec.guard), '--root', root, ...(spec.args ?? [])];
+  const args = [...(spec.args ?? [])];
   if (spec.baseline) args.push('--baseline', join(root, 'baseline.json'));
-  return spawnSync('node', args, { cwd: root, env: gitFreeEnv(), encoding: 'utf8' }).status;
+  return runScript(join(SCRIPTS, spec.guard), ['--root', root, ...args], { cwd: root }).status;
 }
 
 const ON_PURPOSE = /on purpose/i;
@@ -991,15 +972,7 @@ describe('wholeTreeGuardsReadIndex', () => {
     }
 
     function runGuard(rule: string, root: string): number {
-      try {
-        execFileSync('node', [join(SCRIPTS, 'lint-prose.mjs'), '--rule', rule, '--root', root], {
-          env: gitFreeEnv(),
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        return 0;
-      } catch (error) {
-        return (error as { status: number }).status;
-      }
+      return runScript(join(SCRIPTS, 'lint-prose.mjs'), ['--rule', rule, '--root', root]).status;
     }
 
     afterAll(() => {

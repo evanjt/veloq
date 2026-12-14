@@ -10,6 +10,10 @@ use super::sources::FfiSourceKind;
 use crate::persistence::origin::GARMIN_LIBRARY_PREFIX;
 use crate::persistence::settings::{setting_from, settings_keys};
 
+/// The setting a build before the source table stamped the library's account
+/// in. A migration moves it to the source row, so only an older file holds it.
+const LEGACY_ATHLETE_STAMP: &str = "__athlete_id";
+
 /// The id the library carries from its first open, none before one is minted.
 #[cfg_attr(
     not(test),
@@ -46,7 +50,7 @@ pub(crate) fn account_of(conn: &Connection, kind: FfiSourceKind) -> Option<Strin
 /// intervals.icu source's account whether or not the source is connected, so a
 /// backup written after the source was removed still names where its rides
 /// came from. A database with no `library_sources` table is an older file,
-/// which names the account its launch setting holds.
+/// which names the account the launch stamp of its build held.
 pub(crate) fn backup_account(conn: &Connection) -> Option<String> {
     let has_sources = conn
         .query_row(
@@ -59,7 +63,7 @@ pub(crate) fn backup_account(conn: &Connection) -> Option<String> {
         .flatten()
         .is_some();
     if !has_sources {
-        return setting_from(conn, settings_keys::ATHLETE_ID)
+        return setting_from(conn, LEGACY_ATHLETE_STAMP)
             .ok()
             .flatten()
             .filter(|id| !id.is_empty());
@@ -116,10 +120,10 @@ pub(crate) fn stored_athlete_id(conn: &Connection) -> String {
 #[cfg(test)]
 impl crate::persistence::PersistentEngine {
     /// Name `athlete` as the library's connected intervals.icu account, as a
-    /// sign-in does: the source row and the launch stamp.
+    /// sign-in does.
     pub(crate) fn sign_in_for_test(&self, athlete: &str) -> rusqlite::Result<()> {
         super::sources::add(&self.db, FfiSourceKind::Intervals, None, Some(athlete), 1)?;
-        self.set_setting(settings_keys::ATHLETE_ID, athlete)
+        Ok(())
     }
 }
 
@@ -162,14 +166,6 @@ mod tests {
         assert_eq!(stored_athlete_id(&engine.db), "garmin:g9");
         let blank = engine_with(FfiSourceKind::Garmin, None);
         assert_eq!(stored_athlete_id(&blank.db), "garmin:");
-    }
-
-    #[test]
-    fn the_setting_alone_names_no_account() {
-        let engine = PersistentEngine::in_memory().unwrap();
-        engine.set_setting(settings_keys::ATHLETE_ID, "i1").unwrap();
-        assert_eq!(account_of(&engine.db, FfiSourceKind::Intervals), None);
-        assert_eq!(stored_athlete_id(&engine.db), "");
     }
 
     #[test]

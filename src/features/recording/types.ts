@@ -1,5 +1,5 @@
 import type { ActivityType } from '@/features/activity';
-import type { FfiManualEntry } from 'veloqrs';
+import type { FfiManualEntry, FfiRideUpload as RideUpload } from 'veloqrs';
 import type { WorkoutFollow } from '@/features/recording/lib/planFollow';
 
 /** Recording mode determines the UI and data collection approach */
@@ -78,11 +78,8 @@ export interface RecordingLibraryEntry {
   retryCount: number;
   lastAttemptAt?: number;
   lastError?: string;
-  intervalsActivityId?: string;
   /** The engine key the recording was written under at save time. */
   engineActivityId?: string;
-  /** Whether the engine row carries the id intervals.icu gave the upload. */
-  engineReconciled?: boolean;
   /**
    * The athlete signed in when the recording was saved. Absent on an entry
    * saved before the stamp existed, or with nobody signed in, and an absent
@@ -93,8 +90,12 @@ export interface RecordingLibraryEntry {
   notes?: string;
   /** The effort from 1 to 10 the athlete set, absent when it was never moved. */
   rpe?: number;
-  /** Whether intervals.icu has the effort. Absent on a row adopted from the old index. */
-  rpeSent?: boolean;
+  /**
+   * Every upload of the ride, one per target and account, as the engine read
+   * them. `uploadStatus` is the engine's one summary of them. Absent on an
+   * entry not yet written.
+   */
+  uploads?: RideUpload[];
 }
 
 /**

@@ -1,9 +1,9 @@
 /**
- * Scenario: a library with no stored athlete id is on the device and an
- * athlete signs in.
+ * Scenario: a library is on the device and an athlete signs in.
  * Expected behaviour: a library carrying its own id is adopted with nothing
  * asked. One the device cannot identify, with activities present, asks the
- * athlete, and only "This is mine" keeps it.
+ * athlete, and only "This is mine" keeps it. Demo fixtures are cleared
+ * without asking.
  */
 import { Alert } from 'react-native';
 
@@ -11,16 +11,15 @@ import { i18n, initialiseI18n } from '@/i18n';
 import { wipeListText } from '@/shared/storage';
 import { resolveLoginLibrary } from '@/features/auth/lib/loginLibrary';
 import * as accountChange from '@/features/auth/lib/accountChange';
-import * as count from '@/features/auth/lib/storedActivityCount';
+import type { LibraryOnDevice } from '@/features/auth/lib/accountChange';
+import * as onDevice from '@/features/auth/lib/storedActivityCount';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 jest.mock('@/features/auth/lib/storedActivityCount', () => ({
-  resolveStoredActivityCount: jest.fn(),
+  readLibraryOnDevice: jest.fn(),
 }));
 jest.mock('@/features/auth/lib/accountChange', () => ({
   ...jest.requireActual('@/features/auth/lib/accountChange'),
-  getCachedAthleteId: jest.fn(),
-  getLibraryId: jest.fn(),
   settleBeforeNamingLibrary: jest.fn().mockResolvedValue(undefined),
 }));
 
@@ -32,6 +31,15 @@ function press(choice: keyof typeof STYLE) {
   });
 }
 
+function library(fields: Partial<LibraryOnDevice> = {}) {
+  jest.mocked(onDevice.readLibraryOnDevice).mockResolvedValue({
+    demo: false,
+    libraryId: null,
+    storedActivityCount: 40,
+    ...fields,
+  });
+}
+
 beforeAll(async () => {
   await initialiseI18n('en-GB');
 });
@@ -39,9 +47,7 @@ beforeAll(async () => {
 beforeEach(() => {
   jest.restoreAllMocks();
   jest.mocked(accountChange.settleBeforeNamingLibrary).mockClear();
-  jest.mocked(accountChange.getCachedAthleteId).mockResolvedValue(null);
-  jest.mocked(accountChange.getLibraryId).mockResolvedValue(null);
-  jest.mocked(count.resolveStoredActivityCount).mockResolvedValue(40);
+  library();
 });
 
 it('keeps an unnamed library only when the athlete says it is theirs', async () => {
@@ -62,57 +68,36 @@ it('refuses and leaves the library alone on cancel', async () => {
 });
 
 it('signs in without a prompt over an unnamed empty library', async () => {
-  jest.mocked(count.resolveStoredActivityCount).mockResolvedValue(0);
+  library({ storedActivityCount: 0 });
   const alert = jest.spyOn(Alert, 'alert');
   expect(await resolveLoginLibrary('i-b')).toBe('keep');
   expect(alert).not.toHaveBeenCalled();
 });
 
-it('adopts a library with its own id and no athlete id without a prompt', async () => {
-  jest.mocked(accountChange.getLibraryId).mockResolvedValue('library-1');
+it('adopts a library with its own id without a prompt, settling ownerless data first', async () => {
+  library({ libraryId: 'library-1' });
   const alert = jest.spyOn(Alert, 'alert');
   expect(await resolveLoginLibrary('i-b')).toBe('keep');
   expect(alert).not.toHaveBeenCalled();
   expect(accountChange.settleBeforeNamingLibrary).toHaveBeenCalled();
 });
 
-it('keeps a library that has its own id, without a prompt, when another athlete signs in', async () => {
-  jest.mocked(accountChange.getLibraryId).mockResolvedValue('library-1');
-  jest.mocked(accountChange.getCachedAthleteId).mockResolvedValue('i-a');
+it('keeps a library with its own id for a Garmin account without a prompt', async () => {
+  library({ libraryId: 'library-1' });
   const alert = jest.spyOn(Alert, 'alert');
-  expect(await resolveLoginLibrary('i-b')).toBe('keep');
+  expect(await resolveLoginLibrary('garmin:8841')).toBe('keep');
   expect(alert).not.toHaveBeenCalled();
 });
 
-it('keeps the same account without a prompt', async () => {
-  jest.mocked(accountChange.getCachedAthleteId).mockResolvedValue('i-b');
-  const alert = jest.spyOn(Alert, 'alert');
-  expect(await resolveLoginLibrary('i-b')).toBe('keep');
-  expect(alert).not.toHaveBeenCalled();
-});
-
-it('keeps a Garmin-only library without a prompt when an intervals.icu athlete signs in', async () => {
-  jest.mocked(accountChange.getCachedAthleteId).mockResolvedValue('garmin:8841');
-  const alert = jest.spyOn(Alert, 'alert');
-  expect(await resolveLoginLibrary('i-b')).toBe('keep');
-  expect(alert).not.toHaveBeenCalled();
-});
-
-it('keeps the library of one intervals.icu athlete when another signs in, and never wipes', async () => {
-  jest.mocked(accountChange.getCachedAthleteId).mockResolvedValue('i-a');
-  const alert = jest.spyOn(Alert, 'alert');
-  expect(await resolveLoginLibrary('i-b')).toBe('keep');
-  expect(alert).not.toHaveBeenCalled();
-});
-
-it('still clears leftover demo fixtures without asking when a real athlete signs in', async () => {
-  jest.mocked(accountChange.getCachedAthleteId).mockResolvedValue('demo');
+it('clears leftover demo fixtures without asking when a real athlete signs in', async () => {
+  library({ demo: true, libraryId: 'library-1' });
   const alert = jest.spyOn(Alert, 'alert');
   expect(await resolveLoginLibrary('i-b')).toBe('wipe');
   expect(alert).not.toHaveBeenCalled();
+  expect(accountChange.settleBeforeNamingLibrary).not.toHaveBeenCalled();
 });
 
-it('does not name an unnamed library for the incoming athlete when settlement fails', async () => {
+it('does not keep a library for the incoming athlete when settlement fails', async () => {
   press('mine');
   jest
     .mocked(accountChange.settleBeforeNamingLibrary)
@@ -122,7 +107,7 @@ it('does not name an unnamed library for the incoming athlete when settlement fa
 
 describe('the unnamed-library chooser names what Delete it removes', () => {
   it('carries the deleted list and the count of activities', async () => {
-    jest.mocked(count.resolveStoredActivityCount).mockResolvedValue(3);
+    library({ storedActivityCount: 3 });
     const message = await new Promise<string>((resolve) => {
       jest.spyOn(Alert, 'alert').mockImplementation((_t, m) => resolve(String(m)));
       void resolveLoginLibrary('i-b');
@@ -132,7 +117,7 @@ describe('the unnamed-library chooser names what Delete it removes', () => {
   });
 
   it('uses the singular for one activity', async () => {
-    jest.mocked(count.resolveStoredActivityCount).mockResolvedValue(1);
+    library({ storedActivityCount: 1 });
     const message = await new Promise<string>((resolve) => {
       jest.spyOn(Alert, 'alert').mockImplementation((_t, m) => resolve(String(m)));
       void resolveLoginLibrary('i-b');

@@ -6,7 +6,7 @@
 // slot. JavaScript installs its vtable in `ensureBindingInitialised`. Generated
 // Kotlin installs its own during `UniffiLib` initialisation, and generated
 // Swift at its one-time initialisation. Last writer wins, and Rust's `notify`
-// (`objects/observer.rs`) then dispatches a JS-registered observer handle
+// (`observer.rs`) then dispatches a JS-registered observer handle
 // through the other language's handle map, which at best panics on a Rust
 // thread. There is no compile error, no type error and no test that reaches
 // it: it is a device failure in the warm case, which is the case that works

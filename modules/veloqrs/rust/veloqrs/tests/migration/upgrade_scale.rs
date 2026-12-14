@@ -293,7 +293,10 @@ fn report() {
         if owed {
             while {
                 let started = veloqrs::persistence::cutover::start_cutover();
-                assert_eq!(started, veloqrs::objects::FfiStartOutcome::Started);
+                assert_eq!(
+                    started,
+                    veloqrs::persistence::start::FfiStartOutcome::Started
+                );
                 while veloqrs::ffi::get_cutover_progress().running {
                     std::thread::sleep(std::time::Duration::from_millis(20));
                 }

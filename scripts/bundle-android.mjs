@@ -28,14 +28,16 @@ const { recordBundle } = require('./lib/build-record.js');
 
 const BUNDLE = 'android/app/src/main/assets/index.android.bundle';
 
-export function bundleArgs() {
+// `VELOQ_BUNDLE_DEV=1` embeds a development bundle, the only one in which the
+// gallery route is reachable without Metro serving the build.
+export function bundleArgs(env = process.env) {
   return [
     'expo',
     'export:embed',
     '--platform',
     'android',
     '--dev',
-    'false',
+    env.VELOQ_BUNDLE_DEV === '1' ? 'true' : 'false',
     '--bundle-output',
     BUNDLE,
     '--assets-dest',

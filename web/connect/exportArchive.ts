@@ -16,7 +16,10 @@
 
 import type { UnreadableOriginal } from '@/features/settings/lib/unreadableOriginals';
 
-import { Sha256 } from './upload';
+import type { LibraryExport } from './session';
+import { Sha256, STATUS_POLL_MS, whenConnected, type TransferHost } from './upload';
+import type { Methods } from './schema';
+import { phoneAway } from './notices';
 
 /** The most the phone answers to one `export.read`. */
 export const READ_BYTES = 1024 * 1024;
@@ -196,5 +199,82 @@ export async function pullArchive(args: PullArchive): Promise<void> {
   } catch (error) {
     if (error instanceof Abandoned) await sink.abort();
     throw error;
+  }
+}
+
+/**
+ * Pulls the library archive from the phone into `sink`, drawing each step through `host`. A dropped
+ * link is waited out and the pull goes on from the bytes already written.
+ */
+export async function exportLibrary(
+  host: TransferHost & { setExport: (state: LibraryExport) => void },
+  options: ExportOptions,
+  sink: ArchiveSink
+): Promise<void> {
+  const state: PullState = { exportId: null, sha256: null, bytes: 0, written: 0 };
+  let latest: LibraryExport = {
+    phase: 'building',
+    rides: 0,
+    ridesDone: 0,
+    written: 0,
+    bytes: 0,
+    unreadableOriginals: [],
+    error: null,
+  };
+  const show = (next: Partial<LibraryExport>) => {
+    latest = { ...latest, away: false, ...next };
+    host.setExport(latest);
+  };
+  show({});
+  for (;;) {
+    await whenConnected(host);
+    const mine = host.generation();
+    const asking = host.client();
+    if (!asking) {
+      await new Promise((resolve) => setTimeout(resolve, STATUS_POLL_MS));
+      continue;
+    }
+    const stop = new AbortController();
+    const watch = host.subscribe(() => {
+      if (mine !== host.generation() || !host.connected()) stop.abort();
+    });
+    try {
+      await pullArchive({
+        ask: (method, params) => asking.ask(method as keyof Methods, params as never),
+        sink,
+        state,
+        options,
+        signal: stop.signal,
+        onProgress: (progress) =>
+          show({
+            phase: progress.building ? 'building' : 'reading',
+            rides: progress.rides,
+            ridesDone: progress.ridesDone,
+            written: progress.written,
+            bytes: progress.bytes,
+            unreadableOriginals: progress.unreadableOriginals,
+          }),
+      });
+      show({ phase: 'finished' });
+      return;
+    } catch (error) {
+      if (host.connected() && mine === host.generation() && !stop.signal.aborted) {
+        // The phone is away: the saved bytes stay in the sink and the pull goes on from them.
+        if (phoneAway(error)) {
+          show({ phase: 'waiting', away: true });
+          await new Promise((resolve) => setTimeout(resolve, STATUS_POLL_MS));
+          continue;
+        }
+        await sink.abort().catch(() => undefined);
+        show({
+          phase: 'failed',
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return;
+      }
+      show({ phase: 'waiting' });
+    } finally {
+      watch();
+    }
   }
 }

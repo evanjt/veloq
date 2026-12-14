@@ -281,12 +281,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-[data-kit='stat-spark'] {
-  width: 100%;
-  height: var(--web-size-row);
-  color: var(--primary);
-}
-
 [data-kit='detail-header'] {
   display: flex;
   align-items: center;

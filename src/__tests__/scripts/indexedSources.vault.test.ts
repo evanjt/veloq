@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { gitFreeEnv, runGit } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 
 const ROOT = join(__dirname, '../../..');
 const HELPER = join(ROOT, 'scripts/lib/indexedSources.mjs');
@@ -70,17 +71,8 @@ function read(root: string, pathspec: string[] = []): Record<string, string> {
 }
 
 function runGuard(root: string): { code: number; out: string } {
-  try {
-    const out = execFileSync('node', [GUARD, '--rule', 'em-dashes', '--root', root], {
-      encoding: 'utf8',
-      env: gitFreeEnv(),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { code: 0, out };
-  } catch (error) {
-    const e = error as { status?: number; stdout?: string; stderr?: string };
-    return { code: e.status ?? 1, out: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  const run = runScript(GUARD, ['--rule', 'em-dashes', '--root', root]);
+  return { code: run.status, out: run.output };
 }
 
 describe('the shared index reader', () => {

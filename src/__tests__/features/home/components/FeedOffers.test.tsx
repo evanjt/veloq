@@ -4,8 +4,6 @@ import { FeedOffers } from '@/features/home/components/FeedOffers';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { OfferCard } from '@/shared/ui/OfferCard';
 import { openLaunchSession } from '@/__tests__/__shared__/launchSession';
-import { forgetBackupCarrier } from '@/features/settings/lib/autobackup';
-import { navigateTo } from '@/shared/app/navigation';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysWithValues());
@@ -208,6 +206,20 @@ jest.mock('@/features/settings/lib/autobackup/backends/folderBackend', () =>
   )
 );
 
+jest.mock('@/features/settings/lib/autobackup/backupScopes', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    '@/features/settings/lib/autobackup/backupScopes',
+    [
+      () => jest.requireActual('@/features/settings/lib/autobackup/backupScopes'),
+      () => ({
+        ...jest.requireActual('@/features/settings/lib/autobackup/backupScopes'),
+        readBackupScopes: () => mockBackupScopes,
+      }),
+    ],
+    1
+  )
+);
+
 const mockTourCardMounts = jest.fn();
 
 function offersDrawn() {
@@ -217,6 +229,8 @@ function offersDrawn() {
 const mockSettings = new Map<string, string>();
 
 let mockFolderName: string | null = null;
+
+let mockBackupScopes = { activity: false, wellness: false };
 
 afterAll(settleVariants);
 
@@ -317,7 +331,7 @@ vaultDescribe('feedOffers', () => {
   });
 });
 
-describe('backupMovedCard', () => {
+describe('the feed after automatic backups moved off iCloud Drive', () => {
   beforeAll(() => {
     useVariant('@/features/settings/components/TourOfferCard', 1);
     useVariant('@/shared/app/historyRange', 1);
@@ -330,15 +344,14 @@ describe('backupMovedCard', () => {
     useVariant('veloqrs', 1);
     useVariant('@/shared/native/engine', 1);
     useVariant('@/features/settings/lib/autobackup/backends/folderBackend', 1);
+    useVariant('@/features/settings/lib/autobackup/backupScopes', 1);
   });
 
   /**
-   * Scenario: an iPhone athlete whose automatic backups went to iCloud Drive opens
-   * the feed after the update that stopped that.
+   * Scenario: an iPhone athlete whose automatic backups went to iCloud Drive, with
+   * activity data on, opens the feed after the update that stopped that.
    *
-   * Expected behaviour: the feed draws one card that says so, its button opens the
-   * backup destinations and ends the notice, its dismiss ends it too, and neither
-   * brings it back in the next session.
+   * Expected behaviour: the feed draws no card about it.
    */
 
   beforeEach(() => {
@@ -360,52 +373,8 @@ describe('backupMovedCard', () => {
     });
   });
 
-  it('opens the backup destinations from its button and never asks again', async () => {
-    openLaunchSession();
-    await render(<FeedOffers />);
-
-    expect(screen.getByTestId('backup-moved-card')).toBeTruthy();
-    expect(screen.getByText('feed.backupMovedBody')).toBeTruthy();
-
-    await act(async () => {
-      fireEvent.press(screen.getByTestId('backup-moved-choose'));
-    });
-
-    expect(navigateTo).toHaveBeenCalledWith('/backup-destinations');
-    expect(screen.queryByTestId('backup-moved-card')).toBeNull();
-    expect(mockSettings.get('__backup_icloud_notice_answered')).toBe('1');
-
-    await screen.unmount();
-    openLaunchSession();
-    await render(<FeedOffers />);
-    expect(screen.queryByTestId('backup-moved-card')).toBeNull();
-  });
-
-  it('is set aside by its dismiss, which also ends it', async () => {
-    openLaunchSession();
-    await render(<FeedOffers />);
-
-    await act(async () => {
-      fireEvent.press(screen.getByTestId('backup-moved-dismiss'));
-    });
-
-    expect(navigateTo).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('backup-moved-card')).toBeNull();
-    expect(mockSettings.get('__backup_icloud_notice_answered')).toBe('1');
-  });
-
-  it('names the destination already set instead of asking for one', async () => {
-    mockFolderName = 'Logbook';
-    openLaunchSession();
-    await render(<FeedOffers />);
-
-    expect(screen.getByText(/^feed\.backupMovedBodySet:.*backupDestinations\.folder/)).toBeTruthy();
-    expect(screen.getByText('feed.backupMovedReview')).toBeTruthy();
-    expect(screen.queryByText('feed.backupMovedChoose')).toBeNull();
-  });
-
-  it('draws nothing for a new athlete on the same phone after a wipe', async () => {
-    forgetBackupCarrier();
+  it('draws no card for an athlete whose activity backups went to iCloud Drive', async () => {
+    mockBackupScopes = { activity: true, wellness: false };
     openLaunchSession();
     await render(<FeedOffers />);
 

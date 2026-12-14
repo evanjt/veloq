@@ -10,15 +10,15 @@ import { nextOrder } from './tableOrder';
 import { readIds, writeIds } from './compare';
 import { FILTER_KEY } from './ui/filterText';
 import { rootFontPx } from './ui/rootSize';
-import type { Card } from './feedReads';
 import {
   FEED_SORT_KEYS,
+  type Card,
+  type FeedFigure,
   type FeedFilters,
   type FeedFlag,
-  type FeedFigure,
   type FeedSortChoice,
   type SportFamily,
-} from './link';
+} from './feedReads';
 
 export type Row = Card;
 

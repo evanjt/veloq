@@ -17,7 +17,6 @@ export { OFFER_PREVIEWS, OfferPreview, type PreviewableOffer } from './component
 export { TourOfferCard } from './components/TourOfferCard';
 export { GarminOfferCard } from './components/GarminOfferCard';
 export { NotificationsCard } from './components/NotificationsCard';
-export { BackupMovedCard } from './components/BackupMovedCard';
 export { SectionsChangedCard } from './components/SectionsChangedCard';
 export { useDaysOfUse } from './hooks/useLaunchSurfaces';
 export { useFeedAsk, useSupportEligible } from './hooks/useFeedAsk';

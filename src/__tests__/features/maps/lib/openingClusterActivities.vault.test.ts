@@ -11,10 +11,7 @@ import type { ActivityBoundsItem } from '@/types';
 function ride(id: string, lat: number, lng: number, isVirtual: boolean): ActivityBoundsItem {
   return {
     id,
-    bounds: [
-      [lat, lng],
-      [lat + 0.01, lng + 0.01],
-    ],
+    bounds: { minLat: lat, minLng: lng, maxLat: lat + 0.01, maxLng: lng + 0.01 },
     type: isVirtual ? 'VirtualRide' : 'Ride',
     name: id,
     date: Date.UTC(2026, 0, 15, 10, 0, 0) / 1000,
@@ -26,7 +23,7 @@ function ride(id: string, lat: number, lng: number, isVirtual: boolean): Activit
 
 function openedOn(activities: ActivityBoundsItem[]): string[] {
   const framed = openingClusterActivities(activities);
-  const centres = framed.map((a) => ({ lat: a.bounds[0][0], lng: a.bounds[0][1] }));
+  const centres = framed.map((a) => ({ lat: a.bounds.minLat, lng: a.bounds.minLng }));
   return densestClusterIndices(centres).map((i) => framed[i].id);
 }
 

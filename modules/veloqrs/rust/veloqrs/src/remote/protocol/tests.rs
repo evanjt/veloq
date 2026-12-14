@@ -891,7 +891,7 @@ fn a_write_from_an_unlinked_peer_is_logged_nowhere() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_rename_announces_the_sections_that_moved_once_and_a_refusal_announces_nothing() {
-    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::observer::{recorder::Recorder, set_observer};
     let _serial = crate::test_globals::serial_global_state();
     let recorder = Recorder::new();
     set_observer(Some(recorder.clone()));
@@ -1764,7 +1764,7 @@ fn the_summary_card_is_the_summary_card_read_itself() {
         &engine,
         &format!(r#"{{"id":12,"method":"feed.summary","params":{{"nowWallSeconds":{now}}}}}"#),
     );
-    let (cs, ce, ps, pe) = crate::widget_snapshot::week_bounds(now as i64);
+    let (cs, ce, ps, pe) = crate::clock::week_bounds(now as i64);
     let card = crate::persistence::screens::pooled::summary_card(&engine.db, cs, ce, ps, pe);
     assert_eq!(got["result"], serde_json::to_value(&card).unwrap());
 }
@@ -2066,7 +2066,7 @@ fn the_power_curve_is_the_stored_curve_and_null_when_never_fetched() {
         &engine.db,
         "Ride",
         42,
-        crate::widget_snapshot::Clock::now(),
+        crate::clock::Clock::now(),
     )
     .expect("curve");
     assert_eq!(got["curve"], serde_json::to_value(&curve).unwrap());
@@ -2582,13 +2582,11 @@ fn recording(
         retry_count: 0,
         last_attempt_at: None,
         last_error: None,
-        intervals_activity_id: None,
         engine_activity_id: None,
-        engine_reconciled: false,
         athlete_id: athlete.map(str::to_string),
         notes: None,
         rpe: None,
-        rpe_sent: false,
+        uploads: Vec::new(),
     }
 }
 
@@ -2683,24 +2681,24 @@ fn an_allowed_setting_is_the_setting_the_phone_reads() {
 fn a_setting_outside_the_allow_list_is_refused_and_its_value_never_crosses() {
     let engine = engine_with_rides();
     let secret = "k3y-value-that-must-not-cross";
-    for key in ["intervals-api-key", "__athlete_id", "oauth-token"] {
+    for key in ["intervals-api-key", "__library_id", "oauth-token"] {
         engine
             .db
             .execute(
-                "INSERT INTO settings (key, value) VALUES (?1, ?2)",
+                "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
                 [key, secret],
             )
             .unwrap();
     }
     let text = answer(
         &engine.db,
-        r#"{"id":1,"method":"settings.get","params":{"keys":["intervals-api-key","veloq-unit-preference","__athlete_id","oauth-token"]}}"#,
+        r#"{"id":1,"method":"settings.get","params":{"keys":["intervals-api-key","veloq-unit-preference","__library_id","oauth-token"]}}"#,
     );
     assert!(!text.contains(secret), "{text}");
     let got: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(
         got["result"]["refused"],
-        json!(["intervals-api-key", "__athlete_id", "oauth-token"])
+        json!(["intervals-api-key", "__library_id", "oauth-token"])
     );
     let answered: Vec<&str> = got["result"]["values"]
         .as_array()
@@ -2824,7 +2822,7 @@ fn each_status_is_the_read_the_phone_screen_makes() {
         status("status.backup"),
         serde_json::to_value(&backup).unwrap()
     );
-    let coverage = crate::objects::sync::library_coverage_of(&engine.db);
+    let coverage = crate::net::sync::library_coverage_of(&engine.db);
     assert_eq!(
         status("status.coverage"),
         serde_json::to_value(coverage).unwrap()
@@ -3122,6 +3120,7 @@ fn the_laps_are_the_stored_intervals() {
         .unwrap();
     assert_eq!(got["intervals"], serde_json::to_value(&read).unwrap());
     assert_eq!(got["intervals"]["intervals"].as_array().unwrap().len(), 2);
+    crate::persistence::ride_sources::hold_for_test(&engine.db, "nope", "nope");
     let none = result_of(&engine, "activity.intervals", r#"{"id":"nope"}"#);
     assert_eq!(none["intervals"], Value::Null);
 }
@@ -3446,7 +3445,7 @@ fn the_route_layer_is_the_collection_the_phone_fetches() {
 fn a_heatmap_tile_is_the_tile_the_phone_serves() {
     let _serial = crate::test_globals::serial_global_state();
     let tmp = tempfile::tempdir().expect("tempdir");
-    let drawn_png = crate::tiles::encode_indexed_png(&vec![1u8; 512 * 512]);
+    let drawn_png = crate::heatmap::raster::encode_indexed_png(&vec![1u8; 512 * 512]);
     let column = tmp.path().join("3").join("1");
     std::fs::create_dir_all(&column).expect("column");
     std::fs::write(column.join("2.png"), drawn_png).expect("tile");
@@ -4351,7 +4350,7 @@ fn the_route_and_section_gpx_the_browser_saves_is_the_phones_file() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_route_and_section_fit_the_browser_saves_is_the_phones_course() {
-    use crate::fit::parse_fit_track;
+    use crate::fit::parse::parse_fit_track;
     use crate::persistence::export::{route_fit_course_from, section_fit_course_from};
     use base64::Engine as _;
 
@@ -5388,7 +5387,7 @@ fn every_edit_leaves_one_row_naming_its_target() {
 
 #[test]
 fn each_edit_announces_the_channel_a_screen_re_reads() {
-    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::observer::{recorder::Recorder, set_observer};
     let _serial = crate::test_globals::serial_global_state();
     let recorder = Recorder::new();
     set_observer(Some(recorder.clone()));
@@ -5411,7 +5410,7 @@ fn each_edit_announces_the_channel_a_screen_re_reads() {
         answer_write(&mut engine, BROWSER, &request).announce();
         // Identical announcements queued in one batch are coalesced, so each
         // write is delivered before the next or a loaded run sees one of two.
-        crate::objects::observer::flush();
+        crate::observer::flush();
     }
     let events = recorder.events();
     set_observer(None);
@@ -5596,7 +5595,7 @@ fn the_detection_read_answers_what_the_three_engine_reads_answer() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_detection_write_announces_the_settings_channel() {
-    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::observer::{recorder::Recorder, set_observer};
     let _serial = crate::test_globals::serial_global_state();
     let recorder = Recorder::new();
     set_observer(Some(recorder.clone()));
@@ -7019,7 +7018,7 @@ fn a_setting_the_link_may_not_write_or_a_value_it_does_not_take_changes_nothing(
     let mut engine = engine_with_no_catalogue();
     for params in [
         r#"{"key":"intervals-api-key","value":"x"}"#,
-        r#"{"key":"__athlete_id","value":"i1"}"#,
+        r#"{"key":"__library_id","value":"i1"}"#,
         r#"{"key":"veloq-map-preferences","value":"{}"}"#,
         r#"{"key":"veloq-theme-preference","value":"neon"}"#,
         r#"{"key":"veloq-unit-preference","value":"furlongs"}"#,

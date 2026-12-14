@@ -167,7 +167,7 @@ pub(crate) fn activity_range(
             )
             .optional()
             .ok()??;
-        crate::widget_snapshot::sport_pace_text(speed, &sport)
+        crate::units::sport_pace_text(speed, &sport)
             .map(|(metric, imperial)| FfiRangePace { metric, imperial })
     });
     let normalised_power = covered_by(&watts)

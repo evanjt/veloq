@@ -979,9 +979,9 @@ describe('launchDataBundle', () => {
 
   /**
    * Scenario: launch opens the library and then does its engine work. It took
-   * five separate calls for the name translations, the heatmap toggle, the
-   * athlete id write, the activity count and the stats, and each one is a lock
-   * take between init and first paint that a sync page write can stall.
+   * separate calls for the name translations, the heatmap toggle, the activity
+   * count and the stats, and each one is a lock take between init and first
+   * paint that a sync page write can stall.
    *
    * Expected behaviour: one `launchData` call carries all of it, and the tiles
    * path the client holds for a re-open follows the athlete's toggle.
@@ -999,7 +999,6 @@ describe('launchDataBundle', () => {
       const stats = bindDelegates(client, launchDelegates).launchData({
         routeWord: 'Route',
         sectionWord: 'Section',
-        athleteId: '12345',
         heatmapEnabled: true,
       });
 
@@ -1008,7 +1007,6 @@ describe('launchDataBundle', () => {
       expect(mockNativeEngine.launchData).toHaveBeenCalledWith(
         'Route',
         'Section',
-        '12345',
         client.heatmapTilesPath
       );
       expect(client.heatmapTilesPath).toBeTruthy();
@@ -1026,16 +1024,10 @@ describe('launchDataBundle', () => {
       bindDelegates(client, launchDelegates).launchData({
         routeWord: 'Route',
         sectionWord: 'Section',
-        athleteId: null,
         heatmapEnabled: false,
       });
 
-      expect(mockNativeEngine.launchData).toHaveBeenCalledWith(
-        'Route',
-        'Section',
-        undefined,
-        undefined
-      );
+      expect(mockNativeEngine.launchData).toHaveBeenCalledWith('Route', 'Section', undefined);
       expect(client.heatmapTilesPath).toBeNull();
     });
 
@@ -1050,7 +1042,6 @@ describe('launchDataBundle', () => {
         bindDelegates(client, launchDelegates).launchData({
           routeWord: 'Route',
           sectionWord: 'Section',
-          athleteId: '12345',
           heatmapEnabled: true,
         })
       ).toThrow(failure);

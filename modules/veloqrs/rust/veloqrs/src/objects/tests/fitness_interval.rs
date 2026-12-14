@@ -14,6 +14,9 @@ fn test_activity_intervals_return_while_engine_writer_holds() {
             )
             .unwrap()
     });
+    crate::with_persistent_engine(|engine| {
+        crate::persistence::ride_sources::hold_for_test(&engine.db, "missing", "missing");
+    });
     let (stored, missing) = read_while_writer_holds(|| {
         let manager = FitnessManager::new();
         (

@@ -12,6 +12,7 @@
 // reports a helper that no flow runs, so one left behind by a removed flow goes
 // on being parsed and maintained with no reader.
 
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, posix, relative, resolve, sep } from 'node:path';
 
@@ -198,6 +199,27 @@ export function unreachedHelpers(flows, texts) {
   return [...flows.keys()].filter((rel) => isHelper(rel) && !reached.has(rel)).sort();
 }
 
+const PACK_NAME = /(?<![\w-])pack-[a-z]+(?:-[a-z]+)*/g;
+
+/**
+ * The packs a script or workflow selects that no flow carries. `docs` is every
+ * parsed flow's documents, and `texts` the package scripts and workflows that
+ * name packs. A pack nothing carries selects no flow, and Maestro passes that
+ * run without saying so.
+ */
+export function unservedPacks(flowDocs, texts) {
+  const carried = new Set();
+  for (const docs of flowDocs) {
+    const tags = docs && docs.length > 1 ? docs[0]?.tags : null;
+    for (const tag of Array.isArray(tags) ? tags : []) carried.add(tag);
+  }
+  const named = new Set();
+  for (const text of texts) {
+    for (const [name] of text.matchAll(PACK_NAME)) named.add(name);
+  }
+  return [...named].filter((name) => !carried.has(name)).sort();
+}
+
 export function unknownCommands(docs) {
   const found = [];
   const walk = (list) => {
@@ -219,7 +241,7 @@ export function unknownCommands(docs) {
 
 const rootArg = process.argv.indexOf('--root');
 const root = resolve(rootArg < 0 ? '.' : process.argv[rootArg + 1]);
-const tree = treeView(root, ['.maestro', 'scripts', '.github']);
+const tree = treeView(root, ['.maestro', 'scripts', '.github', 'package.json']);
 const relOf = (file) => relative(root, file).split(sep).join('/');
 const isYaml = (rel) => /\.ya?ml$/.test(rel);
 
@@ -279,6 +301,24 @@ const texts = [...tree.files(join(root, 'scripts')), ...tree.files(join(root, '.
   (file) => tree.text(file) ?? ''
 );
 const unreached = unreachedHelpers(parsed, texts);
+// The pack names are read off the disk, so a gate that carries a change in
+// without staging it judges the same package.json and workflows the change
+// writes.
+const diskText = (file) => {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
+};
+const packTexts = [
+  diskText(join(root, 'package.json')),
+  ...tree.files(join(root, '.github')).map(diskText),
+];
+const unserved = unservedPacks(
+  flows.map((file) => parsed.get(relOf(file))),
+  packTexts
+);
 
 if (failures.length > 0) {
   console.error(`check-maestro-flows: ${failures.length} flow file(s) do not parse:`);
@@ -290,5 +330,11 @@ if (unreached.length > 0) {
     console.error(`  ${rel}: no flow runs it, and no script or workflow names it`);
   }
 }
-if (failures.length > 0 || unreached.length > 0) process.exit(1);
+if (unserved.length > 0) {
+  console.error(`check-maestro-flows: ${unserved.length} pack(s) no flow carries:`);
+  for (const name of unserved) {
+    console.error(`  ${name}: named in package.json or a workflow, and no flow is tagged with it`);
+  }
+}
+if (failures.length > 0 || unreached.length > 0 || unserved.length > 0) process.exit(1);
 console.log(`check-maestro-flows: ${flows.length} flow files parse`);

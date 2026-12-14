@@ -1719,13 +1719,23 @@ const RECORDINGS: Result<'recordings.list'>['recordings'] = [
   retryCount: 0,
   lastAttemptAt: null,
   lastError: null,
-  intervalsActivityId: at === 2 ? null : `i${900_000 + at}`,
   engineActivityId: null,
-  engineReconciled: false,
   athleteId: 'i100001',
   notes: null,
   rpe: at === 0 ? 6 : null,
-  rpeSent: at === 0,
+  uploads: [
+    {
+      target: 'intervals',
+      accountRef: 'i100001',
+      state: at === 2 ? 'pending' : 'uploaded',
+      upstreamRef: at === 2 ? null : `i${900_000 + at}`,
+      attempts: 0,
+      lastAttemptAt: null,
+      lastError: null,
+      linked: false,
+      effortSent: at === 0,
+    },
+  ],
 }));
 
 // ── Calendar ──

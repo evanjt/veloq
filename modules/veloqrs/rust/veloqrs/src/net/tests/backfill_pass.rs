@@ -1,6 +1,7 @@
 //! Expected behaviour: the slot admits one pass and frees on drop, a phase
-//! change is announced, the record reads the settled phase, and a fetch names
-//! each activity by its upstream id and keeps the local key.
+//! change is announced, the record reads the settled phase, and a fetch asks
+//! only the activities a connected holder names, under that id, and keeps the
+//! local key.
 
 use super::*;
 use std::sync::Arc;
@@ -68,8 +69,14 @@ fn a_refused_pass_leaves_no_record_and_a_failed_one_counts_nothing() {
     );
 }
 
+/// Scenario: a batch holds a ride a connected holder names and a ride whose
+/// holder has departed, so the map has no entry for it.
+///
+/// Expected behaviour: the named ride is asked under its upstream id and keeps
+/// its local key. The departed ride is not asked for under its local key, and
+/// has no result.
 #[test]
-fn a_fetch_names_each_activity_by_its_upstream_id_and_keeps_the_local_key() {
+fn a_fetch_asks_only_the_rides_a_connected_holder_names() {
     let upstream = HashMap::from([("k1".to_string(), "u1".to_string())]);
     let seen = Arc::new(Mutex::new(Vec::new()));
     let asked = Arc::clone(&seen);
@@ -85,9 +92,29 @@ fn a_fetch_names_each_activity_by_its_upstream_id_and_keeps_the_local_key() {
         },
     ));
     got.sort();
-    assert_eq!(
-        got,
-        vec![("k1".into(), "u1:7".into()), ("k2".into(), "k2:8".into())]
-    );
-    assert_eq!(seen.lock().unwrap().len(), 2);
+    assert_eq!(got, vec![("k1".into(), "u1:7".into())]);
+    assert_eq!(*seen.lock().unwrap(), vec!["u1".to_string()]);
+}
+
+/// Scenario: every ride in the batch has a departed holder, so the map is
+/// empty.
+///
+/// Expected behaviour: nothing is asked, and the batch has no results.
+#[test]
+fn a_batch_no_connected_holder_names_asks_nothing() {
+    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = Arc::clone(&asked);
+    let got = futures::executor::block_on(fetch_batch(
+        [("k2".to_string(), 8u32), ("k3".to_string(), 9u32)],
+        &HashMap::new(),
+        |named, extra: u32| {
+            let seen = Arc::clone(&seen);
+            async move {
+                seen.lock().unwrap().push(named.clone());
+                format!("{named}:{extra}")
+            }
+        },
+    ));
+    assert!(got.is_empty());
+    assert!(asked.lock().unwrap().is_empty());
 }

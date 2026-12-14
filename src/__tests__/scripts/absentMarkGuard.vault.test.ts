@@ -8,10 +8,10 @@
  * call argument, a template literal, the owner of the mark and tests.
  */
 
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-absent-mark.mjs');
 const SCREEN = 'src/features/orchards/components/PearCard.tsx';
@@ -28,16 +28,7 @@ function runGuard(files: Record<string, string>): { status: number; output: stri
     mkdirSync(join(root, path, '..'), { recursive: true });
     writeFileSync(join(root, path), contents);
   }
-  try {
-    const output = execFileSync('node', [SCRIPT, '--root', root], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runScript(SCRIPT, ['--root', root]);
 }
 
 const screen = (body: string) => `export function PearCard(p: Props) {\n${body}\n}\n`;

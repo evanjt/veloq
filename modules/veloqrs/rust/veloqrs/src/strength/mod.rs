@@ -12,4 +12,5 @@ pub mod muscles;
 pub mod plan_line;
 pub mod recording;
 pub mod summary;
+pub(crate) mod volume;
 pub mod weight;

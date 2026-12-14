@@ -7,8 +7,8 @@
 use httpmock::prelude::*;
 use serde_json::json;
 use std::sync::Arc;
-use veloqrs::governor::{AuthMethod, Governor, Lane, NoopPolicy};
 use veloqrs::net::endpoints;
+use veloqrs::net::governor::{AuthMethod, Governor, Lane, NoopPolicy};
 use veloqrs::net::types::{SeriesLengthMismatch, StreamDto, parse_streams};
 use veloqrs::net::{NetError, Transport};
 

@@ -62,7 +62,7 @@ describe('setSetting key coverage guard', () => {
   });
 
   it('passes on keys listed directly, through a spread, or named engine-only', () => {
-    const body = `setSetting('listed-key', 'v');\nsetSetting('repair-key', 'v');\nsetSetting('__athlete_id', 'v');\n`;
+    const body = `setSetting('listed-key', 'v');\nsetSetting('repair-key', 'v');\nsetSetting('__demo_library', 'v');\n`;
     expect(run(withWriter(body)).status).toBe(0);
   });
 

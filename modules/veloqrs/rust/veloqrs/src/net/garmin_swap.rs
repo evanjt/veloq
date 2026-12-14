@@ -13,9 +13,9 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::net::sync::{FfiCallKind, FfiCallOutcome};
 use crate::net::upload_recording::{Verdict, classify};
-use crate::objects::observer::{Announcement, notify};
-use crate::objects::sync::{FfiCallKind, FfiCallOutcome};
+use crate::observer::{Announcement, notify};
 use crate::persistence::origin::{garmin_import_id_or_linked, is_garmin_import_source};
 
 /// The directory under the documents directory the previous files sit in.
@@ -177,23 +177,23 @@ pub(crate) struct Live;
 
 impl SwapLink for Live {
     fn has_garmin_key(&self) -> bool {
-        crate::objects::garmin_key::GARMIN_KEY.client().is_some()
+        crate::net::garmin_key::GARMIN_KEY.client().is_some()
     }
 
     fn activity_json(&self, id: &str) -> Result<String, FfiCallOutcome> {
         let (outcome, body) =
-            crate::runtime::block_on(crate::objects::sync::fetch_activity_json(id.to_string()));
+            crate::runtime::block_on(crate::net::sync::fetch_activity_json(id.to_string()));
         body.ok_or(outcome)
     }
 
     fn activity_file(&self, id: &str) -> Result<Vec<u8>, FfiCallOutcome> {
         let (outcome, file) =
-            crate::runtime::block_on(crate::objects::sync::fetch_activity_file(id.to_string()));
+            crate::runtime::block_on(crate::net::sync::fetch_activity_file(id.to_string()));
         file.ok_or(outcome)
     }
 
     fn garmin_original(&self, garmin_id: i64) -> Result<Vec<u8>, String> {
-        let client = crate::objects::garmin_key::GARMIN_KEY
+        let client = crate::net::garmin_key::GARMIN_KEY
             .client()
             .ok_or_else(|| "no Garmin key is connected".to_string())?;
         crate::runtime::block_on(async move {
@@ -219,7 +219,7 @@ impl SwapLink for Live {
         filename: &str,
         keep_intervals: bool,
     ) -> FfiCallOutcome {
-        crate::runtime::block_on(crate::objects::sync::replace_activity_file_in_place(
+        crate::runtime::block_on(crate::net::sync::replace_activity_file_in_place(
             id.to_string(),
             path.to_string_lossy().into_owned(),
             filename.to_string(),

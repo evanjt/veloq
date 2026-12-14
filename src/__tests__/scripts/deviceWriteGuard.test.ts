@@ -10,12 +10,12 @@
  * count moved or that the list never named. Comments, tests, the config
  * plugins and Rust test modules write nothing on a device and are not counted.
  */
-import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { gitFreeEnv, initFixtureRepo } from '../__shared__/gitFixture';
+import { initFixtureRepo } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 
 const REPO = path.resolve(__dirname, '../../..');
 const GUARD = path.join(REPO, 'scripts/lint-device-writes.mjs');
@@ -33,16 +33,7 @@ function treeWith(files: Record<string, string>) {
 function runGuard(root: string, listed: Record<string, number>) {
   const listFile = path.join(root, 'sites.json');
   fs.writeFileSync(listFile, JSON.stringify(listed));
-  try {
-    const stdout = execFileSync('node', [GUARD, '--root', root, '--baseline', listFile], {
-      encoding: 'utf8',
-      env: gitFreeEnv(),
-    });
-    return { status: 0, output: stdout };
-  } catch (error) {
-    const e = error as { status: number; stdout: string; stderr: string };
-    return { status: e.status, output: `${e.stdout}${e.stderr}` };
-  }
+  return runScript(GUARD, ['--root', root, '--baseline', listFile]);
 }
 
 const TS_STORE = `

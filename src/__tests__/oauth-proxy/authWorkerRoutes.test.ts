@@ -1705,6 +1705,20 @@ describe('authWorkerRoutes', () => {
         expect(link.reached).toEqual([ROOM]);
       });
 
+      it('passes a room request on when the limiter itself fails, as the sign-in routes do', async () => {
+        const link = {
+          ...env(true),
+          LINK_LIMIT: {
+            limit: async () => {
+              throw new Error('limiter unavailable');
+            },
+          },
+        };
+        const response = await worker.fetch(request(`/link/${ROOM}`, ADDRESS), link);
+        expect(response.status).toBe(200);
+        expect(link.reached).toEqual([ROOM]);
+      });
+
       it('limits by the address Cloudflare reports', async () => {
         const link = env(true);
         await worker.fetch(request(`/link/${ROOM}`, ADDRESS), link);

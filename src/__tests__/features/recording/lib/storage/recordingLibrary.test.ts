@@ -11,8 +11,8 @@ import {
   adoptOwnerlessRecordings,
   recordingFitExists,
   holdRecordingsOfOtherAthletes,
-  adoptFilesLibraryRecordings,
 } from '@/features/recording/lib/storage/recordingLibrary';
+import { FfiSourceKind } from 'veloqrs';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -154,7 +154,6 @@ type Row = Record<string, unknown> & {
   lastError?: string;
   fitPath: string;
   streamsPath?: string;
-  intervalsActivityId?: string;
   engineActivityId?: string;
 };
 
@@ -197,6 +196,7 @@ const mockEngine = {
   },
   engineInstall: () => INSTALL,
   getSetting: (key: string) => mockSettingStore.get(key) ?? '',
+  getLibrarySources: () => mockSources,
   clearRecordingPermissionBlocked: (athleteId?: string) => {
     for (const row of rows.values()) {
       if (row.uploadStatus !== 'permissionBlocked' || row.athleteId !== athleteId) continue;
@@ -219,6 +219,8 @@ const setUploadStatus = (id: string, uploadStatus: string) => {
   if (row) row.uploadStatus = uploadStatus;
 };
 
+let mockSources: { kind: FfiSourceKind; accountRef?: string; enabled: boolean }[] = [];
+
 let mockEngineOpen = true;
 
 let mockSignedInAthlete: string | null = 'i296629';
@@ -240,7 +242,7 @@ async function saveOne(
     durationSeconds: 3600,
     distanceMeters: 25_000,
     uploadStatus: 'pending',
-    athleteId: 'i296629',
+    ownerId: 'i296629',
     ...overrides,
   });
   expect(entry).not.toBeNull();
@@ -298,6 +300,7 @@ describe('recordingLibrary', () => {
     mockSettingStore.clear();
     mockSignedInAthlete = 'i296629';
     mockAuthMethod = 'oauth';
+    mockSources = [{ kind: FfiSourceKind.Intervals, accountRef: 'i296629', enabled: true }];
   });
 
   describe('saveRecording', () => {
@@ -373,7 +376,7 @@ describe('recordingLibrary', () => {
           durationSeconds: 3600,
           distanceMeters: 25_000,
           uploadStatus: 'pending',
-          athleteId: 'i296629',
+          ownerId: 'i296629',
         })
       ).toBeNull();
       expect(rows.size).toBe(0);
@@ -396,7 +399,7 @@ describe('recordingLibrary', () => {
           durationSeconds: 3600,
           distanceMeters: 25_000,
           uploadStatus: 'pending',
-          athleteId: 'athlete-a',
+          ownerId: 'athlete-a',
         })
       ).toBeNull();
       expect(rows.size).toBe(0);
@@ -417,7 +420,7 @@ describe('recordingLibrary', () => {
           durationSeconds: 3600,
           distanceMeters: 0,
           uploadStatus: 'pending',
-          athleteId: 'i296629',
+          ownerId: 'i296629',
         })
       ).toBeNull();
       expect(rows.size).toBe(0);
@@ -425,7 +428,7 @@ describe('recordingLibrary', () => {
 
     it("keeps the review's notes and effort on the row, owed until sent", async () => {
       const entry = await saveOne({ notes: 'legs heavy', rpe: 8 });
-      expect(rows.get(entry.id)).toMatchObject({ notes: 'legs heavy', rpe: 8, rpeSent: false });
+      expect(rows.get(entry.id)).toMatchObject({ notes: 'legs heavy', rpe: 8 });
       expect(await getRecording(entry.id)).toMatchObject({ notes: 'legs heavy', rpe: 8 });
     });
 
@@ -435,37 +438,45 @@ describe('recordingLibrary', () => {
       expect(rows.get(entry.id)?.notes).toBeUndefined();
     });
 
-    vaultIt('stamps the athlete who recorded it', async () => {
+    it('stamps the connected intervals.icu account', async () => {
       const entry = await saveOne();
       expect(entry.athleteId).toBe('i296629');
       expect(rows.get(entry.id)?.athleteId).toBe('i296629');
       expect(entry.uploadStatus).toBe('pending');
     });
 
-    it('stamps the ride owner when another athlete signed in while the save was in flight', async () => {
-      mockSignedInAthlete = 'i100001';
-      const entry = await saveOne({ athleteId: 'i296629' });
-      expect(entry.athleteId).toBe('i296629');
-      expect(rows.get(entry.id)?.athleteId).toBe('i296629');
+    it('stamps no account in a files library', async () => {
+      mockSources = [{ kind: FfiSourceKind.Files, enabled: true }];
+      const entry = await saveOne({ ownerId: 'lib-1' });
+      expect(entry.athleteId).toBeUndefined();
+      expect(rows.get(entry.id)?.athleteId).toBeUndefined();
     });
 
-    it("holds the ride out of the signed-in athlete's queue when it is not theirs", async () => {
+    it('stamps no account for a Garmin source', async () => {
+      mockSources = [{ kind: FfiSourceKind.Garmin, accountRef: 'garmin:55', enabled: true }];
+      const entry = await saveOne({ ownerId: 'lib-1' });
+      expect(entry.athleteId).toBeUndefined();
+      expect(rows.get(entry.id)?.athleteId).toBeUndefined();
+    });
+
+    it('stamps no account once the intervals.icu source is disconnected', async () => {
+      mockSources = [{ kind: FfiSourceKind.Intervals, accountRef: 'i296629', enabled: false }];
+      const entry = await saveOne();
+      expect(entry.athleteId).toBeUndefined();
+    });
+
+    it("holds the ride out of the signed-in athlete's queue when the library changed under it", async () => {
       mockSignedInAthlete = 'i100001';
-      const entry = await saveOne({ athleteId: 'i296629' });
+      mockSettingStore.set('__library_id', 'lib-current');
+      const entry = await saveOne({ ownerId: 'lib-old' });
       expect(entry.uploadStatus).toBe('localOnly');
       expect(rows.get(entry.id)?.uploadStatus).toBe('localOnly');
     });
 
-    it('stamps the owner and keeps the ride queued when nobody is signed in', async () => {
+    it('keeps the ride queued when nobody is signed in', async () => {
       mockSignedInAthlete = null;
-      const entry = await saveOne({ athleteId: 'i296629' });
-      expect(entry.athleteId).toBe('i296629');
+      const entry = await saveOne();
       expect(entry.uploadStatus).toBe('pending');
-    });
-
-    it('stamps a local-only recording too, so a later requeue can tell whose it is', async () => {
-      const entry = await saveOne({ uploadStatus: 'localOnly' });
-      expect(entry.athleteId).toBe('i296629');
     });
 
     vaultIt('respects localOnly status for auto-upload off', async () => {
@@ -508,7 +519,9 @@ describe('recordingLibrary', () => {
     it("an upgrade requeues the upgrading athlete's blocked entries and nobody else's", async () => {
       const a = await saveOne();
       const b = await saveOne({ name: 'Second' });
-      const theirs = await saveOne({ name: 'Theirs', athleteId: 'i100001' });
+      mockSources = [{ kind: FfiSourceKind.Intervals, accountRef: 'i100001', enabled: true }];
+      const theirs = await saveOne({ name: 'Theirs' });
+      mockSources = [{ kind: FfiSourceKind.Intervals, accountRef: 'i296629', enabled: true }];
       for (const entry of [a, b, theirs]) setUploadStatus(entry.id, 'permissionBlocked');
       for (const entry of [a, b, theirs])
         expect((await getRecording(entry.id))?.uploadStatus).toBe('permissionBlocked');
@@ -540,8 +553,10 @@ describe('recordingLibrary', () => {
 
   describe('a recording naming an account that is not connected', () => {
     it('lists, opens, counts and deletes whatever account is signed in, or none', async () => {
-      const mine = await saveOne({ name: 'Mine', athleteId: 'i100001' });
-      const theirs = await saveOne({ name: 'Theirs', athleteId: 'i296629' });
+      mockSources = [{ kind: FfiSourceKind.Intervals, accountRef: 'i100001', enabled: true }];
+      const mine = await saveOne({ name: 'Mine' });
+      mockSources = [{ kind: FfiSourceKind.Intervals, accountRef: 'i296629', enabled: true }];
+      const theirs = await saveOne({ name: 'Theirs' });
 
       for (const signedIn of ['i100001', null]) {
         mockSignedInAthlete = signedIn;
@@ -565,6 +580,7 @@ describe('recordingLibrary', () => {
       mockAuthMethod = 'files';
       mockSignedInAthlete = null;
       mockSettingStore.set('__library_id', 'lib-1');
+      mockSources = [{ kind: FfiSourceKind.Files, enabled: true }];
     });
 
     /**
@@ -573,7 +589,7 @@ describe('recordingLibrary', () => {
      * can be deleted.
      */
     it('lists, opens, counts and deletes a recording saved with no account', async () => {
-      const entry = await saveOne({ athleteId: 'lib-1', uploadStatus: 'localOnly' });
+      const entry = await saveOne({ ownerId: 'lib-1', uploadStatus: 'localOnly' });
       expect((await listRecordings()).map((e) => e.id)).toEqual([entry.id]);
       expect((await getRecording(entry.id))?.id).toBe(entry.id);
       expect(await getUnuploadedCount()).toBe(1);
@@ -588,11 +604,9 @@ describe('recordingLibrary', () => {
      * so they are sent up only by hand.
      */
     it('keeps its rides listed and counted after an intervals.icu sign-in', async () => {
-      const entry = await saveOne({ athleteId: 'lib-1', uploadStatus: 'localOnly' });
+      const entry = await saveOne({ ownerId: 'lib-1', uploadStatus: 'localOnly' });
       mockAuthMethod = 'oauth';
       mockSignedInAthlete = 'i7';
-
-      await adoptFilesLibraryRecordings('i7');
 
       expect((await listRecordings()).map((e) => e.id)).toEqual([entry.id]);
       expect((await getRecording(entry.id))?.id).toBe(entry.id);
@@ -959,7 +973,7 @@ describe('recordingLibrary', () => {
           durationSeconds: 1,
           distanceMeters: 1,
           uploadStatus: 'pending',
-          athleteId: 'i296629',
+          ownerId: 'i296629',
         })
       ).toBeNull();
       expect(rows.size).toBe(0);

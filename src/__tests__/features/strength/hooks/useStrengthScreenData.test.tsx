@@ -5,7 +5,6 @@ import {
   useStrengthScreenData,
   useStrengthTabState,
   getTimestampRange,
-  getTrailingWeekRanges,
 } from '@/features/strength/hooks/useStrengthScreenData';
 import { selectExercises, selectProgression } from '@/features/strength/lib/analysis';
 import { SyncState } from 'veloqrs';
@@ -685,7 +684,7 @@ describe('strengthProgressionReads', () => {
         (tz) => {
           const [period, weeks] = withTz(tz, () => [
             getTimestampRange('7d'),
-            getTrailingWeekRanges(4),
+            trailingWeekRanges(4),
           ]);
           const thisWeek = weeks[weeks.length - 1];
           expect({ startTs: period.startTs, endTs: period.endTs }).toEqual({
@@ -700,7 +699,7 @@ describe('strengthProgressionReads', () => {
         // runner's own zone sits a calendar day away from it.
         const [params, weeks, reference] = withTz(10, () => [
           buildInsightsParams(),
-          getTrailingWeekRanges(4),
+          trailingWeekRanges(4),
           trailingWeekRanges(4),
         ]);
         expect(params.strengthWeeks).toEqual(reference);
@@ -710,7 +709,7 @@ describe('strengthProgressionReads', () => {
       it.each([10, -7])(
         'gives each trailing week a whole local day at both ends at UTC offset %d',
         (tz) => {
-          const ranges = withTz(tz, () => getTrailingWeekRanges(4));
+          const ranges = withTz(tz, () => trailingWeekRanges(4));
           expect(ranges).toHaveLength(4);
           for (const range of ranges) {
             expect(iso(range.startTs)).toMatch(/T00:00:00\.000Z$/);
@@ -721,7 +720,7 @@ describe('strengthProgressionReads', () => {
       );
 
       it('leaves no gap and no overlap between consecutive weeks', () => {
-        const ranges = withTz(10, () => getTrailingWeekRanges(4));
+        const ranges = withTz(10, () => trailingWeekRanges(4));
         for (let i = 1; i < ranges.length; i += 1) {
           expect(ranges[i].startTs - ranges[i - 1].endTs).toBe(1);
         }

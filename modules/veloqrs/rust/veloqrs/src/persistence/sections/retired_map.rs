@@ -150,7 +150,12 @@ fn current_rows(conn: &Connection) -> Vec<CurrentRow> {
                 CurrentRow {
                     fingerprint: fingerprint(&encoded),
                     shown: FfiCurrentMapSection {
-                        name: name.or_else(|| names.get(&id).cloned()),
+                        name: super::queries::pooled::shown_name(
+                            &id,
+                            is_user_defined,
+                            name,
+                            &names,
+                        ),
                         is_user_defined,
                         pinned: pinned.contains(&id),
                         hidden: disabled || superseded_by.is_some(),

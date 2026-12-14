@@ -11,6 +11,7 @@
 use super::pooled::{best_efforts_data, best_efforts_data_ending};
 use crate::FfiBestEffortKind::{Distance, Duration, HalfMarathon, Marathon, Mile};
 use crate::GpsPoint;
+use crate::clock::Clock;
 use crate::metrics::vertical_power::CLIMB_WINDOWS_S;
 use crate::persistence::PersistentEngine;
 use crate::persistence::bodies::CurveKind;
@@ -18,7 +19,6 @@ use crate::persistence::{
     ELEVATION_SOURCE_CORRECTED, ELEVATION_SOURCE_DEVICE, ELEVATION_SOURCE_RECORDED,
     ELEVATION_SOURCE_UNKNOWN,
 };
-use crate::widget_snapshot::Clock;
 use crate::{FfiBestEffortKind, FfiBestEffortsData, FfiBestEffortsSport, FfiClimbBests};
 
 const NOW: i64 = 1_760_000_000;
@@ -181,7 +181,7 @@ fn test_best_efforts_match_curve_reads_for_each_sport_and_period() {
             &engine.db,
             "Ride",
             days,
-            crate::widget_snapshot::Clock::now(),
+            crate::clock::Clock::now(),
         )
         .unwrap();
         assert_eq!(sport(&data, "Ride").fetched, fetched);
@@ -1078,6 +1078,7 @@ fn powered(engine: &PersistentEngine, id: &str, start: i64, watts: f64, secs: us
             rusqlite::params![id, start],
         )
         .unwrap();
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
     let stream = |kind: &str, data: Vec<f64>| crate::net::types::StreamDto {
         kind: kind.into(),
         data: data.into_iter().map(Some).collect(),

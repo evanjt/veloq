@@ -164,7 +164,7 @@ pub fn adopt_legacy(conn: &Connection) -> rusqlite::Result<bool> {
     let Some(blob) = stored(conn, LEGACY_SUMMARY_CARD) else {
         return Ok(false);
     };
-    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    let tx = crate::persistence::WriteTxn::begin(conn)?;
     if let Some(choice) = decode(&blob) {
         tx.execute(
             "INSERT INTO settings (key, value, updated_at)

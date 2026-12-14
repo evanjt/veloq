@@ -545,6 +545,15 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
           headline: { label: 'Fitness', value: '58' },
         },
       },
+      {
+        name: 'value-up',
+        props: {
+          blockId: 'gallery-value-up',
+          title: 'Fitness',
+          value: '58',
+          trend: { direction: 'up' },
+        },
+      },
     ],
   }),
   entry<NoticeFixture>({

@@ -44,13 +44,13 @@ function keptReason(): KeptReason | null {
 export async function finishStrengthSession(input: {
   name: string;
   rpe: number | null;
-  athleteId: string;
+  ownerId: string;
 }): Promise<StrengthFinishOutcome> {
   const kept = keptReason();
   const entry = finishStrengthRecording({
     name: input.name,
     rpe: input.rpe ?? undefined,
-    athleteId: input.athleteId,
+    ownerId: input.ownerId,
     keepOnDevice: kept !== null,
   });
   if (!entry) return { kind: 'noSets' };

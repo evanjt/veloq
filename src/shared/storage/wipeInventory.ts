@@ -14,21 +14,34 @@ export interface WipeSources {
 }
 
 /**
+ * What a wipe does to the rides, as the engine counts them from the holders:
+ * how many a connected source sends again, how many are deleted for good, and
+ * how many an imported file holds.
+ */
+export interface WipeRides {
+  returning: number;
+  forGood: number;
+  imported: number;
+}
+
+/**
  * Every kind of data the athlete would know by name, and its fate at the wipe:
  * synced again at the next sign-in, deleted for good, or left on the phone. The
  * confirm of Sign out and delete data is built from this, so consent is given
  * on the list the wipe actually carries out.
  *
- * Activities, wellness and detected sections have a fate that depends on the
- * library's sources, read by `wipeFate`. The fate here is what they take with
+ * Wellness and detected sections have a fate that depends on the library's
+ * sources, read by `wipeFate`. The fate here is what they take with
  * intervals.icu connected, which is the only case the table is read alone for.
+ * Activities are not a line of the table: how many return and how many are
+ * deleted is counted by the engine from the ride holders, and `wipeListText`
+ * writes those counts first under their headings.
  *
  * A kind the wipe starts or stops deleting changes here, and the device-write
  * inventory of the wipe's own suite names the line each place it takes falls
  * under.
  */
 export const WIPE_INVENTORY = {
-  activities: 'returns',
   wellness: 'returns',
   detectedSections: 'returns',
   importedActivities: 'deleted',
@@ -49,11 +62,7 @@ export const WIPE_INVENTORY = {
 export type WipeLine = keyof typeof WIPE_INVENTORY;
 
 /** The lines a source can send back again. Each comes back while some source is connected. */
-const SOURCED: ReadonlySet<WipeLine> = new Set<WipeLine>([
-  'activities',
-  'wellness',
-  'detectedSections',
-]);
+const SOURCED: ReadonlySet<WipeLine> = new Set<WipeLine>(['wellness', 'detectedSections']);
 
 const FATES: readonly WipeFate[] = ['returns', 'deleted', 'kept'];
 
@@ -69,9 +78,11 @@ export function wipeFate(line: WipeLine, sources?: WipeSources): WipeFate {
 }
 
 /** The lines of one fate, in the order the confirm shows them. */
-export function wipeLines(fate: WipeFate, sources?: WipeSources): WipeLine[] {
+export function wipeLines(fate: WipeFate, sources?: WipeSources, rides?: WipeRides): WipeLine[] {
   return (Object.keys(WIPE_INVENTORY) as WipeLine[]).filter(
-    (line) => wipeFate(line, sources) === fate
+    (line) =>
+      wipeFate(line, sources) === fate &&
+      !(line === 'importedActivities' && rides !== undefined && rides.imported === 0)
   );
 }
 
@@ -82,7 +93,6 @@ const HEADING: Record<WipeFate, (t: TFunction) => string> = {
 };
 
 const LINE: Record<WipeLine, (t: TFunction) => string> = {
-  activities: (t) => t('alerts.wipeList.activities'),
   wellness: (t) => t('alerts.wipeList.wellness'),
   detectedSections: (t) => t('alerts.wipeList.detectedSections'),
   importedActivities: (t) => t('alerts.wipeList.importedActivities'),
@@ -100,37 +110,44 @@ const LINE: Record<WipeLine, (t: TFunction) => string> = {
   recordings: (t) => t('alerts.wipeList.recordings'),
 };
 
-/**
- * The activities line in the words of the source that sends them back: the
- * account's own, the Garmin key's, or none, which is a library this phone alone holds.
- */
-function activitiesText(t: TFunction, sources?: WipeSources): string {
-  if (!sources || sources.intervals) return LINE.activities(t);
-  if (sources.garmin) return t('alerts.wipeList.garminActivities');
-  return t('alerts.wipeList.phoneActivities');
-}
-
 /** One line of the confirm, as the athlete reads it. */
-export function wipeLineText(line: WipeLine, t: TFunction, sources?: WipeSources): string {
-  if (line === 'activities') return activitiesText(t, sources);
+export function wipeLineText(line: WipeLine, t: TFunction): string {
   return LINE[line](t);
 }
 
-/** One fate as the confirm shows it: its heading, then each of its lines. */
-export function wipeListText(fate: WipeFate, t: TFunction, sources?: WipeSources): string {
+/** The activities line of one heading: how many return, or how many are deleted for good. */
+function activitiesLine(fate: WipeFate, t: TFunction, rides?: WipeRides): string[] {
+  if (fate === 'returns' && rides && rides.returning > 0) {
+    return [`• ${t('alerts.wipeList.activitiesReturn', { count: rides.returning })}`];
+  }
+  if (fate === 'deleted' && rides && rides.forGood > 0) {
+    return [`• ${t('alerts.wipeList.activitiesDeleted', { count: rides.forGood })}`];
+  }
+  return [];
+}
+
+/** One fate as the confirm shows it: its heading, the counted activities, then each of its lines. */
+export function wipeListText(
+  fate: WipeFate,
+  t: TFunction,
+  sources?: WipeSources,
+  rides?: WipeRides
+): string {
   return [
     HEADING[fate](t),
-    ...wipeLines(fate, sources).map((line) => `• ${wipeLineText(line, t, sources)}`),
+    ...activitiesLine(fate, t, rides),
+    ...wipeLines(fate, sources, rides).map((line) => `• ${wipeLineText(line, t)}`),
   ].join('\n');
 }
 
 /**
  * The message of the Sign out and delete data confirm: what it does, then each
- * fate under its heading with every line of it, for the library's `sources`.
+ * fate under its heading with every line of it, for the library's `sources`
+ * and the engine's counts of `rides`. Without counts no activity line is shown.
  */
-export function wipeConfirmMessage(t: TFunction, sources?: WipeSources): string {
+export function wipeConfirmMessage(t: TFunction, sources?: WipeSources, rides?: WipeRides): string {
   return [
     t('alerts.disconnectAndClearMessage'),
-    ...FATES.map((fate) => wipeListText(fate, t, sources)),
+    ...FATES.map((fate) => wipeListText(fate, t, sources, rides)),
   ].join('\n\n');
 }

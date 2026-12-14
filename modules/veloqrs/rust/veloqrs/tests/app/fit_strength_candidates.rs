@@ -14,7 +14,7 @@
 
 use std::path::PathBuf;
 
-use veloqrs::fit::parse_fit_strength_sets;
+use veloqrs::fit::parse::parse_fit_strength_sets;
 
 const FIXTURE: &str = "tests/fixtures/private/garmin_strength_i183105434.fit";
 const UNKNOWN: u16 = 0xFFFE;

@@ -7,7 +7,7 @@
 //! as the `src-garmin-` row linked to the intervals.icu activity, so the ride
 //! is one complete row before the sentence is built.
 //!
-//! The key is held in process memory only, by `objects::garmin_key`, and the
+//! The key is held in process memory only, by `net::garmin_key`, and the
 //! token it is exchanged for stays in that client. Neither is written to the
 //! database, a file, a setting or a run's reason. Any Garmin failure leaves the
 //! push as it is without a key: the stub is stored, the plain entry is posted
@@ -16,8 +16,8 @@
 use std::time::Duration;
 
 use crate::net::garmin::wire::ListedActivity;
+use crate::net::garmin_key::{GARMIN_KEY, hold_garmin_key_if_absent};
 use crate::net::intervals::wire::ActivityRecord;
-use crate::objects::garmin_key::{GARMIN_KEY, hold_garmin_key_if_absent};
 use crate::persistence::origin::{garmin_id_named, garmin_source_key};
 
 /// How long the Garmin step may wait on Garmin, token exchange and download

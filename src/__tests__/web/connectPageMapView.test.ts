@@ -19,7 +19,6 @@ import { QueryProvider } from '../../../web/connect/useRead';
 import { parse } from '../../../web/connect/router';
 import {
   BANDS,
-  DEFAULT_MAP,
   bandLabel,
   isMetricSetting,
   boxFromCorners,
@@ -42,6 +41,8 @@ import {
   within,
   type LineFeature,
   type MapActivity,
+  MapState,
+  Layer,
 } from '../../../web/connect/map/view';
 
 const activity = (id: string, box: [number, number, number, number]): MapActivity => ({
@@ -77,6 +78,25 @@ const sections = [
   ]),
   line('s-one-point', [[7.1, 46.1]]),
 ];
+
+const DEFAULT_MAP: Readonly<MapState> = Object.freeze({
+  range: null,
+  sports: [],
+  band: 'all',
+  layers: ['heatmap', 'routes', 'sections', 'starts'] as Layer[],
+  needle: '',
+  selected: null,
+  chosen: [],
+  sort: null,
+  list: 'activities',
+  view: null,
+  colour: 'sport',
+  base: null,
+  since: null,
+  terrain: false,
+  until: null,
+  panel: true,
+});
 
 describe('what the viewport holds', () => {
   const viewport = [7.01, 46.01, 7.4, 46.4] as [number, number, number, number];

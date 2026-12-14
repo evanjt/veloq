@@ -23,6 +23,10 @@ import { useUploadPermissionStore } from '@/features/recording/stores/UploadPerm
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { hideNotice, NoticeHost, showNotice } from '@/shared/ui/Notice';
 
+jest.mock('@/features/recording/lib/recordingOwner', () =>
+  require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
+);
+
 jest.mock('@/shared/ui/haptics', () => ({
   selection: jest.fn(),
   light: jest.fn(),

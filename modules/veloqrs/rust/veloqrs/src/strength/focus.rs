@@ -328,8 +328,9 @@ mod tests {
     }
 
     #[test]
-    fn a_rest_with_no_planned_length_has_no_end() {
+    fn a_rest_set_to_off_has_no_end() {
         let mut s = session(vec![exercise(0, 2)]);
+        s.set_exercise_rest(0, Some(0)).unwrap();
         s.complete_set(0, 0, NOW).unwrap();
         s.start_rest(NOW);
         let focus = s.focus_state(WeightUnit::Kilogram);

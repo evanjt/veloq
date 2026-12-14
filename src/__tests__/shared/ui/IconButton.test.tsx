@@ -16,6 +16,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { IconButton, iconButtonSkin } from '@/shared/ui/IconButton';
 import { colors, darkColors, layout } from '@/theme';
+import { contrastRatio } from '@/__tests__/__shared__/contrast';
 
 jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: false }),
@@ -83,21 +84,6 @@ describe('IconButton', () => {
     expect(flatten(getByTestId('i').props.style).backgroundColor).toBe(colors.actionPrimary);
   });
 });
-
-function channels(hex: string): [number, number, number] {
-  const srgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-  const linear = srgb.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return [linear[0], linear[1], linear[2]];
-}
-
-function contrastRatio(a: string, b: string): number {
-  const lum = (hex: string) => {
-    const [r, g, b] = channels(hex);
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
 
 describe('iconButtonSkin', () => {
   vaultIt.each([

@@ -39,11 +39,11 @@ impl Relay for ToEngine {
 /// An hour's ride, long enough that two of them, stored uncompressed, are more
 /// than the channel holds unsent, starting at `start_unix`.
 fn ride_starting(start_unix: i64) -> Vec<u8> {
-    let mut ride = crate::fit_synthetic::outdoor_ride();
+    let mut ride = crate::fit::synthetic::outdoor_ride();
     ride.start_unix = start_unix;
     let template = ride.samples[0].clone();
     ride.samples = (0..3_600u32)
-        .map(|i| crate::fit_synthetic::Sample {
+        .map(|i| crate::fit::synthetic::Sample {
             at: i,
             position: Some((46.5 + f64::from(i) * 0.0001, 7.25 + f64::from(i) * 0.00005)),
             altitude: Some(500.0 + f64::from(i % 60) * 0.5),

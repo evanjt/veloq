@@ -196,13 +196,13 @@ impl StrengthSession {
 
     /// The readings as the FIT writer takes them, by seconds after the
     /// session's start. Empty before the session has a start.
-    pub fn fit_heart_rate(&self) -> Vec<crate::fit_strength::HeartRateSample> {
+    pub fn fit_heart_rate(&self) -> Vec<crate::fit::strength::HeartRateSample> {
         let Some(start) = self.started_at else {
             return Vec::new();
         };
         self.heart_rate
             .iter()
-            .map(|r| crate::fit_strength::HeartRateSample {
+            .map(|r| crate::fit::strength::HeartRateSample {
                 offset_secs: u32::try_from((r.at - start).max(0)).unwrap_or(u32::MAX),
                 bpm: r.bpm,
             })
@@ -212,8 +212,8 @@ impl StrengthSession {
     /// The session as the FIT writer takes it: done working sets (warm-ups stay in the
     /// session) and the rests between them in the order they happened, the readings, and
     /// the unit the athlete reads weights in.
-    pub fn fit_session(&self, unit: WeightUnit) -> crate::fit_strength::StrengthSession {
-        use crate::fit_strength::{SetKind, WrittenSet};
+    pub fn fit_session(&self, unit: WeightUnit) -> crate::fit::strength::StrengthSession {
+        use crate::fit::strength::{SetKind, WrittenSet};
         let start = self.started_at.unwrap_or(self.created_at);
         let offset = |at: i64| u32::try_from((at - start).max(0)).unwrap_or(u32::MAX);
         let mut sets: Vec<WrittenSet> = Vec::new();
@@ -250,7 +250,7 @@ impl StrengthSession {
             }
         }
         sets.sort_by_key(|s| s.start_offset_secs);
-        crate::fit_strength::StrengthSession {
+        crate::fit::strength::StrengthSession {
             start_unix: start,
             sets,
             heart_rate: self.fit_heart_rate(),

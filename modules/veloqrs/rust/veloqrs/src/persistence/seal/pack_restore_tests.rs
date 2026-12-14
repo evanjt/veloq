@@ -75,11 +75,9 @@ fn the_manifest_gives_the_ride_count_and_size_before_anything_is_fetched() {
     let total: u64 = offer
         .packs
         .iter()
-        .map(|pack| {
-            std::fs::metadata(dir.path().join(&pack.name))
-                .unwrap()
-                .len()
-        })
+        .map(|pack| pack.name.as_str())
+        .chain(offer.activity.iter().map(|object| object.name.as_str()))
+        .map(|name| std::fs::metadata(dir.path().join(name)).unwrap().len())
         .sum();
     assert_eq!(offer.bytes, total as f64);
     let months: Vec<&str> = offer.packs.iter().map(|p| p.month.as_str()).collect();
@@ -292,11 +290,11 @@ fn a_restored_original_gives_back_the_thresholds_its_file_carries() {
     let dir = tempfile::tempdir().unwrap();
     let source = engine();
     seed_imported_ride(&source, "src-file-aa");
-    let mut ride = crate::fit_synthetic::outdoor_ride();
-    ride.thresholds = Some(crate::fit_synthetic::Thresholds {
+    let mut ride = crate::fit::synthetic::outdoor_ride();
+    ride.thresholds = Some(crate::fit::synthetic::Thresholds {
         ftp: Some(240),
         threshold_hr: Some(171),
-        ..crate::fit_synthetic::Thresholds::default()
+        ..crate::fit::synthetic::Thresholds::default()
     });
     keep_original(
         &source.db,
@@ -338,13 +336,13 @@ fn a_file_held_beside_the_original_survives_a_pack_and_its_restore() {
     let dir = tempfile::tempdir().unwrap();
     let source = engine();
     seed_imported_ride(&source, "src-file-aa");
-    let mut indoor = crate::fit_synthetic::indoor_ride();
-    indoor.thresholds = Some(crate::fit_synthetic::Thresholds {
+    let mut indoor = crate::fit::synthetic::indoor_ride();
+    indoor.thresholds = Some(crate::fit::synthetic::Thresholds {
         ftp: Some(250),
         ..Default::default()
     });
     let first = indoor.to_fit();
-    let second = crate::fit_synthetic::outdoor_ride().to_fit();
+    let second = crate::fit::synthetic::outdoor_ride().to_fit();
     keep_fuller(&source.db, "src-file-aa", "import", "fit", &first, 1).unwrap();
     keep_fuller(&source.db, "src-file-aa", "garmin", "fit", &second, 2).unwrap();
     let sealing = cheap_sealing(b"1234");
@@ -399,7 +397,7 @@ fn a_pack_gives_back_an_original_to_a_ride_whose_rows_the_library_holds() {
         Some(packed.clone())
     );
 
-    let other = crate::fit_synthetic::outdoor_ride().to_fit();
+    let other = crate::fit::synthetic::outdoor_ride().to_fit();
     crate::persistence::originals::keep_original(
         &target.db,
         "src-file-aa",
@@ -617,7 +615,7 @@ fn a_pack_run_keeps_a_recordings_fit_as_the_rides_original() {
     let files = tempfile::tempdir().unwrap();
     let fit_path = files.path().join("recordings").join("rec-1.fit");
     std::fs::create_dir_all(fit_path.parent().unwrap()).unwrap();
-    let fit = crate::fit_synthetic::outdoor_ride().to_fit();
+    let fit = crate::fit::synthetic::outdoor_ride().to_fit();
     std::fs::write(&fit_path, &fit).unwrap();
     let source = engine();
     seed_imported_ride(&source, "rec-ride");
@@ -632,11 +630,18 @@ fn a_pack_run_keeps_a_recordings_fit_as_the_rides_original() {
         .db
         .execute(
             "INSERT INTO recordings (id, kind, fit_path, activity_type, name, start_time,
-                 duration_seconds, distance_meters, created_at, upload_status,
-                 engine_activity_id, engine_reconciled)
+                 duration_seconds, distance_meters, created_at, engine_activity_id)
              VALUES ('rec-1', 'fit', ?1, 'Ride', 'Dawn loop', 1700000000000, 60, 100,
-                 1700000000000, 'pending', 'rec-ride', 1)",
+                 1700000000000, 'rec-ride')",
             [fit_path.to_string_lossy().as_ref()],
+        )
+        .unwrap();
+    source
+        .db
+        .execute(
+            "INSERT INTO ride_uploads (activity_id, target, account_ref, state, linked)
+             VALUES ('rec-ride', 'intervals', '', 'pending', 1)",
+            [],
         )
         .unwrap();
     let sealing = cheap_sealing(b"1234");

@@ -91,7 +91,6 @@ import type {
   MapTerrainSpec,
 } from '@/features/maps/lib/htmlBuilders/mapSurface';
 import type { MapStyleType } from './mapStyles';
-import {} from '@/features/maps/lib/terrainSnapshotEvents';
 import { useReduceMotion } from '@/shared/ui/reduceMotion';
 import { MapWebViewHost } from './MapWebViewHost';
 import { Txt } from '@/shared/ui/Txt';

@@ -9,15 +9,12 @@
  */
 
 import { useMemo, useRef, useEffect, useState, useCallback } from 'react';
-import { normaliseBounds } from '@/shared/geo/polyline';
 import { startCenterFor } from '../lib/markerCentre';
 import type { ActivityBoundsItem } from '@/types';
 import type { MapSurfaceRef } from '@/features/maps/components/MapSurface';
 import { cameraMove } from '@/theme';
 import type { MapEdgeInset } from '@/features/maps/lib/activityCamera';
-import { openingClusterActivities } from '@/features/maps/lib/openingClusterActivities';
-import { densestClusterIndices } from '../lib/densestCluster';
-import type { LatLngShort } from '@/shared/geo/distance';
+import { openingFrame, type OpeningFrame } from '@/features/maps/lib/openingFrame';
 
 interface UseRegionalMapCameraOptions {
   activities: ActivityBoundsItem[];
@@ -36,24 +33,14 @@ interface UseRegionalMapCameraResult {
   markUserInteracted: () => void;
 }
 
-interface BoundsData {
-  targetBounds: { ne: [number, number]; sw: [number, number] };
-  center: [number, number];
-  /** True when the densest cluster's own bounds fit below zoom 3 */
-  worldSpanning: boolean;
-  /** The cluster's zoom, clamped to 5..9 (used when worldSpanning) */
-  clusterZoom: number;
-}
-
 export function useRegionalMapCamera({
   activities,
   surfaceRef,
   cameraRestored = false,
   overviewPadding,
 }: UseRegionalMapCameraOptions): UseRegionalMapCameraResult {
-  // Refs for zoom/center avoid re-renders during map gestures.
-  // State updates from regionDidChange cause React re-renders that disrupt
-  // MapLibre gesture handling on Android, causing camera snap-back.
+  // Refs for zoom and centre, so a region change during a gesture does not re-render the
+  // map screen: a render per frame of a pan costs frames the gesture needs.
   const currentZoomRef = useRef(10);
   const currentCenterRef = useRef<[number, number] | null>(null);
 
@@ -64,7 +51,6 @@ export function useRegionalMapCamera({
   // on the signatures load. It used to: every marker was uploaded once on its
   // bounds centre and again when the signatures arrived and moved it, which is
   // two N-point uploads and two Supercluster index builds per mount.
-  // This avoids calling getBoundsCenter() (which does format detection) during render
   const activityCenters = useMemo(() => {
     const centers: Record<string, [number, number]> = {};
 
@@ -75,7 +61,7 @@ export function useRegionalMapCamera({
     return centers;
   }, [activities]);
 
-  const initialBoundsRef = useRef<BoundsData | null>(null);
+  const initialBoundsRef = useRef<OpeningFrame | null>(null);
 
   // Interaction tracking refs for auto-reposition logic
   const settledAfterInitialRef = useRef(false); // true after first handleRegionDidChange fires (sync check)
@@ -86,72 +72,6 @@ export function useRegionalMapCamera({
   // repositioning, keeping programmaticMoveRef=true indefinitely and blocking user interaction.
   const hasAutoRepositionedRef = useRef(cameraRestored);
 
-  // Calculate bounds from activities for initial camera position.
-  // When activities span multiple regions, finds the densest cluster
-  // (where most activities are) rather than zooming out to fit everything.
-  const calculateBoundsAndCenter = useCallback(
-    (activityList: ActivityBoundsItem[]): BoundsData | null => {
-      if (activityList.length === 0) return null;
-
-      // Compute center of each activity
-      const framed = openingClusterActivities(activityList);
-      const centers: LatLngShort[] = [];
-      for (const activity of framed) {
-        const n = normaliseBounds(activity.bounds);
-        centers.push({
-          lat: (n.minLat + n.maxLat) / 2,
-          lng: (n.minLng + n.maxLng) / 2,
-        });
-      }
-
-      // Where most of the activities are, found by binning rather than by
-      // comparing every activity with every other. That pairwise pass was 240k
-      // iterations at 490 activities and ran again on every filter chip tap.
-      const clusterActivities: ActivityBoundsItem[] = densestClusterIndices(centers).flatMap(
-        (i) => {
-          const activity = framed[i];
-          return activity ? [activity] : [];
-        }
-      );
-
-      // Compute bounds from the cluster (or all activities if they're all in one cluster)
-      let minLat = Infinity,
-        maxLat = -Infinity;
-      let minLng = Infinity,
-        maxLng = -Infinity;
-      for (const activity of clusterActivities) {
-        const n = normaliseBounds(activity.bounds);
-        minLat = Math.min(minLat, n.minLat);
-        maxLat = Math.max(maxLat, n.maxLat);
-        minLng = Math.min(minLng, n.minLng);
-        maxLng = Math.max(maxLng, n.maxLng);
-      }
-
-      const centerLng = (minLng + maxLng) / 2;
-      const centerLat = (minLat + maxLat) / 2;
-
-      const latSpan = maxLat - minLat;
-      const lngSpan = maxLng - minLng;
-      const latZoom = Math.log2(180 / (latSpan || 1)) - 0.5;
-      const lngZoom = Math.log2(360 / (lngSpan || 1)) - 0.5;
-      const zoomLevel = Math.max(1, Math.min(latZoom, lngZoom));
-
-      // World-spanning if even the cluster is huge (unlikely but possible)
-      const worldSpanning = zoomLevel < 3;
-
-      return {
-        targetBounds: {
-          ne: [maxLng, maxLat] as [number, number],
-          sw: [minLng, minLat] as [number, number],
-        },
-        center: [centerLng, centerLat] as [number, number],
-        worldSpanning,
-        clusterZoom: Math.max(5, Math.min(9, zoomLevel)),
-      };
-    },
-    []
-  );
-
   // The bounds, once, from the first activities this hook is given anything in.
   //
   // Keyed on whether there are any rather than on the list, so a background
@@ -161,10 +81,10 @@ export function useRegionalMapCamera({
   // mid-sync either.
   const hasActivities = activities.length > 0;
   const initialBounds = useMemo(
-    () => (hasActivities ? calculateBoundsAndCenter(activities) : null),
+    () => (hasActivities ? openingFrame(activities) : null),
     // `activities` is deliberately not a dep. See above.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- New activities do not move the initial camera.
-    [hasActivities, calculateBoundsAndCenter]
+    [hasActivities]
   );
 
   // The same value where a callback or an effect can read it, which is the only
@@ -193,7 +113,7 @@ export function useRegionalMapCamera({
 
   /** Apply the computed camera position - fit all activities with padding. */
   const applyPosition = useCallback(
-    (data: BoundsData) => {
+    (data: OpeningFrame) => {
       if (!surfaceRef.current) return;
       // A fit that clears the sheet needs the map's size. Until it has one, the
       // camera stays put and the fallback effect below runs the fit once it arrives.

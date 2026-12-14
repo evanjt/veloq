@@ -10,7 +10,8 @@
 
 use std::path::PathBuf;
 use tempfile::TempDir;
-use veloqrs::fit::{FitExerciseSet, parse_fit_strength_sets};
+use veloqrs::fit::FitExerciseSet;
+use veloqrs::fit::parse::parse_fit_strength_sets;
 use veloqrs::{ActivityMetrics, FitOutcome, PersistentEngine};
 
 #[test]

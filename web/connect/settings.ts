@@ -482,3 +482,15 @@ export const preferenceNameKey = (value: string): ParseKeys | null =>
 
 /** The key of a summary card metric's name, or null for one the page has no word for. */
 export const metricNameKey = (metric: string): ParseKeys | null => METRIC_NAMES[metric] ?? null;
+
+/** The settings the page shows, in the order the phone's settings list has them. */
+export const SETTING_LABELS: readonly (readonly [key: string, label: ParseKeys])[] = [
+  ['veloq-theme-preference', 'connectPage.settings.values.theme'],
+  ['veloq-language-preference', 'connectPage.settings.values.language'],
+  ['veloq-unit-preference', 'connectPage.settings.values.units'],
+  ['veloq-primary-sport', 'connectPage.settings.values.primarySport'],
+  ['veloq-wellness-smoothing', 'connectPage.settings.values.wellnessSmoothing'],
+  ['veloq-route-settings', 'connectPage.settings.values.routes'],
+  ['veloq-recording-preferences', 'connectPage.settings.values.recording'],
+  ['veloq-experimental', 'connectPage.settings.values.experimental'],
+];

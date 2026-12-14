@@ -43,12 +43,12 @@ pub(crate) fn week_trends(
         return (None, None);
     }
     (
-        crate::trend_table::glyph(
+        crate::stats::trend_table::glyph(
             "weekHours",
             Some(week_hours(current)),
             Some(week_hours(previous)),
         ),
-        crate::trend_table::glyph(
+        crate::stats::trend_table::glyph(
             "weekCount",
             Some(f64::from(current.count)),
             Some(f64::from(previous.count)),
@@ -70,7 +70,7 @@ pub(crate) fn stat_trend(
     if !(previous.is_finite() && previous > 0.0 && current.is_finite()) {
         return None;
     }
-    let glyph = crate::trend_table::glyph(metric, Some(printed.0), Some(printed.1))?;
+    let glyph = crate::stats::trend_table::glyph(metric, Some(printed.0), Some(printed.1))?;
     let change = (current - previous) / previous * 100.0;
     let whole_percent = change.abs().round() as u32;
     let percent = (glyph != "→" && whole_percent > 0).then_some(whole_percent);
@@ -274,12 +274,8 @@ pub(crate) fn with_pace_text(
     is_swim: bool,
 ) -> Vec<crate::FfiSeriesPoint> {
     for p in &mut points {
-        p.metric_text = Some(crate::widget_snapshot::format_sport_pace(
-            p.value, is_swim, true,
-        ));
-        p.imperial_text = Some(crate::widget_snapshot::format_sport_pace(
-            p.value, is_swim, false,
-        ));
+        p.metric_text = Some(crate::units::format_sport_pace(p.value, is_swim, true));
+        p.imperial_text = Some(crate::units::format_sport_pace(p.value, is_swim, false));
     }
     points
 }

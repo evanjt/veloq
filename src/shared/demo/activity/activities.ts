@@ -293,8 +293,6 @@ function generateActivities(): ApiActivity[] {
     Run: [5],
   };
 
-  let ctl = 30;
-  let atl = 30;
   let lastRoute: string | null = null;
 
   const swissIndices = [0, 1, 2, 3, 11, 12];
@@ -357,8 +355,7 @@ function generateActivities(): ApiActivity[] {
     rng: () => number
   ) {
     const fitnessRatio = ctx.ftpWatts / 250;
-    const tsbEffect = ctl - atl > 10 ? 1.03 : atl - ctl > 10 ? 0.96 : 1.0;
-    const perf = fitnessRatio * ctx.formFactor * tsbEffect * (0.97 + rng() * 0.06);
+    const perf = fitnessRatio * ctx.formFactor * (0.97 + rng() * 0.06);
 
     const sessionVolume: Record<SessionType, number> = {
       endurance: 1.0,
@@ -389,9 +386,6 @@ function generateActivities(): ApiActivity[] {
     const tss = template.watts
       ? Math.round((movingTime / 3600) * Math.pow(intensity * ctx.formFactor, 2) * 100)
       : Math.round(template.tss * vol * ctx.formFactor);
-
-    atl = atl + (tss - atl) / 7;
-    ctl = ctl + (tss - ctl) / 42;
 
     const baseHr =
       template.hr * (session === 'recovery' ? 0.85 : session === 'interval' ? 1.08 : 1.0);
@@ -439,8 +433,6 @@ function generateActivities(): ApiActivity[] {
       icu_training_load: tss,
       icu_intensity: avgWatts ? Math.round((avgWatts / ctx.ftpWatts) * 100) : null,
       icu_ftp: ctx.ftpWatts,
-      icu_atl: Math.round(atl * 10) / 10,
-      icu_ctl: Math.round(ctl * 10) / 10,
       icu_hr_zones: [130, 145, 160, 170, 180, 190],
       icu_power_zones: [55, 75, 90, 105, 120, 150, 999],
       icu_zone_times: zoneTimes,
@@ -464,16 +456,12 @@ function generateActivities(): ApiActivity[] {
 
     if (ctx.isLifeGap || ctx.isIllness) {
       if (dayRandom() < ctx.restDayProbability) {
-        atl = atl + (0 - atl) / 7;
-        ctl = ctl + (0 - ctl) / 42;
         continue;
       }
     }
 
     const spontaneousRest = dayRandom() < ctx.restDayProbability;
     if (spontaneousRest) {
-      atl = atl + (0 - atl) / 7;
-      ctl = ctl + (0 - ctl) / 42;
       continue;
     }
 
@@ -593,8 +581,6 @@ function generateActivities(): ApiActivity[] {
       icu_training_load: stressTemplate.tss,
       icu_intensity: null,
       icu_ftp: ctx.ftpWatts,
-      icu_atl: Math.round(atl * 10) / 10,
-      icu_ctl: Math.round(ctl * 10) / 10,
       icu_hr_zones: [130, 145, 160, 170, 180, 190],
       icu_power_zones: [55, 75, 90, 105, 120, 150, 999],
       icu_zone_times: null,
@@ -618,9 +604,6 @@ function generateWellness(): ApiWellness[] {
   const wellness: ApiWellness[] = [];
   const referenceDate = getDemoReferenceDate();
 
-  let ctl = 30;
-  let atl = 30;
-
   for (let daysAgo = 365; daysAgo >= 0; daysAgo--) {
     const date = addLocalDays(referenceDate, -daysAgo);
     const dateStr = formatLocalDate(date);
@@ -634,12 +617,13 @@ function generateWellness(): ApiWellness[] {
           ctx.targetCTL * ctx.volumeMultiplier * ctx.intensityMultiplier * (0.8 + rng() * 0.4)
         );
 
-    atl = atl + (dailyTss - atl) / 7;
-    ctl = ctl + (dailyTss - ctl) / 42;
+    // Stand-in for recent load, from the day's plan rather than a fold: the figures the
+    // engine folds from ride loads are not written here.
+    const recentLoad = ctx.targetCTL * ctx.volumeMultiplier * ctx.intensityMultiplier;
 
     const fitnessBonus = Math.max(0, (ctx.ftpWatts - 235) / 30) * 4;
-    const acuteLoadStress = (atl / 50) * 8;
-    const tsbBoost = Math.max(0, (ctl - atl) / 20) * 3;
+    const acuteLoadStress = (recentLoad / 50) * 8;
+    const tsbBoost = Math.max(0, (ctx.targetCTL - recentLoad) / 20) * 3;
     const illnessHit = ctx.isIllness ? 12 : 0;
 
     const baseHrv = 52;
@@ -663,7 +647,7 @@ function generateWellness(): ApiWellness[] {
     const offseasonGain = daysAgo > 330 ? (daysAgo - 330) * 0.015 : 0;
     const weight = 77 - trainingWeightLoss + peakRebound + offseasonGain + (rng() - 0.5) * 0.8;
 
-    const overreaching = Math.max(0, atl - ctl - 10);
+    const overreaching = Math.max(0, recentLoad - ctx.targetCTL - 10);
     const baseSleep = 7.5;
     const sleepHours =
       baseSleep +
@@ -675,9 +659,6 @@ function generateWellness(): ApiWellness[] {
 
     wellness.push({
       id: dateStr,
-      ctl: Math.round(ctl * 10) / 10,
-      atl: Math.round(atl * 10) / 10,
-      rampRate: Math.round((ctl - (wellness[wellness.length - 1]?.ctl || ctl)) * 100) / 100,
       ctlLoad: Math.round(dailyTss),
       atlLoad: Math.round(dailyTss),
       sportInfo: [

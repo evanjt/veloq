@@ -57,7 +57,7 @@ fn a_splice_from_the_library_before_a_restore_writes_nothing() {
 /// card drawn from its preview line holds the flat fallback until told.
 #[test]
 fn a_same_length_splice_announces_the_track() {
-    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::observer::{recorder::Recorder, set_observer};
     let _serial = serial_global_state();
     let _dir = seeded_global_engine();
     let recorder = Recorder::new();
@@ -89,7 +89,7 @@ fn a_same_length_splice_announces_the_track() {
 /// Expected behaviour: it is announced like any other replaced track.
 #[test]
 fn a_same_length_wide_answer_announces_the_track() {
-    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::observer::{recorder::Recorder, set_observer};
     let _serial = serial_global_state();
     let _dir = seeded_global_engine();
     let recorder = Recorder::new();
@@ -325,14 +325,14 @@ fn an_unclaimed_recut_keeps_another_starts_detect_claim() {
     *SECTION_DETECTION_HANDLE.lock_recover() = Some(handle);
     slot.mark_installed(install);
     assert!(!slot.detect_claimed(), "the re-cut does not claim the key");
-    assert!(crate::objects::detection::claim_detect_for(install).is_ok());
+    assert!(crate::persistence::sections::detection_slot::claim_detect_for(install).is_ok());
     slot.mark_worker_finished();
 
     assert!(
-        crate::objects::detection::claim_detect_for(install).is_err(),
+        crate::persistence::sections::detection_slot::claim_detect_for(install).is_err(),
         "the re-cut did not own the other start's detect key"
     );
-    crate::objects::detection::settle_detect_for(
+    crate::persistence::sections::detection_slot::settle_detect_for(
         install,
         crate::persistence::attempts::Release::Done,
     );
@@ -345,8 +345,8 @@ fn a_busy_refusal_during_an_unclaimed_recut_keeps_the_failure_ladder() {
     let _tmp = seeded_global_engine();
     clear_detection_handle();
     let install = engine_install();
-    assert!(crate::objects::detection::claim_detect_for(install).is_ok());
-    crate::objects::detection::settle_detect_for(
+    assert!(crate::persistence::sections::detection_slot::claim_detect_for(install).is_ok());
+    crate::persistence::sections::detection_slot::settle_detect_for(
         install,
         crate::persistence::attempts::Release::failed(
             FfiStartOutcome::Failed,
@@ -357,7 +357,10 @@ fn a_busy_refusal_during_an_unclaimed_recut_keeps_the_failure_ladder() {
     with_persistent_engine_for(install, |engine| {
         engine.db.execute(
             "UPDATE job_attempts SET last_attempt_at = ? WHERE key = ?",
-            rusqlite::params![earlier, crate::objects::detection::detect_key().as_str(),],
+            rusqlite::params![
+                earlier,
+                crate::persistence::sections::detection_slot::detect_key().as_str(),
+            ],
         )
     })
     .expect("engine")
@@ -372,7 +375,7 @@ fn a_busy_refusal_during_an_unclaimed_recut_keeps_the_failure_ladder() {
     let (attempts, failed_at) = with_persistent_engine_for(install, |engine| {
         engine.db.query_row(
             "SELECT attempts, last_attempt_at FROM job_attempts WHERE key = ?",
-            [crate::objects::detection::detect_key().as_str()],
+            [crate::persistence::sections::detection_slot::detect_key().as_str()],
             |row| Ok((row.get::<_, u32>(0)?, row.get::<_, i64>(1)?)),
         )
     })
@@ -384,12 +387,12 @@ fn a_busy_refusal_during_an_unclaimed_recut_keeps_the_failure_ladder() {
         "the busy refusal does not restart backoff"
     );
     assert!(
-        crate::objects::detection::claim_detect_for(install).is_ok(),
+        crate::persistence::sections::detection_slot::claim_detect_for(install).is_ok(),
         "the earlier backoff already elapsed"
     );
 
     slot.mark_worker_finished();
-    crate::objects::detection::settle_detect_for(
+    crate::persistence::sections::detection_slot::settle_detect_for(
         install,
         crate::persistence::attempts::Release::Done,
     );
@@ -713,6 +716,7 @@ fn seed_track(engine: &PersistentEngine, id: &str, with_activity: bool, state: u
             params![id, i64::from(state)],
         )
         .expect("track row inserts");
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
 }
 
 /// A drained queue still has to read as drained, or the backfill would
@@ -735,7 +739,7 @@ fn a_drained_queue_still_reads_as_zero() {
 /// the upstream id, never under the local key.
 mod local_keys {
     use super::*;
-    use crate::governor::{AuthMethod, Governor, NoopPolicy};
+    use crate::net::governor::{AuthMethod, Governor, NoopPolicy};
     use crate::persistence::with_persistent_engine;
     use httpmock::prelude::*;
     use std::sync::Arc;
@@ -748,7 +752,7 @@ mod local_keys {
 
     fn engine_with_recorded_ride() -> TempDir {
         let tmp = init_global_engine("elevation_local_keys.db");
-        crate::objects::sync::set_credentials_from_native("api_key", "secret", "1")
+        crate::net::sync::set_credentials_from_native("api_key", "secret", "1")
             .expect("test credential");
         with_persistent_engine(|engine| {
             for (id, seed) in [("i1", 0.0), ("local-ab12", 0.05)] {
@@ -759,6 +763,7 @@ mod local_keys {
                     .add_activity(id.to_string(), track, "Ride".into())
                     .expect("add activity");
             }
+            crate::persistence::ride_sources::hold_stored_rides(&engine.db);
         })
         .expect("engine");
         tmp
@@ -858,7 +863,7 @@ mod local_keys {
 /// records nothing.
 mod last_run {
     use super::*;
-    use crate::governor::{AuthMethod, Governor, NoopPolicy};
+    use crate::net::governor::{AuthMethod, Governor, NoopPolicy};
     use crate::persistence::with_persistent_engine;
     use httpmock::prelude::*;
     use std::sync::Arc;
@@ -871,7 +876,7 @@ mod last_run {
 
     fn engine_with(ids: &[&str]) -> TempDir {
         let tmp = init_global_engine("elevation_last_run.db");
-        crate::objects::sync::set_credentials_from_native("api_key", "secret", "1")
+        crate::net::sync::set_credentials_from_native("api_key", "secret", "1")
             .expect("test credential");
         with_persistent_engine(|engine| {
             for (n, id) in ids.iter().enumerate() {
@@ -883,6 +888,7 @@ mod last_run {
                     .add_activity(id.to_string(), track, "Ride".into())
                     .expect("add activity");
             }
+            crate::persistence::ride_sources::hold_stored_rides(&engine.db);
         })
         .expect("engine");
         tmp
@@ -952,7 +958,7 @@ mod last_run {
 /// one pass and the queue holds only the track the outage touched.
 mod answered_empty {
     use super::*;
-    use crate::governor::{AuthMethod, Governor, NoopPolicy};
+    use crate::net::governor::{AuthMethod, Governor, NoopPolicy};
     use crate::persistence::{ELEVATION_STATE_UNKNOWN, with_persistent_engine};
     use httpmock::prelude::*;
     use std::sync::Arc;
@@ -963,7 +969,7 @@ mod answered_empty {
     fn one_pass_drains_every_track_upstream_answered_for() {
         let _serial = serial_global_state();
         let _tmp = init_global_engine("elevation_answered_empty.db");
-        crate::objects::sync::set_credentials_from_native("api_key", "secret", "1")
+        crate::net::sync::set_credentials_from_native("api_key", "secret", "1")
             .expect("test credential");
         with_persistent_engine(|engine| {
             for (n, id) in ["e1", "e2", "e3"].iter().enumerate() {
@@ -975,6 +981,7 @@ mod answered_empty {
                     .add_activity(id.to_string(), track, "Ride".into())
                     .expect("add activity");
             }
+            crate::persistence::ride_sources::hold_stored_rides(&engine.db);
         })
         .expect("engine");
         let server = MockServer::start();
@@ -1031,7 +1038,9 @@ mod answered_empty {
 /// equal to the deferral's own, and any later phase clears that time.
 mod waiting {
     use super::*;
-    use crate::governor::{Allowance, AuthMethod, Budget, Governor, NoopPolicy, SYNC_ALLOWANCE};
+    use crate::net::governor::{
+        Allowance, AuthMethod, Budget, Governor, NoopPolicy, SYNC_ALLOWANCE,
+    };
     use crate::persistence::with_persistent_engine;
     use httpmock::prelude::*;
     use std::sync::Arc;
@@ -1059,40 +1068,9 @@ mod waiting {
         )
     }
 
-    /// Scenario: the backfill's day share is spent and no refusal was
-    /// received, so there is no cooldown.
-    /// Expected behaviour: the ladder holds until the share resets.
-    #[test]
-    fn the_ladder_holds_until_the_day_share_resets() {
-        let day = Allowance {
-            per_fifteen_minutes: None,
-            per_day: Some(2),
-        };
-        let gov = Governor::new(1000, Box::new(NoopPolicy))
-            .with_clock(noon)
-            .with_budget(
-                Budget::with_allowances(day, SYNC_ALLOWANCE, 0),
-                None,
-                || 0.0,
-            );
-        let now = noon();
-        assert_eq!(ladder_hold_left(&gov, now), None, "nothing held yet");
-        for _ in 0..2 {
-            assert_eq!(
-                gov.admit(crate::governor::Intent::Backfill, now),
-                crate::governor::Admission::Admitted
-            );
-        }
-        let until = gov
-            .deferred_until(crate::governor::Intent::Backfill, now)
-            .expect("the share is spent");
-        assert_eq!(ladder_hold_left(&gov, now), (until - now).to_std().ok());
-        assert_eq!(ladder_hold_left(&gov, until), None, "released at the reset");
-    }
-
     fn engine_with(ids: &[&str]) -> TempDir {
         let tmp = init_global_engine("elevation_waiting.db");
-        crate::objects::sync::set_credentials_from_native("api_key", "secret", "1")
+        crate::net::sync::set_credentials_from_native("api_key", "secret", "1")
             .expect("test credential");
         with_persistent_engine(|engine| {
             for (n, id) in ids.iter().enumerate() {
@@ -1104,6 +1082,7 @@ mod waiting {
                     .add_activity(id.to_string(), track, "Ride".into())
                     .expect("add activity");
             }
+            crate::persistence::ride_sources::hold_stored_rides(&engine.db);
         })
         .expect("engine");
         tmp
@@ -1136,7 +1115,7 @@ mod waiting {
         run_elevation_backfill(&transport, "1");
 
         let deferred_until = governor
-            .deferred_until(crate::governor::Intent::Backfill, noon())
+            .deferred_until(crate::net::governor::Intent::Backfill, noon())
             .expect("the allowance is spent");
         let progress = backfill_progress();
         assert_eq!(progress.phase, BACKFILL_PHASE_WAITING);
@@ -1163,7 +1142,7 @@ mod waiting {
 /// could ever answer for them.
 mod demo_keys {
     use super::*;
-    use crate::governor::{AuthMethod, Governor, NoopPolicy};
+    use crate::net::governor::{AuthMethod, Governor, NoopPolicy};
     use crate::persistence::with_persistent_engine;
     use httpmock::prelude::*;
     use std::sync::Arc;
@@ -1181,6 +1160,7 @@ mod demo_keys {
                     .add_activity(id.to_string(), track, "Ride".into())
                     .expect("add activity");
             }
+            crate::persistence::ride_sources::hold_stored_rides(&engine.db);
         })
         .expect("engine");
         tmp
@@ -1222,7 +1202,7 @@ mod demo_keys {
     fn a_demo_track_is_never_asked_for_beside_a_synced_one() {
         let _serial = serial_global_state();
         let _tmp = engine_with(&["i1", "demo-test-0"]);
-        crate::objects::sync::set_credentials_from_native("api_key", "secret", "1")
+        crate::net::sync::set_credentials_from_native("api_key", "secret", "1")
             .expect("test credential");
         let server = MockServer::start();
         let demo = server.mock(|when, then| {
@@ -1270,6 +1250,7 @@ mod failing_beside_answered {
                     .add_activity(id.to_string(), track, "Ride".into())
                     .expect("add activity");
             }
+            crate::persistence::ride_sources::hold_stored_rides(&engine.db);
         })
         .expect("engine");
         tmp
@@ -1523,7 +1504,7 @@ mod offline {
 
         assert_eq!(asked, BATCH);
         assert!(
-            matches!(walk.stopped, Some(Stopped::Refused { until: Some(u) }) if u == until),
+            matches!(walk.stopped, Some(Stopped::Refused { until: Some(u), .. }) if u == until),
             "the walk did not stop on the refusal"
         );
         assert!(walk.refused.is_empty(), "a refused track was re-asked");
@@ -1560,7 +1541,7 @@ mod offline {
 
         assert!(matches!(
             walk.stopped,
-            Some(Stopped::Refused { until: None })
+            Some(Stopped::Refused { until: None, .. })
         ));
         assert_eq!(walk.outcome.unavailable, 5);
         assert_eq!(walk.unasked.len(), 2 * BATCH - 5);
@@ -1614,6 +1595,37 @@ mod offline {
 
         assert!(matches!(walk.stopped, Some(Stopped::Unauthorized)));
         assert_eq!(walk.unasked.len(), BATCH, "the batch is still owed");
+    }
+
+    /// Scenario: one track of a batch is answered and another comes back
+    /// 401 on the first ask.
+    ///
+    /// Expected behaviour: the answered track is settled as it is when the
+    /// whole-track ask is rejected, and only the rest is still owed.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_401_on_the_first_ask_keeps_the_tracks_answered_beside_it() {
+        let _serial = serial_global_state();
+        connectivity::reset();
+
+        let full = queue(BATCH);
+        let answered_id = full[0].0.clone();
+        let walk = drain_queue_with(engine_install(), &full, true, |ids, _ask| {
+            ids.iter()
+                .map(|id| {
+                    if *id == answered_id {
+                        (id.clone(), Fetched::NoAltitude)
+                    } else {
+                        (id.clone(), Fetched::Failed(NetError::Unauthorized))
+                    }
+                })
+                .collect()
+        });
+
+        assert!(matches!(walk.stopped, Some(Stopped::Unauthorized)));
+        assert_eq!(walk.outcome.unavailable, 1);
+        assert_eq!(walk.unasked.len(), BATCH - 1);
+        assert!(walk.unasked.iter().all(|(id, _)| *id != answered_id));
     }
 
     /// Scenario: a restore installs another library while a walk is part
@@ -1894,7 +1906,7 @@ mod offline {
         let _serial = serial_global_state();
         let _tmp = seeded_global_engine();
         connectivity::reset();
-        let _creds = crate::objects::test_credentials();
+        let _creds = crate::net::sync::test_credentials();
 
         connectivity::set_online(false);
         assert!(
@@ -1939,7 +1951,7 @@ mod offline {
         let _serial = serial_global_state();
         let _tmp = seeded_global_engine();
         connectivity::reset();
-        let _creds = crate::objects::test_credentials();
+        let _creds = crate::net::sync::test_credentials();
 
         assert!(start_elevation_backfill().started());
         assert!(
@@ -1964,12 +1976,12 @@ mod offline {
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_engine_starts_an_owed_backfill_itself() {
-        use crate::objects::FfiStartOutcome;
+        use crate::persistence::start::FfiStartOutcome;
 
         let _serial = serial_global_state();
         let _tmp = seeded_global_engine();
         connectivity::reset();
-        let _creds = crate::objects::test_credentials();
+        let _creds = crate::net::sync::test_credentials();
 
         assert_eq!(start_owed_work(), FfiStartOutcome::Started);
         assert!(BACKFILL.running.load(Ordering::SeqCst));
@@ -1982,12 +1994,12 @@ mod offline {
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_engine_starts_nothing_for_an_empty_queue() {
-        use crate::objects::FfiStartOutcome;
+        use crate::persistence::start::FfiStartOutcome;
 
         let _serial = serial_global_state();
         let _tmp = init_global_engine("no_elevation_owed_launch.db");
         connectivity::reset();
-        let _creds = crate::objects::test_credentials();
+        let _creds = crate::net::sync::test_credentials();
 
         assert_eq!(start_owed_work(), FfiStartOutcome::NotOwed);
         assert!(!BACKFILL.running.load(Ordering::SeqCst));
@@ -1996,12 +2008,12 @@ mod offline {
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_engine_starts_nothing_with_route_matching_off() {
-        use crate::objects::FfiStartOutcome;
+        use crate::persistence::start::FfiStartOutcome;
 
         let _serial = serial_global_state();
         let _tmp = seeded_global_engine();
         connectivity::reset();
-        let _creds = crate::objects::test_credentials();
+        let _creds = crate::net::sync::test_credentials();
         with_persistent_engine(|e| e.set_detection_enabled(false))
             .expect("engine")
             .expect("switch");
@@ -2074,13 +2086,13 @@ mod offline {
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_engine_starts_no_cutover_with_route_matching_off() {
-        use crate::objects::FfiStartOutcome;
+        use crate::persistence::start::FfiStartOutcome;
 
         let _serial = serial_global_state();
         let _tmp = seeded_global_engine();
         connectivity::reset();
         clear_detection_handle();
-        let _creds = crate::objects::test_credentials();
+        let _creds = crate::net::sync::test_credentials();
         owe_the_cutover_with_an_empty_elevation_queue();
         with_persistent_engine(|e| e.set_detection_enabled(false))
             .expect("engine")
@@ -2146,14 +2158,14 @@ mod offline {
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_refused_pass_still_starts_a_cutover_whose_slice_is_decided() {
-        use crate::objects::FfiStartOutcome;
+        use crate::persistence::start::FfiStartOutcome;
 
         for refusal in ["offline", "paused"] {
             let _serial = serial_global_state();
             let _tmp = seeded_global_engine();
             connectivity::reset();
             clear_detection_handle();
-            let _creds = crate::objects::test_credentials();
+            let _creds = crate::net::sync::test_credentials();
             owe_the_cutover_with_a_decided_slice_and_an_older_queue();
             let expected = if refusal == "offline" {
                 connectivity::set_online(false);
@@ -2201,7 +2213,7 @@ mod offline {
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_engine_starts_nothing_without_a_credential() {
-        use crate::objects::FfiStartOutcome;
+        use crate::persistence::start::FfiStartOutcome;
 
         let _serial = serial_global_state();
         let _tmp = seeded_global_engine();
@@ -2221,13 +2233,13 @@ mod offline {
         let _tmp = seeded_global_engine();
         connectivity::reset();
 
-        crate::objects::sync::give_credentials("api_key", "secret".into(), "1".into())
+        crate::net::sync::give_credentials("api_key", "secret".into(), "1".into())
             .expect("credential");
         assert!(BACKFILL.running.load(Ordering::SeqCst));
 
         drain_backfill();
         drain_detection();
-        crate::objects::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
         assert!(!detection_suspended());
     }
 
@@ -2240,7 +2252,7 @@ mod offline {
         let _serial = serial_global_state();
         let _tmp = seeded_global_engine();
         connectivity::reset();
-        let _creds = crate::objects::test_credentials();
+        let _creds = crate::net::sync::test_credentials();
         let path = _tmp.path().join("detection.db");
         crate::persistence::close_for_restore();
         assert!(!BACKFILL.running.load(Ordering::SeqCst));
@@ -2266,7 +2278,7 @@ mod offline {
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_refusal_names_its_reason() {
-        use crate::objects::FfiStartOutcome;
+        use crate::persistence::start::FfiStartOutcome;
 
         let _serial = serial_global_state();
         let _tmp = seeded_global_engine();
@@ -2280,7 +2292,7 @@ mod offline {
             "waiting does not produce a sign-in"
         );
 
-        let _creds = crate::objects::test_credentials();
+        let _creds = crate::net::sync::test_credentials();
 
         connectivity::set_online(false);
         let offline = start_elevation_backfill();
@@ -2311,7 +2323,7 @@ mod offline {
         let _tmp = seeded_global_engine();
         connectivity::reset();
         reset_pause();
-        let _creds = crate::objects::test_credentials();
+        let _creds = crate::net::sync::test_credentials();
 
         with_persistent_engine(|engine| engine.set_detection_enabled(false))
             .expect("engine")
@@ -2380,13 +2392,13 @@ mod offline {
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_empty_queue_is_a_success() {
-        use crate::objects::FfiStartOutcome;
+        use crate::persistence::start::FfiStartOutcome;
 
         let _serial = serial_global_state();
         let _tmp = init_global_engine("no_elevation_owed.db");
         connectivity::reset();
         reset_pause();
-        let _creds = crate::objects::test_credentials();
+        let _creds = crate::net::sync::test_credentials();
 
         let outcome = start_elevation_backfill();
         assert_eq!(outcome, FfiStartOutcome::NotOwed);

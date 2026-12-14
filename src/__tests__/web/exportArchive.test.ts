@@ -14,13 +14,8 @@ import {
   refusalOf,
 } from '../../../web/connect/exportBuilder';
 import { parse } from '../../../web/connect/router';
-import {
-  Replies,
-  FRAME_BYTES,
-  PAGE_MIN_PROTOCOL,
-  PAGE_PROTOCOL,
-  PHONE_LOCKED,
-} from '../../../web/connect/link';
+import { Replies, FRAME_BYTES, PAGE_MIN_PROTOCOL, PAGE_PROTOCOL } from '../../../web/connect/link';
+import { PHONE_LOCKED } from '../../../web/connect/notices';
 import * as copyModule from '../../../web/connect/copy';
 import { createSession, type Session } from '../../../web/connect/session';
 import * as syncModule from '../../../web/connect/sync';

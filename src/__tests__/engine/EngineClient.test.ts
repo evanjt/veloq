@@ -353,7 +353,6 @@ const READS: [string, (client: EngineClient) => unknown][] = [
       bindDelegates(c, launchDelegates).launchData({
         routeWord: 'Trail',
         sectionWord: 'Stretch',
-        athleteId: null,
         heatmapEnabled: false,
       }),
   ],
@@ -1235,13 +1234,13 @@ describe('EngineClient', () => {
           expect(mockCreate).toHaveBeenLastCalledWith(DB);
         });
 
-        it('lands the identity write that follows a clear', async () => {
+        it('lands the demo marker write that follows a clear', async () => {
           const client = openClient();
 
           await client.clear();
-          bindDelegates(client, settingsDelegates).setSetting('__athlete_id', 'a-99');
+          bindDelegates(client, settingsDelegates).setSetting('__demo_library', '1');
 
-          expect(bindDelegates(client, settingsDelegates).getSetting('__athlete_id')).toBe('a-99');
+          expect(bindDelegates(client, settingsDelegates).getSetting('__demo_library')).toBe('1');
         });
 
         /**
@@ -1297,7 +1296,7 @@ describe('EngineClient', () => {
 
           expect(client.isInitialized()).toBe(false);
           expect(
-            bindDelegates(client, settingsDelegates).getSetting('__athlete_id')
+            bindDelegates(client, settingsDelegates).getSetting('__library_id')
           ).toBeUndefined();
         });
 
@@ -2284,7 +2283,7 @@ vaultDescribe('engineTimedPlace', () => {
         engine: { launchData: () => stats },
         timed: EngineClient.getInstance().timed.bind(EngineClient.getInstance()),
       };
-      const input = { routeWord: 'r', sectionWord: 's', athleteId: null, heatmapEnabled: false };
+      const input = { routeWord: 'r', sectionWord: 's', heatmapEnabled: false };
       expect(launchData(host, input)).toBe(stats);
       expect(recorded).toEqual(['launchData@launch']);
     });

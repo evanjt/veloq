@@ -352,7 +352,7 @@ fn fit_course_file_from(
     let Some((kept, _)) = trim_for_export(trim.as_ref(), finite) else {
         return Ok(None);
     };
-    let course = crate::fit_course::CourseLine {
+    let course = crate::fit::course::CourseLine {
         name,
         sport,
         points: &kept,
@@ -412,8 +412,8 @@ fn sample_has_fix(lat: f64, lng: f64) -> bool {
 /// no positions has no start to hide and is returned as it is.
 fn trim_recording(
     trim: &PrivacyTrim,
-    mut recording: crate::fit_recording::FfiRecordingFit,
-) -> Option<(crate::fit_recording::FfiRecordingFit, bool)> {
+    mut recording: crate::fit::recording::FfiRecordingFit,
+) -> Option<(crate::fit::recording::FfiRecordingFit, bool)> {
     let streams = &recording.streams;
     let fixes: Vec<usize> = (0..streams.latitude.len())
         .filter(|&i| sample_has_fix(streams.latitude[i], streams.longitude[i]))

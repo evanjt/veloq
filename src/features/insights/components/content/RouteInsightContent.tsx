@@ -20,8 +20,6 @@ import { NameText } from '@/shared/ui/NameText';
 const STRIP_WIDTH = 96;
 const STRIP_HEIGHT = 28;
 
-const formatEffort = (seconds: number) => formatDuration(Math.round(seconds));
-
 const RouteRow = React.memo(function RouteRow({ route }: { route: SupportingRoute }) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
@@ -85,7 +83,7 @@ const RouteRow = React.memo(function RouteRow({ route }: { route: SupportingRout
           testID={`route-insight-sparkline-${route.rowKey}`}
           name={t('insights.data.recentEfforts')}
           points={points}
-          format={formatEffort}
+          format={formatDuration}
           width={STRIP_WIDTH}
           height={STRIP_HEIGHT}
           color={isDark ? darkColors.chartSeries : colors.chartSeries}

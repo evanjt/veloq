@@ -6,8 +6,8 @@
 //! not left.
 
 use super::{
-    FILE, Holder, INTERVALS, PHONE, account_for, depart, garmin_id_of, holders_of, holds, record,
-    refills_whole_ride,
+    FILE, Holder, INTERVALS, PHONE, account_for, depart, garmin_id_of, holders_of, holds,
+    named_upstream, record, refills_whole_ride,
 };
 use crate::persistence::PersistentEngine;
 use crate::persistence::library_sources::{self, FfiSourceKind};
@@ -240,4 +240,92 @@ fn the_garmin_id_is_the_live_garmin_holders_whatever_the_key() {
     assert_eq!(garmin_id_of(db, "src-file-ab12"), Some(555));
     assert_eq!(garmin_id_of(db, "src-garmin-666"), None);
     assert_eq!(garmin_id_of(db, "local-ride"), None);
+}
+
+/// One ride with a track, a metrics row and a section lap awaiting its
+/// stream, so each queue that asks upstream for a stream or a body can list it.
+fn seed_asked_ride(db: &Connection, id: &str) {
+    db.execute(
+        "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date)
+         VALUES (?1, 'Ride', 0, 0, 0, 0, 1)",
+        [id],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO gps_tracks (activity_id, track_data, point_count, elevation_state)
+         VALUES (?1, X'00', 0, 0)",
+        [id],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO activity_metrics (activity_id, name, date, distance,
+            moving_time, elapsed_time, elevation_gain, sport_type)
+         VALUES (?1, ?1, 1, 3000.0, 600, 600, 10.0, 'Ride')",
+        [id],
+    )
+    .unwrap();
+}
+
+fn queues_naming(engine: &PersistentEngine, id: &str) -> Vec<&'static str> {
+    let db = &engine.db;
+    let mut out = Vec::new();
+    if engine
+        .activities_missing_interval_bodies()
+        .unwrap()
+        .iter()
+        .any(|k| k == id)
+    {
+        out.push("interval bodies");
+    }
+    if crate::net::elevation_backfill::pooled_elevation_owed_ids(db)
+        .unwrap()
+        .contains(id)
+    {
+        out.push("elevation");
+    }
+    out
+}
+
+/// Scenario: a ride kept after intervals.icu stopped serving it, and a ride
+/// whose intervals.icu source was removed.
+///
+/// Expected behaviour: no queue asks upstream for either, the id upstream is
+/// answered only by a connected holder, and the ride comes back when the
+/// source is added again.
+#[test]
+fn a_ride_is_asked_for_only_through_a_connected_intervals_holder() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let db = &engine.db;
+    library_sources::add(db, FfiSourceKind::Intervals, None, Some("a1"), 10).unwrap();
+    for id in ["local-5", "local-6", "local-up"] {
+        seed_asked_ride(db, id);
+    }
+    record(db, "local-5", INTERVALS, "a1", "i5", 1).unwrap();
+    record(db, "local-6", INTERVALS, "a1", "i6", 1).unwrap();
+    record(db, "local-up", INTERVALS, "a1", "i903", 1).unwrap();
+
+    assert_eq!(named_upstream(db, "local-up").as_deref(), Some("i903"));
+    assert_eq!(queues_naming(&engine, "local-up").len(), 2);
+    assert_eq!(queues_naming(&engine, "local-5").len(), 2);
+
+    depart(db, INTERVALS, "a1", "i5", 5).unwrap();
+    assert_eq!(named_upstream(db, "local-5"), None);
+    assert_eq!(queues_naming(&engine, "local-5"), Vec::<&str>::new());
+    assert_eq!(
+        queues_naming(&engine, "local-5"),
+        Vec::<&str>::new(),
+        "second read"
+    );
+    assert_eq!(
+        crate::persistence::activities::pooled::stored_intervals_id(db, "local-5"),
+        None
+    );
+
+    library_sources::remove(db, FfiSourceKind::Intervals, 20).unwrap();
+    assert_eq!(named_upstream(db, "local-6"), None);
+    assert_eq!(queues_naming(&engine, "local-6"), Vec::<&str>::new());
+
+    library_sources::add(db, FfiSourceKind::Intervals, None, Some("a1"), 30).unwrap();
+    assert_eq!(named_upstream(db, "local-6").as_deref(), Some("i6"));
+    assert_eq!(queues_naming(&engine, "local-6").len(), 2);
 }

@@ -6,12 +6,15 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { type LatLng } from '@/shared/geo/polyline';
 import { shortCoordFromNative } from '@/shared/ffi/shortPoints';
-import type { RoutePoint } from '@/types';
 import type { CreationState } from '@/features/maps/components/SectionCreationOverlay';
 import type { SectionCreationResult } from '@/features/maps/components/ActivityMapView';
-import { haversineDistance } from '@/shared/geo/distance';
+import { haversineDistance, polylineDistance } from '@/shared/geo/distance';
 import { debug } from '@/shared/debug/debug';
-import { EMPTY_FEATURE_COLLECTION } from '@/features/maps/lib/coordinates';
+import {
+  EMPTY_FEATURE_COLLECTION,
+  lineFeature,
+  lngLatFromLatLng,
+} from '@/features/maps/lib/coordinates';
 import * as haptics from '@/shared/ui/haptics';
 import { useBackDismiss } from '@/shared/app/useBackDismiss';
 
@@ -20,6 +23,10 @@ const log = debug.create('SectionCreation');
 interface UseSectionCreationParams {
   creationMode: boolean;
   externalCreationState: CreationState | undefined;
+  /**
+   * The placeable track. `startIndex` and `endIndex` are positions in it, and
+   * the section is sliced from it.
+   */
   validCoordinates: LatLng[];
   onSectionCreated?: ((result: SectionCreationResult) => void) | undefined;
   onCreationCancelled?: (() => void) | undefined;
@@ -186,30 +193,13 @@ export function useSectionCreation({
   const handleCreationConfirm = useCallback(() => {
     if (startIndex === null || endIndex === null) return;
 
-    // Extract section polyline
-    const sectionCoords = validCoordinates.slice(startIndex, endIndex + 1);
-    const polyline: RoutePoint[] = sectionCoords.map(shortCoordFromNative);
-
-    // Calculate distance using Haversine
-    let distance = 0;
-    for (let i = 1; i < sectionCoords.length; i++) {
-      const prev = sectionCoords[i - 1];
-      const curr = sectionCoords[i];
-      distance += haversineDistance(prev.latitude, prev.longitude, curr.latitude, curr.longitude);
-    }
-
-    onSectionCreated?.({
-      polyline,
-      startIndex,
-      endIndex,
-      distanceMeters: distance,
-    });
+    onSectionCreated?.({ startIndex, endIndex });
 
     // Reset state
     setCreationState('selectingStart');
     setStartIndex(null);
     setEndIndex(null);
-  }, [startIndex, endIndex, validCoordinates, onSectionCreated]);
+  }, [startIndex, endIndex, onSectionCreated]);
 
   const handleCreationCancel = useCallback(() => {
     setCreationState('selectingStart');
@@ -228,14 +218,9 @@ export function useSectionCreation({
   // Computed values
   const sectionDistance = useMemo(() => {
     if (!creationMode || startIndex === null || endIndex === null) return null;
-    const sectionCoords = validCoordinates.slice(startIndex, endIndex + 1);
-    let distance = 0;
-    for (let i = 1; i < sectionCoords.length; i++) {
-      const prev = sectionCoords[i - 1];
-      const curr = sectionCoords[i];
-      distance += haversineDistance(prev.latitude, prev.longitude, curr.latitude, curr.longitude);
-    }
-    return distance;
+    return polylineDistance(
+      validCoordinates.slice(startIndex, endIndex + 1).map(shortCoordFromNative)
+    );
   }, [creationMode, startIndex, endIndex, validCoordinates]);
 
   const sectionPointCount = useMemo(() => {
@@ -252,14 +237,7 @@ export function useSectionCreation({
     if (sectionCoords.length < 2) {
       return EMPTY_FEATURE_COLLECTION;
     }
-    return {
-      type: 'Feature' as const,
-      properties: {},
-      geometry: {
-        type: 'LineString' as const,
-        coordinates: sectionCoords.map((c) => [c.longitude, c.latitude]),
-      },
-    };
+    return lineFeature(lngLatFromLatLng(sectionCoords)) ?? EMPTY_FEATURE_COLLECTION;
   }, [creationMode, startIndex, endIndex, validCoordinates]);
 
   const sectionHasData =

@@ -58,7 +58,6 @@ tags:
       CHART_TYPE: heartrate
 - tapOn:
     id: "chart-type-heartrate"
-    optional: true
 - assertVisible:
     id: "chart-type-selector"
 
@@ -71,7 +70,6 @@ tags:
       CHART_TYPE: power
 - tapOn:
     id: "chart-type-power"
-    optional: true
 - assertVisible:
     id: "chart-type-selector"
 
@@ -84,7 +82,6 @@ tags:
       CHART_TYPE: elevation
 - tapOn:
     id: "chart-type-elevation"
-    optional: true
 - assertVisible:
     id: "chart-type-selector"
 
@@ -97,7 +94,6 @@ tags:
       CHART_TYPE: speed
 - tapOn:
     id: "chart-type-speed"
-    optional: true
 - assertVisible:
     id: "chart-type-selector"
 
@@ -110,7 +106,6 @@ tags:
       CHART_TYPE: cadence
 - tapOn:
     id: "chart-type-cadence"
-    optional: true
 - assertVisible:
     id: "chart-type-selector"
 
@@ -123,13 +118,13 @@ tags:
       CHART_TYPE: grade
 - tapOn:
     id: "chart-type-grade"
-    optional: true
 - assertVisible:
     id: "chart-type-selector"
 
 - takeScreenshot: "screenshots/activity-chart-grade"
 
-# Toggle pace (may not be available for cycling activities) chart
+# Toggle pace chart. demo-test-0 is a ride, which offers speed and no pace chip,
+# so this is the one tap left optional.
 - runFlow:
     file: helpers/reveal-chart-type.yaml
     env:

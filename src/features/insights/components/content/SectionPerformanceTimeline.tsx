@@ -23,8 +23,6 @@ interface SectionPerformanceTimelineProps {
   lineColor?: string;
 }
 
-const formatTime = (seconds: number) => formatDuration(Math.round(seconds));
-
 /**
  * Every effort on the section over date, its time on the value axis with the
  * fastest at the top. An out-and-back plots the direction holding the record,
@@ -79,7 +77,7 @@ export const SectionPerformanceTimeline = React.memo(function SectionPerformance
           samples={samples}
           title={title}
           color={lineColor}
-          formatValue={formatTime}
+          formatValue={formatDuration}
           invert
           pointColor={dotColor}
           marker={marker}

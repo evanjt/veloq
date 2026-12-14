@@ -146,7 +146,6 @@ fn an_upgraded_library_keeps_each_recordings_upload_as_one_intervals_row() {
     );
 
     // The engine reads the recording's upload from its row.
-    drop(conn);
     let engine = PersistentEngine::new(path.to_str().unwrap()).expect("open engine");
     let refused = engine
         .get_recording("refused")
@@ -158,7 +157,30 @@ fn an_upgraded_library_keeps_each_recordings_upload_as_one_intervals_row() {
         .get_recording("landed")
         .expect("read")
         .expect("the uploaded recording");
-    assert_eq!(landed.intervals_activity_id.as_deref(), Some("i9001"));
-    assert!(landed.engine_reconciled);
-    assert!(landed.rpe_sent);
+    assert_eq!(landed.intervals_ref(), Some("i9001"));
+    assert!(landed.linked());
+    assert!(landed.effort_sent());
+
+    let columns: Vec<String> = conn
+        .prepare("SELECT name FROM pragma_table_info('recordings')")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    for gone in [
+        "upload_status",
+        "retry_count",
+        "last_attempt_at",
+        "last_error",
+        "intervals_activity_id",
+        "engine_reconciled",
+        "rpe_sent",
+        "upload_in_doubt",
+    ] {
+        assert!(
+            !columns.iter().any(|c| c == gone),
+            "{gone} stays on the recording after the upload is its own row"
+        );
+    }
 }

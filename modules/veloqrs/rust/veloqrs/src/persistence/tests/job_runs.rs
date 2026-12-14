@@ -312,7 +312,7 @@ fn owe_streams(engine: &PersistentEngine, count: u32) {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_library_owing_more_than_a_day_reports_the_days_it_takes() {
-    use crate::governor::{BACKFILL_ALLOWANCE, days_to_draw};
+    use crate::net::governor::{BACKFILL_ALLOWANCE, days_to_draw};
 
     let engine = PersistentEngine::in_memory().unwrap();
     assert_eq!(read(&engine).stream_days_to_finish, None);
@@ -342,7 +342,7 @@ fn a_library_owing_more_than_a_day_reports_the_days_it_takes() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_lifted_day_cap_reads_no_day_figure_for_the_owed_queue() {
-    use crate::governor::Budget;
+    use crate::net::governor::Budget;
 
     let engine = PersistentEngine::in_memory().unwrap();
     owe_streams(&engine, 2_000);
@@ -372,7 +372,7 @@ fn the_screen_read_carries_the_backfill_day_share() {
     let engine = PersistentEngine::in_memory().unwrap();
     assert_eq!(
         read(&engine).backfill_day_share,
-        crate::governor::BACKFILL_ALLOWANCE.per_day
+        crate::net::governor::BACKFILL_ALLOWANCE.per_day
     );
     assert!(read(&engine).backfill_day_share.is_some());
 }
@@ -419,6 +419,7 @@ fn seed_track(engine: &PersistentEngine, id: &str, state: u8) {
             rusqlite::params![id, i64::from(state)],
         )
         .unwrap();
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
 }
 
 fn store_diff(engine: &PersistentEngine, payload: &str) {
@@ -498,7 +499,7 @@ fn a_staged_cut_names_the_days_its_history_needs() {
     store_diff(&engine, r#"{"token":"t","counts":null}"#);
 
     seed_track(&engine, "ready", ELEVATION_STATE_FETCHED);
-    let share = crate::governor::BACKFILL_ALLOWANCE.per_day.unwrap();
+    let share = crate::net::governor::BACKFILL_ALLOWANCE.per_day.unwrap();
     for n in 0..=share {
         seed_track(&engine, &format!("owed-{n}"), ELEVATION_STATE_UNKNOWN);
     }
@@ -515,7 +516,7 @@ fn a_staged_cut_names_the_days_its_history_needs() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_day_already_drawn_from_counts_only_what_is_left() {
-    use crate::governor::Budget;
+    use crate::net::governor::Budget;
 
     let engine = PersistentEngine::in_memory().unwrap();
     owe_streams(&engine, 800);
@@ -535,7 +536,7 @@ fn a_day_already_drawn_from_counts_only_what_is_left() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_upgrade_day_share_is_what_the_read_and_the_range_count_against() {
-    use crate::governor::{Allowance, UPGRADE_DAY_BACKFILL_SHARE};
+    use crate::net::governor::{Allowance, UPGRADE_DAY_BACKFILL_SHARE};
     use crate::persistence::screens::history_range_estimate_under;
 
     let engine = PersistentEngine::in_memory().unwrap();
@@ -549,7 +550,7 @@ fn the_upgrade_day_share_is_what_the_read_and_the_range_count_against() {
 
     engine
         .set_setting(
-            crate::objects::sync::ACTIVITY_YEAR_COUNTS_KEY,
+            crate::net::sync::ACTIVITY_YEAR_COUNTS_KEY,
             r#"{"2025":1501}"#,
         )
         .unwrap();

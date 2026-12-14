@@ -45,6 +45,17 @@ describe('bundleAndroidArgs', () => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
 
+  it('embeds a development bundle only when the gallery build asks for one', () => {
+    const argsWith = (extra: Record<string, string>) =>
+      execFileSync('node', [SCRIPT, '--print-args'], {
+        cwd: tree('directory'),
+        env: { ...process.env, NODE_ENV: 'production', ...extra },
+        encoding: 'utf8',
+      }).trim();
+    expect(argsWith({ VELOQ_BUNDLE_DEV: '' })).toContain('--dev false');
+    expect(argsWith({ VELOQ_BUNDLE_DEV: '1' })).toContain('--dev true');
+  });
+
   vaultIt('keeps the metro cache in a worktree and in the main checkout', () => {
     for (const git of ['file', 'directory'] as const) {
       expect(argsIn(tree(git))).not.toContain('--reset-cache');

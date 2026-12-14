@@ -18,7 +18,7 @@ import {
 } from '@/features/strength/lib/analysis';
 import { insightsParamsFor } from '@/features/insights/lib/insightsParamsFor';
 import {
-  computeInsightsFromData,
+  computeInsightsWithEnv,
   type InsightsComputation,
 } from '@/features/insights/lib/insightsPipeline';
 import type { Insight } from '@/features/insights/types';
@@ -163,7 +163,7 @@ export function insightsOf(
   t: (key: string, params?: Record<string, string | number>) => string
 ): InsightsComputation {
   if (!reply) return { insights: [], failed: false };
-  return computeInsightsFromData(engineForm(reply), t, settings.isMetric, {
+  return computeInsightsWithEnv(engineForm(reply), t, settings.isMetric, {
     routeMatchingOn: settings.routeMatchingOn,
     ledgerDate,
     strength: {

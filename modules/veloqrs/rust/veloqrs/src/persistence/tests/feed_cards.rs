@@ -36,6 +36,7 @@ fn store(engine: &mut PersistentEngine, rows: &[(&str, i64, &str)]) {
     engine
         .upsert_activity_bodies_with_metrics(&rows)
         .expect("bodies");
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
 }
 
 /// Scenario: the feed draws its cards from a typed record rather than
@@ -85,7 +86,7 @@ fn test_feed_cards_carry_every_card_field_from_the_stored_body() {
             calories: Some(1234.0),
             has_weather: true,
             average_weather_temp: Some(17.5),
-            skyline_chart_bytes: Some("AQID".into()),
+            skyline: None,
             has_gps: true,
             has_altitude: false,
             sync_failure: None,
@@ -118,7 +119,7 @@ fn test_feed_cards_carry_every_card_field_from_the_stored_body() {
     assert!(!bare.has_gps);
     assert!(!bare.has_altitude);
     assert!(!bare.has_weather);
-    assert_eq!(bare.skyline_chart_bytes, None);
+    assert_eq!(bare.skyline, None);
 
     let climb = &page.cards[2];
     assert!(climb.has_altitude);
@@ -149,6 +150,7 @@ fn test_feed_card_is_named_by_its_row_key_and_carries_the_web_link() {
         ],
     );
     assert!(engine.record_upload("local-ride-1", "i900").unwrap());
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
     store(
         &mut engine,
         &[("local-ride-1", NOW, r#"{"id":"i900","type":"Ride"}"#)],
@@ -850,4 +852,93 @@ fn test_feed_totals_equal_the_sums_of_the_rows_the_feed_reads() {
     assert_eq!(empty, crate::FfiFeedTotals::default());
     let no_ids = pooled::feed_totals(&engine.db, pooled::TotalsOf::Ids(&[])).expect("no ids");
     assert_eq!(no_ids, crate::FfiFeedTotals::default());
+}
+
+fn varint(mut value: u64) -> Vec<u8> {
+    let mut out = Vec::new();
+    while value > 0x7f {
+        out.push((value & 0x7f) as u8 | 0x80);
+        value >>= 7;
+    }
+    out.push(value as u8);
+    out
+}
+
+fn packed(field: u64, values: &[u64]) -> Vec<u8> {
+    let payload: Vec<u8> = values.iter().flat_map(|v| varint(*v)).collect();
+    let mut out = varint(field << 3 | 2);
+    out.extend(varint(payload.len() as u64));
+    out.extend(payload);
+    out
+}
+
+fn skyline_body(durations: &[u64], zones: &[u64], basis: u64) -> String {
+    use base64::Engine as _;
+    let mut bytes = varint(1 << 3);
+    bytes.extend(varint(7));
+    bytes.extend(packed(2, durations));
+    bytes.extend(packed(3, &vec![100; durations.len()]));
+    bytes.extend(packed(4, zones));
+    bytes.extend(varint(5 << 3));
+    bytes.extend(varint(basis));
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    format!(r#"{{"id":"s1","skyline_chart_bytes":"{encoded}"}}"#)
+}
+
+fn skyline_of(raw: &str) -> Option<crate::FfiSkyline> {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(&mut engine, &[("s1", NOW, raw)]);
+    let page = pooled::feed_card_page(&engine.db, &query("", 0, None)).expect("page");
+    page.cards[0].skyline.clone()
+}
+
+fn pairs(zones: &[crate::FfiSkylineZone]) -> Vec<(u32, u32)> {
+    zones.iter().map(|z| (z.zone, z.seconds)).collect()
+}
+
+/// Scenario: the stored skyline is a protobuf the card cannot read, so the
+/// engine decodes it once where the card is built.
+///
+/// Expected behaviour: the intervals keep their order, the zone totals sum
+/// each zone's seconds easiest first, a zone outside 1 to 7 counts in the
+/// nearest one, a zero-second zone is left out, and field 5 names the basis.
+#[test]
+fn test_feed_card_decodes_the_skyline_into_intervals_and_zone_totals() {
+    let skyline = skyline_of(&skyline_body(
+        &[300, 120, 60, 200, 0, 40],
+        &[2, 4, 4, 9, 6, 0],
+        1,
+    ))
+    .expect("skyline");
+    assert_eq!(skyline.basis, crate::FfiSkylineBasis::Power);
+    assert_eq!(
+        pairs(&skyline.intervals),
+        [(2, 300), (4, 120), (4, 60), (7, 200), (6, 0), (1, 40)]
+    );
+    assert_eq!(
+        pairs(&skyline.zones),
+        [(1, 40), (2, 300), (4, 180), (7, 200)]
+    );
+}
+
+#[test]
+fn test_feed_card_skyline_reads_the_heart_rate_basis_and_the_shorter_array() {
+    let skyline = skyline_of(&skyline_body(&[600, 300, 90], &[1, 3], 2)).expect("skyline");
+    assert_eq!(skyline.basis, crate::FfiSkylineBasis::HeartRate);
+    assert_eq!(pairs(&skyline.intervals), [(1, 600), (3, 300)]);
+}
+
+#[test]
+fn test_feed_card_skyline_is_none_when_the_bytes_cannot_be_read() {
+    assert_eq!(
+        skyline_of(r#"{"id":"s1","skyline_chart_bytes":"AQID"}"#),
+        None
+    );
+    assert_eq!(
+        skyline_of(r#"{"id":"s1","skyline_chart_bytes":"!!!"}"#),
+        None
+    );
+    assert_eq!(skyline_of(r#"{"id":"s1","skyline_chart_bytes":""}"#), None);
+    assert_eq!(skyline_of(&skyline_body(&[], &[], 1)), None);
+    assert_eq!(skyline_of(r#"{"id":"s1"}"#), None);
 }

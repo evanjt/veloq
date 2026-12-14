@@ -341,7 +341,6 @@
     "failedToClear": "Cache wissen mislukt. Probeer opnieuw.",
     "failedToDisconnect": "Loskoppelen mislukt. Probeer opnieuw.",
     "accountChangeTitle": "Ander account gedetecteerd",
-    "accountChangeDemoMessage": "Dit apparaat heeft gecachte gegevens van een ander account ({{cachedAthleteId}}). Doorgaan naar demo-modus verwijdert deze gegevens permanent. Ga terug en log eerst in op dat account om ze te behouden.",
     "unnamedLibraryMessage_one": "Dit apparaat bevat een bibliotheek met {{count}} activiteit zonder account. Is ze van jou, bewaar haar dan en ze wordt met dit account gesynchroniseerd. Anders verwijder je haar.",
     "unnamedLibraryMessage_other": "Dit apparaat bevat een bibliotheek met {{count}} activiteiten zonder account. Is ze van jou, bewaar haar dan en ze wordt met dit account gesynchroniseerd. Anders verwijder je haar.",
     "unnamedLibraryMine": "Die is van mij",
@@ -358,9 +357,10 @@
       "returns": "Komt terug wanneer je weer inlogt:",
       "deleted": "Voorgoed verwijderd:",
       "kept": "Blijft op deze telefoon:",
-      "activities": "Activiteiten gesynchroniseerd vanuit je account en hun GPS-tracks",
-      "garminActivities": "Activiteiten van Garmin en hun GPS-tracks, zodra de Garmin-persoonlijke sleutel weer is ingevoerd",
-      "phoneActivities": "Activiteiten en hun GPS-tracks, die alleen op deze telefoon staan",
+      "activitiesReturn_one": "{{count}} activiteit van intervals.icu en het GPS-spoor ervan",
+      "activitiesReturn_other": "{{count}} activiteiten van intervals.icu en hun GPS-sporen",
+      "activitiesDeleted_one": "{{count}} activiteit en het GPS-spoor ervan, die geen verbonden bron bewaart",
+      "activitiesDeleted_other": "{{count}} activiteiten en hun GPS-sporen, die geen verbonden bron bewaart",
       "importedActivities": "Activiteiten geïmporteerd uit bestanden",
       "wellness": "Welzijn en fitheid",
       "detectedSections": "Secties en routes gevonden in je activiteiten",
@@ -419,6 +419,8 @@
     "title": "Back-up en herstel",
     "lastBackup": "Laatste back-up: {{date}}",
     "lastBackupNever": "Nog nooit een back-up gemaakt",
+    "wellnessUnprotected": "Welzijnsdagen van {{sources}} van vóór {{date}} kunnen daar niet opnieuw worden gelezen en zijn niet in de back-up opgenomen.",
+    "wellnessSourceFiles": "Geïmporteerde bestanden",
     "pausedForKey": "Back-ups zijn gepauzeerd totdat je je herstelsleutel opslaat",
     "pausedForKeyAction": "Herstelsleutel opslaan",
     "exportSaveKeyFirst": "Sla eerst de herstelsleutel op",
@@ -437,7 +439,6 @@
     "carrierGoogleDriveSignOut": "Uitloggen",
     "carrierGoogleDriveSignInFailed": "Inloggen bij Google is mislukt. Controleer de verbinding en probeer het opnieuw.",
     "carrierGoogleDriveDescription": "Bewaard in een verborgen map in je Google Drive die alleen Veloq kan openen. Na uitloggen blijven de back-ups daar staan.",
-    "icloudEarlierCopies": "Eerdere back-ups staan in iCloud Drive › Veloq. Ze worden alleen gelezen voor een herstel.",
     "carrierOlderOnDevice": "Oudere back-ups op dit apparaat",
     "serverUrl": "Server-URL",
     "username": "Gebruikersnaam",
@@ -461,6 +462,19 @@
     "discardWaitingError": "De wachtende gegevens konden niet worden verwijderd. Ze wachten nog.",
     "unplacedActivityPending": "Activiteiten waar je back-up naar verwijst worden opgehaald",
     "autoBackupScope": "Maakt elke dag na de synchronisatie een back-up van wat intervals.icu niet bewaart: je sectienamen, bewerkingen en instellingen.",
+    "sectionWhat": "Wat er wordt opgeslagen",
+    "scopeMetadata": "Namen, secties en instellingen",
+    "scopeMetadataCaption": "Altijd opgeslagen. Ritten komen na een herstel terug van intervals.icu.",
+    "scopeMetadataCaptionLost_one": "Ritten komen na een herstel terug van intervals.icu, behalve {{count}} rit die het niet heeft.",
+    "scopeMetadataCaptionLost_other": "Ritten komen na een herstel terug van intervals.icu, behalve {{count}} ritten die het niet heeft.",
+    "scopeActivity": "Activiteitsgegevens",
+    "scopeActivityCaption": "Ritbestanden, datastromen en de waarden die daaruit volgen.",
+    "scopeWellness": "Welzijn",
+    "scopeWellnessCaption": "Slaap, rusthartslag, HRV en gewicht.",
+    "icloudReason": "iCloud Drive neemt alleen namen, secties en instellingen aan. Apple staat geen gezondheids- en fitnessgegevens in iCloud toe.",
+    "scopeIcloudStopsTitle": "iCloud-back-ups stoppen",
+    "scopeIcloudStopsMessage": "iCloud Drive neemt alleen namen, secties en instellingen aan. Als je dit aanzet, stoppen de back-ups naar iCloud Drive.",
+    "scopeTurnOn": "Aanzetten",
     "recordSavedLocal": "Back-up opgeslagen op deze telefoon. Als je Veloq verwijdert, wordt die verwijderd.",
     "recordSavedWebdav": "Gegevensarchief opgeslagen op {{destination}}.",
     "carrierNotWritten": "Niet opgeslagen in {{destination}}.",
@@ -521,6 +535,7 @@
     "backupFailedTransport": "Veloq kon de server niet bereiken. Het probeert het later opnieuw.",
     "backupFailedFolder": "Veloq kan de back-upmap niet meer bereiken. Kies de map opnieuw.",
     "backupFailedIcloud": "iCloud Drive staat uit voor Veloq, of deze iPhone is niet ingelogd bij iCloud. Zet het aan in de Instellingen van de iPhone.",
+    "backupFailedIcloudScope": "Deze map staat in iCloud Drive, dat alleen namen, secties en instellingen opneemt. Kies een map elders of zet activiteitsgegevens en welzijn uit.",
     "backupFailedDevice": "Veloq kon de back-up niet op deze telefoon schrijven. Controleer of er vrije opslag is en maak daarna opnieuw een back-up.",
     "backupFailedUnverified": "Veloq heeft de back-up geschreven, maar kon hem niet teruglezen om te controleren. Het probeert het later opnieuw.",
     "backupFailedAddress": "Het WebDAV-serveradres moet een geldig https://-adres zijn. Controleer het in de back-upinstellingen.",
@@ -590,13 +605,13 @@
   },
   "backupDestinations": {
     "device": "dit apparaat",
+    "icloud": "iCloud Drive",
     "webdav": "WebDAV / Nextcloud",
     "webdavSetUp": "Instellen",
     "webdavEdit": "Bewerken",
     "webdavNotSetUp": "Niet ingesteld",
     "folder": "Map",
-    "googleDrive": "Google Drive",
-    "icloud": "iCloud Drive"
+    "googleDrive": "Google Drive"
   },
   "bestEffortsScreen": {
     "title": "Beste prestaties",
@@ -987,12 +1002,6 @@
     "sectionsChangedProgress": "Voortgang bekijken",
     "sectionsChangedSee": "Bekijken",
     "sectionsChangedDismiss": "Niet nu",
-    "backupMovedTitle": "Back-ups gaan niet meer naar iCloud Drive",
-    "backupMovedBody": "Automatische back-ups gaan niet meer naar iCloud Drive. De eerdere blijven in Bestanden › iCloud Drive › Veloq staan en kunnen nog worden hersteld. Kies een map of een WebDAV-server om een kopie buiten deze iPhone te bewaren.",
-    "backupMovedBodySet": "Automatische back-ups gaan niet meer naar iCloud Drive. De eerdere blijven in Bestanden › iCloud Drive › Veloq staan en kunnen nog worden hersteld. Je back-ups gaan naar: {{destinations}}.",
-    "backupMovedChoose": "Kies een bestemming",
-    "backupMovedReview": "Bestemmingen bekijken",
-    "backupMovedDismiss": "Begrepen",
     "notificationsTitle": "Je mist persoonlijke meldingen",
     "notificationsBody": "Veloq kan je laten weten wanneer een rit een persoonlijk record of een snellere tijd op een route oplevert, met de naam van de route."
   },
@@ -1012,7 +1021,8 @@
     "noDataCause": "Fitheid, vermoeidheid en vorm komen van intervals.icu, waar voor deze periode niets is opgeslagen.",
     "restDay": "Rustdag",
     "selectActivity": "Activiteit selecteren",
-    "noDataCauseOwnLoad": "Fitheid, vermoeidheid en vorm hebben trainingsbelasting nodig, en Veloq heeft die niet voor deze periode."
+    "noDataCauseOwnLoad": "Fitheid, vermoeidheid en vorm hebben trainingsbelasting nodig, en Veloq heeft die niet voor deze periode.",
+    "noDataCauseFiguresOff": "Fitheid, vermoeidheid en vorm zijn hier Veloqs eigen cijfers, en ze staan uit in Instellingen."
   },
   "fitnessScreen": {
     "atl": "ATL",
@@ -2386,7 +2396,9 @@
       "files": "Uit je activiteitsbestanden",
       "phone": "Van deze telefoon",
       "healthConnect": "Van Health Connect",
-      "appleHealth": "Van Apple Gezondheid"
+      "appleHealth": "Van Apple Gezondheid",
+      "wellness": "Uit je welzijnsdagen",
+      "estimate": "Veloqs schatting uit je ritten"
     }
   },
   "settings": {
@@ -3249,16 +3261,8 @@
       "increase": "{{what}} verhogen",
       "decrease": "{{what}} verlagen",
       "noSets": "Nog geen sets",
-      "prefilled_one": "Sets van {{count}} d geleden",
-      "prefilled_other": "Sets van {{count}} d geleden",
-      "groupLabel": "Groep {{n}}",
       "ungroup": "Uit de groep halen",
       "dragHandle": "Sleep om te herordenen, of zet neer op een andere oefening om te groeperen",
-      "rest": "Rust na",
-      "restNone": "Geen",
-      "restSeconds_one": "{{count}} s",
-      "restSeconds_other": "{{count}} s",
-      "restGroup": "Rust na de groep",
       "resting": "Rust {{time}}",
       "skipRest": "Rust overslaan",
       "refused": "Die wijziging is geweigerd.",
@@ -3266,13 +3270,25 @@
       "moveUp": "Omhoog",
       "moveDown": "Omlaag",
       "groupWithPrevious": "Groeperen met de oefening erboven",
-      "addFirstSet": "Een set toevoegen",
       "groupAgo_zero": "vandaag",
       "groupAgo_one": "{{count}} dag geleden",
       "groupAgo_other": "{{count}} dagen geleden",
       "groupDone_one": "één keer gedaan",
       "groupDone_other": "{{count}} keer gedaan",
-      "groupCaption": "{{when}} · {{done}}"
+      "groupCaption": "{{when}} · {{done}}",
+      "lastAgo_one": "Laatst {{count}} dag geleden",
+      "lastAgo_other": "Laatst {{count}} dagen geleden",
+      "addSetShort": "+ Set",
+      "moreOnExercise": "Meer opties voor {{name}}",
+      "groupWithNext": "Groeperen met de oefening eronder",
+      "restOff": "Rust uit",
+      "firstTime": "Eerste keer",
+      "lastAgo_zero": "Laatst vandaag",
+      "groupRestTitle": "Rust na elke ronde",
+      "superset": "Superset",
+      "circuit": "Circuit",
+      "groupHeader": "{{name}} · Rust {{time}} na elke ronde",
+      "captionJoin": "{{last}} · {{rest}}"
     }
   },
   "support": {
@@ -4361,7 +4377,8 @@
         "sportSettings": "de sportinstellingen",
         "file": "je eigen activiteitenbestanden",
         "default": "de standaard",
-        "connector": "een gekoppelde bron"
+        "connector": "een gekoppelde bron",
+        "estimate": "Veloqs schatting op basis van je hoogste hartslag"
       },
       "provenance": {
         "intervals": "Gesynchroniseerd vanuit intervals.icu",
@@ -4716,7 +4733,9 @@
           "healthConnect": "Health Connect",
           "appleHealth": "Apple Health",
           "default": "Veloq-standaard",
-          "athleteFrom": "Hier ingesteld, vanaf {{day}}"
+          "athleteFrom": "Hier ingesteld, vanaf {{day}}",
+          "wellness": "Welzijnsdagen",
+          "estimate": "Veloqs schatting uit je activiteiten"
         },
         "zones": {
           "title": "{{sport}} hartslagzones",

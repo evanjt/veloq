@@ -24,6 +24,7 @@ export type BackupFailureKind =
   | 'transport'
   | 'folder_unavailable'
   | 'icloud_unavailable'
+  | 'icloud_scope'
   | 'unverified'
   | 'address'
   | 'device';
@@ -36,6 +37,7 @@ const PERMANENT_KINDS: readonly BackupFailureKind[] = [
   'path',
   'folder_unavailable',
   'icloud_unavailable',
+  'icloud_scope',
 ];
 
 export class BackupTransferError extends Error {
@@ -110,6 +112,7 @@ export type BackupFailureMessageKey =
   | 'backup.backupFailedTransport'
   | 'backup.backupFailedFolder'
   | 'backup.backupFailedIcloud'
+  | 'backup.backupFailedIcloudScope'
   | 'backup.backupFailedUnverified'
   | 'backup.backupFailedAddress'
   | 'backup.backupFailedDevice';
@@ -123,6 +126,7 @@ const MESSAGE_KEYS: Record<BackupFailureKind, BackupFailureMessageKey> = {
   transport: 'backup.backupFailedTransport',
   folder_unavailable: 'backup.backupFailedFolder',
   icloud_unavailable: 'backup.backupFailedIcloud',
+  icloud_scope: 'backup.backupFailedIcloudScope',
   unverified: 'backup.backupFailedUnverified',
   address: 'backup.backupFailedAddress',
   device: 'backup.backupFailedDevice',

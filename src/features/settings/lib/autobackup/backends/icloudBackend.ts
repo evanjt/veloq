@@ -1,11 +1,15 @@
 /**
- * Veloq's own folder in the athlete's iCloud Drive, on iPhone, read for a restore.
+ * Veloq's own folder in the athlete's iCloud Drive, on iPhone.
  *
  * The container is `iCloud.com.veloq.app`, reached through the Documents
- * scope so the earlier backups show in the Files app under Veloq. An earlier
- * build wrote one `veloq-<timestamp>.zip` per run under `/Veloq`, and those
- * archives stay where they are. This build never writes to the folder: it only
- * lists and reads what is there, so a delete and reinstall still finds them.
+ * scope so the backups show in the Files app under Veloq. A run writes one
+ * `veloq-<timestamp>.zip` (or `.sealed`) per run under `/Veloq`, and only when
+ * the backup holds the metadata record alone: it takes no ride pack and no
+ * wellness object, so it has no `putObject`. It keeps the newest copies by the
+ * retention rule. Archives and packs an earlier build left stay where they are
+ * and are still listed and read, so a delete and reinstall finds them.
+ *
+ * The switch `__backup_icloud_enabled` is on unless the athlete turned it off.
  *
  * The module is loaded only on iOS, since Android has no native half for it.
  */
@@ -16,10 +20,35 @@ import { errorMessage } from '@/shared/format/errorMessage';
 import { createAwakeClock } from '@/shared/app/awakeClock';
 
 import { safeGetTime } from '@/shared/format/format';
-import { backupNameTimestamp } from './backupName';
+import { backupFileName, backupMimeType, backupNameTimestamp } from './backupName';
 import { BackupTransferError } from './errors';
-import type { BackupEntry, BackupObject, RestoreSource } from './types';
+import { backupsToPrune } from './retention';
+import { readBackupScopes, type BackupScopes } from '../backupScopes';
+import type { BackupCarrier, BackupEntry, BackupObject } from './types';
 import { plainPath } from '@/shared/native/plainPath';
+import { settings } from 'veloqrs';
+
+/** The switch for writing to iCloud, on unless the athlete turned it off. */
+export const SETTING_ICLOUD_ENABLED = '__backup_icloud_enabled';
+
+/** Whether a backup with these scopes holds the metadata record alone. */
+export function isMetadataOnly(scopes: BackupScopes): boolean {
+  return !scopes.activity && !scopes.wellness;
+}
+
+/** Whether the athlete's iCloud Drive switch is on: it is, until turned off. */
+export function isIcloudSwitchOn(): boolean {
+  try {
+    return settings.getSetting(SETTING_ICLOUD_ENABLED) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+/** Turn the writing of backups to iCloud Drive on or off. */
+export function setIcloudSwitch(on: boolean): void {
+  settings.setSetting(SETTING_ICLOUD_ENABLED, on ? '1' : '0');
+}
 
 /** The container the config plugin entitles the app to. */
 export const ICLOUD_CONTAINER = 'iCloud.com.veloq.app';
@@ -120,11 +149,19 @@ async function copyOut(operation: string, name: string, destPath: string): Promi
   await attempt(operation, () => cs.downloadFile(from, plainPath(destPath), scope));
 }
 
-export const icloudBackend: RestoreSource = {
+export const icloudBackend: BackupCarrier = {
   id: 'icloud',
   name: 'iCloud Drive',
+  // The write lands in the phone's copy of the container, and iCloud uploads
+  // it when it can, so a run needs no radio for it.
+  isRemote: false,
 
+  takes: isMetadataOnly,
+
+  /** The account is reachable, the switch is not off and the chosen scopes are the record alone. */
   async isAvailable(): Promise<boolean> {
+    if (settings.getSetting(SETTING_ICLOUD_ENABLED) === '0') return false;
+    if (!isMetadataOnly(readBackupScopes())) return false;
     return isIcloudReachable();
   },
 
@@ -167,6 +204,34 @@ export const icloudBackend: RestoreSource = {
     }
     entries.sort((a, b) => safeGetTime(new Date(b.timestamp)) - safeGetTime(new Date(a.timestamp)));
     return entries;
+  },
+
+  async upload(localPath: string, metadata: Omit<BackupEntry, 'id'>): Promise<string> {
+    const api = cloudStorage();
+    if (!api) throw new Error('iCloud is not available on this device');
+    const { cs } = api;
+    const operation = 'Upload backup';
+    const name = backupFileName(metadata.timestamp, metadata.sealed);
+    if (!(await attempt(operation, () => cs.exists(REMOTE_DIR)))) {
+      await attempt(operation, () => cs.mkdir(REMOTE_DIR));
+    }
+    // A native copy keeps the zip out of the JS heap.
+    await attempt(operation, () =>
+      cs.uploadFile(remotePath(name), plainPath(localPath), {
+        mimeType: backupMimeType(metadata.sealed),
+      })
+    );
+    return name;
+  },
+
+  /** Delete the zips the retention rule drops, once `writtenId` is listed. */
+  async prune(writtenId: string): Promise<void> {
+    const api = cloudStorage();
+    if (!api) return;
+    const doomed = backupsToPrune(await icloudBackend.listBackups(), writtenId);
+    for (const name of doomed) {
+      await attempt('Delete old backups', () => api.cs.unlink(remotePath(name), api.scope));
+    }
   },
 
   async download(backupId: string, destPath: string): Promise<void> {

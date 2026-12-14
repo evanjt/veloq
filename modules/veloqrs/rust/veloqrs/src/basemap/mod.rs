@@ -675,10 +675,10 @@ const HEATMAP_SOURCE_PREFIX: &str = "heatmap-";
 
 /// The base map a heatmap source name asks for, or `None` when the name is
 /// not a heatmap source.
-fn heatmap_base(source: &str) -> Option<crate::tiles::HeatmapBase> {
+fn heatmap_base(source: &str) -> Option<crate::heatmap::raster::HeatmapBase> {
     source
         .strip_prefix(HEATMAP_SOURCE_PREFIX)
-        .and_then(crate::tiles::HeatmapBase::from_name)
+        .and_then(crate::heatmap::raster::HeatmapBase::from_name)
 }
 
 /// What the page is told when there is no tile to be had: nothing lies there,
@@ -842,13 +842,13 @@ fn next_candidate(
 /// The heatmap tile at `z/x/y` in the palette of `base`, `None` while the pass
 /// has not drawn it or it holds no heat.
 pub(crate) fn heatmap_tile(
-    base: crate::tiles::HeatmapBase,
+    base: crate::heatmap::raster::HeatmapBase,
     z: u8,
     x: u32,
     y: u32,
 ) -> Option<Vec<u8>> {
     crate::persistence::tiles::heatmap_tile_bytes(z, x, y)
-        .and_then(|png| crate::tiles::tile_for_base(&png, base))
+        .and_then(|png| crate::heatmap::raster::tile_for_base(&png, base))
 }
 
 /// [`lookup_tile`] for a source that holds its own tiles.

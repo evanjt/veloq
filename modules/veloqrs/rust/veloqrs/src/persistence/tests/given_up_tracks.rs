@@ -170,7 +170,7 @@ fn reopening_clears_only_the_given_up_tracks_of_the_signed_in_athlete() {
             .execute(
                 "INSERT INTO job_attempts (key, attempts, last_attempt_at, lease_gen)
                  VALUES (?1, 3, 1, 0)",
-                [crate::objects::tracks::track_key(id).as_str()],
+                [crate::net::tracks::attempts::track_key(id).as_str()],
             )
             .expect("job row");
     }
@@ -204,7 +204,11 @@ fn reopening_clears_only_the_given_up_tracks_of_the_signed_in_athlete() {
     assert_eq!(ids(&engine, "you"), ["theirs"]);
     let kept: Vec<String> = ["short", "theirs", "trying"]
         .iter()
-        .map(|id| crate::objects::tracks::track_key(id).as_str().to_string())
+        .map(|id| {
+            crate::net::tracks::attempts::track_key(id)
+                .as_str()
+                .to_string()
+        })
         .collect();
     assert_eq!(job_rows(&engine), kept);
     assert_eq!(

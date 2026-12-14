@@ -15,6 +15,7 @@ import { FfiFocusPhase, FfiWeightUnit, type FfiFocusSet, type FfiFocusState } fr
 import { focusNames, focusSetText } from '@/features/recording/lib/strengthFocus';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { changeLanguage, i18n, initialiseI18n } from '@/i18n';
+import { contrastRatio } from '@/__tests__/__shared__/contrast';
 
 jest.mock('@/features/recording/lib/storage/recordingBackup', () =>
   require('@/__tests__/__shared__/moduleVariants').variants(
@@ -91,17 +92,6 @@ function stateWith(overrides: Record<string, unknown> = {}) {
 const translate = (key: string) => key;
 
 const AA_GRAPHIC = 3;
-
-function relativeLuminance(hex: string): number {
-  const srgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-  const [r, g, b] = srgb.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrastRatio(a: string, b: string): number {
-  const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
 
 const translateStrengthNotification = (
   _key: string,

@@ -3,14 +3,14 @@
  * heights and no delta, and the feed's wrapped over itself at 1280 px.
  *
  * Expected behaviour: one tile carries a label, a figure, an optional delta with its sign and its
- * comparison label, and an optional sparkline; a strip lays out its tiles as a list; the page grid
+ * comparison label, and an optional drawn trend; a strip lays out its tiles as a list; the page grid
  * is a plain container that marks a card as spanning two tracks.
  */
 
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { GridCell, PageGrid } from '../../../web/connect/ui/PageGrid';
-import { StatStrip, StatTile, sparkPoints } from '../../../web/connect/ui/StatTile';
+import { StatStrip, StatTile } from '../../../web/connect/ui/StatTile';
 
 const textOf = (node: ReactTestInstance): string =>
   node.children.map((child) => (typeof child === 'string' ? child : textOf(child))).join('');
@@ -53,32 +53,13 @@ describe('StatTile', () => {
     expect(textOf(tile.findByProps({ 'data-trend': 'flat' }))).toBe('0.0 vs last week');
   });
 
-  vaultIt('draws no delta and no sparkline unless it is given one', () => {
+  vaultIt('draws no delta and no trend unless it is given one', () => {
     const tile = render(<StatTile label="Fitness" value="62" />);
 
     expect(tile.findAllByProps({ 'data-trend': 'up' })).toEqual([]);
     expect(tile.findAllByType('svg')).toEqual([]);
     expect(textOf(tile.findByProps({ 'data-part': 'label' }))).toBe('Fitness');
     expect(textOf(tile.findByProps({ 'data-part': 'value' }))).toBe('62');
-  });
-
-  vaultIt('draws a sparkline over its series, and none for a series of one point', () => {
-    const drawn = render(<StatTile label="Fitness" value="62" spark={[1, 3, 2]} />);
-    const none = render(<StatTile label="Fitness" value="62" spark={[5]} />);
-
-    expect(drawn.findByType('polyline').props.points).toBe('0.0,32.0 60.0,0.0 120.0,16.0');
-    expect(none.findAllByType('polyline')).toEqual([]);
-  });
-});
-
-describe('sparkPoints', () => {
-  vaultIt('draws a flat series along the bottom edge', () => {
-    expect(sparkPoints([4, 4, 4])).toBe('0.0,32.0 60.0,32.0 120.0,32.0');
-  });
-
-  vaultIt('is empty below two points', () => {
-    expect(sparkPoints([])).toBe('');
-    expect(sparkPoints([1])).toBe('');
   });
 });
 

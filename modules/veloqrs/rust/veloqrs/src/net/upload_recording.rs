@@ -18,11 +18,12 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{LazyLock, Mutex};
 
-use crate::net::intervals::wire::{ListedActivity, ManualActivityBody};
-use crate::objects::observer::{Announcement, notify};
-use crate::objects::sync::{FfiCallKind, FfiCallOutcome};
+use crate::net::source::{ListedUpload, ManualEntry, WriteSet};
+use crate::net::sync::{FfiCallKind, FfiCallOutcome};
+use crate::observer::{Announcement, notify};
 use crate::persistence::originals::{drop_original, original_of};
 use crate::persistence::recordings::UploadTransition;
+use crate::persistence::ride_uploads::{self, INTERVALS, RideUpload, UploadKey, UploadStatus};
 use crate::persistence::{FfiRecordingEntry, PersistentEngine, with_persistent_engine_for};
 
 /// What one attempt at a ride's upload came to. The review screen branches on
@@ -34,7 +35,7 @@ use crate::persistence::{FfiRecordingEntry, PersistentEngine, with_persistent_en
 #[serde(rename_all = "camelCase")]
 #[repr(u8)]
 pub enum FfiUploadOutcome {
-    /// intervals.icu took the ride.
+    /// The target took the ride.
     Uploaded = 1,
     /// The grant lacks write permission. Every other ride would meet it too.
     PermissionBlocked = 2,
@@ -44,7 +45,7 @@ pub enum FfiUploadOutcome {
     Rejected = 4,
     /// A failure worth another attempt once the backoff has run.
     Retriable = 5,
-    /// The request failed in transport. It may have reached intervals.icu, so
+    /// The request failed in transport. It may have reached the target, so
     /// the ride is looked for there before it is sent again.
     Network = 6,
     /// The FIT, or a manual entry's body, is not on the device.
@@ -94,24 +95,32 @@ impl FfiUploadResult {
 pub(crate) trait Uplink {
     /// The athlete whose credential the engine holds, `None` when it holds none.
     fn signed_in(&self) -> Option<String>;
+    /// Which writes the target takes. The sequence asks for no write it does
+    /// not declare.
+    fn writes(&self) -> WriteSet;
     /// Post the ride's FIT, streamed from its path, under `external_id`.
-    fn send_file(&self, ride: &FfiRecordingEntry, external_id: &str) -> FfiCallOutcome;
+    fn send_file(
+        &self,
+        ride: &FfiRecordingEntry,
+        resolution: &Resolution,
+        external_id: &str,
+    ) -> FfiCallOutcome;
     /// Post a manual entry's body.
-    fn send_manual(&self, ride: &FfiRecordingEntry, body: ManualActivityBody) -> FfiCallOutcome;
+    fn send_manual(&self, ride: &FfiRecordingEntry, entry: ManualEntry) -> FfiCallOutcome;
     /// Set the effort on the activity the upload created.
     /// `athlete` is the ride's owner, refused when another account is signed in.
-    fn send_rpe(&self, athlete: Option<&str>, intervals_id: &str, rpe: u32) -> FfiCallOutcome;
-    /// Read the activity an upload created back off intervals.icu, for the
+    fn send_rpe(&self, athlete: Option<&str>, upstream_ref: &str, rpe: u32) -> FfiCallOutcome;
+    /// Read the activity an upload created back off the target, for the
     /// ride's owner `athlete`.
-    fn read_back(&self, athlete: Option<&str>, intervals_id: &str) -> FfiCallOutcome;
-    /// Look on intervals.icu for the activity an earlier attempt at the ride
-    /// may have created, which carries `external_id`. `Ok` with an id is that
-    /// activity, `Ok` with none says the server holds none, and anything else
-    /// is no answer.
+    fn read_back(&self, athlete: Option<&str>, upstream_ref: &str) -> FfiCallOutcome;
+    /// Look on the target for the activity an earlier attempt at the ride
+    /// may have created, which carries `external_id`. `Ok` with a reference is
+    /// that activity, `Ok` with none says the target holds none, and anything
+    /// else is no answer.
     fn find_landed(
         &self,
         ride: &FfiRecordingEntry,
-        manual: Option<&ManualActivityBody>,
+        manual: Option<&ManualEntry>,
         external_id: &str,
     ) -> FfiCallOutcome;
 }
@@ -123,55 +132,64 @@ pub(crate) struct Live;
 
 impl Uplink for Live {
     fn signed_in(&self) -> Option<String> {
-        crate::objects::sync::signed_in_athlete()
+        crate::net::sync::signed_in_athlete()
     }
 
-    fn send_file(&self, ride: &FfiRecordingEntry, external_id: &str) -> FfiCallOutcome {
-        crate::runtime::block_on(crate::objects::sync::send_activity_file(
+    fn writes(&self) -> WriteSet {
+        crate::net::sync::live_writes()
+    }
+
+    fn send_file(
+        &self,
+        ride: &FfiRecordingEntry,
+        resolution: &Resolution,
+        external_id: &str,
+    ) -> FfiCallOutcome {
+        crate::runtime::block_on(crate::net::sync::send_activity_file(
             ride.athlete_id.clone(),
             ride.fit_path.clone(),
             file_upload_name(ride),
-            crate::objects::sync::UploadFields {
+            crate::net::sync::UploadFields {
                 external_id: external_id.to_string(),
-                name: upload_name_of(ride),
+                name: upload_name_of(ride, resolution),
                 description: ride.notes.clone(),
                 paired_event_id: ride.paired_event_id.map(crate::ffi_types::int_from_wire),
-                device_name: device_name_of(ride),
+                device_name: device_name_of(ride, resolution),
             },
         ))
     }
 
-    fn send_manual(&self, ride: &FfiRecordingEntry, body: ManualActivityBody) -> FfiCallOutcome {
-        crate::runtime::block_on(crate::objects::sync::send_manual_activity(
+    fn send_manual(&self, ride: &FfiRecordingEntry, entry: ManualEntry) -> FfiCallOutcome {
+        crate::runtime::block_on(crate::net::sync::send_manual_activity(
             ride.athlete_id.clone(),
-            body,
+            entry,
         ))
     }
 
-    fn send_rpe(&self, athlete: Option<&str>, intervals_id: &str, rpe: u32) -> FfiCallOutcome {
-        crate::runtime::block_on(crate::objects::sync::send_activity_rpe(
+    fn send_rpe(&self, athlete: Option<&str>, upstream_ref: &str, rpe: u32) -> FfiCallOutcome {
+        crate::runtime::block_on(crate::net::sync::send_activity_rpe(
             athlete.map(str::to_string),
-            intervals_id.to_string(),
+            upstream_ref.to_string(),
             rpe,
         ))
     }
 
-    fn read_back(&self, athlete: Option<&str>, intervals_id: &str) -> FfiCallOutcome {
-        crate::runtime::block_on(crate::objects::sync::read_back_activity(
+    fn read_back(&self, athlete: Option<&str>, upstream_ref: &str) -> FfiCallOutcome {
+        crate::runtime::block_on(crate::net::sync::read_back_activity(
             athlete.map(str::to_string),
-            intervals_id.to_string(),
+            upstream_ref.to_string(),
         ))
     }
 
     fn find_landed(
         &self,
         ride: &FfiRecordingEntry,
-        manual: Option<&ManualActivityBody>,
+        manual: Option<&ManualEntry>,
         external_id: &str,
     ) -> FfiCallOutcome {
         let (oldest, newest) = search_window(ride, manual);
         let (ride_id, manual) = (external_id.to_string(), manual.cloned());
-        crate::runtime::block_on(crate::objects::sync::find_landed_activity(
+        crate::runtime::block_on(crate::net::sync::find_landed_activity(
             ride.athlete_id.clone(),
             oldest,
             newest,
@@ -184,21 +202,78 @@ fn file_upload_name(ride: &FfiRecordingEntry) -> String {
     format!("{}.fit", ride.id)
 }
 
-/// The `kind` of a row that queues a Garmin original for upload.
-pub(crate) const GARMIN_KIND: &str = "garmin";
+/// Where the bytes an upload sends come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Bytes {
+    /// The recording's own file.
+    File,
+    /// The ride's kept original, staged into the file the row names.
+    Original,
+    /// The manual entry's body, which has no file.
+    Manual,
+}
+
+/// What a ride is sent as, resolved once per upload: the recording's file when
+/// a recording names the ride and its file is there, else the ride's original,
+/// else its manual entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Resolution {
+    pub(crate) bytes: Bytes,
+    /// Whether a recording names the ride, so the athlete named it and wrote
+    /// its notes. A ride no recording names carries only its original's own
+    /// name and device.
+    recorded: bool,
+}
+
+impl Resolution {
+    pub(crate) fn resolve(manual: bool, recorded: bool, file_on_disk: bool) -> Self {
+        let bytes = if manual {
+            Bytes::Manual
+        } else if recorded && file_on_disk {
+            Bytes::File
+        } else {
+            Bytes::Original
+        };
+        Self { bytes, recorded }
+    }
+
+    /// Resolve `ride` against the recordings the library holds.
+    fn of(install: u64, ride: &FfiRecordingEntry) -> Self {
+        let recorded = under(install, |e| {
+            e.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM recordings WHERE id = ?1)",
+                [&ride.id],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap_or(true)
+        })
+        .unwrap_or(true);
+        Self::resolve(ride.kind == "manual", recorded, fit_on_disk(ride))
+    }
+
+    /// The bytes are written from the ride's original before they are sent.
+    pub(crate) fn is_staged_from_original(&self) -> bool {
+        self.bytes == Bytes::Original
+    }
+
+    /// The upload carries the name the athlete gave the ride.
+    pub(crate) fn names_upload(&self) -> bool {
+        self.recorded
+    }
+}
 
 /// The external id the ride is uploaded under, which is how a look for it and
-/// intervals.icu's own import tell it apart. A Garmin original carries the
-/// Garmin id its live Garmin holder names, in the form the import links on,
-/// whatever key its row carries; every other ride carries its id.
-fn external_id_of(install: u64, ride: &FfiRecordingEntry) -> String {
-    let garmin_id = if ride.kind == GARMIN_KIND {
+/// intervals.icu's own import tell it apart. A ride no recording names carries
+/// the Garmin id its live Garmin holder names, in the form the import links
+/// on, whatever key its row carries; every other ride carries its id.
+fn external_id_of(install: u64, ride: &FfiRecordingEntry, resolution: &Resolution) -> String {
+    let garmin_id = if resolution.names_upload() {
+        None
+    } else {
         under(install, |e| {
             crate::persistence::ride_sources::garmin_id_of(&e.db, &ride.id)
         })
         .flatten()
-    } else {
-        None
     };
     match garmin_id {
         Some(garmin_id) => format!("garmin:{garmin_id}"),
@@ -206,15 +281,15 @@ fn external_id_of(install: u64, ride: &FfiRecordingEntry) -> String {
     }
 }
 
-/// The name the upload carries, none for a Garmin original: its own name
-/// stays on the file.
-fn upload_name_of(ride: &FfiRecordingEntry) -> Option<String> {
-    (ride.kind != GARMIN_KIND).then(|| ride.name.clone())
+/// The name the upload carries, none when the athlete named nothing: the
+/// original's own name stays on the file.
+fn upload_name_of(ride: &FfiRecordingEntry, resolution: &Resolution) -> Option<String> {
+    resolution.names_upload().then(|| ride.name.clone())
 }
 
-/// The device the file was recorded on, for a Garmin original only.
-fn device_name_of(ride: &FfiRecordingEntry) -> Option<String> {
-    if ride.kind != GARMIN_KIND {
+/// The device the file was recorded on, read from an original nobody named.
+fn device_name_of(ride: &FfiRecordingEntry, resolution: &Resolution) -> Option<String> {
+    if resolution.names_upload() {
         return None;
     }
     let bytes = std::fs::read(&ride.fit_path).ok()?;
@@ -230,28 +305,28 @@ fn device_name_of(ride: &FfiRecordingEntry) -> Option<String> {
 /// meet: those carry an external id of their own.
 fn landed_match(
     ride_id: &str,
-    manual: Option<&ManualActivityBody>,
-    listed: &[ListedActivity],
+    manual: Option<&ManualEntry>,
+    listed: &[ListedUpload],
 ) -> Option<String> {
     let file_name = format!("{ride_id}.fit");
     let by_external_id = listed.iter().find(|a| {
-        a.external_id
+        a.external_ref
             .as_deref()
             .is_some_and(|ext| ext == ride_id || ext == file_name)
     });
     let by_start_and_type = || {
         let body = manual?;
         listed.iter().find(|a| {
-            a.external_id.as_deref().is_none_or(str::is_empty)
-                && a.activity_type.as_deref() == Some(body.activity_type.as_str())
-                && a.start_date_local
+            a.external_ref.as_deref().is_none_or(str::is_empty)
+                && a.sport.as_deref() == Some(body.sport.as_str())
+                && a.start_local
                     .as_deref()
-                    .is_some_and(|start| same_second(start, &body.start_date_local))
+                    .is_some_and(|start| same_second(start, &body.start_local))
         })
     };
     by_external_id
         .or_else(by_start_and_type)
-        .map(|a| a.id.clone())
+        .map(|a| a.upstream_ref.clone())
 }
 
 /// Whether two local start times name the same second, whatever either adds
@@ -266,12 +341,9 @@ fn same_second(a: &str, b: &str) -> bool {
 /// activity: the day it started, by its own local start when it has one, and a
 /// day either side, which covers any offset between the device's clock and the
 /// local time the server files the activity under.
-fn search_window(
-    ride: &FfiRecordingEntry,
-    manual: Option<&ManualActivityBody>,
-) -> (String, String) {
+fn search_window(ride: &FfiRecordingEntry, manual: Option<&ManualEntry>) -> (String, String) {
     let day = manual
-        .and_then(|body| body.start_date_local.get(..10))
+        .and_then(|body| body.start_local.get(..10))
         .and_then(|date| chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok())
         .or_else(|| {
             chrono::DateTime::from_timestamp_millis(ride.start_time as i64)
@@ -289,7 +361,7 @@ fn search_window(
 /// The body a manual entry holds, `None` when the device cannot produce it. A
 /// file an earlier build left is read into its row first. It carries the
 /// ride's id as its external id.
-fn read_manual_body(install: u64, ride: &FfiRecordingEntry) -> Option<ManualActivityBody> {
+fn read_manual_body(install: u64, ride: &FfiRecordingEntry) -> Option<ManualEntry> {
     under(install, |e| {
         if e.manual_entry_of(ride).ok().flatten().is_none()
             && let Some(file) = ride.streams_path.as_deref().map(Path::new)
@@ -299,7 +371,7 @@ fn read_manual_body(install: u64, ride: &FfiRecordingEntry) -> Option<ManualActi
         e.manual_entry_of(ride).ok().flatten()
     })
     .flatten()
-    .map(|entry| ManualActivityBody::from_entry(&entry, &ride.id))
+    .map(|entry| ManualEntry::from_stored(&entry, &ride.id))
 }
 
 /// The app's documents directory, which the file names a row stores are
@@ -549,13 +621,32 @@ fn upload_ride_under(
         moved(install, id, rejected, now_ms());
         FfiUploadResult::with(O::Missing, error.to_string())
     };
-    let manual_body = if ride.kind == "manual" {
+    let resolution = Resolution::of(install, &ride);
+    let writes = uplink.writes();
+    let takes = if resolution.bytes == Bytes::Manual {
+        writes.manual_entry
+    } else {
+        writes.file
+    };
+    if !takes {
+        let error = "The target does not take this kind of upload";
+        let rejected = UploadTransition::Rejected {
+            install: install_f,
+            error: error.to_string(),
+        };
+        moved(install, id, rejected, now_ms());
+        return FfiUploadResult::with(O::Rejected, error.to_string());
+    }
+    let manual_body = if resolution.bytes == Bytes::Manual {
         match read_manual_body(install, &ride) {
             Some(body) => Some(body),
             None => return missing("Manual entry body missing on device"),
         }
     } else {
-        if ride.kind != GARMIN_KIND && !fit_on_disk(&ride) && !original_kept(install, &ride) {
+        if resolution.names_upload()
+            && resolution.is_staged_from_original()
+            && !original_kept(install, &ride)
+        {
             return missing("FIT file missing on device");
         }
         None
@@ -572,7 +663,7 @@ fn upload_ride_under(
             FfiUploadResult::bare(O::NotStarted)
         };
     };
-    let _staged = if ride.kind == GARMIN_KIND || (manual_body.is_none() && !fit_on_disk(&ride)) {
+    let _staged = if resolution.is_staged_from_original() {
         let staged = StagedFit(ride.fit_path.clone());
         if !stage_original(install, &ride) {
             let result = missing("FIT file missing on device");
@@ -584,7 +675,7 @@ fn upload_ride_under(
         None
     };
     let ride = with_strength_description(install, ride);
-    let result = send_and_settle(install, &ride, manual_body, uplink, now_ms);
+    let result = send_and_settle(install, &ride, &resolution, manual_body, uplink, now_ms);
     flight.land(&result);
     result
 }
@@ -725,7 +816,8 @@ fn with_strength_description(install: u64, mut ride: FfiRecordingEntry) -> FfiRe
 fn send_and_settle(
     install: u64,
     ride: &FfiRecordingEntry,
-    manual_body: Option<ManualActivityBody>,
+    resolution: &Resolution,
+    manual_body: Option<ManualEntry>,
     uplink: &dyn Uplink,
     now_ms: &dyn Fn() -> i64,
 ) -> FfiUploadResult {
@@ -751,8 +843,10 @@ fn send_and_settle(
         .and_then(Result::ok)
         .flatten()
         .unwrap_or(true);
-    let external_id = external_id_of(install, ride);
-    let looked = unsettled.then(|| uplink.find_landed(ride, manual_body.as_ref(), &external_id));
+    let external_id = external_id_of(install, ride, resolution);
+    let can_list = uplink.writes().listing;
+    let looked = (unsettled && can_list)
+        .then(|| uplink.find_landed(ride, manual_body.as_ref(), &external_id));
     let verdict = match &looked {
         Some(found) if found.kind == FfiCallKind::Ok && found.id.is_some() => {
             log::info!("veloqrs: [upload] {id} was already on intervals.icu, not sending it again");
@@ -774,7 +868,7 @@ fn send_and_settle(
                 let manual_for_look = manual_body.clone();
                 let answer = match manual_body {
                     Some(body) => uplink.send_manual(ride, body),
-                    None => uplink.send_file(ride, &external_id),
+                    None => uplink.send_file(ride, resolution, &external_id),
                 };
                 // A success with no id says the server took the ride, not which
                 // activity it made, so the server is asked before the ride settles.
@@ -782,7 +876,7 @@ fn send_and_settle(
                 // looks first.
                 let mut verdict = classify(&answer);
                 let mut named_none = false;
-                if verdict == Verdict::Landed(None) {
+                if verdict == Verdict::Landed(None) && can_list {
                     verdict = match classify(&uplink.find_landed(
                         ride,
                         manual_for_look.as_ref(),
@@ -809,13 +903,13 @@ fn send_and_settle(
 
     let outcome = |transition: UploadTransition| moved(install, id, transition, now_ms());
     match verdict {
-        Verdict::Landed(intervals_id) => {
+        Verdict::Landed(upstream_ref) => {
             outcome(UploadTransition::Uploaded {
                 install: install_f,
-                upstream_ref: intervals_id.clone(),
+                upstream_ref: upstream_ref.clone(),
             });
-            if let Some(intervals_id) = intervals_id {
-                after_landing(install, ride, &intervals_id, uplink);
+            if let Some(upstream_ref) = upstream_ref {
+                after_landing(install, ride, &upstream_ref, uplink);
             }
             // Nothing is deleted here. A 200 says the server took the bytes,
             // not that the activity survived, and until it has been read back
@@ -882,7 +976,7 @@ fn send_and_settle(
 /// The writes a landed upload owes, each best effort and each finished by a
 /// later sweep when it fails: the provisional row gains the server's id, a
 /// strength session's sets come out of its own FIT, and the effort goes up.
-fn after_landing(install: u64, ride: &FfiRecordingEntry, intervals_id: &str, uplink: &dyn Uplink) {
+fn after_landing(install: u64, ride: &FfiRecordingEntry, upstream_ref: &str, uplink: &dyn Uplink) {
     // Read again: the save attaches the provisional key after it inserts the
     // ride, and the schedule can begin the ride in between.
     let ride = &under(install, |e| e.get_recording_as_sent(&ride.id))
@@ -905,7 +999,7 @@ fn after_landing(install: u64, ride: &FfiRecordingEntry, intervals_id: &str, upl
     // its sets follow the ride, and the file is not read again.
     let recorded = ride.activity_type == "WeightTraining"
         && ride.engine_activity_id.as_deref().is_some_and(|key| {
-            match under(install, |e| e.relink_recorded_session(key, intervals_id)) {
+            match under(install, |e| e.relink_recorded_session(key, upstream_ref)) {
                 Some(Ok(relinked)) => relinked,
                 Some(Err(err)) => {
                     log::warn!(
@@ -924,7 +1018,7 @@ fn after_landing(install: u64, ride: &FfiRecordingEntry, intervals_id: &str, upl
             .ok_or_else(|| "the documents directory is not known yet".to_string())
             .and_then(|path| std::fs::read(path).map_err(|e| e.to_string()))
             .and_then(|bytes| {
-                crate::objects::strength::import_fit_sets_under(install, intervals_id, &bytes)
+                crate::objects::strength::import_fit_sets_under(install, upstream_ref, &bytes)
                     .map_err(|e| e.to_string())
             });
         match imported {
@@ -942,9 +1036,12 @@ fn after_landing(install: u64, ride: &FfiRecordingEntry, intervals_id: &str, upl
     // The upload takes no effort field, so it goes up as a second request. A
     // failure leaves the ride owing it, and the sweep retries this request
     // alone: sending the file again would make a second activity.
-    if let Some(rpe) = ride.rpe.filter(|_| !ride.rpe_sent) {
+    if let Some(rpe) = ride
+        .rpe
+        .filter(|_| !ride.effort_sent() && uplink.writes().effort)
+    {
         if uplink
-            .send_rpe(ride.athlete_id.as_deref(), intervals_id, rpe)
+            .send_rpe(ride.athlete_id.as_deref(), upstream_ref, rpe)
             .kind
             == FfiCallKind::Ok
         {
@@ -1024,7 +1121,7 @@ pub(crate) fn sweep(uplink: &dyn Uplink, now_ms: &dyn Fn() -> i64) -> bool {
     // athlete's rides are asked about, and with nobody signed in there is
     // nothing to ask with.
     if let Some(athlete) = uplink.signed_in() {
-        changed |= offer_garmin_originals(install, &athlete, now_ms(), &mut owed);
+        changed |= offer_garmin_originals(install, &athlete, &mut owed);
         changed |= send_owed_efforts(install, &athlete, uplink, &mut owed);
         changed |= confirm_landed(install, &athlete, uplink, now_ms, &mut owed);
     }
@@ -1035,15 +1132,11 @@ pub(crate) fn sweep(uplink: &dyn Uplink, now_ms: &dyn Fn() -> i64) -> bool {
 }
 
 /// Queue the Garmin originals the upload owes, under the athlete signed in,
-/// for those whose original is still kept. One without its file stays a
-/// complete local row and is not offered. True when a row was queued; an offer
-/// that could not be written sets `owed`.
-pub(crate) fn offer_garmin_originals(
-    install: u64,
-    athlete: &str,
-    now_ms: i64,
-    owed: &mut bool,
-) -> bool {
+/// for those whose original is still kept, as a pending upload row of the
+/// ride and nothing else. One without its file stays a complete local row and
+/// is not offered. True when a row was queued; an offer that could not be
+/// written sets `owed`.
+pub(crate) fn offer_garmin_originals(install: u64, athlete: &str, owed: &mut bool) -> bool {
     let offers = match under(install, |e| e.garmin_uploads_owed()) {
         Some(Ok(offers)) => offers,
         Some(Err(_)) => {
@@ -1060,37 +1153,13 @@ pub(crate) fn offer_garmin_originals(
         ) {
             continue;
         }
-        let record = &offer.record;
-        let seconds = record.elapsed_time.or(record.moving_time).unwrap_or(0);
-        let entry = FfiRecordingEntry {
-            id: offer.key.clone(),
-            kind: GARMIN_KIND.to_string(),
-            fit_path: format!("{RECORDINGS_DIR}/{}.fit", offer.key),
-            streams_path: None,
-            activity_type: record.activity_type.clone().unwrap_or_default(),
-            name: record.name.clone().unwrap_or_default(),
-            start_time: (offer.date * 1000) as f64,
-            duration_seconds: seconds as f64,
-            distance_meters: record.distance.unwrap_or(0.0),
-            elevation_gain: record.total_elevation_gain,
-            avg_heartrate: record.average_heartrate,
-            paired_event_id: None,
-            created_at: now_ms as f64,
-            upload_status: "pending".to_string(),
-            retry_count: 0,
-            last_attempt_at: None,
-            last_error: None,
-            intervals_activity_id: None,
-            engine_activity_id: Some(offer.key.clone()),
-            engine_reconciled: false,
-            athlete_id: Some(athlete.to_string()),
-            notes: None,
-            rpe: None,
-            rpe_sent: false,
-        };
+        let upload = RideUpload::new(
+            &UploadKey::new(&offer.key, INTERVALS, athlete),
+            UploadStatus::Pending.as_str(),
+        );
         // A closed engine is not owed work: the next start's sweep finds the
         // offer again, as it does for a reconcile.
-        match under(install, |e| e.insert_recording(&entry)) {
+        match under(install, |e| ride_uploads::open(&e.db, &upload)) {
             Some(Ok(written)) => queued |= written,
             Some(Err(_)) => *owed = true,
             None => {}
@@ -1141,19 +1210,21 @@ fn reconcile_landed(install: u64, owed: &mut bool) -> bool {
 /// activity. An effort the server refuses sets `owed`.
 fn send_owed_efforts(install: u64, athlete: &str, uplink: &dyn Uplink, owed: &mut bool) -> bool {
     let mut changed = false;
+    if !uplink.writes().effort {
+        return changed;
+    }
     for ride in rows(install) {
         if ride.upload_status != "uploaded"
-            || ride.rpe_sent
+            || ride.effort_sent()
             || ride.athlete_id.as_deref() != Some(athlete)
         {
             continue;
         }
-        let (Some(intervals_id), Some(rpe)) = (ride.intervals_activity_id.as_deref(), ride.rpe)
-        else {
+        let (Some(upstream_ref), Some(rpe)) = (ride.intervals_ref(), ride.rpe) else {
             continue;
         };
         if uplink
-            .send_rpe(ride.athlete_id.as_deref(), intervals_id, rpe)
+            .send_rpe(ride.athlete_id.as_deref(), upstream_ref, rpe)
             .kind
             != FfiCallKind::Ok
         {
@@ -1190,14 +1261,18 @@ fn confirm_landed(
     owed: &mut bool,
 ) -> bool {
     let mut changed = false;
+    let writes = uplink.writes();
+    if !writes.read_back {
+        return changed;
+    }
     for ride in rows(install) {
         if ride.upload_status != "uploaded"
             || !settled_by(&ride, athlete)
-            || (ride.engine_activity_id.is_some() && !ride.engine_reconciled)
+            || (ride.engine_activity_id.is_some() && !ride.linked())
         {
             continue;
         }
-        let Some(intervals_id) = ride.intervals_activity_id.as_deref() else {
+        let Some(upstream_ref) = ride.intervals_ref() else {
             continue;
         };
         let confirm = || match under(install, |e| e.confirm_recording_upload(&ride.id, now_ms())) {
@@ -1213,15 +1288,15 @@ fn confirm_landed(
         };
         if let Some(Ok(true)) = under(install, |e| e.recording_upload_confirmed(&ride.id)) {
             if confirm() {
-                changed |= delete_confirmed(install, &ride.id);
+                changed |= delete_confirmed(install, &ride);
             }
             continue;
         }
-        match read_back_verdict(&uplink.read_back(Some(athlete), intervals_id)) {
-            ReadBack::Present if ride.rpe.is_some() && !ride.rpe_sent => {}
+        match read_back_verdict(&uplink.read_back(Some(athlete), upstream_ref)) {
+            ReadBack::Present if writes.effort && ride.rpe.is_some() && !ride.effort_sent() => {}
             ReadBack::Present => {
                 if confirm() {
-                    changed |= delete_confirmed(install, &ride.id);
+                    changed |= delete_confirmed(install, &ride);
                 }
             }
             ReadBack::Gone => {
@@ -1231,7 +1306,7 @@ fn confirm_landed(
                 };
                 if moved(install, &ride.id, rejected, now_ms()) {
                     log::warn!(
-                        "veloqrs: [upload] {intervals_id} is not on intervals.icu, keeping {}",
+                        "veloqrs: [upload] {upstream_ref} is not on intervals.icu, keeping {}",
                         ride.id
                     );
                     changed = true;
@@ -1243,13 +1318,28 @@ fn confirm_landed(
     changed
 }
 
-/// Delete a confirmed ride and then the files its row named. The row goes
-/// first: a file left behind by a failed removal is an orphan, while a row
-/// left pointing at a deleted file would read as a ride whose FIT went missing.
-fn delete_confirmed(install: u64, id: &str) -> bool {
-    let Some(Ok(Some(ride))) = under(install, |e| e.delete_recording(id)) else {
-        return false;
-    };
+/// Delete a confirmed ride's recording, if it has one, and then the files its
+/// row named. The row goes first: a file left behind by a failed removal is an
+/// orphan, while a row left pointing at a deleted file would read as a ride
+/// whose FIT went missing.
+///
+/// `ride` is the entry as it was read before the confirmation, since a ride
+/// that was never recorded here stops being listed once it is confirmed. Its
+/// original goes with it: the upload was the original's only use, and the
+/// athlete's own copy of the ride is the activity intervals.icu now holds.
+fn delete_confirmed(install: u64, ride: &FfiRecordingEntry) -> bool {
+    let resolution = Resolution::of(install, ride);
+    match under(install, |e| e.delete_recording(&ride.id)) {
+        Some(Ok(_)) => {}
+        Some(Err(err)) => {
+            log::warn!(
+                "veloqrs: [upload] could not delete recording {}: {err}",
+                ride.id
+            );
+            return false;
+        }
+        None => return false,
+    }
     for stored in std::iter::once(ride.fit_path.as_str()).chain(ride.streams_path.as_deref()) {
         let Some(path) = recording_file(stored) else {
             continue;
@@ -1263,13 +1353,21 @@ fn delete_confirmed(install: u64, id: &str) -> bool {
             );
         }
     }
-    if ride.kind == GARMIN_KIND
+    if !resolution.names_upload()
         && let Some(key) = ride.engine_activity_id.as_deref()
+        && under(install, |e| {
+            crate::persistence::ride_sources::garmin_id_of(&e.db, key)
+        })
+        .flatten()
+        .is_some()
         && let Some(Err(err)) = under(install, |e| drop_original(&e.db, key))
     {
         log::warn!("veloqrs: [upload] could not drop the original of {key}: {err}");
     }
-    log::info!("veloqrs: [upload] confirmed and deleted recording {id}");
+    log::info!(
+        "veloqrs: [upload] confirmed and deleted recording {}",
+        ride.id
+    );
     true
 }
 

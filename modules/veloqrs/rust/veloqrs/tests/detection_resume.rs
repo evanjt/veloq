@@ -12,7 +12,7 @@ use std::path::Path;
 use lifecycle_support::*;
 use rusqlite::Connection;
 use tracematch::scenarios::{LifecycleActivity, LifecycleConfig, LifecycleCorpus};
-use tracematch::{GpsPoint, SectionEvidenceCache, detect_sections_incremental_observed};
+use tracematch::{GpsPoint, SectionEvidenceCache, detect_fold};
 use veloqrs::objects::{DetectionManager, VeloqEngine};
 use veloqrs::persistence::{CacheUpdate, PersistentEngine, with_persistent_engine};
 
@@ -154,36 +154,30 @@ fn a_run_killed_after_its_first_checkpoint_resumes_where_it_stopped() {
     let config = engine.get_section_config();
     let mut cache = SectionEvidenceCache::new();
     let policy = tracematch::SectionUpdatePolicy::default();
-    detect_sections_incremental_observed(
+    detect_fold(
         &mut cache,
         &[],
-        &tracks[..base.len()],
+        &tracematch::DetectInput::new(&tracks[..base.len()], &sports).with_start_epochs(&starts),
         &base_ids,
-        &[],
-        &sports,
-        &starts,
         &config,
         &policy,
-        &mut |_, _, _| ControlFlow::Continue(()),
+        None,
     )
     .unwrap();
     let mut checkpoint: Option<SectionEvidenceCache> = None;
-    detect_sections_incremental_observed(
+    detect_fold(
         &mut cache,
         &existing,
-        &tracks,
+        &tracematch::DetectInput::new(&tracks, &sports).with_start_epochs(&starts),
         &held_ids,
-        &[],
-        &sports,
-        &starts,
         &config,
         &policy,
-        &mut |done, _, cache| {
+        Some(&mut |done, _, cache| {
             if done == 1 {
                 checkpoint = Some(cache.checkpoint());
             }
             ControlFlow::Continue(())
-        },
+        }),
     )
     .unwrap();
     let checkpoint = checkpoint.expect("a checkpoint after the first cluster");

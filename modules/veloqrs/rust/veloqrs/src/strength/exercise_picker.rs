@@ -37,38 +37,6 @@ pub struct PickerRow {
     pub usually_next: bool,
 }
 
-/// The region a muscle belongs to.
-pub fn muscle_region(slug: &str) -> Option<Region> {
-    match slug {
-        "biceps" | "triceps" | "forearm" => Some(Region::Arms),
-        "deltoids" | "trapezius" => Some(Region::Shoulders),
-        "chest" => Some(Region::Chest),
-        "upper-back" | "lower-back" => Some(Region::Back),
-        "abs" | "obliques" => Some(Region::Core),
-        "quadriceps" | "hamstring" | "gluteal" | "calves" | "adductors" => Some(Region::Legs),
-        _ => None,
-    }
-}
-
-/// Every muscle with its region, in a fixed order.
-pub const MUSCLES: &[&str] = &[
-    "biceps",
-    "triceps",
-    "forearm",
-    "deltoids",
-    "trapezius",
-    "chest",
-    "upper-back",
-    "lower-back",
-    "abs",
-    "obliques",
-    "quadriceps",
-    "hamstring",
-    "gluteal",
-    "calves",
-    "adductors",
-];
-
 /// An exercise's region: its own, else its category's.
 fn region_of(e: &catalogue::Exercise) -> Option<Region> {
     e.region.or_else(|| catalogue::category_region(e.category))
@@ -138,6 +106,7 @@ pub fn pick(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::strength::muscles::{MUSCLES, muscle_region};
 
     const BARBELL_CURL: (u16, u16) = (7, 0);
 

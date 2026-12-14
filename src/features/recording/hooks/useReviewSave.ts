@@ -1,4 +1,4 @@
-import { recordingOwnerId } from '@/shared/app/recordingOwner';
+import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';

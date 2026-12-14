@@ -15,6 +15,10 @@ import { KeyboardClearance } from '@/shared/ui/KeyboardClearance';
 import { formKeyboardProps } from '@/shared/ui/ScreenScrollView';
 import { colors, typography } from '@/theme';
 
+jest.mock('@/features/recording/lib/recordingOwner', () =>
+  require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
+);
+
 jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: false }),
   useAthlete: () => ({ data: { sex: 'M' } }),
@@ -581,7 +585,7 @@ describe('the session screen', () => {
     });
 
     expect(editsSent()).toEqual([{ kind: 'Group', exercise: 1, to: 0 }]);
-    expect(screen.getAllByText('strength.recorder.groupLabel:1')).toHaveLength(1);
+    expect(screen.getAllByTestId('strength-group-1-rest')).toHaveLength(1);
   });
 
   it('moves an exercise up or down by the accessibility actions on its handle', () => {
@@ -667,44 +671,137 @@ describe('the session screen', () => {
     ]);
   });
 
-  it('plans a rest for an exercise and removes a set and an exercise', () => {
+  it("sets a lift's rest from a preset of its menu, with off as 0", () => {
     renderRecorder();
     answerNextEditWith(BENCH_AND_ROW);
     answerNextEditWith(BENCH_AND_ROW);
+
+    fireEvent.press(screen.getByTestId('strength-exercise-0-menu'));
+    fireEvent.press(screen.getByTestId('strength-exercise-0-rest-90'));
+    fireEvent.press(screen.getByTestId('strength-exercise-0-menu'));
+    fireEvent.press(screen.getByTestId('strength-exercise-0-rest-0'));
+
+    expect(editsSent()).toEqual([
+      { kind: 'ExerciseRest', exercise: 0, value: 90 },
+      { kind: 'ExerciseRest', exercise: 0, value: 0 },
+    ]);
+  });
+
+  it('offers a stored rest that is off the preset list, marked as the current one', () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([exercise('Bench Press', [set(20, 40)], { restSecs: 75, restAfterSecs: 75 })])
+    );
+    renderRecorder();
+
+    fireEvent.press(screen.getByTestId('strength-exercise-0-menu'));
+
+    expect(screen.getByTestId('strength-exercise-0-rest-75')).toBeTruthy();
+  });
+
+  it('groups a lift with the one below from its menu, and ungroups a grouped one', () => {
+    const three = session([
+      exercise('Bench Press', [set(20, 40)]),
+      exercise('Bent Over Row', [set(12, 30)]),
+      exercise('Curl', [set(10, 15)], { groupNo: 3 }),
+    ]);
+    strength.getLiveStrengthSession.mockReturnValue(three);
+    renderRecorder();
+    answerNextEditWith(three);
+    answerNextEditWith(three);
+
+    fireEvent.press(screen.getByTestId('strength-exercise-0-menu'));
+    fireEvent.press(screen.getByTestId('strength-exercise-0-group-next'));
+    fireEvent.press(screen.getByTestId('strength-exercise-2-menu'));
+    fireEvent.press(screen.getByTestId('strength-exercise-2-ungroup'));
+
+    expect(editsSent()).toEqual([
+      { kind: 'Group', exercise: 1, to: 0 },
+      { kind: 'Ungroup', exercise: 2 },
+    ]);
+  });
+
+  it('removes a set from its chip menu and a lift from its menu, at once', () => {
+    renderRecorder();
+    answerNextEditWith(BENCH_AND_ROW);
     answerNextEditWith(BENCH_AND_ROW);
 
-    fireEvent.press(screen.getByTestId('strength-exercise-0-rest-plus'));
     fireEvent.press(screen.getByTestId('strength-set-0-0-chip'));
     fireEvent.press(screen.getByTestId('strength-set-0-0-remove'));
+    fireEvent.press(screen.getByTestId('strength-exercise-1-menu'));
     fireEvent.press(screen.getByTestId('strength-exercise-1-remove'));
 
     expect(editsSent()).toEqual([
-      { kind: 'ExerciseRest', exercise: 0, value: 30 },
       { kind: 'RemoveSet', exercise: 0, set: 0 },
       { kind: 'RemoveExercise', exercise: 1 },
     ]);
   });
 
-  it('plans the rest of a group once for the group', () => {
-    strength.getLiveStrengthSession.mockReturnValue(
-      session(
-        [
-          exercise('Bench Press', [set(20, 40)], { groupNo: 2 }),
-          exercise('Bent Over Row', [set(12, 30)], { groupNo: 2 }),
-        ],
-        { groups: [{ groupNo: 2, restSecs: 60 }] }
-      )
-    );
+  it('adds a set after the last one from the header', () => {
     renderRecorder();
     answerNextEditWith(BENCH_AND_ROW);
 
-    expect(screen.queryByTestId('strength-exercise-0-rest-plus')).toBeNull();
-    fireEvent.press(screen.getByTestId('strength-group-2-rest-plus'));
+    fireEvent.press(screen.getByTestId('strength-exercise-0-add-set'));
 
+    expect(editsSent()).toEqual([{ kind: 'AddSet', exercise: 0 }]);
+  });
+
+  it('plans the rest of a group once, from the group header presets', () => {
+    const grouped = session(
+      [
+        exercise('Bench Press', [set(20, 40)], { groupNo: 2 }),
+        exercise('Bent Over Row', [set(12, 30)], { groupNo: 2 }),
+      ],
+      { groups: [{ groupNo: 2, restSecs: 60 }] }
+    );
+    strength.getLiveStrengthSession.mockReturnValue(grouped);
+    renderRecorder();
+    answerNextEditWith(grouped);
+
+    fireEvent.press(screen.getByTestId('strength-group-2-rest'));
+    fireEvent.press(screen.getByTestId('strength-group-2-rest-90'));
+    // A member of a group has no rest of its own to set.
+    fireEvent.press(screen.getByTestId('strength-exercise-0-menu'));
+
+    expect(screen.queryByTestId('strength-exercise-0-rest-90')).toBeNull();
     expect(editsSent()).toEqual([{ kind: 'GroupRest', groupNo: 2, value: 90 }]);
   });
 
-  it('adds an exercise from the picker and says when its sets came from', () => {
+  it('captions a lift with the days since it was last done and its rest', () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([
+        exercise('Bench Press', [set(20, 40)], { lastDaysAgo: 3, restAfterSecs: 90 }),
+        exercise('Bent Over Row', [set(12, 30)], {}),
+      ])
+    );
+    renderRecorder();
+
+    expect(
+      screen.getByText(
+        'strength.recorder.captionJoin:strength.recorder.lastAgo:3,strength.recorder.setRest:1:30'
+      )
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        'strength.recorder.captionJoin:strength.recorder.firstTime,strength.recorder.restOff'
+      )
+    ).toBeTruthy();
+  });
+
+  vaultIt('draws a group member caption without the rest', () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([
+        exercise('Bench Press', [set(20, 40)], { groupNo: 1, lastDaysAgo: 3, restAfterSecs: 60 }),
+        exercise('Bent Over Row', [set(12, 30)], { groupNo: 1, restAfterSecs: 60 }),
+      ])
+    );
+    renderRecorder();
+
+    expect(screen.getByText('strength.recorder.lastAgo:3')).toBeTruthy();
+    expect(screen.getByText('strength.recorder.firstTime')).toBeTruthy();
+    expect(screen.queryByText(/setRest/)).toBeNull();
+  });
+
+  it('adds an exercise from the picker', () => {
     renderRecorder();
     answerNextEditWith(
       session([
@@ -719,7 +816,6 @@ describe('the session screen', () => {
 
     expect(editsSent()).toEqual([{ kind: 'AddExercise', category: 7, name: 4 }]);
     expect(screen.getByTestId('strength-set-2-0')).toBeTruthy();
-    expect(screen.getByText('strength.recorder.prefilled:3')).toBeTruthy();
   });
 
   it('keeps the session as it was when the engine refuses a change', () => {
@@ -806,7 +902,7 @@ describe('saving the review', () => {
     expect(mockFinishSession).toHaveBeenCalledWith({
       name: 'Leg day',
       rpe: null,
-      athleteId: 'i42',
+      ownerId: 'i42',
     });
     expect(screen.queryByTestId('review-form')).toBeNull();
     expect(mockRequestSyncRefresh).toHaveBeenCalledTimes(1);

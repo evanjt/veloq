@@ -17,8 +17,8 @@
 //! after the athlete's recorded yes to the large download
 //! ([`STREAM_CONSENT_KEY`]), the same one the stream backfill asks.
 
-use crate::governor::Lane;
 use crate::net::LiveSource;
+use crate::net::governor::Lane;
 use crate::net::source::Source;
 use crate::net::stream_backfill::STREAM_CONSENT_KEY;
 use crate::net::transport::NetError;
@@ -64,7 +64,7 @@ fn autostart_reencode() {
         return;
     }
     let install = engine_install();
-    crate::threads::spawn_background("veloq-originals-reencode", move || {
+    crate::threads::spawn_background("veloq-reencode", move || {
         let mut after = String::new();
         loop {
             let Some(Ok(pass)) = with_persistent_engine_for(install, |engine| {
@@ -249,7 +249,7 @@ pub fn autostart_original_backfill() {
     if !should_autostart(owed, consented, false) {
         return;
     }
-    let Some(Ok(session)) = crate::objects::current_session() else {
+    let Some(Ok(session)) = crate::net::sync::current_session() else {
         return;
     };
     if RUNNING
@@ -273,10 +273,12 @@ fn run_pass(install: u64, session: &LiveSource) {
     let (applied, stopped) = crate::runtime::block_on(drain(session, install, &queue));
     match stopped {
         Some(Stopped::Unauthorized) => {
-            crate::runtime::block_on(crate::objects::park_auth_expired(session));
+            crate::runtime::block_on(crate::net::sync::park_auth_expired(session));
         }
         Some(Stopped::Refused) => {
-            let at = session.transport().cooldown_lifts_at(chrono::Utc::now());
+            let at = session
+                .transport()
+                .refusals_lift_at(None, true, chrono::Utc::now());
             crate::net::resume::resume_at(at);
         }
         _ => {}

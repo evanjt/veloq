@@ -3,7 +3,7 @@
 //! Credentials live on the `Transport`; callers pass only ids and params.
 
 use super::wire::*;
-use crate::governor::Dispatch;
+use crate::net::governor::Dispatch;
 use crate::net::transport::{FilePart, NetError, Transport};
 use crate::net::types::*;
 use std::time::Duration;
@@ -626,7 +626,7 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The text an upload carries beside its file. Each is left out when unset.
 #[derive(Debug, Default, Clone, Copy)]
-pub struct UploadDetails<'a> {
+pub(super) struct UploadDetails<'a> {
     pub external_id: Option<&'a str>,
     pub name: Option<&'a str>,
     /// The documented description, which is where the review screen's notes go.
@@ -642,7 +642,7 @@ pub struct UploadDetails<'a> {
 /// Returns the created activity id when the response carries one. An
 /// unreadable body is not a failure: the upload already succeeded, and
 /// reporting otherwise would have the queue post the same ride twice.
-pub async fn upload_activity(
+pub(super) async fn upload_activity(
     t: &Transport,
     athlete_id: &str,
     file_path: &str,
@@ -693,7 +693,7 @@ pub async fn upload_activity(
 
 /// What intervals.icu answered a file replacement with.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Replacement {
+pub(super) enum Replacement {
     /// The file was replaced and the activity reprocessed, under this id.
     Replaced(String),
     /// The file was the one already held: nothing changed.
@@ -708,7 +708,7 @@ pub enum Replacement {
 /// explicitly. A 200 whose `activity` is null says the file was unchanged. A 200
 /// that is empty, is not JSON or has no `activity` field says nothing about
 /// whether the file landed, so it is a decode error and not `Unchanged`.
-pub async fn replace_activity_file(
+pub(super) async fn replace_activity_file(
     t: &Transport,
     activity_id: &str,
     file_path: &str,
@@ -870,7 +870,7 @@ fn created_activity_id(body: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::governor::{AuthMethod, Governor, Lane, NoopPolicy};
+    use crate::net::governor::{AuthMethod, Governor, Lane, NoopPolicy};
     use httpmock::prelude::*;
     use serde_json::json;
     use std::sync::Arc;
@@ -904,7 +904,7 @@ mod tests {
             "i1",
             "harbour",
             SEARCH_LIMIT,
-            crate::governor::Lane::Interactive,
+            crate::net::governor::Lane::Interactive,
         ))
         .unwrap();
 
@@ -931,7 +931,7 @@ mod tests {
             "i1",
             "harbour",
             201,
-            crate::governor::Lane::Interactive,
+            crate::net::governor::Lane::Interactive,
         ));
 
         assert!(matches!(refused, Err(NetError::Http { status: 422, .. })));
@@ -961,7 +961,7 @@ mod tests {
             "i1",
             "2024-03-01",
             "2024-03-31",
-            crate::governor::Lane::Interactive,
+            crate::net::governor::Lane::Interactive,
         ))
         .unwrap();
 

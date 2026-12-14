@@ -1,6 +1,6 @@
 use crate::error::{VeloqError, with_engine};
-use crate::objects::run::{FfiRunProgress, FfiRunState};
-use crate::objects::start::{FfiStartOutcome, FfiStartResult};
+use crate::persistence::run::{FfiRunProgress, FfiRunState};
+use crate::persistence::start::{FfiStartOutcome, FfiStartResult};
 use crate::poison::Recover;
 use std::sync::Arc;
 

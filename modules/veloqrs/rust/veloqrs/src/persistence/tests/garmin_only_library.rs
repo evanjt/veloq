@@ -7,7 +7,7 @@
 //! backfill to store that ride rather than being counted as lost.
 
 use super::*;
-use crate::fit_synthetic::outdoor_ride;
+use crate::fit::synthetic::outdoor_ride;
 use crate::net::garmin::ingest::ingest_into;
 use crate::net::garmin::pull::{BACKFILL_DONE, CURSOR};
 use crate::net::garmin::wire::ListedActivity;

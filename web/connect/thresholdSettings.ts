@@ -57,6 +57,8 @@ export const SOURCE_KEYS: Readonly<Record<ListedSource, ParseKeys>> = {
   phone: 'connectPage.settings.thresholds.source.phone',
   healthConnect: 'connectPage.settings.thresholds.source.healthConnect',
   appleHealth: 'connectPage.settings.thresholds.source.appleHealth',
+  wellness: 'connectPage.settings.thresholds.source.wellness',
+  estimate: 'connectPage.settings.thresholds.source.estimate',
 };
 
 const INVALID: ParseKeys = 'connectPage.settings.thresholds.invalid';

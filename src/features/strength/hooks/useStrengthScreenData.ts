@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
-import { getNativeModule, isEngineReady } from '@/shared/native/engine';
+import { isEngineReady } from '@/shared/native/engine';
 import { useEngineReady } from '@/shared/native/useEngineReady';
 import { useEngineChannel } from '@/shared/native/useEngineChannel';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
@@ -12,7 +12,6 @@ import { SyncState, type FfiExerciseDetailData, strength } from 'veloqrs';
 import { CACHE } from '@/shared/app/constants';
 import { queryKeys } from '@/shared/query/queryKeys';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import { periodWindow, trailingWeekRanges } from '@/shared/time/trailingWeeks';
 
 import { strengthTabState, type StrengthTabState } from '../lib/strengthTabState';
@@ -56,18 +55,6 @@ export function getTimestampRange(period: StrengthPeriod): { startTs: number; en
   return { startTs, endTs };
 }
 
-/** The trailing weeks, each with the label its bar carries. */
-export function getTrailingWeekRanges(weekCount: number): {
-  label: string;
-  startTs: number;
-  endTs: number;
-}[] {
-  return trailingWeekRanges(weekCount).map((range, position) => {
-    const weeksBack = weekCount - 1 - position;
-    return { label: weeksBack === 0 ? 'This wk' : `-${weeksBack}w`, ...range };
-  });
-}
-
 /** How many trailing weeks a progression series covers. */
 const PROGRESSION_WEEKS = 4;
 
@@ -93,7 +80,7 @@ export function useStrengthScreenData(period: StrengthPeriod) {
     queryKey: queryKeys.strength.screenData(period, PROGRESSION_WEEKS, endTs),
     queryFn: () => {
       ensureDemoStrengthSeeded();
-      const weeks = getTrailingWeekRanges(PROGRESSION_WEEKS);
+      const weeks = trailingWeekRanges(PROGRESSION_WEEKS);
       const data = strength.getStrengthScreenData(
         startTs,
         endTs,
@@ -181,5 +168,5 @@ export function useStrengthTabState(): StrengthTabState {
  * `fitParsed`, which the screen read already follows.
  */
 export function useOwedStrengthFiles(owed: boolean): EngineBodyWait {
-  return useEngineBody(!owed, () => requestOwedFitFiles(getNativeModule()), queryKeys.strength.all);
+  return useEngineBody(!owed, () => requestOwedFitFiles(), queryKeys.strength.all);
 }

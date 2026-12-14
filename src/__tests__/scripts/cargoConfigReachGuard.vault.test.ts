@@ -13,12 +13,12 @@
  * finding any config file proves nothing: cargo merges the whole chain.
  */
 
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { runGit, gitFreeEnv } from '../__shared__/gitFixture';
+import { runGit } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-cargo-config-reach.mjs');
 const CRATE = 'modules/veloqrs/rust';
@@ -28,17 +28,7 @@ const CRATE_CONFIG =
   '[target.aarch64-linux-android]\nrustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]\n';
 
 function runGuard(root?: string): { status: number; output: string } {
-  try {
-    const output = execFileSync('node', root ? [SCRIPT, '--root', root] : [SCRIPT], {
-      env: gitFreeEnv(),
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runScript(SCRIPT, root ? ['--root', root] : []);
 }
 
 const parents: string[] = [];

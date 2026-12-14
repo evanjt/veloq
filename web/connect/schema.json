@@ -3316,7 +3316,8 @@
               "type": "null"
             }
           ],
-          "description": "The athlete's resting heart rate, from `icu_resting_hr`. Absent unless\npositive.\nUnit: beats per minute."
+          "description": "The athlete's resting heart rate, from `icu_resting_hr`. Absent unless\npositive.",
+          "unit": "beat_per_minute"
         },
         "garminSyncsActivities": {
           "anyOf": [
@@ -3704,6 +3705,21 @@
           ],
           "description": "A pool swim's lengths, rests, SWOLF and per-stroke totals. None for\nevery sport but `Swim`."
         },
+        "hrvBeatIntervals": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "The beat intervals of the stored original's `hrv` messages, in file\norder. A slot the device left unset is None, so a gap stays a gap.\nEmpty when the original holds none, is not a FIT file or is not kept.",
+          "unit": "second"
+        },
         "syncFailure": {
           "anyOf": [
             {
@@ -3809,6 +3825,7 @@
         "ledgerChanges",
         "intervalsId",
         "poolSwim",
+        "hrvBeatIntervals",
         "syncFailure",
         "heldBack",
         "stub",
@@ -5630,6 +5647,15 @@
       "additionalProperties": false,
       "description": "When one backup destination last took a backup, and how much of the library\nit holds."
     },
+    "FfiBackupScope": {
+      "type": "string",
+      "enum": [
+        "metadata",
+        "activity",
+        "wellness"
+      ],
+      "description": "`BackupScope` on the wire. The order is the contract: append, never\nreorder. The discriminants start at one so no member is falsy."
+    },
     "FfiBackupScreenData": {
       "type": "object",
       "properties": {
@@ -5718,6 +5744,13 @@
           "type": "boolean",
           "description": "Whether the library has been sealed under a backup key."
         },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiBackupScope"
+          },
+          "description": "What a backup carries, metadata first: the athlete's choice, or the\nplatform's default while none was made."
+        },
         "ridesTotal": {
           "type": "number",
           "description": "Rides the library holds a body for.",
@@ -5749,6 +5782,13 @@
           "type": "number",
           "description": "Rides intervals.icu does not hold: imported from a file, read from a\nGarmin original, or recorded here and never uploaded. A backup that\ncarries no ride does not give them back.",
           "unit": "count"
+        },
+        "wellnessUnprotected": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiWellnessUnprotected"
+          },
+          "description": "Wellness days no source could give back, by source, while the backup\ndoes not hold wellness: the scope is off, or no wellness object has\nbeen written yet. Empty otherwise."
         }
       },
       "required": [
@@ -5762,11 +5802,13 @@
         "lastBackupAt",
         "destinations",
         "sealed",
+        "scopes",
         "ridesTotal",
         "ridesBackedUp",
         "monthsPending",
         "wellnessWrittenAt",
-        "ridesNotOnIntervals"
+        "ridesNotOnIntervals",
+        "wellnessUnprotected"
       ],
       "additionalProperties": false
     },
@@ -6692,7 +6734,7 @@
         "population"
       ],
       "additionalProperties": false,
-      "description": "What a trend or verdict was measured against and how much evidence stood\nbehind it, so a surface can state the method and the engine can withhold a\nclaim its evidence cannot carry (`crate::claim`)."
+      "description": "What a trend or verdict was measured against and how much evidence stood\nbehind it, so a surface can state the method and the engine can withhold a\nclaim its evidence cannot carry (`crate::stats::claim`)."
     },
     "FfiClimbBest": {
       "type": "object",
@@ -8219,16 +8261,16 @@
           "description": "Degrees Celsius.",
           "unit": "degree_celsius"
         },
-        "skylineChartBytes": {
+        "skyline": {
           "anyOf": [
             {
-              "type": "string"
+              "$ref": "#/$defs/FfiSkyline"
             },
             {
               "type": "null"
             }
           ],
-          "description": "The elevation skyline as intervals.icu encodes it, base64."
+          "description": "The skyline intervals.icu stored, decoded. None when the body has none\nor its bytes do not read."
         },
         "hasGps": {
           "type": "boolean",
@@ -8433,7 +8475,7 @@
         "calories",
         "hasWeather",
         "averageWeatherTemp",
-        "skylineChartBytes",
+        "skyline",
         "hasGps",
         "hasAltitude",
         "syncFailure",
@@ -9050,6 +9092,10 @@
           "description": "The imported rides no figures cover, with no streams or no threshold\nto score them: shown as rides, and in no curve, best effort or fitness\nday. Zero for a Garmin-only library.",
           "unit": "count"
         },
+        "figuresWithheld": {
+          "type": "boolean",
+          "description": "Whether the figures switch is off in a library with no intervals.icu\nfigures, so Veloq's own fold, the only fitness, fatigue and form it\nholds, is withheld and the plot is empty for that reason."
+        },
         "blocks": {
           "type": "array",
           "items": {
@@ -9081,6 +9127,7 @@
         "comparisons",
         "countedImports",
         "uncountedImports",
+        "figuresWithheld",
         "blocks"
       ],
       "additionalProperties": false,
@@ -9513,7 +9560,7 @@
               "type": "null"
             }
           ],
-          "description": "The arrow the step draws, judged by [`crate::trend_table::glyph`]: up\nfor a gain, flat inside the deadband, `None` when there is nothing to\ncompare against."
+          "description": "The arrow the step draws, judged by [`crate::stats::trend_table::glyph`]: up\nfor a gain, flat inside the deadband, `None` when there is nothing to\ncompare against."
         },
         "lookbackDays": {
           "type": "number",
@@ -11353,13 +11400,18 @@
             "$ref": "#/$defs/FfiSourceFailure"
           },
           "description": "The connected sources whose last run failed, in the order given. A\npaused source is waiting, not failed, and is not here."
+        },
+        "rides": {
+          "$ref": "#/$defs/FfiRideFates",
+          "description": "What a wipe does to the rides. `library_state` leaves it zero: the read\nthat has the database fills it from `ride_fates`."
         }
       },
       "required": [
         "running",
         "resumesAtMs",
         "resumesKind",
-        "failed"
+        "failed",
+        "rides"
       ],
       "additionalProperties": false,
       "description": "What the library's sources say together."
@@ -20111,7 +20163,8 @@
         "sportSettings",
         "file",
         "default",
-        "connector"
+        "connector",
+        "estimate"
       ],
       "description": "Where an activity's max HR came from."
     },
@@ -20905,7 +20958,7 @@
               "type": "null"
             }
           ],
-          "description": "The arrow the move draws, judged on pace in the unit the sport is paced\nin by [`crate::trend_table::glyph`]: up for faster. Flat when no earlier\nsnapshot differs, `None` with no snapshot at all."
+          "description": "The arrow the move draws, judged on pace in the unit the sport is paced\nin by [`crate::stats::trend_table::glyph`]: up for faster. Flat when no earlier\nsnapshot differs, `None` with no snapshot at all."
         },
         "latestPaceMetricText": {
           "anyOf": [
@@ -22569,7 +22622,8 @@
           "unit": "epoch_millisecond"
         },
         "uploadStatus": {
-          "type": "string"
+          "type": "string",
+          "description": "The engine's one summary of the ride's uploads: the least settled state\namong them, `localOnly` when there is none. On a read made for the\nupload processor it is the state of the intervals.icu upload alone."
         },
         "retryCount": {
           "type": "number",
@@ -22596,16 +22650,6 @@
             }
           ]
         },
-        "intervalsActivityId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "engineActivityId": {
           "anyOf": [
             {
@@ -22616,10 +22660,6 @@
             }
           ],
           "description": "The engine key the recording was written under at save time."
-        },
-        "engineReconciled": {
-          "type": "boolean",
-          "description": "Whether the engine row has taken the id intervals.icu gave the upload.\nFalse on a ride uploaded while the engine was closed, which is the case\nthe reconcile sweep exists to replay."
         },
         "athleteId": {
           "anyOf": [
@@ -22655,9 +22695,12 @@
           "description": "The effort from 1 to 10 the athlete set on the review screen, `None`\nwhen the slider was never moved.",
           "unit": "point"
         },
-        "rpeSent": {
-          "type": "boolean",
-          "description": "Whether intervals.icu has the effort. It goes up after the upload, so a\nfailed update is retried from here without sending the file again."
+        "uploads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiRideUpload"
+          },
+          "description": "Every upload of the recording's ride, one per target and account, read\nfrom `ride_uploads`. A write of an entry takes the reference, link and\neffort of the one to intervals.icu under its athlete from here."
         }
       },
       "required": [
@@ -22678,13 +22721,11 @@
         "retryCount",
         "lastAttemptAt",
         "lastError",
-        "intervalsActivityId",
         "engineActivityId",
-        "engineReconciled",
         "athleteId",
         "notes",
         "rpe",
-        "rpeSent"
+        "uploads"
       ],
       "additionalProperties": false,
       "description": "One recording, as the library screen and the upload processor see it."
@@ -22893,6 +22934,107 @@
       ],
       "additionalProperties": false,
       "description": "A section the ledger remembers and the catalogue no longer holds: its\nlast event says how it left, and its stored versions still draw it."
+    },
+    "FfiRideFates": {
+      "type": "object",
+      "properties": {
+        "returning": {
+          "type": "number",
+          "description": "Rides a connected source that sends whole rides again holds.",
+          "unit": "count"
+        },
+        "forGood": {
+          "type": "number",
+          "description": "Rides no such source holds: a wipe deletes them for good.",
+          "unit": "count"
+        },
+        "imported": {
+          "type": "number",
+          "description": "Rides an imported file holds, connected or not.",
+          "unit": "count"
+        }
+      },
+      "required": [
+        "returning",
+        "forGood",
+        "imported"
+      ],
+      "additionalProperties": false,
+      "description": "What a wipe of the library does to its rides: how many a connected source\nsends again, how many are deleted for good, and how many came from an\nimported file."
+    },
+    "FfiRideUpload": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "The kind word of the target the ride is owed to."
+        },
+        "accountRef": {
+          "type": "string",
+          "description": "The account the upload goes to, empty for one under none."
+        },
+        "state": {
+          "type": "string",
+          "description": "Where the upload has got, one of the upload state words."
+        },
+        "upstreamRef": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the target calls the ride, once it has answered with one."
+        },
+        "attempts": {
+          "type": "number",
+          "unit": "count"
+        },
+        "lastAttemptAt": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "epoch_millisecond"
+        },
+        "lastError": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "linked": {
+          "type": "boolean",
+          "description": "The ride's own row has taken `upstream_ref`."
+        },
+        "effortSent": {
+          "type": "boolean",
+          "description": "The target has the effort the athlete set."
+        }
+      },
+      "required": [
+        "target",
+        "accountRef",
+        "state",
+        "upstreamRef",
+        "attempts",
+        "lastAttemptAt",
+        "lastError",
+        "linked",
+        "effortSent"
+      ],
+      "additionalProperties": false,
+      "description": "One upload of a recording's ride to one target under one account, as the\nlibrary lists it."
     },
     "FfiRouteDetailDataItem": {
       "type": "object",
@@ -26847,6 +26989,62 @@
       "additionalProperties": false,
       "description": "One point of a history series: a value and when it was recorded.\n\nEvery insight card draws a graphic of its own history, and the read carried\na series for two of eight generators. The rest carried summary numbers, so\na card either drew nothing or the sheet behind it read the engine again per\nopen. One shape serves all of them: a lap time against its activity date, an\neFTP against its day, a critical speed against its snapshot."
     },
+    "FfiSkyline": {
+      "type": "object",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/FfiSkylineBasis"
+        },
+        "intervals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiSkylineZone"
+          },
+          "description": "The steps in the order the activity ran them, zone clamped to 1 to 7."
+        },
+        "zones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiSkylineZone"
+          },
+          "description": "Seconds in each zone the skyline visits, easiest first, zones with no\ntime left out."
+        }
+      },
+      "required": [
+        "basis",
+        "intervals",
+        "zones"
+      ],
+      "additionalProperties": false,
+      "description": "An activity's skyline, decoded from the stored bytes."
+    },
+    "FfiSkylineBasis": {
+      "type": "string",
+      "enum": [
+        "power",
+        "heartRate"
+      ],
+      "description": "What the skyline's zones are measured against."
+    },
+    "FfiSkylineZone": {
+      "type": "object",
+      "properties": {
+        "zone": {
+          "type": "number",
+          "description": "1 to 7, Z1 the easiest."
+        },
+        "seconds": {
+          "type": "number",
+          "unit": "second"
+        }
+      },
+      "required": [
+        "zone",
+        "seconds"
+      ],
+      "additionalProperties": false,
+      "description": "Seconds spent in one zone, or in one step of the skyline."
+    },
     "FfiSourceFailure": {
       "type": "object",
       "properties": {
@@ -26891,7 +27089,8 @@
               "type": "object",
               "properties": {
                 "resumesAtMs": {
-                  "type": "number"
+                  "type": "number",
+                  "unit": "epoch_millisecond"
                 }
               },
               "required": [
@@ -28394,7 +28593,9 @@
         "garmin",
         "phone",
         "healthConnect",
-        "appleHealth"
+        "appleHealth",
+        "wellness",
+        "estimate"
       ],
       "description": "Where a threshold figure shown on the thresholds screen came from."
     },
@@ -29797,6 +29998,30 @@
       "additionalProperties": false,
       "description": "The summary card's numbers and the arrow beside each.\n\nA glyph is the engine's judgement of improvement. `None` means the\ncomparison had no nearby baseline or enough earlier readings.\n\nBeside each arrow is what it was judged against, so the card can state the\nmethod: `*_previous` is the baseline value, `*_previous_date` the day it was\nread (Unix timestamp seconds of that day's midnight, UTC, as `FfiFtpTrend`\ndates its estimates), and `*_basis` the evidence behind the claim. A metric\nwith no baseline row carries no previous value and no date."
     },
+    "FfiWellnessUnprotected": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "The source: `garmin`, `health_connect`, `apple_health` or `files`."
+        },
+        "days": {
+          "type": "number",
+          "unit": "count"
+        },
+        "oldestDate": {
+          "type": "string",
+          "description": "The oldest of those days, as `YYYY-MM-DD`."
+        }
+      },
+      "required": [
+        "source",
+        "days",
+        "oldestDate"
+      ],
+      "additionalProperties": false,
+      "description": "The wellness days of one source that it could not give back after a lost\nlibrary."
+    },
     "FfiWorkoutSection": {
       "type": "object",
       "properties": {
@@ -30250,7 +30475,6 @@
     }
   },
   "unitless": [
-    "AthleteProfile.restingHr",
     "FfiActivityColumnTrend.intercept",
     "FfiActivityColumnTrend.slope",
     "FfiActivityColumnTrend.spread",
@@ -30297,7 +30521,7 @@
     "FfiPreviewPool.empty",
     "FfiPreviewPool.unreadable",
     "FfiRouteSpread.previewGroups",
-    "FfiSourceRun.paused.resumesAtMs",
+    "FfiSkylineZone.zone",
     "FfiUnreadableOriginal.start"
   ]
 }

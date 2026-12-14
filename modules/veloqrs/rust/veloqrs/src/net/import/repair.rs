@@ -526,7 +526,7 @@ static ARMED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u
 /// Work the owed parts on a thread of its own, a batch at a time, and let a
 /// reader's note start it from now on. An empty set with no notes waiting
 /// costs one query and no thread, so it is safe to ask at every open.
-pub fn start_pass() -> crate::objects::FfiStartOutcome {
+pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
     ARMED.store(
         crate::persistence::engine_install(),
         std::sync::atomic::Ordering::SeqCst,
@@ -534,8 +534,8 @@ pub fn start_pass() -> crate::objects::FfiStartOutcome {
     spawn_pass()
 }
 
-fn spawn_pass() -> crate::objects::FfiStartOutcome {
-    use crate::objects::FfiStartOutcome;
+fn spawn_pass() -> crate::persistence::start::FfiStartOutcome {
+    use crate::persistence::start::FfiStartOutcome;
     use std::sync::atomic::Ordering;
     let owed = crate::error::with_reader(|conn| {
         Ok::<_, rusqlite::Error>(
@@ -580,9 +580,7 @@ fn spawn_pass() -> crate::objects::FfiStartOutcome {
             finish(&engine.db, &walk.total);
         });
         if walk.total.repaired() {
-            crate::objects::observer::notify(
-                crate::objects::observer::Announcement::ActivitiesStored,
-            );
+            crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         }
         RUNNING.store(false, Ordering::SeqCst);
         // A note taken after the last batch wrote its notes found the pass

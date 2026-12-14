@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::curves_local::{curve_kinds_for, holds_no_server_figures, summarise_streamed};
 use super::hr_curve;
-use crate::objects::start::FfiStartOutcome;
+use crate::persistence::start::FfiStartOutcome;
 use crate::persistence::{PersistentEngine, with_persistent_engine_for};
 
 /// Activities summarised under one hold of the engine lock.
@@ -146,9 +146,7 @@ pub fn start_backfill() -> FfiStartOutcome {
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-curvefigs", move || {
         if run_pass(install) {
-            crate::objects::observer::notify(
-                crate::objects::observer::Announcement::ActivitiesStored,
-            );
+            crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         }
         RUNNING.store(false, Ordering::SeqCst);
     });

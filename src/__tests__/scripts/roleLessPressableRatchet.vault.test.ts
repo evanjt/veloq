@@ -9,10 +9,10 @@
  * A press target with a role and no name is refused outright, with no baseline: one with neither
  * an `accessibilityLabel` nor a text child is announced as "button" and nothing else.
  */
-import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const REPO = path.resolve(__dirname, '../../..');
 const GUARD = path.join(REPO, 'scripts/lint-roleless-pressables.mjs');
@@ -30,15 +30,7 @@ function treeWith(files: Record<string, string>) {
 function runGuard(root: string, baseline: Record<string, number>) {
   const baselineFile = path.join(root, 'baseline.json');
   fs.writeFileSync(baselineFile, JSON.stringify(baseline));
-  try {
-    const stdout = execFileSync('node', [GUARD, '--root', root, '--baseline', baselineFile], {
-      encoding: 'utf8',
-    });
-    return { status: 0, output: stdout };
-  } catch (error) {
-    const e = error as { status: number; stdout: string; stderr: string };
-    return { status: e.status, output: `${e.stdout}${e.stderr}` };
-  }
+  return runScript(GUARD, ['--root', root, '--baseline', baselineFile]);
 }
 
 const FILE = 'src/features/a/A.tsx';

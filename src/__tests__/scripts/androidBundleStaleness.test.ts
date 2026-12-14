@@ -17,22 +17,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { gitFreeEnv, runGit } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-android-bundle.mjs');
 const BUNDLE = 'android/app/src/main/assets/index.android.bundle';
 
 function runGuard(root: string, extra: string[] = []): { status: number; output: string } {
-  try {
-    const output = execFileSync('node', [SCRIPT, '--root', root, ...extra], {
-      env: gitFreeEnv(),
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runScript(SCRIPT, ['--root', root, ...extra]);
 }
 
 const roots: string[] = [];

@@ -1,0 +1,796 @@
+use super::*;
+
+/// The long-lived service: status + credentials + base URL. One instance lives in
+/// the `SYNC_SERVICE` static; tests construct their own.
+pub struct SyncService {
+    pub(super) inner: Mutex<SyncInner>,
+    pub(super) creds: Mutex<Option<Credentials>>,
+    /// Bumped each time the held credential is set or cleared, inside the
+    /// credentials lock. A session carries the value it was built under, so
+    /// a refusal on a replaced token is told from one on the held token.
+    pub(super) generation: AtomicU64,
+    pub(super) base_url: Mutex<String>,
+    /// Starts a default sync the slot refused, once it frees.
+    pub(super) start_full: Box<dyn Fn(bool) -> FfiStartOutcome + Send + Sync>,
+    /// Starts a window the slot refused, once it frees.
+    pub(super) start_window: Box<dyn Fn(String, String) -> FfiStartOutcome + Send + Sync>,
+}
+
+impl SyncService {
+    #[cfg(test)]
+    pub(super) fn new() -> Self {
+        Self::starting_windows_with(|_, _| {})
+    }
+
+    #[cfg(test)]
+    pub(super) fn starting_windows_with(
+        start_window: impl Fn(String, String) + Send + Sync + 'static,
+    ) -> Self {
+        Self::starting_with(
+            |_| FfiStartOutcome::Started,
+            move |oldest, newest| {
+                start_window(oldest, newest);
+                FfiStartOutcome::Started
+            },
+        )
+    }
+
+    pub(super) fn starting_with(
+        start_full: impl Fn(bool) -> FfiStartOutcome + Send + Sync + 'static,
+        start_window: impl Fn(String, String) -> FfiStartOutcome + Send + Sync + 'static,
+    ) -> Self {
+        SyncService {
+            inner: Mutex::new(SyncInner::default()),
+            creds: Mutex::new(None),
+            generation: AtomicU64::new(0),
+            base_url: Mutex::new(crate::net::LIVE_BASE_URL.to_string()),
+            start_full: Box::new(start_full),
+            start_window: Box::new(start_window),
+        }
+    }
+
+    pub(super) fn set_credentials(&self, method: AuthKind, secret: String, athlete_id: String) {
+        {
+            let mut g = self.creds.lock_recover();
+            *g = Some(Credentials {
+                method,
+                secret,
+                athlete_id,
+            });
+            self.generation.fetch_add(1, Ordering::SeqCst);
+        }
+        // A credential the athlete just gave is not the one that was
+        // rejected, so the park is released here and nowhere else.
+        self.release_auth_park();
+    }
+
+    pub(super) fn clear_credentials(&self) {
+        {
+            let mut g = self.creds.lock_recover();
+            *g = None;
+            self.generation.fetch_add(1, Ordering::SeqCst);
+        }
+        // A sign-out leaves nothing to be rejected, and the next sign-in must
+        // not find the park still standing.
+        self.release_auth_park();
+        // A running sync built its transport before it spawned, with the token
+        // already baked in, so clearing the credential does not stop it on its
+        // own. Stop the dispatch as well, or the signed-out athlete's next step
+        // still goes out and still writes what it fetches.
+        self.request_cancel();
+    }
+
+    /// Whether `athlete_id` is still the athlete this device is signed in as.
+    ///
+    /// A sync carries the athlete it was started for and re-asks between steps,
+    /// so a sign-out or a second athlete signing in stops the run rather than
+    /// letting it write one athlete's data into the other's database. No
+    /// credential at all authorises nobody.
+    pub(super) fn still_signed_in(&self, athlete_id: &str) -> bool {
+        let g = self.creds.lock_recover();
+        g.as_ref().is_some_and(|c| c.athlete_id == athlete_id)
+    }
+
+    /// The `Authorization` header value for the held credential, if any.
+    /// Only the credential tests read this: the app resolves headers through
+    /// `current_transport`.
+    #[cfg(test)]
+    pub(super) fn auth_header(&self) -> Option<String> {
+        let g = self.creds.lock_recover();
+        g.as_ref()
+            .map(|c| governor::format_auth_header(c.method.auth_method(&c.secret)))
+    }
+
+    /// The scheme of the held credential, or none while signed out.
+    pub(super) fn held_kind(&self) -> Option<AuthKind> {
+        let g = self.creds.lock_recover();
+        g.as_ref().map(|c| c.method)
+    }
+
+    /// Lift or restore the backfill's day cap on `gov`. Lifting is refused
+    /// unless the held credential is a personal key: the shared pool of the
+    /// OAuth application is not the athlete's to spend.
+    pub(super) fn set_backfill_cap_lifted(
+        &self,
+        gov: &governor::Governor,
+        lifted: bool,
+    ) -> Result<(), VeloqError> {
+        if lifted && self.held_kind() != Some(AuthKind::ApiKey) {
+            return Err(VeloqError::ParseError {
+                msg: "the backfill day cap can be lifted only on a personal key sign-in"
+                    .to_string(),
+            });
+        }
+        gov.lift_backfill_cap(gov.now(), lifted);
+        Ok(())
+    }
+
+    /// A credential was given: any sign-in but a personal key puts the
+    /// backfill's day cap back.
+    pub(super) fn note_credentials_given(&self, gov: &governor::Governor, kind: AuthKind) {
+        if kind != AuthKind::ApiKey {
+            gov.lift_backfill_cap(gov.now(), false);
+        }
+    }
+
+    /// The athlete signed out: the backfill's day cap goes back.
+    pub(super) fn note_signed_out(&self, gov: &governor::Governor) {
+        gov.lift_backfill_cap(gov.now(), false);
+    }
+
+    /// The athlete id the held credential belongs to, if any.
+    pub(super) fn athlete_id(&self) -> Option<String> {
+        let g = self.creds.lock_recover();
+        g.as_ref().map(|c| c.athlete_id.clone())
+    }
+
+    /// Build the session the held credentials and base URL name.
+    pub(super) fn build_session(&self) -> Result<LiveSource, SyncFailure> {
+        let creds_guard = self.creds.lock_recover();
+        let creds = creds_guard.as_ref().ok_or_else(|| {
+            SyncFailure::new(FfiSyncErrorReason::NotConfigured, "no credentials set")
+        })?;
+        let base = self.base_url.lock_recover().clone();
+        let transport = Transport::new(base, creds.method.auth_method(&creds.secret))
+            .map_err(|e| SyncFailure::new(FfiSyncErrorReason::NotConfigured, e))?;
+        Ok(live_source(transport, creds.athlete_id.clone())
+            .built_under(self.generation.load(Ordering::SeqCst)))
+    }
+
+    /// Whether the feed is offered the account search: the held credential's
+    /// source answers one. With no intervals.icu credential there is no source,
+    /// and the search is not offered.
+    pub(crate) fn remote_search_offered(&self) -> bool {
+        self.build_session().is_ok_and(|session| session.searches())
+    }
+
+    /// Whether the credential `source` was built under is still the held one.
+    /// A source bound to none counts as current.
+    pub(super) fn holds_generation(&self, source: &impl Source) -> bool {
+        source
+            .credential_generation()
+            .is_none_or(|g| g == self.generation.load(Ordering::SeqCst))
+    }
+
+    /// Atomically claim the running slot and move to `Syncing`. Returns false if a
+    /// sync is already in flight (so commands are idempotent under rapid taps).
+    #[cfg(test)]
+    pub(super) fn try_begin(&self) -> bool {
+        self.claim_slot().is_ok()
+    }
+
+    /// Claim the slot, or name why not: a parked credential or a held slot.
+    ///
+    /// Both are read under the one lock that claims. Read apart, a park
+    /// landing between the two reads would answer `Busy` for a credential
+    /// that no retry brings back.
+    #[cfg(test)]
+    pub(super) fn claim_slot(&self) -> Result<(), FfiStartOutcome> {
+        self.claim_slot_for(SyncRequest::Full { force: false })
+    }
+
+    #[cfg(test)]
+    pub(super) fn claim_slot_for(&self, request: SyncRequest) -> Result<(), FfiStartOutcome> {
+        self.claim_run_for(request).map(|_| ())
+    }
+
+    /// Claim the slot for `request` and return the token of the run that now
+    /// holds it, or name why not.
+    ///
+    /// A run refused because the slot is held is kept owed under the same
+    /// lock, so the finish that frees the slot cannot pass between the
+    /// refusal and the record and leave it unasked. The one refusal not kept
+    /// is a default sync behind a default sync for the same athlete, which
+    /// fetches what it would have.
+    pub(super) fn claim_run_for(&self, request: SyncRequest) -> Result<u64, FfiStartOutcome> {
+        let athlete_id = self.athlete_id();
+        let mut inner = self.inner.lock_recover();
+        if inner.auth_expired {
+            return Err(FfiStartOutcome::NotConfigured);
+        }
+        if inner.running.is_some() {
+            if let Some(athlete_id) = athlete_id {
+                inner.owe_unless_covered(OwedRun {
+                    athlete_id,
+                    request,
+                });
+            }
+            return Err(FfiStartOutcome::Busy);
+        }
+        inner.running = Some(request);
+        inner.running_for = athlete_id;
+        inner.run_seq += 1;
+        inner.run_token = inner.run_seq;
+        let token = inner.run_token;
+        inner.install = Some(crate::persistence::engine_install());
+        inner.cancel = false;
+        inner.state = SyncState::Syncing;
+        inner.total = 1;
+        inner.in_flight = 1;
+        inner.completed = 0;
+        inner.last_error = None;
+        inner.last_error_reason = None;
+        inner.retry_at = None;
+        inner.deferred_until = None;
+        Ok(token)
+    }
+
+    /// Claim the slot and build the transport, naming why when either refuses.
+    ///
+    /// The two refusals are opposite situations, a slot held for a moment and a
+    /// credential that is not there, and the caller's only sane reaction to
+    /// them differs. Deciding it here keeps both starts honest and keeps the
+    /// verdict out of the FFI methods, which cannot be tested without the
+    /// global service.
+    #[cfg(test)]
+    pub(super) fn try_start(&self) -> Result<LiveSource, FfiStartOutcome> {
+        self.try_start_for(SyncRequest::Full { force: false })
+    }
+
+    pub(super) fn try_start_for(
+        &self,
+        request: SyncRequest,
+    ) -> Result<LiveSource, FfiStartOutcome> {
+        let token = self.claim_run_for(request)?;
+        match self.build_session() {
+            Ok(session) => Ok(session.for_run(token)),
+            Err(_) => {
+                // No credential is a state, not a failed sync: an athlete who
+                // imports files never signs in, and no run was attempted.
+                self.finish(SyncState::Idle, None, false);
+                Err(FfiStartOutcome::NotConfigured)
+            }
+        }
+    }
+
+    /// Declare how many steps the job will run, so a poll of the status shows
+    /// real progress instead of a single opaque unit.
+    pub(super) fn begin_steps(&self, total: u32) {
+        let mut inner = self.inner.lock_recover();
+        inner.total = total;
+        inner.completed = 0;
+        inner.step = None;
+        inner.step_items_done = 0;
+        inner.step_items_total = 0;
+        inner.in_flight = 1;
+    }
+
+    /// Name the step about to run, for the line that says what is happening.
+    ///
+    /// Set on entry rather than on completion, because the step an athlete is
+    /// waiting on is the one in flight, not the one that just landed.
+    pub(super) fn begin_step(&self, step: FfiSyncStep) {
+        {
+            let mut inner = self.inner.lock_recover();
+            inner.step = Some(step);
+            inner.step_items_done = 0;
+            inner.step_items_total = 0;
+        }
+        observer::notify(Announcement::SyncProgress);
+    }
+
+    /// Report how many activities the running step has handled of how many it
+    /// owes, so a step that walks the library for minutes shows how far along
+    /// it is.
+    pub(super) fn set_step_items(&self, done: u32, total: u32) {
+        {
+            let mut inner = self.inner.lock_recover();
+            inner.step_items_done = done;
+            inner.step_items_total = total;
+        }
+        observer::notify(Announcement::SyncProgress);
+    }
+
+    /// Advance the completed counter by one step.
+    pub(super) fn complete_step(&self) {
+        {
+            let mut inner = self.inner.lock_recover();
+            inner.completed = (inner.completed + 1).min(inner.total);
+        }
+        observer::notify(Announcement::SyncProgress);
+    }
+
+    /// Terminal transition for a finished job. The one place a job ends, so it
+    /// is the one place the settle is announced.
+    pub fn finish(&self, state: SyncState, failure: Option<SyncFailure>, success: bool) {
+        self.finish_for(None, state, failure, success);
+    }
+
+    /// The terminal transition of the run `source` was claimed for. A run that
+    /// was ended or replaced since leaves the slot to whoever holds it now.
+    pub(super) fn finish_run(
+        &self,
+        source: &impl Source,
+        state: SyncState,
+        failure: Option<SyncFailure>,
+        success: bool,
+    ) {
+        self.finish_for(source.run_token(), state, failure, success);
+    }
+
+    pub(super) fn finish_for(
+        &self,
+        run: Option<u64>,
+        state: SyncState,
+        failure: Option<SyncFailure>,
+        success: bool,
+    ) {
+        let stamp;
+        let failed_install;
+        let failed_with;
+        let mut retry_at = None;
+        let now = chrono::Utc::now();
+        // Read before the service's own lock, so no governor lock is taken
+        // under it.
+        let cooldown = crate::net::governor::GOVERNOR.cooldown_until(now);
+        let resume = {
+            let mut inner = self.inner.lock_recover();
+            if run.is_some_and(|token| token != inner.run_token) {
+                log::info!("[Sync] a run that was already ended or replaced finished; ignored");
+                return;
+            }
+            inner.run_token = 0;
+            let install = inner.install.take();
+            failed_install = install;
+            let resume = inner.resume.take();
+            // A park outlives whatever was running when it landed. Without
+            // this the interrupted run's own tail wrote `Idle` over it and
+            // the athlete was never told the session was gone.
+            if inner.auth_expired && state != SyncState::AuthExpired {
+                inner.running = None;
+                inner.running_for = None;
+                inner.in_flight = 0;
+                inner.step = None;
+                drop(inner);
+                observer::notify(Announcement::SyncSettled);
+                return;
+            }
+            stamp = install.filter(|_| success && failure.is_none() && state == SyncState::Idle);
+            let ended = inner.running.take();
+            let ended_for = inner.running_for.take();
+            // A run cancelled on purpose is not owed again: a sign-out or a
+            // clear stopped it, and the clear restarts its own.
+            if let (Some(request), Some(athlete_id), Some(failure)) = (ended, ended_for, &failure)
+                && state == SyncState::Idle
+                && !inner.cancel
+                && reconnect_cures(failure.reason)
+            {
+                owe_into(
+                    &mut inner.owed_to_reconnect,
+                    OwedRun {
+                        athlete_id,
+                        request,
+                    },
+                );
+                // A phone that never reads as offline gives no edge, so the
+                // first transient failure is asked again after a short wait,
+                // and the pending time holds the banner back meanwhile.
+                if short_wait_cures(failure.reason) && !inner.transient_retried {
+                    inner.transient_retried = true;
+                    let at = chrono::Utc::now() + TRANSIENT_RETRY_WAIT;
+                    inner.retry_at = Some(at);
+                    retry_at = Some(at);
+                }
+            }
+            if success {
+                inner.transient_retried = false;
+            }
+            inner.state = state;
+            inner.in_flight = 0;
+            inner.step = None;
+            inner.step_items_done = 0;
+            inner.step_items_total = 0;
+            if success {
+                inner.completed = inner.total;
+            }
+            inner.last_error_reason = failure.as_ref().map(|f| f.reason);
+            failed_with = failure
+                .as_ref()
+                .map(|f| f.reason)
+                .filter(|_| !run_is_paused(inner.retry_at, inner.deferred_until, cooldown, now));
+            inner.last_error = failure.map(|f| f.message);
+            // A parked credential starts nothing, so a waiting restart goes
+            // with it.
+            resume.filter(|_| !inner.auth_expired)
+        };
+        // After the service lock is released, since the engine lock is taken,
+        // and before the settle is announced so a read on it sees the time.
+        if let Some(install) = stamp {
+            stamp_last_success(install);
+        }
+        if let (Some(install), Some(reason)) = (failed_install, failed_with) {
+            stamp_source_error(install, reason);
+        }
+        observer::notify(Announcement::SyncSettled);
+        if let Some(resume) = resume
+            && self.still_signed_in(&resume.athlete_id)
+        {
+            (resume.start)();
+        }
+        if let Some(at) = retry_at {
+            crate::net::resume::resume_at(at);
+        }
+        self.start_owed_runs();
+    }
+
+    /// The short wait after a first transient failure has passed: the runs it
+    /// left owed to the connection start again, as on an online edge.
+    pub(crate) fn retry_transient_failure(&self) {
+        let due = {
+            let inner = self.inner.lock_recover();
+            inner.transient_retried && !inner.owed_to_reconnect.is_empty()
+        };
+        if due {
+            self.reconnected();
+        }
+    }
+
+    /// The connection came back: the runs a failure left owed to it join the
+    /// runs owed to the slot, unless the run in flight already fetches them,
+    /// and start as it frees.
+    ///
+    /// The one place a failed sync or window is asked again. A screen that
+    /// wanted the window asks nothing on the edge itself.
+    pub(crate) fn reconnected(&self) {
+        {
+            let mut inner = self.inner.lock_recover();
+            if inner.auth_expired {
+                return;
+            }
+            for run in std::mem::take(&mut inner.owed_to_reconnect) {
+                inner.owe_unless_covered(run);
+            }
+        }
+        self.start_owed_runs();
+    }
+
+    /// The app came back from the background: start the default sync.
+    ///
+    /// The one place a return is turned into network work, so a screen
+    /// mounted twice cannot start it twice and a run that settled with an
+    /// error is asked again here rather than from a hook. The profile is left
+    /// to its age gate. Nothing starts while the credential is parked, for no
+    /// credential, which is a signed-out or demo install, or while the engine
+    /// is suspended, whose resume restarts what it cut short.
+    ///
+    /// The return is a fresh attempt, with the network as the phone finds it
+    /// now. The process lives in the background for hours and syncs there,
+    /// from the resume sleeper and every online edge, where a run fails on
+    /// a restricted network and spends the one short-wait retry. So the
+    /// return re-arms it, and a transient failure it asks again is no longer
+    /// current: the fresh attempt's own finish decides the banner, not a
+    /// run that ended while nobody was looking.
+    pub(crate) fn foregrounded(&self) {
+        if crate::persistence::suspension::is_suspended() || self.athlete_id().is_none() {
+            return;
+        }
+        {
+            let mut inner = self.inner.lock_recover();
+            if inner.auth_expired {
+                return;
+            }
+            inner.transient_retried = false;
+            if inner.last_error_reason.is_some_and(reconnect_cures) {
+                inner.last_error = None;
+                inner.last_error_reason = None;
+            }
+            // A phone that never read as offline gives no online edge, so the
+            // runs a transient failure left owed to the connection are owed
+            // to the return as well. The default sync joins them, once, unless
+            // the run in flight already fetches it.
+            for run in std::mem::take(&mut inner.owed_to_reconnect) {
+                inner.owe_unless_covered(run);
+            }
+            inner.owe_unless_covered(OwedRun {
+                athlete_id: self.athlete_id().unwrap_or_default(),
+                request: SyncRequest::Full { force: false },
+            });
+        }
+        self.start_owed_runs();
+    }
+
+    /// Start the runs the slot refused, oldest ask first, until one of them
+    /// holds it again. The rest wait for that run's finish.
+    ///
+    /// A start that does not take the slot, a window that landed meanwhile
+    /// and answers `NotOwed`, a default sync held by a cooldown, an engine not
+    /// open, is passed over for the next. Nothing starts while the credential
+    /// is parked or the engine is suspended: the resume that ends a suspension
+    /// restarts the run it cut short, and that run's finish comes back here.
+    /// A run owed for an athlete who has since signed out is dropped.
+    pub(super) fn start_owed_runs(&self) {
+        if crate::persistence::suspension::is_suspended() {
+            return;
+        }
+        loop {
+            let next = {
+                let mut inner = self.inner.lock_recover();
+                if inner.running.is_some() || inner.auth_expired || inner.owed.is_empty() {
+                    return;
+                }
+                inner.owed.remove(0)
+            };
+            if !self.still_signed_in(&next.athlete_id) {
+                continue;
+            }
+            let outcome = match next.request {
+                SyncRequest::Full { force } => (self.start_full)(force),
+                SyncRequest::Window { oldest, newest } => (self.start_window)(oldest, newest),
+            };
+            // The start that refused kept the run owed to the connection, so
+            // the online edge asks for it; the runs behind it would be
+            // refused the same way.
+            if outcome == FfiStartOutcome::Offline {
+                return;
+            }
+        }
+    }
+
+    /// Keep a run that was refused for want of a connection owed to the
+    /// connection, so the online edge starts it. A signed-out install owes
+    /// nothing.
+    pub(super) fn owe_to_reconnect(&self, request: SyncRequest) {
+        let Some(athlete_id) = self.athlete_id() else {
+            return;
+        };
+        let mut inner = self.inner.lock_recover();
+        owe_into(
+            &mut inner.owed_to_reconnect,
+            OwedRun {
+                athlete_id,
+                request,
+            },
+        );
+    }
+
+    /// End the run on a refusal from intervals.icu or the request budget,
+    /// recording when it lifts and asking the engine to resume the work then.
+    ///
+    /// Only intervals.icu refusing, a 429 or the cooldown one left, is told to
+    /// the athlete as a pause. The install's own allowance holding the work
+    /// back is pacing, not a fault: the run ends with nothing to report, the
+    /// work stays owed, and a restart waits for the allowance to free. Such a
+    /// run still reports `earlier`, a step that failed before it stopped.
+    pub(super) fn finish_refused(
+        &self,
+        source: &impl Source,
+        step: FfiSyncStep,
+        e: &NetError,
+        earlier: Option<SyncFailure>,
+    ) {
+        let now = chrono::Utc::now();
+        if let NetError::Deferred { until } = e
+            && source.cooldown_until(now).is_none()
+        {
+            log::info!("[Sync] {step:?} step waits for the request allowance until {until}");
+            self.inner.lock_recover().deferred_until = Some(*until);
+            self.finish_run(source, SyncState::Idle, earlier, false);
+            crate::net::resume::resume_at(*until);
+            return;
+        }
+        let retry_at = source.refusal_lifts_at(e, now);
+        let failure = SyncFailure::from(e);
+        log::info!(
+            "[Sync] {:?} step refused, resuming at {:?}: {}",
+            step,
+            retry_at,
+            failure.message
+        );
+        self.inner.lock_recover().retry_at =
+            retry_at.filter(|_| source.cooldown_until(now).is_none());
+        self.finish_run(
+            source,
+            SyncState::Idle,
+            Some(SyncFailure::new(
+                failure.reason,
+                format!("{:?}: {}", step, failure.message),
+            )),
+            false,
+        );
+        if let Some(at) = retry_at {
+            crate::net::resume::resume_at(at);
+        }
+    }
+
+    /// Park the service on a credential the profile confirmed as rejected.
+    ///
+    /// The running slot is released, since nothing more will succeed on this
+    /// token, but the latch is what keeps the state: a sync that was already
+    /// mid-step reaches its own `finish` afterwards, and that call used to
+    /// overwrite `AuthExpired` with `Idle`.
+    pub fn park_auth_expired_now(&self) {
+        self.park_for(None);
+    }
+
+    pub(super) fn park_for(&self, run: Option<u64>) {
+        {
+            let mut inner = self.inner.lock_recover();
+            if run.is_some_and(|token| token != inner.run_token) {
+                return;
+            }
+            inner.auth_expired = true;
+            // The run that was mid-step holds the rejected credential. Its
+            // loop reads the cancel flag between steps and inside a walk, so
+            // the park raises it: otherwise the run kept sending requests on
+            // a token already known dead until one of them came back 401.
+            inner.cancel = true;
+        }
+        self.finish_for(
+            run,
+            SyncState::AuthExpired,
+            Some(SyncFailure::unauthorized()),
+            false,
+        );
+    }
+
+    /// Park the service on a credential `source` confirmed as rejected, when
+    /// that is still the credential held. A refusal on a token that a later
+    /// sign-in replaced says nothing about the new one.
+    pub async fn park_if_rejected(&self, source: &impl Source) {
+        if !source.confirm_rejected().await {
+            log::info!("[Sync] a 401 was not confirmed by the profile, the session stands");
+        } else if !self.holds_generation(source) {
+            log::info!("[Sync] a 401 on a replaced credential, the new session stands");
+        } else {
+            self.park_auth_expired_now();
+        }
+    }
+
+    /// End the run `source` was claimed for on a 401: parked when the held
+    /// credential is confirmed rejected, a failed run otherwise.
+    pub(super) async fn end_unauthorized(&self, source: &impl Source) {
+        let run = source.run_token();
+        if source.confirm_rejected().await && self.holds_generation(source) {
+            self.park_for(run);
+        } else {
+            self.finish_for(
+                run,
+                SyncState::Idle,
+                Some(SyncFailure::from(&NetError::Unauthorized)),
+                false,
+            );
+        }
+    }
+
+    /// Release the park. Only a credential change does this.
+    pub(super) fn release_auth_park(&self) {
+        let mut inner = self.inner.lock_recover();
+        inner.auth_expired = false;
+        if inner.state == SyncState::AuthExpired {
+            inner.state = SyncState::Idle;
+        }
+    }
+
+    /// Soft cancel: flag the loop so it stops dispatching new work. An in-flight
+    /// request is allowed to finish.
+    pub(crate) fn request_cancel(&self) {
+        let mut inner = self.inner.lock_recover();
+        inner.cancel = true;
+        // Pause dispatch while a request is in flight; the job's terminal
+        // transition then settles back to Idle.
+        if inner.running.is_some() {
+            inner.state = SyncState::Paused;
+        }
+    }
+
+    /// Cancel as `request_cancel` does and hand back what was running, or
+    /// `None` when nothing was. A partial clear calls this so the run it cuts
+    /// short can be started again once the wipe has ended.
+    pub(crate) fn interrupt(&self) -> Option<Interrupted> {
+        let running = {
+            let inner = self.inner.lock_recover();
+            inner.running.clone()
+        };
+        let athlete_id = self.athlete_id();
+        self.request_cancel();
+        Some(Interrupted {
+            request: running?,
+            athlete_id: athlete_id?,
+        })
+    }
+
+    /// Start again what `interrupt` cut short, once the wipe has ended.
+    ///
+    /// Starts nothing when the athlete signed out or changed, or when the
+    /// credential is parked as rejected. While the cancelled run still holds
+    /// the slot the start is parked and `finish` runs it, so the run it
+    /// replaces cannot refuse it as busy.
+    pub(crate) fn resume_after_clear(
+        &self,
+        interrupted: Interrupted,
+        start: impl FnOnce() + Send + 'static,
+    ) {
+        if !self.still_signed_in(&interrupted.athlete_id) {
+            return;
+        }
+        {
+            let mut inner = self.inner.lock_recover();
+            if inner.auth_expired {
+                return;
+            }
+            if inner.running.is_some() {
+                inner.resume = Some(PendingResume {
+                    athlete_id: interrupted.athlete_id,
+                    start: Box::new(start),
+                });
+                return;
+            }
+        }
+        start();
+    }
+
+    pub(super) fn is_cancelled(&self) -> bool {
+        self.inner.lock_recover().cancel
+    }
+
+    /// Whether the credential is parked as rejected. A run reads this before
+    /// each step: a park landing from another path says nothing more will
+    /// succeed on this token.
+    pub(super) fn is_parked(&self) -> bool {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .auth_expired
+    }
+
+    /// When the install's own allowance frees, if the last run stopped on it.
+    pub(super) fn deferred_until(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        self.inner.lock_recover().deferred_until
+    }
+
+    pub fn snapshot(&self) -> FfiSyncStatus {
+        self.snapshot_at(&crate::net::governor::GOVERNOR, chrono::Utc::now())
+    }
+
+    /// The status at `now`. `retry_at_ms` is when work held back may be asked
+    /// for again: the governor's cooldown while one holds, else the service's
+    /// own short retry while it is still ahead.
+    pub(super) fn snapshot_at(
+        &self,
+        governor: &crate::net::governor::Governor,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> FfiSyncStatus {
+        let cooldown = governor.cooldown_until(now);
+        // Read before the service's own lock, so no slot lock is ever taken
+        // under it.
+        let tracks = crate::net::track_stage::read();
+        let inner = self.inner.lock_recover();
+        FfiSyncStatus {
+            state: inner.state,
+            in_flight: inner.in_flight,
+            completed: inner.completed,
+            total: inner.total,
+            step_items_done: inner.step_items_done,
+            step_items_total: inner.step_items_total,
+            step: inner.step,
+            last_error: inner.last_error.clone(),
+            last_error_reason: inner.last_error_reason,
+            last_success_at: read_last_success_at(),
+            retry_at_ms: cooldown
+                .or(inner.retry_at.filter(|at| *at > now))
+                .map(|at| at.timestamp_millis() as f64),
+            tracks,
+            held_back_in_last_download: read_held_back_in_last_download(),
+        }
+    }
+}

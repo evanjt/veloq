@@ -8,7 +8,7 @@
 //! do not allow it for keeps the elevation-only ask.
 
 use super::*;
-use crate::governor::{AuthMethod, Governor, NoopPolicy};
+use crate::net::governor::{AuthMethod, Governor, NoopPolicy};
 use crate::net::intervals::endpoints::{DEFAULT_STREAM_TYPES, ELEVATION_STREAM_TYPES};
 use crate::net::stream_backfill::{STREAM_ATTEMPT_LIMIT, STREAM_CONSENT_KEY};
 use crate::persistence::{
@@ -39,7 +39,7 @@ fn library(ids: &[&str]) -> TempDir {
     crate::net::connectivity::reset();
     reset_pause();
     crate::net::stream_backfill::release_autostart_hold();
-    crate::objects::sync::set_credentials_from_native("api_key", "secret", "1")
+    crate::net::sync::set_credentials_from_native("api_key", "secret", "1")
         .expect("test credential");
     with_persistent_engine(|engine| {
         let batch = ids
@@ -627,7 +627,7 @@ mod equivalence {
                 crate::runtime::block_on(crate::net::intervals::endpoints::fetch_time_stream(
                     &transport(server),
                     &id,
-                    crate::governor::Lane::Backfill,
+                    crate::net::governor::Lane::Backfill,
                 ))
             else {
                 continue;

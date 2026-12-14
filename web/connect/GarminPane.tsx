@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { GARMIN_KEY_PAGE } from '../../src/shared/net/garminKeyPage';
 import { formatPullMonth, garminPullKey } from '../../src/shared/net/garminPullKey';
 import { canSend, resultKey, wasKept } from './garminSettings';
-import { refusalText } from './link';
+import { refusalText } from './notices';
 import type { FfiGarminPull } from './schema';
 import { Alert, Button, ConfirmDialog, ExternalLink, TextField } from './ui';
 import { useRead, useWrite } from './useRead';

@@ -346,6 +346,9 @@ pub enum FfiMaxHrSource {
     /// The max HR another connected source, such as a Garmin account, gave
     /// for the sport, on its date.
     Connector,
+    /// Veloq's estimate: the highest peak heart rate stored for the sport up to
+    /// the activity's day.
+    Estimate,
 }
 
 /// An activity's contribution against a rest day, before display rounding.

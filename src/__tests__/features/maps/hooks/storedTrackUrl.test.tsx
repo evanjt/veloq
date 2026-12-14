@@ -152,10 +152,7 @@ describe('a regional tap on an activity', () => {
   function ride(id: string): ActivityBoundsItem {
     return {
       id,
-      bounds: [
-        [44.1, 5.2],
-        [44.2, 5.3],
-      ],
+      bounds: { minLat: 44.1, minLng: 5.2, maxLat: 44.2, maxLng: 5.3 },
       type: 'Ride',
       name: `Ride ${id}`,
       date: Date.UTC(2026, 3, 10, 8, 0, 0) / 1000,
@@ -231,7 +228,6 @@ describe('a regional tap on an activity', () => {
       /veloq-geo\/track\/a-held\?v=0$/
     );
     expect(result.current.routeHasData).toBe(true);
-    expect(result.current.selected?.isLoading).toBe(false);
     expect(engine.getGpsTrack).not.toHaveBeenCalled();
   });
 

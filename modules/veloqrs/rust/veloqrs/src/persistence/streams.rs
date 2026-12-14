@@ -350,7 +350,7 @@ pub struct StreamGap {
 /// `start_date` is stored in. A true instant against that column slides the
 /// window by the zone offset.
 pub(crate) fn wall_now_seconds() -> i64 {
-    crate::widget_snapshot::Clock::now().now_wall_seconds
+    crate::clock::Clock::now().now_wall_seconds
 }
 
 impl PersistentEngine {
@@ -836,6 +836,82 @@ mod tests {
         engine.clear_derived().unwrap();
         assert!(engine.stored_stream_kinds("i1").unwrap().is_empty());
         assert_eq!(engine.stored_stream_kinds("i2").unwrap(), vec!["watts"]);
+    }
+
+    /// Scenario: the same ride key in each namespace, under each state of its
+    /// intervals.icu link: connected and held, the source removed, the holder
+    /// departed, and never held.
+    ///
+    /// Expected behaviour: the four readers of the server-refill rule (the
+    /// repair check, the derived clear, the census candidates and the body
+    /// withdrawal) give one answer per cell, and it is yes only for a held ride
+    /// while the source is connected.
+    #[test]
+    fn every_reader_of_the_refill_rule_agrees_across_namespaces_and_link_states() {
+        #[derive(Clone, Copy, Debug)]
+        enum Link {
+            Connected,
+            SourceRemoved,
+            HolderDeparted,
+            Unheld,
+        }
+        for id in ["i1", "local-a1", "src-file-aa", "src-garmin-7", "demo-1"] {
+            for link in [
+                Link::Connected,
+                Link::SourceRemoved,
+                Link::HolderDeparted,
+                Link::Unheld,
+            ] {
+                // A seeded demo row is never held, so only its unheld cell exists.
+                if id.starts_with("demo-") && !matches!(link, Link::Unheld) {
+                    continue;
+                }
+                let (_dir, mut engine) = engine();
+                activity_aged_unheld(&engine, id, 730);
+                engine
+                    .db
+                    .execute(
+                        "INSERT INTO activity_census (athlete_id, intervals_id, start_date_local, icu_sync_date)
+                         VALUES ('athlete', ?1, '2024-03-02T08:00:00', 'v1')",
+                        [id],
+                    )
+                    .unwrap();
+                if !matches!(link, Link::Unheld) {
+                    held_by_intervals(&engine, id);
+                }
+                connect(
+                    &engine,
+                    FfiSourceKind::Intervals,
+                    !matches!(link, Link::SourceRemoved),
+                );
+                if matches!(link, Link::HolderDeparted) {
+                    crate::persistence::ride_sources::depart_intervals_claim(&engine.db, id, 5)
+                        .unwrap();
+                }
+                let expected = matches!(link, Link::Connected);
+                let cell = format!("{id} {link:?}");
+
+                assert_eq!(source_refills(&engine.db, id).unwrap(), expected, "{cell}");
+                let droppable: i64 = engine
+                    .db
+                    .query_row(
+                        &format!(
+                            "SELECT COUNT(*) FROM activities a WHERE a.id = ?1 AND {}",
+                            crate::persistence::ride_sources::CLEAR_DROPPABLE_SQL
+                        ),
+                        [id],
+                        |row| row.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(droppable == 1, expected, "{cell}");
+                let candidate = engine
+                    .census_candidates("2099-01-01")
+                    .iter()
+                    .any(|(key, _)| key == id);
+                assert_eq!(candidate, expected, "{cell}");
+                assert_eq!(engine.withdraw_body(id).unwrap(), expected, "{cell}");
+            }
+        }
     }
 
     /// Give an activity a stored track, which is what makes it a candidate:

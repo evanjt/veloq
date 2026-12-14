@@ -72,15 +72,18 @@ jest.mock('@/features/recording/lib/storage/recordingBackup', () =>
   )
 );
 
-jest.mock('@/shared/app/recordingOwner', () =>
-  require('@/__tests__/__shared__/moduleVariants').variants('@/shared/app/recordingOwner', [
-    () => jest.requireActual('@/shared/app/recordingOwner'),
-    () => ({
-      recordingOwnerId: () =>
-        jest.requireActual('@/shared/app/AuthStore').useAuthStore.getState().athleteId ??
-        mockLibraryId,
-    }),
-  ])
+jest.mock('@/features/recording/lib/recordingOwner', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    '@/features/recording/lib/recordingOwner',
+    [
+      () => jest.requireActual('@/features/recording/lib/recordingOwner'),
+      () => ({
+        recordingOwnerId: () =>
+          jest.requireActual('@/shared/app/AuthStore').useAuthStore.getState().athleteId ??
+          mockLibraryId,
+      }),
+    ]
+  )
 );
 
 const mockLocationServiceRunning = jest.fn();
@@ -166,7 +169,7 @@ describe('backgroundLocation', () => {
     useVariant('expo-task-manager', 0);
     useVariant('@/features/recording/lib/recordingNotification', 0);
     useVariant('@/features/recording/lib/storage/recordingBackup', 0);
-    useVariant('@/shared/app/recordingOwner', 0);
+    useVariant('@/features/recording/lib/recordingOwner', 0);
   });
 
   /**
@@ -231,7 +234,7 @@ describe('backgroundLocationRestore', () => {
     useVariant('expo-task-manager', 1);
     useVariant('@/features/recording/lib/recordingNotification', 1);
     useVariant('@/features/recording/lib/storage/recordingBackup', 1);
-    useVariant('@/shared/app/recordingOwner', 1);
+    useVariant('@/features/recording/lib/recordingOwner', 1);
   });
 
   afterAll(() => {

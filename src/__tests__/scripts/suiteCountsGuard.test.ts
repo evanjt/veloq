@@ -118,9 +118,9 @@ it('fails one more core Jest file than its ceiling', () => {
   expect(output).toContain('coreJestFiles is 3, over its ceiling of 2.');
 });
 
-it('says how far to lower a ceiling a change has cut under', () => {
+it('refuses a ceiling a change has cut under, saying how far to lower it', () => {
   const { status, output } = run(AT_CEILING, { ...CEILINGS, guards: 5 });
-  expect(status).toBe(0);
+  expect(status).toBe(1);
   expect(output).toContain('Lower the ceiling to 2.');
 });
 

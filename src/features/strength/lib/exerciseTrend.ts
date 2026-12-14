@@ -1,7 +1,7 @@
 import type { SeriesSample } from '@/shared/charts';
 import { formatEpochDayUtc } from '@/shared/format/format';
 import { formatSigned } from '@/shared/format/number';
-import { toDisplayWeight, weightUnitLabel } from '@/shared/format/weight';
+import { displayWeightValue, weightSymbol } from '@/shared/format/weight';
 import type { FfiExerciseDetailData, FfiExerciseRecords, FfiOneRepMaxChange } from 'veloqrs';
 
 /**
@@ -27,9 +27,9 @@ export function oneRepMaxChangeNote(
   change: FfiOneRepMaxChange,
   isMetric: boolean
 ): { change: string; since: string } {
-  const amount = formatSigned(toDisplayWeight(change.changeKg, isMetric), 1);
+  const amount = formatSigned(displayWeightValue(change.changeKg, isMetric), 1);
   return {
-    change: `${amount} ${weightUnitLabel(isMetric)}`,
+    change: `${amount} ${weightSymbol(isMetric)}`,
     since: formatEpochDayUtc(change.sinceDate),
   };
 }

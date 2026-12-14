@@ -5,7 +5,7 @@
 //! built once from the credential the transport holds - callers never pass an
 //! `auth_header` per request.
 
-use crate::governor::{
+use crate::net::governor::{
     self, Admission, AfterRefusal, AuthMethod, Dispatch, Governor, Lane, RateBudget,
 };
 use reqwest::Client;
@@ -397,13 +397,22 @@ impl Transport {
         }
     }
 
-    /// When work refused at `now` may be asked for again: the end of the
-    /// governor's cooldown, or the first rung of its ladder when none holds.
-    pub fn cooldown_lifts_at(
+    /// When a walk stopped by refusals may resume: the latest deferral time it
+    /// saw, and when a 429 was among them, no earlier than the cooldown it
+    /// left. A walk that names neither waits the first rung of the ladder.
+    pub fn refusals_lift_at(
         &self,
+        deferred_until: Option<chrono::DateTime<chrono::Utc>>,
+        rate_limited: bool,
         now: chrono::DateTime<chrono::Utc>,
     ) -> chrono::DateTime<chrono::Utc> {
-        self.governor.refusal_lifts_at(now)
+        let limited =
+            (rate_limited || deferred_until.is_none()).then(|| self.governor.refusal_lifts_at(now));
+        deferred_until
+            .into_iter()
+            .chain(limited)
+            .max()
+            .unwrap_or(now)
     }
 
     /// Until when a refusal from intervals.icu holds every request at `now`,
@@ -641,7 +650,7 @@ impl Transport {
                         return Err(NetError::RateLimited);
                     }
                     attempt += 1;
-                    governor::pause(wait).await;
+                    self.governor.backoff_pause(wait).await;
                 }
             }
         }
@@ -701,7 +710,7 @@ impl Transport {
                         return Err(NetError::RateLimited);
                     }
                     attempt += 1;
-                    governor::pause(wait).await;
+                    self.governor.backoff_pause(wait).await;
                 }
             }
         }
@@ -950,7 +959,7 @@ fn pair_record(logged: &PairLogged, budget: &RateBudget) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::governor::NoopPolicy;
+    use crate::net::governor::NoopPolicy;
     use chrono::{DateTime, Utc};
     use httpmock::prelude::*;
     use serde_json::json;
@@ -1489,6 +1498,39 @@ mod tests {
             t.governor().skipped_backoff(),
             Duration::from_millis(400 + 800 + 1600)
         );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_write_retry_counts_its_wait_on_a_governor_that_skips_backoff() {
+        let server = MockServer::start();
+        let mock = server.mock(|when, then| {
+            when.method(POST).path("/w");
+            then.status(429).header("retry-after", "1");
+        });
+        let governor = Arc::new(Governor::new(1000, Box::new(NoopPolicy)).without_backoff_waits());
+        let t = Transport::with_governor(server.base_url(), AuthMethod::ApiKey("k"), governor)
+            .expect("transport");
+        let res = crate::runtime::block_on(t.post_empty("/w", Lane::Backfill));
+        assert!(matches!(res, Err(NetError::RateLimited)));
+        assert_eq!(mock.calls(), (MAX_RETRIES + 1) as usize);
+        assert!(t.governor().skipped_backoff() > Duration::ZERO);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn refusals_resume_at_the_latest_of_the_deferral_and_the_cooldown() {
+        let server = MockServer::start();
+        let (t, _) = budgeted(server.base_url());
+        let now = chrono::Utc::now();
+        let ladder = t.governor().refusal_lifts_at(now);
+        let sooner = now + chrono::Duration::seconds(1);
+        let later = ladder + chrono::Duration::minutes(10);
+        assert_eq!(t.refusals_lift_at(Some(later), false, now), later);
+        assert_eq!(t.refusals_lift_at(Some(later), true, now), later);
+        assert_eq!(t.refusals_lift_at(Some(sooner), true, now), ladder);
+        assert_eq!(t.refusals_lift_at(Some(sooner), false, now), sooner);
+        assert_eq!(t.refusals_lift_at(None, false, now), ladder);
     }
 
     #[test]

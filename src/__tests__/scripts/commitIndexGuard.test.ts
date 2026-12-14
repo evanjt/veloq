@@ -11,8 +11,8 @@
  * repository's own, which is what a pathspec commit hands the hook.
  */
 
-import { execFileSync } from 'node:child_process';
 import { runGit, gitFreeEnv } from '../__shared__/gitFixture';
+import { runCommand } from '../__shared__/scriptFixture';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,18 +37,7 @@ function runGuard(
   hookPath: string,
   env: Record<string, string> = {}
 ): { status: number; output: string } {
-  try {
-    const output = execFileSync('sh', [SCRIPT, hookPath], {
-      cwd,
-      encoding: 'utf8',
-      env: { ...gitFreeEnv(), ...env },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runCommand('sh', [SCRIPT, hookPath], { cwd, env: { ...gitFreeEnv(), ...env } });
 }
 
 afterAll(() => {

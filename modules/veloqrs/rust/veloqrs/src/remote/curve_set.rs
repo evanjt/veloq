@@ -10,6 +10,7 @@
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
+use crate::clock::Clock;
 use crate::persistence::curves::{FfiPaceCurve, FfiPowerCurve};
 use crate::persistence::fitness::hr_curve::{
     FfiHeartRateCurve, heart_rate_bests, heart_rate_curve_ending,
@@ -17,7 +18,6 @@ use crate::persistence::fitness::hr_curve::{
 use crate::persistence::screens::{
     POWER_CHECKPOINTS_S, RUN_CHECKPOINTS, SWIM_CHECKPOINTS, pace_bests, power_bests,
 };
-use crate::widget_snapshot::Clock;
 use crate::{FfiActivityName, FfiBestEffort, FfiBestEffortKind, FfiPaceText};
 
 /// The most windows one ask may name.

@@ -438,6 +438,7 @@ describe('an export during the auto-backup', () => {
     id: 'test-export-during-auto',
     name: 'Test Export During Auto',
     isRemote: false,
+    takes: () => true,
     isAvailable: async () => true,
     listBackups: async () => [],
     upload: async () => 'veloq-backup.zip',

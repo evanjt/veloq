@@ -975,6 +975,47 @@ fn a_sport_filter_narrows_sections_before_the_page_and_the_counts() {
     assert_eq!(everything.section_count as usize, ids.len());
 }
 
+/// Scenario: a section recorded only in TrailRun under the Run chip.
+/// Expected behaviour: sections follow the sport family, as the routes list
+/// does, so the section is listed and the Ride chip does not list it.
+#[test]
+fn a_sport_chip_lists_sections_by_family() {
+    let dir = TempDir::new().expect("tempdir");
+    let engine = seeded(&dir);
+    let ids: Vec<String> = engine
+        .get_section_summaries()
+        .into_iter()
+        .map(|s| s.id)
+        .collect();
+    drop(engine);
+    let conn = rusqlite::Connection::open(dir.path().join("routes.db")).unwrap();
+    conn.execute("UPDATE sections SET sport_types = 'Ride'", [])
+        .unwrap();
+    conn.execute(
+        "UPDATE sections SET sport_types = 'TrailRun' WHERE id = ?1",
+        [&ids[0]],
+    )
+    .unwrap();
+    drop(conn);
+    let engine = reopened(&dir);
+
+    let listed = |sport: &str| -> Vec<String> {
+        engine
+            .get_routes_screen_data(FfiRoutesScreenQuery {
+                section_sport_type: Some(sport.into()),
+                section_limit: 1_000,
+                ..query()
+            })
+            .sections
+            .into_iter()
+            .map(|s| s.id)
+            .collect()
+    };
+
+    assert_eq!(listed("Run"), [ids[0].clone()]);
+    assert!(!listed("Ride").contains(&ids[0]));
+}
+
 #[test]
 fn a_sport_filter_keeps_the_groups_any_member_was_recorded_in() {
     let dir = TempDir::new().expect("tempdir");

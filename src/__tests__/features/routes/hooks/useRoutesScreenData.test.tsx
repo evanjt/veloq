@@ -414,6 +414,40 @@ describe('routesPageReads', () => {
       expect(read).toHaveBeenCalledTimes(1);
     });
 
+    it('reads again when a filter field the old key left out changes', async () => {
+      const read = library(3, 3);
+      mockedGetEngine.mockReturnValue({ getRoutesScreenData: read } as never);
+      const base = {
+        hideCustom: false,
+        hideAuto: false,
+        hideDisabled: false,
+        hideUnaccepted: false,
+        onlyUnaccepted: false,
+        recentRecordDays: 0,
+        recentRecordMinOutings: 0,
+        onlyWellnessLinks: false,
+        markWellnessLinks: false,
+      };
+      let sectionFilters = base;
+      const { rerender } = await renderHook(() => useRoutesScreenData({ sectionFilters }));
+      expect(read).toHaveBeenCalledTimes(1);
+
+      sectionFilters = { ...base, onlyUnaccepted: true };
+      await rerender({});
+      await flushIdle();
+      expect(read).toHaveBeenCalledTimes(2);
+
+      sectionFilters = { ...sectionFilters, recentRecordDays: 30 };
+      await rerender({});
+      await flushIdle();
+      expect(read).toHaveBeenCalledTimes(3);
+
+      sectionFilters = { ...sectionFilters, recentRecordMinOutings: 2 };
+      await rerender({});
+      await flushIdle();
+      expect(read).toHaveBeenCalledTimes(4);
+    });
+
     it('reads again once idle when the engine was not ready at render', async () => {
       const read = library(3, 3);
       mockedGetEngine

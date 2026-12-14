@@ -12,7 +12,7 @@ import { i18n } from '@/i18n';
 import { isPaceSport, isSwimmingActivity } from '@/shared/activity/activityUtils';
 import type { ActivityType } from '@/types';
 import { TIME } from '@/shared/app/time';
-import { addLocalDays } from '@/shared/time/localDay';
+import { addLocalDays, parseDay } from '@/shared/time/localDay';
 
 import { ABSENT } from './absent';
 import { getIntlLocale } from './locale';
@@ -709,12 +709,9 @@ export function formatClockOrDate(epochMs: number, now: Date = new Date()): stri
  * one the caller can see.
  */
 export function parseDayString(value: string): Date {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!m) return new Date(value);
-  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  const d = new Date(year, month - 1, day);
-  const rolled = d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day;
-  return rolled ? new Date(NaN) : d;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return new Date(value);
+  const parsed = parseDay(value);
+  return parsed ? new Date(parsed.year, parsed.month - 1, parsed.day) : new Date(NaN);
 }
 
 /** A day string or a Date, as the Date the formatters below render. */
@@ -882,45 +879,6 @@ export function formatDateSpan(
       ? formatDateIn(from, { month: 'short', day: 'numeric' }, getIntlLocale())
       : formatFullDate(from);
   return `${fromText} – ${formatFullDate(to)}`;
-}
-
-/**
- * The day of a formatted date as the start of a range reads it: the day, and
- * the punctuation after it when the locale puts some there ("20." in German),
- * with no space, since the range's own dash takes the space's place.
- */
-function rangeStartDay(parts: Intl.DateTimeFormatPart[]): string {
-  const at = parts.findIndex((part) => part.type === 'day');
-  const next = parts[at + 1];
-  const trailing = next?.type === 'literal' ? next.value.replace(/\s/g, '') : '';
-  return (parts[at]?.value ?? '') + trailing;
-}
-
-/**
- * A Monday to Sunday week with no year, in the locale's own order: "20–26 Jan"
- * in en-AU, "Jan 20–26" in en-US, "27 Jan – 2 Feb" across a month, and
- * "20.–26. Jan." in German.
- *
- * Hermes has no `Intl.DateTimeFormat.prototype.formatRange`, so the same-month
- * range is the last day's own parts with the first day written before it. An
- * invalid date reads "Invalid Date", as the other formatters here do.
- *
- * ```ts
- * formatWeekRange(new Date(2025, 0, 20), 'en-AU'); // "20–26 Jan"
- * ```
- */
-export function formatWeekRange(monday: Date, locale: string = getIntlLocale()): string {
-  const sunday = getSunday(monday);
-  if (Number.isNaN(monday.getTime()) || Number.isNaN(sunday.getTime())) return 'Invalid Date';
-  const format = dateFormat(locale, { month: 'short', day: 'numeric' });
-  if (monday.getMonth() !== sunday.getMonth()) {
-    return `${format.format(monday)} – ${format.format(sunday)}`;
-  }
-  const startDay = rangeStartDay(format.formatToParts(monday));
-  return format
-    .formatToParts(sunday)
-    .map((part) => (part.type === 'day' ? `${startDay}–${part.value}` : part.value))
-    .join('');
 }
 
 /**

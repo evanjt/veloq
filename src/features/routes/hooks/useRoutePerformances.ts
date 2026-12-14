@@ -8,7 +8,7 @@ import { useMemo } from 'react';
 import { getEngine } from '@/shared/native/engine';
 import { useReadRetry } from '@/shared/native/useEngineSubscription';
 import type { RouteGroup, MatchDirection, DirectionStats } from '@/types';
-import { toActivityType } from '@/types';
+import { toRouteGroup } from '../lib/buildRouteGroup';
 import type {
   RouteGroup as EngineRouteGroup,
   RoutePerformanceResult,
@@ -120,21 +120,10 @@ export function useRoutePerformances(
     return null;
   }, [groups, routeGroupId, activityId]);
 
-  const routeGroup = useMemo((): RouteGroup | null => {
-    if (!engineGroup) return null;
-    // Unnamed stays unnamed: the number belongs to whoever writes it durably,
-    // which is the engine, and it numbers on an ordering this list does not
-    // share.
-    return {
-      id: engineGroup.groupId,
-      name: engineGroup.customName ?? '',
-      type: toActivityType(undefined),
-      activityIds: engineGroup.activityIds,
-      activityCount: engineGroup.activityIds.length,
-      firstDate: '',
-      lastDate: '',
-    };
-  }, [engineGroup]);
+  const routeGroup = useMemo(
+    (): RouteGroup | null => (engineGroup ? toRouteGroup(engineGroup) : null),
+    [engineGroup]
+  );
 
   // The engine already picks the best run per direction, over its own population and its
   // own direction rules. Mapping its record keeps this card consistent with the rank and

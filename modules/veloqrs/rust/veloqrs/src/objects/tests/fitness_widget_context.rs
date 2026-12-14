@@ -2,11 +2,12 @@
 //! engine stores it in stays readable for a context written as JSON before.
 
 use super::FitnessManager;
+use crate::clock::Clock;
 use crate::persistence::settings::settings_keys::WIDGET_CONTEXT;
 use crate::persistence::wellness::WellnessRow;
 use crate::test_globals::{init_global_engine, serial_global_state};
 use crate::widget_snapshot::{
-    Clock, FfiWidgetContext, RecordShortcut, WidgetInsight, WidgetPalette, WidgetTheme,
+    FfiWidgetContext, RecordShortcut, WidgetInsight, WidgetPalette, WidgetTheme,
 };
 
 fn context() -> FfiWidgetContext {

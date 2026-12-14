@@ -613,3 +613,62 @@ fn including_refreshes_the_performance_panel() {
         "re-included activity still missing from the performance cache"
     );
 }
+
+fn indicator_rows(dir: &TempDir, section_id: &str, activity_id: &str) -> i64 {
+    rusqlite::Connection::open(dir.path().join("exclusion.db"))
+        .and_then(|db| {
+            db.query_row(
+                "SELECT COUNT(*) FROM activity_indicators WHERE target_id = ? AND activity_id = ?",
+                rusqlite::params![section_id, activity_id],
+                |r| r.get(0),
+            )
+        })
+        .expect("indicator count")
+}
+
+/// Scenario: a badge row for a ride the section no longer counts.
+/// Expected behaviour: the exclusion rewrites the section's badges in the same
+/// call, so no caller of the engine method leaves them stale.
+#[test]
+fn the_engine_exclusion_rewrites_the_sections_badges() {
+    let dir = TempDir::new().unwrap();
+    let (mut engine, sid, member) = engine_with_excludable(&dir);
+    rusqlite::Connection::open(dir.path().join("exclusion.db"))
+        .and_then(|db| {
+            db.execute(
+                "INSERT INTO activity_indicators
+                 (activity_id, indicator_type, target_id, direction, computed_at)
+                 VALUES ('ghost_ride', 'section_pr', ?, 'same', 0)",
+                rusqlite::params![sid],
+            )
+        })
+        .expect("seed a stale badge");
+    assert_eq!(indicator_rows(&dir, &sid, "ghost_ride"), 1);
+
+    engine.exclude_activity_from_section(&sid, &member).unwrap();
+
+    assert_eq!(
+        indicator_rows(&dir, &sid, "ghost_ride"),
+        0,
+        "the exclusion left the section's badges as they were"
+    );
+}
+
+#[test]
+fn excluding_a_row_the_section_does_not_hold_is_refused() {
+    let dir = TempDir::new().unwrap();
+    let (mut engine, sid, _member) = engine_with_excludable(&dir);
+
+    assert!(
+        engine
+            .exclude_activity_from_section(&sid, "no_such_ride")
+            .is_err()
+    );
+    assert!(
+        engine
+            .include_activity_in_section(&sid, "no_such_ride")
+            .is_err()
+    );
+    assert!(engine.exclude_section_lap(&sid, "no_such_ride", 0).is_err());
+    assert!(engine.include_section_lap(&sid, "no_such_ride", 0).is_err());
+}

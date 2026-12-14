@@ -6,7 +6,7 @@
 //! lane the caller passed.
 
 use super::*;
-use crate::governor::Lane;
+use crate::net::governor::Lane;
 use crate::net::recording_source::{RecordingSource, asked};
 
 #[test]

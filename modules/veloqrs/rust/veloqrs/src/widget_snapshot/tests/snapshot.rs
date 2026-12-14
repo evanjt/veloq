@@ -1118,7 +1118,7 @@ fn prints_weight_in_pounds_for_an_imperial_athlete() {
     raw.summary_prefs = Some(prefs("fitness", &["weight"]));
     raw.weight_kg = Some(72.4);
     raw.is_metric = false;
-    assert_eq!(card_of(&raw).entries[0].value, "159.6 lbs");
+    assert_eq!(card_of(&raw).entries[0].value, "159.6 lb");
 }
 
 #[test]

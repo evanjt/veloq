@@ -909,10 +909,18 @@ mod tests {
             &engine,
             LiveEdit::ExerciseRest {
                 exercise: 2,
-                secs: None,
+                secs: Some(0),
             },
         );
         assert_eq!(live_read(&engine).exercises[2].rest_after_secs, None);
+        apply(
+            &engine,
+            LiveEdit::ExerciseRest {
+                exercise: 2,
+                secs: None,
+            },
+        );
+        assert_eq!(live_read(&engine).exercises[2].rest_after_secs, Some(90));
     }
 
     #[test]

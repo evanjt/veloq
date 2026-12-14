@@ -305,7 +305,7 @@ pub struct FfiFtpTrend {
     /// compare against.
     /// Unit: watt.
     pub delta_watts: Option<i32>,
-    /// The arrow the step draws, judged by [`crate::trend_table::glyph`]: up
+    /// The arrow the step draws, judged by [`crate::stats::trend_table::glyph`]: up
     /// for a gain, flat inside the deadband, `None` when there is nothing to
     /// compare against.
     pub glyph: Option<String>,
@@ -379,7 +379,7 @@ pub struct FfiPaceTrend {
     /// Unit: second.
     pub delta_seconds: Option<f64>,
     /// The arrow the move draws, judged on pace in the unit the sport is paced
-    /// in by [`crate::trend_table::glyph`]: up for faster. Flat when no earlier
+    /// in by [`crate::stats::trend_table::glyph`]: up for faster. Flat when no earlier
     /// snapshot differs, `None` with no snapshot at all.
     pub glyph: Option<String>,
     /// The latest pace as text per kilometre (per 100 m for swimming), no
@@ -425,7 +425,7 @@ pub struct FfiPaceParts {
 
 /// What a trend or verdict was measured against and how much evidence stood
 /// behind it, so a surface can state the method and the engine can withhold a
-/// claim its evidence cannot carry (`crate::claim`).
+/// claim its evidence cannot carry (`crate::stats::claim`).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiClaimBasis {

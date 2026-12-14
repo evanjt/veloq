@@ -2,7 +2,7 @@
 // No browser API, so a test drives it. The numbers shown are the engine's: this
 // file only says which window each ask covers.
 
-import { boundsOf, preset, trailingDays, type Period } from './period';
+import { boundsOf, endOfTodayWall, preset, trailingDays, type Period } from './period';
 import type { Methods } from './schema';
 
 /** The period the page shows when its address names none. */
@@ -86,8 +86,7 @@ export const dayOfWall = (seconds: number) => new Date(seconds * 1000).toISOStri
 export function periodAsks(period: Period, now: Date): PanelAsk[] {
   const { oldestTs, newestTs } = boundsOf(period, now);
   const startTs = oldestTs ?? 0;
-  const endTs =
-    newestTs ?? wallSeconds(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59));
+  const endTs = newestTs ?? endOfTodayWall(now);
   return [
     {
       slot: 'wellness',

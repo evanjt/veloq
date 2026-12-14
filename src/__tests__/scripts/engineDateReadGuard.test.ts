@@ -8,10 +8,10 @@
  * tests, holds a baseline that may only shrink, and fails a zoneless
  * `start_date_local` parsed with `new Date` into epoch seconds.
  */
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-engine-date-reads.mjs');
 const SCREEN = 'src/features/orchards/lib/harvestDates.ts';
@@ -31,18 +31,9 @@ function runGuard(
     mkdirSync(join(root, path, '..'), { recursive: true });
     writeFileSync(join(root, path), contents);
   }
-  try {
-    const baselineFile = join(root, 'baseline.json');
-    writeFileSync(baselineFile, JSON.stringify(baseline));
-    const output = execFileSync('node', [SCRIPT, '--root', root, '--baseline', baselineFile], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  const baselineFile = join(root, 'baseline.json');
+  writeFileSync(baselineFile, JSON.stringify(baseline));
+  return runScript(SCRIPT, ['--root', root, '--baseline', baselineFile]);
 }
 
 const RAW = 'const label = formatShortDate(new Date(ride.date * 1000));\n';

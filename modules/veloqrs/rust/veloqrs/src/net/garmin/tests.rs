@@ -1,5 +1,5 @@
 use super::*;
-use crate::governor::NoopPolicy;
+use crate::net::governor::NoopPolicy;
 use httpmock::prelude::*;
 use serde_json::json;
 use std::io::Write;

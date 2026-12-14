@@ -1,4 +1,6 @@
-import { buildPushMessages, pushDataFor } from '../../../oauth-proxy/src/pushMessages';
+import { buildPushMessages, pushDataFor, silentPush } from '../../../oauth-proxy/src/pushMessages';
+import { wakeMessage } from '../../../oauth-proxy/src/link/wake';
+import { athleteKey, tokenOwnerKey } from '../../../oauth-proxy/src/keys';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -203,5 +205,32 @@ describe('push payload fields', () => {
         });
       }
     });
+  });
+});
+
+describe('the silent push shape has one owner', () => {
+  const TOKEN = 'ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]';
+
+  it('is the message the event push and the wake push both send', () => {
+    const data = { event_type: 'LINK_WAKE' };
+    const event = buildPushMessages(TOKEN, data, { title: 't', body: 'b' }, 'android');
+    expect(event).toEqual([silentPush(TOKEN, data, 'android')]);
+    const wake = wakeMessage({ token: TOKEN, platform: 'ios' }, 'w', 'quiet');
+    expect(wake).toMatchObject({
+      to: TOKEN,
+      priority: 'normal',
+      _contentAvailable: true,
+    });
+    expect(silentPush(TOKEN, {}, 'ios')).toEqual({
+      to: TOKEN,
+      data: {},
+      priority: 'normal',
+      _contentAvailable: true,
+    });
+  });
+
+  it('builds the DEVICE_TOKENS keys in one place', () => {
+    expect(athleteKey('42')).toBe('athlete:42');
+    expect(tokenOwnerKey('tok')).toBe('token:tok');
   });
 });

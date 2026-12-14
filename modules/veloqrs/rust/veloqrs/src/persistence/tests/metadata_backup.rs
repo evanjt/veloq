@@ -228,7 +228,7 @@ pub(super) fn intervals(listed: &[Upstream], held: &[Upstream]) -> MockServer {
 /// A sync against `server`, then the track pass the engine starts behind it
 /// for every track the sync left owed.
 pub(super) fn sync(server: &MockServer) {
-    let status = crate::objects::sync::test_sync_against(server.base_url(), ATHLETE);
+    let status = crate::net::sync::test_sync_against(server.base_url(), ATHLETE);
     assert_eq!(
         status.last_error, None,
         "the sync ended on an error, so a request the fixture does not answer was made"
@@ -240,13 +240,13 @@ pub(super) fn sync(server: &MockServer) {
     if owed.is_empty() {
         return;
     }
-    let governor = std::sync::Arc::new(crate::governor::Governor::new(
+    let governor = std::sync::Arc::new(crate::net::governor::Governor::new(
         1000,
-        Box::new(crate::governor::NoopPolicy),
+        Box::new(crate::net::governor::NoopPolicy),
     ));
     let transport = crate::net::transport::Transport::with_governor(
         server.base_url(),
-        crate::governor::AuthMethod::ApiKey("k"),
+        crate::net::governor::AuthMethod::ApiKey("k"),
         governor,
     )
     .unwrap();
@@ -373,13 +373,11 @@ fn record_ride(engine: &mut PersistentEngine) {
             retry_count: 0,
             last_attempt_at: None,
             last_error: None,
-            intervals_activity_id: None,
             engine_activity_id: Some(key),
-            engine_reconciled: false,
             athlete_id: Some(ATHLETE.to_string()),
             notes: Some("Felt fresh".to_string()),
             rpe: Some(4),
-            rpe_sent: false,
+            uploads: Vec::new(),
         })
         .unwrap();
 }
@@ -412,6 +410,10 @@ fn library(server: &MockServer, dir: &Path) -> PathBuf {
     sync(server);
     with_engine(|engine| files_read(engine, start_unix(47)));
     with_engine(platform_read);
+    with_engine(|engine| {
+        refillable_wellness(engine);
+        unrefillable_wellness(engine);
+    });
 
     let files = tempfile::tempdir().unwrap();
     std::fs::write(files.path().join("forest.gpx"), gpx()).unwrap();
@@ -468,7 +470,7 @@ fn kept_beside_the_import(engine: &PersistentEngine) {
         &imported_key(),
         "garmin",
         "fit",
-        &crate::fit_synthetic::outdoor_ride().to_fit(),
+        &crate::fit::synthetic::outdoor_ride().to_fit(),
         start_unix(39),
     )
     .unwrap();
@@ -501,6 +503,7 @@ fn restore(archive: &Path, server: &MockServer, dir: &Path) -> PathBuf {
     sync(server);
     with_engine(|engine| files_read(engine, start_unix(47)));
     with_engine(platform_read);
+    with_engine(|engine| refillable_wellness(engine));
     derived();
     path
 }
@@ -519,6 +522,56 @@ fn platform_read(engine: &mut PersistentEngine) {
             sleep_secs: Some(crate::WholeNumber(26_100)),
         }])
         .unwrap();
+}
+
+/// One upstream wellness day a source holds.
+fn upstream_day(
+    engine: &PersistentEngine,
+    source: super::wellness_resolve::Source,
+    days_ago: i64,
+    hrv: f64,
+) {
+    super::wellness_store::write_upstream_days(
+        &engine.db,
+        source,
+        &[super::wellness_store::UpstreamDay {
+            date: day(days_ago).to_string(),
+            hrv: Some(hrv),
+            hrv_method: Some("rmssd".to_string()),
+            resting_hr: Some(50.0),
+            ..super::wellness_store::UpstreamDay::default()
+        }],
+    )
+    .unwrap();
+}
+
+/// The upstream days a source gives again to a restored library: Health
+/// Connect within its reach, and Garmin and Apple Health, which hold every day.
+fn refillable_wellness(engine: &PersistentEngine) {
+    use super::wellness_resolve::Source;
+    upstream_day(engine, Source::HealthConnect, 10, 60.5);
+    upstream_day(engine, Source::Garmin, 400, 62.5);
+    upstream_day(engine, Source::AppleHealth, 500, 63.5);
+}
+
+/// The upstream days only this library holds: a Health Connect day past its
+/// reach and a day read from a file.
+fn unrefillable_wellness(engine: &PersistentEngine) {
+    use super::wellness_resolve::Source;
+    upstream_day(engine, Source::HealthConnect, 40, 64.5);
+    upstream_day(engine, Source::Files, 20, 65.5);
+}
+
+/// The upstream wellness rows of `conn` by source, as date and source.
+fn upstream_rows(conn: &Connection) -> BTreeSet<(String, String)> {
+    let mut query = conn
+        .prepare("SELECT source, date FROM wellness_upstream")
+        .unwrap();
+    query
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -621,6 +674,17 @@ fn round_trip(replayed: &[Upstream]) {
         with_engine(|engine| crate::persistence::screens::backup_screen_data(&engine.db).unwrap());
     assert_eq!(screen.rides_not_on_intervals, 2);
 
+    let unprotected = with_engine(|engine| {
+        super::wellness_unprotected::wellness_unprotected(
+            &engine.db,
+            chrono::Local::now().date_naive(),
+        )
+        .unwrap()
+    });
+    assert!(
+        !unprotected.is_empty(),
+        "the library holds wellness days no source gives back"
+    );
     let archive = back_up(source_dir.path());
     // A column stamped with the time of the write comes back different only
     // when the restore runs in a later second than the library was built.
@@ -643,10 +707,58 @@ fn round_trip(replayed: &[Upstream]) {
         "a section or route is shown under another number"
     );
 
+    let missing_wellness: Vec<(String, String)> = upstream_rows(&source)
+        .difference(&upstream_rows(&restored))
+        .cloned()
+        .collect();
+    let mut named: Vec<(String, String)> = Vec::new();
+    for entry in &unprotected {
+        let mut held: Vec<&(String, String)> = missing_wellness
+            .iter()
+            .filter(|(source, _)| *source == entry.source)
+            .collect();
+        held.sort_by(|a, b| a.1.cmp(&b.1));
+        assert_eq!(
+            held.len(),
+            entry.days as usize,
+            "the days of {} the restore lost are not the days the read named: {held:?}",
+            entry.source
+        );
+        assert_eq!(
+            held.first().map(|(_, date)| date.as_str()),
+            Some(entry.oldest_date.as_str()),
+            "the oldest day of {} the restore lost is not the one the read named",
+            entry.source
+        );
+        named.extend(held.into_iter().cloned());
+    }
+    let unnamed: Vec<&(String, String)> = missing_wellness
+        .iter()
+        .filter(|row| !named.contains(row))
+        .collect();
+    assert!(
+        unnamed.is_empty(),
+        "wellness days the restore lost and the read did not name: {unnamed:?}"
+    );
+
     let mut report = Vec::new();
     let mut found = BTreeSet::new();
     let mut gone_with_the_rides = 0;
     for difference in row_differences(&source, &restored, &|_| true) {
+        // The upstream rows the read named are checked above; the shown day of a
+        // date only one of them gave goes with it.
+        if matches!(
+            difference.difference.table.as_str(),
+            "wellness" | "wellness_upstream"
+        ) && difference.difference.column == ROWS
+            && missing_wellness.iter().any(|(source, date)| {
+                difference.line.contains(&format!("\"{date}\""))
+                    && (difference.difference.table == "wellness"
+                        || difference.line.contains(&format!("\"{source}\"")))
+            })
+        {
+            continue;
+        }
         if difference
             .held
             .iter()

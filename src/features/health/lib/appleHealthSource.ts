@@ -27,6 +27,7 @@ import {
 import { syncAppleHealth, type AppleNativePlatform } from './appleHealthSync';
 import type { HealthEngine } from './healthConnectSync';
 import { stampHealthSource } from './healthSourceStamp';
+import { formatLocalDate } from '@/shared/time/localDay';
 
 interface AppleHealthReader {
   platform: AppleNativePlatform;
@@ -104,12 +105,6 @@ export async function disableAppleWellness(): Promise<void> {
   await appleWellnessStore.setEnabled(false);
 }
 
-function localToday(): string {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
 /** Whether the workout read ran to its end. */
 async function readWorkouts(): Promise<boolean> {
   if (!reader) return false;
@@ -133,7 +128,7 @@ async function readWellness(): Promise<void> {
       wellnessReader.platform,
       wellnessReader.engine,
       appleWellnessStore,
-      localToday()
+      formatLocalDate(new Date())
     );
   } catch {
     // The watermark holds the last good day, so open or pull tries again.

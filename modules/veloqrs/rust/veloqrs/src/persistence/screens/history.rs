@@ -100,8 +100,8 @@ pub fn history_range_estimate(
         conn,
         from,
         to,
-        crate::governor::backfill_allowance_now(),
-        crate::governor::backfill_day_today(),
+        crate::net::governor::backfill_allowance_now(),
+        crate::net::governor::backfill_day_today(),
     )
 }
 
@@ -111,12 +111,13 @@ pub(crate) fn history_range_estimate_under(
     conn: &rusqlite::Connection,
     from: &str,
     to: &str,
-    allowance: crate::governor::Allowance,
+    allowance: crate::net::governor::Allowance,
     today: (Option<u32>, u32),
 ) -> Result<crate::FfiHistoryRangeEstimate, crate::error::VeloqError> {
     let mut estimate = range_count(conn, from, to)?;
-    let left_today = crate::governor::share_left(today.0, today.1).unwrap_or_default();
-    estimate.days = crate::governor::days_to_draw(u64::from(estimate.count), allowance, left_today);
+    let left_today = crate::net::governor::share_left(today.0, today.1).unwrap_or_default();
+    estimate.days =
+        crate::net::governor::days_to_draw(u64::from(estimate.count), allowance, left_today);
     Ok(estimate)
 }
 
@@ -185,7 +186,7 @@ pub(super) fn activity_year_counts(
 ) -> Result<Vec<crate::FfiYearCount>, crate::error::VeloqError> {
     let stored = crate::persistence::settings::setting_from(
         conn,
-        crate::objects::sync::ACTIVITY_YEAR_COUNTS_KEY,
+        crate::net::sync::ACTIVITY_YEAR_COUNTS_KEY,
     )
     .map_err(|error| crate::error::VeloqError::database(error.to_string()))?;
     let Some(stored) = stored else {

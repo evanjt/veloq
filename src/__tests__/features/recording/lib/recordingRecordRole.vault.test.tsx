@@ -19,6 +19,10 @@ import { brand, colors, darkColors, mapPalette, recording } from '@/theme';
 
 let mockIsDark = false;
 
+jest.mock('@/features/recording/lib/recordingOwner', () =>
+  require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
+);
+
 jest.mock('@/shared/app', () => ({
   ...jest.requireActual('@/shared/app'),
   useTheme: () => ({ isDark: mockIsDark }),

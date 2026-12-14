@@ -217,6 +217,7 @@ const ENUM_FIELD_UNITS = new Map([
   ['FfiMapEmptyReason.tracksPending.activities', 'count'],
   ['FfiMapEmptyReason.tracksPending.pending', 'count'],
   ['FfiMapEmptyReason.noGps.activities', 'count'],
+  ['FfiSourceRun.paused.resumesAtMs', 'epoch_millisecond'],
 ]);
 
 /**

@@ -315,8 +315,8 @@ fn activity_threshold_max_hr(
 /// The max HR for one activity and where it came from, from the places it can
 /// come from, in order: the top bound of the activity's own `icu_hr_zones`, the
 /// athlete's hand-set figure or the file's from `threshold`, the `max_hr` of the
-/// sport settings entry whose `types` holds the activity's `type`, then
-/// [`DEFAULT_MAX_HR`]. `threshold` is what [`thresholds_for`] answers for the
+/// sport settings entry whose `types` holds the activity's `type`, Veloq's
+/// estimate from the sport's highest stored peak, then [`DEFAULT_MAX_HR`]. `threshold` is what [`thresholds_for`] answers for the
 /// activity's sport and day. When that answer is the sport settings entry, the
 /// entry read below gives the same figure. Each source is raw JSON as stored,
 /// and one that does not parse, or carries 0, is skipped.
@@ -348,13 +348,21 @@ pub(super) fn max_hr_for(
         return (top, crate::FfiMaxHrSource::ActivityZones);
     }
 
+    let estimate = threshold
+        .filter(|figure| figure.source == ThresholdSource::Estimate)
+        .and_then(|figure| positive(Some(figure.value)));
     let athlete_or_file = threshold.and_then(|figure| {
         let source = match figure.source {
             ThresholdSource::Athlete => crate::FfiMaxHrSource::AthleteSet,
             ThresholdSource::File => crate::FfiMaxHrSource::File,
             ThresholdSource::Connector(_) => crate::FfiMaxHrSource::Connector,
             // The sport settings entry is read below. The athlete profile holds no max HR.
-            ThresholdSource::SportSettings | ThresholdSource::Profile => return None,
+            ThresholdSource::SportSettings
+            | ThresholdSource::Profile
+            | ThresholdSource::Wellness
+            | ThresholdSource::Estimate => {
+                return None;
+            }
         };
         Some((positive(Some(figure.value))?, source))
     });
@@ -368,6 +376,10 @@ pub(super) fn max_hr_for(
         .and_then(|sport_type| sport_settings.entry_for(sport_type)?.max_hr);
     if let Some(sport) = positive(sport) {
         return (sport, crate::FfiMaxHrSource::SportSettings);
+    }
+
+    if let Some(estimate) = estimate {
+        return (estimate, crate::FfiMaxHrSource::Estimate);
     }
 
     (DEFAULT_MAX_HR, crate::FfiMaxHrSource::Default)
@@ -550,7 +562,7 @@ pub(super) fn activity_summary(
     let max_speed = field("max_speed");
     let pace = |speed: Option<f64>| {
         speed
-            .and_then(|speed| crate::widget_snapshot::sport_pace_text(speed, sport))
+            .and_then(|speed| crate::units::sport_pace_text(speed, sport))
             .unzip()
     };
     let (shown_average_pace_metric_text, shown_average_pace_imperial_text) =

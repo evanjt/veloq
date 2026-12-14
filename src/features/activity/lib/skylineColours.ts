@@ -1,10 +1,10 @@
 import { zoneColour } from '@/theme';
-import type { SkylineData } from './skylineDecoder';
+import type { FfiSkyline } from 'veloqrs';
 
 /**
  * One fill per skyline interval. Power and heart rate share the zone ladder,
  * so the basis does not change a step's colour.
  */
-export function skylineColours(decoded: SkylineData, isDark: boolean): string[] {
-  return decoded.intervals.map((interval) => zoneColour(interval.zone, isDark));
+export function skylineColours(skyline: FfiSkyline, isDark: boolean): string[] {
+  return skyline.intervals.map((interval) => zoneColour(interval.zone, isDark));
 }

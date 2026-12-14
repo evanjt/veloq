@@ -46,13 +46,11 @@ fn recording(id: &str, key: Option<&str>, status: &str) -> FfiRecordingEntry {
         retry_count: 0,
         last_attempt_at: None,
         last_error: None,
-        intervals_activity_id: None,
         engine_activity_id: key.map(str::to_string),
-        engine_reconciled: false,
         athlete_id: Some(ATHLETE.to_string()),
         notes: None,
         rpe: None,
-        rpe_sent: false,
+        uploads: Vec::new(),
     }
 }
 
@@ -102,8 +100,7 @@ fn intervals_key(activity_id: &str) -> UploadKey {
 fn a_ride_owed_to_a_second_target_keeps_its_recording_and_that_queue_only() {
     let (_dir, e) = engine();
     let mut sent = recording("r1", Some("local-r1"), "uploaded");
-    sent.intervals_activity_id = Some("i42".into());
-    sent.engine_reconciled = true;
+    let sent = sent.landed("i42", true);
     e.insert_recording(&sent).unwrap();
     let elsewhere = UploadKey::new("local-r1", ELSEWHERE, ATHLETE);
     assert!(open(&e.db, &RideUpload::new(&elsewhere, "pending")).unwrap());
@@ -174,7 +171,7 @@ fn a_landing_writes_the_holder_and_the_link_with_the_state() {
     assert_eq!(upload.upstream_ref.as_deref(), Some("i42"));
     assert!(upload.linked);
     assert_eq!(e.intervals_id("local-r1").as_deref(), Some("i42"));
-    assert!(e.get_recording("r1").unwrap().unwrap().engine_reconciled);
+    assert!(e.get_recording("r1").unwrap().unwrap().linked());
 }
 
 /// Scenario: the holder write fails after the landing has moved the upload's
@@ -369,14 +366,14 @@ fn a_merged_provisional_row_takes_its_upload_to_the_surviving_key() {
     )
     .unwrap();
     let mut sent = recording("r1", Some("local-r1"), "uploaded");
-    sent.intervals_activity_id = Some("i42".into());
+    let sent = sent.landed("i42", false);
     e.insert_recording(&sent).unwrap();
 
     assert!(e.reconcile_recording_upload("r1").unwrap());
 
     let row = e.get_recording("r1").unwrap().unwrap();
     assert_eq!(row.engine_activity_id.as_deref(), Some("i42"));
-    assert!(row.engine_reconciled);
+    assert!(row.linked());
     assert!(of_ride(&e.db, "local-r1").unwrap().is_empty());
     let upload = get(&e.db, &intervals_key("i42")).unwrap().unwrap();
     assert_eq!(upload.upstream_ref.as_deref(), Some("i42"));

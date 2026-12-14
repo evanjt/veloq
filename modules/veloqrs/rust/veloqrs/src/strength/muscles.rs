@@ -1,8 +1,57 @@
 //! Strength reference data keyed by a FIT exercise category: the name an
 //! exercise is shown under and the muscle groups it works.
 
+use super::catalogue::Region;
 use crate::fit::FitExerciseSet;
 use std::collections::HashMap;
+
+/// Every muscle slug a strength set can credit, in a fixed order. It is the set of names the
+/// translation bundle carries under `strength.muscles`, and each has a region.
+pub const MUSCLES: &[&str] = &[
+    "biceps",
+    "triceps",
+    "forearm",
+    "deltoids",
+    "trapezius",
+    "chest",
+    "upper-back",
+    "lower-back",
+    "abs",
+    "obliques",
+    "quadriceps",
+    "hamstring",
+    "gluteal",
+    "calves",
+    "adductors",
+];
+
+/// The region a muscle belongs to.
+pub fn muscle_region(slug: &str) -> Option<Region> {
+    match slug {
+        "biceps" | "triceps" | "forearm" => Some(Region::Arms),
+        "deltoids" | "trapezius" => Some(Region::Shoulders),
+        "chest" => Some(Region::Chest),
+        "upper-back" | "lower-back" => Some(Region::Back),
+        "abs" | "obliques" => Some(Region::Core),
+        "quadriceps" | "hamstring" | "gluteal" | "calves" | "adductors" => Some(Region::Legs),
+        _ => None,
+    }
+}
+
+/// The translation key of a muscle's name: `lower-back` is `strength.muscles.lowerBack`.
+pub fn muscle_name_key(slug: &str) -> String {
+    let mut key = String::from("strength.muscles.");
+    let mut upper = false;
+    for c in slug.chars() {
+        if c == '-' {
+            upper = true;
+            continue;
+        }
+        key.push(if upper { c.to_ascii_uppercase() } else { c });
+        upper = false;
+    }
+    key
+}
 
 /// Get a human-readable display name for a FIT exercise category and optional sub-type.
 /// Category IDs follow FIT SDK Profile v21.133 ExerciseCategory enum.
@@ -141,7 +190,7 @@ pub fn aggregate_muscle_groups(sets: &[FitExerciseSet]) -> Vec<MuscleActivation>
 
     for set in sets {
         // Only count active sets (not rest/warmup)
-        if set.set_type != 0 {
+        if set.set_type != crate::fit::STORED_ACTIVE {
             continue;
         }
         for activation in exercise_muscle_groups(set.exercise_category) {

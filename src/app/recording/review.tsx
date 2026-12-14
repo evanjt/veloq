@@ -1,4 +1,3 @@
-import { useRecordingOwner } from '@/shared/app/recordingOwner';
 import React, { useState, useCallback, useEffect } from 'react';
 import {
   KeyboardAvoidingView,
@@ -48,6 +47,7 @@ import {
   recordingBackAction,
   movingSecondsAtIndex,
   reviewMapHeight,
+  useRecordingOwner,
 } from '@/features/recording';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useSheetOpener } from '@/shared/app/sheetRequest';

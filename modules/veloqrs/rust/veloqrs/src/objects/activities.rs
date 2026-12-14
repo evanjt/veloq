@@ -108,9 +108,7 @@ impl ActivityManager {
         // replaced a stored track with a different one is the only case, so a
         // routine re-sync announces nothing.
         if !mutated.is_empty() {
-            crate::objects::observer::notify(
-                crate::objects::observer::Announcement::GpsTracksMutated(mutated),
-            );
+            crate::observer::notify(crate::observer::Announcement::GpsTracksMutated(mutated));
         }
         // A batch stored through the FFI is a stored batch like any other:
         // the engine owns the detection run that follows it.
@@ -728,7 +726,7 @@ fn join_stored_ride(
 fn fit_recording(data: &[u8]) -> Result<crate::fit::FitRecording, VeloqError> {
     let parse_error =
         |e| VeloqError::database(format!("the recording's FIT could not be parsed: {e}"));
-    let mut recording = crate::fit::parse_fit_recording(data).map_err(parse_error)?;
+    let mut recording = crate::fit::parse::parse_fit_recording(data).map_err(parse_error)?;
     recording.totals = crate::fit::parse_fit_activity(data)
         .map_err(parse_error)?
         .totals;
@@ -910,7 +908,7 @@ mod tests {
     fn the_provisional_row_takes_its_session_figures_from_the_fit() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ride.fit");
-        std::fs::write(&path, crate::fit_synthetic::outdoor_ride().to_fit()).unwrap();
+        std::fs::write(&path, crate::fit::synthetic::outdoor_ride().to_fit()).unwrap();
         let recording = fit_recording(&fit_bytes(path.to_str().unwrap()).unwrap()).unwrap();
         let body = crate::FfiActivityBody {
             activity_id: "local-x".into(),
@@ -1033,8 +1031,8 @@ mod tests {
     /// announces nothing for a batch that moved none.
     mod mutations {
         use super::*;
-        use crate::objects::observer::recorder::Recorder;
-        use crate::objects::observer::{flush, set_observer};
+        use crate::observer::recorder::Recorder;
+        use crate::observer::{flush, set_observer};
         use crate::test_globals::{init_global_engine, serial_global_state};
 
         /// Two points, as a flat lat/lng buffer with one activity's offsets.
@@ -1089,7 +1087,7 @@ mod tests {
                 "the replaced track is named for its card"
             );
 
-            crate::objects::observer::flush();
+            crate::observer::flush();
             set_observer(None);
         }
 
@@ -1111,7 +1109,7 @@ mod tests {
                 "a first sync is every activity arriving, and nothing is stale: {:?}",
                 gps_events(&recorder)
             );
-            crate::objects::observer::flush();
+            crate::observer::flush();
             set_observer(None);
         }
     }
@@ -1301,7 +1299,7 @@ mod tests {
         fn a_save_from_a_fit_with_laps_stores_them_as_the_interval_body() {
             let _serial = serial_global_state();
             let _dir = init_global_engine("provisional_fit_laps.db");
-            let file = fit_file(&crate::fit_synthetic::outdoor_ride_with_laps(&[
+            let file = fit_file(&crate::fit::synthetic::outdoor_ride_with_laps(&[
                 (0, 10.0),
                 (10, 10.0),
                 (20, 9.0),
@@ -1330,7 +1328,7 @@ mod tests {
         fn a_save_from_a_fit_with_one_lap_stores_no_interval_body() {
             let _serial = serial_global_state();
             let _dir = init_global_engine("provisional_fit_one_lap.db");
-            let file = fit_file(&crate::fit_synthetic::outdoor_ride_with_laps(&[(0, 29.0)]));
+            let file = fit_file(&crate::fit::synthetic::outdoor_ride_with_laps(&[(0, 29.0)]));
 
             crate::runtime::block_on(ActivityManager::new().save_provisional(
                 ID.into(),
@@ -1425,7 +1423,7 @@ mod tests {
                     "distance": 174.0
                 }))
                 .unwrap();
-            let fit = crate::fit_synthetic::outdoor_ride().to_fit();
+            let fit = crate::fit::synthetic::outdoor_ride().to_fit();
             crate::persistence::with_persistent_engine(|e| {
                 crate::net::garmin::ingest::ingest_into(e, false, &listed, &fit)
                     .expect("the original is stored")
@@ -1542,16 +1540,19 @@ mod tests {
                 retry_count: 0,
                 last_attempt_at: None,
                 last_error: None,
-                intervals_activity_id: Some(intervals_id.into()),
                 engine_activity_id: Some(engine_activity_id.into()),
-                engine_reconciled: false,
                 athlete_id: None,
                 notes: None,
                 rpe: None,
-                rpe_sent: false,
+                uploads: Vec::new(),
             };
             crate::persistence::with_persistent_engine(|e| {
                 e.insert_recording(&entry).unwrap();
+                e.db.execute(
+                    "UPDATE ride_uploads SET upstream_ref = ?1 WHERE activity_id = ?2",
+                    rusqlite::params![intervals_id, engine_activity_id],
+                )
+                .unwrap();
                 e.reconcile_recording_upload("r1").unwrap();
             })
             .unwrap();

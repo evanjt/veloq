@@ -1,11 +1,6 @@
 import { i18n } from '@/i18n';
-import {
-  accountChangeAction,
-  getCachedAthleteId,
-  getLibraryId,
-  settleBeforeNamingLibrary,
-} from './accountChange';
-import { resolveStoredActivityCount } from './storedActivityCount';
+import { accountChangeAction, settleBeforeNamingLibrary } from './accountChange';
+import { readLibraryOnDevice } from './storedActivityCount';
 import { wipeListText } from '@/shared/storage';
 import { chooseAction } from '@/shared/ui/dialog';
 
@@ -54,21 +49,21 @@ function askAboutUnnamedLibrary(activityCount: number): Promise<UnnamedLibraryCh
 /**
  * The one answer every login path acts on: keep what is on the device and
  * clear only the auth, wipe it, or stop because the athlete backed out.
- * A library with its own id and no athlete id is adopted with nothing asked.
- * One the device cannot identify, with activities in it, is adopted only on
- * the athlete's say-so.
+ * A library with its own id is adopted with nothing asked. One the device
+ * cannot identify, with activities in it, is adopted only on the athlete's
+ * say-so. Demo fixtures are cleared without asking.
  */
 export async function resolveLoginLibrary(incomingId: string): Promise<LoginLibraryOutcome> {
-  const cachedId = await getCachedAthleteId();
-  const activityCount = await resolveStoredActivityCount();
-  const libraryId = await getLibraryId();
-  const action = accountChangeAction(cachedId, incomingId, activityCount, libraryId);
+  const library = await readLibraryOnDevice();
+  const action = accountChangeAction(library, incomingId);
   if (action === 'wipe') return 'wipe';
   if (action === 'confirm-then-wipe') {
-    const choice = await askAboutUnnamedLibrary(activityCount);
+    const choice = await askAboutUnnamedLibrary(library.storedActivityCount);
     if (choice === 'cancel') return 'refused';
     if (choice === 'delete') return 'wipe';
   }
-  if (!cachedId) await settleBeforeNamingLibrary();
+  // The source this sign-in adds may be the library's first, so an older
+  // build's ownerless data is settled before it rather than passed to it.
+  await settleBeforeNamingLibrary();
   return 'keep';
 }

@@ -623,7 +623,7 @@ fn the_axis_marks_and_histogram_edges_carry_pace_text() {
     let data = sport_read(&attempts, "Run");
 
     let range = data.scatter_focus.forward.as_ref().expect("a range");
-    let mark = |speed: f64| crate::widget_snapshot::sport_pace_text(speed, "Run");
+    let mark = |speed: f64| crate::units::sport_pace_text(speed, "Run");
     let as_pair = |pace: &Option<crate::FfiPaceText>| {
         pace.as_ref()
             .map(|t| (t.metric_text.clone(), t.imperial_text.clone()))

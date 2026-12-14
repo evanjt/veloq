@@ -14,10 +14,10 @@
 //! backed up like any other version, and nothing is trimmed at promotion.
 //! There is no other detector to go back to, so the config stays as it is.
 
-use crate::objects::FfiStartOutcome;
-use crate::objects::observer::Announcement;
+use crate::observer::Announcement;
 use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
 use crate::persistence::sections::{KIND_ARCHIVED, geometry, history};
+use crate::persistence::start::FfiStartOutcome;
 use crate::persistence::{
     PersistentEngine, codec, engine_install, settings_keys, suspend_detection,
     with_persistent_engine, with_persistent_engine_for,
@@ -456,7 +456,7 @@ pub enum CutoverOutcome {
 /// the first day it was given, so a relaunch or a later start never gives
 /// another.
 pub(crate) fn mark_upgrade_day() {
-    let governor = &crate::governor::GOVERNOR;
+    let governor = &crate::net::governor::GOVERNOR;
     governor.mark_upgrade_day(governor.now());
 }
 
@@ -805,10 +805,7 @@ impl PersistentEngine {
         // Immediate, because it reads before it writes: a deferred one whose
         // read predates a regroup's commit on another connection cannot take
         // the write lock afterwards and fails without waiting.
-        let tx = rusqlite::Transaction::new_unchecked(
-            &self.db,
-            rusqlite::TransactionBehavior::Immediate,
-        )?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
 
         // Write-once per token. A run that died after the switch and before
         // the promotion retries with the new catalogue already on disk, and
@@ -1444,7 +1441,7 @@ fn run_cutover_claimed(
     run_cutover_claimed_with(
         install,
         should_stop,
-        crate::objects::detection::SLOT_WAIT_LIMIT,
+        crate::persistence::sections::detection_slot::SLOT_WAIT_LIMIT,
         &|install| {
             with_persistent_engine_for(install, |e| e.detect_sections_background_unchecked())
                 .map(|handle| Box::new(handle) as Box<dyn CutoverWorker>)
@@ -1516,7 +1513,7 @@ fn run_cutover_claimed_with(
                 {
                     scheduled.start();
                 }
-                crate::objects::observer::notify(Announcement::CutoverSettled);
+                crate::observer::notify(Announcement::CutoverSettled);
                 crate::net::stream_backfill::autostart_stream_backfill();
             }
         }
@@ -1723,7 +1720,8 @@ fn cutover_job_run(outcome: RunOutcome, diff: Option<&str>) -> JobRun {
 /// cutover attempt, which the next launch makes again; holding the launch open
 /// on it is the thing that has no way out.
 fn drain_detection_slot() -> Result<(), String> {
-    use crate::objects::detection::{SLOT_POLL, SlotWait, wait_on_slot};
+    use crate::objects::detection::wait_on_slot;
+    use crate::persistence::sections::detection_slot::{SLOT_POLL, SlotWait};
 
     match wait_on_slot(SLOT_POLL, false) {
         SlotWait::Idle => Ok(()),
@@ -2063,6 +2061,7 @@ mod tests {
     }
 
     fn set_elevation_state(engine: &PersistentEngine, state: u8) {
+        crate::persistence::ride_sources::hold_stored_rides(&engine.db);
         engine
             .db
             .execute(

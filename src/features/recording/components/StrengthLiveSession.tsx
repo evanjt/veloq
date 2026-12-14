@@ -17,9 +17,10 @@ import { formKeyboardProps } from '@/shared/ui/ScreenScrollView';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { useBottomClearance } from '@/shared/ui/tabBarClearance';
 import { confirmAction } from '@/shared/ui/dialog';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { colors, darkColors, spacing, stroke, typography } from '@/theme';
 
-import { StrengthExerciseCard, StrengthRestControl } from './StrengthExerciseCard';
+import { StrengthExerciseCard, StrengthGroupHeader } from './StrengthExerciseCard';
+import { restClock } from '../lib/strengthRest';
 import { StrengthFocusView } from './StrengthFocusView';
 
 const clock = (seconds: number) => {
@@ -75,7 +76,7 @@ export function StrengthLiveSession({ live, onFinish }: StrengthLiveSessionProps
   const palette = isDark ? darkColors : colors;
   const bottomClearance = useBottomClearance();
   const { data: athlete } = useAthlete();
-  const { session, focus, prefilledDaysAgo, refused, edit, discard, refresh } = live;
+  const { session, focus, refused, edit, discard, refresh } = live;
   const openSheet = useSheetOpener();
   const [picking, setPicking] = useState(false);
   const [focusing, setFocusing] = useState(false);
@@ -224,37 +225,57 @@ export function StrengthLiveSession({ live, onFinish }: StrengthLiveSessionProps
               {t('strength.recorder.refused')}
             </Text>
           ) : null}
-          {prefilledDaysAgo != null ? (
-            <Text style={[styles.note, { color: palette.textSecondary }]}>
-              {t('strength.recorder.prefilled', { count: prefilledDaysAgo })}
-            </Text>
-          ) : null}
 
           {exercises.map((exercise, index) => {
+            const next = exercises[index + 1];
             const startsGroup =
               exercise.groupNo != null && exercises[index - 1]?.groupNo !== exercise.groupNo;
+            const members =
+              exercise.groupNo == null
+                ? 0
+                : exercises.filter((e) => e.groupNo === exercise.groupNo).length;
             const groupRest = session.groups.find((g) => g.groupNo === exercise.groupNo)?.restSecs;
+            const name = t(
+              members >= 3 ? 'strength.recorder.circuit' : 'strength.recorder.superset'
+            );
             return (
               // The list is the session's order; an exercise has no id of its own.
-              <View key={index} onLayout={measure(index)} style={styles.item}>
+              <View
+                key={index}
+                onLayout={measure(index)}
+                style={[
+                  styles.item,
+                  index > 0 && {
+                    borderTopWidth: stroke.hairline,
+                    borderTopColor: palette.border,
+                    paddingTop: spacing.sm,
+                  },
+                  exercise.groupNo != null && {
+                    borderLeftWidth: stroke.three,
+                    borderLeftColor: palette.actionPrimary,
+                  },
+                ]}
+              >
                 {startsGroup && exercise.groupNo != null ? (
-                  <View style={styles.groupHeader}>
-                    <Text style={[styles.groupLabel, { color: palette.textSecondary }]}>
-                      {t('strength.recorder.groupLabel', { n: exercise.groupNo })}
-                    </Text>
-                    <StrengthRestControl
-                      testID={`strength-group-${exercise.groupNo}-rest`}
-                      label={t('strength.recorder.restGroup')}
-                      secs={groupRest}
-                      onChange={(secs) =>
-                        send({
-                          kind: 'GroupRest',
-                          groupNo: exercise.groupNo as number,
-                          ...(secs == null ? {} : { value: secs }),
-                        })
-                      }
-                    />
-                  </View>
+                  <StrengthGroupHeader
+                    testID={`strength-group-${exercise.groupNo}-rest`}
+                    label={
+                      groupRest == null
+                        ? name
+                        : t('strength.recorder.groupHeader', {
+                            name,
+                            time: restClock(groupRest),
+                          })
+                    }
+                    secs={groupRest}
+                    onChange={(secs) =>
+                      send({
+                        kind: 'GroupRest',
+                        groupNo: exercise.groupNo as number,
+                        ...(secs === 0 ? {} : { value: secs }),
+                      })
+                    }
+                  />
                 ) : null}
                 <StrengthExerciseCard
                   index={index}
@@ -263,6 +284,7 @@ export function StrengthLiveSession({ live, onFinish }: StrengthLiveSessionProps
                   currentSet={session.currentExercise === index ? session.currentSet : undefined}
                   hasPrevious={index > 0}
                   hasNext={index < exercises.length - 1}
+                  nextGroupNo={next?.groupNo}
                   edit={send}
                   toggleDone={(set) => toggleDone(index, set)}
                   editValue={(set, field) => editValue(index, set, field)}
@@ -307,8 +329,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   content: { padding: spacing.md, gap: spacing.sm },
   item: { gap: spacing.xs },
-  groupHeader: { gap: spacing.xs },
-  groupLabel: { ...typography.caption },
   note: { ...typography.caption },
   bar: {
     flexDirection: 'row',

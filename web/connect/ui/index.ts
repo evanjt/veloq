@@ -15,7 +15,7 @@ export { Alert, type AlertTone } from './Alert';
 export { Badge, type BadgeTone } from './Badge';
 export { Card, CardHeader } from './Card';
 export { GridCell, PageGrid } from './PageGrid';
-export { StatStrip, StatTile, deltaText, sparkPoints, type StatDelta } from './StatTile';
+export { StatStrip, StatTile, deltaText, type StatDelta } from './StatTile';
 export { Chip, ChipGroup } from './Chip';
 export { DetailHeader } from './DetailHeader';
 export { PageHeader, PreviewFrame } from './PageHeader';

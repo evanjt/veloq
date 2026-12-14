@@ -328,7 +328,7 @@ describe('StrengthBodyDiagram', () => {
         mockIsMetric = false;
         await drawStrengthSelectedSummary(volume);
         expect(screen.getByTestId('strength-selected-summary').props.children).toBe(
-          '· 12.5 strength.setsCount · 7,540 lbs'
+          '· 12.5 strength.setsCount · 7,540 lb'
         );
       });
 

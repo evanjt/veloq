@@ -2483,23 +2483,16 @@ fn startup_still_answers_with_no_preview_ids() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn launch_writes_the_athlete_id_and_answers_with_the_stats() {
+fn launch_answers_with_the_stats() {
     let _serial_state = crate::serial_state();
     let mut s = populated();
     let tiles = s._tmp.path().join("heatmap-tiles");
 
     let stats = s
         .engine
-        .launch_data(
-            Some("12345".to_string()),
-            Some(tiles.to_str().unwrap().to_string()),
-        )
+        .launch_data(Some(tiles.to_str().unwrap().to_string()))
         .unwrap();
 
-    assert_eq!(
-        s.engine.get_setting("__athlete_id").expect("read setting"),
-        Some("12345".to_string())
-    );
     assert_eq!(
         stats.activity_count,
         s.engine.stats().unwrap().activity_count
@@ -2507,24 +2500,6 @@ fn launch_writes_the_athlete_id_and_answers_with_the_stats() {
     assert_eq!(stats.oldest_date, s.engine.stats().unwrap().oldest_date);
     assert_eq!(stats.newest_date, s.engine.stats().unwrap().newest_date);
     assert!(s.engine.heatmap_tiles_path().is_some());
-}
-
-/// A launch with no credentials athlete id must not blank the one on disk: the
-/// backup's cross-athlete guard reads it and an empty value passes anything.
-#[test]
-fn launch_leaves_the_stored_athlete_id_alone_when_given_none() {
-    let _serial_state = crate::serial_state();
-    let mut s = populated();
-    s.engine
-        .set_setting("__athlete_id", "12345")
-        .expect("seed setting");
-
-    s.engine.launch_data(None, None).unwrap();
-
-    assert_eq!(
-        s.engine.get_setting("__athlete_id").expect("read setting"),
-        Some("12345".to_string())
-    );
 }
 
 /// The athlete turned the heatmap off, so launch has to clear the path rather
@@ -2538,7 +2513,7 @@ fn launch_clears_the_tiles_path_when_the_heatmap_is_off() {
     s.engine
         .set_heatmap_tiles_path(tiles.to_str().unwrap().to_string());
 
-    s.engine.launch_data(None, None).unwrap();
+    s.engine.launch_data(None).unwrap();
 
     assert!(s.engine.heatmap_tiles_path().is_none());
     let parked = veloqrs::persistence::persistent_engine_ffi::TILE_GENERATION_HANDLE

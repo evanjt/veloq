@@ -25,7 +25,7 @@ import {
 } from '../palette';
 import { usePageActions } from '../paletteActions';
 import { NAV } from '../pages';
-import { feedPageAsk } from '../link';
+import { feedPageAsk } from '../feedReads';
 import { parse, type Route } from '../router';
 import { carryScope } from '../scope';
 import { opening, queryFor } from '../routesList';

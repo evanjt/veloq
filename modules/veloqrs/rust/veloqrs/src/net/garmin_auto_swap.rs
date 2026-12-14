@@ -251,7 +251,7 @@ pub(crate) fn start(install: u64) {
         .as_deref()
         .and_then(switched_on_since)
         .is_none()
-        || crate::objects::garmin_key::GARMIN_KEY.client().is_none()
+        || crate::net::garmin_key::GARMIN_KEY.client().is_none()
     {
         return;
     }

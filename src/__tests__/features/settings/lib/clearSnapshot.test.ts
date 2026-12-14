@@ -118,6 +118,7 @@ const uploadBackend: BackupBackend = {
   id: 'test-remote',
   name: 'Test Remote',
   isRemote: false,
+  takes: () => true,
   isAvailable: async () => true,
   listBackups: async () => [],
   upload: (localPath, metadata) => upload(localPath, metadata),

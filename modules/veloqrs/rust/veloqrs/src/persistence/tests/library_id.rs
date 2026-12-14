@@ -5,7 +5,7 @@
 //! which ends that library, mints another for the empty one that follows.
 
 use super::*;
-use crate::persistence::settings::settings_keys::{ATHLETE_ID, LIBRARY_ID};
+use crate::persistence::settings::settings_keys::LIBRARY_ID;
 use tempfile::TempDir;
 
 fn library_id(engine: &PersistentEngine) -> String {
@@ -37,7 +37,7 @@ fn the_first_open_mints_an_id_and_a_reopen_reads_the_same_one() {
 
     let engine = PersistentEngine::new(path).unwrap();
     assert_eq!(library_id(&engine), first);
-    engine.set_setting(ATHLETE_ID, "i4021").unwrap();
+    engine.sign_in_for_test("i4021").unwrap();
     drop(engine);
 
     let named = PersistentEngine::new(path).unwrap();

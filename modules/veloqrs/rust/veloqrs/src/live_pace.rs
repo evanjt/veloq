@@ -2,7 +2,7 @@
 //! the data tiles, the stats row, the notification, the split banner and the
 //! spoken split.
 
-use crate::widget_snapshot::{format_pace_compact, format_swim_pace, pace_seconds};
+use crate::units::{format_pace_compact, format_swim_pace, pace_seconds};
 
 /// A speed as the pace its sport reads, with the seconds behind it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]

@@ -143,6 +143,7 @@ interface VeloqBackupFolderModule {
   ): Promise<BookmarkedResult & { files: { name: string; size: number }[] }>;
   readFromBookmarkedFolder(bookmark: string, name: string, to: string): Promise<BookmarkedResult>;
   deleteFromBookmarkedFolder(bookmark: string, name: string): Promise<BookmarkedResult>;
+  isFolderUbiquitous(bookmark: string): Promise<BookmarkedResult & { ubiquitous: boolean }>;
   releaseFolderGrant(uri: string): void;
 }
 

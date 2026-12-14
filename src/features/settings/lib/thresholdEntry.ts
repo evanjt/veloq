@@ -3,7 +3,7 @@ import { FfiThresholdField, FfiThresholdSource, type FfiThresholdFigure } from '
 import { paceUnitLabel, swimPaceUnitLabel } from '@/shared/format/format';
 import { parseDecimalInput } from '@/shared/format/decimalInput';
 import { formatPaceText } from '@/shared/format/thresholdPace';
-import { KG_TO_LB, toDisplayWeight, weightUnitLabel } from '@/shared/format/weight';
+import { displayWeightValue, weightFromDisplay, weightSymbol } from '@/shared/format/weight';
 
 /** What a threshold field holds once the athlete leaves it. */
 type ThresholdEntry =
@@ -24,12 +24,12 @@ export function readThresholdEntry(text: string, athleteValue: number | null): T
 
 /** The figure as the athlete's unit shows it: weight converts from kilograms, the rest passes through. */
 export function toThresholdDisplay(isWeight: boolean, value: number, isMetric: boolean): number {
-  return isWeight ? toDisplayWeight(value, isMetric) : value;
+  return isWeight ? displayWeightValue(value, isMetric) : value;
 }
 
 /** The inverse of {@link toThresholdDisplay}: what the athlete typed, back in the stored unit. */
 export function fromThresholdDisplay(isWeight: boolean, value: number, isMetric: boolean): number {
-  return isWeight && !isMetric ? value / KG_TO_LB : value;
+  return isWeight ? weightFromDisplay(value, isMetric) : value;
 }
 
 /**
@@ -46,7 +46,7 @@ export function fieldUnit(
     case FfiThresholdField.Ftp:
       return t('units.watts');
     case FfiThresholdField.WeightKg:
-      return weightUnitLabel(isMetric);
+      return weightSymbol(isMetric);
     case FfiThresholdField.ThresholdPace:
       return swim ? swimPaceUnitLabel(isMetric) : paceUnitLabel(isMetric);
     default:
@@ -71,6 +71,10 @@ function sourceHint(t: TFunction, source: FfiThresholdSource): string {
       return t('thresholds.profileSource.healthConnect');
     case FfiThresholdSource.AppleHealth:
       return t('thresholds.profileSource.appleHealth');
+    case FfiThresholdSource.Wellness:
+      return t('thresholds.profileSource.wellness');
+    case FfiThresholdSource.Estimate:
+      return t('thresholds.profileSource.estimate');
     default:
       return t('thresholds.source.file');
   }

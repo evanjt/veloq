@@ -20,6 +20,7 @@ import type { ReactTestInstance } from 'react-test-renderer';
 import { SportChipRow } from '@/shared/ui/SportChipRow';
 import { SPORT_FAMILY_ORDER } from '@/shared/activity/sportCategories';
 import { colors, darkColors, sportFamilyColours } from '@/theme';
+import { contrastRatio } from '@/__tests__/__shared__/contrast';
 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
 
@@ -36,17 +37,6 @@ function styleOf(node: ReactTestInstance): Record<string, unknown> {
       ? (style as (s: { pressed: boolean }) => unknown)({ pressed: false })
       : style;
   return (StyleSheet.flatten(resolved as never) ?? {}) as Record<string, unknown>;
-}
-
-function contrastRatio(a: string, b: string): number {
-  const luminance = (hex: string) => {
-    const [r, g, bl] = [1, 3, 5]
-      .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-      .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-  };
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
 }
 
 const THEMES = [

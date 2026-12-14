@@ -6,10 +6,10 @@
  * `// wall-clock: <reason>` marker, fails a marker with no reason, and leaves the awake owners
  * and the tests alone.
  */
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-awake-deadlines.mjs');
 const FILE = 'src/features/orchards/lib/waitForHarvest.ts';
@@ -26,8 +26,7 @@ function runGuard(files: Record<string, string>): { status: number | null; outpu
     mkdirSync(join(root, path, '..'), { recursive: true });
     writeFileSync(join(root, path), contents);
   }
-  const run = spawnSync('node', [SCRIPT, '--root', root], { encoding: 'utf8' });
-  return { status: run.status, output: `${run.stdout}${run.stderr}` };
+  return runScript(SCRIPT, ['--root', root]);
 }
 
 describe('awake deadline guard', () => {

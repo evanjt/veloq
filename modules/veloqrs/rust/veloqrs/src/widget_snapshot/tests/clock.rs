@@ -1,5 +1,5 @@
 use super::super::*;
-use crate::clock::week_of_day;
+use crate::clock::{trailing_days_bounds, week_of_day, week_start_seconds};
 use crate::{FfiActivityMetrics, FfiWellnessSparklines, FfiWidgetSnapshotData};
 
 const DAY: i64 = 86_400;

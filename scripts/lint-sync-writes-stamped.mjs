@@ -21,8 +21,8 @@ import { blankTestItems } from './lib/rustTestItems.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
 
 const ROOT = guardRoot(import.meta.url);
-const SYNC = 'modules/veloqrs/rust/veloqrs/src/objects/sync.rs';
-const CHILDREN = 'modules/veloqrs/rust/veloqrs/src/objects/sync';
+const SYNC = 'modules/veloqrs/rust/veloqrs/src/net/sync/mod.rs';
+const CHILDREN = 'modules/veloqrs/rust/veloqrs/src/net/sync';
 
 // Every way of taking the engine that does not check the install. The `_for`
 // form is the stamped one and is not listed.

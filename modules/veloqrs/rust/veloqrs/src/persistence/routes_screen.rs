@@ -28,7 +28,8 @@ pub(super) fn routes_screen_data(
         )
         .unwrap_or((None, None));
     let group_page = pooled_route_group_page(conn, &query);
-    let section_page = pooled_route_section_page(conn, &query);
+    let now_wall = sections::ranking::wall_now();
+    let section_page = pooled_route_section_page(conn, &query, now_wall);
     let activity_count = activities::pooled::activity_count(conn).unwrap_or(0);
     let (group_empty_reason, section_empty_reason) =
         catalogue_empty_reasons(conn, query.min_group_activity_count);
@@ -300,8 +301,9 @@ pub(super) struct PooledSectionPage {
 pub(super) fn pooled_route_section_page(
     conn: &Connection,
     query: &crate::FfiRoutesScreenQuery,
+    now_wall: i64,
 ) -> PooledSectionPage {
-    paged_section_page(conn, query).unwrap_or_else(|| walked_section_page(conn, query))
+    paged_section_page(conn, query).unwrap_or_else(|| walked_section_page(conn, query, now_wall))
 }
 
 /// The order a stored column answers for this list, or `None` when it orders
@@ -390,6 +392,7 @@ pub(super) fn paged_section_page(
 pub(super) fn walked_section_page(
     conn: &Connection,
     query: &crate::FfiRoutesScreenQuery,
+    now_wall: i64,
 ) -> PooledSectionPage {
     use sections::queries::pooled::SectionKind;
     let section_needle = name_fold::fold_name(query.section_search.trim());
@@ -411,7 +414,7 @@ pub(super) fn walked_section_page(
     let all_names = reads_names.then(|| sections::named::pooled::overlay_names(conn));
     let mut raw_sections = sections::queries::pooled::section_list_keys(conn, all_names.as_deref());
     if let Some(sport) = query.section_sport_type.as_deref() {
-        raw_sections.retain(|s| in_sport(&s.sport_types, sport));
+        raw_sections.retain(|s| in_sport_family(&s.sport_types, sport));
     }
     // The counters are the catalogue's, not the page's, so they are taken
     // before anything is hidden or paged. A sport narrows them, except the
@@ -425,7 +428,7 @@ pub(super) fn walked_section_page(
     if section_filters.recent_record_days > 0 {
         let holders = screens::pooled::recent_record_section_ids(
             conn,
-            chrono::Utc::now().timestamp(),
+            now_wall,
             section_filters.recent_record_days,
             section_filters.recent_record_min_outings,
         );
@@ -555,12 +558,7 @@ impl SectionCounters {
     }
 }
 
-/// Whether a group or section recorded in `sport_types` belongs to `sport`.
-pub(super) fn in_sport(sport_types: &[String], sport: &str) -> bool {
-    sport_types.iter().any(|s| s == sport)
-}
-
-/// Whether a group recorded in `sport_types` has any sport of `sport`'s family: a trail run
+/// Whether a group or section recorded in `sport_types` has any sport of `sport`'s family: a trail run
 /// belongs to Run, a gravel ride to Ride. A sport with no family matches only itself.
 pub(super) fn in_sport_family(sport_types: &[String], sport: &str) -> bool {
     let family = crate::sport::family_of(sport);
@@ -822,20 +820,11 @@ fn sort_pooled_groups(
 
 #[cfg(test)]
 mod sport_filter_tests {
-    use super::{in_sport, in_sport_family, sort_pooled_sections};
+    use super::{in_sport_family, sort_pooled_sections};
     use crate::{FfiSectionSort, SectionSummary};
 
     fn sports(names: &[&str]) -> Vec<String> {
         names.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_mixed_group_belongs_to_each_of_its_sports() {
-        let mixed = sports(&["Ride", "Run"]);
-        assert!(in_sport(&mixed, "Run"));
-        assert!(in_sport(&mixed, "Ride"));
-        assert!(!in_sport(&mixed, "Walk"));
     }
 
     #[test]
@@ -847,12 +836,6 @@ mod sport_filter_tests {
         assert!(in_sport_family(&sports(&["Ride", "Run"]), "Ride"));
         assert!(in_sport_family(&sports(&["Yoga"]), "Yoga"));
         assert!(!in_sport_family(&[], "Run"));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn nothing_recorded_matches_no_sport() {
-        assert!(!in_sport(&[], "Run"));
     }
 
     fn ranked(id: &str, pooled: f64, sport: f64) -> SectionSummary {

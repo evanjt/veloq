@@ -12,27 +12,17 @@
  * and names it.
  */
 
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { initFixtureRepo, gitFreeEnv } from '../__shared__/gitFixture';
+import { initFixtureRepo } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-generated-files.mjs');
 
 function runGuard(root?: string): { status: number; output: string } {
-  try {
-    const output = execFileSync('node', root ? [SCRIPT, '--root', root] : [SCRIPT], {
-      env: gitFreeEnv(),
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runScript(SCRIPT, root ? ['--root', root] : []);
 }
 
 const roots: string[] = [];

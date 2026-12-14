@@ -18,7 +18,6 @@ jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub').withOve
 
 const CARD_TEST_IDS = {
   restore: 'restore-offer-card',
-  backupMoved: 'backup-moved-card',
   sectionsChanged: 'sections-changed-card',
   seriesConsent: 'stream-consent-card',
   tourOffer: 'tour-offer-card',

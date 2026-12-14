@@ -15,11 +15,13 @@ export const NEVER_BACKUP = {
   lastBackupAt: null,
   destinations: [],
   sealed: false,
+  scopes: ['metadata', 'activity', 'wellness'] as ('metadata' | 'activity' | 'wellness')[],
   ridesTotal: 0,
   ridesBackedUp: 0,
   monthsPending: 0,
   wellnessWrittenAt: null,
   ridesNotOnIntervals: 0,
+  wellnessUnprotected: [],
 };
 
 /** A library whose last backup reached two destinations, with 96 of its 120 rides backed up. */

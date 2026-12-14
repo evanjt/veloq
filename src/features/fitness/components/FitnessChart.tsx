@@ -73,6 +73,8 @@ interface FitnessChartProps {
   held?: boolean;
   /** The period the plot covers, named in the Show data sheet above the table. */
   periodLabel?: string | undefined;
+  /** The figures switch is off and withholds the only fitness, fatigue and form the library holds. */
+  figuresWithheld?: boolean;
 }
 
 interface ChartDataPoint {
@@ -120,8 +122,9 @@ function markerIndicesOf(chartData: { date: string }[], markers: EftpChange[]): 
   return indices;
 }
 
-/** What the empty chart blames: intervals.icu when the library holds that account, else Veloq's own load. */
-function noDataCauseKey(origin: LibraryOrigin) {
+/** What the empty chart blames: the switch when it withholds the figures, else intervals.icu when the library holds that account, else Veloq's own load. */
+function noDataCauseKey(origin: LibraryOrigin, figuresWithheld: boolean) {
+  if (figuresWithheld) return 'fitness.noDataCauseFiguresOff';
   if (origin.intervals) return 'fitness.noDataCause';
   return 'fitness.noDataCauseOwnLoad';
 }
@@ -137,6 +140,7 @@ export const FitnessChart = React.memo(function FitnessChart({
   coverage,
   held = false,
   periodLabel,
+  figuresWithheld = false,
 }: FitnessChartProps) {
   const { t } = useTranslation();
   const origin = useLibraryOrigin();
@@ -282,7 +286,7 @@ export const FitnessChart = React.memo(function FitnessChart({
           <EmptyState
             variant="inline"
             title={t('fitness.noData')}
-            description={t(noDataCauseKey(origin))}
+            description={t(noDataCauseKey(origin, figuresWithheld))}
           />
         )}
       </View>

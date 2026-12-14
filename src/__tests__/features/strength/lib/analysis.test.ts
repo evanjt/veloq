@@ -39,10 +39,10 @@ function enginePair(
 }
 
 const WEEKS = [
-  { label: '-3w', startTs: 100, endTs: 199 },
-  { label: '-2w', startTs: 200, endTs: 299 },
-  { label: '-1w', startTs: 300, endTs: 399 },
-  { label: 'This wk', startTs: 400, endTs: 499 },
+  { startTs: 100, endTs: 199 },
+  { startTs: 200, endTs: 299 },
+  { startTs: 300, endTs: 399 },
+  { startTs: 400, endTs: 499 },
 ];
 
 function screenData(): StrengthScreenData {
@@ -159,15 +159,10 @@ describe('strengthScreenSelectors', () => {
    */
 
   describe('selectProgression', () => {
-    it('labels each week from the ranges the reader holds, in their order', () => {
+    it('joins each week to the ranges the reader holds, in their order', () => {
       const progression = selectProgression(screenData(), 'biceps');
 
-      expect(progression?.points.map((point) => point.label)).toEqual([
-        '-3w',
-        '-2w',
-        '-1w',
-        'This wk',
-      ]);
+      expect(progression?.points.map((point) => point.startTs)).toEqual([100, 200, 300, 400]);
       expect(progression?.points.map((point) => point.weightedSets)).toEqual([2, 3, 6, 7]);
       expect(progression?.points.map((point) => point.activityCount)).toEqual([1, 2, 3, 4]);
     });

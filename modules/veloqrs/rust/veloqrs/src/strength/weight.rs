@@ -50,13 +50,17 @@ impl WeightUnit {
     }
 }
 
-/// Kilograms to the value the athlete reads, to one decimal.
-pub fn display_weight(kg: f64, unit: WeightUnit) -> f64 {
-    let value = match unit {
+/// Kilograms in the athlete's unit, unrounded.
+pub fn weight_in_unit(kg: f64, unit: WeightUnit) -> f64 {
+    match unit {
         WeightUnit::Kilogram => kg,
         WeightUnit::Pound => kg * POUNDS_PER_KILOGRAM,
-    };
-    (value * 10.0).round() / 10.0
+    }
+}
+
+/// Kilograms to the value the athlete reads, to one decimal.
+pub fn display_weight(kg: f64, unit: WeightUnit) -> f64 {
+    (weight_in_unit(kg, unit) * 10.0).round() / 10.0
 }
 
 /// What the athlete typed, in their unit, to the kilograms that are stored.
@@ -64,6 +68,15 @@ pub fn stored_weight_kg(entered: f64, unit: WeightUnit) -> f64 {
     match unit {
         WeightUnit::Kilogram => entered,
         WeightUnit::Pound => entered / POUNDS_PER_KILOGRAM,
+    }
+}
+
+/// The unit for the athlete's metric flag: kilograms when metric, pounds otherwise.
+pub fn unit_for_metric(is_metric: bool) -> WeightUnit {
+    if is_metric {
+        WeightUnit::Kilogram
+    } else {
+        WeightUnit::Pound
     }
 }
 
@@ -111,6 +124,14 @@ mod tests {
         let kg = stored_weight_kg(45.0, WeightUnit::Pound);
         assert!((kg - 20.41).abs() < 0.005, "{kg}");
         assert_eq!(display_weight(kg, WeightUnit::Pound), 45.0);
+    }
+
+    #[test]
+    fn the_metric_flag_picks_the_unit_and_its_symbol() {
+        assert_eq!(unit_for_metric(true).symbol(), "kg");
+        assert_eq!(unit_for_metric(false).symbol(), "lb");
+        assert!((weight_in_unit(100.0, unit_for_metric(false)) - 220.462_262).abs() < 1e-6);
+        assert_eq!(weight_in_unit(72.5, unit_for_metric(true)), 72.5);
     }
 
     #[test]

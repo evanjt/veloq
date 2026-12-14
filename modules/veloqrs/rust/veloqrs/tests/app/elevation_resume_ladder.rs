@@ -249,62 +249,53 @@ fn the_engine_is_asked_on_every_rung() {
     assert_eq!(asked.get(), 6, "once per rung");
 }
 
-/// Scenario: intervals.icu refused the backfill and its cooldown, kept in the
-/// settings rows, holds for an hour past the ladder's first rung.
+/// Scenario: intervals.icu refused the backfill and the hold lasts an hour,
+/// past the ladder's first rungs. The resume sleeper is the one waker for a
+/// refusal that lifts.
 ///
-/// Expected behaviour: the ladder sends nothing before the cooldown ends. Its
-/// first wait reaches the end of the cooldown rather than the minute rung, and
-/// a rung that wakes early, on the connection coming back, asks nothing while
-/// the cooldown still holds.
+/// Expected behaviour: the ladder keeps only the outage backoff. Every wait is
+/// its own rung, never stretched to the end of the hold, and it asks nothing
+/// while the hold stands, so the pass a lifted refusal starts comes from the
+/// sleeper alone and never from both wakers.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_stored_cooldown_holds_every_attempt_until_it_ends() {
-    use veloqrs::net::elevation_backfill::resume_ladder_after_cooldown;
+fn a_hold_on_the_downloads_sends_nothing_and_does_not_stretch_a_rung() {
+    use veloqrs::net::elevation_backfill::resume_ladder_with_hold;
 
-    let cooldown = Duration::from_secs(3600);
+    let hold = Duration::from_secs(3600);
     let now = Cell::new(Duration::ZERO);
     let slept = RefCell::new(Vec::new());
     let attempted_at = RefCell::new(Vec::new());
-    resume_ladder_after_cooldown(
+    resume_ladder_with_hold(
         |wait| {
-            if slept.borrow().len() >= 4 {
+            if slept.borrow().len() >= 20 {
                 return false;
             }
             slept.borrow_mut().push(wait);
-            // The first sleep is cut short by an online edge after a minute.
-            let woke = if slept.borrow().len() == 1 {
-                Duration::from_secs(60)
-            } else {
-                wait
-            };
-            now.set(now.get() + woke);
+            now.set(now.get() + wait);
             true
         },
         || Some(5),
         || false,
         || false,
         || false,
-        || {
-            cooldown
-                .checked_sub(now.get())
-                .filter(|left| !left.is_zero())
-        },
+        || now.get() < hold,
         || attempted_at.borrow_mut().push(now.get()),
     );
 
-    assert_eq!(
-        slept.borrow()[0],
-        cooldown,
-        "the first wait ignored the cooldown"
+    assert!(
+        slept.borrow().iter().all(|wait| *wait <= RESUME_WAITS[2]),
+        "a wait was stretched to the hold: {:?}",
+        slept.borrow()
     );
     let attempted_at = attempted_at.into_inner();
     assert!(
         !attempted_at.is_empty(),
-        "the ladder never asked once it ended"
+        "the ladder never asked once the hold ended"
     );
     assert!(
-        attempted_at.iter().all(|at| *at >= cooldown),
-        "an attempt went inside the cooldown: {attempted_at:?}"
+        attempted_at.iter().all(|at| *at >= hold),
+        "an attempt went inside the hold: {attempted_at:?}"
     );
 }
 

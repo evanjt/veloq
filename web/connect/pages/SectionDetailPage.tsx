@@ -28,7 +28,7 @@ import { pointsOf as trackPoints } from '../preview';
 import { compareHref, compareSet, MAX_COMPARED, readIds, writeSelection } from '../compare';
 import { compareAction } from '../compareAction';
 import { SectionMap } from '../map/SectionMap';
-import { refusalText } from '../link';
+import { refusalText } from '../notices';
 import { go, queryValue, withQuery, type Route } from '../router';
 import { binText, CHART_HEIGHT, viewOf, viewsOf, type View } from '../views';
 import { nextOrder, orderRows, readTableOrder, sortProp, writeTableOrder } from '../tableOrder';

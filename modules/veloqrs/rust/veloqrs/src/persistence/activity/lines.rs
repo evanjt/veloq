@@ -56,7 +56,7 @@ pub(crate) fn backfill_batch(conn: &Connection, limit: usize) -> SqlResult<usize
     }
     // Immediate, so the write lock is waited for up front: a deferred transaction that reads
     // first and then writes fails at once when another writer commits in between.
-    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    let tx = crate::persistence::WriteTxn::begin(conn)?;
     for id in &ids {
         match codec::track_blob(&tx, id)?.map(|blob| TrackRead::of_row(&tx, id, &blob)) {
             Some(TrackRead::Present(points)) => write(&tx, id, &points)?,

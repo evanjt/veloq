@@ -49,13 +49,11 @@ fn entry(id: &str) -> FfiRecordingEntry {
         retry_count: 0,
         last_attempt_at: None,
         last_error: None,
-        intervals_activity_id: None,
         engine_activity_id: None,
-        engine_reconciled: false,
         athlete_id: Some(ATHLETE.to_string()),
         notes: None,
         rpe: None,
-        rpe_sent: false,
+        uploads: Vec::new(),
     }
 }
 

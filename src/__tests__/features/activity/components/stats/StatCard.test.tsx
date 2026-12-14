@@ -6,7 +6,7 @@ import { ActivityStreams } from '@/features/activity/components/ActivityStreams'
 import { ChartTypeSelector } from '@/features/activity/components/ChartTypeSelector';
 import { CHART_CONFIGS } from '@/features/activity/lib/chartConfig';
 import { streamsFromArrays } from '@/features/activity/lib/streams';
-import { laneReadout } from '@/features/stats/lib/combinedPlotData';
+import { laneReadout } from '@/features/activity/lib/streamLanes';
 import { initialiseI18n } from '@/i18n';
 import { StatDetailSheet } from '@/features/activity/components/stats/StatDetailSheet';
 import { useActivityStats } from '@/features/activity/components/stats/useActivityStats';

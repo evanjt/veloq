@@ -8,7 +8,7 @@
  */
 
 import { batchGroupToRouteGroup } from '@/features/routes/lib/batchGroupToRouteGroup';
-import { buildRouteGroupBase } from '@/features/routes/lib/buildRouteGroup';
+import { buildRouteGroupBase, toRouteGroup } from '@/features/routes/lib/buildRouteGroup';
 import type { GroupWithPolyline, RouteGroup } from 'veloqrs';
 
 function engineGroup(groupId: string, customName?: string) {
@@ -65,5 +65,24 @@ describe('route sport without a scalar', () => {
     } as RouteGroup;
 
     expect(buildRouteGroupBase(group)?.type).toBe('Other');
+  });
+});
+
+describe('toRouteGroup', () => {
+  it('builds the app group from an engine group, counting its activities', () => {
+    const group = {
+      groupId: 'r_1',
+      customName: 'Loop',
+      representativeId: 'a',
+      activityIds: ['a', 'b'],
+    } as RouteGroup;
+
+    expect(toRouteGroup(group)).toEqual({
+      id: 'r_1',
+      name: 'Loop',
+      type: 'Other',
+      activityIds: ['a', 'b'],
+      activityCount: 2,
+    });
   });
 });

@@ -1,67 +1,82 @@
-import { useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type { LiveStrengthEdit, FfiLiveStrengthExercise, FfiWeightUnit } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { Button } from '@/shared/ui/Button';
-import { Card } from '@/shared/ui/Card';
+import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Icon } from '@/shared/ui/Icon';
 import { IconButton } from '@/shared/ui/IconButton';
 import { Stack } from '@/shared/ui/Stack';
 import { Txt } from '@/shared/ui/Txt';
 import { useGestureCallback } from '@/shared/ui/useGestureCallback';
-import { colors, darkColors, iconSize, layers, layout, spacing, stroke, typography } from '@/theme';
+import { colors, darkColors, iconSize, layers, layout, spacing, typography } from '@/theme';
 
 import {
   STRENGTH_HEADING_HEIGHT,
   STRENGTH_SET_GAP,
   strengthSetColumns,
 } from '../lib/strengthSetColumns';
+import { restClock, restOptions } from '../lib/strengthRest';
 import { StrengthSetRow } from './StrengthSetRow';
-import { StrengthStepper } from './StrengthStepper';
 
-/** One tap of a rest stepper, in seconds. */
-const REST_STEP_SECS = 30;
-
-/** The rest after a tap of a rest stepper: undefined once it falls to nothing. */
-function steppedRest(current: number | undefined, direction: 1 | -1): number | undefined {
-  const next = Math.max(0, (current ?? 0) + direction * REST_STEP_SECS);
-  return next === 0 ? undefined : next;
+/** The rest presets as menu rows, the current one checked. Off sends 0. */
+export function restEntries(
+  idPrefix: string,
+  current: number | undefined,
+  t: TFunction,
+  onPick: (secs: number) => void
+): MenuPopupAction[] {
+  const stored = current ?? 0;
+  return restOptions(current).map((secs) => ({
+    key: `rest-${secs}`,
+    testID: `${idPrefix}-${secs}`,
+    label:
+      secs === 0
+        ? t('strength.recorder.restOff')
+        : t('strength.recorder.setRest', { time: restClock(secs) }),
+    checked: secs === stored,
+    onPress: () => onPick(secs),
+  }));
 }
 
-interface RestControlProps {
+interface GroupHeaderProps {
   testID: string;
   label: string;
   secs: number | undefined;
-  onChange: (secs: number | undefined) => void;
+  onChange: (secs: number) => void;
 }
 
-/** A rest per exercise or group, stepped in thirty seconds. */
-export function StrengthRestControl({ testID, label, secs, onChange }: RestControlProps) {
+/** The group header: a tap opens the rest presets of the group. */
+export function StrengthGroupHeader({ testID, label, secs, onChange }: GroupHeaderProps) {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
-  const palette = isDark ? darkColors : colors;
+  const [open, setOpen] = useState(false);
   return (
-    <View style={styles.rest}>
-      <Text style={[styles.restLabel, { color: palette.textSecondary }]}>{label}</Text>
-      <StrengthStepper
+    <MenuPopup
+      title={t('strength.recorder.groupRestTitle')}
+      entries={restEntries(testID, secs, t, onChange)}
+      visible={open}
+      onDismiss={() => setOpen(false)}
+      closeOnSelect
+    >
+      <Pressable
         testID={testID}
-        label={label}
-        incrementLabel={t('strength.recorder.increase', { what: label })}
-        decrementLabel={t('strength.recorder.decrease', { what: label })}
-        reading={
-          secs == null
-            ? t('strength.recorder.restNone')
-            : t('strength.recorder.restSeconds', { count: secs })
-        }
-        onStep={(direction) => onChange(steppedRest(secs, direction))}
-      />
-    </View>
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={() => setOpen(true)}
+        style={styles.groupHeader}
+      >
+        <Txt dense role="label" tone="secondary">
+          {label}
+        </Txt>
+      </Pressable>
+    </MenuPopup>
   );
 }
 
@@ -75,6 +90,8 @@ interface StrengthExerciseCardProps {
   /** Whether an exercise sits above and below, for the handle's move actions. */
   hasPrevious: boolean;
   hasNext: boolean;
+  /** The group of the exercise below, so a lift already grouped with it offers no regroup. */
+  nextGroupNo?: number | undefined;
   edit: (change: LiveStrengthEdit) => void;
   toggleDone: (set: number) => void;
   editValue: (set: number, field: 'weight' | 'reps' | 'time') => void;
@@ -98,6 +115,7 @@ export function StrengthExerciseCard({
   currentSet,
   hasPrevious,
   hasNext,
+  nextGroupNo,
   edit,
   toggleDone,
   editValue,
@@ -109,6 +127,7 @@ export function StrengthExerciseCard({
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
   const id = `strength-exercise-${index}`;
+  const [menuOpen, setMenuOpen] = useState(false);
   const dragY = useSharedValue(0);
   const startOnJS = useGestureCallback(onDragStart);
   const dropOnJS = useGestureCallback(onDrop);
@@ -158,19 +177,60 @@ export function StrengthExerciseCard({
     else if (name === 'ungroup') edit({ kind: 'Ungroup', exercise: index });
   };
 
+  const grouped = exercise.groupNo != null;
+  const lastAgo =
+    exercise.lastDaysAgo == null
+      ? t('strength.recorder.firstTime')
+      : t('strength.recorder.lastAgo', { count: exercise.lastDaysAgo });
+  const caption = grouped
+    ? lastAgo
+    : t('strength.recorder.captionJoin', {
+        last: lastAgo,
+        rest:
+          exercise.restAfterSecs == null
+            ? t('strength.recorder.restOff')
+            : t('strength.recorder.setRest', { time: restClock(exercise.restAfterSecs) }),
+      });
+
+  const menu: MenuPopupAction[] = [
+    ...(grouped
+      ? []
+      : restEntries(`${id}-rest`, exercise.restSecs, t, (secs) =>
+          edit({ kind: 'ExerciseRest', exercise: index, value: secs })
+        )),
+    ...(hasNext && (exercise.groupNo == null || nextGroupNo !== exercise.groupNo)
+      ? [
+          {
+            key: 'group-next',
+            testID: `${id}-group-next`,
+            label: t('strength.recorder.groupWithNext'),
+            onPress: () => edit({ kind: 'Group', exercise: index + 1, to: index }),
+          },
+        ]
+      : []),
+    ...(grouped
+      ? [
+          {
+            key: 'ungroup',
+            testID: `${id}-ungroup`,
+            label: t('strength.recorder.ungroup'),
+            onPress: () => edit({ kind: 'Ungroup', exercise: index }),
+          },
+        ]
+      : []),
+    {
+      key: 'remove',
+      testID: `${id}-remove`,
+      label: t('strength.recorder.removeExercise'),
+      destructive: true,
+      onPress: () => edit({ kind: 'RemoveExercise', exercise: index }),
+    },
+  ];
+
   return (
-    <Animated.View
-      testID={id}
-      style={[
-        exercise.groupNo != null && {
-          borderLeftWidth: stroke.three,
-          borderLeftColor: palette.actionPrimary,
-        },
-        lift,
-      ]}
-    >
-      <Card variant="flat" padding="sm" style={{ gap: spacing.xs }}>
-        <Stack row gap="xs">
+    <Animated.View testID={id} style={[lift]}>
+      <View style={styles.section}>
+        <Stack row gap="xs" style={styles.header}>
           <GestureDetector gesture={drag}>
             <View
               testID={`${id}-handle`}
@@ -185,19 +245,39 @@ export function StrengthExerciseCard({
             </View>
           </GestureDetector>
           <View style={styles.title}>
-            <Text style={[styles.name, { color: palette.textPrimary }]}>
+            <Text numberOfLines={2} style={[styles.name, { color: palette.textPrimary }]}>
               {exercise.displayName}
             </Text>
+            <Txt dense role="label" tone="secondary" numberOfLines={1}>
+              {caption}
+            </Txt>
           </View>
-          <IconButton
-            testID={`${id}-remove`}
-            compact
+          <Button
+            testID={`${id}-add-set`}
+            size="sm"
             variant="ghost"
-            accessibilityLabel={t('strength.recorder.removeExercise')}
-            onPress={() => edit({ kind: 'RemoveExercise', exercise: index })}
+            label={t('strength.recorder.addSetShort')}
+            onPress={() => edit({ kind: 'AddSet', exercise: index })}
+          />
+          <MenuPopup
+            title={t('strength.recorder.moreOnExercise', { name: exercise.displayName })}
+            entries={menu}
+            visible={menuOpen}
+            onDismiss={() => setMenuOpen(false)}
+            closeOnSelect
           >
-            <Icon name="close" size={iconSize.sm} color={palette.textSecondary} />
-          </IconButton>
+            <IconButton
+              testID={`${id}-menu`}
+              compact
+              variant="ghost"
+              accessibilityLabel={t('strength.recorder.moreOnExercise', {
+                name: exercise.displayName,
+              })}
+              onPress={() => setMenuOpen(true)}
+            >
+              <Icon name="dots-vertical" size={iconSize.md} color={palette.textSecondary} />
+            </IconButton>
+          </MenuPopup>
         </Stack>
 
         {exercise.sets.length === 0 ? (
@@ -233,34 +313,13 @@ export function StrengthExerciseCard({
             editValue={(field) => editValue(setIndex, field)}
           />
         ))}
-        {exercise.sets.length === 0 ? (
-          <Button
-            testID={`${id}-add-set`}
-            size="sm"
-            variant="secondary"
-            label={t('strength.recorder.addFirstSet')}
-            onPress={() => edit({ kind: 'AddSet', exercise: index })}
-          />
-        ) : null}
-
-        {exercise.groupNo == null ? (
-          <StrengthRestControl
-            testID={`${id}-rest`}
-            label={t('strength.recorder.rest')}
-            secs={exercise.restSecs}
-            onChange={(secs) =>
-              edit({
-                kind: 'ExerciseRest',
-                exercise: index,
-                ...(secs == null ? {} : { value: secs }),
-              })
-            }
-          />
-        ) : null}
-      </Card>
+      </View>
     </Animated.View>
   );
 }
+
+/** The group header's height, in dp. */
+const GROUP_HEADER_HEIGHT = 32;
 
 const styles = StyleSheet.create({
   handle: {
@@ -273,11 +332,7 @@ const styles = StyleSheet.create({
   columns: { flexDirection: 'row', gap: STRENGTH_SET_GAP, height: STRENGTH_HEADING_HEIGHT },
   heading: { textAlign: 'center' },
   name: { ...typography.bodyCompactBold },
-  rest: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.sm,
-  },
-  restLabel: { ...typography.caption },
+  section: { gap: spacing.xs },
+  header: { alignItems: 'center', minHeight: layout.minTapTarget },
+  groupHeader: { minHeight: GROUP_HEADER_HEIGHT, justifyContent: 'center' },
 });

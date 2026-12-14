@@ -90,7 +90,7 @@ vaultDescribe('oneRepMaxChangeNote', () => {
   });
 
   it('converts the change to pounds for an imperial athlete', () => {
-    expect(oneRepMaxChangeNote({ sinceDate: START, changeKg: 3.6 }, false).change).toBe('+7.9 lbs');
+    expect(oneRepMaxChangeNote({ sinceDate: START, changeKg: 3.6 }, false).change).toBe('+7.9 lb');
   });
 });
 

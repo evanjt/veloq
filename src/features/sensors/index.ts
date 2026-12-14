@@ -1,4 +1,4 @@
-export { useSensorSession } from './hooks/useSensorSession';
+export { sensorSessionPort } from './lib/sensorSession';
 export { useSensorIssue } from './hooks/useSensorIssue';
 export { useEntrySensors } from './hooks/useEntrySensors';
 export { AddSensorChip, SessionSensorList } from './components/SessionSensorList';

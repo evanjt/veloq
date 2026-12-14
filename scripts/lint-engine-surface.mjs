@@ -26,7 +26,8 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, relative } from 'node:path';
 
-import { gitFreeEnv, trackedText } from './lib/indexedSources.mjs';
+import { gitFreeEnv } from './lib/indexedSources.mjs';
+import { CEILINGS, readCeilings } from './lib/suiteCeilings.mjs';
 import { ENGINE_CANDIDATE_ERE, reachesEngine } from './lib/engineReach.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
 
@@ -37,7 +38,6 @@ function flag(name, fallback) {
 
 const ROOT = guardRoot(import.meta.url);
 const LIST_CALL_SITES = process.argv.includes('--list-call-sites');
-const CEILINGS = 'config/suite-ceilings.json';
 const SRC = join(ROOT, 'src');
 
 /**
@@ -47,12 +47,7 @@ const SRC = join(ROOT, 'src');
  */
 function storeCeiling() {
   if (process.argv.includes('--store-ceiling')) return Number(flag('--store-ceiling', '0'));
-  let ceilings;
-  try {
-    ceilings = JSON.parse(trackedText(ROOT, CEILINGS) ?? '');
-  } catch {
-    ceilings = undefined;
-  }
+  const ceilings = readCeilings(ROOT);
   if (!Number.isInteger(ceilings?.storeCeiling)) {
     console.error(
       `${CEILINGS} is missing or has no integer storeCeiling, so the stores have no ceiling.`

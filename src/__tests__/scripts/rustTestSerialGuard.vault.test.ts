@@ -9,25 +9,16 @@
  * Helpers that are not tests and mentions in comments or strings are left alone.
  */
 
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-rust-test-serial.mjs');
 const SRC = 'modules/veloqrs/rust/veloqrs/src';
 
 function runGuard(root?: string): { status: number; output: string } {
-  try {
-    const output = execFileSync('node', root ? [SCRIPT, '--root', root] : [SCRIPT], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runScript(SCRIPT, root ? ['--root', root] : []);
 }
 
 const roots: string[] = [];

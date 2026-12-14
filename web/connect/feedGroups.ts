@@ -4,8 +4,14 @@
 
 import { useMemo, useState } from 'react';
 
-import type { Card } from './feedReads';
-import { FEED_PAGE_SIZE, feedPageAsk, feedRows, groupFilter, type FeedFilter } from './link';
+import {
+  FEED_PAGE_SIZE,
+  feedPageAsk,
+  feedRows,
+  groupFilter,
+  type Card,
+  type FeedFilter,
+} from './feedReads';
 import type { FfiFeedLabelTotals, FfiFeedTotals, Methods } from './schema';
 import { useReads } from './useRead';
 

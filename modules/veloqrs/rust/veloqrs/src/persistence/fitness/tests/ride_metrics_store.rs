@@ -7,7 +7,7 @@
 //! row intervals.icu numbers keep their numbers and the `intervals` mark, and a
 //! ride with neither power nor heart rate gets nothing.
 
-use crate::fit_synthetic::{Activity, Sample, SessionTotals, Thresholds, outdoor_ride};
+use crate::fit::synthetic::{Activity, Sample, SessionTotals, Thresholds, outdoor_ride};
 use crate::net::garmin::ingest::{Kept, ingest_into, prepare_file, settle};
 use crate::net::garmin::wire::ListedActivity;
 use crate::persistence::PersistentEngine;
@@ -155,6 +155,38 @@ fn a_ride_with_heart_rate_only_gets_a_heart_rate_load_and_no_intensity() {
     let body = body(&engine, &key);
     assert!(body.get("icu_intensity").is_none());
     assert!(body.get("icu_weighted_avg_watts").is_none());
+}
+
+/// Scenario: a ride with a heart rate stream in a library with no account, no
+/// file profile and no figure set.
+///
+/// Expected behaviour: the ride is scored by heart rate against Veloq's
+/// estimates (its own peak as max, 0.87 of that as threshold, resting 60) and
+/// binned into heart rate zones.
+#[test]
+fn a_heart_rate_ride_with_no_figure_anywhere_is_scored_against_the_estimates() {
+    let (_dir, mut engine) = engine();
+    let mut ride = hour(true, None, Some(170));
+    ride.totals.max_heart_rate = Some(170);
+    let key = store(&mut engine, &ride);
+
+    let (load, ftp, source, _, _) = row(&engine, &key);
+    assert!(load.is_some_and(|l| l > 0.0), "no load: {load:?}");
+    let binned: f64 = engine
+        .db
+        .query_row(
+            "SELECT hr_z1 + hr_z2 + hr_z3 + hr_z4 + hr_z5 + hr_z6 + hr_z7
+             FROM activity_metrics WHERE activity_id = ?",
+            [&key],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(ftp, None);
+    assert_eq!(source.as_deref(), Some("veloq"));
+    assert_eq!(
+        binned, 3600.0,
+        "every second is binned into a heart rate zone"
+    );
 }
 
 #[test]
@@ -308,6 +340,113 @@ fn the_backfill_scores_a_stored_ride_once_the_athlete_has_set_the_threshold() {
     );
 }
 
+/// Scenario: a library with no account or file profile holds a ride with power
+/// and a daily eFTP of 250 from before it, and no figure set anywhere.
+///
+/// Expected behaviour: the backfill scores the ride against the estimate, and
+/// marks the body's FTP as an estimate.
+#[test]
+fn a_ride_with_no_figure_set_is_scored_against_the_stored_eftp_and_marked_as_estimated() {
+    let (_dir, mut engine) = engine();
+    let ride = hour(true, Some(250), Some(150));
+    let key = store(&mut engine, &ride);
+    assert_eq!(row(&engine, &key).0, None, "no FTP is known yet");
+
+    engine
+        .db
+        .execute(
+            "INSERT INTO wellness (date, raw) VALUES ('2026-03-01', ?)",
+            [r#"{"sportInfo":[{"type":"Ride","eftp":250}]}"#],
+        )
+        .unwrap();
+    let mut attempted = std::collections::HashSet::new();
+    assert_eq!(
+        engine
+            .backfill_ride_metrics_page(&mut attempted, 10)
+            .unwrap(),
+        1
+    );
+
+    let (load, ftp, source, _, _) = row(&engine, &key);
+    near(load, 100.0);
+    assert_eq!(ftp, Some(250.0));
+    assert_eq!(source.as_deref(), Some("veloq"));
+    assert_eq!(body(&engine, &key)["veloq_ftp_basis"], "estimate");
+}
+
+/// Scenario: a ride with power was scored against an estimated FTP of 300,
+/// then the athlete sets FTP 250 from the start of history. A second ride was
+/// scored against a hand-set 240, and a later dated figure does not cover it.
+///
+/// Expected behaviour: a pass that includes estimates scores the first ride
+/// again against 250 and drops the estimate mark. A second pass rewrites
+/// nothing, and the ride scored against a set figure keeps its load.
+#[test]
+fn a_ride_scored_against_an_estimate_is_scored_again_when_the_athlete_sets_the_figure() {
+    let (_dir, mut engine) = engine();
+    let key = store(&mut engine, &hour(true, Some(250), Some(150)));
+    engine
+        .db
+        .execute(
+            "INSERT INTO wellness (date, raw) VALUES ('2026-03-01', ?)",
+            [r#"{"sportInfo":[{"type":"Ride","eftp":300}]}"#],
+        )
+        .unwrap();
+    let mut attempted = std::collections::HashSet::new();
+    engine
+        .backfill_ride_metrics_page(&mut attempted, 10)
+        .unwrap();
+    let (load, ftp, ..) = row(&engine, &key);
+    near(load, 100.0 * (250.0_f64 / 300.0).powi(2));
+    assert_eq!(ftp, Some(300.0));
+    assert_eq!(body(&engine, &key)["veloq_ftp_basis"], "estimate");
+
+    let mut other_listing = listed(GARMIN_ID + 1);
+    other_listing.start_time_local = Some("2026-05-15 09:00:00".into());
+    other_listing.start_time_gmt = Some("2026-05-15 07:00:00".into());
+    let mut set_ride = hour(true, Some(250), Some(150));
+    set_ride.start_unix = 1_778_828_400;
+    set_threshold_override(
+        &engine.db,
+        "Ride",
+        ThresholdField::Ftp,
+        Some(240.0),
+        Some(chrono::NaiveDate::from_ymd_opt(2026, 5, 1).unwrap()),
+    )
+    .unwrap();
+    ingest_into(&mut engine, false, &other_listing, &set_ride.to_fit()).expect("stored");
+    let set_key = garmin_source_key(GARMIN_ID + 1);
+    let set_before = (row(&engine, &set_key), body(&engine, &set_key));
+    assert_eq!(set_before.0.1, Some(240.0));
+
+    set_threshold_override(&engine.db, "Ride", ThresholdField::Ftp, Some(250.0), None).unwrap();
+    let mut attempted = std::collections::HashSet::new();
+    engine
+        .backfill_ride_metrics_page_with(&mut attempted, 10, true)
+        .unwrap();
+    let (load, ftp, source, ..) = row(&engine, &key);
+    near(load, 100.0);
+    assert_eq!(ftp, Some(250.0));
+    assert_eq!(source.as_deref(), Some("veloq"));
+    assert!(body(&engine, &key).get("veloq_ftp_basis").is_none());
+    near(engine.activity_metrics[&key].training_load, 100.0);
+    assert_eq!(
+        (row(&engine, &set_key), body(&engine, &set_key)),
+        set_before
+    );
+
+    let settled = (row(&engine, &key), body(&engine, &key));
+    let mut attempted = std::collections::HashSet::new();
+    assert_eq!(
+        engine
+            .backfill_ride_metrics_page_with(&mut attempted, 10, true)
+            .unwrap(),
+        0,
+        "nothing is owed once the mark is gone"
+    );
+    assert_eq!((row(&engine, &key), body(&engine, &key)), settled);
+}
+
 /// Scenario: the athlete held an FTP of 220 and set 250 from the first of
 /// 2026, and the library holds a ride from either side of that day.
 ///
@@ -392,6 +531,14 @@ fn the_backfill_scores_an_unuploaded_recording_as_it_scores_an_import() {
         )
         .unwrap();
     }
+    crate::persistence::library_sources::add(
+        &engine.db,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
+        None,
+        None,
+        0,
+    )
+    .unwrap();
     engine.record_upload(uploaded, "i900000001").unwrap();
     set_threshold_override(&engine.db, "Ride", ThresholdField::Ftp, Some(250.0), None).unwrap();
 
@@ -425,8 +572,8 @@ fn the_backfill_scores_an_unuploaded_recording_as_it_scores_an_import() {
 /// nothing.
 #[test]
 fn the_owed_work_at_open_scores_stored_rides_without_a_credential() {
-    use crate::objects::FfiStartOutcome;
     use crate::persistence::fitness::ride_metrics::start_backfill;
+    use crate::persistence::start::FfiStartOutcome;
     use crate::persistence::with_persistent_engine;
 
     let _serial = crate::test_globals::serial_global_state();
@@ -496,6 +643,49 @@ fn a_run_with_speed_only_is_scored_once_the_athlete_sets_a_threshold_pace() {
     near(load, 100.0);
     assert_eq!(source.as_deref(), Some("veloq"));
     assert_eq!(body(&engine, &key).get("icu_intensity"), None);
+}
+
+/// Scenario: a run with a speed stream and no heart rate sits in a library
+/// that holds no threshold pace anywhere, and its own stored pace curve fits a
+/// critical speed of 3.5 m/s.
+///
+/// Expected behaviour: the backfill scores it by pace against that estimate.
+#[test]
+fn a_run_with_speed_only_is_scored_against_the_critical_speed_when_no_pace_is_set() {
+    let (_dir, mut engine) = engine();
+    let mut run = hour(true, None, None);
+    run.sport = 1;
+    run.sub_sport = 0;
+    for s in &mut run.samples {
+        s.speed = Some(3.5);
+    }
+    let mut listing = listed(GARMIN_ID);
+    listing.activity_type = serde_json::from_value(json!({"typeKey": "running"})).unwrap();
+    ingest_into(&mut engine, false, &listing, &run.to_fit()).expect("stored");
+    let key = garmin_source_key(GARMIN_ID);
+    let points: Vec<f32> = crate::persistence::fitness::curves_local::PACE_DISTANCES
+        .iter()
+        .map(|d| (f64::from(*d) / 3.5) as f32)
+        .collect();
+    engine
+        .db
+        .execute(
+            "INSERT OR REPLACE INTO activity_curves (activity_id, kind, points) VALUES (?1, 'pace', ?2)",
+            rusqlite::params![key, crate::persistence::codec::serialize(&points).unwrap()],
+        )
+        .unwrap();
+
+    let mut attempted = std::collections::HashSet::new();
+    assert_eq!(
+        engine
+            .backfill_ride_metrics_page(&mut attempted, 10)
+            .unwrap(),
+        1
+    );
+
+    let (load, _, source, _, _) = row(&engine, &key);
+    near(load, 100.0);
+    assert_eq!(source.as_deref(), Some("veloq"));
 }
 
 /// An hour of swimming at 1 Hz, the FIT sport number for swimming.
@@ -583,7 +773,7 @@ fn a_swim_with_no_set_threshold_pace_gets_no_load_from_a_run_pace() {
 fn three_laps(ride: &mut Activity) {
     ride.laps = [0u32, 1200, 2400]
         .into_iter()
-        .map(|start| crate::fit_synthetic::Lap {
+        .map(|start| crate::fit::synthetic::Lap {
             start,
             elapsed_secs: 1200.0,
             timer_secs: Some(1200.0),
@@ -741,7 +931,7 @@ fn an_unserved_ride_is_scored_in_a_library_that_also_holds_intervals_rides() {
             [],
         )
         .unwrap();
-    crate::persistence::ride_sources::link_intervals(&engine.db, "i1", "i1", 0).unwrap();
+    crate::persistence::ride_sources::hold_for_test(&engine.db, "i1", "i1");
     engine
         .db
         .execute(
@@ -814,9 +1004,9 @@ fn wait_until_idle(running: &std::sync::atomic::AtomicBool) {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_ride_pass_announces_the_rides_it_scored() {
-    use crate::objects::FfiStartOutcome;
-    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::observer::{recorder::Recorder, set_observer};
     use crate::persistence::fitness::ride_metrics::start_backfill;
+    use crate::persistence::start::FfiStartOutcome;
     use crate::persistence::with_persistent_engine;
 
     let _serial = crate::test_globals::serial_global_state();
@@ -845,15 +1035,15 @@ fn the_ride_pass_announces_the_rides_it_scored() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_pass_that_scores_nothing_announces_nothing() {
-    use crate::objects::FfiStartOutcome;
-    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::observer::{recorder::Recorder, set_observer};
     use crate::persistence::fitness::ride_metrics::start_backfill;
+    use crate::persistence::start::FfiStartOutcome;
     use crate::persistence::with_persistent_engine;
 
     let _serial = crate::test_globals::serial_global_state();
     let _dir = crate::test_globals::init_global_engine("ride_metrics_silent.db");
     with_persistent_engine(|engine| {
-        store(engine, &hour(true, Some(250), Some(150)));
+        store(engine, &hour(true, None, Some(150)));
     })
     .unwrap();
     let recorder = Recorder::new();

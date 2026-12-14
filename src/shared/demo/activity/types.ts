@@ -25,8 +25,6 @@ export interface ApiActivity {
   icu_training_load: number | null;
   icu_intensity: number | null;
   icu_ftp: number | null;
-  icu_atl: number;
-  icu_ctl: number;
   icu_average_watts: number | null;
   icu_weighted_avg_watts: number | null;
   icu_hr_zones: number[];
@@ -41,9 +39,9 @@ export interface ApiActivity {
 
 export interface ApiWellness {
   id: string; // date string YYYY-MM-DD
-  ctl: number;
-  atl: number;
-  rampRate: number;
+  ctl?: number | undefined;
+  atl?: number | undefined;
+  rampRate?: number | undefined;
   ctlLoad: number;
   atlLoad: number;
   sportInfo: {

@@ -1,15 +1,14 @@
 /**
  * The backup ledger: what each run leaves on the device for the next one to
- * read. The settings keys, the stamp each destination took, the notice about
- * iCloud Drive, the last failure per carrier, the carriers still owed a copy and
- * the pause for the recovery key.
+ * read. The settings keys, the stamp each destination took, the last failure per
+ * carrier, the carriers still owed a copy and the pause for the recovery key.
  */
 
 import { settings } from 'veloqrs';
 import { backupFolderTarget } from '@/shared/native/backupFolder';
 import { backupCarriers } from './backends/carriers';
 import { isBackupTransferError, type BackupFailureKind } from './backends/errors';
-import { ICLOUD_CONTAINER } from './backends/icloudBackend';
+import { ICLOUD_CONTAINER, SETTING_ICLOUD_ENABLED } from './backends/icloudBackend';
 import { getGoogleDriveAccount } from './googleDriveAccount';
 import { carriersOwedObjects } from './ridePacks';
 import { getWebdavConfig } from './webdavConfig';
@@ -27,12 +26,11 @@ export const SETTING_LAST_FAILURE = '__last_backup_failure';
 export const SETTING_DESTINATION_STAMPS = '__last_backup_by_destination';
 /** Set once the platform zip is this library's own, or its offer was answered. */
 export const SETTING_PLATFORM_RECORD_ANSWERED = '__platform_record_answered';
+export { SETTING_ICLOUD_ENABLED };
 /**
- * Held by an older build for the iCloud Drive switch. Nothing reads it now, and a wipe
- * still forgets it with the other backup settings.
+ * Written by an earlier build once the athlete answered the iCloud Drive notice.
+ * Nothing reads it now; a wipe still clears it.
  */
-export const SETTING_ICLOUD_ENABLED = '__backup_icloud_enabled';
-/** Set once the athlete has answered the notice that backups no longer go to iCloud Drive. */
 export const SETTING_ICLOUD_NOTICE_ANSWERED = '__backup_icloud_notice_answered';
 
 /** The carrier ids still owed the last zip, as a JSON array. */
@@ -112,35 +110,6 @@ export function stampDestination(id: string, at: number): void {
 /** Whether a run once wrote a backup to iCloud Drive, which stays readable for a restore. */
 export function hasEarlierIcloudBackups(): boolean {
   return readDestinationStamps().icloud !== undefined;
-}
-
-/**
- * Whether the athlete is still owed the one notice that automatic backups no
- * longer go to iCloud Drive: on iOS, auto-backup on, the iCloud switch not
- * turned off, an earlier run stamped there and the notice not yet answered.
- */
-export function backupMovedNoticeDue(platform: string): boolean {
-  return (
-    platform === 'ios' &&
-    isAutoBackupEnabled() &&
-    settings.getSetting(SETTING_ICLOUD_ENABLED) !== '0' &&
-    hasEarlierIcloudBackups() &&
-    settings.getSetting(SETTING_ICLOUD_NOTICE_ANSWERED) !== '1'
-  );
-}
-
-export const backupMovedListeners = new Set<() => void>();
-
-/** Calls `listener` whenever the notice is answered or the settings are forgotten. */
-export function subscribeBackupMovedNotice(listener: () => void): () => void {
-  backupMovedListeners.add(listener);
-  return () => backupMovedListeners.delete(listener);
-}
-
-/** Record that the athlete answered the notice, by choosing a destination or dismissing it. */
-export function answerBackupMovedNotice(): void {
-  settings.setSetting(SETTING_ICLOUD_NOTICE_ANSWERED, '1');
-  backupMovedListeners.forEach((listener) => listener());
 }
 
 function stampMatchesTarget(

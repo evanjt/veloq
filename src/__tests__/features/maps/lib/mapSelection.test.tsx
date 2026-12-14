@@ -272,10 +272,7 @@ const activity = (id: string) =>
   ({
     id,
     name: id,
-    bounds: [
-      [0, 0],
-      [1, 1],
-    ],
+    bounds: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 },
   }) as unknown as ActivityBoundsItem;
 
 const activityTap = (id: string) => ({ kind: 'activity' as const, activity: activity(id) });
@@ -877,15 +874,13 @@ describe('mapSelection', () => {
       ).toBeNull();
     });
 
-    it('an activity selection opens with its bounds and no track fetched yet', () => {
+    it('an activity selection opens holding the tapped activity', () => {
       const after = nextMapSelection(null, activityTap('a1'));
 
       expect(after).toEqual({
         kind: 'activity',
         selected: {
           activity: activity('a1'),
-          mapData: { bounds: activity('a1').bounds, latlngs: null, route: null, weather: null },
-          isLoading: false,
         },
       });
     });

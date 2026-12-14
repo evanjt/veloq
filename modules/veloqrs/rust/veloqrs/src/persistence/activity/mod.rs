@@ -1457,7 +1457,7 @@ mod tests {
     fn a_web_link_names_only_an_id_intervals_has_given() {
         let cases: [(&str, Option<&str>, Option<&str>); 7] = [
             ("i901", Some("i901"), Some("i901")),
-            ("i902", None, Some("i902")),
+            ("i902", None, None),
             ("demo-ride-1", Some("demo-ride-1"), None),
             ("demo-ride-2", None, None),
             ("local-ride-1", None, None),
@@ -1550,6 +1550,7 @@ mod tests {
             None
         );
         assert!(engine.record_upload("local-ride-3", "i903").unwrap());
+        crate::persistence::ride_sources::hold_stored_rides(&engine.db);
         assert_eq!(
             pooled::stored_intervals_id(&engine.db, "local-ride-3").as_deref(),
             Some("i903")
@@ -2607,9 +2608,9 @@ mod tests {
     /// A tile on athlete A's ground in Lausanne, as the pass would have saved it.
     fn lausanne_tile(tiles: &std::path::Path) -> std::path::PathBuf {
         let z = 12;
-        let x = crate::tiles::lon_to_tile_x(6.63, z).floor() as u32;
-        let y = crate::tiles::lat_to_tile_y(46.52, z).floor() as u32;
-        crate::tiles::save_tile(tiles, z, x, y, b"A's heat").expect("tile written");
+        let x = crate::heatmap::raster::lon_to_tile_x(6.63, z).floor() as u32;
+        let y = crate::heatmap::raster::lat_to_tile_y(46.52, z).floor() as u32;
+        crate::heatmap::raster::save_tile(tiles, z, x, y, b"A's heat").expect("tile written");
         tiles
             .join(z.to_string())
             .join(x.to_string())
@@ -2827,7 +2828,7 @@ mod tests {
         let tmp = crate::test_globals::init_global_engine("stuck-wipe.db");
         let tiles = tmp.path().join("tiles");
         let a_tile = lausanne_tile(&tiles);
-        crate::tiles::save_tile(&tiles, 11, 1, 1, b"A's heat").expect("tile written");
+        crate::heatmap::raster::save_tile(&tiles, 11, 1, 1, b"A's heat").expect("tile written");
         let other = tiles.join("11").join("1").join("1.png");
         let _unlock = lock_dir(a_tile.parent().expect("column"), 0o555);
 
@@ -2864,7 +2865,7 @@ mod tests {
         let tmp = tempfile::TempDir::new().expect("tempdir");
         let tiles = tmp.path().join("tiles");
         let stuck = lausanne_tile(&tiles);
-        crate::tiles::save_tile(&tiles, 11, 1, 1, b"heat").expect("tile written");
+        crate::heatmap::raster::save_tile(&tiles, 11, 1, 1, b"heat").expect("tile written");
         let other = tiles.join("11").join("1").join("1.png");
         let _unlock = lock_dir(stuck.parent().expect("column"), 0o555);
 

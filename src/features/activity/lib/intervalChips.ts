@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 
-import { intervalBandToken, resolveBandColour } from '@/features/stats';
+import { intervalBandToken } from './streamLanes';
+import { resolveBandColour } from './streamLaneColours';
 import type { ActivityInterval } from '@/types';
 import { intervalTypeName } from './intervalTypeLabel';
 

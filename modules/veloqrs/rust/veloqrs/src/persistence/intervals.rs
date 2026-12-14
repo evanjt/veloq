@@ -237,7 +237,7 @@ impl FfiActivityIntervals {
         for lap in &mut self.intervals {
             let text = lap
                 .average_speed
-                .and_then(|speed| crate::widget_snapshot::sport_pace_text(speed, sport));
+                .and_then(|speed| crate::units::sport_pace_text(speed, sport));
             if let Some((metric, imperial)) = text {
                 lap.average_speed_metric_text = Some(metric);
                 lap.average_speed_imperial_text = Some(imperial);
@@ -270,11 +270,9 @@ pub(crate) fn activity_intervals(
 }
 
 /// Whether intervals.icu cannot be asked for `activity_id`, by the rule the
-/// fetch job asks with: a stored intervals id wins, and with none a key minted
-/// here names nothing upstream.
+/// fetch job asks with: no connected intervals.icu holder names it.
 fn names_no_upstream(conn: &Connection, activity_id: &str) -> bool {
-    let stored = crate::persistence::ride_sources::intervals_ref_of(conn, activity_id);
-    crate::persistence::origin::intervals_upstream(activity_id, stored).is_none()
+    crate::persistence::ride_sources::named_upstream(conn, activity_id).is_none()
 }
 
 #[cfg(test)]
@@ -378,7 +376,8 @@ mod tests {
     }
 
     fn ride_with_laps(laps: &[(u32, f64)]) -> crate::fit::FitActivity {
-        crate::fit::parse_fit_activity(&crate::fit_synthetic::outdoor_ride_with_laps(laps)).unwrap()
+        crate::fit::parse_fit_activity(&crate::fit::synthetic::outdoor_ride_with_laps(laps))
+            .unwrap()
     }
 
     #[test]
@@ -420,6 +419,7 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_activity_never_fetched_has_no_laps_to_read() {
         let (_dir, _engine, reader) = engine_and_reader();
+        ride_sources::hold_for_test(&reader, "never-stored", "i4244");
         assert_eq!(activity_intervals(&reader, "never-stored").unwrap(), None);
     }
 
@@ -444,21 +444,14 @@ mod tests {
     #[test]
     fn a_ride_intervals_icu_names_with_no_body_is_still_owed_a_fetch() {
         let (_dir, _engine, reader) = engine_and_reader();
+        ride_sources::hold_for_test(&reader, "i4242", "i4242");
         assert_eq!(activity_intervals(&reader, "i4242").unwrap(), None);
     }
 
     #[test]
     fn an_uploaded_recording_with_no_body_is_still_owed_a_fetch() {
         let (_dir, _engine, reader) = engine_and_reader();
-        ride_sources::record(
-            &reader,
-            "local-recording-2",
-            ride_sources::INTERVALS,
-            "",
-            "i4243",
-            0,
-        )
-        .unwrap();
+        ride_sources::hold_for_test(&reader, "local-recording-2", "i4243");
         assert_eq!(
             activity_intervals(&reader, "local-recording-2").unwrap(),
             None
@@ -502,10 +495,8 @@ mod tests {
     }
 
     fn fetched_bodies() -> serde_json::Map<String, serde_json::Value> {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../../../src/__tests__/__fixtures__/intervalBodies.json"
-        ))
-        .unwrap();
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/intervalBodies.json")).unwrap();
         fixture.as_object().unwrap().clone()
     }
 

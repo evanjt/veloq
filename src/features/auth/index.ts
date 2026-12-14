@@ -15,13 +15,7 @@ export {
 
 export { launchIdentityAction, completeLaunchIdentity } from './lib/launchIdentity';
 
-export {
-  confirmAccountChange,
-  UNNAMED_LIBRARY,
-  getCachedAthleteId,
-  getLibraryId,
-  nameLibrary,
-} from './lib/accountChange';
+export { confirmAccountChange, getLibraryId } from './lib/accountChange';
 
 export { recordGrantedScope } from './lib/grantedScope';
 

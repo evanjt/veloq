@@ -2,7 +2,8 @@
 //! front end prints the engine's text and works none out.
 
 use crate::sport::is_swimming;
-use crate::widget_snapshot::{pace_unit_metres, reads_as_pace, sport_pace_text};
+use crate::sport::reads_as_pace;
+use crate::units::{pace_unit_metres, sport_pace_text};
 use crate::{
     CalendarDirectionBest, CalendarSummary, DirectionStats, FfiAttemptHistogram, FfiFocusRange,
     FfiPaceText, FfiPaceTick, FfiSectionChartPoint, FfiSectionPerformanceData,
@@ -128,7 +129,7 @@ fn stamp_focus(focus: &mut Option<FfiFocusRange>, sport: &str) {
 fn stamp_histogram(histogram: &mut Option<FfiAttemptHistogram>, sport: &str) {
     if let Some(histogram) = histogram {
         histogram.edge_pace = histogram.edge_speeds.as_ref().and_then(|speeds| {
-            crate::widget_snapshot::reads_as_pace(sport)
+            crate::sport::reads_as_pace(sport)
                 .then(|| speeds.iter().map(|&speed| text_of(speed, sport)).collect())
         });
     }

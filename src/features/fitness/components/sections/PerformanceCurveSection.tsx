@@ -9,7 +9,6 @@ import {
   usePaceCurve,
   PowerCurveChart,
   PaceCurveChart,
-  SwimPaceCurveChart,
   CurveFreshnessLine,
   curveFreshness,
 } from '@/features/stats';
@@ -68,7 +67,7 @@ export const PerformanceCurveSection = React.memo(function PerformanceCurveSecti
         <CurveFreshnessLine freshness={freshness} />
         {sportMode === 'Cycling' && <PowerCurveChart days={days} ftp={currentFTP} />}
         {sportMode === 'Running' && <PaceCurveChart days={days} />}
-        {sportMode === 'Swimming' && <SwimPaceCurveChart days={days} />}
+        {sportMode === 'Swimming' && <PaceCurveChart sport="Swim" days={days} />}
       </Card>
     </View>
   );

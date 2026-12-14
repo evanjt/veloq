@@ -149,7 +149,11 @@ mod migration_ride_sources;
 
 mod migration_ride_uploads;
 
+mod migration_athlete_stamp;
+mod migration_garmin_recordings_to_uploads;
+
 mod migration_intervals_link_holders;
+
 mod migration_library_sources;
 
 mod migration_wellness_sources;

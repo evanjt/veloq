@@ -15,7 +15,7 @@
 use std::time::Duration;
 
 use crate::net::NetError;
-use crate::objects::{WELLNESS_REFRESH_DAYS, refresh_wellness};
+use crate::net::sync::{WELLNESS_REFRESH_DAYS, refresh_wellness};
 use crate::push::{native_auth_choice, open_native_engine, prepare_native_session};
 use crate::widget_snapshot::{
     native_snapshot_json, native_snapshot_json_as_of_last_sync, stored_context,
@@ -151,7 +151,7 @@ fn refresh_open_engine(deadline: Duration) -> Option<WidgetRefresh> {
         return None;
     }
 
-    let status = match crate::objects::current_session() {
+    let status = match crate::net::sync::current_session() {
         Some(Ok(session)) => {
             let install = crate::persistence::engine_install();
             let pull = refresh_wellness(install, &session, WELLNESS_REFRESH_DAYS);

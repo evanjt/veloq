@@ -1,5 +1,5 @@
 use super::*;
-use crate::fit_synthetic::{Activity, indoor_ride, outdoor_ride};
+use crate::fit::synthetic::{Activity, indoor_ride, outdoor_ride};
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -156,7 +156,7 @@ fn a_collection_stores_each_distinct_ride_once_and_refreshes_once() {
 /// still walking, once per settled batch, and not only when it ends.
 #[test]
 fn each_settled_batch_tells_the_feed_before_the_job_ends() {
-    use crate::objects::observer::{flush, recorder::Recorder, set_observer};
+    use crate::observer::{flush, recorder::Recorder, set_observer};
     let _serial = crate::test_globals::serial_global_state();
     let _dir = crate::test_globals::init_global_engine("import_announces.db");
     let install = crate::persistence::engine_install();
@@ -927,7 +927,7 @@ fn a_synced_ride_keeps_the_fuller_file_as_its_original() {
     .unwrap();
     let plain = outdoor_ride().to_fit();
     let mut fuller = outdoor_ride();
-    fuller.laps = vec![crate::fit_synthetic::Lap {
+    fuller.laps = vec![crate::fit::synthetic::Lap {
         start: 0,
         elapsed_secs: 30.0,
         ..Default::default()
@@ -1475,8 +1475,7 @@ fn a_library_export_handed_to_the_job_is_restored_not_walked() {
     let _serial = crate::test_globals::serial_global_state();
     let _dir = crate::test_globals::init_global_engine("import_library_job.db");
     let install = crate::persistence::engine_install();
-    crate::objects::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
-        .unwrap();
+    crate::net::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1").unwrap();
     let record = serde_json::json!({
         "version": 1,
         "athlete_id": "athlete-1",
@@ -1527,7 +1526,7 @@ fn a_library_export_handed_to_the_job_is_restored_not_walked() {
         Origin::Opened
     ));
     let refused = wait_until_ended();
-    crate::objects::sync::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
 
     assert_eq!(refused.phase, FfiImportPhase::Stopped, "{refused:#?}");
     assert_eq!(
@@ -1999,7 +1998,7 @@ fn originals_count(install: u64) -> i64 {
 }
 
 fn lifting_session() -> Vec<u8> {
-    use crate::fit_strength::{SetKind, StrengthSession, WrittenSet};
+    use crate::fit::strength::{SetKind, StrengthSession, WrittenSet};
     let set = |kind, category, name, repetitions, weight_kg, start, duration_secs| WrittenSet {
         kind,
         category,
@@ -2456,7 +2455,7 @@ fn four_lap_ride() -> Vec<u8> {
     let mut ride = outdoor_ride();
     ride.laps = [0u32, 8, 16, 24]
         .into_iter()
-        .map(|start| crate::fit_synthetic::Lap {
+        .map(|start| crate::fit::synthetic::Lap {
             start,
             elapsed_secs: 6.0,
             ..Default::default()

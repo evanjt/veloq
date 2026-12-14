@@ -27,6 +27,8 @@ import {
   heldBackupFolderName,
   holdBackupFolder,
   isFolderUnavailableError,
+  isHeldFolderInICloud,
+  isPickedFolderInICloud,
   isSharedBackupFolder,
   listBookmarkedFolder,
   listSharedFolder,
@@ -39,6 +41,7 @@ import {
 import { pickDirectory } from '@/shared/native/pickDirectory';
 import { backupFileName, backupMimeType, backupNameTimestamp } from './backupName';
 import { BackupTransferError } from './errors';
+import { readBackupScopes, type BackupScopes } from '../backupScopes';
 import type { BackupBackend, BackupEntry, BackupObject } from './types';
 
 export { forgetBackupFolder, isSharedBackupFolder, stopBackupFolder };
@@ -100,6 +103,10 @@ function treeFiles(operation: string): File[] {
 export async function pickBackupFolder(): Promise<string | null> {
   const picked = await pickDirectory();
   if (!picked) return null;
+  // Refused before it is held, so the folder held until now stays.
+  if (!metadataOnly(readBackupScopes()) && (await isPickedFolderInICloud(picked.uri))) {
+    throw iCloudScopeFailure('Choose backup folder');
+  }
   holdBackupFolder(picked.uri, picked.name);
   return picked.name;
 }
@@ -133,10 +140,39 @@ async function readFolderFile(operation: string, name: string, destPath: string)
 
 const OBJECT_MIME_TYPE = 'application/octet-stream';
 
+function metadataOnly(scopes: BackupScopes): boolean {
+  return !scopes.activity && !scopes.wellness;
+}
+
+/** iCloud Drive keeps the record alone, so any wider scope needs another folder. */
+function iCloudScopeFailure(operation: string): BackupTransferError {
+  return new BackupTransferError(
+    operation,
+    'icloud_scope',
+    `${operation} refused: a folder in iCloud Drive takes the metadata record alone`
+  );
+}
+
+/** Whether the held folder was in iCloud Drive when the carrier last settled. */
+let heldFolderInICloud = false;
+
 export const folderBackend: BackupBackend = {
   id: 'folder',
   name: 'Folder',
   isRemote: false,
+  takes: (scopes) => !heldFolderInICloud || metadataOnly(scopes),
+
+  // A folder that cannot be opened is left for the run to report as out of reach.
+  async settle(): Promise<void> {
+    try {
+      heldFolderInICloud = Platform.OS === 'ios' && (await isHeldFolderInICloud());
+    } catch {
+      heldFolderInICloud = false;
+    }
+  },
+
+  scopeRefusal: (scopes) =>
+    heldFolderInICloud && !metadataOnly(scopes) ? iCloudScopeFailure('Back up') : null,
 
   // Held, not resolved: a folder that has gone out of reach is a failure the
   // athlete is shown, not a carrier that quietly stops being tried.

@@ -27,7 +27,7 @@ PROJECTS=(
   :app
   :veloqrs
   :veloq-recording-notification
-  :veloq-backup-exclusion
+  :veloq-device-storage
   :veloq-debug-crash
   :veloq-focus
   :veloq-display

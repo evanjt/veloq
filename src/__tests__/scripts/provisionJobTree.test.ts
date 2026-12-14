@@ -251,7 +251,7 @@ describe('landGateLanes', () => {
   /**
    * Scenario: the land gate planned guards, Jest, lib tests and a job mode that the lander's landing
    * gate never runs, so tickets against them changed nothing that ran.
-   * Expected behaviour: the gate plans `types`, and `rust-check` when a path under the engine, the
+   * Expected behaviour: the gate plans `types`, `guards`, and `rust-check` when a path under the engine, the
    * lockfile or `.cargo` changes. `--canary` plans the whole-suite lanes. A failing lane is printed
    * as `--- gate: <lane> failed`.
    */
@@ -262,7 +262,7 @@ describe('landGateLanes', () => {
 
   describe('the landing gate plans the type check, and cargo check on a Rust path', () => {
     it('plans types alone for a TypeScript path', () => {
-      expect(lanes(fixture(), [], { VELOQ_LAND_PATHS: 'src/a.ts' })).toEqual(['types']);
+      expect(lanes(fixture(), [], { VELOQ_LAND_PATHS: 'src/a.ts' })).toEqual(['types', 'guards']);
     });
 
     it.each(['modules/veloqrs/rust/veloqrs/src/lib.rs', 'Cargo.lock', '.cargo/config.toml'])(
@@ -270,6 +270,7 @@ describe('landGateLanes', () => {
       (path) => {
         expect(lanes(fixture(), [], { VELOQ_LAND_PATHS: `src/a.ts ${path}` })).toEqual([
           'types',
+          'guards',
           'rust-check',
         ]);
       }
@@ -277,7 +278,11 @@ describe('landGateLanes', () => {
 
     it('reads the paths one per line, as the lander gives them', () => {
       const paths = 'src/a.ts\nmodules/veloqrs/rust/veloqrs/src/lib.rs\n';
-      expect(lanes(fixture(), [], { VELOQ_LAND_PATHS: paths })).toEqual(['types', 'rust-check']);
+      expect(lanes(fixture(), [], { VELOQ_LAND_PATHS: paths })).toEqual([
+        'types',
+        'guards',
+        'rust-check',
+      ]);
     });
 
     it('plans from the diff against the landing base when no paths are given', () => {
@@ -287,13 +292,13 @@ describe('landGateLanes', () => {
       runGit(['add', '-A'], root);
       runGit(['commit', '-q', '-m', 'Change the engine'], root);
 
-      expect(lanes(root, [], { VELOQ_LAND_BASE: base })).toEqual(['types', 'rust-check']);
+      expect(lanes(root, [], { VELOQ_LAND_BASE: base })).toEqual(['types', 'guards', 'rust-check']);
     });
 
-    it('plans no guard, Jest or lib-test lane, and has no guard listing', () => {
+    it('plans no Jest or lib-test lane, and has no guard listing', () => {
       const root = fixture();
       const planned = lanes(root, [], { VELOQ_LAND_PATHS: 'src/a.ts scripts/b.mjs' });
-      expect(planned).toEqual(['types']);
+      expect(planned).toEqual(['types', 'guards']);
       expect(run(root, ['--list-guards']).status).not.toBe(0);
     });
   });
@@ -302,12 +307,12 @@ describe('landGateLanes', () => {
     it('lists every lane whatever the paths are, with no lane in the host zone', () => {
       expect(lanes(fixture(), ['--canary'])).toEqual([
         'types',
+        'guards',
         'jest-Pacific/Kiritimati',
         'jest-America/Los_Angeles',
         'rust-tests',
         'cargo-audit',
         'goldens',
-        'guards',
       ]);
     });
 
@@ -324,11 +329,11 @@ describe('landGateLanes', () => {
 
       expect(lanes(root, ['--canary'])).toEqual([
         'types',
+        'guards',
         'jest-Asia/Kolkata',
         'rust-tests',
         'cargo-audit',
         'goldens',
-        'guards',
       ]);
     });
 

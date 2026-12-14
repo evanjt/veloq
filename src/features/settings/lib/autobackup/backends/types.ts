@@ -6,6 +6,9 @@
  * handles scheduling, throttling, and retention.
  */
 
+import type { BackupScopes } from '../backupScopes';
+import type { BackupTransferError } from './errors';
+
 export interface BackupEntry {
   /** Unique identifier for this backup (backend-specific) */
   id: string;
@@ -54,6 +57,25 @@ export interface BackupBackend {
    * writes to a directory on the device. WebDAV needs a radio to transfer.
    */
   isRemote: boolean;
+
+  /**
+   * Whether the carrier may hold a backup with these scopes. Every carrier
+   * takes any scopes but Veloq's iCloud container, which takes the metadata
+   * record alone.
+   */
+  takes(scopes: BackupScopes): boolean;
+
+  /**
+   * Read, before a run asks `takes`, whatever the carrier's answer depends on
+   * and cannot give at once, such as where a held folder sits.
+   */
+  settle?(): Promise<void>;
+
+  /**
+   * The failure to show the athlete when `takes` is false for a reason they can
+   * change, or null when the carrier is simply not the place for these scopes.
+   */
+  scopeRefusal?(scopes: BackupScopes): BackupTransferError | null;
 
   /** Check if this backend is available on the current device/platform. */
   isAvailable(): Promise<boolean>;
@@ -104,6 +126,14 @@ export interface BackupBackend {
   /** Copy the object `name` to a local path, replacing what is there. */
   fetchObject(name: string, destPath: string): Promise<void>;
 }
+
+/**
+ * A place an automatic run writes the record to. One that may hold ride packs
+ * and the wellness object has `putObject`; Veloq's iCloud container does not.
+ */
+export type BackupCarrier = Omit<BackupBackend, 'putObject'> & {
+  putObject?: BackupBackend['putObject'];
+};
 
 /**
  * What a restore reads from a place: list, fetch and name. A place a run no

@@ -31,3 +31,13 @@ export function dedupeKey(
 ): string {
   return `dedup:${athleteId}:${type}:${activityId ?? 'none'}:${timestamp ?? 'none'}`;
 }
+
+/** The device rows registered under one athlete, in the `DEVICE_TOKENS` namespace. */
+export function athleteKey(athleteId: string | number): string {
+  return `athlete:${athleteId}`;
+}
+
+/** The athlete a push token is registered to, in the `DEVICE_TOKENS` namespace. */
+export function tokenOwnerKey(token: string): string {
+  return `token:${token}`;
+}

@@ -204,12 +204,12 @@ fn the_decode_holds_one_track_at_a_time() {
     let longest = crate::persistence::activities::pooled::gps_track(&engine.db, "a700")
         .expect("stored track")
         .len();
-    crate::tiles::work::take_peak_decoded();
+    crate::heatmap::raster::work::take_peak_decoded();
 
     let hits = query(&source_of(&engine), &engine.db, tap(), 14);
 
     assert_eq!(hits.len(), 1_200);
-    assert_eq!(crate::tiles::work::take_peak_decoded(), longest);
+    assert_eq!(crate::heatmap::raster::work::take_peak_decoded(), longest);
 }
 
 fn add_route(engine: &PersistentEngine, id: &str, members: &[String]) {
@@ -290,11 +290,11 @@ fn six_hundred_hits_answer_two_routes_then_the_one_offs_capped_to_the_newest_fiv
         )
         .expect("number");
 
-    crate::tiles::work::take_figure_reads();
+    crate::heatmap::raster::work::take_figure_reads();
     let found = answer(&source_of(&engine), &engine.db, tap(), 14);
 
     assert_eq!(
-        crate::tiles::work::take_figure_reads(),
+        crate::heatmap::raster::work::take_figure_reads(),
         2,
         "one figures read per route group, none for the one-offs"
     );
@@ -888,7 +888,7 @@ fn a_route_whose_attempts_have_no_time_answers_no_best_and_still_its_length() {
 fn figures_are_read_once_per_route_and_section_group() {
     let mut engine = PersistentEngine::in_memory().expect("engine");
     route_section_and_loose(&mut engine);
-    crate::tiles::work::take_figure_reads();
+    crate::heatmap::raster::work::take_figure_reads();
 
     let found = answer(&source_of(&engine), &engine.db, tap(), 14);
 
@@ -898,5 +898,5 @@ fn figures_are_read_once_per_route_and_section_group() {
         .filter(|g| g.kind != FfiUnderPointKind::NoRoute)
         .count();
     assert_eq!(wanted, 2);
-    assert_eq!(crate::tiles::work::take_figure_reads(), wanted);
+    assert_eq!(crate::heatmap::raster::work::take_figure_reads(), wanted);
 }

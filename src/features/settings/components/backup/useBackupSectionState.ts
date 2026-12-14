@@ -1,7 +1,7 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { SyncState, FfiSyncStep, settings } from 'veloqrs';
+import { SyncState, FfiSyncStep, FfiBackupScope, settings } from 'veloqrs';
 import type { FfiUnplacedRecord } from 'veloqrs';
 import { useSyncStatus } from '@/shared/native/useSyncStatus';
 import { useEngineRead, useEngineSubscription } from '@/shared/native/useEngineSubscription';
@@ -20,6 +20,9 @@ import {
   forgetBackupFolder,
   isSharedBackupFolder,
   stopBackupFolder,
+  isIcloudSupported,
+  isIcloudSwitchOn,
+  setIcloudSwitch,
   getWebdavConfig,
   clearWebdavConfig,
   type BackupFailure,
@@ -32,6 +35,8 @@ import {
   resumeRecordImport,
 } from '@/features/settings/lib/backup/backup';
 import { engineErrorTag } from '@/shared/native/engineError';
+import { setBackupScope } from '@/features/settings/lib/autobackup/backupScopes';
+import { useHasWellnessSource } from '@/features/wellness';
 import {
   forgetGoogleDrive,
   getGoogleDriveAccount,
@@ -195,6 +200,9 @@ export function useBackupDestinations(backingUp: boolean) {
     driveSupported ? getGoogleDriveAccount() : null
   );
   const [signingInToDrive, setSigningInToDrive] = useState(false);
+  const [icloudOn, setIcloudOn] = useState(() => isIcloudSwitchOn());
+  // Moves when the athlete turns a scope on or off, which changes what the engine reads back.
+  const [scopeGeneration, setScopeGeneration] = useState(0);
   // Moves when a sign-in clears a carrier's failure or pays a copy it was owed,
   // which no backup on this screen did.
   const [carrierGeneration, setCarrierGeneration] = useState(0);
@@ -204,7 +212,7 @@ export function useBackupDestinations(backingUp: boolean) {
   // are taken on.
   const readBackupState = useEngineRead(
     [],
-    [backingUp, carrierGeneration, webdavSet, folderName, driveAccount]
+    [backingUp, carrierGeneration, scopeGeneration, webdavSet, folderName, driveAccount]
   );
   const openSheet = useSheetOpener();
   // A failure the user has to act on survives leaving the screen, so an
@@ -310,10 +318,58 @@ export function useBackupDestinations(backingUp: boolean) {
     };
   }, [backupStatus, webdavSet, folderName, driveAccount]);
 
+  const scopes = useMemo(
+    () => ({
+      activity: backupStatus?.scopes?.includes(FfiBackupScope.Activity) ?? false,
+      wellness: backupStatus?.scopes?.includes(FfiBackupScope.Wellness) ?? false,
+    }),
+    [backupStatus]
+  );
+  const hasWellnessSource = useHasWellnessSource();
+  // A scope that is on stays listed, so it can be turned off whatever the source says.
+  const wellnessListed = hasWellnessSource || scopes.wellness;
+  const icloudListed = isIcloudSupported();
+  const metadataOnly = !scopes.activity && !scopes.wellness;
+
+  // iCloud Drive takes names, sections and settings only, so a scope turned on stops its backups.
+  // The athlete is asked once, before the choice is saved.
+  const handleScopeChange = useCallback(
+    (scope: 'activity' | 'wellness', on: boolean) => {
+      const save = () => {
+        setBackupScope(scope, on);
+        setScopeGeneration((generation) => generation + 1);
+      };
+      if (!on || !icloudListed || !icloudOn) {
+        save();
+        return;
+      }
+      confirmAction({
+        title: t('backup.scopeIcloudStopsTitle'),
+        message: t('backup.scopeIcloudStopsMessage'),
+        confirmLabel: t('backup.scopeTurnOn'),
+        cancelLabel: t('common.cancel'),
+        onConfirm: save,
+      });
+    },
+    [icloudListed, icloudOn, t]
+  );
+
+  const handleIcloudChange = useCallback((on: boolean) => {
+    setIcloudSwitch(on);
+    setIcloudOn(on);
+  }, []);
+
   return {
     webdavSet,
     folderName,
     sharedFolder,
+    scopes,
+    metadataOnly,
+    wellnessListed,
+    icloudListed,
+    icloudOn,
+    onScopeChange: handleScopeChange,
+    onIcloudChange: handleIcloudChange,
     driveSupported,
     driveAccount,
     signingInToDrive,

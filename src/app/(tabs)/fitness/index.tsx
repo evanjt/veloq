@@ -27,6 +27,7 @@ import {
   BestEffortsHeaderButton,
   WellnessTrendsCard,
   useFitnessRefresh,
+  useFitnessPlace,
   useFitnessScreenData,
   useFitnessWindow,
   useValueWhileActive,
@@ -60,7 +61,6 @@ import {
   type FitnessPlace,
 } from '@/shared/app/fitnessEntry';
 import { FitnessHeaderMenu } from '@/features/fitness';
-import { useFitnessPlace } from '@/shared/app/useFitnessPlace';
 import { useSetOwnParams } from '@/shared/app/useSetOwnParams';
 import { useRevealChart } from '@/shared/app/useRevealChart';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
@@ -235,6 +235,7 @@ function FitnessScreenContent() {
     loadDots,
     countedImports,
     uncountedImports,
+    figuresWithheld,
     dailyLoads,
     powerZones,
     hrZones,
@@ -427,6 +428,7 @@ function FitnessScreenContent() {
             loadDots={loadDots}
             countedImports={countedImports}
             uncountedImports={uncountedImports}
+            figuresWithheld={figuresWithheld}
             dailyLoads={dailyLoads}
             eftpChanges={eftpChanges}
             selectedDate={selectedDate}

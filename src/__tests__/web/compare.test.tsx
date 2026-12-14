@@ -22,8 +22,7 @@ import {
 } from '../../../web/connect/compare';
 import { parse, queryValue, write } from '../../../web/connect/router';
 import { singles, card, newestFirst } from '../__shared__/connectDemoBase';
-import { pagesHolding } from '../../../web/connect/feedReads';
-import { FEED_PAGE_SIZE } from '../../../web/connect/link';
+import { pagesHolding, FEED_PAGE_SIZE } from '../../../web/connect/feedReads';
 import { forgetLists, rememberList } from '../../../web/connect/listMemory';
 import { backLink, pageFor } from '../../../web/connect/pages';
 import { COMPARE_TOKENS, compareColours } from '../../../web/connect/charts/colours';

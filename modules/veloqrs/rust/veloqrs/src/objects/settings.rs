@@ -120,6 +120,23 @@ impl SettingsManager {
         with_reader(crate::persistence::screens::backup_screen_data)?
     }
 
+    /// Turn one backup scope on or off for this install. Metadata is in every
+    /// backup, so a choice for it is refused.
+    fn set_backup_scope(
+        &self,
+        scope: crate::persistence::tables::FfiBackupScope,
+        on: bool,
+    ) -> Result<(), VeloqError> {
+        if scope == crate::persistence::tables::FfiBackupScope::Metadata {
+            return Err(VeloqError::database(
+                "The metadata is in every backup".to_string(),
+            ));
+        }
+        with_settings_writer(|conn| {
+            crate::persistence::seal::scope_choice::set_scope(conn, scope.into(), on)
+        })
+    }
+
     /// The sports the record screen offers as chips, from the library.
     fn record_screen_data(&self) -> Result<crate::FfiRecordScreenData, VeloqError> {
         with_reader(crate::persistence::screens::record_screen_data)?
@@ -144,9 +161,10 @@ impl SettingsManager {
     fn library_state(
         &self,
     ) -> Result<crate::persistence::library_sources::FfiLibraryState, VeloqError> {
-        Ok(crate::persistence::library_sources::library_state(
-            &sources_with_runs()?,
-        ))
+        use crate::persistence::library_sources::{library_state, ride_fates};
+        let mut state = library_state(&sources_with_runs()?);
+        state.rides = with_reader(ride_fates)?.map_err(|e| VeloqError::database(format!("{e}")))?;
+        Ok(state)
     }
 
     /// Whether a connected source serves wellness, and which. With none, every
@@ -186,7 +204,7 @@ impl SettingsManager {
     fn stamp_source(
         &self,
         kind: crate::persistence::library_sources::FfiSourceKind,
-        reason: Option<crate::objects::sync::FfiSyncErrorReason>,
+        reason: Option<crate::net::sync::FfiSyncErrorReason>,
     ) -> Result<(), VeloqError> {
         let now = chrono::Utc::now().timestamp();
         with_settings_writer_checked(|conn| {
@@ -208,8 +226,8 @@ impl SettingsManager {
         use crate::persistence::library_sources::FfiSourceKind;
         let now = chrono::Utc::now().timestamp();
         match kind {
-            FfiSourceKind::Intervals => crate::objects::sync::clear_credentials_from_native(),
-            FfiSourceKind::Garmin => crate::objects::garmin_key::clear_garmin_key(),
+            FfiSourceKind::Intervals => crate::net::sync::clear_credentials_from_native(),
+            FfiSourceKind::Garmin => crate::net::garmin_key::clear_garmin_key(),
             _ => {}
         }
         with_settings_writer(|conn| {
@@ -283,7 +301,9 @@ impl SettingsManager {
                 ),
             )
         })?
-        .map_err(|msg| VeloqError::ParseError { msg })
+        .map_err(|msg| VeloqError::ParseError { msg })?;
+        crate::persistence::fitness::ride_metrics::start_backfill();
+        Ok(())
     }
 
     /// Set a sport family's zone bounds of one kind by hand, each the upper
@@ -684,12 +704,12 @@ mod tests {
                 None,
             )
             .unwrap();
-        let account = crate::objects::garmin_account::GarminAccount {
+        let account = crate::net::garmin_account::GarminAccount {
             display_name: Some("Invented Athlete".into()),
             account_id: None,
         };
         let written = crate::persistence::settings_conn::with_settings_conn(|conn| {
-            crate::objects::garmin_account::record_name(conn, &account, 2)
+            crate::net::garmin_account::record_name(conn, &account, 2)
         })
         .unwrap()
         .unwrap();
@@ -718,7 +738,7 @@ mod tests {
 
         let _guard = serial_global_state();
         let _tmp = init_global_engine("intervals_removed.db");
-        let _credentials = crate::objects::sync::test_credentials();
+        let _credentials = crate::net::sync::test_credentials();
         let settings = SettingsManager::new();
         settings
             .add_library_source(
@@ -727,14 +747,14 @@ mod tests {
                 Some("i4242".into()),
             )
             .unwrap();
-        assert!(crate::objects::sync::credentials_held());
+        assert!(crate::net::sync::credentials_held());
 
         let answer = settings
             .remove_library_source(FfiSourceKind::Intervals)
             .unwrap();
 
         assert!(answer.removed);
-        assert!(!crate::objects::sync::credentials_held());
+        assert!(!crate::net::sync::credentials_held());
     }
 
     /// Expected behaviour: removing Garmin forgets the key the engine holds.
@@ -753,14 +773,14 @@ mod tests {
                 None,
             )
             .unwrap();
-        crate::objects::garmin_key::hold_garmin_key("invented-key");
-        assert!(crate::objects::garmin_key::GARMIN_KEY.client().is_some());
+        crate::net::garmin_key::hold_garmin_key("invented-key");
+        assert!(crate::net::garmin_key::GARMIN_KEY.client().is_some());
 
         settings
             .remove_library_source(FfiSourceKind::Garmin)
             .unwrap();
 
-        assert!(crate::objects::garmin_key::GARMIN_KEY.client().is_none());
+        assert!(crate::net::garmin_key::GARMIN_KEY.client().is_none());
     }
 
     #[test]
@@ -803,7 +823,7 @@ mod tests {
         );
         settings
             .set_setting(
-                crate::objects::sync::ACTIVITY_YEAR_COUNTS_KEY.into(),
+                crate::net::sync::ACTIVITY_YEAR_COUNTS_KEY.into(),
                 r#"{"2024":12,"2025":34}"#.into(),
             )
             .unwrap();
@@ -814,7 +834,7 @@ mod tests {
 
         settings
             .set_setting(
-                crate::objects::sync::ACTIVITY_YEAR_COUNTS_KEY.into(),
+                crate::net::sync::ACTIVITY_YEAR_COUNTS_KEY.into(),
                 "malformed".into(),
             )
             .unwrap();
@@ -1103,8 +1123,8 @@ mod tests {
 mod settings_pooled_tests;
 
 /// Where the intervals.icu sync stands, as a source's run.
-fn intervals_run(status: &crate::objects::sync::FfiSyncStatus) -> FfiSourceRun {
-    use crate::objects::sync::SyncState;
+fn intervals_run(status: &crate::net::sync::FfiSyncStatus) -> FfiSourceRun {
+    use crate::net::sync::SyncState;
     match (status.state, status.retry_at_ms) {
         (SyncState::Syncing, _) => FfiSourceRun::Running,
         (_, Some(resumes_at_ms)) => FfiSourceRun::Paused { resumes_at_ms },
@@ -1126,7 +1146,7 @@ fn sources_with_runs()
 pub(crate) fn fill_runs(
     sources: &mut [crate::persistence::library_sources::FfiLibrarySourceEntry],
 ) {
-    let intervals = crate::objects::sync::sync_status();
+    let intervals = crate::net::sync::sync_status();
     let garmin = crate::net::garmin::pull::state();
     for source in sources {
         source.run = match source.kind {

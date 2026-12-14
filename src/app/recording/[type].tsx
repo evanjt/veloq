@@ -1,4 +1,3 @@
-import { useRecordingOwner } from '@/shared/app/recordingOwner';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -51,12 +50,13 @@ import {
   useUploadPermissionStore,
   useRecordingKeepAwake,
   useRecordingHandlers,
+  useNearbyRouteOverlay,
+  useRecordingOwner,
   recordingBackAction,
   styles,
 } from '@/features/recording';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
-import { useSensorSession, useSensorIssue } from '@/features/sensors';
-import { useNearbyRouteOverlay } from '@/shared/app/useNearbyRouteOverlay';
+import { useSensorIssue } from '@/features/sensors';
 import { spacing, themePalette } from '@/theme';
 import type { ActivityType } from '@/types';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
@@ -181,7 +181,6 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
 
   // Nothing to ask for on a ride that never started.
   useAlwaysLocationPrompt(canRecordAfterWarning && from === 'quickstart', status);
-  useSensorSession();
   const sensorIssue = useSensorIssue();
 
   // Saved-route overlay on the live map (GPS mode only, session-scoped)

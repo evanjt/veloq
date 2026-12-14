@@ -16,9 +16,10 @@ use std::time::{Duration, Instant};
 use crate::fixture_support::line_track;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
-use veloqrs::objects::start::FfiStartOutcome::Started;
-use veloqrs::objects::{FfiRunState, SectionPreview};
+use veloqrs::objects::SectionPreview;
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
+use veloqrs::persistence::run::FfiRunState;
+use veloqrs::persistence::start::FfiStartOutcome::Started;
 use veloqrs::persistence::with_persistent_engine;
 use veloqrs::{FfiPreviewSection, FfiSectionConfig};
 

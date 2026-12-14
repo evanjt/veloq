@@ -9,7 +9,7 @@ import type { TFunction } from 'i18next';
 import { wipeLines, wipeLineText } from '@/shared/storage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { garminAthleteId } from '@/shared/app/storedSession';
-import { forgetLibraryIdMirror, readLibraryIdMirror } from '@/shared/storage/cachedAthleteId';
+import { forgetLibraryIdMirror, readLibraryIdMirror } from '@/shared/storage/libraryMirror';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('@/shared/native/engine', () =>
@@ -441,7 +441,7 @@ describe('accountChange', () => {
       });
 
       it('resolves an account change refused by a dismissal to false', async () => {
-        const answer = confirmAccountChange({ cachedAthleteId: 'i123456' });
+        const answer = confirmAccountChange();
         dismissLastAlert();
         await expect(answer).resolves.toBe(false);
       });
@@ -474,7 +474,7 @@ describe('accountChange', () => {
       });
 
       it('the demo account change names every deleted line', () => {
-        void confirmAccountChange({ cachedAthleteId: 'i123456' });
+        void confirmAccountChange();
 
         const message = shownMessage();
         expect(message).toContain(i18n.t('alerts.wipeList.deleted'));
@@ -503,54 +503,54 @@ describe('accountChange', () => {
       });
 
       /**
-       * Scenario: a library with its own id and no athlete id is on the device, as a
-       * library filled from files leaves it, and a source signs in over it.
+       * Scenario: a library is on the device, as the login screen finds it: its
+       * own id, its count and, for demo fixtures, the demo marker, with no
+       * athlete id beside them.
        *
-       * Expected behaviour: any source adopts it with nothing asked, and only a
-       * library already named for another athlete, or Try Demo over a full one,
-       * asks before a wipe. The id is read from the engine while it is open and
-       * from the device mirror while it is closed, as the login screen finds it.
+       * Expected behaviour: any source adopts a library with its own id with
+       * nothing asked, and one the device cannot identify is asked about when
+       * it holds activities. Try Demo asks before it replaces a full real
+       * library and keeps a demo one. A real sign-in clears demo fixtures
+       * without asking.
        */
 
-      describe('a library with its own id and no athlete id', () => {
+      const real = (storedActivityCount: number, libraryId: string | null = LIBRARY) => ({
+        demo: false,
+        libraryId,
+        storedActivityCount,
+      });
+      const demo = { demo: true, libraryId: LIBRARY, storedActivityCount: 40 };
+
+      describe('a library with its own id', () => {
         it('is adopted by an intervals.icu athlete signing in', () => {
-          expect(accountChangeAction(null, 'i-b', 40, LIBRARY)).toBe('adopt');
+          expect(accountChangeAction(real(40), 'i-b')).toBe('adopt');
         });
 
         it('is adopted by a Garmin account signing in', () => {
-          expect(accountChangeAction(null, garminAthleteId('8841'), 40, LIBRARY)).toBe('adopt');
+          expect(accountChangeAction(real(40), garminAthleteId('8841'))).toBe('adopt');
         });
 
         it('is adopted when it is empty too', () => {
-          expect(accountChangeAction(null, 'i-b', 0, LIBRARY)).toBe('adopt');
+          expect(accountChangeAction(real(0), 'i-b')).toBe('adopt');
         });
 
         it('still asks before Try Demo replaces a full one', () => {
-          expect(accountChangeAction(null, 'demo', 40, LIBRARY)).toBe('confirm-then-wipe');
+          expect(accountChangeAction(real(40), 'demo')).toBe('confirm-then-wipe');
+        });
+
+        it('lets Try Demo over an empty one go ahead without asking', () => {
+          expect(accountChangeAction(real(0), 'demo')).toBe('keep');
         });
       });
 
-      describe('a library already named for an athlete', () => {
-        it('keeps it when another intervals.icu athlete signs in, library id or not', () => {
-          expect(accountChangeAction('i-a', 'i-b', 40, LIBRARY)).toBe('keep');
-          expect(accountChangeAction('i-a', 'i-b', 12)).toBe('keep');
-          expect(accountChangeAction('i-a', 'i-b', 0)).toBe('keep');
+      describe('a demo library', () => {
+        it('is cleared silently when a real athlete signs in', () => {
+          expect(accountChangeAction(demo, 'i-b')).toBe('wipe');
+          expect(accountChangeAction(demo, garminAthleteId('8841'))).toBe('wipe');
         });
 
-        it('still asks before Try Demo replaces it', () => {
-          expect(accountChangeAction('i-a', 'demo', 12)).toBe('confirm-then-wipe');
-        });
-
-        it('clears leftover demo fixtures silently when a real athlete signs in', () => {
-          expect(accountChangeAction('demo', 'i-b', 12)).toBe('wipe');
-        });
-
-        it('keeps the same athlete', () => {
-          expect(accountChangeAction('i-b', 'i-b', 40, LIBRARY)).toBe('keep');
-        });
-
-        it('is kept when an intervals.icu athlete signs in over a Garmin account', () => {
-          expect(accountChangeAction(garminAthleteId('8841'), 'i-b', 40, LIBRARY)).toBe('keep');
+        it('is kept by Try Demo', () => {
+          expect(accountChangeAction(demo, 'demo')).toBe('keep');
         });
       });
 
@@ -654,20 +654,20 @@ describe('accountChange.restoredBackupIdentity', () => {
   });
 
   describe('a library nothing has named', () => {
+    const unnamed = (storedActivityCount: number) => ({
+      demo: false,
+      libraryId: null,
+      storedActivityCount,
+    });
+
     it('is confirmed before a wipe, on the count alone', () => {
-      expect(accountChangeAction(null, 'demo', 80)).toBe('confirm-then-wipe');
+      expect(accountChangeAction(unnamed(80), 'demo')).toBe('confirm-then-wipe');
+      expect(accountChangeAction(unnamed(80), 'athlete-9')).toBe('confirm-then-wipe');
     });
 
     it('is kept silently when there is nothing on the device', () => {
-      expect(accountChangeAction(null, 'demo', 0)).toBe('keep');
-    });
-
-    it('does not ask when the incoming athlete is the cached one', () => {
-      expect(accountChangeAction('athlete-9', 'athlete-9', 80)).toBe('keep');
-    });
-
-    it('still wipes leftover demo fixtures without asking', () => {
-      expect(accountChangeAction('demo', 'athlete-9', 80)).toBe('wipe');
+      expect(accountChangeAction(unnamed(0), 'demo')).toBe('keep');
+      expect(accountChangeAction(unnamed(0), 'athlete-9')).toBe('keep');
     });
   });
 });

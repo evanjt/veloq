@@ -1,9 +1,9 @@
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { gitFreeEnv, initFixtureRepo } from '../__shared__/gitFixture';
+import { initFixtureRepo } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 
 const ROOT = join(__dirname, '../../..');
 const SCRIPT = join(ROOT, 'scripts/lint-exhaustive-deps-disables.mjs');
@@ -21,20 +21,7 @@ function runGuard(source: string, file = 'src/effect.ts'): { status: number; out
   writeFileSync(join(root, 'scripts/lib/guardArgs.mjs'), readFileSync(GUARD_ARGS));
   writeFileSync(join(root, file), source);
   initFixtureRepo(root);
-  try {
-    return {
-      status: 0,
-      output: execFileSync('node', [join(root, 'scripts/lint-exhaustive-deps-disables.mjs')], {
-        cwd: root,
-        env: gitFreeEnv(),
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }),
-    };
-  } catch (error) {
-    const failure = error as { status: number; stdout?: string; stderr?: string };
-    return { status: failure.status, output: `${failure.stdout ?? ''}${failure.stderr ?? ''}` };
-  }
+  return runScript(join(root, 'scripts/lint-exhaustive-deps-disables.mjs'), [], { cwd: root });
 }
 
 afterAll(() => roots.forEach((root) => rmSync(root, { recursive: true, force: true })));

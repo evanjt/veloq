@@ -8,7 +8,7 @@
 //! stream is missing is absent.
 
 use super::{FfiActivityRange as ActivityRange, activity_range};
-use crate::fit_synthetic::{Activity, Sample, SessionTotals, Thresholds, outdoor_ride};
+use crate::fit::synthetic::{Activity, Sample, SessionTotals, Thresholds, outdoor_ride};
 use crate::net::garmin::ingest::ingest_into;
 use crate::net::garmin::wire::ListedActivity;
 use crate::persistence::PersistentEngine;

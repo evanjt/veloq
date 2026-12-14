@@ -1,5 +1,5 @@
 import type { RoutePath } from '@/shared/app/navigation';
-import { recordingOwnerId } from '@/shared/app/recordingOwner';
+import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
 import { useRecordingStore, streamTotals } from '../stores/RecordingStore';
 import { useRecordingLiveStore } from '../stores/RecordingLiveStore';
 import { clearRecordingBackup, loadRecordingBackup } from './storage/recordingBackup';

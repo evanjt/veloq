@@ -1,6 +1,6 @@
 //! The download queue: which fetch run holds the network, and each run's progress and cancel flag.
 
-use crate::governor::Lane;
+use crate::net::governor::Lane;
 use crate::poison::Recover;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;

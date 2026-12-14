@@ -16,10 +16,7 @@ function activity(overrides: Partial<ActivityBoundsItem> = {}): ActivityBoundsIt
   return {
     id: 'a1',
     // A box running due east, so the centre longitude is not the start's.
-    bounds: [
-      [46.2, 7.35],
-      [46.2, 7.36],
-    ],
+    bounds: { minLat: 46.2, minLng: 7.35, maxLat: 46.2, maxLng: 7.36 },
     type: 'Ride' as ActivityBoundsItem['type'],
     name: 'Morning Ride',
     date: Date.UTC(2026, 8, 1, 6, 0, 0) / 1000,

@@ -32,7 +32,7 @@ use crate::persistence::curves::{
 use crate::persistence::{bodies::CurveKind, codec};
 
 use super::hr_curve;
-use crate::widget_snapshot::Clock;
+use crate::clock::Clock;
 
 /// The `source` of a body worked out here.
 pub(crate) const SOURCE_LOCAL: &str = "veloq";
@@ -503,22 +503,19 @@ pub(crate) fn pace_body(rides: &[&RideCurve], window: Window) -> Option<String> 
 /// Whether the library holds no figure intervals.icu served, so that Veloq
 /// works out its ride figures, wellness series and curves for every row.
 ///
-/// It does when the library holds nothing from intervals.icu: no activity
-/// under an intervals.icu id, none a Garmin original was linked to one, and no
-/// wellness day intervals.icu wrote. The rows alone answer it, whatever name
-/// the library carries, so it holds for a Garmin library and a files library
-/// alike. A library that holds any such row is mixed: intervals.icu's figures
+/// It does when the library holds nothing from intervals.icu: no ride with a
+/// connected intervals.icu holder and no wellness day intervals.icu wrote. The
+/// holders alone answer it, whatever a ride's key says, so it holds for a
+/// Garmin library, a files library and a library whose intervals.icu source
+/// was removed alike. A library that holds any such row is mixed: intervals.icu's figures
 /// stand where it serves them, and Veloq's share covers only the imported
 /// rides it does not serve.
 pub(crate) fn holds_no_server_figures(conn: &Connection) -> SqlResult<bool> {
     let holds: bool = conn.query_row(
         concat!(
-            "SELECT EXISTS (SELECT 1 FROM activities
-                         WHERE ",
-            crate::persistence::ride_sources::intervals_linked_sql!("activities.id"),
-            "
-                            OR (id NOT LIKE 'local-%' AND id NOT LIKE 'src-%'
-                                AND id NOT LIKE 'demo-%'))"
+            "SELECT EXISTS (SELECT 1 FROM activities WHERE ",
+            crate::persistence::ride_sources::served_figures_sql!("activities.id"),
+            ")"
         ),
         [],
         |row| row.get(0),
@@ -530,10 +527,9 @@ pub(crate) fn holds_no_server_figures(conn: &Connection) -> SqlResult<bool> {
 }
 
 /// The imported rides no figures cover: zero when the library is Garmin-only,
-/// since the local fold then counts every row, else the rows under `src-` that
-/// no intervals.icu ride is linked to and that carry no load of Veloq's own. A
-/// recording under `local-` is a pending upload and a `demo-` row is sample
-/// data, so neither is an import.
+/// since the local fold then counts every row, else the rides no connected
+/// intervals.icu holder names that carry no load of Veloq's own. A recording
+/// waiting for its upload and a `demo-` row, which is sample data, are not.
 pub(crate) fn imports_outside_server_figures(conn: &Connection) -> SqlResult<u32> {
     if holds_no_server_figures(conn)? {
         return Ok(0);
@@ -541,8 +537,8 @@ pub(crate) fn imports_outside_server_figures(conn: &Connection) -> SqlResult<u32
     conn.query_row(
         concat!(
             "SELECT COUNT(*) FROM activities a
-          WHERE a.id LIKE 'src-%' AND NOT ",
-            crate::persistence::ride_sources::intervals_linked_sql!("a.id"),
+          WHERE ",
+            crate::persistence::ride_sources::unserved_sql!("a.id"),
             "
             AND NOT EXISTS (SELECT 1 FROM activity_metrics m
                             WHERE m.activity_id = a.id AND m.training_load IS NOT NULL
@@ -763,16 +759,15 @@ fn load_rides(conn: &Connection, kind: &str, sport: &str) -> SqlResult<Vec<RideC
     rows.collect()
 }
 
-/// The rides in the window that intervals.icu does not serve: an import no
-/// intervals.icu activity is linked to, on `activities` or on
-/// `activity_bodies`. A recording waiting to upload and sample data are not.
+/// The rides in the window that intervals.icu does not serve: those no
+/// connected intervals.icu holder names. A recording waiting to upload and
+/// sample data are not.
 fn load_unserved_rides(conn: &Connection, kind: &str, sport: &str) -> SqlResult<Vec<RideCurve>> {
     let unserved: std::collections::HashSet<String> = {
         let mut stmt = conn.prepare(concat!(
             "SELECT m.activity_id FROM activity_metrics m
-              WHERE m.activity_id LIKE 'src-%'
-                AND NOT ",
-            crate::persistence::ride_sources::intervals_linked_sql!("m.activity_id")
+              WHERE ",
+            crate::persistence::ride_sources::unserved_sql!("m.activity_id")
         ))?;
         stmt.query_map([], |row| row.get(0))?
             .collect::<SqlResult<_>>()?
@@ -1160,6 +1155,56 @@ fn rebuild_daily_eftp(conn: &Connection, added: &[i64]) -> SqlResult<()> {
         write_daily_eftp(conn, &date, eftp)?;
     }
     Ok(())
+}
+
+/// Days the estimate of an FTP looks back over, the day itself included.
+const ESTIMATE_YEAR_DAYS: i64 = 365;
+
+/// The highest cycling eFTP the resolved wellness days hold in the year ending
+/// on the day of `at`, whether the day's figure was served or fitted here.
+/// `None` when no day in that year holds one. This is the one reader of the
+/// stored daily eFTP as an FTP; nothing re-fits a curve.
+pub(crate) fn highest_eftp_of_year(conn: &Connection, at: i64) -> Option<f64> {
+    let end = chrono::DateTime::from_timestamp(at, 0)?.date_naive();
+    let start = end - chrono::Duration::days(ESTIMATE_YEAR_DAYS - 1);
+    let query = format!(
+        "SELECT MAX(json_extract(j.value, '$.eftp')) FROM wellness w,
+                json_each(w.raw, '$.sportInfo') j
+         WHERE w.raw IS NOT NULL AND w.date >= ?1 AND w.date <= ?2
+           AND json_extract(j.value, '$.type') IN ({})
+           AND json_extract(j.value, '$.eftp') > 0",
+        crate::sport::sql_list(crate::sport::CYCLING)
+    );
+    conn.query_row(&query, params![start.to_string(), end.to_string()], |row| {
+        row.get::<_, Option<f64>>(0)
+    })
+    .ok()
+    .flatten()
+    .filter(|v| v.is_finite() && *v > 0.0)
+}
+
+/// Days the critical speed of a run is fitted over, the day itself included.
+const PACE_ESTIMATE_DAYS: i64 = 90;
+
+/// The critical speed, in metres per second, fitted over the stored pace curves
+/// of the `sport` family's rides in the 90 days ending with the day of `at`.
+/// `None` when those curves support no fit. This is the one reader of the stored
+/// per-ride pace curves as a threshold speed.
+pub(crate) fn critical_speed_of_trailing_days(
+    conn: &Connection,
+    sport: &str,
+    at: i64,
+) -> Option<f64> {
+    let end = (at.div_euclid(DAY_S) + 1) * DAY_S;
+    let (rides, _) = rides_ending(conn, "pace", sport, PACE_ESTIMATE_DAYS, end - 1).ok()?;
+    let inside: Vec<&RideCurve> = rides
+        .iter()
+        .filter(|ride| ride.at >= end - PACE_ESTIMATE_DAYS * DAY_S)
+        .collect();
+    let best = best_of(&inside, PACE_DISTANCES.len(), Sense::Lowest);
+    pace_fit(&best)
+        .map(|fit| fit.critical)
+        .filter(|v| v.is_finite() && *v > 0.0)
 }
 
 /// The day's wellness body with `eftp` set as its cycling `sportInfo` entry,

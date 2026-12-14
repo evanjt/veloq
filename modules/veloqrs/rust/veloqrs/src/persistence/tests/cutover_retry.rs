@@ -163,7 +163,7 @@ fn test_cutover_detect_killed_before_the_limit_resumes_from_its_checkpoint() {
 
     let result = super::wait_for_cutover_detect(
         &worker,
-        crate::objects::detection::SLOT_WAIT_LIMIT,
+        crate::persistence::sections::detection_slot::SLOT_WAIT_LIMIT,
         |checkpoint| engine.persist_evidence_checkpoint(&checkpoint),
     );
     assert!(result.is_err());
@@ -227,11 +227,12 @@ fn test_a_final_update_read_mid_wait_travels_with_the_answer() {
     };
     let persisted = Cell::new(0);
 
-    let (_, update) =
-        super::wait_for_cutover_detect(&worker, crate::objects::detection::SLOT_WAIT_LIMIT, |_| {
-            persisted.set(persisted.get() + 1)
-        })
-        .expect("the detect answered");
+    let (_, update) = super::wait_for_cutover_detect(
+        &worker,
+        crate::persistence::sections::detection_slot::SLOT_WAIT_LIMIT,
+        |_| persisted.set(persisted.get() + 1),
+    )
+    .expect("the detect answered");
 
     assert_eq!(
         persisted.get(),
@@ -292,7 +293,7 @@ fn test_start_without_an_engine_is_not_ready() {
 
     assert_eq!(
         super::start_cutover(),
-        crate::objects::FfiStartOutcome::NotReady
+        crate::persistence::start::FfiStartOutcome::NotReady
     );
     assert!(!super::cutover_running());
 }
@@ -447,8 +448,11 @@ fn test_a_cancel_during_the_detect_is_forwarded_to_the_worker() {
         polls: Cell::new(0),
     };
 
-    let result =
-        super::wait_for_cutover_detect(&worker, crate::objects::detection::SLOT_WAIT_LIMIT, |_| {});
+    let result = super::wait_for_cutover_detect(
+        &worker,
+        crate::persistence::sections::detection_slot::SLOT_WAIT_LIMIT,
+        |_| {},
+    );
     super::CUTOVER_CANCELLED.store(false, std::sync::atomic::Ordering::SeqCst);
 
     assert_eq!(result.err().as_deref(), Some(super::DETECT_CANCELLED));

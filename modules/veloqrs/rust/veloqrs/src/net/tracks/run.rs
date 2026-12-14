@@ -3,10 +3,10 @@
 use crate::ffi::{ActivitySportMapping, FetchAndStoreResult};
 use crate::init_logging;
 use crate::net::Source;
+use crate::net::sync::TIME_STREAM_CONCURRENCY;
 use crate::net::tracks::fetcher::{ActivityFetcher, ActivityMapResult};
 use crate::net::tracks::queue;
-use crate::objects::observer::Announcement;
-use crate::objects::sync::TIME_STREAM_CONCURRENCY;
+use crate::observer::Announcement;
 use crate::poison::Recover;
 use log::info;
 use std::time::Instant;
@@ -16,8 +16,8 @@ pub(crate) async fn park_track_auth_failure(
     result: &ActivityMapResult,
     session: &impl crate::net::Source,
 ) {
-    if result.error.as_deref() == Some(crate::objects::tracks::UNAUTHORIZED_ERROR) {
-        crate::objects::park_auth_expired(session).await;
+    if result.error.as_deref() == Some(crate::net::tracks::attempts::UNAUTHORIZED_ERROR) {
+        crate::net::sync::park_auth_expired(session).await;
     }
 }
 
@@ -31,6 +31,18 @@ pub(crate) fn track_points(
     latlngs: &[[f64; 2]],
     elevations: Option<&[Option<f64>]>,
 ) -> Vec<GpsPoint> {
+    zip_points(latlngs, |i| {
+        elevations.and_then(|e| e.get(i).copied().flatten())
+    })
+}
+
+/// Stored points for a parsed stream answer, whose altitude shares the index
+/// space of its coordinates.
+pub(crate) fn parsed_points(latlngs: &[[f64; 2]], altitude: &[f64]) -> Vec<GpsPoint> {
+    zip_points(latlngs, |i| altitude.get(i).copied())
+}
+
+fn zip_points(latlngs: &[[f64; 2]], elevation_at: impl Fn(usize) -> Option<f64>) -> Vec<GpsPoint> {
     latlngs
         .iter()
         .enumerate()
@@ -40,15 +52,10 @@ pub(crate) fn track_points(
             if !crate::net::types::is_storable(lat, lng) {
                 return None;
             }
-            Some(
-                match elevations
-                    .and_then(|e| e.get(i).copied().flatten())
-                    .filter(|e| e.is_finite())
-                {
-                    Some(ele) => GpsPoint::with_elevation(lat, lng, ele),
-                    None => GpsPoint::new(lat, lng),
-                },
-            )
+            Some(match elevation_at(i).filter(|e| e.is_finite()) {
+                Some(ele) => GpsPoint::with_elevation(lat, lng, ele),
+                None => GpsPoint::new(lat, lng),
+            })
         })
         .collect()
 }
@@ -230,10 +237,10 @@ pub(crate) fn store_track(
         })?;
 
     if stored {
-        crate::objects::observer::notify(Announcement::GpsTrackStored(activity_id.to_string()));
+        crate::observer::notify(Announcement::GpsTrackStored(activity_id.to_string()));
         // Announced with the write lock released, the same reason the track is.
         if time_stream_persisted {
-            crate::objects::observer::notify(Announcement::TimeStreamsStored(vec![
+            crate::observer::notify(Announcement::TimeStreamsStored(vec![
                 activity_id.to_string(),
             ]));
         }
@@ -259,7 +266,7 @@ pub(crate) fn start_fetch_and_store(
     // immediately rather than spawning a thread that can only fail.
     // The athlete is read with the transport, so the run is gated on the one
     // whose credential it carries.
-    let Some(Ok(session)) = crate::objects::current_session() else {
+    let Some(Ok(session)) = crate::net::sync::current_session() else {
         info!("[RUST: start_fetch_and_store] No credentials set");
         store_fetch_run_result(
             run,
@@ -326,7 +333,7 @@ pub(crate) fn start_fetch_and_store_pass(
     sport_types: Vec<ActivitySportMapping>,
     on_end: impl FnOnce(PassEnd) + Send + 'static,
 ) -> Option<u64> {
-    let Some(Ok(session)) = crate::objects::current_session() else {
+    let Some(Ok(session)) = crate::net::sync::current_session() else {
         return None;
     };
     let athlete_id = session.account().to_string();
@@ -341,7 +348,7 @@ pub(crate) fn start_fetch_and_store_pass(
     ))
 }
 
-use crate::objects::gps_pass::PassEnd;
+use crate::net::gps_pass::PassEnd;
 
 type OnRunEnd = Box<dyn FnOnce(PassEnd) + Send>;
 
@@ -428,7 +435,7 @@ fn start_fetch_and_store_run_ending(
     let signed_in = move || {
         signed_in_as
             .as_deref()
-            .is_none_or(crate::objects::sync::still_signed_in)
+            .is_none_or(crate::net::sync::still_signed_in)
     };
 
     let ffi_start = Instant::now();
@@ -545,14 +552,14 @@ fn start_fetch_and_store_run_ending(
         let uses_store = priority == queue::DownloadPriority::Bulk;
         let mut offered = activity_ids_clone.clone();
         let mut pass = 0u32;
-        let mut run_settled = crate::objects::tracks::SettledFailures::default();
+        let mut run_settled = crate::net::tracks::attempts::SettledFailures::default();
 
         'passes: loop {
             pass += 1;
             let mut backing_off: Vec<String> = Vec::new();
             let mut to_fetch = offered.clone();
             if uses_store {
-                let Some(claims) = crate::objects::tracks::claim_tracks(
+                let Some(claims) = crate::net::tracks::attempts::claim_tracks(
                     install,
                     &offered,
                     crate::persistence::attempts::now_ms(),
@@ -569,7 +576,7 @@ fn start_fetch_and_store_run_ending(
                     && let Some(frees_at) = claims.frees_at
                 {
                     let wait = frees_at - crate::persistence::attempts::now_ms();
-                    if wait <= crate::objects::tracks::MAX_RETRY_WAIT_MS {
+                    if wait <= crate::net::tracks::attempts::MAX_RETRY_WAIT_MS {
                         pass -= 1;
                         let ready =
                             Instant::now() + std::time::Duration::from_millis(wait.max(0) as u64);
@@ -593,9 +600,9 @@ fn start_fetch_and_store_run_ending(
                 break 'passes;
             }
 
-            let mut leases = crate::objects::tracks::TrackLeases::hold(install, &[]);
+            let mut leases = crate::net::tracks::attempts::TrackLeases::hold(install, &[]);
             if uses_store {
-                leases = crate::objects::tracks::TrackLeases::hold(install, &to_fetch);
+                leases = crate::net::tracks::attempts::TrackLeases::hold(install, &to_fetch);
             }
             let (result_tx, result_rx) =
                 std::sync::mpsc::channel::<(ActivityMapResult, tokio::sync::OwnedSemaphorePermit)>(
@@ -666,10 +673,11 @@ fn start_fetch_and_store_run_ending(
                     break;
                 }
                 if !auth_checked
-                    && result.error.as_deref() == Some(crate::objects::tracks::UNAUTHORIZED_ERROR)
+                    && result.error.as_deref()
+                        == Some(crate::net::tracks::attempts::UNAUTHORIZED_ERROR)
                 {
                     auth_checked = true;
-                    if let Some(Ok(session)) = crate::objects::current_session() {
+                    if let Some(Ok(session)) = crate::net::sync::current_session() {
                         crate::runtime::block_on(park_track_auth_failure(&result, &session));
                     }
                 }
@@ -736,7 +744,7 @@ fn start_fetch_and_store_run_ending(
                                 } else {
                                     pass_failed.push((
                                         result.activity_id,
-                                        crate::objects::tracks::NOT_STORED_ERROR.to_string(),
+                                        crate::net::tracks::attempts::NOT_STORED_ERROR.to_string(),
                                     ));
                                 }
                             }
@@ -768,9 +776,9 @@ fn start_fetch_and_store_run_ending(
             let stopped =
                 !fetch_ended || install_closed || queue::download_cancelled(run) || !signed_in();
             let retry = !stopped
-                && pass < crate::objects::tracks::MAX_TRACK_PASSES
+                && pass < crate::net::tracks::attempts::MAX_TRACK_PASSES
                 && pass_failed.iter().any(|(_, error)| {
-                    !crate::objects::tracks::says_nothing_about_the_activity(error)
+                    !crate::net::tracks::attempts::says_nothing_about_the_activity(error)
                 });
             if uses_store {
                 let unattempted: Vec<String> = to_fetch
@@ -781,7 +789,7 @@ fn start_fetch_and_store_run_ending(
                     .cloned()
                     .collect();
                 run_settled.note_pass(&pass_failed, &pass_landed);
-                crate::objects::tracks::release_tracks(
+                crate::net::tracks::attempts::release_tracks(
                     install,
                     &pass_landed,
                     &pass_refused,
@@ -792,12 +800,12 @@ fn start_fetch_and_store_run_ending(
             }
             leases.hand_over();
             // The last pass says what the run ended on.
-            ended.end = crate::objects::tracks::run_end(&pass_failed);
+            ended.end = crate::net::tracks::attempts::run_end(&pass_failed);
             // A track the budget held back is owed, not failed: it is neither
             // re-offered in this run nor reported as missing.
             offered = Vec::new();
             for (id, error) in &pass_failed {
-                if crate::objects::tracks::held_back(error) {
+                if crate::net::tracks::attempts::held_back(error) {
                     owed_ids.push(id.clone());
                 } else {
                     offered.push(id.clone());
@@ -809,7 +817,7 @@ fn start_fetch_and_store_run_ending(
                 // reconnect retries it, so it is owed.
                 for id in offered.drain(..) {
                     let lost = pass_failed.iter().any(|(f, error)| {
-                        *f == id && crate::objects::tracks::network_absent(error)
+                        *f == id && crate::net::tracks::attempts::network_absent(error)
                     });
                     if lost {
                         owed_ids.push(id);
@@ -825,7 +833,7 @@ fn start_fetch_and_store_run_ending(
         // a run that was cancelled, signed out or lost its install settled
         // nothing.
         if uses_store && !install_closed && !queue::download_cancelled(run) && signed_in() {
-            crate::objects::tracks::record_settled_failures(install, &run_settled.into_ids());
+            crate::net::tracks::attempts::record_settled_failures(install, &run_settled.into_ids());
         }
 
         // Time streams for the activities that landed. TypeScript used to
@@ -859,24 +867,16 @@ fn start_fetch_and_store_run_ending(
                     install_closed = true;
                     break;
                 }
-                // The URL names the activity upstream, the chunk names it locally.
-                let upstream = crate::persistence::with_persistent_engine_for(install, |engine| {
-                    engine.intervals_ids(chunk)
-                })
-                .unwrap_or_default();
+                // The chunk holds the intervals.icu ids the track pass just
+                // landed, which the URL names as they are.
                 let fetched = crate::runtime::block_on(async {
                     let requests = chunk.iter().map(|activity_id| {
                         let session = fetcher.session();
-                        let named = crate::persistence::origin::upstream_or_key(
-                            activity_id,
-                            upstream.get(activity_id).map(String::as_str),
-                        )
-                        .to_string();
                         async move {
                             let result = crate::net::source::Source::time_stream(
                                 session,
-                                &named,
-                                crate::governor::Lane::Backfill.into(),
+                                activity_id,
+                                crate::net::governor::Lane::Backfill.into(),
                             )
                             .await;
                             (activity_id.clone(), result)
@@ -918,9 +918,9 @@ fn start_fetch_and_store_run_ending(
                                 install_closed = true;
                                 break 'time_streams;
                             } else if stored.is_some_and(|p| !p.is_empty()) {
-                                crate::objects::observer::notify(Announcement::TimeStreamsStored(
-                                    vec![activity_id.clone()],
-                                ));
+                                crate::observer::notify(Announcement::TimeStreamsStored(vec![
+                                    activity_id.clone(),
+                                ]));
                             }
                         }
                         Err(crate::net::transport::NetError::Unauthorized) => refused = true,
@@ -945,8 +945,8 @@ fn start_fetch_and_store_run_ending(
                     break;
                 }
                 if refused {
-                    if let Some(Ok(session)) = crate::objects::current_session() {
-                        crate::runtime::block_on(crate::objects::park_auth_expired(&session));
+                    if let Some(Ok(session)) = crate::net::sync::current_session() {
+                        crate::runtime::block_on(crate::net::sync::park_auth_expired(&session));
                     }
                     break;
                 }
@@ -1164,7 +1164,7 @@ pub(crate) fn fetch_and_index_activity_for(
             msg: format!("credentials: {}", msg),
         })?;
 
-    let signed_in_as = crate::objects::current_session()
+    let signed_in_as = crate::net::sync::current_session()
         .and_then(|s| s.ok().map(|session| session.account().to_string()));
 
     // One id, and narrow: the extra series a wide fetch brings are for the
@@ -1181,8 +1181,8 @@ pub(crate) fn fetch_and_index_activity_for(
     let result = results.pop().ok_or_else(|| crate::VeloqError::NotFound {
         msg: format!("no result for {}", activity_id),
     })?;
-    if result.error.as_deref() == Some(crate::objects::tracks::UNAUTHORIZED_ERROR)
-        && let Some(Ok(session)) = crate::objects::current_session()
+    if result.error.as_deref() == Some(crate::net::tracks::attempts::UNAUTHORIZED_ERROR)
+        && let Some(Ok(session)) = crate::net::sync::current_session()
     {
         crate::runtime::block_on(park_track_auth_failure(&result, &session));
     }
@@ -1191,7 +1191,7 @@ pub(crate) fn fetch_and_index_activity_for(
     // credential the fetch ran on is what says nothing more may be stored.
     if !signed_in_as
         .as_deref()
-        .is_some_and(crate::objects::sync::still_signed_in)
+        .is_some_and(crate::net::sync::still_signed_in)
     {
         return Err(crate::VeloqError::NotInitialized);
     }

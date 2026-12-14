@@ -36,19 +36,42 @@ pub(super) struct UserDecisions {
 }
 
 impl PersistentEngine {
-    /// Exclude an activity from a section's analysis.
-    /// Sets the `excluded` flag to 1 on the junction table row(s).
-    pub fn exclude_activity_from_section(
+    /// Set the `excluded` flag on a section's junction rows: every row of
+    /// `activity_id`, or the one traversal at `start_index`.
+    ///
+    /// The flag and the section's badges commit together, a call that
+    /// matches no row is refused, and the memory copy and the caches are
+    /// refreshed after the commit. This is the one writer of the flag.
+    pub fn set_section_exclusion(
         &mut self,
         section_id: &str,
         activity_id: &str,
+        start_index: Option<u32>,
+        excluded: bool,
     ) -> Result<(), String> {
-        self.db
-            .execute(
-                "UPDATE section_activities SET excluded = 1 WHERE section_id = ? AND activity_id = ?",
-                params![section_id, activity_id],
-            )
-            .map_err(|e| format!("Failed to exclude activity: {}", e))?;
+        let flag = i64::from(excluded);
+        self.in_write_txn(|e| {
+            let changed = match start_index {
+                Some(start) => e.db.execute(
+                    "UPDATE section_activities SET excluded = ?
+                     WHERE section_id = ? AND activity_id = ? AND start_index = ?",
+                    params![flag, section_id, activity_id, start],
+                ),
+                None => e.db.execute(
+                    "UPDATE section_activities SET excluded = ?
+                     WHERE section_id = ? AND activity_id = ?",
+                    params![flag, section_id, activity_id],
+                ),
+            }
+            .map_err(|err| format!("Failed to set the exclusion: {err}"))?;
+            if changed == 0 {
+                return Err(format!(
+                    "Section {section_id} holds no traversal of activity {activity_id} to change"
+                ));
+            }
+            e.refresh_section_badges(&[section_id]);
+            Ok(())
+        })?;
         self.refresh_section_in_memory(section_id);
         self.invalidate_section_cache(section_id);
         // The perf LRU serves excluded=0 queries; a stale entry makes the
@@ -57,64 +80,47 @@ impl PersistentEngine {
         Ok(())
     }
 
+    /// Exclude an activity from a section's analysis.
+    #[doc(hidden)]
+    pub fn exclude_activity_from_section(
+        &mut self,
+        section_id: &str,
+        activity_id: &str,
+    ) -> Result<(), String> {
+        self.set_section_exclusion(section_id, activity_id, None, true)
+    }
+
     /// Exclude one traversal (junction row) from a section's analysis,
     /// addressed by its start index. The activity's other laps keep counting.
+    #[doc(hidden)]
     pub fn exclude_section_lap(
         &mut self,
         section_id: &str,
         activity_id: &str,
         start_index: u32,
     ) -> Result<(), String> {
-        self.db
-            .execute(
-                "UPDATE section_activities SET excluded = 1
-                 WHERE section_id = ? AND activity_id = ? AND start_index = ?",
-                params![section_id, activity_id, start_index],
-            )
-            .map_err(|e| format!("Failed to exclude lap: {}", e))?;
-        self.refresh_section_in_memory(section_id);
-        self.invalidate_section_cache(section_id);
-        self.invalidate_perf_cache();
-        Ok(())
+        self.set_section_exclusion(section_id, activity_id, Some(start_index), true)
     }
 
     /// Re-include a previously excluded traversal.
+    #[doc(hidden)]
     pub fn include_section_lap(
         &mut self,
         section_id: &str,
         activity_id: &str,
         start_index: u32,
     ) -> Result<(), String> {
-        self.db
-            .execute(
-                "UPDATE section_activities SET excluded = 0
-                 WHERE section_id = ? AND activity_id = ? AND start_index = ?",
-                params![section_id, activity_id, start_index],
-            )
-            .map_err(|e| format!("Failed to include lap: {}", e))?;
-        self.refresh_section_in_memory(section_id);
-        self.invalidate_section_cache(section_id);
-        self.invalidate_perf_cache();
-        Ok(())
+        self.set_section_exclusion(section_id, activity_id, Some(start_index), false)
     }
 
     /// Re-include a previously excluded activity in a section's analysis.
-    /// Sets the `excluded` flag back to 0 on the junction table row(s).
+    #[doc(hidden)]
     pub fn include_activity_in_section(
         &mut self,
         section_id: &str,
         activity_id: &str,
     ) -> Result<(), String> {
-        self.db
-            .execute(
-                "UPDATE section_activities SET excluded = 0 WHERE section_id = ? AND activity_id = ?",
-                params![section_id, activity_id],
-            )
-            .map_err(|e| format!("Failed to include activity: {}", e))?;
-        self.refresh_section_in_memory(section_id);
-        self.invalidate_section_cache(section_id);
-        self.invalidate_perf_cache();
-        Ok(())
+        self.set_section_exclusion(section_id, activity_id, None, false)
     }
 
     /// Create a new section.

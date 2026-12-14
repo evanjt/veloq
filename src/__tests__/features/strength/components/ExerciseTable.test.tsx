@@ -181,7 +181,7 @@ async function openOverflow(group: number, action: string) {
   await fireEvent.press(await screen.findByText(action));
 }
 
-const WHOLE_POUNDS = '2,722 lbs';
+const WHOLE_POUNDS = '2,722 lb';
 
 const engineStrengthTotalsFormat = {
   getExerciseSets: jest.fn(),

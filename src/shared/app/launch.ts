@@ -46,6 +46,7 @@ import { initialiseI18n } from '@/i18n';
 import { pushNotificationTemplates } from '@/i18n/notificationTemplates';
 import { handExerciseLabels } from '@/i18n/exerciseLabels';
 import type { StartupArea } from '@/shared/ui/StartupErrorBanner';
+import { errorMessage } from '@/shared/format/errorMessage';
 import { plainPath } from '@/shared/native/plainPath';
 
 /** A `launch:` mark survives a release build, so a trace can split the JS window. */
@@ -105,7 +106,10 @@ function openBasemapStore(): void {
   try {
     basemapStore().setPath(path);
   } catch (reason) {
-    console.warn('[launch] basemap tile store stayed closed:', errorMessage(reason));
+    console.warn(
+      '[launch] basemap tile store stayed closed:',
+      errorMessage(reason, UNKNOWN_STARTUP_ERROR)
+    );
     return;
   }
   // Before any map page is built, because the pre-seed runs off a sync and a
@@ -148,13 +152,14 @@ function openTerrainPreviews(): void {
  */
 function resumePausedImport(): void {
   resumeRecordImport().catch((reason) => {
-    console.warn('[launch] paused record import stays paused:', errorMessage(reason));
+    console.warn(
+      '[launch] paused record import stays paused:',
+      errorMessage(reason, UNKNOWN_STARTUP_ERROR)
+    );
   });
 }
 
-function errorMessage(reason: unknown): string {
-  return reason instanceof Error ? reason.message : String(reason ?? 'Unknown startup error');
-}
+const UNKNOWN_STARTUP_ERROR = 'Unknown startup error';
 
 /**
  * The store initialisers the first screen reads, each under the area the
@@ -209,7 +214,10 @@ function runPreStoreSteps(only: readonly StartupArea[] | null): StartupArea[] {
     try {
       step();
     } catch (reason) {
-      console.warn(`[AppInit] ${area} pre-store step failed:`, errorMessage(reason));
+      console.warn(
+        `[AppInit] ${area} pre-store step failed:`,
+        errorMessage(reason, UNKNOWN_STARTUP_ERROR)
+      );
       if (!areas.includes(area)) areas.push(area);
     }
   }
@@ -248,7 +256,10 @@ async function runStoreInitialisers(
     if (result.status !== 'rejected') return;
     const area = chosen[index]?.[0];
     if (area === undefined) return;
-    console.warn(`[AppInit] ${area} initialiser failed:`, errorMessage(result.reason));
+    console.warn(
+      `[AppInit] ${area} initialiser failed:`,
+      errorMessage(result.reason, UNKNOWN_STARTUP_ERROR)
+    );
     if (!areas.includes(area)) areas.push(area);
   });
   return areas.length === 0 ? null : areas;
@@ -274,16 +285,25 @@ export async function initialiseApp(): Promise<StartupArea[] | null> {
   // cleanup must be what the map provider loads, or its next save writes the
   // uncleaned map back.
   await migrateSettingsToSqlite().catch((reason) => {
-    console.warn('[launch] settings migration failed:', errorMessage(reason));
+    console.warn(
+      '[launch] settings migration failed:',
+      errorMessage(reason, UNKNOWN_STARTUP_ERROR)
+    );
   });
   const preStoreFailed = runPreStoreSteps(null);
   // Whether or not anyone is signed in: the backups outlive a sign-out.
   excludeLocalBackupsFromDeviceBackup();
   void moveOlderBackupsToSharedFolder().catch((reason) => {
-    console.warn('[launch] older backups not moved to the shared folder:', errorMessage(reason));
+    console.warn(
+      '[launch] older backups not moved to the shared folder:',
+      errorMessage(reason, UNKNOWN_STARTUP_ERROR)
+    );
   });
   void sweepIdleBackupFiles().catch((reason) => {
-    console.warn('[launch] backup cache sweep failed:', errorMessage(reason));
+    console.warn(
+      '[launch] backup cache sweep failed:',
+      errorMessage(reason, UNKNOWN_STARTUP_ERROR)
+    );
   });
   markLaunch('stores');
   const failed = await runStoreInitialisers(null);

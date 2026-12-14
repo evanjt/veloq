@@ -34,7 +34,13 @@ describe('useCaloriesWeight', () => {
   it('does not assume a weight the athlete set in the app, which the profile carries', async () => {
     mockUseAthlete.mockReturnValue({ data: { weightKg: 79 } });
     const { result } = await renderHook(() => useCaloriesWeight());
-    expect(result.current).toEqual({ weightKg: 79, assumed: false });
+    expect(result.current).toEqual({
+      weightKg: 79,
+      assumed: false,
+      sex: undefined,
+      ageYears: CALORIES_ASSUMED_AGE,
+      ageAssumed: true,
+    });
   });
 
   it('assumes the default when the profile carries no weight', async () => {

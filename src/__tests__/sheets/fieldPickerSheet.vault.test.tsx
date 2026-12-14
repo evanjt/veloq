@@ -106,7 +106,7 @@ describe('field picker sheet', () => {
     mockProfile = null;
     await open(null);
     expect(screen.getByTestId('field-option-calories')).toHaveTextContent(
-      /caloriesDefaultWeight:\{"weight":"154\.3 lbs"\}/
+      /caloriesDefaultWeight:\{"weight":"154\.3 lb"\}/
     );
     await screen.unmount();
     mockIsMetric = true;

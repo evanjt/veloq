@@ -26,11 +26,6 @@ import {
   isSuperseded,
   LINK_LIFETIME_SECS,
   linkLapsed,
-  FEED_PAGE_SIZE,
-  SETTING_LABELS,
-  feedPageAsk,
-  feedChips,
-  feedRows,
   floatsOf,
   invitation,
   negotiate,
@@ -54,14 +49,12 @@ import {
   roomFor,
   step,
   strengthPeriodDays,
-  wallSeconds,
   withoutHiddenCandidates,
-  PHONE_LOCKED,
-  phoneAway,
-  refusalText,
-  writeNotice,
   type State,
 } from '../../../web/connect/link';
+import { FEED_PAGE_SIZE, feedPageAsk, feedChips, feedRows } from '../../../web/connect/feedReads';
+import { SETTING_LABELS } from '../../../web/connect/settings';
+import { PHONE_LOCKED, phoneAway, refusalText, writeNotice } from '../../../web/connect/notices';
 import { periodAsks, screenAsk } from '../../../web/connect/fitness';
 import { settingsAsks } from '../../../web/connect/settingsReads';
 import { canRetry, isLinking, waitingKey } from '../../../web/connect/connection';
@@ -1788,13 +1781,7 @@ describe('connectPageLink', () => {
     const setup = () => {
       const sent: string[] = [];
       const transport: Transport = {
-        methods: () => [
-          'feed.page',
-          'feed.summary',
-          'activity.summary',
-          'activity.streams',
-          'activity.track',
-        ],
+        methods: () => ['feed.page', 'feed.summary', 'activity.summary', 'activity.streams'],
         ask: (method, params) => {
           sent.push(`${method} ${JSON.stringify(params)}`);
           return Promise.resolve({ method });
@@ -1832,18 +1819,16 @@ describe('connectPageLink', () => {
       expect(calls).toBe(2);
     });
 
-    vaultIt('asks lists and details again after a change, and streams and track not', async () => {
+    vaultIt('asks lists and details again after a change, and streams not', async () => {
       const { sent, cache } = setup();
       await cache.fetch('feed.page', { offset: 0 } as never);
       await cache.fetch('activity.summary', { id: 'a1' });
       await cache.fetch('activity.streams', { id: 'a1' } as never);
-      await cache.fetch('activity.track' as never, { id: 'a1' } as never);
       sent.length = 0;
       cache.changed();
       await cache.fetch('feed.page', { offset: 0 } as never);
       await cache.fetch('activity.summary', { id: 'a1' });
       await cache.fetch('activity.streams', { id: 'a1' } as never);
-      await cache.fetch('activity.track' as never, { id: 'a1' } as never);
       expect(sent.map((line) => line.split(' ')[0])).toEqual(['feed.page', 'activity.summary']);
     });
 
@@ -1945,7 +1930,7 @@ describe('connectPageLink', () => {
     });
   });
 
-  describe('the strength tab and the wall clock the page asks with', () => {
+  describe('the strength tab the page asks with', () => {
     vaultIt('reads the span of days each period names, and the week for an unknown one', () => {
       expect(strengthPeriodDays('7d')).toBe(7);
       expect(strengthPeriodDays('1m')).toBe(30);
@@ -1954,14 +1939,6 @@ describe('connectPageLink', () => {
       expect(strengthPeriodDays('1y')).toBe(365);
       expect(strengthPeriodDays(null)).toBe(7);
       expect(strengthPeriodDays('forever')).toBe(7);
-    });
-
-    vaultIt('shifts the instant by the zone offset, so it reads the local wall clock', () => {
-      const instant = Date.UTC(2026, 10, 12, 9, 30, 0);
-      expect(wallSeconds(instant, 0)).toBe(instant / 1000);
-      // A zone one hour ahead of UTC reports an offset of -60 minutes.
-      expect(wallSeconds(instant, -60)).toBe(instant / 1000 + 3600);
-      expect(wallSeconds(instant, 300)).toBe(instant / 1000 - 18000);
     });
   });
 

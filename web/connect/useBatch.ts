@@ -7,7 +7,7 @@ import { useContext, useState } from 'react';
 import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
-import { refusalText } from './link';
+import { refusalText } from './notices';
 import type { Methods } from './schema';
 import { useToast } from './ui';
 import { PhoneInFront } from './useRead';

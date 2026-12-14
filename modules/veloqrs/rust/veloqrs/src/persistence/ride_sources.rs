@@ -74,10 +74,99 @@ macro_rules! intervals_names_sql {
     };
 }
 
+/// SQL for the intervals.icu id a ride is named by now, as a scalar subquery
+/// over the ride key written in `$key`: the id of its connected intervals.icu
+/// holder. NULL when no connected holder names it, because the source is
+/// removed or under another account, or the holder has left.
+macro_rules! named_upstream_sql {
+    ($key:literal) => {
+        concat!(
+            "(SELECT rh.upstream_ref FROM ride_holders rh WHERE rh.activity_id = ",
+            $key,
+            " AND rh.kind = 'intervals' AND rh.connected = 1
+              ORDER BY rh.first_seen, rh.upstream_ref LIMIT 1)"
+        )
+    };
+}
+
+/// SQL for whether a connected intervals.icu holder names the ride keyed by
+/// `$key`. The rule every queue that asks intervals.icu for a ride reads.
+macro_rules! named_upstream_exists_sql {
+    ($key:literal) => {
+        concat!(
+            "EXISTS (SELECT 1 FROM ride_holders rh WHERE rh.activity_id = ",
+            $key,
+            " AND rh.kind = 'intervals' AND rh.connected = 1)"
+        )
+    };
+}
+
+/// The same test over a row `m` keyed by `activity_id`, for the queues that
+/// format it into a statement.
+pub(crate) const NAMED_UPSTREAM_SQL: &str = named_upstream_exists_sql!("m.activity_id");
+
+/// SQL for whether intervals.icu serves the figures of the ride keyed by
+/// `$key`: a connected intervals.icu holder names it. The one test every
+/// scoring site reads, so a ride keeps or loses its server figures through
+/// its holders and never through the shape of its key.
+macro_rules! served_figures_sql {
+    ($key:literal) => {
+        $crate::persistence::ride_sources::named_upstream_exists_sql!($key)
+    };
+}
+
+/// SQL for whether the ride keyed by `$key` waits for its upload: the library
+/// has an intervals.icu source connected and an upload of the ride to it is
+/// neither confirmed nor set aside as local-only. Intervals.icu will serve
+/// its figures once the upload lands, so the phone does not score it meanwhile.
+macro_rules! awaits_upload_sql {
+    ($key:literal) => {
+        concat!(
+            "(EXISTS (SELECT 1 FROM library_sources ls WHERE ls.kind = 'intervals' AND ls.enabled = 1)
+              AND EXISTS (SELECT 1 FROM ride_uploads ru WHERE ru.activity_id = ",
+            $key,
+            " AND ru.target = 'intervals' AND ru.confirmed_at IS NULL
+                 AND ru.state <> 'localOnly'))"
+        )
+    };
+}
+
+/// SQL for whether intervals.icu serves nothing of the ride keyed by `$key`
+/// and the phone owes it nothing to wait for: no connected holder names it and
+/// it is not waiting for its upload. Sample data under the seeded `demo-` keys
+/// is never scored. The rides every unserved read and the fold count.
+macro_rules! unserved_sql {
+    ($key:literal) => {
+        concat!(
+            "(NOT ",
+            $crate::persistence::ride_sources::served_figures_sql!($key),
+            " AND NOT ",
+            $crate::persistence::ride_sources::awaits_upload_sql!($key),
+            " AND ",
+            $key,
+            " NOT LIKE 'demo-%')"
+        )
+    };
+}
+
+/// Whether intervals.icu serves the figures of `activity_id`.
+pub fn served_figures(conn: &Connection, activity_id: &str) -> SqlResult<bool> {
+    conn.query_row(
+        concat!("SELECT ", served_figures_sql!("?1")),
+        params![activity_id],
+        |row| row.get(0),
+    )
+}
+
+pub(crate) use awaits_upload_sql;
 pub(crate) use intervals_holder_sql;
 pub(crate) use intervals_linked_sql;
 pub(crate) use intervals_names_sql;
 pub(crate) use intervals_ref_sql;
+pub(crate) use named_upstream_exists_sql;
+pub(crate) use named_upstream_sql;
+pub(crate) use served_figures_sql;
+pub(crate) use unserved_sql;
 
 /// The reference a file is known by: the hex SHA-256 of its bytes.
 pub fn file_ref(bytes: &[u8]) -> String {
@@ -218,6 +307,21 @@ pub fn intervals_ref_of(conn: &Connection, activity_id: &str) -> Option<String> 
     .flatten()
 }
 
+/// The id intervals.icu knows the ride by now: the `upstream_ref` of its
+/// connected intervals.icu holder. None when no connected holder names it, and
+/// then the ride is never asked for upstream, whatever its key looks like.
+pub fn named_upstream(conn: &Connection, activity_id: &str) -> Option<String> {
+    use rusqlite::OptionalExtension;
+    conn.prepare_cached(concat!("SELECT ", named_upstream_sql!("?1")))
+        .and_then(|mut stmt| {
+            stmt.query_row(params![activity_id], |row| row.get::<_, Option<String>>(0))
+                .optional()
+        })
+        .ok()
+        .flatten()
+        .flatten()
+}
+
 /// The Garmin activity id of the live Garmin holder of the ride `activity_id`,
 /// whatever key the ride's row carries. None for a ride with no Garmin holder
 /// and for one whose Garmin source has left it, so a Garmin original linked
@@ -267,8 +371,7 @@ pub fn unlink_intervals(conn: &Connection, activity_id: &str, upstream_ref: &str
 /// the stored copy is the only one.
 macro_rules! refillable_sql {
     () => {
-        "EXISTS (SELECT 1 FROM ride_holders rh
-                  WHERE rh.activity_id = a.id AND rh.kind = 'intervals' AND rh.connected = 1)"
+        $crate::persistence::ride_sources::named_upstream_exists_sql!("a.id")
     };
 }
 pub(crate) use refillable_sql;
@@ -375,6 +478,38 @@ pub fn settled_file_row(conn: &Connection, digest: &str) -> SqlResult<Option<Str
     )?
     .query_row(params![FILE, digest], |row| row.get(0))
     .optional()
+}
+
+/// Name the ride `activity_id` by `upstream_ref` through a connected
+/// intervals.icu holder, connecting the source when the library has none.
+#[cfg(test)]
+pub(crate) fn hold_for_test(conn: &Connection, activity_id: &str, upstream_ref: &str) {
+    conn.execute(
+        "INSERT OR IGNORE INTO library_sources (kind, enabled, added_at)
+         VALUES ('intervals', 1, 0)",
+        [],
+    )
+    .unwrap();
+    record(conn, activity_id, INTERVALS, "", upstream_ref, 0).unwrap();
+}
+
+/// Give every ride a test stored under a key intervals.icu names the connected
+/// intervals.icu holder the sync records for it, and connect the source when
+/// the library has none. A ride the device minted or imported is left as it is.
+#[cfg(test)]
+pub(crate) fn hold_stored_rides(conn: &Connection) {
+    conn.execute_batch(
+        "INSERT OR IGNORE INTO library_sources (kind, enabled, added_at)
+         VALUES ('intervals', 1, 0);
+         INSERT OR IGNORE INTO ride_sources (activity_id, kind, account_ref, upstream_ref, first_seen)
+         SELECT id, 'intervals', '', id, 0 FROM (
+             SELECT id FROM activities
+             UNION SELECT activity_id FROM activity_metrics
+             UNION SELECT activity_id FROM activity_bodies
+             UNION SELECT activity_id FROM gps_tracks)
+         WHERE id NOT LIKE 'local-%' AND id NOT LIKE 'src-%' AND id NOT LIKE 'demo-%';",
+    )
+    .unwrap();
 }
 
 #[cfg(test)]

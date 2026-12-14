@@ -27,6 +27,10 @@ import { brand, colors, darkColors, layout, raised, recording } from '@/theme';
 let mockIsDark = false;
 let mockPathname = '/';
 
+jest.mock('@/features/recording/lib/recordingOwner', () =>
+  require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
+);
+
 jest.mock('@/shared/app', () => ({
   ...jest.requireActual('@/shared/app'),
   useTheme: () => ({ isDark: mockIsDark }),

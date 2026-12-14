@@ -9,11 +9,11 @@
  * Expected behaviour: the guard names the key and the checkout, and stays quiet
  * on a healthy tree and on a genuinely bare clone with no working tree.
  */
-import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { gitFreeEnv, runGit } from '../__shared__/gitFixture';
+import { runGit } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 
 const REPO = path.resolve(__dirname, '../../..');
 const GUARD = path.join(REPO, 'scripts/lint-worktree-config.mjs');
@@ -32,18 +32,8 @@ function checkout(): string {
 }
 
 function runGuard(root: string) {
-  try {
-    return {
-      code: 0,
-      out: execFileSync('node', [GUARD, '--root', root], {
-        encoding: 'utf8',
-        env: gitFreeEnv(),
-      }),
-    };
-  } catch (e) {
-    const err = e as { status?: number; stdout?: string; stderr?: string };
-    return { code: err.status ?? 1, out: `${err.stdout ?? ''}${err.stderr ?? ''}` };
-  }
+  const run = runScript(GUARD, ['--root', root]);
+  return { code: run.status, out: run.output };
 }
 
 describe('the work tree config guard', () => {

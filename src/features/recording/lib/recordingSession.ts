@@ -22,7 +22,8 @@ import {
 } from './recordingNotification';
 import { sessionGuidanceCue } from './guidanceCue';
 import { followChosenRoute } from './routeFollowing';
-import { fixAltitude, getGpsWatchOptions, getAccuracyRejectThreshold } from './gpsConfig';
+import { getGpsWatchOptions } from './gpsConfig';
+import { ingestFix } from './fixIngestion';
 import { evaluateAutoPause, setAutoPauseDetector, syncAutoPauseDetector } from './manualPause';
 import { writeRideBackup, writeRideBackupIfDue } from './rideBackup';
 import {
@@ -41,6 +42,12 @@ import {
 } from './liveActivity/controller';
 import type { RecordingMode, RecordingStatus } from '../types';
 
+/** What a session asks of the sensors: hold and connect them as it starts, let go as it ends. */
+export interface SensorSessionPort {
+  begin: () => void;
+  end: () => void;
+}
+
 const log = debug.create('RecordingSession');
 
 type Timer = ReturnType<typeof setInterval>;
@@ -58,6 +65,8 @@ let indoorServiceStarted = false;
 let sessionUnsubscribes: (() => void)[] = [];
 let installUnsubscribe: (() => void) | null = null;
 let running = false;
+/** The sensors' side of a session, given at install so the recording owns no sensor code. */
+let sensorPort: SensorSessionPort | null = null;
 /** Bumped by every session stop, so an arming that began under an earlier session can tell. */
 let sessionGeneration = 0;
 
@@ -65,21 +74,10 @@ function isLive(status: RecordingStatus): boolean {
   return status === 'recording' || status === 'paused';
 }
 
-function ingestFix(coords: Location.LocationObjectCoords, timestamp: number): void {
-  const { latitude, longitude, accuracy, speed, heading } = coords;
+function ingestWatchFix(coords: Location.LocationObjectCoords, timestamp: number): void {
+  const { latitude, longitude, accuracy, heading } = coords;
   useRecordingLiveStore.getState().setFix({ latitude, longitude }, accuracy, heading);
-
-  // Drop low-accuracy points to reduce GPS noise (the threshold is a preference)
-  if (accuracy != null && accuracy > getAccuracyRejectThreshold()) return;
-
-  const { addGpsPoint, setRawLocationFix } = useRecordingStore.getState();
-  const altitude = fixAltitude(coords);
-  const point = { latitude, longitude, altitude, accuracy, speed, heading, timestamp };
-  // Fixes keep arriving while paused. Auto-pause reads them so a ride that
-  // stopped at a light can resume itself.
-  setRawLocationFix(point);
-  // Read again: this fix may itself have resumed the ride.
-  if (useRecordingStore.getState().status === 'recording') addGpsPoint(point);
+  ingestFix(coords, timestamp);
 }
 
 /**
@@ -108,7 +106,7 @@ async function startForegroundWatch(): Promise<void> {
   log.log('Starting foreground location watch');
   const generation = watchGeneration;
   watchStarting = Location.watchPositionAsync(getGpsWatchOptions(), (location) => {
-    ingestFix(location.coords, location.timestamp);
+    ingestWatchFix(location.coords, location.timestamp);
   })
     .then((started) => {
       if (generation !== watchGeneration) {
@@ -445,6 +443,7 @@ function startSession(): void {
   liveActivityTimer = setInterval(refreshLiveActivity, LIVE_ACTIVITY_REFRESH_MS);
 
   startSampling(mode);
+  sensorPort?.begin();
 }
 
 function stopSession(): void {
@@ -471,6 +470,7 @@ function stopSession(): void {
   backupArmedFor = null;
   clearRecordingNotification();
   useRecordingLiveStore.getState().reset();
+  sensorPort?.end();
 }
 
 /**
@@ -479,8 +479,9 @@ function stopSession(): void {
  * `stopRecording` and `reset` end them. The screen is only a viewer, so a tab
  * tap mid-ride no longer stops the GPS while the clock keeps running.
  */
-export function installRecordingSession(): () => void {
+export function installRecordingSession(sensors?: SensorSessionPort): () => void {
   if (installUnsubscribe) return installUnsubscribe;
+  sensorPort = sensors ?? null;
 
   const react = (status: RecordingStatus): void => {
     if (isLive(status) && useRecordingStore.getState().mode !== 'manual') startSession();
@@ -500,6 +501,7 @@ export function installRecordingSession(): () => void {
     stopListening();
     installUnsubscribe = null;
     stopSession();
+    sensorPort = null;
   };
 
   // A card outlives the process that made it, so a terminated app leaves one

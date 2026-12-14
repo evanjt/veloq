@@ -15,7 +15,7 @@ static SERIAL: Mutex<()> = Mutex::new(());
 /// detect over nothing. A test that needs a session stands one up itself.
 fn serial_state() -> MutexGuard<'static, ()> {
     let guard = SERIAL.lock().unwrap_or_else(|error| error.into_inner());
-    veloqrs::objects::clear_credentials_from_native();
+    veloqrs::net::sync::clear_credentials_from_native();
     guard
 }
 

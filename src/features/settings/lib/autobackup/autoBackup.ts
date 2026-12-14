@@ -29,7 +29,7 @@ import { excludeExistingFromBackup } from '@/shared/native/backupExclusion';
 import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
 import { readBackupSeal, SEAL_WITHHELD } from '@/features/settings/lib/backup/backupSeal';
 import { debug } from '@/shared/debug/debug';
-import type { BackupBackend, BackupEntry } from './backends/types';
+import type { BackupCarrier, BackupEntry } from './backends/types';
 import { backupCarriers } from './backends/carriers';
 import { removePlainBackups } from './backends/plainBackups';
 import { resumeConsentedOwedPacks } from './owedPackTrigger';
@@ -48,10 +48,12 @@ import {
   carryStagedPacks,
   carryStagedWellness,
   forgetOwedObjects,
+  forgetOwedObjectsOutside,
+  holdsObjects,
   ridePackStagingUri,
 } from './ridePacks';
 import { repairFromCarrierPacks } from './packRepair';
-import { wellnessScopeChosen } from './backupScopes';
+import { forgetBackupScopes, readBackupScopes, type BackupScopes } from './backupScopes';
 import { zipFingerprint, type ZipFingerprint } from './zipFingerprint';
 import { readBackCopyUri } from '@/shared/storage/cacheFiles';
 import { TIME } from '@/shared/app/time';
@@ -70,7 +72,6 @@ import {
   SETTING_RETIRED_BACKEND_ID,
   SETTING_WAITING_ON_KEY,
   anythingOwedDue,
-  backupMovedListeners,
   clearBackupFailure,
   getLastBackupTimestamp,
   getOwedCarriers,
@@ -85,8 +86,6 @@ import {
 } from './backupLedger';
 
 export {
-  answerBackupMovedNotice,
-  backupMovedNoticeDue,
   getBackupFailures,
   getDestinationLastBackup,
   getLastBackupFailure,
@@ -95,7 +94,6 @@ export {
   isAutoBackupEnabled,
   isBackupPausedForRecoveryKey,
   pruneStaleDestinationStamps,
-  subscribeBackupMovedNotice,
   subscribeBackupPausedForKey,
 } from './backupLedger';
 export type { BackupDestination, BackupFailure } from './backupLedger';
@@ -155,9 +153,9 @@ export function forgetBackupCarrier(): void {
   ]) {
     settings.deleteSetting(key);
   }
-  backupMovedListeners.forEach((listener) => listener());
   notifyPausedForKey();
   forgetOwedObjects();
+  forgetBackupScopes();
   forgetOwedPackOffer();
   forgetBackupFolder();
   void forgetGoogleDrive();
@@ -302,9 +300,10 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
   }
   const seal = read;
 
+  const scopes = readBackupScopes();
   const targets = await carriersToRun(force);
   if (!targets) {
-    if (!libraryMoved()) await sendOwedObjects(libraryMoved);
+    if (!libraryMoved()) await sendOwedObjects(libraryMoved, scopes);
     return NOTHING_WRITTEN;
   }
   if (libraryMoved()) return NOTHING_WRITTEN;
@@ -371,6 +370,20 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
         continue;
       }
       if (libraryMoved()) return { wroteZip: false, carriers: {} };
+      // A carrier that may not hold these scopes is left out, and nothing is owed to it.
+      await carrier.settle?.();
+      if (!carrier.takes(scopes)) {
+        log.log(`${carrier.id} does not take these scopes, skipping`);
+        const refusal = carrier.scopeRefusal?.(scopes);
+        if (refusal) {
+          recordBackupFailure(carrier.id, refusal);
+          carriers[carrier.id] = { status: 'failed', kind: refusal.kind };
+          anyFailed = true;
+          continue;
+        }
+        carriers[carrier.id] = { status: 'skipped', reason: 'unavailable' };
+        continue;
+      }
       if (!(await carrier.isAvailable())) {
         if (carrier.addressProblem?.()) {
           recordBackupFailure(carrier.id, addressFailure('Back up', 'refused'));
@@ -425,7 +438,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
       settings.setSetting(SETTING_LAST_BACKUP, String(Date.now()));
     if (libraryMoved()) return NOTHING_WRITTEN;
     log.log(`Record backup complete: ${entry.sizeBytes} bytes`);
-    await carryRidePacks(engine, seal, carriers, libraryMoved);
+    await carryRidePacks(engine, seal, carriers, libraryMoved, scopes);
     return { wroteZip: true, carriers };
   } catch (error) {
     const msg = errorMessage(error);
@@ -450,33 +463,41 @@ async function carryRidePacks(
   engine: NonNullable<ReturnType<typeof getEngine>>,
   seal: FfiSeal | undefined,
   outcomes: Record<string, CarrierOutcome>,
-  libraryMoved: () => boolean
+  libraryMoved: () => boolean,
+  scopes: BackupScopes
 ): Promise<void> {
   if (seal === undefined || !ridePackStagingUri() || libraryMoved()) return;
+  // Objects owed for a scope the athlete has since turned off are not sent.
+  await forgetOwedObjectsOutside(scopes, backupCarriers);
+  if (!scopes.activity) return;
   const recipients = backupCarriers.filter((c) => outcomes[c.id]?.status === 'written');
   const absent = backupCarriers
-    .filter((c) => outcomes[c.id]?.status !== 'written')
+    .filter((c) => holdsObjects(c) && outcomes[c.id]?.status !== 'written')
     .map((c) => c.id);
-  try {
-    // Before the months are sealed again, so a month holding a damaged part is
-    // restored from the copy the carriers hold rather than sealed over it.
-    await repairFromCarrierPacks(engine, recipients, seal, { stillCurrent: () => !libraryMoved() });
-  } catch (error) {
-    log.warn('Restoring from the ride packs failed:', errorMessage(error));
+  if (scopes.activity) {
+    try {
+      // Before the months are sealed again, so a month holding a damaged part is
+      // restored from the copy the carriers hold rather than sealed over it.
+      await repairFromCarrierPacks(engine, recipients, seal, {
+        stillCurrent: () => !libraryMoved(),
+      });
+    } catch (error) {
+      log.warn('Restoring from the ride packs failed:', errorMessage(error));
+    }
+    if (libraryMoved()) return;
+    try {
+      await carryStagedPacks(
+        (dir, sealed) => engine.runPackBackup(plainPath(dir), sealed),
+        seal,
+        recipients,
+        absent,
+        () => !libraryMoved()
+      );
+    } catch (error) {
+      log.warn('Carrying the ride packs failed:', errorMessage(error));
+    }
   }
-  if (libraryMoved()) return;
-  try {
-    await carryStagedPacks(
-      (dir, sealed) => engine.runPackBackup(plainPath(dir), sealed),
-      seal,
-      recipients,
-      absent,
-      () => !libraryMoved()
-    );
-  } catch (error) {
-    log.warn('Carrying the ride packs failed:', errorMessage(error));
-  }
-  if (libraryMoved() || !wellnessScopeChosen()) return;
+  if (libraryMoved() || !scopes.wellness) return;
   try {
     await carryStagedWellness(
       (dir, sealed) => engine.runWellnessBackup(plainPath(dir), sealed, true),
@@ -491,9 +512,10 @@ async function carryRidePacks(
 }
 
 /** A trigger with no record owed sends the objects carriers are still owed. */
-async function sendOwedObjects(libraryMoved: () => boolean): Promise<void> {
+async function sendOwedObjects(libraryMoved: () => boolean, scopes: BackupScopes): Promise<void> {
+  await forgetOwedObjectsOutside(scopes, backupCarriers);
   const owedIds = new Set(carriersOwedObjects());
-  const ready: BackupBackend[] = [];
+  const ready: BackupCarrier[] = [];
   for (const carrier of backupCarriers) {
     if (!owedIds.has(carrier.id)) continue;
     if (!(await carrier.isAvailable())) continue;
@@ -513,7 +535,7 @@ async function sendOwedObjects(libraryMoved: () => boolean): Promise<void> {
  * here is logged and nothing more: the run's own copy is already confirmed, and
  * the next run prunes again.
  */
-async function pruneCarrier(carrier: BackupBackend, writtenId: string): Promise<void> {
+async function pruneCarrier(carrier: BackupCarrier, writtenId: string): Promise<void> {
   if (!carrier.prune) return;
   try {
     await carrier.prune(writtenId);
@@ -531,7 +553,7 @@ async function pruneCarrier(carrier: BackupBackend, writtenId: string): Promise<
  * copy is deleted either way.
  */
 async function verifyCarrierCopy(
-  carrier: BackupBackend,
+  carrier: BackupCarrier,
   backupId: string,
   sentZip: () => Promise<ZipFingerprint>
 ): Promise<void> {

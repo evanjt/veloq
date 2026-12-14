@@ -13,7 +13,7 @@ import {
   reconnectSensor,
   SCAN_RETRY_BACKOFF_MS,
 } from '@/features/sensors/lib/sensorManager';
-import { connectPairedSensorsWhenAllowed } from '@/features/sensors/hooks/useSensorSession';
+import { connectPairedSensorsWhenAllowed } from '@/features/sensors/lib/sensorSession';
 import {
   CSC_SERVICE,
   CYCLING_POWER_SERVICE,

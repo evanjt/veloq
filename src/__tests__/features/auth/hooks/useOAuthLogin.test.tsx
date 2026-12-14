@@ -70,12 +70,10 @@ jest.mock('@/shared/storage', () =>
 jest.mock('@/features/auth/lib/accountChange', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/features/auth/lib/accountChange', [
     () => ({
-      getCachedAthleteId: jest.fn().mockResolvedValue(null),
       accountChangeAction: jest.fn().mockReturnValue('wipe'),
     }),
     () => ({
       getLibraryId: jest.fn(async () => null),
-      getCachedAthleteId: jest.fn().mockResolvedValue(null),
       accountChangeAction: jest.fn().mockReturnValue('confirm-then-wipe'),
     }),
   ])
@@ -83,6 +81,11 @@ jest.mock('@/features/auth/lib/accountChange', () =>
 
 jest.mock('@/features/auth/lib/storedActivityCount', () => ({
   resolveStoredActivityCount: jest.fn(async () => 0),
+  readLibraryOnDevice: jest.fn(async () => ({
+    demo: false,
+    libraryId: null,
+    storedActivityCount: 0,
+  })),
 }));
 
 jest.mock('@/shared/app/NetworkContext', () =>

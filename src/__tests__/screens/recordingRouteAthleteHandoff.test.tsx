@@ -24,6 +24,10 @@ let mockParams: Record<string, string | undefined> = { type: 'Ride' };
 let mockSegments: string[] = ['recording', '[type]'];
 const mockInsets = { top: 0, bottom: 0, left: 0, right: 0 };
 
+jest.mock('@/features/recording/lib/recordingOwner', () =>
+  require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
+);
+
 jest.mock('@/shared/app/useAthlete', () => ({ useAthlete: () => ({ data: null }) }));
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -298,7 +302,7 @@ it('saves a manual entry made during the handoff for the new athlete', async () 
     expect.objectContaining({
       activityType: 'Yoga',
       durationSeconds: 1800,
-      manualBody: expect.objectContaining({ type: 'Yoga', elapsed_time: 1800 }),
+      manualEntry: expect.objectContaining({ sport: 'Yoga', elapsedSeconds: 1800 }),
     })
   );
 

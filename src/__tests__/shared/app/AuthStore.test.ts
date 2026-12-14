@@ -93,7 +93,6 @@ jest.mock('@/features/recording/lib/storage/recordingLibrary', () =>
     '@/features/recording/lib/storage/recordingLibrary',
     [
       () => ({
-        adoptFilesLibraryRecordings: jest.fn(async () => undefined),
         holdRecordingsOfOtherAthletes: jest.fn(async () => undefined),
       }),
       () => jest.requireActual('@/features/recording/lib/storage/recordingLibrary'),
@@ -121,7 +120,6 @@ jest.mock('@/features/recording', () =>
       () => jest.requireActual('@/features/recording'),
       () => ({
         holdRecordingOnSignOut: jest.fn(async () => {}),
-        adoptFilesLibraryRecordings: jest.fn(async () => {}),
         holdRecordingsOfOtherAthletes: jest.fn(async () => {}),
         useUploadPermissionStore: { getState: () => ({ reset: jest.fn() }) },
       }),

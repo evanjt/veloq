@@ -1,6 +1,6 @@
 use super::*;
-use crate::governor::{Governor, NoopPolicy};
 use crate::net::garmin::wellness::GarminDay;
+use crate::net::governor::{Governor, NoopPolicy};
 use crate::{FfiGarminHalt, FfiGarminPullPhase};
 use base64::Engine;
 use httpmock::prelude::*;
@@ -615,7 +615,7 @@ fn a_history_pull_of_thirty_originals_keeps_two_seconds_between_requests() {
     assert_eq!(slots.len(), 33);
     for pair in slots.windows(2) {
         assert!(
-            pair[1] - pair[0] >= crate::governor::GARMIN_MIN_GAP,
+            pair[1] - pair[0] >= crate::net::governor::GARMIN_MIN_GAP,
             "{:?}",
             pair[1] - pair[0]
         );
@@ -1108,7 +1108,7 @@ fn the_install_store_keeps_settings_and_stores_an_original_once() {
         distance: None,
         manual_activity: None,
     };
-    let fit = crate::fit_synthetic::outdoor_ride().to_fit();
+    let fit = crate::fit::synthetic::outdoor_ride().to_fit();
 
     assert_eq!(store.setting("garmin_pull_probe"), None);
     store.set_setting("garmin_pull_probe", "2026-03-01");
@@ -1141,7 +1141,7 @@ fn a_pull_asks_for_nothing_without_a_key_and_wakes_a_paused_pass() {
     let _serial = crate::test_globals::serial_global_state();
     let _dir = crate::test_globals::init_global_engine("pull_requests.db");
     let install = crate::persistence::engine_install();
-    crate::objects::garmin_key::GARMIN_KEY.clear();
+    crate::net::garmin_key::GARMIN_KEY.clear();
     set_state(PullState::Idle);
 
     assert!(!start(install));
@@ -1494,7 +1494,7 @@ fn a_pass_keeps_its_checkpoints_and_stamps_its_end_in_the_garmin_row() {
     assert_eq!(failed.last_error.as_deref(), Some("network"));
     assert_eq!(
         failed.last_error_reason,
-        Some(crate::objects::sync::FfiSyncErrorReason::Network)
+        Some(crate::net::sync::FfiSyncErrorReason::Network)
     );
 
     store.settled(&Err(Halt::Cancelled));

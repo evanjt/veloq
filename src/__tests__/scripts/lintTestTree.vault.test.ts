@@ -18,10 +18,12 @@ import { gitFreeEnv } from '../__shared__/gitFixture';
 const SCRIPT = join(__dirname, '../../../scripts/lint-test-tree.mjs');
 const roots: string[] = [];
 
+const ONE_TEST = { 'src/__tests__/scripts/probe.test.ts': "it('a', () => {});\n" };
+
 function run(
   rules: 'git' | 'style',
   files: Record<string, string>,
-  ceilings: Record<string, number> = {}
+  ceilings: Record<string, number> = { gitEnvSpawns: 0 }
 ): { status: number; output: string } {
   const root = mkdtempSync(join(tmpdir(), 'test-tree-'));
   roots.push(root);
@@ -73,6 +75,18 @@ describe('git rules', () => {
     };
     expect(run('git', files, { gitEnvSpawns: 0 }).status).toBe(1);
     expect(run('git', files, { gitEnvSpawns: 1 }).status).toBe(0);
+  });
+
+  it('refuses a spawn count under its ceiling, naming the number to lower it to', () => {
+    const { status, output } = run('git', ONE_TEST, { gitEnvSpawns: 2 });
+    expect(status).toBe(1);
+    expect(output).toContain('Lower the ceiling to 0.');
+  });
+
+  it('refuses a ceilings file with no gitEnvSpawns, rather than a ceiling of zero', () => {
+    const { status, output } = run('git', ONE_TEST, {});
+    expect(status).toBe(1);
+    expect(output).toContain('gitEnvSpawns');
   });
 
   it('accepts a spawn marked deliberate', () => {
@@ -231,5 +245,56 @@ describe('style rules', () => {
       ].join('\n'),
     });
     expect(status).toBe(1);
+  });
+
+  it('refuses a runGuard that spawns node itself, naming the file and line', () => {
+    const { status, output } = run('style', {
+      'src/__tests__/scripts/probe.test.ts': [
+        "import { execFileSync } from 'node:child_process';",
+        'function runGuard(root: string) {',
+        "  return execFileSync('node', [SCRIPT, '--root', root], { encoding: 'utf8' });",
+        '}',
+        '',
+      ].join('\n'),
+    });
+    expect(status).toBe(1);
+    expect(output).toContain('src/__tests__/scripts/probe.test.ts:3');
+    expect(output).toContain('runScript');
+  });
+
+  it('refuses a runGuard that spawns node with spawnSync', () => {
+    const { status, output } = run('style', {
+      'src/__tests__/scripts/probe.test.ts':
+        "function runGuard(root: string) { return spawnSync('node', [SCRIPT, root]); }\n",
+    });
+    expect(status).toBe(1);
+    expect(output).toContain('src/__tests__/scripts/probe.test.ts:1');
+  });
+
+  it('refuses a runGuard that spawns a shell or the running node binary', () => {
+    for (const spawn of [
+      "execFileSync('sh', [SCRIPT, root])",
+      'spawnSync(process.execPath, [SCRIPT, root])',
+    ]) {
+      const { status, output } = run('style', {
+        'src/__tests__/scripts/probe.test.ts': `function runGuard(root: string) { return ${spawn}; }\n`,
+      });
+      expect(status).toBe(1);
+      expect(output).toContain('src/__tests__/scripts/probe.test.ts:1');
+    }
+  });
+
+  it('accepts a runGuard that delegates to runScript, and a spawn outside a runGuard', () => {
+    const { status } = run('style', {
+      'src/__tests__/scripts/probe.test.ts': [
+        "import { runScript } from '../__shared__/scriptFixture';",
+        'function runGuard(root: string) {',
+        "  return runScript(SCRIPT, ['--root', root]);",
+        '}',
+        "const shared = execFileSync('node', [SCRIPT]);",
+        '',
+      ].join('\n'),
+    });
+    expect(status).toBe(0);
   });
 });

@@ -12,10 +12,10 @@
  * reqwest's minor updates. An ignore with no update types covers every update.
  */
 
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-tls-verifier-hold.mjs');
 const LOCK = 'modules/veloqrs/rust/Cargo.lock';
@@ -89,16 +89,7 @@ function fixture(files: Record<string, string>): string {
 }
 
 function runGuard(root: string): { status: number; output: string } {
-  try {
-    const output = execFileSync('node', [SCRIPT, '--root', root], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runScript(SCRIPT, ['--root', root]);
 }
 
 afterAll(() => {

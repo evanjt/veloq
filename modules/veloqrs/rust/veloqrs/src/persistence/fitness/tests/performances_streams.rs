@@ -21,6 +21,7 @@ fn seed_activity(engine: &PersistentEngine, id: &str, track_len: Option<usize>) 
             )
             .unwrap();
     }
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
 }
 
 fn seed_portion(engine: &PersistentEngine, activity_id: &str, lap_time: Option<f64>) {

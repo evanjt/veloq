@@ -141,13 +141,11 @@ impl PersistentEngine {
                 retry_count: 0,
                 last_attempt_at: None,
                 last_error: None,
-                intervals_activity_id: None,
                 engine_activity_id: Some(key),
-                engine_reconciled: false,
                 athlete_id: input.athlete_id.map(str::to_string),
                 notes: None,
                 rpe: input.rpe,
-                rpe_sent: false,
+                uploads: Vec::new(),
             };
             self.save_strength_session(&session)?;
             self.insert_recording(&entry)?;

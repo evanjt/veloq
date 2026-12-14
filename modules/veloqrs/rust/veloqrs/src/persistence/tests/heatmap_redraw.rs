@@ -66,8 +66,8 @@ fn line(from: (f64, f64), to: (f64, f64), points: u32) -> Vec<GpsPoint> {
 fn tile_at(lat: f64, lon: f64, z: u8) -> (u8, u32, u32) {
     (
         z,
-        crate::tiles::lon_to_tile_x(lon, z).floor() as u32,
-        crate::tiles::lat_to_tile_y(lat, z).floor() as u32,
+        crate::heatmap::raster::lon_to_tile_x(lon, z).floor() as u32,
+        crate::heatmap::raster::lat_to_tile_y(lat, z).floor() as u32,
     )
 }
 
@@ -270,8 +270,8 @@ fn a_store_sweeps_the_tiles_its_track_reaches_and_not_its_box() {
     for z in 14..=17 {
         let off = tile_at(46.28, 7.32, z);
         let on = tile_at(46.20, 7.35, z);
-        crate::tiles::save_tile(&tiles, off.0, off.1, off.2, b"home heat").expect("tile");
-        crate::tiles::save_tile(&tiles, on.0, on.1, on.2, b"old heat").expect("tile");
+        crate::heatmap::raster::save_tile(&tiles, off.0, off.1, off.2, b"home heat").expect("tile");
+        crate::heatmap::raster::save_tile(&tiles, on.0, on.1, on.2, b"old heat").expect("tile");
         inside_the_box.push(off);
         on_the_track.push(on);
     }
@@ -317,7 +317,8 @@ fn a_changed_track_sweeps_the_ground_it_no_longer_covers() {
         .expect("stored with the spike");
     wait_for_sweeps();
     let spike = tile_at(46.26, 7.48, 14);
-    crate::tiles::save_tile(&tiles, spike.0, spike.1, spike.2, b"spike heat").expect("tile");
+    crate::heatmap::raster::save_tile(&tiles, spike.0, spike.1, spike.2, b"spike heat")
+        .expect("tile");
 
     let mutated = engine
         .add_activity("loop".into(), l_ride(), "Ride".into())
@@ -465,7 +466,7 @@ fn a_pass_reports_its_own_duration_however_late_its_handle_is_taken() {
     let _serial = serial_global_state();
     settle();
     let (_tmp, tiles) = engine_with_two_rides("pass-duration.db");
-    crate::tiles::clear_all_tiles(&tiles).expect("tiles cleared");
+    crate::heatmap::raster::clear_all_tiles(&tiles).expect("tiles cleared");
     with_persistent_engine(|e| e.mark_heatmap_dirty());
 
     let requested = Instant::now();
@@ -606,7 +607,7 @@ fn a_pass_projects_each_point_once() {
         .build()
         .unwrap();
     let (run, projected) = pool.install(|| {
-        crate::tiles::work::take_projections();
+        crate::heatmap::raster::work::take_projections();
         let run = background_generate_tiles(
             &db,
             &tiles.to_string_lossy(),
@@ -616,7 +617,7 @@ fn a_pass_projects_each_point_once() {
             &crate::persistence::CancelToken::new(),
             None,
         );
-        (run, crate::tiles::work::take_projections())
+        (run, crate::heatmap::raster::work::take_projections())
     });
 
     let points: usize = rides.iter().map(Vec::len).sum();
@@ -723,13 +724,15 @@ fn crossing() -> Vec<GpsPoint> {
 
 /// The pixels of a tile as the pass draws it from `rides` alone.
 fn drawn_from(rides: &[&[GpsPoint]], (z, x, y): (u8, u32, u32)) -> Vec<u8> {
-    let placed: Vec<crate::tiles::ProjectedTrack> = rides
+    let placed: Vec<crate::heatmap::raster::ProjectedTrack> = rides
         .iter()
-        .map(|ride| crate::tiles::ProjectedTrack::new(ride))
+        .map(|ride| crate::heatmap::raster::ProjectedTrack::new(ride))
         .filter(|ride| ride.tiles_along(z).contains(&(x, y)))
         .collect();
-    let refs: Vec<&crate::tiles::ProjectedTrack> = placed.iter().collect();
-    pixels_of(&crate::tiles::draw_heatmap_tile(z, x, y, &refs).expect("the rides ink the tile"))
+    let refs: Vec<&crate::heatmap::raster::ProjectedTrack> = placed.iter().collect();
+    pixels_of(
+        &crate::heatmap::raster::draw_heatmap_tile(z, x, y, &refs).expect("the rides ink the tile"),
+    )
 }
 
 fn pixels_of(png: &[u8]) -> Vec<u8> {
@@ -765,10 +768,10 @@ fn a_hidden_activity_leaves_every_tile_both_paths_draw_and_returns_when_shown() 
     let street = tile_at(46.23, 7.371, 16);
     for tile in [low, street] {
         assert!(
-            crate::tiles::ProjectedTrack::new(&east)
+            crate::heatmap::raster::ProjectedTrack::new(&east)
                 .tiles_along(tile.0)
                 .contains(&(tile.1, tile.2))
-                && crate::tiles::ProjectedTrack::new(&crossing)
+                && crate::heatmap::raster::ProjectedTrack::new(&crossing)
                     .tiles_along(tile.0)
                     .contains(&(tile.1, tile.2)),
             "both rides must cross z{}",

@@ -16,7 +16,7 @@ import { AuthGate, unstable_settings } from '@/app/_layout';
 import TabsLayout from '@/app/(tabs)/_layout';
 import FeedLayout from '@/app/(tabs)/(feed)/_layout';
 import { fitnessEntryFromParams, type FitnessPlace } from '@/shared/app/fitnessEntry';
-import { useFitnessPlace } from '@/shared/app/useFitnessPlace';
+import { useFitnessPlace } from '@/features/fitness/hooks/useFitnessPlace';
 import FitnessLayout from '@/app/(tabs)/fitness/_layout';
 import InsightsLayout from '@/app/(tabs)/insights/_layout';
 import SettingsLayout from '@/app/(tabs)/settings/_layout';

@@ -15,6 +15,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runGit, gitFreeEnv } from '../__shared__/gitFixture';
+import { runCommand } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/check-merge-message.sh');
 
@@ -66,18 +67,7 @@ function settledCheckout(): string {
 function runGuard(cwd: string, message: string): { status: number; output: string } {
   const file = join(cwd, 'message.txt');
   writeFileSync(file, message);
-  try {
-    const output = execFileSync('sh', [SCRIPT, file], {
-      cwd,
-      encoding: 'utf8',
-      env: gitFreeEnv(),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runCommand('sh', [SCRIPT, file], { cwd });
 }
 
 afterAll(() => {

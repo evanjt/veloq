@@ -666,7 +666,7 @@ mod linked {
     //! An import a linked page sends, asked over the link as the page asks it.
 
     use super::{frame, hex_of};
-    use crate::fit_synthetic::outdoor_ride;
+    use crate::fit::synthetic::outdoor_ride;
     use crate::remote::protocol::{Caller, answer_from, answer_spool};
     use serde_json::{Value, json};
     use std::io::Write;

@@ -31,6 +31,10 @@ const mockNative = {
   ),
 };
 
+jest.mock('@/features/recording/lib/recordingOwner', () =>
+  require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
+);
+
 jest.mock('@/features/recording/lib/storage/recordingBackup', () => ({
   ...jest.requireActual('@/features/recording/lib/storage/recordingBackup'),
   loadRecordingBackup: jest.fn(),

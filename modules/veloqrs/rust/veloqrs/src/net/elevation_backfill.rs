@@ -79,8 +79,8 @@
 //! in this process is accepted, and the next launch begins unpaused with no
 //! code to clear it, so a forgotten pause can never strand the migration.
 
-use crate::governor::{Lane, UPGRADE_DAY_BACKFILL_SHARE};
 use crate::net::backfill_pass::{self, BATCH, Ended, PassState, Ran, RunGuard};
+use crate::net::governor::{Lane, UPGRADE_DAY_BACKFILL_SHARE};
 use crate::net::intervals::endpoints::{DEFAULT_STREAM_TYPES, TRACK_STREAM_TYPES};
 use crate::net::source::Source;
 use crate::net::transport::{NetError, Transport};
@@ -88,13 +88,14 @@ use crate::net::types::{
     ParsedStreams, StreamDto, TrackClock, parse_streams, storable_series, track_clock, track_times,
 };
 use crate::net::{LiveSource, live_source};
-use crate::objects::FfiStartOutcome;
-use crate::objects::detection::{SlotWait, wait_on_slot};
-use crate::objects::observer::Announcement;
+use crate::objects::detection::wait_on_slot;
+use crate::observer::Announcement;
 use crate::persistence::cutover::CutoverOutcome;
 use crate::persistence::job_runs::{BackgroundJob, RunOutcome};
 use crate::persistence::persistent_engine_ffi::SECTION_DETECTION_HANDLE;
+use crate::persistence::sections::detection_slot::SlotWait;
 use crate::persistence::settings::detection_switched_off;
+use crate::persistence::start::FfiStartOutcome;
 use crate::persistence::{
     ELEVATION_STATE_UNAVAILABLE, ELEVATION_STATE_WITHHELD, ElevationSeries, PersistentEngine,
     elevation_source_of, engine_install, suspend_detection, with_persistent_engine,
@@ -215,29 +216,30 @@ pub fn resume_ladder(
     engine_gone: impl FnMut() -> bool,
     attempt: impl FnMut(),
 ) {
-    resume_ladder_after_cooldown(
+    resume_ladder_with_hold(
         sleep,
         remaining,
         offline,
         paused_or_switched_off,
         engine_gone,
-        || None,
+        || false,
         attempt,
     );
 }
 
-/// The ladder, holding every attempt until a refusal's cooldown has ended.
+/// The ladder, holding every attempt while the downloads are held.
 ///
-/// `cooldown_left` answers how long the governor's cooldown still holds, or
-/// `None` once it does not. A rung waits at least that long, and a rung that
-/// wakes early, on the connection coming back, sends nothing while it holds.
-pub fn resume_ladder_after_cooldown(
+/// `held` answers whether a refusal, the backfill's deferral or a low pool
+/// figure holds the downloads. The ladder is the outage backoff only: its waits
+/// are its own rungs, and a rung that lands inside a hold sends nothing. The
+/// resume sleeper is the one waker for a refusal that lifts.
+pub fn resume_ladder_with_hold(
     mut sleep: impl FnMut(Duration) -> bool,
     mut remaining: impl FnMut() -> Option<u64>,
     mut offline: impl FnMut() -> bool,
     mut paused_or_switched_off: impl FnMut() -> bool,
     mut engine_gone: impl FnMut() -> bool,
-    mut cooldown_left: impl FnMut() -> Option<Duration>,
+    mut held: impl FnMut() -> bool,
     mut attempt: impl FnMut(),
 ) {
     let mut attempts = 0usize;
@@ -255,8 +257,7 @@ pub fn resume_ladder_after_cooldown(
         } else {
             resume_wait(attempts)
         };
-        let wait = rung.max(cooldown_left().unwrap_or_default());
-        if !sleep(wait) {
+        if !sleep(rung) {
             return;
         }
         attempts = if drained { 0 } else { attempts + 1 };
@@ -297,30 +298,13 @@ pub fn resume_ladder_after_cooldown(
         if offline() {
             continue;
         }
-        // A rung that woke early, or a cooldown a later refusal lengthened,
-        // sends nothing before the cooldown ends.
-        if cooldown_left().is_some() {
+        // A rung inside a hold sends nothing: the sleeper restarts the
+        // downloads when the hold lifts.
+        if held() {
             continue;
         }
         attempt();
     }
-}
-
-/// How long the resume ladder holds off a pass at `now`: the longest of a
-/// refusal's cooldown, the backfill's own deferral (its day share or window)
-/// and a low pool figure. A pass started inside any of these asks for nothing,
-/// so the ladder waits out the hold rather than climbing through it.
-fn ladder_hold_left(
-    gov: &crate::governor::Governor,
-    now: chrono::DateTime<chrono::Utc>,
-) -> Option<Duration> {
-    gov.cooldown_until(now)
-        .into_iter()
-        .chain(gov.deferred_until(crate::governor::Intent::Backfill, now))
-        .chain(gov.pool_hold_until(now))
-        .filter(|until| *until > now)
-        .max()
-        .and_then(|until| (until - now).to_std().ok())
 }
 
 /// What a production rung waits on: its own clock, or the connection coming
@@ -378,7 +362,7 @@ pub(crate) fn elevation_pass_covers_series() -> bool {
 fn arm_resume_ladder(before: Option<u64>) {
     spawn_resume_ladder(move || {
         let mut before = before;
-        resume_ladder_after_cooldown(
+        resume_ladder_with_hold(
             resume_sleep,
             move || {
                 if let Some(n) = before.take() {
@@ -395,7 +379,7 @@ fn arm_resume_ladder(before: Option<u64>) {
             crate::net::connectivity::is_offline,
             || elevation_backfill_paused() || detection_switched_off(),
             engine_gone,
-            || ladder_hold_left(&crate::governor::GOVERNOR, chrono::Utc::now()),
+            || crate::net::resume::downloads_hold().is_some(),
             || {
                 start_pass();
             },
@@ -607,11 +591,9 @@ pub enum BackfillRun {
 // The queue
 // ============================================================================
 
-/// A key minted here, a recording or an import, that upstream cannot name
-/// yet is not owed: the ride waits for its upload rather than spending
-/// attempts on a 404. Any other key is its own upstream id, as every row an
-/// older build stored is. That is `origin::intervals_upstream` over the id
-/// stored in `ride_sources`.
+/// A ride no connected intervals.icu holder names is not owed: it waits for
+/// its upload, or for its source, rather than spending attempts on a 404.
+/// That is `ride_sources::named_upstream_exists_sql`.
 ///
 /// A demo key is never owed. Demo mode seeds its tracks on the device with no
 /// altitude and no credential to ask with, so counting them would hold
@@ -620,10 +602,9 @@ macro_rules! upstream_named_sql {
     () => {
         concat!(
             "g.activity_id NOT LIKE 'demo-%'
-                AND ((g.activity_id NOT LIKE 'local-%' AND g.activity_id NOT LIKE 'src-%')
-                  OR ",
-            crate::persistence::ride_sources::intervals_linked_sql!("g.activity_id"),
-            ")
+                AND ",
+            crate::persistence::ride_sources::named_upstream_exists_sql!("g.activity_id"),
+            "
                 AND NOT EXISTS (SELECT 1 FROM activity_held_back hb
                                  WHERE hb.activity_id = g.activity_id)"
         )
@@ -772,7 +753,7 @@ pub(crate) fn cutover_ready(conn: &rusqlite::Connection) -> SqlResult<bool> {
     if pooled_elevation_backfill_remaining(conn)? == 0 {
         return Ok(true);
     }
-    Ok(crate::objects::credentials_held() && cutover_slice_ready(conn)?)
+    Ok(crate::net::sync::credentials_held() && cutover_slice_ready(conn)?)
 }
 
 /// A read on the pooled connection for the library installed as `install`, or
@@ -1006,22 +987,7 @@ fn reduce(parsed: ParsedStreams) -> Fetched {
     if !usable || parsed.latlng.len() < 2 {
         return Fetched::NoAltitude;
     }
-    let points = parsed
-        .latlng
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
-            match parsed
-                .altitude
-                .get(i)
-                .copied()
-                .filter(|e: &f64| e.is_finite())
-            {
-                Some(ele) => GpsPoint::with_elevation(p[0], p[1], ele),
-                None => GpsPoint::new(p[0], p[1]),
-            }
-        })
-        .collect();
+    let points = crate::net::tracks::run::parsed_points(&parsed.latlng, &parsed.altitude);
     let times = track_times(&parsed);
     Fetched::Elevated(
         points,
@@ -1052,16 +1018,7 @@ impl WideAnswer {
     /// The track the answer describes, a sample's elevation the one at its own
     /// index or none.
     fn points(&self) -> Vec<GpsPoint> {
-        self.latlng
-            .iter()
-            .enumerate()
-            .map(
-                |(i, p)| match self.altitude.get(i).copied().filter(|e| e.is_finite()) {
-                    Some(ele) => GpsPoint::with_elevation(p[0], p[1], ele),
-                    None => GpsPoint::new(p[0], p[1]),
-                },
-            )
-            .collect()
+        crate::net::tracks::run::parsed_points(&self.latlng, &self.altitude)
     }
 }
 
@@ -1310,7 +1267,7 @@ fn run_queue(install: u64, session: &LiveSource) -> (BackfillRun, bool) {
             // conversion, so a credential rejected here is reported the way
             // sync reports one. Nothing else would ask until the next sync,
             // and until then the revoked session stands.
-            crate::runtime::block_on(crate::objects::park_auth_expired(session));
+            crate::runtime::block_on(crate::net::sync::park_auth_expired(session));
             return (BackfillRun::Failed("unauthorized".to_string()), true);
         }
         // Not a failed pass: the rows are untouched and the queue is
@@ -1345,9 +1302,13 @@ fn run_queue(install: u64, session: &LiveSource) -> (BackfillRun, bool) {
         ),
         // Not a failed pass either. Nothing more is sent until the refusal
         // lifts, and the engine's own wake-up starts the next pass then.
-        Some(Stopped::Refused { until }) => {
-            let at =
-                until.unwrap_or_else(|| session.transport().cooldown_lifts_at(chrono::Utc::now()));
+        Some(Stopped::Refused {
+            until,
+            rate_limited,
+        }) => {
+            let at = session
+                .transport()
+                .refusals_lift_at(until, rate_limited, chrono::Utc::now());
             log::info!(
                 "[Elevation] backfill stopped: refused until {}, {} of {} tracks still to ask",
                 at,
@@ -1433,10 +1394,11 @@ enum Stopped {
     /// Route Matching was switched off during the download.
     SwitchedOff,
     /// intervals.icu refused, or the request budget deferred, the walk. It
-    /// lifts at `until`, or when the governor's cooldown ends when the
-    /// refusal carried no time.
+    /// lifts at the latest `until` a deferral named, and when a 429 was among
+    /// the refusals, no earlier than the cooldown it left.
     Refused {
         until: Option<chrono::DateTime<chrono::Utc>>,
+        rate_limited: bool,
     },
 }
 
@@ -1608,7 +1570,7 @@ fn drain_queue(
         install,
         queue,
         count_progress,
-        || crate::objects::sync::still_signed_in(session.account()),
+        || crate::net::sync::still_signed_in(session.account()),
         |ids| wide_asks(install, ids),
         |ids, ask| crate::runtime::block_on(fetch_batch(session, ids, ask, &upstream)),
     )
@@ -1763,11 +1725,46 @@ fn drain_queue_asking(
             .iter()
             .any(|(_, f)| matches!(f, Fetched::Failed(NetError::Unauthorized)))
         {
+            // The tracks answered beside the rejection cost budget already:
+            // store whole tracks and splice the altitudes, as the whole-track
+            // ask does.
+            let sports: std::collections::HashMap<&str, &str> = batch
+                .iter()
+                .map(|(id, sport)| (id.as_str(), sport.as_str()))
+                .collect();
+            let mut plan = Plan::default();
+            let mut owed: Vec<(String, String)> = Vec::new();
+            for (id, result) in fetched {
+                if matches!(result, Fetched::Failed(_)) {
+                    if let Some(row) = batch.iter().find(|(b, _)| *b == id) {
+                        owed.push(row.clone());
+                    }
+                    continue;
+                }
+                let ask = if asked_wide.contains(&id) {
+                    Ask::Wide
+                } else {
+                    Ask::Elevation
+                };
+                plan.sort(id, result, ask, &sports, &mut outcome);
+            }
+            let (spliced, _, wide) = splice_batch(install, &plan.splice, &plan.wide, &sports);
+            outcome.elevated += spliced + wide.elevated;
+            outcome.unavailable += wide.unavailable;
+            outcome.elevated += store_batch(
+                install,
+                &plan.store,
+                &plan.states,
+                &plan.sources,
+                &plan.clocks,
+            ) as u32;
+            refused.append(&mut plan.refused);
+            owed.extend_from_slice(&queue[chunk * BATCH + batch.len()..]);
             return Walk {
                 outcome,
                 stopped: Some(Stopped::Unauthorized),
                 refused,
-                unasked: queue[chunk * BATCH..].to_vec(),
+                unasked: owed,
             };
         }
 
@@ -1871,6 +1868,7 @@ fn drain_queue_asking(
                 outcome,
                 stopped: Some(Stopped::Refused {
                     until: plan.refused_until,
+                    rate_limited: plan.rate_limited,
                 }),
                 refused,
                 unasked,
@@ -1977,6 +1975,8 @@ struct Plan {
     deferred: Vec<(String, String)>,
     /// The latest time a deferral in this batch named, if any did.
     refused_until: Option<chrono::DateTime<chrono::Utc>>,
+    /// A 429 the retries ran out on was among this batch's refusals.
+    rate_limited: bool,
 }
 
 impl Plan {
@@ -2035,8 +2035,12 @@ impl Plan {
             // A refusal says nothing about the track or the connection. It
             // is owed, and the walk stops after this batch.
             Fetched::Failed(e) if e.is_refusal() => {
-                if let NetError::Deferred { until } = e {
-                    self.refused_until = Some(self.refused_until.map_or(until, |u| u.max(until)));
+                match e {
+                    NetError::Deferred { until } => {
+                        self.refused_until =
+                            Some(self.refused_until.map_or(until, |u| u.max(until)));
+                    }
+                    _ => self.rate_limited = true,
                 }
                 let sport = sport(&id);
                 self.deferred.push((id, sport));
@@ -2206,10 +2210,10 @@ fn drop_series_of_moved_tracks(
 /// Tell readers what a store step changed, once the engine lock is let go.
 fn announce(mutated: Vec<String>, clocked: Vec<String>) {
     if !mutated.is_empty() {
-        crate::objects::observer::notify(Announcement::GpsTracksMutated(mutated));
+        crate::observer::notify(Announcement::GpsTracksMutated(mutated));
     }
     if !clocked.is_empty() {
-        crate::objects::observer::notify(Announcement::TimeStreamsStored(clocked));
+        crate::observer::notify(Announcement::TimeStreamsStored(clocked));
     }
 }
 
@@ -2394,7 +2398,7 @@ fn resolve_sources(install: u64, session: &LiveSource) -> SourceWalk {
     let walk = resolve_sources_with(
         install,
         &queue,
-        || crate::objects::sync::still_signed_in(session.account()),
+        || crate::net::sync::still_signed_in(session.account()),
         |ids| crate::runtime::block_on(fetch_batch(session, ids, Ask::Elevation, &upstream)),
     );
     log::info!(
@@ -2410,7 +2414,7 @@ fn resolve_sources(install: u64, session: &LiveSource) -> SourceWalk {
     if walk.unauthorized {
         // Nothing else asks upstream between syncs, so a credential rejected
         // here is reported the way the drain reports one.
-        crate::runtime::block_on(crate::objects::park_auth_expired(session));
+        crate::runtime::block_on(crate::net::sync::park_auth_expired(session));
     }
     walk
 }
@@ -2518,7 +2522,7 @@ fn start_source_pass() {
     let Some(slot) = BACKFILL.claim() else {
         return;
     };
-    let Some(Ok(session)) = crate::objects::current_session() else {
+    let Some(Ok(session)) = crate::net::sync::current_session() else {
         return;
     };
     let install = engine_install();
@@ -2631,7 +2635,7 @@ fn start_final_detect(install: u64) -> bool {
     // start a second worker that rewrites `route_groups` on its own connection
     // beside the winner, with both track pools resident.
     let mut guard = SECTION_DETECTION_HANDLE.lock_recover();
-    if guard.is_some() || crate::objects::detection::start_window_open() {
+    if guard.is_some() || crate::persistence::sections::detection_slot::start_window_open() {
         // Something took the slot between the drain and here. The winning run
         // covers the same pool.
         return false;
@@ -2650,7 +2654,7 @@ fn start_final_detect(install: u64) -> bool {
     };
 
     let slot = handle.checkpoint_slot();
-    crate::objects::detection::record_started_run(&slot);
+    crate::persistence::sections::detection_slot::record_started_run(&slot);
     *guard = Some(handle);
     drop(guard);
     slot.mark_installed(install);
@@ -2721,8 +2725,8 @@ pub fn start_owed_work() -> FfiStartOutcome {
     let outcome = match with_persistent_engine(|engine| engine.detection_enabled()) {
         None => return FfiStartOutcome::NotReady,
         Some(false) => FfiStartOutcome::NotConfigured,
-        Some(true) if crate::objects::current_session().is_none() => {
-            crate::objects::start::refusal_without_session_now()
+        Some(true) if crate::net::sync::current_session().is_none() => {
+            crate::persistence::start::refusal_without_session_now()
         }
         Some(true) => start_elevation_backfill(),
     };
@@ -2805,9 +2809,9 @@ fn start_pass() -> FfiStartOutcome {
         log::warn!("[Elevation] backfill deferred: offline");
         return FfiStartOutcome::Offline;
     }
-    let Some(Ok(session)) = crate::objects::current_session() else {
+    let Some(Ok(session)) = crate::net::sync::current_session() else {
         log::warn!("[Elevation] backfill deferred: no credential yet");
-        return crate::objects::start::refusal_without_session_now();
+        return crate::persistence::start::refusal_without_session_now();
     };
 
     // Which library this pass belongs to, read here rather than on the

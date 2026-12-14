@@ -6,7 +6,7 @@
  */
 
 import { collectMatching } from '../../../web/connect/feedReads';
-import { FEED_PAGE_SIZE, feedPageAsk, type FeedFilter } from '../../../web/connect/link';
+import { FEED_PAGE_SIZE, feedPageAsk, type FeedFilter } from '../../../web/connect/feedReads';
 
 const filter: FeedFilter = { families: ['ride'], needle: 'loop', oldestTs: 5, minDistance: 1000 };
 

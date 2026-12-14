@@ -158,6 +158,7 @@ export const localBackend: BackupBackend = {
   id: 'local',
   name: 'This device (older backups)',
   isRemote: false,
+  takes: () => true,
 
   async isAvailable(): Promise<boolean> {
     return true; // Always available

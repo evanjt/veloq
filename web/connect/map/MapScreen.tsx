@@ -20,7 +20,6 @@ import { colourIndexExpression } from '@/theme/palette';
 import { ReadError, type QueryClient } from '../query';
 import type { Methods } from '../schema';
 import { ReadNotice } from '../shell/StatePanes';
-import { useRead as useQueryRead } from '../useRead';
 import {
   formatOrder,
   go as navigate,
@@ -58,6 +57,7 @@ import {
 import { PeriodPicker } from '../ui/PeriodPicker';
 import { LIST_PANE_PROPS } from '../ui/listPane';
 import { MapLayersPanel } from './MapControls';
+import { useHeatmapVersion, useMapRead, useSearchDraft, useUnderPoint } from './mapHooks';
 import { MapPane } from './MapPane';
 import { MapTimeline } from './MapTimeline';
 import { compareColoursOn } from './activityLayers';
@@ -68,7 +68,6 @@ import {
   activityRows,
   groupRows,
   kindOptions,
-  underPointAsk,
   type UnderPointActivity,
   type UnderPointAnswer,
   type UnderPointGroup,
@@ -91,6 +90,7 @@ import {
   inView,
   isMetricSetting,
   isoDay,
+  mapHash,
   mapQuery,
   monthMarks,
   pointSelection,
@@ -128,9 +128,6 @@ const MIN_ZOOM = 1;
 const HEATMAP_TILE_PX = 512;
 const HEATMAP_MAX_ZOOM = 17;
 /** How often the pass's progress is read while the map is open. */
-const PROGRESS_POLL_MS = 5000;
-/** How long typing pauses before the search is asked of the phone. */
-const SEARCH_PAUSE_MS = 250;
 /** What the marks that are not under the pointer are drawn at while one is. */
 const DIMMED_OPACITY = 0.25;
 
@@ -398,12 +395,6 @@ function parseLines(text: string): LineFeature[] {
   }
 }
 
-/** One read of the query layer, null until it answers and when the phone does not list it. */
-function useMapRead<T>(method: keyof Methods, params: object, listed: boolean): T | null {
-  const read = useQueryRead(method, listed ? (params as never) : null);
-  return (read.data as T | undefined) ?? null;
-}
-
 type Row = {
   id: string;
   text: string;
@@ -445,8 +436,6 @@ export function MapScreen({
   const [view, setView] = useState<Box | null>(null);
   const [zoom, setZoom] = useState<number | null>(state.view?.zoom ?? null);
   const [box, setBox] = useState<Box | null>(null);
-  const [needle, setNeedle] = useState(state.needle);
-  const [heatmapVersion, setHeatmapVersion] = useState(0);
   // The box the camera is asked to frame; each request carries a number of its own, so asking for
   // the same box again frames it again and nothing else does.
   const [frame, setFrame] = useState<{ bounds: Box; seq: number } | null>(null);
@@ -523,40 +512,8 @@ export function MapScreen({
     listsSections
   );
 
-  // The tiles are drawn while the pass runs, so the source is asked again as
-  // its progress moves and once more when it stops.
-  const lastProgress = useRef('');
-  useEffect(() => {
-    if (!listsProgress) return undefined;
-    const poll = () =>
-      queries
-        .ask('heatmap.progress', {})
-        .then((result) => {
-          const { processed, total } = result as Methods['heatmap.progress']['result'];
-          const key = `${processed}/${total}`;
-          if (lastProgress.current !== '' && key !== lastProgress.current) {
-            setHeatmapVersion((version) => version + 1);
-          }
-          lastProgress.current = key;
-        })
-        .catch(() => undefined);
-    void poll();
-    const timer = setInterval(poll, PROGRESS_POLL_MS);
-    return () => clearInterval(timer);
-  }, [queries, listsProgress]);
-
-  // The search is asked of the phone once typing pauses.
-  useEffect(() => {
-    if (needle === state.needle) return undefined;
-    const timer = setTimeout(() => commit({ ...state, needle }), SEARCH_PAUSE_MS);
-    return () => clearTimeout(timer);
-  }, [needle, state, commit]);
-  // A search the hash changes under the field (back, a link) replaces the draft.
-  const [seenNeedle, setSeenNeedle] = useState(state.needle);
-  if (seenNeedle !== state.needle) {
-    setSeenNeedle(state.needle);
-    setNeedle(state.needle);
-  }
+  const heatmapVersion = useHeatmapVersion(queries, listsProgress);
+  const [needle, setNeedle] = useSearchDraft(state, commit);
 
   const everyActivity = useMemo<Activity[]>(() => screen?.screen.activities ?? [], [screen]);
   // The chosen ids the loaded list holds; until it loads the address's set stands.
@@ -579,26 +536,19 @@ export function MapScreen({
   const starts = useMemo(() => startPoints(activities, base), [activities, base]);
   const selection = selectionRef(state.selected);
   const selectedId = selection && selection.kind !== 'point' ? selection.id : null;
-  // What lies under a clicked point is the engine's answer at the camera's whole zoom; a phone
-  // that does not offer it leaves the point selected with no list.
-  const [underKind, setUnderKind] = useState<UnderPointKind>('all');
-  // The zoom the camera was at when the point was clicked, so panning afterwards asks nothing new.
-  const [clickZoom, setClickZoom] = useState<{
-    selected: string;
-    zoom: number;
-  } | null>(null);
-  const pointAsk =
-    selection?.kind === 'point'
-      ? underPointAsk(
-          selection.at,
-          clickZoom?.selected === state.selected ? clickZoom.zoom : (state.view?.zoom ?? WORLD_ZOOM)
-        )
-      : null;
-  const underPoint = useMapRead<UnderPointAnswer>(
-    'heatmap.underPoint',
-    pointAsk ?? {},
-    listsUnderPoint && pointAsk !== null
-  );
+  const under = useUnderPoint({
+    at: selection?.kind === 'point' ? selection.at : null,
+    selected: state.selected,
+    addressZoom: state.view?.zoom ?? WORLD_ZOOM,
+    listed: listsUnderPoint,
+  });
+  const {
+    setClickZoom,
+    ask: pointAsk,
+    answer: underPoint,
+    kind: underKind,
+    setKind: setUnderKind,
+  } = under;
   const focused = useMemo(() => {
     const isActivity = (id: string | null) =>
       id !== null && everyActivity.some((a) => a.activityId === id);
@@ -1454,11 +1404,7 @@ const ramp = (palette: Palette) =>
 
 /** The hash a state and camera write. */
 function hashOf(state: MapState, camera: Viewport): string {
-  return write({
-    screen: 'map',
-    id: null,
-    query: mapQuery({ ...state, view: camera }),
-  });
+  return mapHash({ ...state, view: camera });
 }
 
 /** Writes the state to the address in place, and tells the page the address moved. */

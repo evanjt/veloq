@@ -51,8 +51,8 @@
 //! ([`release_autostart_hold`]); the Download action on the settings row starts
 //! a pass regardless.
 
-use crate::governor::Lane;
 use crate::net::backfill_pass::{self, BATCH, Ended, PassState, Ran, RunGuard};
+use crate::net::governor::Lane;
 use crate::net::intervals::endpoints::DEFAULT_STREAM_TYPES;
 use crate::net::source::Source;
 use crate::net::transport::{NetError, Transport};
@@ -60,9 +60,9 @@ use crate::net::types::{
     StreamDto, TrackClock, parse_streams, storable_series, track_clock, trackless_series,
 };
 use crate::net::{LiveSource, live_source};
-use crate::objects::FfiStartOutcome;
-use crate::objects::observer::Announcement;
+use crate::observer::Announcement;
 use crate::persistence::job_runs::{BackgroundJob, RunOutcome};
+use crate::persistence::start::FfiStartOutcome;
 use crate::persistence::{PersistentEngine, StreamGap, engine_install, with_persistent_engine_for};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
@@ -562,10 +562,11 @@ enum Stopped {
     /// The athlete stopped it.
     Cancelled,
     /// intervals.icu refused, or the request budget deferred, the walk. It
-    /// lifts at `until`, or when the governor's cooldown ends when the
-    /// refusal carried no time.
+    /// lifts at the latest `until` a deferral named, and when a 429 was among
+    /// the refusals, no earlier than the cooldown it left.
     Refused {
         until: Option<chrono::DateTime<chrono::Utc>>,
+        rate_limited: bool,
     },
 }
 
@@ -881,7 +882,7 @@ fn run_pass(install: u64, session: &LiveSource) -> StreamBackfillRun {
         Some(Stopped::Unauthorized) => {
             set_phase(STREAM_PHASE_FAILED);
             log::warn!("[Streams] backfill stopped: unauthorized");
-            crate::runtime::block_on(crate::objects::park_auth_expired(session));
+            crate::runtime::block_on(crate::net::sync::park_auth_expired(session));
             return StreamBackfillRun::Failed("unauthorized".to_string());
         }
         Some(Stopped::NothingToWorkWith) => {
@@ -902,9 +903,13 @@ fn run_pass(install: u64, session: &LiveSource) -> StreamBackfillRun {
         }
         // Nothing more is sent until the refusal lifts, and the engine's own
         // wake-up starts the next pass then.
-        Some(Stopped::Refused { until }) => {
-            let at =
-                until.unwrap_or_else(|| session.transport().cooldown_lifts_at(chrono::Utc::now()));
+        Some(Stopped::Refused {
+            until,
+            rate_limited,
+        }) => {
+            let at = session
+                .transport()
+                .refusals_lift_at(until, rate_limited, chrono::Utc::now());
             set_waiting(at);
             log::info!("[Streams] backfill stopped: refused until {at}");
             crate::net::resume::resume_at(at);
@@ -985,6 +990,19 @@ fn drain_queue_with_auth(
             .iter()
             .any(|(_, f)| matches!(f, Fetched::Failed(NetError::Unauthorized)))
         {
+            // What the batch did answer was fetched on budget already spent.
+            let answered: Vec<(String, Fetched)> = results
+                .into_iter()
+                .filter(|(_, f)| !matches!(f, Fetched::Failed(_)))
+                .collect();
+            match apply(&answered) {
+                Ok((stored, empty)) => {
+                    outcome.stored += stored;
+                    outcome.empty += empty;
+                    BACKFILL.stored.fetch_add(stored, Ordering::Relaxed);
+                }
+                Err(_) => return (outcome, Some(Stopped::StorageFull)),
+            }
             return (outcome, Some(Stopped::Unauthorized));
         }
         // So does a refusal, and it is never counted against the pass: the
@@ -1004,6 +1022,9 @@ fn drain_queue_with_auth(
                     _ => None,
                 })
                 .max();
+            let rate_limited = refusals
+                .iter()
+                .any(|e| !matches!(e, NetError::Deferred { .. }));
             let answered: Vec<(String, Fetched)> = results
                 .into_iter()
                 .filter(|(_, f)| !matches!(f, Fetched::Failed(e) if e.is_refusal()))
@@ -1019,7 +1040,13 @@ fn drain_queue_with_auth(
             outcome.stored += stored;
             outcome.empty += empty;
             BACKFILL.stored.fetch_add(stored, Ordering::Relaxed);
-            return (outcome, Some(Stopped::Refused { until }));
+            return (
+                outcome,
+                Some(Stopped::Refused {
+                    until,
+                    rate_limited,
+                }),
+            );
         }
 
         for (_, result) in &results {
@@ -1073,15 +1100,15 @@ fn drain_queue(
                     .unwrap_or_else(|| Ok(Applied::default()))?;
             // With the engine lock let go, so a reader woken by it can take it.
             if !applied.clocks.is_empty() {
-                crate::objects::observer::notify(
-                    crate::objects::observer::Announcement::TimeStreamsStored(applied.clocks),
-                );
+                crate::observer::notify(crate::observer::Announcement::TimeStreamsStored(
+                    applied.clocks,
+                ));
             }
             Ok((applied.stored, applied.empty))
         },
         stream_backfill_cancelled,
         crate::net::connectivity::is_offline,
-        || crate::objects::sync::still_signed_in(session.account()),
+        || crate::net::sync::still_signed_in(session.account()),
         || engine_install() == install,
     )
 }
@@ -1115,9 +1142,9 @@ pub fn start_stream_backfill() -> FfiStartOutcome {
         log::info!("[Streams] backfill deferred: offline");
         return FfiStartOutcome::Offline;
     }
-    let Some(Ok(session)) = crate::objects::current_session() else {
+    let Some(Ok(session)) = crate::net::sync::current_session() else {
         log::info!("[Streams] backfill deferred: no credential yet");
-        return crate::objects::start::refusal_without_session_now();
+        return crate::persistence::start::refusal_without_session_now();
     };
 
     // Which library this pass belongs to, read here rather than on the worker:
@@ -1180,10 +1207,29 @@ mod tests {
         );
         assert_eq!(asked, BATCH, "the walk asked past the refusal");
         assert!(
-            matches!(stopped, Some(Stopped::Refused { until: Some(u) }) if u == until),
+            matches!(stopped, Some(Stopped::Refused { until: Some(u), .. }) if u == until),
             "the walk did not stop on the refusal"
         );
         assert_eq!(outcome.failed, 0);
+    }
+
+    /// A 429 beside a deferral in one batch still speaks for the walk: the
+    /// stop names both, so the resume time is no earlier than the cooldown.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_429_beside_a_deferral_is_named_in_the_stop() {
+        let until = chrono::Utc::now() + chrono::Duration::minutes(5);
+        let (_, stopped, _) = walk(&gaps(2), |g| {
+            if g.activity_id == "a0" {
+                Fetched::Failed(NetError::Deferred { until })
+            } else {
+                Fetched::Failed(NetError::RateLimited)
+            }
+        });
+        assert!(matches!(
+            stopped,
+            Some(Stopped::Refused { until: Some(u), rate_limited: true }) if u == until
+        ));
     }
 
     /// Scenario: the athlete is touching the screen while a stream pass walks
@@ -1789,6 +1835,44 @@ mod tests {
         assert_eq!(asked, BATCH, "one batch asked, the other two left alone");
     }
 
+    /// The tracks a batch answered before one came back 401 are stored, as the
+    /// answers beside a refusal are.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_rejected_credential_keeps_the_answers_beside_it() {
+        let queue = gaps(2);
+        let applied = std::cell::RefCell::new(Vec::new());
+
+        let (_, stopped) = drain_queue_with(
+            &queue,
+            |batch| {
+                batch
+                    .iter()
+                    .enumerate()
+                    .map(|(i, g)| {
+                        let result = if i == 0 {
+                            Fetched::Nothing
+                        } else {
+                            Fetched::Failed(NetError::Unauthorized)
+                        };
+                        (g.activity_id.clone(), result)
+                    })
+                    .collect()
+            },
+            |answered| {
+                applied
+                    .borrow_mut()
+                    .extend(answered.iter().map(|(id, _)| id.clone()));
+                Ok((0, 0))
+            },
+            || false,
+            || false,
+        );
+
+        assert!(matches!(stopped, Some(Stopped::Unauthorized)));
+        assert_eq!(*applied.borrow(), vec![queue[0].activity_id.clone()]);
+    }
+
     /// A whole batch that came back with nothing to work with is the connection
     /// being gone, which no partial outage produces.
     #[test]
@@ -2065,7 +2149,7 @@ mod tests {
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn one_activity_is_asked_for_with_the_detail_types() {
-        use crate::governor::{AuthMethod, Governor, NoopPolicy};
+        use crate::net::governor::{AuthMethod, Governor, NoopPolicy};
         use httpmock::prelude::*;
 
         let server = MockServer::start();
@@ -2291,8 +2375,8 @@ mod tests {
             release.join().expect("release thread");
         }
 
-        use crate::governor::{AuthMethod, Governor, NoopPolicy};
         use crate::net::connectivity;
+        use crate::net::governor::{AuthMethod, Governor, NoopPolicy};
         use crate::persistence::with_persistent_engine;
         use crate::test_globals::{init_global_engine, serial_global_state};
         use httpmock::prelude::*;
@@ -2317,7 +2401,7 @@ mod tests {
         /// streams, so every id is in the derived queue.
         fn engine_with(ids: &[&str]) -> TempDir {
             let tmp = init_global_engine("stream_backfill.db");
-            crate::objects::sync::set_credentials_from_native("api_key", "secret", "1")
+            crate::net::sync::set_credentials_from_native("api_key", "secret", "1")
                 .expect("test credential");
             with_persistent_engine(|engine| {
                 for (i, id) in ids.iter().enumerate() {
@@ -2717,7 +2801,7 @@ mod tests {
         #[test]
         #[cfg_attr(not(feature = "vault"), ignore = "vault")]
         fn a_pass_the_allowance_defers_reports_when_it_resumes() {
-            use crate::governor::{Allowance, Budget, Intent, SYNC_ALLOWANCE};
+            use crate::net::governor::{Allowance, Budget, Intent, SYNC_ALLOWANCE};
             fn noon() -> chrono::DateTime<chrono::Utc> {
                 chrono::DateTime::parse_from_rfc3339("2026-10-20T12:00:00Z")
                     .expect("fixed time")
@@ -2826,7 +2910,7 @@ mod tests {
             let _serial = serial_global_state();
             connectivity::reset();
             let _tmp = engine_with(&["i1"]);
-            crate::objects::clear_test_credentials();
+            crate::net::sync::clear_test_credentials();
 
             connectivity::set_online(false);
             assert_eq!(start_stream_backfill(), FfiStartOutcome::Offline);

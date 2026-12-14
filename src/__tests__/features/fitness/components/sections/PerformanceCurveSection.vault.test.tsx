@@ -87,7 +87,6 @@ jest.mock('@/features/stats', () =>
       usePaceCurve: () => ({ data: { distances: [] }, isLoading: false, isError: false }),
       PowerCurveChart: () => null,
       PaceCurveChart: () => null,
-      SwimPaceCurveChart: () => null,
       CurveFreshnessLine: () => null,
       curveFreshness: () => null,
     }),
@@ -97,8 +96,9 @@ jest.mock('@/features/stats', () =>
         usePowerCurve: () => ({ data: { secs: [5, 60] }, isLoading: false, isError: false }),
         usePaceCurve: () => ({ data: { distances: [1000] }, isLoading: false, isError: false }),
         PowerCurveChart: () => <View testID="power-curve-chart" />,
-        PaceCurveChart: () => <View testID="pace-curve-chart" />,
-        SwimPaceCurveChart: () => <View testID="swim-curve-chart" />,
+        PaceCurveChart: ({ sport }: { sport?: string }) => (
+          <View testID={sport === 'Swim' ? 'swim-curve-chart' : 'pace-curve-chart'} />
+        ),
         CurveFreshnessLine: () => null,
         curveFreshness: () => null,
       };

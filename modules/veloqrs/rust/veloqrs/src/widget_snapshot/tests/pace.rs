@@ -3,6 +3,7 @@
 //! is the check on the rule.
 
 use super::super::*;
+use crate::units::{sport_pace_parts, sport_pace_text};
 
 #[derive(serde::Deserialize)]
 struct Case {

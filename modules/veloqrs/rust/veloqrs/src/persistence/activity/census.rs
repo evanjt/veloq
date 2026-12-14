@@ -361,7 +361,9 @@ impl PersistentEngine {
             let mut forget = tx.prepare("DELETE FROM job_attempts WHERE key = ?1")?;
             for (id, _) in &reopened {
                 clear.execute(params![athlete_id, id])?;
-                forget.execute(params![crate::objects::tracks::track_key(id).as_str()])?;
+                forget.execute(params![
+                    crate::net::tracks::attempts::track_key(id).as_str()
+                ])?;
             }
         }
         tx.commit()?;

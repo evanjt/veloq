@@ -1,7 +1,6 @@
 //! Screen reads for the engine family.
 
 use super::pooled;
-use log::warn;
 
 impl crate::persistence::PersistentEngine {
     /// This engine's connection, after dropping what the pooled reads
@@ -215,25 +214,16 @@ impl crate::persistence::PersistentEngine {
     ///
     /// Launch took five round trips through the binding for this, and every one
     /// of them is a place a sync page write can hold first paint behind the
-    /// write lock. The writes go first, so the stats come back from a library
-    /// already carrying them.
+    /// write lock. The write goes first, so the stats come back from a library
+    /// already carrying it.
     ///
-    /// `athlete_id` is the signed-in athlete, or `None` when launch has no
-    /// credentials: the stored value is what the backup's cross-athlete guard
-    /// reads, so it is left alone rather than blanked.
     /// `heatmap_tiles_path` is the path when the athlete has heatmap tiles on
     /// and `None` when they do not, and the engine's copy goes with a clear or
     /// a reopen, which is why launch sets it every time.
     pub fn launch_data(
         &mut self,
-        athlete_id: Option<String>,
         heatmap_tiles_path: Option<String>,
     ) -> Result<crate::persistence::PersistentEngineStats, crate::error::VeloqError> {
-        if let Some(id) = athlete_id.as_deref()
-            && let Err(e) = self.set_setting(crate::persistence::settings_keys::ATHLETE_ID, id)
-        {
-            warn!("[launch] Could not store the athlete id: {}", e);
-        }
         match heatmap_tiles_path {
             Some(path) => self.set_heatmap_tiles_path(path),
             None => self.clear_heatmap_tiles_path(),
@@ -271,7 +261,7 @@ impl crate::persistence::PersistentEngine {
     pub fn best_efforts_data(
         &self,
         days: i64,
-        clock: crate::widget_snapshot::Clock,
+        clock: crate::clock::Clock,
     ) -> rusqlite::Result<crate::FfiBestEffortsData> {
         pooled::best_efforts_data(self.cold_connection(), days, clock)
     }
@@ -280,7 +270,7 @@ impl crate::persistence::PersistentEngine {
     /// sync job does once it has stored curves.
     pub(crate) fn refresh_best_efforts_seen(
         &self,
-        clock: crate::widget_snapshot::Clock,
+        clock: crate::clock::Clock,
     ) -> rusqlite::Result<()> {
         crate::persistence::fitness::bests_seen::refresh(&self.db, clock)
     }

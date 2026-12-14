@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::sql::{has_column, table_exists};
-use super::tables::{BackupScope, Scoping, record_rows_of, scoping_of};
+use super::tables::{BackupScope, Scoping, record_columns_of, record_rows_of, scoping_of};
 use super::{PersistentEngine, codec};
 
 pub(crate) const RECORD_VERSION: u32 = 1;
@@ -99,6 +99,13 @@ pub(crate) struct RecordPayload {
     /// destination that leaves nothing out, names none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) left_out: Vec<String>,
+    /// The rows of the library-wide mirror tables of the activity scope (the
+    /// planned workouts, the curves, the pace model and the census), each value
+    /// typed as SQLite stored it. Only the activity object carries them, and
+    /// they are placed after the rides rather than by the record restore. A
+    /// record, or an object written before this field, carries none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) library_rows: Vec<super::seal::table_rows::TableRows>,
     /// The detected sections the library showed and the changes pending
     /// behind them, keyed by ground. A restore onto a library with no
     /// sections of its own seeds its section registry from it, so the
@@ -814,8 +821,8 @@ const DEVICE_SETTINGS: &[&str] = &[
     "veloq-upload-permission",
     super::settings_keys::SYNC_LAST_SUCCESS_AT,
     super::settings_keys::HELD_BACK_IN_LAST_DOWNLOAD,
-    crate::objects::sync::OLDEST_ACTIVITY_DATE_KEY,
-    crate::objects::sync::ACTIVITY_YEAR_COUNTS_KEY,
+    crate::net::sync::OLDEST_ACTIVITY_DATE_KEY,
+    crate::net::sync::ACTIVITY_YEAR_COUNTS_KEY,
     "veloq-terrain-override-cleanup-done",
     "veloq-whats-new-seen",
     "veloq-support-store",
@@ -1003,32 +1010,49 @@ pub(crate) fn collect_record_payload(db: &Connection) -> Result<RecordPayload, S
 /// activity object beside the packs ([`collect_activity_payload`]), and the
 /// body figures in the wellness object.
 ///
-/// A table the declaration divides by column travels whole here, since a
-/// restore places a recording's row in one piece.
+/// A table the declaration divides by column keeps its row here with the
+/// metadata columns, and the activity columns go to the activity object.
 pub(crate) fn collect_record_payload_for(
     db: &Connection,
     scope: RecordScope,
 ) -> Result<RecordPayload, String> {
-    collect_rows_of(
+    let mut payload = collect_rows_of(
         db,
         &record_rows_of(BackupScope::Metadata),
         Some(BackupScope::Metadata),
         scope,
-    )
+    )?;
+    for row in &mut payload.entries {
+        if let Some(Scoping::Columns { parts, .. }) = scoping_of(&row.table) {
+            for (part, columns) in *parts {
+                if *part == BackupScope::Activity {
+                    for column in *columns {
+                        row.values.remove(*column);
+                    }
+                }
+            }
+        }
+    }
+    Ok(payload)
 }
 
 /// The rows of the activity scope among the tables a record names, as the
 /// activity object a pack run seals carries them: the recorded strength
-/// sessions and what hangs off them. A table divided by column is left to the
-/// record, which carries it whole.
+/// sessions and what hangs off them, and for a table divided by column the
+/// row's keys with the activity columns alone.
 pub(crate) fn collect_activity_payload(db: &Connection) -> Result<RecordPayload, String> {
-    let tables: Vec<(&'static str, String)> = record_rows_of(BackupScope::Activity)
-        .into_iter()
-        .filter(|(table, _)| !matches!(scoping_of(table), Some(Scoping::Columns { .. })))
-        .collect();
-    let mut payload =
-        collect_rows_of(db, &tables, Some(BackupScope::Activity), RecordScope::Whole)?;
+    let mut payload = collect_rows_of(
+        db,
+        &record_rows_of(BackupScope::Activity),
+        Some(BackupScope::Activity),
+        RecordScope::Whole,
+    )?;
     payload.shown_sections = None;
+    for row in &mut payload.entries {
+        if let Some(columns) = record_columns_of(&row.table, BackupScope::Activity) {
+            row.values.retain(|key, _| columns.contains(&key.as_str()));
+        }
+    }
     Ok(payload)
 }
 
@@ -1167,6 +1191,7 @@ fn collect_rows_of(
         written_at: Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
         left_out,
         shown_sections: super::sections::shown_sections_for_backup(db),
+        library_rows: Vec::new(),
     })
 }
 
@@ -2883,7 +2908,7 @@ mod tests {
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn test_record_backup_leaves_this_library_sync_and_prompt_state_behind() {
-        use crate::objects::sync::{ACTIVITY_YEAR_COUNTS_KEY, OLDEST_ACTIVITY_DATE_KEY};
+        use crate::net::sync::{ACTIVITY_YEAR_COUNTS_KEY, OLDEST_ACTIVITY_DATE_KEY};
         use crate::persistence::settings_keys::SYNC_LAST_SUCCESS_AT;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("synced.db");
@@ -3250,6 +3275,7 @@ mod tests {
             written_at: None,
             left_out: Vec::new(),
             shown_sections: None,
+            library_rows: Vec::new(),
         };
         write_record_zip(&payload, path.to_str().unwrap()).unwrap();
         let read = read_record_zip(path.to_str().unwrap()).unwrap();
@@ -3391,6 +3417,7 @@ mod tests {
             written_at: None,
             left_out: Vec::new(),
             shown_sections: None,
+            library_rows: Vec::new(),
         };
         engine.restore_record_payload(payload).unwrap();
         let restored = Connection::open(&target).unwrap();
@@ -3424,6 +3451,7 @@ mod tests {
             written_at: None,
             left_out: Vec::new(),
             shown_sections: None,
+            library_rows: Vec::new(),
         };
         assert!(write_record_zip(&payload, path.to_str().unwrap()).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"prior");

@@ -9,12 +9,15 @@
  * store, and a damaged record is dropped rather than thrown.
  */
 
+import { readFileSync } from 'fs';
+import path from 'path';
 import zlib from 'zlib';
 
 import { copyKey, openCopy, type Copy } from '../../../web/connect/copy';
 import type { CopyStore, SealedRecord } from '../../../web/connect/copyStore';
 import { screenAsk } from '../../../web/connect/fitness';
-import { feedPageAsk, PAGE_PROTOCOL, wireOf } from '../../../web/connect/link';
+import { PAGE_PROTOCOL, resultDigest, wireOf } from '../../../web/connect/link';
+import { feedPageAsk } from '../../../web/connect/feedReads';
 import { createClient, type Channel } from '../../../web/connect/client';
 import { QueryClient, type Transport } from '../../../web/connect/query';
 import * as copyModule from '../../../web/connect/copy';
@@ -66,9 +69,12 @@ function recordText(record: SealedRecord): string {
   );
 }
 
-const hex = (bytes: ArrayBuffer) => Buffer.from(bytes).toString('hex');
-const sha256 = async (text: string) =>
-  hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+const vectors = JSON.parse(
+  readFileSync(
+    path.join(__dirname, '../../../modules/veloqrs/rust/veloqrs/examples/link/vectors.json'),
+    'utf8'
+  )
+) as { inputs: { resultText: string }; outputs: { resultDigest: string } };
 
 async function settle(condition: () => boolean) {
   const until = Date.now() + 2_000;
@@ -347,7 +353,7 @@ describe('the phone answer replaces a held one', () => {
     await idle();
     const held = await copy.read('feed.page', FEED_ASK);
     expect(held?.data).toEqual(fresh);
-    expect(held?.digest).toBe(await sha256(JSON.stringify(fresh)));
+    expect(held?.digest).toBe(await resultDigest(JSON.stringify(fresh)));
     stop();
   });
 
@@ -362,7 +368,7 @@ describe('the phone answer replaces a held one', () => {
     const client = createClient(channel);
     client.speak(PAGE_PROTOCOL);
     const asked = client.ask('feed.page', FEED_ASK);
-    const resultText = '{"cards":[{"distance":1.0,"id":"i104","name":"Tidal flats"}],"total":1}';
+    const resultText = vectors.inputs.resultText;
     const envelope = new TextEncoder().encode(`{"id":1,"result":${resultText}}`);
     const gzipped = new Uint8Array(zlib.gzipSync(envelope));
     const frame = new Uint8Array(10 + gzipped.length);
@@ -384,7 +390,7 @@ describe('the phone answer replaces a held one', () => {
     await copy.write('feed.page', FEED_ASK, result, wire);
     const held = await copy.read('feed.page', FEED_ASK);
     expect(held?.data).toEqual(JSON.parse(resultText));
-    expect(held?.digest).toBe(await sha256(resultText));
+    expect(held?.digest).toBe(vectors.outputs.resultDigest);
   });
 
   it('writes an optimistic update through and puts the held answer back when refused', async () => {

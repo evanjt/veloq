@@ -16,8 +16,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use veloqrs::governor::AuthMethod;
-use veloqrs::governor::Lane;
+use veloqrs::net::governor::AuthMethod;
+use veloqrs::net::governor::Lane;
 use veloqrs::net::transport::Transport;
 
 /// Answers `{}` to every request on a connection and keeps it open, which is

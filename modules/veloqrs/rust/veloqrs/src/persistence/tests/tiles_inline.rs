@@ -12,18 +12,21 @@ fn two_towns() -> (Vec<(String, Bounds)>, LoadedTracksById) {
                 .collect();
             let id = format!("{town}{i}");
             activities.push((id.clone(), Bounds::from_points(&track).unwrap()));
-            tracks.insert(id, Arc::new(tiles::ProjectedTrack::new(&track)));
+            tracks.insert(
+                id,
+                Arc::new(crate::heatmap::raster::ProjectedTrack::new(&track)),
+            );
         }
     }
     (activities, tracks)
 }
 
-fn ground_of(track: &[GpsPoint], config: &tiles::HeatmapConfig) -> SweptGround {
+fn ground_of(track: &[GpsPoint], config: &crate::heatmap::raster::HeatmapConfig) -> SweptGround {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().to_string_lossy().into_owned();
     mark_tiles_swept(
         &path,
-        &tiles::track_spans(track, config.min_zoom, config.max_zoom),
+        &crate::heatmap::raster::track_spans(track, config.min_zoom, config.max_zoom),
     );
     SweptGround::read(dir.path()).expect("the sweep left a record")
 }
@@ -105,9 +108,9 @@ fn the_load_holds_one_chunk_of_decoded_points_at_a_time() {
     .unwrap();
     activities.insert(4, ("broken".into(), activities[3].1));
 
-    tiles::work::take_peak_decoded();
+    crate::heatmap::raster::work::take_peak_decoded();
     let loaded = load_tracks_in_chunks(&conn, &activities, 3).expect("the engine is not suspended");
-    let peak = tiles::work::take_peak_decoded();
+    let peak = crate::heatmap::raster::work::take_peak_decoded();
 
     let largest_chunk = activities
         .chunks(3)
@@ -130,7 +133,7 @@ fn the_load_holds_one_chunk_of_decoded_points_at_a_time() {
     assert_eq!(loaded.corrupt[0].0, "broken");
     assert_eq!(loaded.tracks.len(), stored.len());
     for (id, points) in &stored {
-        let want = tiles::ProjectedTrack::new(points);
+        let want = crate::heatmap::raster::ProjectedTrack::new(points);
         for z in [1, 9, 17] {
             assert_eq!(
                 loaded.tracks[id].tiles_along(z),
@@ -155,15 +158,18 @@ fn a_pass_after_one_sweep_plans_only_the_swept_ground() {
         .map(|k| GpsPoint::new(46.2305, 7.35 + f64::from(k) * 0.001))
         .collect();
     activities.push(("a-new".into(), Bounds::from_points(&added).unwrap()));
-    tracks.insert("a-new".into(), Arc::new(tiles::ProjectedTrack::new(&added)));
-    let config = tiles::HeatmapConfig::default();
+    tracks.insert(
+        "a-new".into(),
+        Arc::new(crate::heatmap::raster::ProjectedTrack::new(&added)),
+    );
+    let config = crate::heatmap::raster::HeatmapConfig::default();
     let ground = ground_of(&added, &config);
 
     let (cold, cold_sweeps) = plan_tiles(&activities, &tracks, &config, None);
     let (planned, sweeps) = plan_tiles(&activities, &tracks, &config, Some(&ground));
 
     assert_eq!(cold_sweeps, 41 * usize::from(config.pass_max_zoom));
-    let high = tiles::HeatmapConfig {
+    let high = crate::heatmap::raster::HeatmapConfig {
         min_zoom: 12,
         pass_max_zoom: 17,
         max_zoom: 17,
@@ -203,13 +209,13 @@ fn a_pass_after_one_sweep_plans_only_the_swept_ground() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_removed_box_is_planned_as_its_whole_range() {
     let (activities, tracks) = two_towns();
-    let config = tiles::HeatmapConfig::default();
+    let config = crate::heatmap::raster::HeatmapConfig::default();
     let removed = &activities[0].1;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().to_string_lossy().into_owned();
     mark_tiles_swept(
         &path,
-        &tiles::bounds_spans(
+        &crate::heatmap::raster::bounds_spans(
             removed.min_lat,
             removed.max_lat,
             removed.min_lng,
@@ -245,7 +251,7 @@ fn the_swept_record_only_stands_while_every_mark_was_a_sweep() {
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path();
     let path = base.to_string_lossy().into_owned();
-    let one = [tiles::TileSpan::tile(10, 1, 2)];
+    let one = [crate::heatmap::raster::TileSpan::tile(10, 1, 2)];
 
     write_dirty_marker(base);
     mark_tiles_swept(&path, &one);
@@ -261,7 +267,7 @@ fn the_swept_record_only_stands_while_every_mark_was_a_sweep() {
     let (token, ground) = read_dirty_state(base);
     assert!(ground.unwrap().holds(10, 1, 2));
 
-    mark_tiles_swept(&path, &[tiles::TileSpan::tile(10, 3, 4)]);
+    mark_tiles_swept(&path, &[crate::heatmap::raster::TileSpan::tile(10, 3, 4)]);
     clear_dirty_marker(&path, token);
     let (_, ground) = read_dirty_state(base);
     let ground = ground.expect("a sweep during the pass lost the record");
@@ -289,8 +295,8 @@ fn the_viewport_is_drawn_before_the_rest_of_the_sweep() {
     let here = |z: u8| {
         (
             z,
-            crate::tiles::lon_to_tile_x(lon, z).floor() as u32,
-            crate::tiles::lat_to_tile_y(lat, z).floor() as u32,
+            crate::heatmap::raster::lon_to_tile_x(lon, z).floor() as u32,
+            crate::heatmap::raster::lat_to_tile_y(lat, z).floor() as u32,
         )
     };
     let priority = Some((lat, lon, zoom));
@@ -317,16 +323,16 @@ fn the_rest_of_the_screen_is_drawn_before_lower_zooms_elsewhere() {
     let (lat, lon, zoom) = (46.233, 7.36, 14u8);
     let centre = (
         zoom,
-        crate::tiles::lon_to_tile_x(lon, zoom).floor() as u32,
-        crate::tiles::lat_to_tile_y(lat, zoom).floor() as u32,
+        crate::heatmap::raster::lon_to_tile_x(lon, zoom).floor() as u32,
+        crate::heatmap::raster::lat_to_tile_y(lat, zoom).floor() as u32,
     );
     let beside = (zoom, centre.1 + 2, centre.2);
     let below = (zoom, centre.1, centre.2 + 2);
     // Geneva at z10, a whole tile column and more from Sion.
     let low_elsewhere = (
         10u8,
-        crate::tiles::lon_to_tile_x(6.14, 10).floor() as u32,
-        crate::tiles::lat_to_tile_y(46.20, 10).floor() as u32,
+        crate::heatmap::raster::lon_to_tile_x(6.14, 10).floor() as u32,
+        crate::heatmap::raster::lat_to_tile_y(46.20, 10).floor() as u32,
     );
     let priority = Some((lat, lon, zoom));
     let mut pending = [low_elsewhere, beside, (1, 0, 0), below, centre];
@@ -404,8 +410,8 @@ fn a_camera_deeper_than_the_pass_puts_the_deepest_drawn_zoom_first() {
     let here = |z: u8| {
         (
             z,
-            crate::tiles::lon_to_tile_x(lon, z).floor() as u32,
-            crate::tiles::lat_to_tile_y(lat, z).floor() as u32,
+            crate::heatmap::raster::lon_to_tile_x(lon, z).floor() as u32,
+            crate::heatmap::raster::lat_to_tile_y(lat, z).floor() as u32,
         )
     };
     let priority = Some((lat, lon, 16));
@@ -434,8 +440,8 @@ fn the_sort_puts_the_viewports_tiles_at_the_front() {
     let tile = |z: u8| {
         (
             z,
-            crate::tiles::lon_to_tile_x(lon, z).floor() as u32,
-            crate::tiles::lat_to_tile_y(lat, z).floor() as u32,
+            crate::heatmap::raster::lon_to_tile_x(lon, z).floor() as u32,
+            crate::heatmap::raster::lat_to_tile_y(lat, z).floor() as u32,
         )
     };
     let priority = Some((lat, lon, 14));
@@ -564,8 +570,8 @@ fn a_wipe_reports_a_failed_dirty_mark_after_removing_tiles() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let blocked = tmp.path().join("blocked");
     let healthy = tmp.path().join("healthy");
-    tiles::save_tile(&blocked, 12, 1, 1, b"old").expect("tile");
-    tiles::save_tile(&healthy, 12, 1, 1, b"old").expect("tile");
+    crate::heatmap::raster::save_tile(&blocked, 12, 1, 1, b"old").expect("tile");
+    crate::heatmap::raster::save_tile(&healthy, 12, 1, 1, b"old").expect("tile");
     symlink("missing/marker", blocked.join(DIRTY_MARKER)).expect("block marker write");
 
     let outcome = wipe_tile_sets(&[blocked.clone(), healthy.clone()]);
@@ -595,7 +601,7 @@ fn a_wipe_reports_failed_path_inspection_and_attempts_other_sets() {
     let looping = tmp.path().join("looping");
     let healthy = tmp.path().join("healthy");
     symlink("looping", &looping).expect("looping path");
-    tiles::save_tile(&healthy, 12, 1, 1, b"old").expect("tile");
+    crate::heatmap::raster::save_tile(&healthy, 12, 1, 1, b"old").expect("tile");
 
     let outcome = wipe_tile_sets(&[looping, healthy.clone()]);
 
@@ -745,7 +751,7 @@ mod one_pass_at_a_time {
         let _tmp = crate::test_globals::init_global_engine("tiles.db");
         let tmp = tempfile::tempdir().expect("tempdir");
         let dir = tmp.path().join("tiles");
-        tiles::save_tile(&dir, 12, 1, 1, b"old").expect("old tile");
+        crate::heatmap::raster::save_tile(&dir, 12, 1, 1, b"old").expect("old tile");
         let mut slipped = None;
 
         wipe_tile_sets_within_after_stop(
@@ -755,7 +761,7 @@ mod one_pass_at_a_time {
         )
         .expect("wipe");
         if slipped.is_some() {
-            tiles::save_tile(&dir, 12, 1, 1, b"old").expect("late tile");
+            crate::heatmap::raster::save_tile(&dir, 12, 1, 1, b"old").expect("late tile");
         }
 
         assert!(
@@ -874,7 +880,7 @@ mod one_pass_at_a_time {
         let _tmp = crate::test_globals::init_global_engine("tiles.db");
         let tmp = tempfile::TempDir::new().expect("tempdir");
         let dir = tmp.path().join("tiles");
-        tiles::save_tile(&dir, 12, 1, 1, b"heat").expect("tile written");
+        crate::heatmap::raster::save_tile(&dir, 12, 1, 1, b"heat").expect("tile written");
         let held = claim_pass(&crate::persistence::CancelToken::new()).expect("the slot was free");
 
         let outcome = wipe_tile_sets_within(std::slice::from_ref(&dir), Duration::from_millis(20));

@@ -6,6 +6,7 @@ import { getEngine } from '@/shared/native/engine';
 import type { FrequentSection } from '@/types';
 import { stubHardwareBack, type HardwareBack } from '@/__tests__/__shared__/hardwareBack';
 import { submitSectionCreation } from '@/features/maps/lib/submitSectionCreation';
+import { latLngsFromFlat, placeablePoints } from '@/shared/geo/polyline';
 import * as haptics from '@/shared/ui/haptics';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -354,7 +355,7 @@ describe('sectionCreationHaptics', () => {
   });
 
   describe('submitSectionCreation', () => {
-    const selected = { polyline: [], startIndex: 2, endIndex: 9, distanceMeters: 800 };
+    const selected = { startIndex: 2, endIndex: 9 };
     const activity = { id: 'a1', sportType: 'Ride' };
 
     function setup(createSection: jest.Mock) {
@@ -514,6 +515,53 @@ describe('sectionCreationSnap', () => {
     });
   });
 
+  describe('useSectionCreation on a stream with unplaceable pairs', () => {
+    beforeAll(() => {
+      useVariant('veloqrs', 1);
+      useVariant('@/shared/native/engine', 1);
+      useVariant('react-i18next', 1);
+      useVariant('@tanstack/react-query', 1);
+    });
+
+    /**
+     * Scenario: the stream of an activity holds a NaN pair at decoder index 2 and a latitude of
+     * 91 at index 4. The map draws only the placeable points, so an athlete taps the vertex at
+     * decoder index 3 and the one at index 6.
+     * Expected behaviour: the section's indices are positions in the placeable track, so the
+     * start is 2 and the end is 4, and the confirmed section carries those same indices.
+     */
+    it('sends the indices of the placeable track, not the decoder index', async () => {
+      const onSectionCreated = jest.fn();
+      const streamPairs = [0, 1, 2, 3, 4, 5, 6].flatMap((i) => {
+        if (i === 2) return [NaN, NaN];
+        if (i === 4) return [91, at(i * SPACING_M, 0).longitude];
+        const point = at(i * SPACING_M, 0);
+        return [point.latitude, point.longitude];
+      });
+      const validCoordinates = placeablePoints(latLngsFromFlat(streamPairs));
+      const { result } = renderHook(() =>
+        useSectionCreation({
+          creationMode: true,
+          externalCreationState: undefined,
+          validCoordinates,
+          onSectionCreated,
+        })
+      );
+
+      await tap(result, at(3 * SPACING_M, 0));
+      await tap(result, at(6 * SPACING_M, 0));
+
+      expect(result.current.startIndex).toBe(2);
+      expect(result.current.endIndex).toBe(4);
+
+      await act(() => {
+        result.current.handleCreationConfirm();
+      });
+
+      expect(onSectionCreated).toHaveBeenCalledWith({ startIndex: 2, endIndex: 4 });
+    });
+  });
+
   describe('useSectionCreation end tap on the start', () => {
     it('stays at selecting the end when the end tap lands on the start vertex', async () => {
       const { result } = await renderCreationSectionCreationSnap(outbound);
@@ -537,6 +585,29 @@ describe('sectionCreationSnap', () => {
       expect(result.current.creationState).toBe('complete');
       expect(result.current.startIndex).toBe(20);
       expect(result.current.endIndex).toBe(40);
+    });
+  });
+
+  describe('useSectionCreation confirm', () => {
+    it('hands the chosen indices on and nothing else, then clears the picks', async () => {
+      const onSectionCreated = jest.fn();
+      const { result } = await renderHook(() =>
+        useSectionCreation({
+          creationMode: true,
+          externalCreationState: undefined,
+          validCoordinates: outbound,
+          onSectionCreated,
+        })
+      );
+
+      await tap(result, at(20 * SPACING_M, 0));
+      await tap(result, at(40 * SPACING_M, 0));
+      await act(() => result.current.handleCreationConfirm());
+
+      expect(onSectionCreated).toHaveBeenCalledTimes(1);
+      expect(onSectionCreated).toHaveBeenCalledWith({ startIndex: 20, endIndex: 40 });
+      expect(result.current.startIndex).toBeNull();
+      expect(result.current.creationState).toBe('selectingStart');
     });
   });
 });

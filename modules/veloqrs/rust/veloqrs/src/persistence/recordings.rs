@@ -48,19 +48,17 @@ pub struct FfiRecordingEntry {
     /// Milliseconds since the epoch, when the recording was saved.
     /// Unit: epoch_millisecond.
     pub created_at: f64,
+    /// The engine's one summary of the ride's uploads: the least settled state
+    /// among them, `localOnly` when there is none. On a read made for the
+    /// upload processor it is the state of the intervals.icu upload alone.
     pub upload_status: String,
     /// Unit: count.
     pub retry_count: u32,
     /// Unit: epoch_millisecond.
     pub last_attempt_at: Option<f64>,
     pub last_error: Option<String>,
-    pub intervals_activity_id: Option<String>,
     /// The engine key the recording was written under at save time.
     pub engine_activity_id: Option<String>,
-    /// Whether the engine row has taken the id intervals.icu gave the upload.
-    /// False on a ride uploaded while the engine was closed, which is the case
-    /// the reconcile sweep exists to replay.
-    pub engine_reconciled: bool,
     /// The intervals.icu account the recording is queued to upload to, `None`
     /// when none was connected at save. The library lists every row whatever
     /// this holds; an unstamped entry is held from automatic upload and goes
@@ -73,9 +71,96 @@ pub struct FfiRecordingEntry {
     /// when the slider was never moved.
     /// Unit: point.
     pub rpe: Option<u32>,
-    /// Whether intervals.icu has the effort. It goes up after the upload, so a
-    /// failed update is retried from here without sending the file again.
-    pub rpe_sent: bool,
+    /// Every upload of the recording's ride, one per target and account, read
+    /// from `ride_uploads`. A write of an entry takes the reference, link and
+    /// effort of the one to intervals.icu under its athlete from here.
+    #[serde(default)]
+    pub uploads: Vec<FfiRideUpload>,
+}
+
+/// One upload of a recording's ride to one target under one account, as the
+/// library lists it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiRideUpload {
+    /// The kind word of the target the ride is owed to.
+    pub target: String,
+    /// The account the upload goes to, empty for one under none.
+    pub account_ref: String,
+    /// Where the upload has got, one of the upload state words.
+    pub state: String,
+    /// What the target calls the ride, once it has answered with one.
+    pub upstream_ref: Option<String>,
+    /// Unit: count.
+    pub attempts: u32,
+    /// Unit: epoch_millisecond.
+    pub last_attempt_at: Option<f64>,
+    pub last_error: Option<String>,
+    /// The ride's own row has taken `upstream_ref`.
+    pub linked: bool,
+    /// The target has the effort the athlete set.
+    pub effort_sent: bool,
+}
+
+impl From<&RideUpload> for FfiRideUpload {
+    fn from(upload: &RideUpload) -> Self {
+        Self {
+            target: upload.target.clone(),
+            account_ref: upload.account_ref.clone(),
+            state: upload.state.clone(),
+            upstream_ref: upload.upstream_ref.clone(),
+            attempts: upload.attempts,
+            last_attempt_at: upload.last_attempt_at.map(|at| at as f64),
+            last_error: upload.last_error.clone(),
+            linked: upload.linked,
+            effort_sent: upload.effort_sent,
+        }
+    }
+}
+
+impl FfiRecordingEntry {
+    /// The upload to intervals.icu under the account the entry is read for,
+    /// which is what an entry read for the upload processor carries.
+    pub fn intervals_upload(&self) -> Option<&FfiRideUpload> {
+        let account = self.athlete_id.as_deref().unwrap_or_default();
+        self.uploads
+            .iter()
+            .find(|u| u.target == INTERVALS && u.account_ref == account)
+    }
+
+    /// The entry with its intervals.icu upload holding the reference the target
+    /// gave it, as a recording read back from a library that has landed it.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn landed(mut self, upstream_ref: &str, linked: bool) -> Self {
+        self.uploads.push(FfiRideUpload {
+            target: INTERVALS.to_string(),
+            account_ref: self.athlete_id.clone().unwrap_or_default(),
+            state: self.upload_status.clone(),
+            upstream_ref: Some(upstream_ref.to_string()),
+            attempts: self.retry_count,
+            last_attempt_at: self.last_attempt_at,
+            last_error: self.last_error.clone(),
+            linked,
+            effort_sent: false,
+        });
+        self
+    }
+
+    /// The reference intervals.icu gave the upload.
+    pub fn intervals_ref(&self) -> Option<&str> {
+        self.intervals_upload()?.upstream_ref.as_deref()
+    }
+
+    /// Whether intervals.icu has the effort.
+    pub fn effort_sent(&self) -> bool {
+        self.intervals_upload().is_some_and(|u| u.effort_sent)
+    }
+
+    /// Whether the ride's own row has taken the reference.
+    pub fn linked(&self) -> bool {
+        self.intervals_upload().is_some_and(|u| u.linked)
+    }
 }
 
 /// The `source` a phone recording's original is kept under.
@@ -152,16 +237,64 @@ pub(crate) fn ride_key_sql(alias: &str) -> String {
     format!("COALESCE({alias}.engine_activity_id, 'local-recording-' || {alias}.id)")
 }
 
-/// The recording `r` joined to the `ride_uploads` row `u` of its ride's
-/// upload to intervals.icu, preferring the row under the recording's own
-/// athlete. A recording with no row reads as `localOnly` with nothing sent.
+/// The alias of the upload row a ride owed with no recording is listed from.
+const OWED_RIDE: &str = "o";
+
+/// The rows the library lists: every recording, and each ride owed an upload
+/// to intervals.icu that no recording names, read from the ride's body.
+///
+/// A ride the phone did not record is owed through its `ride_uploads` row
+/// alone: a live Garmin holder, a body and an upload the target has not read
+/// back. Its bytes are its kept original, so it reads as kind `garmin`, with
+/// the file name its staged copy takes. It stops being listed once the target
+/// has confirmed the upload.
+fn listed_rows() -> String {
+    format!(
+        "(SELECT id, kind, fit_path, streams_path, activity_type, name, start_time,
+                 duration_seconds, distance_meters, elevation_gain, avg_heartrate,
+                 paired_event_id, created_at, engine_activity_id, athlete_id, notes, rpe
+          FROM recordings
+          UNION ALL
+          SELECT {OWED_RIDE}.activity_id, 'garmin',
+                 '{dir}/' || {OWED_RIDE}.activity_id || '.fit', NULL,
+                 COALESCE(json_extract(b.raw, '$.type'), ''),
+                 COALESCE(json_extract(b.raw, '$.name'), ''),
+                 b.date * 1000.0,
+                 COALESCE(json_extract(b.raw, '$.elapsed_time'),
+                          json_extract(b.raw, '$.moving_time'), 0),
+                 COALESCE(json_extract(b.raw, '$.distance'), 0.0),
+                 json_extract(b.raw, '$.total_elevation_gain'),
+                 json_extract(b.raw, '$.average_heartrate'),
+                 NULL, b.date * 1000.0, {OWED_RIDE}.activity_id,
+                 NULLIF({OWED_RIDE}.account_ref, ''), NULL, NULL
+          FROM ride_uploads {OWED_RIDE}
+          JOIN activity_bodies b ON b.activity_id = {OWED_RIDE}.activity_id
+          WHERE {OWED_RIDE}.target = '{target}' AND {OWED_RIDE}.confirmed_at IS NULL
+            AND {OWED_RIDE}.rowid = (SELECT MIN(x.rowid) FROM ride_uploads x
+                                     WHERE x.activity_id = {OWED_RIDE}.activity_id
+                                       AND x.target = '{target}' AND x.confirmed_at IS NULL)
+            AND EXISTS (SELECT 1 FROM ride_sources g
+                        WHERE g.activity_id = {OWED_RIDE}.activity_id AND g.kind = 'garmin'
+                          AND g.gone_at IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM recordings n
+                            WHERE {named} = {OWED_RIDE}.activity_id))",
+        dir = crate::net::upload_recording::RECORDINGS_DIR,
+        target = INTERVALS,
+        named = ride_key_sql("n"),
+    )
+}
+
+/// The listed row `r` joined to the `ride_uploads` row `u` of its ride's
+/// upload to intervals.icu, preferring the row under the row's own athlete. A
+/// recording with no row reads as `localOnly` with nothing sent.
 fn from_recordings() -> String {
     format!(
-        "recordings r LEFT JOIN ride_uploads u ON u.rowid = (
+        "{rows} r LEFT JOIN ride_uploads u ON u.rowid = (
              SELECT x.rowid FROM ride_uploads x
              WHERE x.activity_id = {key} AND x.target = '{target}'
              ORDER BY x.account_ref = COALESCE(r.athlete_id, '') DESC, x.account_ref
              LIMIT 1)",
+        rows = listed_rows(),
         key = ride_key_sql("r"),
         target = INTERVALS,
     )
@@ -173,9 +306,8 @@ fn entry_columns(athlete: &str) -> String {
         "r.id, r.kind, r.fit_path, r.streams_path, r.activity_type, r.name, r.start_time, \
          r.duration_seconds, r.distance_meters, r.elevation_gain, r.avg_heartrate, \
          r.paired_event_id, r.created_at, COALESCE(u.state, 'localOnly'), \
-         COALESCE(u.attempts, 0), u.last_attempt_at, u.last_error, u.upstream_ref, \
-         r.engine_activity_id, COALESCE(u.linked, 0), {athlete}, r.notes, r.rpe, \
-         COALESCE(u.effort_sent, 0), u.activity_id, u.account_ref"
+         COALESCE(u.attempts, 0), u.last_attempt_at, u.last_error, \
+         r.engine_activity_id, {athlete}, r.notes, r.rpe, u.activity_id, u.account_ref"
     )
 }
 
@@ -202,7 +334,7 @@ fn select_as_sent() -> String {
 /// among them: it is the ride's `ride_uploads` row.
 const RECORDING_COLUMNS: &str = "id, kind, fit_path, streams_path, activity_type, name, \
      start_time, duration_seconds, distance_meters, elevation_gain, avg_heartrate, \
-     paired_event_id, created_at, upload_status, engine_activity_id, athlete_id, notes, rpe";
+     paired_event_id, created_at, engine_activity_id, athlete_id, notes, rpe";
 
 fn row_to_entry(row: &Row) -> SqlResult<FfiRecordingEntry> {
     Ok(FfiRecordingEntry {
@@ -223,21 +355,19 @@ fn row_to_entry(row: &Row) -> SqlResult<FfiRecordingEntry> {
         retry_count: u32::try_from(row.get::<_, i64>(14)?).unwrap_or(u32::MAX),
         last_attempt_at: row.get(15)?,
         last_error: row.get(16)?,
-        intervals_activity_id: row.get(17)?,
-        engine_activity_id: row.get(18)?,
-        engine_reconciled: row.get::<_, i64>(19)? != 0,
-        athlete_id: row.get(20)?,
-        notes: row.get(21)?,
-        rpe: row.get(22)?,
-        rpe_sent: row.get::<_, i64>(23)? != 0,
+        engine_activity_id: row.get(17)?,
+        athlete_id: row.get(18)?,
+        notes: row.get(19)?,
+        rpe: row.get(20)?,
+        uploads: Vec::new(),
     })
 }
 
 /// The key of the upload row a recording read with `entry_columns` joined,
 /// none when it joined none.
 fn row_to_key(row: &Row) -> SqlResult<Option<UploadKey>> {
-    let activity_id: Option<String> = row.get(24)?;
-    let account_ref: Option<String> = row.get(25)?;
+    let activity_id: Option<String> = row.get(21)?;
+    let account_ref: Option<String> = row.get(22)?;
     Ok(activity_id.map(|activity_id| UploadKey {
         activity_id,
         target: INTERVALS.to_string(),
@@ -245,10 +375,42 @@ fn row_to_key(row: &Row) -> SqlResult<Option<UploadKey>> {
     }))
 }
 
+/// Give `entry` every upload of its ride. With `summarise`, its status is the
+/// engine's one summary of them, which is `localOnly` for a ride with none.
+fn attach_uploads(
+    conn: &Connection,
+    mut entry: FfiRecordingEntry,
+    summarise: bool,
+) -> SqlResult<FfiRecordingEntry> {
+    let ride = entry
+        .engine_activity_id
+        .clone()
+        .unwrap_or_else(|| provisional_activity_id(&entry.id));
+    let uploads = ride_uploads::of_ride(conn, &ride)?;
+    if summarise {
+        entry.upload_status = ride_uploads::summary_state(uploads.iter().map(|u| u.state.as_str()));
+    }
+    entry.uploads = uploads.iter().map(FfiRideUpload::from).collect();
+    Ok(entry)
+}
+
+fn attach_all(
+    conn: &Connection,
+    entries: Vec<FfiRecordingEntry>,
+    summarise: bool,
+) -> SqlResult<Vec<FfiRecordingEntry>> {
+    entries
+        .into_iter()
+        .map(|entry| attach_uploads(conn, entry, summarise))
+        .collect()
+}
+
 fn list_recordings_on(conn: &Connection) -> SqlResult<Vec<FfiRecordingEntry>> {
     let mut stmt = conn.prepare(&format!("{} ORDER BY r.created_at DESC", select_entries()))?;
-    let rows = stmt.query_map([], row_to_entry)?;
-    rows.collect()
+    let rows = stmt
+        .query_map([], row_to_entry)?
+        .collect::<SqlResult<Vec<_>>>()?;
+    attach_all(conn, rows, true)
 }
 
 /// The upload row a recording's ride is uploaded to intervals.icu through,
@@ -283,8 +445,9 @@ fn upload_key_of(conn: &Connection, id: &str) -> SqlResult<Option<UploadKey>> {
     Ok(Some(key))
 }
 
-/// The upload row a recording's entry was written with: its state, reference,
-/// retry state and flags, under the recording's athlete.
+/// The upload row a recording's entry was written with: its state and retry
+/// state, under the recording's athlete, with the reference, link and effort of
+/// the intervals.icu upload the entry names.
 fn upload_of_entry(entry: &FfiRecordingEntry) -> RideUpload {
     let key = UploadKey::new(
         entry
@@ -294,13 +457,14 @@ fn upload_of_entry(entry: &FfiRecordingEntry) -> RideUpload {
         INTERVALS,
         entry.athlete_id.as_deref().unwrap_or_default(),
     );
+    let held = entry.intervals_upload();
     RideUpload {
-        upstream_ref: entry.intervals_activity_id.clone(),
+        upstream_ref: held.and_then(|u| u.upstream_ref.clone()),
         attempts: entry.retry_count,
         last_attempt_at: entry.last_attempt_at.map(|at| at as i64),
         last_error: entry.last_error.clone(),
-        linked: entry.engine_reconciled,
-        effort_sent: entry.rpe_sent,
+        linked: held.is_some_and(|u| u.linked),
+        effort_sent: held.is_some_and(|u| u.effort_sent),
         ..RideUpload::new(&key, &entry.upload_status)
     }
 }
@@ -390,12 +554,10 @@ impl PersistentEngine {
         conn: &Connection,
         entry: &FfiRecordingEntry,
     ) -> SqlResult<bool> {
-        // `upload_status` is written only because the column refuses a NULL;
-        // nothing reads it.
         let changed = conn.execute(
             &format!(
                 "INSERT OR IGNORE INTO recordings ({RECORDING_COLUMNS}) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)"
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             ),
             params![
                 entry.id,
@@ -464,8 +626,10 @@ impl PersistentEngine {
         let mut stmt = self
             .db
             .prepare(&format!("{} ORDER BY r.created_at DESC", select_as_sent()))?;
-        let rows = stmt.query_map([], row_to_entry)?;
-        rows.collect()
+        let rows = stmt
+            .query_map([], row_to_entry)?
+            .collect::<SqlResult<Vec<_>>>()?;
+        attach_all(&self.db, rows, false)
     }
 
     /// One recording as its upload sends it: `athlete_id` names the account
@@ -477,7 +641,9 @@ impl PersistentEngine {
                 params![id],
                 row_to_entry,
             )
-            .optional()
+            .optional()?
+            .map(|entry| attach_uploads(&self.db, entry, false))
+            .transpose()
     }
 
     /// The ride's row has taken the id intervals.icu gave the upload, so the
@@ -578,13 +744,19 @@ impl PersistentEngine {
         let Some(ride) = self.get_recording(id)? else {
             return Ok(false);
         };
+        let Some(key) = upload_key_of(&self.db, id)? else {
+            return Ok(false);
+        };
+        let Some(upload) = ride_uploads::get(&self.db, &key)? else {
+            return Ok(false);
+        };
         let (Some(engine_id), Some(intervals_id)) = (
             ride.engine_activity_id.as_deref(),
-            ride.intervals_activity_id.as_deref(),
+            upload.upstream_ref.as_deref(),
         ) else {
             return Ok(false);
         };
-        if ride.engine_reconciled {
+        if upload.linked {
             return Ok(false);
         }
         if !self.record_upload(engine_id, intervals_id)? && self.holds_provisional_row(engine_id)? {
@@ -750,8 +922,8 @@ pub(crate) mod pooled {
     use rusqlite::{Connection, Result as SqlResult, params};
 
     use super::{
-        FfiRecordingEntry, eligible_at, list_recordings_on, retry_eligible, row_to_entry,
-        select_as_sent, select_entries,
+        FfiRecordingEntry, attach_uploads, eligible_at, list_recordings_on, retry_eligible,
+        row_to_entry, select_as_sent, select_entries,
     };
 
     /// Every recording, newest first.
@@ -774,7 +946,10 @@ pub(crate) mod pooled {
     pub(crate) fn recording(conn: &Connection, id: &str) -> SqlResult<Option<FfiRecordingEntry>> {
         let mut stmt = conn.prepare(&format!("{} WHERE r.id = ?1", select_entries()))?;
         let mut rows = stmt.query_map(params![id], row_to_entry)?;
-        rows.next().transpose()
+        rows.next()
+            .transpose()?
+            .map(|entry| attach_uploads(conn, entry, true))
+            .transpose()
     }
 
     /// The next recording due an automatic upload, respecting the backoff, as
@@ -792,7 +967,7 @@ pub(crate) mod pooled {
         for row in rows {
             let entry = row?;
             if retry_eligible(&entry, now) {
-                return Ok(Some(entry));
+                return attach_uploads(conn, entry, false).map(Some);
             }
         }
         Ok(None)
@@ -839,14 +1014,68 @@ mod tests {
             retry_count: 0,
             last_attempt_at: None,
             last_error: None,
-            intervals_activity_id: None,
             engine_activity_id: None,
-            engine_reconciled: false,
             athlete_id: Some("i296629".to_string()),
             notes: None,
             rpe: None,
-            rpe_sent: false,
+            uploads: Vec::new(),
         }
+    }
+
+    /// Scenario: a ride has a confirmed upload to intervals.icu and a failed
+    /// one to a second target.
+    /// Expected behaviour: the recording lists both uploads, and its summary
+    /// is the least settled of them, `failed`; a ride with no row reads
+    /// `localOnly` with no uploads.
+    #[test]
+    fn a_recording_lists_every_upload_of_its_ride_and_summarises_them() {
+        let (_dir, e) = engine();
+        e.insert_recording(&entry("r1", 1_000, "uploaded")).unwrap();
+        e.insert_recording(&entry("r2", 2_000, "uploaded")).unwrap();
+        e.db.execute(
+            "DELETE FROM ride_uploads WHERE activity_id = 'local-recording-r2'",
+            [],
+        )
+        .unwrap();
+        let key = UploadKey::new("local-recording-r1", INTERVALS, "i296629");
+        ride_uploads::confirm(&e.db, &key, 5).unwrap();
+        let second = UploadKey::new("local-recording-r1", "cloudbox", "acct-9");
+        ride_uploads::open(
+            &e.db,
+            &RideUpload {
+                attempts: 3,
+                last_error: Some("quota".into()),
+                ..RideUpload::new(&second, "failed")
+            },
+        )
+        .unwrap();
+
+        let read = e.get_recording("r1").unwrap().unwrap();
+        assert_eq!(read.upload_status, "failed");
+        let mut targets: Vec<_> = read
+            .uploads
+            .iter()
+            .map(|u| {
+                (
+                    u.target.as_str(),
+                    u.account_ref.as_str(),
+                    u.state.as_str(),
+                    u.attempts,
+                )
+            })
+            .collect();
+        targets.sort_unstable();
+        assert_eq!(
+            targets,
+            vec![
+                ("cloudbox", "acct-9", "failed", 3),
+                ("intervals", "i296629", "uploaded", 0)
+            ]
+        );
+        let listed = e.list_recordings().unwrap();
+        let bare = listed.iter().find(|r| r.id == "r2").unwrap();
+        assert_eq!(bare.upload_status, "localOnly");
+        assert!(bare.uploads.is_empty());
     }
 
     /// Scenario: the index carried a flag saying the engine row had taken the
@@ -860,19 +1089,14 @@ mod tests {
         let (_dir, e) = engine();
         e.insert_recording(&entry("r1", 1_000, "uploaded")).unwrap();
         assert!(
-            !e.get_recording("r1").unwrap().unwrap().engine_reconciled,
+            !e.get_recording("r1").unwrap().unwrap().linked(),
             "a fresh row owes its reconcile"
         );
 
         e.set_recording_reconciled("r1").unwrap();
-        assert!(e.get_recording("r1").unwrap().unwrap().engine_reconciled);
+        assert!(e.get_recording("r1").unwrap().unwrap().linked());
         // The sweep asks the list, not one row at a time.
-        assert!(
-            e.list_recordings()
-                .unwrap()
-                .iter()
-                .all(|r| r.engine_reconciled)
-        );
+        assert!(e.list_recordings().unwrap().iter().all(|r| r.linked()));
     }
 
     /// Scenario: the athlete saves a recording, and the ride it writes is one
@@ -918,20 +1142,19 @@ mod tests {
             [],
         )
         .unwrap();
-        let mut landed = entry("r1", 1_000, "uploaded");
-        landed.intervals_activity_id = Some("i42".into());
+        let landed = entry("r1", 1_000, "uploaded").landed("i42", false);
         e.insert_recording(&landed).unwrap();
 
         e.set_recording_engine_activity("r1", "local-r1").unwrap();
 
         let row = e.get_recording("r1").unwrap().unwrap();
         assert_eq!(row.engine_activity_id.as_deref(), Some("local-r1"));
-        assert!(row.engine_reconciled);
+        assert!(row.linked());
         assert_eq!(e.intervals_id("local-r1").as_deref(), Some("i42"));
 
         // A second attach finds it settled and changes nothing.
         e.set_recording_engine_activity("r1", "local-r1").unwrap();
-        assert!(e.get_recording("r1").unwrap().unwrap().engine_reconciled);
+        assert!(e.get_recording("r1").unwrap().unwrap().linked());
         assert_eq!(e.intervals_id("local-r1").as_deref(), Some("i42"));
     }
 
@@ -954,7 +1177,7 @@ mod tests {
 
         let row = e.get_recording("r1").unwrap().unwrap();
         assert_eq!(row.engine_activity_id.as_deref(), Some("local-r1"));
-        assert!(!row.engine_reconciled);
+        assert!(!row.linked());
         assert_eq!(e.intervals_id("local-r1"), None);
     }
 
@@ -1031,8 +1254,7 @@ mod tests {
     #[test]
     fn a_ride_the_sync_stored_before_the_id_arrived_is_held_once() {
         let (_dir, mut e) = engine();
-        let mut landed = entry("r1", 1_000, "uploaded");
-        landed.intervals_activity_id = Some("i42".into());
+        let landed = entry("r1", 1_000, "uploaded").landed("i42", false);
         e.insert_recording(&landed).unwrap();
         e.save_provisional_activity("local-r1", track(), &provisional_body("local-r1"))
             .unwrap();
@@ -1043,7 +1265,7 @@ mod tests {
         e.set_recording_engine_activity("r1", "local-r1").unwrap();
 
         assert_eq!(activity_ids(&e), vec!["local-r1".to_string()]);
-        assert!(e.get_recording("r1").unwrap().unwrap().engine_reconciled);
+        assert!(e.get_recording("r1").unwrap().unwrap().linked());
     }
 
     /// Scenario: the sync claimed a saved walk for a server id, then a batch
@@ -1052,8 +1274,7 @@ mod tests {
     #[test]
     fn a_batch_keyed_by_a_claimed_server_id_stores_on_the_claimant() {
         let (_dir, mut e) = engine();
-        let mut landed = entry("r1", 1_000, "uploaded");
-        landed.intervals_activity_id = Some("i42".into());
+        let landed = entry("r1", 1_000, "uploaded").landed("i42", false);
         e.insert_recording(&landed).unwrap();
         e.save_provisional_activity("local-r1", track(), &provisional_body("local-r1"))
             .unwrap();
@@ -1079,8 +1300,7 @@ mod tests {
     #[test]
     fn a_ride_the_sync_lists_after_the_id_arrived_is_held_once() {
         let (_dir, mut e) = engine();
-        let mut landed = entry("r1", 1_000, "uploaded");
-        landed.intervals_activity_id = Some("i42".into());
+        let landed = entry("r1", 1_000, "uploaded").landed("i42", false);
         e.insert_recording(&landed).unwrap();
         e.save_provisional_activity("local-r1", track(), &provisional_body("local-r1"))
             .unwrap();
@@ -1097,8 +1317,7 @@ mod tests {
     #[test]
     fn a_trackless_ride_the_sync_stored_first_is_held_once() {
         let (_dir, mut e) = engine();
-        let mut landed = entry("r1", 1_000, "uploaded");
-        landed.intervals_activity_id = Some("i42".into());
+        let landed = entry("r1", 1_000, "uploaded").landed("i42", false);
         e.insert_recording(&landed).unwrap();
         e.save_provisional_activity("local-r1", Vec::new(), &provisional_body("local-r1"))
             .unwrap();
@@ -1215,10 +1434,8 @@ mod tests {
         )
         .unwrap();
         super::ride_sources::link_intervals(&e.db, "local-r1", "i-old", 0).unwrap();
-        let mut row = entry("r1", 1_000, "uploaded");
+        let mut row = entry("r1", 1_000, "uploaded").landed("i-old", true);
         row.engine_activity_id = Some("local-r1".into());
-        row.intervals_activity_id = Some("i-old".into());
-        row.engine_reconciled = true;
         e.insert_recording(&row).unwrap();
     }
 
@@ -1234,8 +1451,8 @@ mod tests {
         );
         let row = e.get_recording("r1").unwrap().unwrap();
         assert_eq!(row.upload_status, "failed");
-        assert_eq!(row.intervals_activity_id, None);
-        assert!(!row.engine_reconciled);
+        assert_eq!(row.intervals_ref(), None);
+        assert!(!row.linked());
         assert_eq!(row.fit_path, "/recordings/r1.fit");
         assert_eq!(row.engine_activity_id.as_deref(), Some("local-r1"));
         assert!(row.last_error.unwrap().contains("intervals.icu"));
@@ -1333,14 +1550,17 @@ mod tests {
         let read = e.get_recording("r1").unwrap().unwrap();
         assert_eq!(read.notes.as_deref(), Some("legs heavy"));
         assert_eq!(read.rpe, Some(8));
-        assert!(!read.rpe_sent, "the effort has not reached intervals.icu");
+        assert!(
+            !read.effort_sent(),
+            "the effort has not reached intervals.icu"
+        );
         let untouched = e.get_recording("r2").unwrap().unwrap();
         assert_eq!(untouched.notes, None);
         assert_eq!(untouched.rpe, None);
 
         e.set_recording_rpe_sent("r1").unwrap();
-        assert!(e.get_recording("r1").unwrap().unwrap().rpe_sent);
-        assert!(!e.get_recording("r2").unwrap().unwrap().rpe_sent);
+        assert!(e.get_recording("r1").unwrap().unwrap().effort_sent());
+        assert!(!e.get_recording("r2").unwrap().unwrap().effort_sent());
     }
 
     #[test]
@@ -1715,7 +1935,7 @@ mod tests {
         apply(&e, "ride", landed("i9"), 0);
         let row = e.get_recording("ride").unwrap().unwrap();
         assert_eq!(row.upload_status, "uploaded");
-        assert_eq!(row.intervals_activity_id.as_deref(), Some("i9"));
+        assert_eq!(row.intervals_ref(), Some("i9"));
     }
 
     #[test]
@@ -1785,7 +2005,7 @@ mod tests {
         apply(&e, "r1", landed("i12345"), 0);
         let read = e.get_recording("r1").unwrap().unwrap();
         assert_eq!(read.upload_status, "uploaded");
-        assert_eq!(read.intervals_activity_id.as_deref(), Some("i12345"));
+        assert_eq!(read.intervals_ref(), Some("i12345"));
         assert_eq!(read.last_error, None);
     }
 
@@ -1957,7 +2177,7 @@ mod tests {
         assert!(landed.applied);
         let row = e.get_recording("r1").unwrap().unwrap();
         assert_eq!(row.upload_status, "uploaded");
-        assert_eq!(row.intervals_activity_id.as_deref(), Some("i77"));
+        assert_eq!(row.intervals_ref(), Some("i77"));
     }
 
     /// Scenario: a stale library screen offers "upload now" on a ride that
@@ -1968,8 +2188,7 @@ mod tests {
     #[test]
     fn a_requeue_of_an_uploaded_ride_is_refused() {
         let (_dir, e) = engine();
-        let mut row = entry("r1", 1_000, "uploaded");
-        row.intervals_activity_id = Some("i77".to_string());
+        let row = entry("r1", 1_000, "uploaded").landed("i77", false);
         e.insert_recording(&row).unwrap();
 
         let answer = e
@@ -1982,7 +2201,7 @@ mod tests {
 
         let read = e.get_recording("r1").unwrap().unwrap();
         assert_eq!(read.upload_status, "uploaded");
-        assert_eq!(read.intervals_activity_id.as_deref(), Some("i77"));
+        assert_eq!(read.intervals_ref(), Some("i77"));
         assert!(e.next_pending_recording(9_999_999).unwrap().is_none());
     }
 
@@ -2086,17 +2305,13 @@ mod tests {
         let repeat = e.transition_recording("r1", &landed("i77"), 4_000).unwrap();
         assert!(repeat.applied);
         assert_eq!(repeat.found.as_deref(), Some("uploaded"));
-        assert!(e.get_recording("r1").unwrap().unwrap().engine_reconciled);
+        assert!(e.get_recording("r1").unwrap().unwrap().linked());
 
         let other = e.transition_recording("r1", &landed("i88"), 5_000).unwrap();
         assert!(!other.applied);
         assert_eq!(other.refusal, Some(UploadRefusal::AnotherActivity));
         assert_eq!(
-            e.get_recording("r1")
-                .unwrap()
-                .unwrap()
-                .intervals_activity_id
-                .as_deref(),
+            e.get_recording("r1").unwrap().unwrap().intervals_ref(),
             Some("i77")
         );
     }

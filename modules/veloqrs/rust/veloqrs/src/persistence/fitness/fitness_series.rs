@@ -57,6 +57,16 @@ pub(crate) fn hide_veloq_fold(
     true
 }
 
+/// Whether the athlete's switch is withholding the only fitness, fatigue and
+/// form there is: the figures are off and the library holds no figure from an
+/// intervals.icu account, so Veloq's own fold is the one source and is hidden.
+pub(crate) fn fold_withheld(conn: &Connection) -> SqlResult<bool> {
+    if use_computed_figures(conn) {
+        return Ok(false);
+    }
+    super::curves_local::holds_no_server_figures(conn)
+}
+
 /// Days between a day and the one its ramp rate is measured against.
 const RAMP_DAYS: i64 = 7;
 
@@ -87,17 +97,15 @@ const ALL_FROM_WHERE: &str = "FROM activity_metrics m
      WHERE m.training_load >= 0
        AND EXISTS (SELECT 1 FROM activities a WHERE a.id = m.activity_id)";
 
-/// The imported rides intervals.icu does not serve whose load Veloq worked
-/// out: a row under `src-` marked `veloq`, with no intervals.icu id on the
-/// activity or on its body. A served ride, or an import linked to one, carries
-/// the server's id, so its load is in the server's figures and never here.
+/// The rides intervals.icu does not serve whose load Veloq worked out: a row
+/// marked `veloq` that no connected intervals.icu holder names. A served ride
+/// is in the server's figures and never here.
 const UNSERVED_FROM_WHERE: &str = concat!(
     "FROM activity_metrics m
-     WHERE m.activity_id >= 'src-' AND m.activity_id < 'src.'
-       AND m.metrics_source = 'veloq' AND m.training_load >= 0
+     WHERE m.metrics_source = 'veloq' AND m.training_load >= 0
        AND EXISTS (SELECT 1 FROM activities a WHERE a.id = m.activity_id)
-       AND NOT ",
-    crate::persistence::ride_sources::intervals_linked_sql!("m.activity_id")
+       AND ",
+    crate::persistence::ride_sources::unserved_sql!("m.activity_id")
 );
 
 /// The daily loads of the activities `from_where` selects, by local date.

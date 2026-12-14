@@ -3,8 +3,7 @@
  * place so the feed can report them all and mount only the card the session's
  * one ask names. A card holds no part in choosing: it draws what it is given.
  */
-import { useEffect, useSyncExternalStore } from 'react';
-import { Platform } from 'react-native';
+import { useEffect } from 'react';
 
 import {
   useArchivedRetiredCount,
@@ -15,7 +14,6 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { useSupportStore } from '@/shared/app/SupportStore';
 import { sourceFor } from '@/shared/app/source';
 
-import { backupMovedNoticeDue, subscribeBackupMovedNotice } from '../lib/autobackup';
 import { useSurfaceShown } from '../lib/experimental';
 import { setupSlidesAnswerable, tourOffer, type TourOffer } from '../lib/tour/tourOffer';
 import type { LaunchAsk } from '../lib/launchSurfaces';
@@ -71,11 +69,6 @@ export function useSectionsChangedEligible(): boolean {
   );
 }
 
-/** The athlete is still owed the notice that automatic backups no longer go to iCloud Drive. */
-export function useBackupMovedEligible(): boolean {
-  return useSyncExternalStore(subscribeBackupMovedNotice, () => backupMovedNoticeDue(Platform.OS));
-}
-
 /** Notifications are off, can arrive, and were not turned away. */
 export function useNotificationsEligible(): boolean {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -113,7 +106,6 @@ export function useFeedAsk(garmin: boolean): LaunchAsk | null {
   const setAskEligible = useWhatsNewStore((s) => s.setAskEligible);
   const { awaitingConsent } = useStreamBackfill();
   const eligible: Record<Exclude<LaunchAsk, 'restore'>, boolean> = {
-    backupMoved: useBackupMovedEligible(),
     sectionsChanged: useSectionsChangedEligible(),
     seriesConsent: awaitingConsent,
     tourOffer: useTourOffer() !== null,

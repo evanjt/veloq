@@ -96,6 +96,14 @@ mod kept_ids {
 
     fn open(path: &Path) -> PersistentEngine {
         let mut engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT OR REPLACE INTO library_sources (kind, enabled, added_at)
+                 VALUES ('intervals', 1, 0)",
+                [],
+            )
+            .unwrap();
         let mut config = engine.get_section_config();
         config.min_activities = 3;
         engine.set_section_config(config).unwrap();

@@ -7,7 +7,7 @@
 //! ready for the cut when none of them is still unknown.
 
 use super::*;
-use crate::governor::UPGRADE_DAY_BACKFILL_SHARE;
+use crate::net::governor::UPGRADE_DAY_BACKFILL_SHARE;
 use crate::persistence::{
     ELEVATION_STATE_FETCHED, ELEVATION_STATE_UNAVAILABLE, ELEVATION_STATE_UNKNOWN,
 };
@@ -51,6 +51,7 @@ fn library(tracks: &[Track]) -> (TempDir, PersistentEngine) {
         .expect("track row inserts");
     }
     tx.commit().expect("commit");
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
     (dir, engine)
 }
 
@@ -215,15 +216,15 @@ fn a_decided_slice_is_ready_to_cut_only_while_the_download_can_run() {
     let _serial = crate::test_globals::serial_global_state();
     let (_dir, engine) = library(&sixty(ELEVATION_STATE_FETCHED));
 
-    crate::objects::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
     assert!(!cutover_ready(&engine.db).expect("reads"));
 
-    let _creds = crate::objects::test_credentials();
+    let _creds = crate::net::sync::test_credentials();
     assert!(cutover_ready(&engine.db).expect("reads"));
 
     decide(&engine, "r24", ELEVATION_STATE_UNKNOWN);
     assert!(!cutover_ready(&engine.db).expect("reads"));
-    crate::objects::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
 }
 
 #[test]
@@ -232,7 +233,7 @@ fn a_library_with_nothing_owed_is_ready_to_cut_signed_out() {
     let _serial = crate::test_globals::serial_global_state();
     let (_dir, engine) = library(&[track("a", 0, ELEVATION_STATE_FETCHED)]);
 
-    crate::objects::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
     assert!(cutover_ready(&engine.db).expect("reads"));
 }
 
@@ -244,7 +245,7 @@ fn a_library_with_nothing_owed_is_ready_to_cut_signed_out() {
 /// room left.
 #[test]
 fn an_upgrade_day_draws_the_whole_first_cut_slice_without_a_deferral() {
-    use crate::governor::{Admission, Budget, Intent};
+    use crate::net::governor::{Admission, Budget, Intent};
 
     let tracks: Vec<Track> = (0..1_200)
         .map(|i| track(&format!("r{i:04}"), i / 20, ELEVATION_STATE_UNKNOWN))

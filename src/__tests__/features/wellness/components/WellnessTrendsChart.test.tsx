@@ -568,9 +568,7 @@ describe('WellnessTrendsChart', () => {
         await renderRowsWellnessRows();
         expect(screen.getByTestId('wellness-range-hrv')).toHaveTextContent('43-62 ms');
         expect(screen.getByTestId('wellness-range-rhr')).toHaveTextContent('48-55 bpm');
-        expect(screen.getByTestId('wellness-range-weight')).toHaveTextContent(
-          /^\S+-\S+ (kg|lbs?)$/
-        );
+        expect(screen.getByTestId('wellness-range-weight')).toHaveTextContent(/^\S+-\S+ (kg|lb)$/);
       });
 
       vaultIt(
@@ -790,8 +788,8 @@ describe('WellnessTrendsChart', () => {
         const tree = await render(
           <WellnessTrendsChart data={DAYSWellnessWeightUnits} timeRange="1m" />
         );
-        expect(tree.getByTestId('wellness-reading-weight-value')).toHaveTextContent('159.8 lbs');
-        expect(tree.getByText('lbs')).toBeTruthy();
+        expect(tree.getByTestId('wellness-reading-weight-value')).toHaveTextContent('159.8 lb');
+        expect(tree.getByText('lb')).toBeTruthy();
       });
     });
   });

@@ -1,6 +1,6 @@
 import type { MapPalette } from '@/theme';
 import type { MapLayerSpec } from '@/features/maps/lib/htmlBuilders';
-import { SUBJECT_CASING_WIDTH, SUBJECT_LINE_WIDTH } from '@/features/maps/lib/mapLineWidths';
+import { subjectLineLayers } from '@/features/maps/lib/subjectLineLayers';
 
 /**
  * Layers a surface hands the fullscreen map, built for the base that map draws
@@ -44,29 +44,14 @@ export function composeBaseMapLayers({
 }: BaseMapLayerInput): MapLayerSpec[] {
   return [
     ...underRouteLayers,
-    {
-      id: 'route-casing',
-      type: 'line',
+    ...subjectLineLayers({
+      idPrefix: 'route',
       source: 'route',
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: {
-        'line-color': palette.casing,
-        'line-width': SUBJECT_CASING_WIDTH,
-        'line-opacity': routeContext ? 0 : 1,
-      },
-    },
-    {
-      id: 'route-line',
-      type: 'line',
-      source: 'route',
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: {
-        ...(routeGradient
-          ? { 'line-gradient': routeGradient }
-          : { 'line-color': routeColor ?? (routeContext ? palette.muted : palette.route) }),
-        'line-width': SUBJECT_LINE_WIDTH,
-      },
-    },
+      palette,
+      context: routeContext,
+      gradient: routeGradient,
+      color: routeColor,
+    }),
     ...overlayLayers,
     ...userLocationLayers,
   ];

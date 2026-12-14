@@ -1,5 +1,6 @@
-use crate::objects::detection::{DetectionPoll, poll_detection_once};
+use crate::objects::detection::poll_detection_once;
 use crate::persistence::persistent_engine_ffi::persistent_engine_init;
+use crate::persistence::sections::detection_slot::DetectionPoll;
 use crate::persistence::with_persistent_engine;
 use crate::poison::{Recover, RecoverRw};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -86,7 +87,7 @@ pub(crate) fn wait_for_detection_workers() {
         .unwrap_or_else(|error| error.into_inner());
     assert!(!wait.timed_out(), "a detection worker did not finish");
     drop(active);
-    crate::objects::observer::flush();
+    crate::observer::flush();
 }
 
 /// Wait until no regroup worker is in flight, so none outlives the test
@@ -145,7 +146,7 @@ impl Drop for SerialGuard {
         crate::net::tracks::queue::reset_download_queue();
         crate::net::connectivity::reset();
         crate::net::elevation_backfill::reset_pause();
-        crate::objects::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
         crate::persistence::suspension::reset();
         crate::remote::import::reset_for_test();
         crate::remote::export::reset_for_test();
@@ -175,7 +176,7 @@ pub(crate) fn serial_global_state() -> SerialGuard {
     crate::net::tracks::queue::reset_download_queue();
     crate::net::connectivity::reset();
     crate::net::elevation_backfill::reset_pause();
-    crate::objects::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
     crate::persistence::suspension::reset();
     crate::remote::import::reset_for_test();
     crate::remote::export::reset_for_test();
@@ -271,12 +272,14 @@ pub(crate) fn clear_detection_handle() {
     // The outcome is the other half of "no run has happened here", and it
     // is a process-wide atomic. Leaving it standing let whichever test
     // cargo happened to run first decide whether the next one saw idle.
-    crate::objects::detection::reset_last_outcome();
+    crate::persistence::sections::detection_slot::reset_last_outcome();
     // And the attempt key is the third: emptying the slot without settling
     // it leaves the next start reading `InFlight` for a run that is gone.
     // In production only the poll empties the slot and it settles the key
     // in the same breath; this helper is the one place that does not.
-    crate::objects::detection::settle_detect(crate::persistence::attempts::Release::Done);
+    crate::persistence::sections::detection_slot::settle_detect(
+        crate::persistence::attempts::Release::Done,
+    );
 }
 
 /// Wait until no detached driver is polling the shared detection slot.
@@ -287,7 +290,7 @@ pub(crate) fn clear_detection_handle() {
 /// only poller calls this after clearing the handle.
 pub(crate) fn wait_for_slot_drivers() {
     let deadline = Instant::now() + Duration::from_secs(60);
-    while crate::objects::detection::slot_drivers() > 0 {
+    while crate::persistence::sections::detection_slot::slot_drivers() > 0 {
         assert!(
             Instant::now() < deadline,
             "a detached driver is still polling the detection slot after 60s"
@@ -324,7 +327,7 @@ pub(crate) fn drain_detection() {
 fn detect_key_held() -> bool {
     with_persistent_engine(|engine| {
         let generation = engine.lease_generation().ok();
-        let row = engine.job_attempt(&crate::objects::detection::detect_key());
+        let row = engine.job_attempt(&crate::persistence::sections::detection_slot::detect_key());
         matches!((generation, row), (Some(g), Ok(Some(r))) if r.lease_gen == g)
     })
     .unwrap_or(false)

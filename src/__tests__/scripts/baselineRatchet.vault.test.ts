@@ -8,6 +8,7 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const REPO = path.resolve(__dirname, '../../..');
 
@@ -24,17 +25,12 @@ function treeWith(files: Record<string, string>) {
 function runGuard(script: string, root: string, baseline: object) {
   const baselineFile = path.join(root, 'baseline.json');
   fs.writeFileSync(baselineFile, JSON.stringify(baseline));
-  try {
-    const stdout = execFileSync(
-      'node',
-      [path.join(REPO, 'scripts', script), '--root', root, '--baseline', baselineFile],
-      { encoding: 'utf8' }
-    );
-    return { status: 0, output: stdout };
-  } catch (error) {
-    const e = error as { status: number; stdout: string; stderr: string };
-    return { status: e.status, output: `${e.stdout}${e.stderr}` };
-  }
+  return runScript(path.join(REPO, 'scripts', script), [
+    '--root',
+    root,
+    '--baseline',
+    baselineFile,
+  ]);
 }
 
 const RUST = 'modules/veloqrs/rust/veloqrs/src/zone.rs';

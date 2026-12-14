@@ -30,6 +30,7 @@ fn activities_needing_time_streams_do_not_wait_for_a_writer() {
             [],
         )
         .unwrap();
+        crate::persistence::ride_sources::hold_stored_rides(&e.db);
         e.db.execute(
             "INSERT INTO section_activities (section_id, activity_id, direction,
                 start_index, end_index, distance_meters, lap_time)
@@ -69,6 +70,7 @@ fn the_pooled_list_is_the_one_the_engine_method_gives() {
             [],
         )
         .unwrap();
+        crate::persistence::ride_sources::hold_stored_rides(&e.db);
         for id in ["a1", "a2"] {
             e.db.execute(
                 "INSERT INTO section_activities (section_id, activity_id, direction,

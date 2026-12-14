@@ -1,5 +1,5 @@
 import type { FfiStepBlock } from 'veloqrs';
-import { recordingOwnerId } from '@/shared/app/recordingOwner';
+import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
 import { haversineDistance } from '@/shared/geo/distance';
 import { create } from 'zustand';
 
@@ -14,10 +14,10 @@ import {
   type WorkoutFollow,
 } from '@/features/recording/lib/planFollow';
 import {
-  closePause,
   movingMsAt,
   recordedDistance,
   syncedWorkout,
+  withPauseClosed,
   workoutAt,
   type WorkoutView,
 } from '@/features/recording/lib/recordingClock';
@@ -66,17 +66,6 @@ function lastPositionedIndex(latlng: [number, number][]): number {
   }
   return -1;
 }
-
-const EMPTY_STREAMS: RecordingStreams = {
-  time: [],
-  latlng: [],
-  altitude: [],
-  heartrate: [],
-  power: [],
-  cadence: [],
-  speed: [],
-  distance: [],
-};
 
 const REANCHOR_AFTER = 3;
 
@@ -194,58 +183,61 @@ function keptOnReopen(review: ReviewDraft | null): ReviewDraft | null {
   return Object.keys(kept).length > 0 ? kept : null;
 }
 
+/**
+ * Streams the store may append to in place, so every start and reset takes its own arrays: a
+ * spread of one shared literal would hand them all the same ones.
+ */
+function freshStreams(): RecordingStreams {
+  return {
+    time: [],
+    latlng: [],
+    altitude: [],
+    heartrate: [],
+    power: [],
+    cadence: [],
+    speed: [],
+    distance: [],
+  };
+}
+
+/** Every data field of a store holding no ride, the one place the idle state is written. */
+function idleState() {
+  return {
+    status: 'idle' as RecordingStatus,
+    athleteId: null,
+    activityType: null,
+    mode: null,
+    startTime: null,
+    stopTime: null,
+    pausedDuration: 0,
+    pauseIntervals: [],
+    streams: freshStreams(),
+    totals: { ...EMPTY_TOTALS },
+    laps: [],
+    pairedEventId: null,
+    workout: null,
+    savedToLibrary: false,
+    review: null,
+    latestSensor: { heartrate: null, power: null, cadence: null, speed: null },
+    rawSpeed: null,
+    _lastRawFix: null,
+    _rejectedFixes: [],
+    _pauseStart: null,
+  };
+}
+
 export const useRecordingStore = create<RecordingState>((set, get) => ({
-  status: 'idle',
-  athleteId: null,
-  activityType: null,
-  mode: null,
-  startTime: null,
-  stopTime: null,
-  pausedDuration: 0,
-  pauseIntervals: [],
-  streams: { ...EMPTY_STREAMS },
-  totals: { ...EMPTY_TOTALS },
-  laps: [],
-  pairedEventId: null,
-  workout: null,
-  savedToLibrary: false,
-  review: null,
-  latestSensor: { heartrate: null, power: null, cadence: null, speed: null },
-  rawSpeed: null,
-  _lastRawFix: null,
-  _rejectedFixes: [],
-  _pauseStart: null,
+  ...idleState(),
 
   startRecording: (type, mode, pairedEventId) => {
     set({
+      ...idleState(),
       status: 'recording',
       athleteId: recordingOwnerId(),
       activityType: type,
       mode,
       startTime: Date.now(),
-      pausedDuration: 0,
-      pauseIntervals: [],
-      streams: {
-        time: [],
-        latlng: [],
-        altitude: [],
-        heartrate: [],
-        power: [],
-        cadence: [],
-        speed: [],
-        distance: [],
-      },
-      totals: { ...EMPTY_TOTALS },
-      laps: [],
       pairedEventId: pairedEventId ?? null,
-      workout: null,
-      savedToLibrary: false,
-      review: null,
-      latestSensor: { heartrate: null, power: null, cadence: null, speed: null },
-      rawSpeed: null,
-      _lastRawFix: null,
-      _rejectedFixes: [],
-      _pauseStart: null,
     });
   },
 
@@ -282,35 +274,33 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   },
 
   resumeRecording: (at) => {
-    const { status, _pauseStart, pausedDuration, pauseIntervals, startTime } = get();
+    const state = get();
+    const { status, _pauseStart } = state;
     if (status !== 'paused') return;
     const now = clampStamp(at, _pauseStart ?? -Infinity);
-    const additionalPause = _pauseStart ? now - _pauseStart : 0;
     set({
       status: 'recording',
-      pausedDuration: pausedDuration + additionalPause,
-      pauseIntervals: closePause(pauseIntervals, startTime, _pauseStart, now),
+      ...withPauseClosed(state, _pauseStart, now),
       _pauseStart: null,
     });
   },
 
   stopRecording: () => {
-    const { status, _pauseStart, pausedDuration, pauseIntervals, startTime } = get();
+    const state = get();
+    const { status, _pauseStart } = state;
     if (status !== 'recording' && status !== 'paused') return;
     const now = Date.now();
-    const pausedSince = status === 'paused' ? _pauseStart : null;
     set({
       status: 'stopped',
       stopTime: now,
-      pausedDuration: pausedDuration + (pausedSince ? now - pausedSince : 0),
-      pauseIntervals: closePause(pauseIntervals, startTime, pausedSince, now),
+      ...withPauseClosed(state, status === 'paused' ? _pauseStart : null, now),
       _pauseStart: null,
     });
   },
 
   reopenStoppedRecording: () => {
-    const { status, savedToLibrary, stopTime, startTime, pausedDuration, pauseIntervals, review } =
-      get();
+    const state = get();
+    const { status, savedToLibrary, stopTime, review } = state;
     if (status !== 'stopped' || savedToLibrary || !stopTime) return;
     const now = Date.now();
     set({
@@ -319,8 +309,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
       review: keptOnReopen(review),
       status: 'paused',
       stopTime: null,
-      pausedDuration: pausedDuration + (now - stopTime),
-      pauseIntervals: closePause(pauseIntervals, startTime, stopTime, now),
+      ...withPauseClosed(state, stopTime, now),
       _pauseStart: now,
     });
   },
@@ -528,37 +517,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   },
 
   reset: () => {
-    set({
-      status: 'idle',
-      athleteId: null,
-      activityType: null,
-      mode: null,
-      startTime: null,
-      stopTime: null,
-      pausedDuration: 0,
-      pauseIntervals: [],
-      streams: {
-        time: [],
-        latlng: [],
-        altitude: [],
-        heartrate: [],
-        power: [],
-        cadence: [],
-        speed: [],
-        distance: [],
-      },
-      totals: { ...EMPTY_TOTALS },
-      laps: [],
-      pairedEventId: null,
-      workout: null,
-      savedToLibrary: false,
-      review: null,
-      latestSensor: { heartrate: null, power: null, cadence: null, speed: null },
-      rawSpeed: null,
-      _lastRawFix: null,
-      _rejectedFixes: [],
-      _pauseStart: null,
-    });
+    set(idleState());
     // The ride a missing-scope warning was waved through for has ended, saved
     // or discarded, and the next ride is warned or uploaded on its own terms.
     useUploadPermissionStore.getState().clearWithoutScope();

@@ -16,7 +16,7 @@
 //! the migration runs without one, since refusing to open the library is worse
 //! than opening it unprotected.
 
-use crate::objects::init::FfiStorageShortfall;
+use crate::persistence::init::FfiStorageShortfall;
 use crate::persistence::schema_info;
 use rusqlite::{Connection, OpenFlags, Result as SqlResult};
 

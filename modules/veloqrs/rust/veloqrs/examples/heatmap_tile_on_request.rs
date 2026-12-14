@@ -20,10 +20,10 @@ use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use tracematch::GpsPoint;
 use tracematch::scenarios::{LifecycleConfig, LifecycleCorpus};
+use veloqrs::heatmap::raster::tiles_along_track;
 use veloqrs::persistence::persistent_engine_ffi::{TILE_GENERATION_HANDLE, persistent_engine_init};
 use veloqrs::persistence::tiles::{heatmap_tile_bytes, take_on_request_counts};
 use veloqrs::persistence::with_persistent_engine;
-use veloqrs::tiles::tiles_along_track;
 
 /// The 500-activity shape the heatmap benches build.
 fn corpus() -> LifecycleCorpus {

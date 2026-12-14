@@ -281,7 +281,7 @@ fn run_pass_recount(db_path: &str, install: u64, running: RecountRunning) -> Pas
     // Settled before the announcement, so the read it prompts sees the job
     // finished. Announced even for an empty library, which still wrote a run.
     drop(running);
-    crate::objects::observer::notify(crate::objects::observer::Announcement::DetectionApplied);
+    crate::observer::notify(crate::observer::Announcement::DetectionApplied);
     report
 }
 

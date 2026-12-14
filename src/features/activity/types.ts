@@ -1,4 +1,5 @@
 import type { FeedCard as EngineFeedCard, FfiPaceText, FfiSourceKind } from 'veloqrs';
+import type { LatLngExtent } from '@/shared/geo/polyline';
 import type { ActivityType } from '@/shared/native/sportTaxonomy.generated';
 
 export type { ActivityType };
@@ -253,7 +254,8 @@ export interface ZoneDistribution {
 // Activity bounds for regional map
 export interface ActivityBoundsItem {
   id: string;
-  bounds: [[number, number], [number, number]]; // [[minLat, minLng], [maxLat, maxLng]]
+  /** The engine's bounding box, read as it comes: no corner order or axis order to detect. */
+  bounds: LatLngExtent;
   type: ActivityType;
   name: string;
   /**
@@ -276,7 +278,7 @@ export interface ActivityBoundsItem {
 }
 
 export interface ActivityMapData {
-  bounds: [[number, number], [number, number]] | null;
+  bounds: LatLngExtent | null;
   latlngs: ([number, number] | null)[] | null;
   route: unknown | null;
   weather: unknown | null;

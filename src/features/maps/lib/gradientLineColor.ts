@@ -8,7 +8,7 @@
  *
  * Usage:
  *   const stops = buildGradientLineStops(streams.grade_smooth, streams.distance, mapStyle);
- *   <LineLayer style={{ lineGradient: gradientStepExpression(stops) }} />
+ *   paint['line-gradient'] = gradientStepExpression(stops);
  *
  * Requires the GeoJSON source spec to set `lineMetrics: true` so that
  * `line-progress` expressions are available.

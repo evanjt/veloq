@@ -2,9 +2,9 @@
 // series, and the ask and link for a bucket's activities. The seconds and shares are the engine's;
 // this file chooses which ask to make and works out no figure. No browser API, so a test drives it.
 
-import { wallSeconds, dayOfWall } from './fitness';
-import { feedPageAsk, type SportFamily } from './link';
-import { boundsOf } from './period';
+import { dayOfWall } from './fitness';
+import { feedPageAsk, type SportFamily } from './feedReads';
+import { boundsOf, endOfTodayWall } from './period';
 import type { Period } from './period';
 import type { Route } from './router';
 import { queryValue } from './router';
@@ -74,9 +74,7 @@ export function zonesAsk(choices: ZonesChoices, now: Date): Ask {
     sportType: choices.sport,
     zoneType: choices.kind,
     startTs: oldestTs ?? 0,
-    endTs:
-      newestTs ??
-      wallSeconds(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)),
+    endTs: newestTs ?? endOfTodayWall(now),
     bucket: choices.bucket,
   };
 }

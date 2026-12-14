@@ -224,7 +224,7 @@ fn the_cutover_logs_a_duration_for_every_phase_and_for_the_run() {
     start_capturing();
     assert_eq!(
         veloqrs::persistence::cutover::start_cutover(),
-        veloqrs::objects::FfiStartOutcome::Started,
+        veloqrs::persistence::start::FfiStartOutcome::Started,
         "cutover refused"
     );
     while veloqrs::ffi::get_cutover_progress().running {
@@ -262,7 +262,7 @@ fn a_cutover_that_fails_still_logs_the_phases_it_reached() {
         .expect("setting");
     assert_eq!(
         veloqrs::persistence::cutover::start_cutover(),
-        veloqrs::objects::FfiStartOutcome::Started,
+        veloqrs::persistence::start::FfiStartOutcome::Started,
         "cutover refused"
     );
     while veloqrs::ffi::get_cutover_progress().running {

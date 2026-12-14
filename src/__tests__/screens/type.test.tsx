@@ -33,6 +33,10 @@ import ReviewScreen from '@/app/recording/review';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { testRoute } from '../__shared__/testRoute';
 
+jest.mock('@/features/recording/lib/recordingOwner', () =>
+  require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
+);
+
 jest.mock('@tanstack/react-query', () =>
   require('../__shared__/moduleVariants').variants('@tanstack/react-query', [
     () => {

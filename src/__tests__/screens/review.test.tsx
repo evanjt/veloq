@@ -28,6 +28,10 @@ import {
 import { reach } from '../__shared__/tapReach';
 import { inStack, testStack } from '../__shared__/testStack';
 
+jest.mock('@/features/recording/lib/recordingOwner', () =>
+  require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
+);
+
 jest.mock('expo-router', () => require('../__shared__/reviewScreenHarness').expoRouterMock());
 jest.mock('expo-router/react-navigation', () =>
   require('../__shared__/reviewScreenHarness').reactNavigationMock()

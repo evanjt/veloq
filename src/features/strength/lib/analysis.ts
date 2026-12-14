@@ -144,8 +144,8 @@ export function normaliseStrengthSummary(raw: {
 /**
  * One muscle's four-week chart out of the screen read.
  *
- * The engine ranked the weeks; what it has no business holding is the label on
- * each bar, which is translated and already in the reader's hand.
+ * The engine ranked the weeks; the chart's points join each week's range to its
+ * ranked figures.
  */
 export function selectProgression(
   data: StrengthScreenData | undefined | null,
@@ -156,7 +156,6 @@ export function selectProgression(
   if (!ranked) return null;
 
   const points = data.weeks.map((week, index) => ({
-    label: week.label,
     startTs: week.startTs,
     endTs: week.endTs,
     weightedSets: ranked.weeklyWeightedSets[index] ?? 0,

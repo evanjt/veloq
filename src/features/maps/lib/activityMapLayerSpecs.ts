@@ -29,6 +29,7 @@ import {
   sectionCreationLinePaint,
   sectionCreationMarkerPaint,
 } from '@/features/maps/lib/sectionCreationPaint';
+import { subjectLineLayers } from '@/features/maps/lib/subjectLineLayers';
 import { buildEndpointLayers, ENDPOINT_IMAGES } from '@/features/maps/lib/endpointLayers';
 import { BUNDLED_TEXT_FONT } from '@/features/maps/lib/bundledGlyphs';
 import {
@@ -41,7 +42,6 @@ import { EMPTY_FEATURE_COLLECTION } from '@/features/maps/lib/coordinates';
 import {
   MAP_3D_SCALE,
   OVERLAY_LINE_WIDTH,
-  SUBJECT_CASING_WIDTH,
   SUBJECT_LINE_WIDTH,
   SECTION_LINE_DASH,
 } from '@/features/maps/lib/mapLineWidths';
@@ -201,29 +201,16 @@ export function buildActivityLayers(input: ActivityLayerInput): MapLayerSpec[] {
 
   return [
     ...overlayLayers('', overlayHasData, palette, scale),
-    {
-      id: 'route-casing',
-      type: 'line',
+    ...subjectLineLayers({
+      idPrefix: 'route',
       source: 'route',
-      layout: roundLine,
-      paint: {
-        'line-color': palette.casing,
-        'line-width': size(SUBJECT_CASING_WIDTH),
-        'line-opacity': highlighted ? 0 : 1,
-      },
-    },
-    {
-      id: 'route-line',
-      type: 'line',
-      source: 'route',
-      layout: roundLine,
-      paint: {
-        'line-color': routeColour,
-        'line-width': size(SUBJECT_LINE_WIDTH),
-        // The solid line gives way entirely when gradient colouring is on.
-        'line-opacity': gradientActive ? 0 : 1,
-      },
-    },
+      palette,
+      scale,
+      context: highlighted,
+      color: routeColour,
+      // The solid line gives way entirely when gradient colouring is on.
+      linePaint: { 'line-opacity': gradientActive ? 0 : 1 },
+    }),
     {
       id: 'route-gradient-line',
       type: 'line',

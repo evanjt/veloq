@@ -3,8 +3,8 @@
 // matches days, and works out no figure of its own. No browser API, so a test drives it.
 
 import { column } from './explore';
-import { periodAsks, screenAsk, wallSeconds, type PanelAsk } from './fitness';
-import { boundsOf, type Period } from './period';
+import { periodAsks, screenAsk, type PanelAsk } from './fitness';
+import { boundsOf, endOfTodayWall, type Period } from './period';
 import type { Methods } from './schema';
 
 type Wellness = Methods['fitness.wellness']['result'];
@@ -40,9 +40,7 @@ function windowOf(period: Period, now: Date): { startTs: number; endTs: number }
   const { oldestTs, newestTs } = boundsOf(period, now);
   return {
     startTs: oldestTs ?? 0,
-    endTs:
-      newestTs ??
-      wallSeconds(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)),
+    endTs: newestTs ?? endOfTodayWall(now),
   };
 }
 

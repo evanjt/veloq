@@ -48,11 +48,9 @@ jest.mock('@/features/auth/lib/accountChange', () =>
       accountChangeAction: jest.fn(() => 'keep'),
       settleBeforeNamingLibrary: jest.fn(async () => undefined),
       confirmAccountChange: jest.fn(async () => true),
-      getCachedAthleteId: jest.fn(async () => null),
     }),
     () => ({
       getLibraryId: jest.fn(async () => null),
-      getCachedAthleteId: jest.fn().mockResolvedValue('i-first'),
       accountChangeAction: jest.fn().mockReturnValue('wipe'),
       confirmAccountChange: jest.fn().mockResolvedValue(true),
       settleBeforeNamingLibrary: jest.fn().mockResolvedValue(undefined),
@@ -62,6 +60,11 @@ jest.mock('@/features/auth/lib/accountChange', () =>
 
 jest.mock('@/features/auth/lib/storedActivityCount', () => ({
   resolveStoredActivityCount: jest.fn(async () => 0),
+  readLibraryOnDevice: jest.fn(async () => ({
+    demo: false,
+    libraryId: null,
+    storedActivityCount: 0,
+  })),
 }));
 
 jest.mock('@tanstack/react-query', () => ({

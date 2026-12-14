@@ -515,7 +515,7 @@ class SectionRun {
       case 'progress': {
         const { generation } = effect;
         const ask = () =>
-          (this.queries.ask('detection.previewProgress', NO_ASK) as Promise<RunProgress>).then(
+          this.queries.ask('detection.previewProgress', NO_ASK).then(
             (progress) => this.dispatch({ type: 'progress', generation, progress }),
             () => this.dispatch({ type: 'lost', generation })
           );
@@ -533,7 +533,7 @@ class SectionRun {
       }
       case 'take': {
         const { generation } = effect;
-        (this.queries.ask('detection.previewTake', NO_ASK) as Promise<RunTaken>).then(
+        this.queries.ask('detection.previewTake', NO_ASK).then(
           (taken) => this.dispatch({ type: 'taken', generation, payload: taken.payload }),
           () => this.dispatch({ type: 'lost', generation })
         );
@@ -559,9 +559,6 @@ function useSectionRun() {
   }, [runner]);
   return { state, dispatch: runner.dispatch };
 }
-
-type RunProgress = Extract<LabEvent, { type: 'progress' }>['progress'];
-type RunTaken = { payload: Extract<LabEvent, { type: 'taken' }>['payload'] };
 
 function SectionsLab(props: {
   area: Area | null;

@@ -146,6 +146,7 @@ export function getFitnessScreenData(
       calendarOlderOwed: 0,
       countedImports: 0,
       uncountedImports: 0,
+      figuresWithheld: false,
       months: [],
       seasonYear: empty,
       seasonMonths: [],

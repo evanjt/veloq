@@ -102,6 +102,18 @@ pub(crate) const PRECEDENCE: &[(Group, &[Source])] = &[
     (Group::SelfReport, &[Source::Intervals]),
 ];
 
+/// How far back each upstream source gives wellness days again after the
+/// library is lost: `None` has no limit, `Some(n)` reaches `n` days before
+/// today, `Some(0)` gives nothing back. A file row has no upstream, Health
+/// Connect reads 30 days without the history permission, and a Garmin key,
+/// Apple Health and intervals.icu refill the whole history they hold.
+pub(crate) const REFILL_DAYS: &[(Source, Option<i64>)] = &[
+    (Source::Garmin, None),
+    (Source::HealthConnect, Some(30)),
+    (Source::AppleHealth, None),
+    (Source::Files, Some(0)),
+];
+
 /// The connector order an athlete who never reordered has: the default of
 /// every group's [`PRECEDENCE`] read as one list.
 pub(crate) const DEFAULT_CONNECTORS: [Source; 5] = [

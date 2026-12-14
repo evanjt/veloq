@@ -6,6 +6,7 @@
  * rebuild, and the layer count stays fixed.
  */
 
+import { subjectLineLayers } from '@/features/maps/lib/subjectLineLayers';
 import { colourIndexExpression, type MapPalette } from '@/theme';
 import { previewAreaLayerSpec } from '@/features/routes/lib/previewAreaOutline';
 import { type MapLayerSpec, type MapSourceSpec } from '@/features/maps';
@@ -159,28 +160,15 @@ export function buildPreviewLayers(
         'line-dasharray': [1, 2],
       },
     },
-    {
-      id: 'retired-selection-casing',
-      type: 'line',
+    ...subjectLineLayers({
+      idPrefix: 'retired-selection',
       source: 'retired-selection',
-      layout: roundLine,
-      paint: {
-        'line-color': palette.casing,
-        'line-opacity': 1,
-        'line-width': 8,
-      },
-    },
-    {
-      id: 'retired-selection-line',
-      type: 'line',
-      source: 'retired-selection',
-      layout: roundLine,
-      paint: {
-        'line-color': layer.merging,
-        'line-opacity': 1,
-        'line-width': 5,
-      },
-    },
+      palette,
+      color: layer.merging,
+      casingWidth: 8,
+      lineWidth: 5,
+      linePaint: { 'line-opacity': 1 },
+    }),
     {
       id: 'selected-casing',
       type: 'line',

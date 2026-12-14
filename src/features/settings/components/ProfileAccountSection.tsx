@@ -17,6 +17,7 @@ import { wipeConfirmMessage } from '@/shared/storage';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { endSession } from '@/features/auth';
 import { useTranslation } from 'react-i18next';
+import { settings } from 'veloqrs';
 import { settingsStyles } from './settingsStyles';
 import { Row } from '@/shared/ui/Row';
 import { Txt } from '@/shared/ui/Txt';
@@ -118,13 +119,18 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
   // back at the next sign-in and what is deleted for good, from the wipe's own
   // inventory read against the library's sources, and the athlete can take a
   // backup before accepting.
+  // The counts are read as the confirm opens, so they match the library the
+  // wipe is about to delete. A closed engine holds no library, so it counts none.
+  const ridesAtWipe = () =>
+    settings.getLibraryState()?.rides ?? { returning: 0, forGood: 0, imported: 0 };
+
   const handleLogoutAndClearData = () => {
     chooseAction({
       title: t('alerts.disconnectAndClearTitle', {
         defaultValue: 'Sign out and delete data?',
       }),
       message: offlineConfirmMessage(
-        wipeConfirmMessage(t, libraryOrigin),
+        wipeConfirmMessage(t, libraryOrigin, ridesAtWipe()),
         t('alerts.disconnectOffline'),
         isOnline
       ),

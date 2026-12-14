@@ -16,7 +16,7 @@ import {
   PING,
   PONG,
   ROOM_TTL_MS,
-  admitsAddress,
+  limited,
   announce,
   deliver,
   displaced,
@@ -240,8 +240,7 @@ export async function handleLink(request: Request, env: LinkEnv): Promise<Respon
   const wakeMatch = WAKE_PATH.exec(new URL(request.url).pathname);
   if (wakeMatch) {
     if (!isWakeId(wakeMatch[1])) return new Response('Not found', { status: 404 });
-    const address = request.headers.get('CF-Connecting-IP') || 'unknown';
-    if (!(await admitsAddress(env.LINK_LIMIT, address))) {
+    if (!(await limited(env.LINK_LIMIT, request))) {
       return new Response('Too many requests', {
         status: 429,
         headers: request.method === 'POST' ? pageHeaders(request, env) : undefined,
@@ -251,9 +250,7 @@ export async function handleLink(request: Request, env: LinkEnv): Promise<Respon
   }
   const match = PATH.exec(new URL(request.url).pathname);
   if (!match || !isRoomId(match[1])) return new Response('Not found', { status: 404 });
-  // Cloudflare sets this header on every request; a client cannot choose it.
-  const address = request.headers.get('CF-Connecting-IP') || 'unknown';
-  if (!(await admitsAddress(env.LINK_LIMIT, address))) {
+  if (!(await limited(env.LINK_LIMIT, request))) {
     return new Response('Too many requests', { status: 429 });
   }
   return env.ROOMS.get(env.ROOMS.idFromName(match[1])).fetch(request);

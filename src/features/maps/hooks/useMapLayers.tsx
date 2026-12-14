@@ -17,7 +17,7 @@ import {
 import type { MapStyleType } from '@/features/maps/components/mapStyles';
 import type { ActivityStreams } from '@/types';
 import type { MapGeoJSONData } from '../lib/htmlBuilders';
-import { EMPTY_FEATURE_COLLECTION } from '../lib/coordinates';
+import { EMPTY_FEATURE_COLLECTION, lineFeature, lngLatFromLatLng } from '../lib/coordinates';
 import { buildSectionMarkers } from '../lib/sectionMarkers';
 
 const EMPTY_ROW_LABELS: ReadonlyMap<string, string> = new Map();
@@ -113,14 +113,7 @@ export function useMapLayers({
       }
       return EMPTY_FEATURE_COLLECTION;
     }
-    return {
-      type: 'Feature' as const,
-      properties: {},
-      geometry: {
-        type: 'LineString' as const,
-        coordinates: validCoordinates.map((c) => [c.longitude, c.latitude]),
-      },
-    };
+    return lineFeature(lngLatFromLatLng(validCoordinates)) ?? EMPTY_FEATURE_COLLECTION;
   }, [validCoordinates, trackUrl]);
 
   // ----- route overlay (matched route trace) -----
@@ -128,18 +121,12 @@ export function useMapLayers({
     if (!routeOverlay || routeOverlay.length < 2) {
       return EMPTY_FEATURE_COLLECTION;
     }
-    const validOverlay = routeOverlay.filter((c) => !isNaN(c.latitude) && !isNaN(c.longitude));
-    if (validOverlay.length < 2) {
-      return EMPTY_FEATURE_COLLECTION;
-    }
-    return {
-      type: 'Feature' as const,
-      properties: routeOverlayId ? { routeId: routeOverlayId } : {},
-      geometry: {
-        type: 'LineString' as const,
-        coordinates: validOverlay.map((c) => [c.longitude, c.latitude]),
-      },
-    };
+    return (
+      lineFeature(
+        lngLatFromLatLng(routeOverlay),
+        routeOverlayId ? { routeId: routeOverlayId } : {}
+      ) ?? EMPTY_FEATURE_COLLECTION
+    );
   }, [routeOverlay, routeOverlayId]);
 
   const overlayHasData =
@@ -170,31 +157,16 @@ export function useMapLayers({
     shownOverlays.forEach((overlay) => {
       const overlayKey = overlay.overlayKey ?? overlay.id;
 
-      const validSectionPoints = overlay.sectionPolyline.filter(
-        (c) =>
-          Number.isFinite(c.latitude) &&
-          Number.isFinite(c.longitude) &&
-          !isNaN(c.latitude) &&
-          !isNaN(c.longitude)
-      );
+      const validSectionPoints = lngLatFromLatLng(overlay.sectionPolyline);
 
-      let sectionGeo: GeoJSON.Feature | null = null;
-      if (validSectionPoints.length >= 2) {
-        sectionGeo = {
-          type: 'Feature',
-          properties: {
-            id: overlay.id,
-            overlayId: overlayKey,
-            type: 'section',
-            isPR: !!overlay.isPR,
-            colorIndex: sectionPaletteIndex(overlay.id),
-          },
-          geometry: {
-            type: 'LineString',
-            coordinates: validSectionPoints.map((c) => [c.longitude, c.latitude]),
-          },
-        };
-      } else if (overlay.sectionPolyline.length > 0) {
+      const sectionGeo: GeoJSON.Feature | null = lineFeature(validSectionPoints, {
+        id: overlay.id,
+        overlayId: overlayKey,
+        type: 'section',
+        isPR: !!overlay.isPR,
+        colorIndex: sectionPaletteIndex(overlay.id),
+      });
+      if (!sectionGeo && overlay.sectionPolyline.length > 0) {
         skippedSections++;
         if (__DEV__) {
           console.warn(
@@ -203,36 +175,22 @@ export function useMapLayers({
         }
       }
 
-      const validPortionPoints = overlay.activityPortion?.filter(
-        (c) =>
-          Number.isFinite(c.latitude) &&
-          Number.isFinite(c.longitude) &&
-          !isNaN(c.latitude) &&
-          !isNaN(c.longitude)
-      );
+      const validPortionPoints = lngLatFromLatLng(overlay.activityPortion ?? []);
 
-      let portionGeo: GeoJSON.Feature | null = null;
-      if (validPortionPoints && validPortionPoints.length >= 2) {
-        portionGeo = {
-          type: 'Feature',
-          properties: {
-            id: overlay.id,
-            overlayId: overlayKey,
-            type: 'portion',
-            isPR: !!overlay.isPR,
-            colorIndex: sectionPaletteIndex(overlay.id),
-          },
-          geometry: {
-            type: 'LineString',
-            coordinates: validPortionPoints.map((c) => [c.longitude, c.latitude]),
-          },
-        };
+      const portionGeo: GeoJSON.Feature | null = lineFeature(validPortionPoints, {
+        id: overlay.id,
+        overlayId: overlayKey,
+        type: 'portion',
+        isPR: !!overlay.isPR,
+        colorIndex: sectionPaletteIndex(overlay.id),
+      });
+      if (portionGeo) {
         portionFeatures.push(portionGeo);
       } else if (overlay.activityPortion && overlay.activityPortion.length > 0) {
         skippedPortions++;
         if (__DEV__) {
           console.warn(
-            `[ActivityMapView] INVALID PORTION OVERLAY: id=${overlay.id} originalPoints=${overlay.activityPortion.length} validPoints=${validPortionPoints?.length ?? 0}`
+            `[ActivityMapView] INVALID PORTION OVERLAY: id=${overlay.id} originalPoints=${overlay.activityPortion.length} validPoints=${validPortionPoints.length}`
           );
         }
       }
@@ -281,37 +239,16 @@ export function useMapLayers({
   }, [sectionOverlaysGeoJSON, activeTab, sectionRowLabels]);
 
   // ----- fullscreen PR marker GeoJSON -----
-  // Always PR-only; uses section geometry midpoint without perpendicular offset.
-  // Flagged as PR because the 3D page draws, and hit-tests, a trophy only for
-  // a marker that says so.
-  const fullscreenPRMarkersGeoJSON = useMemo((): GeoJSON.FeatureCollection => {
-    if (!sectionOverlaysGeoJSON) return EMPTY_FEATURE_COLLECTION;
-
-    const prOverlays = sectionOverlaysGeoJSON.filter((o) => o.isPR);
-    if (prOverlays.length === 0) return EMPTY_FEATURE_COLLECTION;
-
-    const features: GeoJSON.Feature<GeoJSON.Point>[] = [];
-
-    prOverlays.forEach((overlay) => {
-      const sectionGeom = overlay.sectionGeo?.geometry as GeoJSON.LineString | undefined;
-      const coords = sectionGeom?.coordinates;
-      if (!coords || coords.length === 0) return;
-
-      const midIndex = Math.floor(coords.length / 2);
-      const midCoord = coords[midIndex];
-      if (!midCoord || !Number.isFinite(midCoord[0]) || !Number.isFinite(midCoord[1])) {
-        return;
-      }
-
-      features.push({
-        type: 'Feature',
-        properties: { sectionId: overlay.id, label: 'PR', isPR: true },
-        geometry: { type: 'Point', coordinates: [midCoord[0], midCoord[1]] },
-      });
-    });
-
-    return { type: 'FeatureCollection', features };
-  }, [sectionOverlaysGeoJSON]);
+  // Always PR-only, built the way the inline PR markers are so a trophy sits at the same place
+  // in both. Flagged as PR because the 3D page draws, and hit-tests, a trophy only for a marker
+  // that says so.
+  const fullscreenPRMarkersGeoJSON = useMemo(
+    (): GeoJSON.FeatureCollection =>
+      sectionOverlaysGeoJSON
+        ? buildSectionMarkers(sectionOverlaysGeoJSON, EMPTY_ROW_LABELS, true)
+        : EMPTY_FEATURE_COLLECTION,
+    [sectionOverlaysGeoJSON]
+  );
 
   // ----- route coordinates in [lng, lat] for BaseMapView -----
   const routeCoords = useMemo(() => {

@@ -3,6 +3,7 @@
 // compares the ones selected. The range, sports, sort, selection and comparison live in the hash.
 // The week and wellness figures are the Fitness page's, so none sits above the list.
 
+import { SPORT_FAMILIES, familyLabel } from '../families';
 import { openLabelDialog } from '../labelTarget';
 import { useEdit } from '../useEdit';
 import { LabelsList } from '../LabelsList';
@@ -25,12 +26,16 @@ import {
   type FeedFilters,
   type FeedFlag,
   type SportFamily,
-} from '../link';
+  collectMatching,
+  useDetails,
+  useFeed,
+  type Card,
+  type Detail,
+} from '../feedReads';
 import { totalsByColumn, type FigureTotal } from '../feedTotals';
 import { labelGroups, useGroupRows } from '../feedGroups';
 import { sportMark } from '../preview';
 import { go, queryValue, replaceRoute, type Route } from '../router';
-import { collectMatching, useDetails, useFeed, type Card, type Detail } from '../feedReads';
 import { Preview } from '../ObjectPreview';
 import { SavedViews } from '../ViewsControl';
 import { boundsOf } from '../period';
@@ -90,16 +95,6 @@ import { filterCount } from '../ui/filterText';
 import { tableFileName } from '../ui/tableCsv';
 import { useFilterDraft, useLastAnswered } from '../useFilterDraft';
 import type { PageProps } from './types';
-
-const FAMILIES: [family: SportFamily, label: ParseKeys][] = [
-  ['ride', 'connectPage.families.ride'],
-  ['run', 'connectPage.families.run'],
-  ['winter', 'connectPage.families.winter'],
-  ['water', 'connectPage.families.water'],
-  ['foot', 'connectPage.families.foot'],
-  ['strength', 'connectPage.families.strength'],
-  ['other', 'connectPage.families.other'],
-];
 
 /** How long the pointer rests on a row before the detail pane previews it. */
 const PREVIEW_DELAY_MS = 300;
@@ -409,7 +404,7 @@ function FilterRow({
       />
       {counts ? (
         <ChipGroup label={t('connectPage.library.sportLabel')}>
-          {FAMILIES.map(([family, label]) => {
+          {SPORT_FAMILIES.map((family) => {
             const on = query.families.includes(family);
             return (
               <Chip
@@ -425,7 +420,7 @@ function FilterRow({
                   })
                 }
               >
-                {t(label)}
+                {t(familyLabel(family))}
               </Chip>
             );
           })}

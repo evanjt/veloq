@@ -5,8 +5,10 @@ pub mod endpoints;
 
 pub mod wire;
 
-use crate::governor::{Dispatch, Lane};
-use crate::net::source::{Source, SourceWrites};
+use crate::net::governor::{Dispatch, Lane};
+use crate::net::source::{
+    ListedUpload, ManualEntry, Replaced, Source, SourceWrites, UploadFile, WriteSet,
+};
 use crate::net::transport::{NetError, Transport};
 use crate::net::types::{ActivityHistorySummary, ParsedStreams, StreamDto};
 use chrono::{DateTime, Utc};
@@ -383,20 +385,61 @@ pub(crate) fn metrics_from_body(
     Ok(activity_metrics_row(record, date))
 }
 
+/// The writes intervals.icu takes: all of them.
+pub(crate) const WRITES: WriteSet = WriteSet::ALL;
+
+impl From<&ManualEntry> for ManualActivityBody {
+    fn from(entry: &ManualEntry) -> Self {
+        ManualActivityBody {
+            activity_type: entry.sport.clone(),
+            name: entry.name.clone(),
+            start_date_local: entry.start_local.clone(),
+            elapsed_time: entry.elapsed_s,
+            moving_time: entry.moving_s,
+            distance: entry.distance_m,
+            total_elevation_gain: entry.elevation_gain_m,
+            average_heartrate: entry.avg_heartrate_bpm,
+            description: entry.description.clone(),
+            trainer: entry.trainer,
+            commute: entry.commute,
+            external_id: Some(entry.external_ref.clone()),
+        }
+    }
+}
+
+impl From<ListedActivity> for ListedUpload {
+    fn from(listed: ListedActivity) -> Self {
+        ListedUpload {
+            upstream_ref: listed.id,
+            external_ref: listed.external_id,
+            start_local: listed.start_date_local,
+            sport: listed.activity_type,
+        }
+    }
+}
+
 impl SourceWrites for IntervalsSession {
+    fn writes(&self) -> WriteSet {
+        WRITES
+    }
+
     async fn upload_activity(
         &self,
-        file_path: &str,
-        filename: &str,
-        details: endpoints::UploadDetails<'_>,
+        file: UploadFile<'_>,
         dispatch: Dispatch,
     ) -> Result<Option<String>, NetError> {
         endpoints::upload_activity(
             &self.transport,
             &self.athlete_id,
-            file_path,
-            filename,
-            details,
+            file.path,
+            file.filename,
+            endpoints::UploadDetails {
+                external_id: Some(file.external_ref),
+                name: file.name,
+                description: file.description,
+                paired_event_id: file.paired_event_id,
+                device_name: file.device_name,
+            },
             dispatch,
         )
         .await
@@ -404,10 +447,16 @@ impl SourceWrites for IntervalsSession {
 
     async fn create_activity(
         &self,
-        activity: &ManualActivityBody,
+        entry: &ManualEntry,
         dispatch: Dispatch,
     ) -> Result<Option<String>, NetError> {
-        endpoints::create_activity(&self.transport, &self.athlete_id, activity, dispatch).await
+        endpoints::create_activity(
+            &self.transport,
+            &self.athlete_id,
+            &ManualActivityBody::from(entry),
+            dispatch,
+        )
+        .await
     }
 
     async fn activities_between(
@@ -415,15 +464,16 @@ impl SourceWrites for IntervalsSession {
         oldest: &str,
         newest: &str,
         dispatch: Dispatch,
-    ) -> Result<Vec<ListedActivity>, NetError> {
-        endpoints::list_activities_between(
+    ) -> Result<Vec<ListedUpload>, NetError> {
+        let listed = endpoints::list_activities_between(
             &self.transport,
             &self.athlete_id,
             oldest,
             newest,
             dispatch,
         )
-        .await
+        .await?;
+        Ok(listed.into_iter().map(ListedUpload::from).collect())
     }
 
     async fn update_activity_rpe(
@@ -442,8 +492,8 @@ impl SourceWrites for IntervalsSession {
         filename: &str,
         keep_intervals: bool,
         dispatch: Dispatch,
-    ) -> Result<endpoints::Replacement, NetError> {
-        endpoints::replace_activity_file(
+    ) -> Result<Replaced, NetError> {
+        let answer = endpoints::replace_activity_file(
             &self.transport,
             upstream,
             file_path,
@@ -451,14 +501,18 @@ impl SourceWrites for IntervalsSession {
             keep_intervals,
             dispatch,
         )
-        .await
+        .await?;
+        Ok(match answer {
+            endpoints::Replacement::Replaced(id) => Replaced::Under(id),
+            endpoints::Replacement::Unchanged => Replaced::Unchanged,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::governor::{AuthMethod, Governor, NoopPolicy};
+    use crate::net::governor::{AuthMethod, Governor, NoopPolicy};
     use httpmock::prelude::*;
     use serde_json::json;
     use std::sync::Arc;
@@ -504,34 +558,36 @@ mod tests {
         });
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("ride.fit");
-        std::fs::write(&file, crate::fit_synthetic::outdoor_ride().to_fit()).unwrap();
+        std::fs::write(&file, crate::fit::synthetic::outdoor_ride().to_fit()).unwrap();
         let path = file.to_string_lossy().into_owned();
         let session = session(&server);
-        let manual = ManualActivityBody {
-            activity_type: "Ride".to_string(),
+        let manual = ManualEntry {
+            sport: "Ride".to_string(),
             name: "Commute".to_string(),
-            start_date_local: "2026-03-01T07:00:00".to_string(),
-            elapsed_time: 1800,
-            moving_time: None,
-            distance: None,
-            total_elevation_gain: None,
-            average_heartrate: None,
+            start_local: "2026-03-01T07:00:00".to_string(),
+            elapsed_s: 1800,
+            moving_s: None,
+            distance_m: None,
+            elevation_gain_m: None,
+            avg_heartrate_bpm: None,
             description: None,
             trainer: false,
             commute: true,
-            external_id: None,
+            external_ref: "rec-2".to_string(),
         };
 
         crate::runtime::block_on(async {
-            let details = crate::net::intervals::endpoints::UploadDetails {
-                external_id: Some("rec-1"),
+            let file = UploadFile {
+                path: &path,
+                filename: "ride.fit",
+                external_ref: "rec-1",
                 name: Some("Ride"),
                 description: None,
                 paired_event_id: None,
                 device_name: None,
             };
             let sent = session
-                .upload_activity(&path, "ride.fit", details, Lane::Interactive.into())
+                .upload_activity(file, Lane::Interactive.into())
                 .await;
             assert_eq!(sent.unwrap().as_deref(), Some("i900"));
             let made = session
@@ -551,10 +607,7 @@ mod tests {
                 .replace_activity_file("i900", &path, "ride.fit", true, Lane::Interactive.into())
                 .await
                 .unwrap();
-            assert_eq!(
-                replaced,
-                crate::net::intervals::endpoints::Replacement::Replaced("i900".to_string())
-            );
+            assert_eq!(replaced, Replaced::Under("i900".to_string()));
         });
 
         upload.assert();
@@ -562,6 +615,43 @@ mod tests {
         rpe.assert();
         list.assert();
         replace.assert();
+    }
+
+    /// Scenario: a manual entry with none of its optional figures.
+    /// Expected behaviour: the request omits each unset field rather than
+    /// sending a null, names the activity's type `type`, and the two flags and
+    /// the reference go up.
+    #[test]
+    fn a_manual_entry_maps_onto_the_wire_body_omitting_what_is_unset() {
+        let entry = ManualEntry {
+            sport: "Yoga".to_string(),
+            name: "Evening".to_string(),
+            start_local: "2026-08-05T20:00:00".to_string(),
+            elapsed_s: 1800,
+            moving_s: None,
+            distance_m: None,
+            elevation_gain_m: None,
+            avg_heartrate_bpm: None,
+            description: None,
+            trainer: false,
+            commute: false,
+            external_ref: "m1".to_string(),
+        };
+
+        let json = serde_json::to_value(ManualActivityBody::from(&entry)).unwrap();
+
+        assert_eq!(
+            json,
+            json!({
+                "type": "Yoga",
+                "name": "Evening",
+                "start_date_local": "2026-08-05T20:00:00",
+                "elapsed_time": 1800,
+                "trainer": false,
+                "commute": false,
+                "external_id": "m1",
+            })
+        );
     }
 
     #[test]

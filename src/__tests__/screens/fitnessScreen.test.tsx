@@ -249,7 +249,6 @@ jest.mock('@/features/stats', () =>
       ...jest.requireActual('@/features/stats'),
       PowerCurveChart: () => null,
       PaceCurveChart: () => null,
-      SwimPaceCurveChart: () => null,
       useSeasonBests: () => ({
         efforts: [],
         climbing: [],
@@ -492,6 +491,8 @@ jest.mock('@/features/fitness', () =>
           }),
           useValueWhileActive: jest.requireActual('@/features/fitness/hooks/useValueWhileActive')
             .useValueWhileActive,
+          useFitnessPlace: jest.requireActual('@/features/fitness/hooks/useFitnessPlace')
+            .useFitnessPlace,
           useFitnessWindow: () => ({
             timeRange: '3m',
             changeTimeRange: jest.fn(),
@@ -552,6 +553,8 @@ jest.mock('@/features/fitness', () =>
           }),
           useValueWhileActive: jest.requireActual('@/features/fitness/hooks/useValueWhileActive')
             .useValueWhileActive,
+          useFitnessPlace: jest.requireActual('@/features/fitness/hooks/useFitnessPlace')
+            .useFitnessPlace,
           useFitnessWindow: () => {
             const [timeRange, changeTimeRange] = React.useState('3m');
             return {
@@ -623,6 +626,8 @@ jest.mock('@/features/fitness', () =>
           }),
           useValueWhileActive: jest.requireActual('@/features/fitness/hooks/useValueWhileActive')
             .useValueWhileActive,
+          useFitnessPlace: jest.requireActual('@/features/fitness/hooks/useFitnessPlace')
+            .useFitnessPlace,
           useFitnessWindow: () => ({
             timeRange: '3m',
             changeTimeRange: jest.fn(),

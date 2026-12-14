@@ -1,7 +1,7 @@
 import { i18n } from '@/i18n';
 import { navigateTo } from '@/shared/app/navigation';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { recordingOwnerId } from '@/shared/app/recordingOwner';
+import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
 import { formatDateTime, formatDuration } from '@/shared/format/format';
 import { movingMsAt, useRecordingStore } from '../stores/RecordingStore';
 import type { RecordingBackup } from '../types';

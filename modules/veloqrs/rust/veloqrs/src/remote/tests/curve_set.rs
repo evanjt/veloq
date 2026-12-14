@@ -7,8 +7,8 @@
 //! with no figure has no change.
 
 use super::*;
+use crate::clock::Clock;
 use crate::persistence::PersistentEngine;
-use crate::widget_snapshot::Clock;
 
 const NOW: i64 = 1_760_000_000;
 const DAY: i64 = 86_400;
@@ -63,6 +63,7 @@ fn add_activity(engine: &PersistentEngine, id: &str, sport: &str, start: i64) {
             rusqlite::params![id, start, sport],
         )
         .unwrap();
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
 }
 
 fn window(end: i64) -> Window {

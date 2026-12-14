@@ -1,9 +1,9 @@
 //! Scenario: the elevation backfill's batch, driven over a source that records
 //! what it was asked, once for each of its three asks.
 //!
-//! Expected behaviour: each track costs one call, naming the activity by its
-//! id upstream, or by its key when none is stored, on the sweep lane, and the
-//! answer stays filed under the local key.
+//! Expected behaviour: each track costs one call, naming the activity by the id
+//! a connected holder gives it, on the sweep lane, and the answer stays filed
+//! under the local key. A track no connected holder names costs no call.
 
 use super::*;
 use crate::net::recording_source::{RecordingSource, asked};
@@ -42,20 +42,23 @@ fn each_ask_is_one_call_by_the_upstream_id_on_the_sweep_lane() {
     }
 }
 
+/// Scenario: a track whose connected holder has departed, so no connected
+/// holder names it and the map has no entry for its key.
+///
+/// Expected behaviour: no call is made for it, under its key or any other, and
+/// the batch has no answer for it.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_key_with_no_stored_upstream_id_is_asked_by_its_key() {
+fn a_track_no_connected_holder_names_is_not_asked() {
     let source = RecordingSource::new();
 
-    crate::runtime::block_on(fetch_batch(
+    let fetched = crate::runtime::block_on(fetch_batch(
         &source,
         &["k2".to_string()],
         Ask::Elevation,
         &upstream(),
     ));
 
-    assert_eq!(
-        source.calls(),
-        vec![asked("altitude", &["k2"], Lane::Backfill)]
-    );
+    assert!(source.calls().is_empty());
+    assert!(fetched.is_empty());
 }

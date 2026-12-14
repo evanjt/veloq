@@ -38,8 +38,8 @@ fn line(lat: f64, lng: f64) -> Vec<GpsPoint> {
 
 fn tile_at((lat, lng): (f64, f64), z: u8) -> (u32, u32) {
     (
-        veloqrs::tiles::lon_to_tile_x(lng, z).floor() as u32,
-        veloqrs::tiles::lat_to_tile_y(lat, z).floor() as u32,
+        veloqrs::heatmap::raster::lon_to_tile_x(lng, z).floor() as u32,
+        veloqrs::heatmap::raster::lat_to_tile_y(lat, z).floor() as u32,
     )
 }
 
@@ -76,12 +76,12 @@ fn tracks() -> [(&'static str, Vec<GpsPoint>); 3] {
 /// The tile as the pass draws one: every track whose walk at its zoom holds
 /// it, stroked into one canvas.
 fn drawn_as_the_pass_draws(z: u8, x: u32, y: u32) -> Vec<u8> {
-    let placed: Vec<veloqrs::tiles::ProjectedTrack> = tracks()
+    let placed: Vec<veloqrs::heatmap::raster::ProjectedTrack> = tracks()
         .iter()
-        .map(|(_, track)| veloqrs::tiles::ProjectedTrack::new(track))
+        .map(|(_, track)| veloqrs::heatmap::raster::ProjectedTrack::new(track))
         .filter(|track| track.tiles_along(z).contains(&(x, y)))
         .collect();
-    veloqrs::tiles::draw_heatmap_tile(z, x, y, &placed.iter().collect::<Vec<_>>())
+    veloqrs::heatmap::raster::draw_heatmap_tile(z, x, y, &placed.iter().collect::<Vec<_>>())
         .expect("the tracks ink the tile")
 }
 
@@ -314,7 +314,7 @@ fn deep_tiles_with_heat() -> Vec<(u8, u32, u32)> {
     let mut tiles: Vec<(u8, u32, u32)> = tracks()
         .iter()
         .flat_map(|(_, track)| {
-            let placed = veloqrs::tiles::ProjectedTrack::new(track);
+            let placed = veloqrs::heatmap::raster::ProjectedTrack::new(track);
             (15u8..=17)
                 .flat_map(|z| {
                     placed

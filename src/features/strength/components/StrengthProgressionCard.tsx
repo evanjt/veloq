@@ -75,7 +75,7 @@ export const StrengthProgressionCard = React.memo(function StrengthProgressionCa
                 const isCurrent = index === progression.points.length - 1;
                 return (
                   <View
-                    key={point.label}
+                    key={point.startTs}
                     style={[
                       styles.miniBar,
                       {

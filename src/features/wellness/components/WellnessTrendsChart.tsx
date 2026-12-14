@@ -26,7 +26,7 @@ import {
 import { calendarDays } from '@/features/wellness/lib/calendarDays';
 import { PERIOD_LABEL_KEYS } from '@/shared/app/period';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
-import { toDisplayWeight, weightUnitLabel } from '@/shared/format/weight';
+import { displayWeightValue, weightSymbol } from '@/shared/format/weight';
 import {
   formatShortDate,
   formatShortDateIn,
@@ -271,9 +271,9 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
         if (d.weight != null) {
           weightDataRaw.push({
             x: idx,
-            value: toDisplayWeight(d.weight, isMetric),
+            value: displayWeightValue(d.weight, isMetric),
             date: d.id,
-            rawValue: toDisplayWeight(d.weight, isMetric),
+            rawValue: displayWeightValue(d.weight, isMetric),
           });
         }
       });
@@ -345,9 +345,9 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
         key: 'weight',
         data: weightData,
         label: t('wellness.weight'),
-        unit: weightUnitLabel(isMetric),
+        unit: weightSymbol(isMetric),
         formatValue: (v) => formatDecimal(v, 1),
-        minSpan: toDisplayWeight(MIN_SPAN.weightKg, isMetric),
+        minSpan: displayWeightValue(MIN_SPAN.weightKg, isMetric),
       });
     return metrics;
   }, [hrvData, rhrData, sleepData, sleepScoreData, weightData, t, isMetric]);

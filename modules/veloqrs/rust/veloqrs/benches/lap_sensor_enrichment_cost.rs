@@ -115,16 +115,19 @@ fn store_streams(built: &mut Built) {
                 kind: "heartrate".to_string(),
                 data: heartrate,
                 data2: None,
+                lists: None,
             },
             StreamDto {
                 kind: "watts".to_string(),
                 data: watts,
                 data2: None,
+                lists: None,
             },
             StreamDto {
                 kind: "cadence".to_string(),
                 data: cadence,
                 data2: None,
+                lists: None,
             },
         ];
         built

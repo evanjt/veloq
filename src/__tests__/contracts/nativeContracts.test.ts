@@ -134,7 +134,7 @@ it('limits native map release to pages with a registered rebuild path', () => {
 });
 
 it('uses the Rust launch activity window as the TypeScript default', () => {
-  const source = read('modules/veloqrs/rust/veloqrs/src/objects/sync.rs');
+  const source = read('modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs');
   const days = source.match(/const ACTIVITY_DAYS: i64 = (\d+);/);
   expect(days).not.toBeNull();
   expect(DEFAULT_ACTIVITY_DAYS).toBe(Number(days?.[1]));
@@ -179,7 +179,7 @@ it('counts recorded climbing on the margin and mean the engine uses', () => {
 // The first-use step stores the detail streams under this key, and the detail
 // screen reads them under the key the front end builds.
 it('keys the first-use detail streams as the detail screen reads them', () => {
-  const key = read(`${RUST}/objects/sync.rs`).match(
+  const key = read(`${RUST}/net/sync/profile.rs`).match(
     /const DETAIL_STREAM_TYPES_KEY: &str = "([^"]*)"/s
   )?.[1];
   expect(key).toBeDefined();
@@ -279,7 +279,7 @@ it('types every field the feed card reads in the engine card record', () => {
       'calories',
       'hasWeather',
       'averageWeatherTemp',
-      'skylineChartBytes',
+      'skyline',
       'hasGps',
       'hasAltitude',
       'heatmapHidden',
@@ -450,7 +450,7 @@ const CONTRACTS: Contract[] = [
       ts: "RADIUS_KEY = '__export_privacy_radius_m'",
     },
     {
-      rustFile: 'objects/sync.rs',
+      rustFile: 'net/sync/calendar.rs',
       rust: 'OLDEST_ACTIVITY_DATE_KEY: &str = "oldest_activity_date"',
       file: 'src/shared/app/useOldestActivityDate.ts',
       ts: "OLDEST_ACTIVITY_DATE_KEY = 'oldest_activity_date'",
@@ -573,7 +573,7 @@ const CONTRACTS: Contract[] = [
     agree: `${file} tears the runtime down through a symbol Rust exports`,
     a: { file, has: 'veloq_runtime_torn_down();' },
     b: {
-      file: `${RUST}/objects/observer.rs`,
+      file: `${RUST}/observer.rs`,
       has: 'pub extern "C" fn veloq_runtime_torn_down()',
     },
   })),
@@ -1041,7 +1041,7 @@ const CONTRACTS: Contract[] = [
   {
     agree: 'the iOS backup folder module defines bookmarkFolder, which the bridge calls',
     a: {
-      file: 'modules/veloq-backup-exclusion/ios/VeloqBackupFolderModule.swift',
+      file: 'modules/veloq-device-storage/ios/VeloqBackupFolderModule.swift',
       has: 'Function("bookmarkFolder")',
     },
     b: { file: 'src/shared/native/backupFolder.ts', has: 'folderModule().bookmarkFolder(' },
@@ -1052,7 +1052,7 @@ const CONTRACTS: Contract[] = [
     (name) => ({
       agree: `the iOS backup folder module runs ${name} off the JavaScript thread, and the bridge awaits it`,
       a: {
-        file: 'modules/veloq-backup-exclusion/ios/VeloqBackupFolderModule.swift',
+        file: 'modules/veloq-device-storage/ios/VeloqBackupFolderModule.swift',
         has: `AsyncFunction("${name}")`,
       },
       b: { file: 'src/shared/native/backupFolder.ts', has: `await folderModule().${name}(` },
@@ -1061,7 +1061,7 @@ const CONTRACTS: Contract[] = [
   {
     agree: 'the Android backup folder module defines releaseFolderGrant, which the bridge calls',
     a: {
-      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqBackupFolderModule.kt',
+      file: 'modules/veloq-device-storage/android/src/main/java/com/veloq/devicestorage/VeloqBackupFolderModule.kt',
       has: 'Function("releaseFolderGrant")',
     },
     b: { file: 'src/shared/native/backupFolder.ts', has: '?.releaseFolderGrant(' },
@@ -1069,7 +1069,7 @@ const CONTRACTS: Contract[] = [
   ...['writeSharedDocument', 'listSharedDocuments', 'readSharedDocument'].map((name) => ({
     agree: `the Android shared documents module defines ${name}, which the shared folder bridge calls`,
     a: {
-      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqSharedDocumentsModule.kt',
+      file: 'modules/veloq-device-storage/android/src/main/java/com/veloq/devicestorage/VeloqSharedDocumentsModule.kt',
       has: `AsyncFunction("${name}")`,
     },
     b: {
@@ -1081,7 +1081,7 @@ const CONTRACTS: Contract[] = [
     agree:
       'the Android shared documents module defines sharedDocumentsSupported, which the folder default reads',
     a: {
-      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqSharedDocumentsModule.kt',
+      file: 'modules/veloq-device-storage/android/src/main/java/com/veloq/devicestorage/VeloqSharedDocumentsModule.kt',
       has: 'Function("sharedDocumentsSupported")',
     },
     b: { file: 'src/shared/native/backupFolder.ts', has: '?.sharedDocumentsSupported()' },
@@ -1090,7 +1090,7 @@ const CONTRACTS: Contract[] = [
     agree:
       'the Android storage stats module defines getAppStorageStats, which the storage total calls',
     a: {
-      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqAppStorageStatsModule.kt',
+      file: 'modules/veloq-device-storage/android/src/main/java/com/veloq/devicestorage/VeloqAppStorageStatsModule.kt',
       has: 'AsyncFunction("getAppStorageStats")',
     },
     b: { file: 'src/shared/native/appStorageStats.ts', has: 'mod.getAppStorageStats' },
@@ -1099,7 +1099,7 @@ const CONTRACTS: Contract[] = [
     agree:
       'the Android Google Drive module defines authorizeGoogleDrive, which the Drive bridge calls',
     a: {
-      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqGoogleDriveModule.kt',
+      file: 'modules/veloq-device-storage/android/src/main/java/com/veloq/devicestorage/VeloqGoogleDriveModule.kt',
       has: 'AsyncFunction("authorizeGoogleDrive")',
     },
     b: { file: 'src/shared/native/googleDrive.ts', has: 'mod.authorizeGoogleDrive(' },
@@ -1108,7 +1108,7 @@ const CONTRACTS: Contract[] = [
     agree:
       'the Android Google Drive module defines clearGoogleDriveToken, which the Drive bridge calls',
     a: {
-      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqGoogleDriveModule.kt',
+      file: 'modules/veloq-device-storage/android/src/main/java/com/veloq/devicestorage/VeloqGoogleDriveModule.kt',
       has: 'AsyncFunction("clearGoogleDriveToken")',
     },
     b: { file: 'src/shared/native/googleDrive.ts', has: '?.clearGoogleDriveToken(' },
@@ -1116,7 +1116,7 @@ const CONTRACTS: Contract[] = [
   ...['ERR_GOOGLE_SIGN_IN_NEEDED', 'ERR_GOOGLE_SIGN_IN_CANCELLED'].map((code) => ({
     agree: `a Google Drive refusal crosses as ${code}, the code the bridge reads`,
     a: {
-      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/GoogleDriveAuthorization.kt',
+      file: 'modules/veloq-device-storage/android/src/main/java/com/veloq/devicestorage/GoogleDriveAuthorization.kt',
       has: `"${code}"`,
     },
     b: { file: 'src/shared/native/googleDrive.ts', has: `'${code}'` },
@@ -1126,7 +1126,7 @@ const CONTRACTS: Contract[] = [
       {
         agree: `the Android platform key module defines ${name}, which the platform key bridge calls`,
         a: {
-          file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqPlatformKeyModule.kt',
+          file: 'modules/veloq-device-storage/android/src/main/java/com/veloq/devicestorage/VeloqPlatformKeyModule.kt',
           has: `AsyncFunction("${name}")`,
         },
         b: { file: 'src/shared/native/platformKey.ts', has: `mod.${name}(` },
@@ -1134,7 +1134,7 @@ const CONTRACTS: Contract[] = [
       {
         agree: `the iOS platform key module defines ${name}, which the platform key bridge calls`,
         a: {
-          file: 'modules/veloq-backup-exclusion/ios/VeloqPlatformKeyModule.swift',
+          file: 'modules/veloq-device-storage/ios/VeloqPlatformKeyModule.swift',
           has: `AsyncFunction("${name}")`,
         },
         b: { file: 'src/shared/native/platformKey.ts', has: `mod.${name}(` },
@@ -1144,7 +1144,7 @@ const CONTRACTS: Contract[] = [
   {
     agree: 'an unreachable backup folder crosses with the code the bridge reads',
     a: {
-      file: 'modules/veloq-backup-exclusion/ios/VeloqBackupFolderModule.swift',
+      file: 'modules/veloq-device-storage/ios/VeloqBackupFolderModule.swift',
       has: 'code: "ERR_FOLDER_UNAVAILABLE"',
     },
     b: { file: 'src/shared/native/backupFolder.ts', has: "'ERR_FOLDER_UNAVAILABLE'" },
@@ -1278,7 +1278,10 @@ const CONTRACTS: Contract[] = [
   }),
   {
     agree: 'the privacy page does not claim the proxy holds nothing about the athlete',
-    a: { file: 'oauth-proxy/src/worker.ts', has: 'admitsAddress(limiter, address)' },
+    a: {
+      file: 'oauth-proxy/src/link/room.ts',
+      has: 'admitsAddress(limiter, clientAddress(request))',
+    },
     b: {
       file: 'docs/privacy/index.html',
       lacks:
@@ -1720,7 +1723,7 @@ const CONTRACTS: Contract[] = [
     },
     b: {
       file: `${RUST}/objects/engine.rs`,
-      has: 'fn set_observer(&self, observer: Arc<dyn crate::objects::observer::EngineObserver>)',
+      has: 'fn set_observer(&self, observer: Arc<dyn crate::observer::EngineObserver>)',
     },
   },
 ];
@@ -2127,7 +2130,7 @@ function muscleSlugsInRust(): string[] {
 
 /** The methods of the one `#[uniffi::export(with_foreign)]` trait, camel-cased. */
 function observerMethodsInRust(): string[] {
-  const source = read(`${RUST}/objects/observer.rs`);
+  const source = read(`${RUST}/observer.rs`);
   const start = source.indexOf('#[uniffi::export(with_foreign)]');
   if (start === -1) return [];
   const body = source.slice(start, source.indexOf('\n}\n', start));
@@ -2399,6 +2402,7 @@ const SETS: SetContract[] = [
       ['RangeCoverage', stub.RangeCoverage],
       ['FfiSyncErrorReason', stub.FfiSyncErrorReason],
       ['FfiSyncStep', stub.FfiSyncStep],
+      ['FfiBackupScope', stub.FfiBackupScope],
       ['FfiTrackStep', stub.FfiTrackStep],
       ['RecordScope', stub.RecordScope],
       ['FfiStartOutcome', stub.FfiStartOutcome],

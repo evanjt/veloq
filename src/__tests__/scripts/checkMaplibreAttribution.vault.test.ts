@@ -7,10 +7,10 @@
  * by constructor, while the bundled version is below that release, and lets
  * it through from that release on.
  */
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = resolve(__dirname, '../../../scripts/check-maplibre-attribution.mjs');
 const RENDERER = 'src/features/maps/assets/maplibreRenderer.generated.ts';
@@ -28,8 +28,7 @@ function runGuard(version: string | null, pages: Record<string, string>) {
       mkdirSync(dirname(join(root, file)), { recursive: true });
       writeFileSync(join(root, file), text);
     }
-    const result = spawnSync('node', [SCRIPT, '--root', root], { encoding: 'utf8' });
-    return { status: result.status, output: `${result.stdout}${result.stderr}` };
+    return runScript(SCRIPT, ['--root', root]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

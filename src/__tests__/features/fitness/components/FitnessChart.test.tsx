@@ -892,6 +892,15 @@ describe('FitnessChart', () => {
         expect(tree.getByText('fitness.noDataCause')).toBeTruthy();
       });
 
+      it('names the switch beside the empty line when it withholds the only figures there are', () => {
+        mockOrigin.intervals = false;
+        const tree = render(<FitnessChart data={[]} figuresWithheld />);
+
+        expect(tree.getByText('fitness.noData')).toBeTruthy();
+        expect(tree.getByText('fitness.noDataCauseFiguresOff')).toBeTruthy();
+        expect(tree.queryByText('fitness.noDataCauseOwnLoad')).toBeNull();
+      });
+
       it('blames the own load beside the empty line when no intervals.icu account feeds the library', () => {
         mockOrigin.intervals = false;
         const tree = render(<FitnessChart data={[]} />);

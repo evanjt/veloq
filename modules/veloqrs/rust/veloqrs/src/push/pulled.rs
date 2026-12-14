@@ -64,8 +64,8 @@ pub(crate) fn announce_pulled_ride(install: u64, key: &str, name: &str) -> bool 
         // ride owed, so a later push still posts and a registration presents
         // it again.
         runs::mark_owed(install, key);
-        if crate::objects::observer::is_registered() {
-            crate::objects::observer::notify(crate::objects::observer::Announcement::BodyStored {
+        if crate::observer::is_registered() {
+            crate::observer::notify(crate::observer::Announcement::BodyStored {
                 kind: RIDE_NOTIFICATION.to_string(),
                 activity_id: key.to_string(),
             });
@@ -79,7 +79,7 @@ pub(crate) fn announce_pulled_ride(install: u64, key: &str, name: &str) -> bool 
 /// present is presented again. Called at registration.
 pub(crate) fn present_owed_rides() {
     for key in runs::owed_rides(crate::persistence::engine_install()) {
-        crate::objects::observer::notify(crate::objects::observer::Announcement::BodyStored {
+        crate::observer::notify(crate::observer::Announcement::BodyStored {
             kind: RIDE_NOTIFICATION.to_string(),
             activity_id: key,
         });
@@ -182,7 +182,7 @@ mod tests {
     }
 
     fn webhook_for(id: &str) -> Option<serde_json::Value> {
-        crate::objects::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
         super::super::activity_push_json(id, "i1")
             .expect("an answer")
             .map(|json| serde_json::from_str(&json).expect("json"))
@@ -233,9 +233,7 @@ mod tests {
         let _guard = serial_global_state();
         let _tmp = engine_with(r#"{"enabled":true}"#);
         let install = crate::persistence::engine_install();
-        crate::objects::observer::set_observer(Some(
-            crate::objects::observer::recorder::Recorder::new(),
-        ));
+        crate::observer::set_observer(Some(crate::observer::recorder::Recorder::new()));
         store_stub("i900", "7001");
 
         assert!(announce_pulled_ride(install, KEY, "Morning Ride"));
@@ -245,7 +243,7 @@ mod tests {
 
         assert_eq!(answer["repeat"], true, "{answer}");
         assert_eq!(posted_runs("i900"), 0);
-        crate::objects::observer::set_observer(None);
+        crate::observer::set_observer(None);
     }
 
     #[test]
@@ -253,9 +251,7 @@ mod tests {
         let _guard = serial_global_state();
         let _tmp = engine_with(r#"{"enabled":true}"#);
         let install = crate::persistence::engine_install();
-        crate::objects::observer::set_observer(Some(
-            crate::objects::observer::recorder::Recorder::new(),
-        ));
+        crate::observer::set_observer(Some(crate::observer::recorder::Recorder::new()));
         store_stub("i900", "7001");
 
         assert!(announce_pulled_ride(install, KEY, "Morning Ride"));
@@ -263,7 +259,7 @@ mod tests {
 
         assert_eq!(answer.get("repeat"), None, "{answer}");
         assert_eq!(posted_runs("i900"), 1);
-        crate::objects::observer::set_observer(None);
+        crate::observer::set_observer(None);
     }
 
     #[test]
@@ -271,14 +267,14 @@ mod tests {
         let _guard = serial_global_state();
         let _tmp = engine_with(r#"{"enabled":true}"#);
         let install = crate::persistence::engine_install();
-        let first = crate::objects::observer::recorder::Recorder::new();
-        crate::objects::observer::set_observer(Some(first.clone()));
+        let first = crate::observer::recorder::Recorder::new();
+        crate::observer::set_observer(Some(first.clone()));
 
         assert!(announce_pulled_ride(install, KEY, "Morning Ride"));
-        crate::objects::observer::set_observer(None);
+        crate::observer::set_observer(None);
 
-        let second = crate::objects::observer::recorder::Recorder::new();
-        crate::objects::observer::set_observer(Some(second.clone()));
+        let second = crate::observer::recorder::Recorder::new();
+        crate::observer::set_observer(Some(second.clone()));
         crate::push::present_owed_rides();
         assert_eq!(
             second.events(),
@@ -292,7 +288,7 @@ mod tests {
             1,
             "a confirmed ride is not presented again"
         );
-        crate::objects::observer::set_observer(None);
+        crate::observer::set_observer(None);
     }
 
     #[test]
@@ -320,7 +316,7 @@ mod tests {
         let _guard = serial_global_state();
         let _tmp = engine_with(r#"{"enabled":true}"#);
         let install = crate::persistence::engine_install();
-        crate::objects::observer::set_observer(None);
+        crate::observer::set_observer(None);
         store_stub("i900", "7001");
 
         announce_pulled_ride(install, KEY, "Morning Ride");
@@ -336,11 +332,11 @@ mod tests {
         let _guard = serial_global_state();
         let _tmp = engine_with(r#"{"enabled":true}"#);
         let install = crate::persistence::engine_install();
-        crate::objects::observer::set_observer(None);
+        crate::observer::set_observer(None);
 
         announce_pulled_ride(install, KEY, "Morning Ride");
-        let recorder = crate::objects::observer::recorder::Recorder::new();
-        crate::objects::observer::set_observer(Some(recorder.clone()));
+        let recorder = crate::observer::recorder::Recorder::new();
+        crate::observer::set_observer(Some(recorder.clone()));
         crate::push::present_owed_rides();
 
         assert_eq!(
@@ -354,7 +350,7 @@ mod tests {
             1,
             "a confirmed ride is not presented again"
         );
-        crate::objects::observer::set_observer(None);
+        crate::observer::set_observer(None);
     }
 
     #[test]

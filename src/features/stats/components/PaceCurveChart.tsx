@@ -4,7 +4,7 @@ import { useTheme, useMetricSystem } from '@/shared/app';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { type Palette, spacing, themedStyles, typography } from '@/theme';
-import { CurveChart, useChartColors } from '@/shared/charts';
+import { CurveChart, useChartColors, type PlacedLabel } from '@/shared/charts';
 import { CurveStates, curveStateOf } from './CurveStates';
 import { ChartReadout, Row, SwitchRow, textStyle } from '@/shared/ui';
 import {
@@ -23,24 +23,53 @@ import {
   paceSecondsForUnit,
   paceUnitLabel,
   formatDuration,
+  swimPaceUnitLabel,
 } from '@/shared/format/format';
 import { navigateTo } from '@/shared/app/navigation';
 import { formatDecimal } from '@/shared/format';
 import { NameText } from '@/shared/ui/NameText';
 
 interface PaceCurveChartProps {
-  sport?: string;
+  /** `Run` draws the run curve with its grade adjusted switch; `Swim` draws the swim curve. */
+  sport?: 'Run' | 'Swim';
   days?: number;
   /** The plot's own height; the toggle, values row and footer take their own rows. */
   plotHeight?: number;
 }
+
+// Pool distances, which stay in metres in every unit setting.
+const SWIM_X_LABELS: PlacedLabel[] = [
+  { label: '100m', value: Math.log10(100) },
+  { label: '200m', value: Math.log10(200) },
+  { label: '400m', value: Math.log10(400) },
+  { label: '800m', value: Math.log10(800) },
+  { label: '1.5K', value: Math.log10(1500) },
+];
+
+/** What differs between the sports: the pace's distance, its empty-curve fallback and its names. */
+const SPORTS = {
+  Run: {
+    perMetres: 1000,
+    testIDPrefix: 'pace-curve',
+    yFallback: [240, 480] as [number, number],
+    xFallback: [Math.log10(400), Math.log10(21000)] as [number, number],
+    unitSystem: 'run' as const,
+  },
+  Swim: {
+    perMetres: 100,
+    testIDPrefix: 'swim-pace-curve',
+    yFallback: [90, 180] as [number, number],
+    xFallback: [Math.log10(100), Math.log10(1500)] as [number, number],
+    unitSystem: 'swim' as const,
+  },
+};
 
 interface ChartPoint {
   x: number; // log10(distance) for chart positioning
   y: number; // pace in seconds/km
   distance: number; // actual distance in meters
   time: number; // time in seconds to cover this distance
-  paceSecsPerKm: number;
+  paceSecsPerUnit: number;
   /** The engine's text for this point's pace. */
   paceText: FfiPaceText | undefined;
   activityId?: string | undefined; // Activity that achieved this best effort
@@ -63,9 +92,13 @@ export function PaceCurveChart({
   const chartColors = useChartColors();
   const isMetric = useMetricSystem();
   const isRunning = sport === 'Run';
+  const { perMetres, testIDPrefix, yFallback, xFallback, unitSystem } = SPORTS[sport];
+  const unitLabel = isRunning ? paceUnitLabel(isMetric) : swimPaceUnitLabel(isMetric);
+  // Pool distances print in metres whatever the unit setting.
+  const distanceInMetric = isRunning ? isMetric : true;
   const formatPaceAxis = useCallback(
-    (secsPerKm: number) => formatMinSec(paceSecondsForUnit(secsPerKm, 'run', isMetric)),
-    [isMetric]
+    (secsPerUnit: number) => formatMinSec(paceSecondsForUnit(secsPerUnit, unitSystem, isMetric)),
+    [isMetric, unitSystem]
   );
   // GAP toggle state (only for running)
   const [showGap, setShowGap] = useState(false);
@@ -82,12 +115,11 @@ export function PaceCurveChart({
 
   const reading = useMemo(
     () => ({
-      title: t('stats.paceCurve'),
+      title: isRunning ? t('stats.paceCurve') : t('stats.swimPaceCurve'),
       xHeader: t('charts.column.distance'),
-      unit: paceUnitLabel(isMetric),
-      formatX: (x: number) => formatDistance(10 ** x, isMetric),
-      formatValue: (secsPerKm: number) =>
-        `${formatMinSec(paceSecondsForUnit(secsPerKm, 'run', isMetric))}${paceUnitLabel(isMetric)}`,
+      unit: unitLabel,
+      formatX: (x: number) => formatDistance(10 ** x, distanceInMetric),
+      formatValue: (secsPerUnit: number) => `${formatPaceAxis(secsPerUnit)}${unitLabel}`,
       lowerIsBetter: true,
       shape: 'curve' as const,
       notes: [
@@ -95,7 +127,7 @@ export function PaceCurveChart({
         curve?.r2 ? `R² ${formatDecimal(curve.r2, 4)}` : null,
       ].filter((note): note is string => note !== null),
     }),
-    [t, isMetric, curve]
+    [t, isRunning, unitLabel, distanceInMetric, formatPaceAxis, curve]
   );
 
   const [tooltipData, setTooltipData] = useState<HeldPoint | null>(null);
@@ -109,18 +141,18 @@ export function PaceCurveChart({
       return {
         chartData: [],
         criticalSpeedPace: null,
-        yDomain: [240, 480] as [number, number],
-        xDomain: [Math.log10(400), Math.log10(21000)] as [number, number],
+        yDomain: yFallback,
+        xDomain: xFallback,
       };
     }
 
-    const series = paceChartSeries(curve, (speed) => paceCoordinate(speed, 1000));
+    const series = paceChartSeries(curve, (speed) => paceCoordinate(speed, perMetres));
     if (!series) {
       return {
         chartData: [],
         criticalSpeedPace: null,
-        yDomain: [240, 480] as [number, number],
-        xDomain: [Math.log10(400), Math.log10(21000)] as [number, number],
+        yDomain: yFallback,
+        xDomain: xFallback,
       };
     }
 
@@ -130,14 +162,14 @@ export function PaceCurveChart({
         y: pace,
         distance,
         time,
-        paceSecsPerKm: pace,
+        paceSecsPerUnit: pace,
         paceText,
         activityId,
       })
     );
 
     // Critical speed in seconds/km
-    const csSecsPerKm = curve.criticalSpeed ? paceCoordinate(curve.criticalSpeed, 1000) : null;
+    const csSecsPerKm = curve.criticalSpeed ? paceCoordinate(curve.criticalSpeed, perMetres) : null;
 
     return {
       chartData: points,
@@ -145,7 +177,7 @@ export function PaceCurveChart({
       yDomain: series.yDomain,
       xDomain: series.xDomain,
     };
-  }, [curve]);
+  }, [curve, perMetres, yFallback, xFallback]);
 
   const handleSelect = useCallback(
     (point: ChartPoint) => {
@@ -172,11 +204,11 @@ export function PaceCurveChart({
       criticalSpeedPace
         ? {
             value: criticalSpeedPace,
-            label: `${t('metrics.cs')} ${curvePaceText(curve?.criticalPace, isMetric)}${paceUnitLabel(isMetric)}`,
-            testID: 'pace-curve-cs-label',
+            label: `${isRunning ? t('metrics.cs') : t('metrics.css')} ${curvePaceText(curve?.criticalPace, isMetric)}${unitLabel}`,
+            testID: `${testIDPrefix}-${isRunning ? 'cs' : 'css'}-label`,
           }
         : null,
-    [criticalSpeedPace, curve?.criticalPace, isMetric, t]
+    [criticalSpeedPace, curve?.criticalPace, isMetric, isRunning, unitLabel, testIDPrefix, t]
   );
 
   // A point scrubbed on another curve, before GAP or the range changed, names
@@ -207,8 +239,8 @@ export function PaceCurveChart({
         state={curveState}
         query={query}
         plotHeight={plotHeight}
-        testIDPrefix="pace-curve"
-        emptyTitle={t('stats.noPaceData')}
+        testIDPrefix={testIDPrefix}
+        emptyTitle={isRunning ? t('stats.noPaceData') : t('stats.noSwimPaceData')}
       />
     );
   }
@@ -228,27 +260,27 @@ export function PaceCurveChart({
 
       {/* The scrubbed point, or the resting effort. */}
       <ChartReadout
-        testID="pace-curve-readout"
+        testID={`${testIDPrefix}-readout`}
         align="spread"
         items={[
           {
             key: 'distance',
             label: t('activity.distance'),
-            value: formatDistance(displayData.distance, isMetric),
-            testID: 'pace-curve-distance',
+            value: formatDistance(displayData.distance, distanceInMetric),
+            testID: `${testIDPrefix}-distance`,
           },
           {
             key: 'time',
             label: t('stats.time'),
             value: formatDuration(displayData.time),
-            testID: 'pace-curve-time',
+            testID: `${testIDPrefix}-time`,
           },
           {
             key: 'pace',
             label: t('metrics.pace'),
             // The pace keeps its suffix joined, as every pace in the app prints.
-            value: `${curvePaceText(displayData.paceText, isMetric)}${paceUnitLabel(isMetric)}`,
-            testID: 'pace-curve-pace',
+            value: `${curvePaceText(displayData.paceText, isMetric)}${unitLabel}`,
+            testID: `${testIDPrefix}-pace`,
           },
         ]}
       />
@@ -268,7 +300,7 @@ export function PaceCurveChart({
       ) : null}
 
       {curve?.source === 'veloq' ? (
-        <Text testID="pace-curve-source" style={styles.sourceNote}>
+        <Text testID={`${testIDPrefix}-source`} style={styles.sourceNote}>
           {t('stats.curveWorkedOutOnPhone')}
         </Text>
       ) : null}
@@ -277,20 +309,20 @@ export function PaceCurveChart({
         data={chartData}
         xDomain={xDomain}
         yDomain={yDomain}
-        color={chartColors.paceCurve}
+        color={isRunning ? chartColors.paceCurve : chartColors.swimCurve}
         referenceLine={referenceLine}
-        xLabels={paceCurveAxisLabels(isMetric)}
+        xLabels={isRunning ? paceCurveAxisLabels(isMetric) : SWIM_X_LABELS}
         formatY={formatPaceAxis}
-        yAxisUnit={paceAxisUnit(paceUnitLabel(isMetric))}
+        yAxisUnit={paceAxisUnit(unitLabel)}
         plotHeight={plotHeight}
-        testID="pace-curve-plot"
+        testID={`${testIDPrefix}-plot`}
         reading={reading}
         crosshairMode="finger"
         describePoint={(p) =>
           [
-            formatDistance(p.distance, isMetric),
+            formatDistance(p.distance, distanceInMetric),
             formatDuration(p.time),
-            `${curvePaceText(p.paceText, isMetric)}${paceUnitLabel(isMetric)}`,
+            `${curvePaceText(p.paceText, isMetric)}${unitLabel}`,
           ].join(', ')
         }
         onSelect={handleSelect}

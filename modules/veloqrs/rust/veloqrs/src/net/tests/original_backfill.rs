@@ -23,22 +23,32 @@ fn add(engine: &PersistentEngine, id: &str, upstream: &str, date: i64) {
         .db
         .execute(
             "INSERT INTO activities
-                (id, sport_type, min_lat, max_lat, min_lng, max_lng, created_at, start_date,
-                 intervals_id)
-             VALUES (?1, 'Ride', 0, 0, 0, 0, ?3, ?3, ?2)",
-            rusqlite::params![id, upstream, date],
+                (id, sport_type, min_lat, max_lat, min_lng, max_lng, created_at, start_date)
+             VALUES (?1, 'Ride', 0, 0, 0, 0, ?2, ?2)",
+            rusqlite::params![id, date],
         )
         .unwrap();
+    if !upstream.is_empty() {
+        crate::persistence::ride_sources::record(
+            &engine.db,
+            id,
+            crate::persistence::ride_sources::INTERVALS,
+            "",
+            upstream,
+            date,
+        )
+        .unwrap();
+    }
 }
 
 fn transport(base: String) -> crate::net::transport::Transport {
-    let gov = std::sync::Arc::new(crate::governor::Governor::new(
+    let gov = std::sync::Arc::new(crate::net::governor::Governor::new(
         1000,
-        Box::new(crate::governor::NoopPolicy),
+        Box::new(crate::net::governor::NoopPolicy),
     ));
     crate::net::transport::Transport::with_governor(
         base,
-        crate::governor::AuthMethod::ApiKey("k"),
+        crate::net::governor::AuthMethod::ApiKey("k"),
         gov,
     )
     .unwrap()

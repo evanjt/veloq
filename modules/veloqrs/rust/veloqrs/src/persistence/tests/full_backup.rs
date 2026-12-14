@@ -462,13 +462,13 @@ fn imported_files(engine: &mut PersistentEngine) {
         FIRST_START + 90 * DAY,
     )
     .unwrap();
-    let mut indoor = crate::fit_synthetic::indoor_ride();
-    indoor.thresholds = Some(crate::fit_synthetic::Thresholds {
+    let mut indoor = crate::fit::synthetic::indoor_ride();
+    indoor.thresholds = Some(crate::fit::synthetic::Thresholds {
         ftp: Some(250),
         ..Default::default()
     });
     let fit = indoor.to_fit();
-    let beside = crate::fit_synthetic::outdoor_ride().to_fit();
+    let beside = crate::fit::synthetic::outdoor_ride().to_fit();
     keep_fuller(
         db,
         "src-file-bb",
@@ -865,13 +865,11 @@ fn handset(engine: &mut PersistentEngine, path: &Path) {
             retry_count: 0,
             last_attempt_at: None,
             last_error: None,
-            intervals_activity_id: None,
             engine_activity_id: Some(ride),
-            engine_reconciled: false,
             athlete_id: Some(ATHLETE.to_string()),
             notes: Some("Felt fresh".to_string()),
             rpe: Some(4),
-            rpe_sent: false,
+            uploads: Vec::new(),
         })
         .unwrap();
     engine
@@ -894,13 +892,11 @@ fn handset(engine: &mut PersistentEngine, path: &Path) {
                 retry_count: 0,
                 last_attempt_at: None,
                 last_error: None,
-                intervals_activity_id: Some("i-erg".to_string()),
                 engine_activity_id: None,
-                engine_reconciled: true,
                 athlete_id: Some(ATHLETE.to_string()),
                 notes: None,
                 rpe: None,
-                rpe_sent: false,
+                uploads: Vec::new(),
             },
             &super::manual_entries::FfiManualEntry {
                 sport: "Rowing".to_string(),
@@ -1776,13 +1772,11 @@ fn a_trackless_phone_recording_restored_on_a_fresh_engine_keeps_its_row_and_owed
             retry_count: 0,
             last_attempt_at: None,
             last_error: None,
-            intervals_activity_id: None,
             engine_activity_id: Some(key.clone()),
-            engine_reconciled: false,
             athlete_id: Some(ATHLETE.to_string()),
             notes: Some("Felt fresh".to_string()),
             rpe: Some(4),
-            rpe_sent: false,
+            uploads: Vec::new(),
         })
         .unwrap();
     assert_eq!(rows_of(&source.db, "activities"), 0, "the ride has a track");
@@ -2055,6 +2049,14 @@ const RECORDING_AS_FILE: &str = "src-file-evening";
 /// The key the restoring library holds the Garmin ride under, an
 /// intervals.icu copy that names the Garmin id.
 const GARMIN_AS_SYNCED: &str = "i950";
+/// The second ride on the drawn section's road, an intervals.icu ride about
+/// fifty metres east of the first, which the athlete attaches to the section
+/// by hand and chooses as the reference of the route the two form.
+const SYNCED_WIDE: &str = "i902";
+/// When it started, two days after the first.
+const SYNCED_WIDE_START: i64 = SYNCED_HELD_START + 2 * DAY;
+/// The record the health store holds the second ride by.
+const SESSION_WIDE: &str = "hc-902";
 /// The tables that hold what the athlete decided about one ride.
 const DECISION_TABLES: [&str; 4] = [
     "activity_edits",
@@ -2071,6 +2073,20 @@ fn held_session() -> health_session::HealthSession {
 
 fn held_track() -> Vec<GpsPoint> {
     held_session()
+        .samples
+        .iter()
+        .map(|s| GpsPoint::new(s.lat.unwrap(), s.lon.unwrap()))
+        .collect()
+}
+
+/// The second ride's session: the held road about fifty metres east, which
+/// the section's strict scan does not reach.
+fn wide_session() -> health_session::HealthSession {
+    health_session(SESSION_WIDE, SYNCED_WIDE_START - 3_600, 8.3 + 0.000_7)
+}
+
+fn wide_track() -> Vec<GpsPoint> {
+    wide_session()
         .samples
         .iter()
         .map(|s| GpsPoint::new(s.lat.unwrap(), s.lon.unwrap()))
@@ -2114,7 +2130,7 @@ fn ingest_garmin_original(engine: &mut PersistentEngine) -> String {
         engine,
         false,
         &listed,
-        &crate::fit_synthetic::outdoor_ride().to_fit(),
+        &crate::fit::synthetic::outdoor_ride().to_fit(),
     )
     .unwrap();
     assert!(
@@ -2175,8 +2191,10 @@ fn decide(engine: &mut PersistentEngine, key: &str) {
 /// session, an unuploaded phone recording and a Garmin original, each with an
 /// edit, two labels and a hide. The Garmin original has a corrected set, and
 /// the synced ride is the reference of a section the athlete drew, with its lap
-/// left out. Answers the library and the keys of the recording and the Garmin
-/// original.
+/// left out. A second ride on the same road, held as a health session too, is
+/// attached to that section by hand, and the two form a route whose chosen
+/// reference is the synced ride. Answers the library and the keys of the
+/// recording and the Garmin original.
 fn mixed_source(path: &Path) -> (PersistentEngine, String, String) {
     let mut engine = signed_in(path);
     let track = held_track();
@@ -2203,6 +2221,22 @@ fn mixed_source(path: &Path) -> (PersistentEngine, String, String) {
         linked,
         health_session::Stored::Linked {
             to: SYNCED_HELD.to_string()
+        }
+    );
+    sync_activity(
+        &mut engine,
+        SYNCED_WIDE,
+        "Ride",
+        "Ridge loop, other lane",
+        SYNCED_WIDE_START,
+        Some(&wide_track()),
+    );
+    let linked_wide =
+        health_session::store_session(&mut engine, HEALTH_SOURCES[0], &wide_session()).unwrap();
+    assert_eq!(
+        linked_wide,
+        health_session::Stored::Linked {
+            to: SYNCED_WIDE.to_string()
         }
     );
     let recorded = recorded_ride(&mut engine, RECORDED_START);
@@ -2233,6 +2267,24 @@ fn mixed_source(path: &Path) -> (PersistentEngine, String, String) {
         .unwrap();
     engine
         .exclude_activity_from_section(&section, SYNCED_HELD)
+        .unwrap();
+    assert!(
+        engine
+            .rematch_activity_to_section(SYNCED_WIDE, &section)
+            .unwrap()
+    );
+    assert_eq!(
+        forced_rides(&engine),
+        BTreeSet::from([SYNCED_WIDE.to_string()])
+    );
+    let route = engine
+        .get_groups()
+        .iter()
+        .find(|g| g.activity_ids.iter().any(|id| id == SYNCED_HELD))
+        .map(|g| g.group_id.clone())
+        .expect("the two rides on the road form a route");
+    engine
+        .set_route_representative(&route, SYNCED_HELD)
         .unwrap();
     assert_eq!(
         excluded_laps(&engine),
@@ -2286,10 +2338,46 @@ fn import_recording_as_file(engine: &mut PersistentEngine) {
 /// The synced ride as a health row: the health store's session read before
 /// any sync. Answers its key.
 fn read_session(engine: &mut PersistentEngine) -> String {
-    match health_session::store_session(engine, HEALTH_SOURCES[0], &held_session()).unwrap() {
+    stored_as_row(engine, &held_session())
+}
+
+/// The second ride as a health row, read before any sync. Answers its key.
+fn read_wide_session(engine: &mut PersistentEngine) -> String {
+    stored_as_row(engine, &wide_session())
+}
+
+fn stored_as_row(engine: &mut PersistentEngine, session: &health_session::HealthSession) -> String {
+    match health_session::store_session(engine, HEALTH_SOURCES[0], session).unwrap() {
         health_session::Stored::Row { key, .. } => key,
         other => panic!("the session did not store as a row of its own: {other:?}"),
     }
+}
+
+/// The rides attached to the drawn section by hand.
+fn forced_rides(engine: &PersistentEngine) -> BTreeSet<String> {
+    engine
+        .db
+        .prepare(
+            "SELECT activity_id FROM section_forced_matches
+             WHERE section_id IN (SELECT id FROM sections WHERE name = 'Ridge climb')",
+        )
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// The reference ride the athlete chose for each route.
+fn chosen_references(engine: &PersistentEngine) -> BTreeSet<String> {
+    engine
+        .db
+        .prepare("SELECT representative_id FROM route_groups WHERE representative_chosen = 1")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
 }
 
 /// The Garmin ride as the intervals.icu copy that names its Garmin id.
@@ -2408,8 +2496,10 @@ fn drawn_section_ride(engine: &PersistentEngine) -> Option<String> {
 /// and the Garmin original as an intervals.icu copy naming its Garmin id.
 ///
 /// Expected behaviour: every edit, label, hide and correction is on the row the
-/// library holds, no decision names a key with no ride, and the drawn section
-/// and its left-out lap place on the health row.
+/// library holds, no decision names a key with no ride, the drawn section and
+/// its left-out lap place on the health row, and the ride forced onto the
+/// section and the route's chosen reference place on the rows the library holds
+/// them as.
 #[test]
 fn a_record_restored_onto_rides_held_under_other_keys_lands_on_them() {
     let dir = tempfile::tempdir().unwrap();
@@ -2419,8 +2509,10 @@ fn a_record_restored_onto_rides_held_under_other_keys_lands_on_them() {
             .unwrap();
     let mut target = signed_in(&dir.path().join("target.db"));
     let session_row = read_session(&mut target);
+    let wide_row = read_wide_session(&mut target);
     import_recording_as_file(&mut target);
     sync_garmin_copy(&mut target);
+    target.get_groups();
 
     target.restore_record_json(&backup).unwrap();
 
@@ -2436,6 +2528,16 @@ fn a_record_restored_onto_rides_held_under_other_keys_lands_on_them() {
     assert_eq!(
         excluded_laps(&target),
         BTreeSet::from([session_row.clone()])
+    );
+    assert_eq!(
+        forced_rides(&target),
+        BTreeSet::from([wide_row.clone()]),
+        "the ride forced onto the section is not on the row the library holds it as"
+    );
+    assert_eq!(
+        chosen_references(&target),
+        BTreeSet::from([session_row.clone()]),
+        "the route's chosen reference is not on the row the library holds it as"
     );
     assert_eq!(target.unplaced_records().unwrap(), Vec::new());
 }
@@ -2482,6 +2584,17 @@ fn decisions_restored_before_their_rides_follow_each_ride_as_it_arrives() {
         BTreeSet::from([session_row.clone()])
     );
     assert_eq!(orphaned(&target), BTreeSet::from([garmin.clone()]));
+    assert_eq!(forced_rides(&target), BTreeSet::new());
+    assert_eq!(chosen_references(&target), BTreeSet::new());
+
+    let wide_row = read_wide_session(&mut target);
+    target.get_groups();
+    target.retry_record_restore().unwrap();
+    assert_eq!(forced_rides(&target), BTreeSet::from([wide_row.clone()]));
+    assert_eq!(
+        chosen_references(&target),
+        BTreeSet::from([session_row.clone()])
+    );
 
     watch_files_near(&mut target, &source, &garmin);
     target.retry_record_restore().unwrap();

@@ -5,10 +5,10 @@
  * second `<Card` in one file, within sheet routes, feature content components and feature
  * `*Sheet.tsx` files. A card outside those places passes.
  */
-import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const REPO = path.resolve(__dirname, '../../..');
 const GUARD = path.join(REPO, 'scripts/lint-sheet-card-ground.mjs');
@@ -24,13 +24,7 @@ function treeWith(files: Record<string, string>) {
 }
 
 function runGuard(root: string) {
-  try {
-    const stdout = execFileSync('node', [GUARD, '--root', root], { encoding: 'utf8' });
-    return { status: 0, output: stdout };
-  } catch (error) {
-    const e = error as { status: number; stdout: string; stderr: string };
-    return { status: e.status, output: `${e.stdout}${e.stderr}` };
-  }
+  return runScript(GUARD, ['--root', root]);
 }
 
 const body = (...cards: string[]) =>

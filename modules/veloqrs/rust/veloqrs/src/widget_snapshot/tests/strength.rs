@@ -2,6 +2,7 @@
 //! days, shaded, ranked and worded as the strength screen read does it, so a
 //! native draws it as it stands.
 
+use super::super::format::plural_category;
 use super::super::*;
 use crate::fit::FitExerciseSet;
 use crate::objects::strength::strength_screen_from;
@@ -65,6 +66,7 @@ fn store_session(id: &str, date: i64, sets: Option<Vec<FitExerciseSet>>) {
                 hr_zone_times: None,
             }])
             .expect("the metrics");
+        crate::persistence::ride_sources::hold_stored_rides(&engine.db);
         // A session with no sets has no FIT outcome yet: its file is still owed.
         if let Some(sets) = sets {
             engine.store_exercise_sets(id, &sets).expect("the sets");
@@ -337,8 +339,14 @@ fn sets_and_volume_are_worded_in_the_athletes_language_and_unit() {
     // Three squats: three sets for the quadriceps, one and a half for the calves.
     assert_eq!(find("quadriceps")["setsText"], "3 sets");
     assert_eq!(find("calves")["setsText"], "1.5 sets");
-    // 3 × 8 × 100 kg is 2400 kg, 5291 lbs.
-    assert_eq!(find("quadriceps")["volumeText"], "5291 lbs");
+    // 3 × 8 × 100 kg is 2400 kg, which reads in the unit symbol the recorder prints.
+    let pound = crate::strength::weight::WeightUnit::Pound;
+    let expected = js_round(crate::strength::weight::display_weight(2400.0, pound));
+    assert_eq!(
+        find("quadriceps")["volumeText"],
+        format!("{} {}", expected as i64, pound.symbol())
+    );
+    assert_eq!(find("quadriceps")["volumeText"], "5291 lb");
     crate::persistence::clear_persistent_engine();
 }
 

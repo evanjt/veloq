@@ -8,7 +8,7 @@ import {
   buildChartData,
   computeIntervalBands,
   laneReadout,
-} from '@/features/stats/lib/combinedPlotData';
+} from '@/features/activity/lib/streamLanes';
 import { type ChartConfig, type ChartTypeId } from '@/features/activity/lib/chartConfig';
 import type { ActivityStreams, ActivityInterval } from '@/types';
 import { minMaxBuckets } from '@/shared/charts/minMaxBuckets';

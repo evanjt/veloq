@@ -9,7 +9,7 @@
 //! length, and one naming none is linked by the same ride.
 
 use super::*;
-use crate::fit_synthetic::outdoor_ride;
+use crate::fit::synthetic::outdoor_ride;
 use crate::net::garmin::ingest::ingest_into;
 use crate::net::garmin::wire::ListedActivity;
 use crate::persistence::activity_held_back;
@@ -84,7 +84,7 @@ fn sync_page(engine: &mut PersistentEngine, page: &[(&str, String)]) {
         .map(|(id, raw)| {
             let record: ActivityRecord = serde_json::from_str(raw).unwrap();
             let date =
-                crate::objects::sync::start_date_to_timestamp(record.start_date_local.as_deref())
+                crate::net::sync::start_date_to_timestamp(record.start_date_local.as_deref())
                     .unwrap();
             (id.to_string(), date, raw.clone())
         })
@@ -763,4 +763,86 @@ fn a_garmin_original_held_by_a_file_row_is_unlinked_under_its_garmin_id() {
         .collect();
     assert_eq!(named, vec![(row.as_str(), GARMIN_ID)]);
     assert_eq!(originals_to_offer(&engine.db).unwrap(), vec![row]);
+}
+
+/// Scenario: a section is cut from the server copy, the ride that replaces it
+/// holds the same track, and a later step of the absorb fails.
+///
+/// Expected behaviour: the rollback leaves the database naming the copy, and
+/// the in-memory section names the copy too.
+#[test]
+fn a_failed_absorb_leaves_memory_naming_the_copy_the_database_names() {
+    use tracematch::GpsPoint;
+    let (_dir, mut engine) = engine();
+    let line: Vec<GpsPoint> = (0..40)
+        .map(|i| GpsPoint {
+            latitude: 46.0 + f64::from(i) * 0.000_1,
+            longitude: 7.0,
+            elevation: None,
+        })
+        .collect();
+    for id in ["kept", "copy"] {
+        engine
+            .add_activity(id.into(), line.clone(), "Ride".into())
+            .expect("stored");
+    }
+    let bounds = tracematch::geo_utils::compute_bounds(&line[0..12]);
+    engine
+        .db
+        .execute(
+            "INSERT INTO sections
+                 (id, section_type, name, sport_type, polyline_blob, distance_meters,
+                  representative_activity_id, rep_start_index, rep_end_index,
+                  geometry_source, created_at, is_user_defined,
+                  bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng)
+             VALUES ('s1', 'auto', 'Lake', 'Ride', ?, 120.0, 'copy', 0, 12, 'exact',
+                     '2026-01-01T00:00:00Z', 0, ?, ?, ?, ?)",
+            params![
+                crate::persistence::codec::serialize_track_points(&line[0..12]),
+                bounds.min_lat,
+                bounds.max_lat,
+                bounds.min_lng,
+                bounds.max_lng,
+            ],
+        )
+        .expect("section");
+    for id in ["kept", "copy"] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_activities (section_id, activity_id, direction,
+                     start_index, end_index, distance_meters)
+                 VALUES ('s1', ?, 'same', 0, 12, 120.0)",
+                params![id],
+            )
+            .expect("member");
+    }
+    assert!(engine.get_section_by_id("s1").is_some());
+    engine
+        .db
+        .execute_batch(
+            "CREATE TRIGGER refuse_removal BEFORE DELETE ON gps_tracks
+             WHEN old.activity_id = 'copy'
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )
+        .unwrap();
+
+    let outcome = engine.absorb_server_copy("kept", "copy", "i900", None);
+    assert!(outcome.is_err(), "{outcome:?}");
+
+    let stored: String = engine
+        .db
+        .query_row(
+            "SELECT representative_activity_id FROM sections WHERE id = 's1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored, "copy");
+    let in_memory = engine
+        .get_sections()
+        .iter()
+        .find(|s| s.id == "s1")
+        .expect("section in memory");
+    assert_eq!(in_memory.representative_activity_id, "copy");
 }

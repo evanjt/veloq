@@ -390,7 +390,7 @@ fn finishing_a_live_session_writes_its_fit_and_a_fit_row() {
     );
     assert_eq!(engine.get_recording("r-1").unwrap().unwrap().kind, "fit");
     let file = std::fs::read(dir.path().join("recordings/r-1.fit")).unwrap();
-    let sets = veloqrs::fit::parse_fit_strength_sets(&file).unwrap();
+    let sets = veloqrs::fit::parse::parse_fit_strength_sets(&file).unwrap();
     assert_eq!(sets.len(), 1);
     assert_eq!(sets[0].repetitions, Some(10));
     assert!(engine.live_strength_session().unwrap().is_none());
@@ -419,7 +419,7 @@ fn a_finished_rows_duration_is_the_files_elapsed_time_however_late_it_is_saved()
     };
 
     let file = std::fs::read(dir.path().join(&entry.fit_path)).unwrap();
-    let elapsed = veloqrs::fit::parse_fit_recording(&file)
+    let elapsed = veloqrs::fit::parse::parse_fit_recording(&file)
         .unwrap()
         .elapsed_seconds
         .unwrap();
@@ -455,7 +455,7 @@ fn a_pound_athletes_finished_session_is_written_in_pounds_for_the_upload() {
 
     let file = std::fs::read(dir.path().join(&entry.fit_path)).unwrap();
     assert_eq!(
-        veloqrs::fit::strength_weight_unit(&file).unwrap(),
+        veloqrs::fit::parse::strength_weight_unit(&file).unwrap(),
         Some(WeightUnit::Pound)
     );
 }
@@ -480,7 +480,7 @@ fn a_feet_profile_on_auto_writes_the_upload_in_pounds() {
 
     let file = std::fs::read(dir.path().join(&entry.fit_path)).unwrap();
     assert_eq!(
-        veloqrs::fit::strength_weight_unit(&file).unwrap(),
+        veloqrs::fit::parse::strength_weight_unit(&file).unwrap(),
         Some(WeightUnit::Pound)
     );
 }
@@ -503,7 +503,7 @@ fn finishing_a_live_session_keeps_the_effort_for_the_upload() {
     };
 
     assert_eq!(entry.rpe, Some(7));
-    assert!(!entry.rpe_sent);
+    assert!(!entry.effort_sent());
     assert_eq!(engine.get_recording("r-1").unwrap().unwrap().rpe, Some(7));
 }
 
@@ -616,7 +616,7 @@ fn a_finished_sessions_file_holds_its_working_sets_and_no_warm_up() {
     };
 
     let file = std::fs::read(dir.path().join("recordings/r-1.fit")).unwrap();
-    let sets = veloqrs::fit::parse_fit_strength_sets(&file).unwrap();
+    let sets = veloqrs::fit::parse::parse_fit_strength_sets(&file).unwrap();
     let mut reps: Vec<u16> = sets.iter().filter_map(|s| s.repetitions).collect();
     reps.sort_unstable();
     assert_eq!(reps, vec![8, 10, 12]);

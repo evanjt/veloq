@@ -5,18 +5,13 @@ import { AppState } from 'react-native';
 import { debug } from '@/shared/debug/debug';
 import { recording } from '@/theme';
 import { ensureCredentialsHydrated, useAuthStore } from '@/shared/app/AuthStore';
-import { recordingOwnerId } from '@/shared/app/recordingOwner';
+import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { useRecordingLiveStore } from '@/features/recording/stores/RecordingLiveStore';
 import type { AutoPauseDetector } from './autoPause';
-import { fixAltitude, getGpsWatchOptions, getAccuracyRejectThreshold } from './gpsConfig';
-import { gpsFixKept } from './gpsQuality';
-import {
-  autoPauseDetector,
-  buildAutoPauseDetector,
-  evaluateAutoPause,
-  setAutoPauseDetector,
-} from './manualPause';
+import { getGpsWatchOptions } from './gpsConfig';
+import { ingestFix } from './fixIngestion';
+import { autoPauseDetector, buildAutoPauseDetector, setAutoPauseDetector } from './manualPause';
 import {
   installRecordingNotificationActions,
   locationServiceRunning,
@@ -149,25 +144,8 @@ export async function handleBackgroundLocations(
   if (status !== 'recording' && status !== 'paused') return;
   const drivesAutoPause = batchDrivesAutoPause();
 
-  const rejectThreshold = getAccuracyRejectThreshold();
   for (const location of locations) {
-    if (!gpsFixKept(location.coords.accuracy, rejectThreshold)) continue;
-
-    const point = {
-      latitude: location.coords.latitude,
-      longitude: location.coords.longitude,
-      altitude: fixAltitude(location.coords),
-      accuracy: location.coords.accuracy,
-      speed: location.coords.speed,
-      heading: location.coords.heading,
-      timestamp: location.timestamp,
-    };
-    // Auto-pause needs a speed signal while paused, so raw fixes are published
-    // whether or not the point itself is recorded. It can pause or resume the
-    // ride mid-batch, so the status is read again for each point.
-    store.getState().setRawLocationFix(point);
-    if (drivesAutoPause) evaluateAutoPause();
-    if (store.getState().status === 'recording') store.getState().addGpsPoint(point);
+    ingestFix(location.coords, location.timestamp, { drivesAutoPause });
   }
 
   // The newest fix reaches the live store, as the foreground watch's does, so what follows the

@@ -46,7 +46,7 @@ impl PersistentEngine {
                    JOIN activity_bodies b ON b.activity_id = m.activity_id
                   WHERE m.metrics_source = ?1
                     AND ",
-                crate::persistence::ride_sources::intervals_linked_sql!("m.activity_id")
+                crate::persistence::ride_sources::served_figures_sql!("m.activity_id")
             ))?
             .query_map(params![RIDE_MARK], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))

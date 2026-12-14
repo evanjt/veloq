@@ -10,22 +10,17 @@
  * warm case that works today.
  */
 
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const GUARD = resolve(__dirname, '../../../scripts/lint-one-observer-vtable.mjs');
 const SYMBOL = 'uniffi_veloqrs_fn_init_callback_vtable_engineobserver';
 
 function runGuard(root: string): { code: number; output: string } {
-  try {
-    const output = execFileSync('node', [GUARD, '--root', root], { encoding: 'utf8' });
-    return { code: 0, output };
-  } catch (err) {
-    const e = err as { status: number; stdout: string; stderr: string };
-    return { code: e.status, output: `${e.stdout}${e.stderr}` };
-  }
+  const run = runScript(GUARD, ['--root', root]);
+  return { code: run.status, output: run.output };
 }
 
 function tree(files: Record<string, string>): string {

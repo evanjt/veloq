@@ -14,7 +14,7 @@ pub(super) mod template;
 /// pass and read by the post-migration hooks. `PRAGMA user_version` is the
 /// other record, the one `rusqlite_migration` skips on, and it ends one for
 /// one with the migration list.
-pub const SUPPORTED_SCHEMA_VERSION: i32 = 153;
+pub const SUPPORTED_SCHEMA_VERSION: i32 = 156;
 
 /// The number of migrations applied once `013_wellness_raw_body.sql` has run.
 const WELLNESS_RAW_MIGRATION: i64 = 13;
@@ -171,11 +171,14 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/m20261214_091500_original_body_codec.sql"),
     include_str!("../migrations/m20261214_094800_drop_stream_retention.sql"),
     include_str!("../migrations/m20261214_100000_wellness_sources.sql"),
-    include_str!("../migrations/m20261214_110000_drop_intervals_id_columns.sql"),
     include_str!("../migrations/m20261214_103730_wellness_marks_dropped.sql"),
+    include_str!("../migrations/m20261214_110000_drop_intervals_id_columns.sql"),
     include_str!("../migrations/m20261214_110001_ride_uploads.sql"),
     include_str!("../migrations/m20261214_112546_recording_accounts.sql"),
     include_str!("../migrations/m20261214_115138_threshold_sources.sql"),
+    include_str!("../migrations/m20261214_133833_athlete_stamp.sql"),
+    include_str!("../migrations/m20261214_140000_garmin_recordings_to_uploads.sql"),
+    include_str!("../migrations/m20261214_164500_drop_recording_upload_columns.sql"),
 ];
 
 const _: () = assert!(
@@ -350,8 +353,10 @@ pub(crate) const OVERSTATED_SCHEMA_MARKER: &str = "schema version overstated";
 /// Both refusals are about the version records, not the bytes, so the file is
 /// healthy as far as SQLite goes and the remedy is never to replace it: the
 /// init path returns this outcome before it reaches the quarantine.
-pub(crate) fn refused_outcome(e: &rusqlite::Error) -> Option<crate::objects::init::FfiInitOutcome> {
-    use crate::objects::init::FfiInitOutcome;
+pub(crate) fn refused_outcome(
+    e: &rusqlite::Error,
+) -> Option<crate::persistence::init::FfiInitOutcome> {
+    use crate::persistence::init::FfiInitOutcome;
     let message = e.to_string();
     if message.contains(FORWARD_SCHEMA_MARKER) {
         Some(FfiInitOutcome::ForwardSchema)

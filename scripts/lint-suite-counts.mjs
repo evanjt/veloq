@@ -20,12 +20,12 @@ import { resolve } from 'node:path';
 
 import { loadAll } from 'js-yaml';
 
-import { gitFreeEnv, treeSources, trackedText } from './lib/indexedSources.mjs';
+import { gitFreeEnv, treeSources } from './lib/indexedSources.mjs';
+import { holdCeilings } from './lib/suiteCeilings.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
 const root = resolve(flag('--root') ?? new URL('..', import.meta.url).pathname);
-const CEILINGS = 'config/suite-ceilings.json';
 const RUST_CRATE = 'modules/veloqrs/rust/veloqrs/';
 
 /** `#[test]` functions in one Rust file, less those a following `vault` attribute ignores. */
@@ -106,27 +106,7 @@ const counts = {
   coreJestFiles: jestFileCount(),
 };
 
-let ceilings;
-try {
-  ceilings = JSON.parse(trackedText(root, CEILINGS) ?? '');
-} catch {
-  console.error(`${CEILINGS} is missing or is not JSON, so the suite counts have no ceiling.`);
-  process.exit(1);
-}
-
-const failures = [];
-for (const [key, count] of Object.entries(counts)) {
-  const ceiling = ceilings[key];
-  if (!Number.isInteger(ceiling)) {
-    failures.push(`${CEILINGS} has no integer for ${key}.`);
-  } else if (count > ceiling) {
-    failures.push(`${key} is ${count}, over its ceiling of ${ceiling}.`);
-  } else if (count < ceiling) {
-    console.log(
-      `${key} is ${count}, under its ceiling of ${ceiling}. Lower the ceiling to ${count}.`
-    );
-  }
-}
+const failures = holdCeilings(root, counts);
 if (failures.length > 0) {
   console.error(failures.join('\n'));
   console.error(

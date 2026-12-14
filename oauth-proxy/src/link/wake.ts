@@ -11,6 +11,8 @@
  * them and a test drives them without the Workers runtime.
  */
 
+import { equalBytes } from '../secrets';
+import { silentPush } from '../pushMessages';
 /** How far a proof's `at` may sit from the relay's clock, in seconds. */
 export const WAKE_SKEW_SECS = 120;
 
@@ -112,12 +114,7 @@ function parseObject(body: string): Record<string, unknown> | null {
 
 /** Compares two strings without stopping at the first difference. */
 export function sameSecret(a: string, b: string): boolean {
-  const length = Math.max(a.length, b.length);
-  let difference = a.length ^ b.length;
-  for (let i = 0; i < length; i += 1) {
-    difference |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
-  }
-  return difference === 0;
+  return equalBytes(new TextEncoder().encode(a), new TextEncoder().encode(b));
 }
 
 function fromHex(hex: string): Uint8Array<ArrayBuffer> {
@@ -191,13 +188,7 @@ export function wakeMessage(
         ttl: PUSH_TTL_SECS,
       };
     }
-    return {
-      to: record.token,
-      data,
-      priority: 'normal',
-      _contentAvailable: true,
-      ttl: PUSH_TTL_SECS,
-    };
+    return { ...silentPush(record.token, data, 'ios'), ttl: PUSH_TTL_SECS };
   }
   return { to: record.token, data, priority: 'high', ttl: PUSH_TTL_SECS };
 }

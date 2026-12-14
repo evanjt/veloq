@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard};
 use tempfile::TempDir;
 use tracematch::GpsPoint;
 use veloqrs::PersistentEngine;
-use veloqrs::objects::observer::set_observer;
+use veloqrs::observer::set_observer;
 
 use crate::observer_support::Recorder;
 
@@ -63,7 +63,7 @@ fn a_finished_tile_pass_announces_itself() {
     engine.set_heatmap_tiles_path(tiles.to_str().unwrap().to_string());
     drain_pass();
     recorder.wait_for("tiles_generated", 1);
-    veloqrs::objects::observer::flush();
+    veloqrs::observer::flush();
     set_observer(None);
 
     assert_eq!(recorder.count("tiles_generated"), 1);
@@ -77,7 +77,7 @@ fn a_pass_run_with_nobody_listening_is_not_an_error() {
     let (mut engine, tmp) = seeded_engine();
     let tiles = tmp.path().join("tiles");
     std::fs::create_dir_all(&tiles).expect("create tiles dir");
-    veloqrs::objects::observer::flush();
+    veloqrs::observer::flush();
     set_observer(None);
 
     engine.set_heatmap_tiles_path(tiles.to_str().unwrap().to_string());
@@ -85,7 +85,7 @@ fn a_pass_run_with_nobody_listening_is_not_an_error() {
 
     let recorder = Recorder::new();
     set_observer(Some(recorder.clone()));
-    veloqrs::objects::observer::flush();
+    veloqrs::observer::flush();
     set_observer(None);
     assert!(recorder.events().is_empty());
 }

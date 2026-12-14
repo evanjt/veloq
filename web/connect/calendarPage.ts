@@ -42,7 +42,7 @@ export function addDays(day: string, count: number): string {
 }
 
 /** The weekday of a day, 1 for Monday to 7 for Sunday. */
-export function weekdayOf(day: string): number {
+export function isoWeekday(day: string): number {
   return ((dateOf(day).getUTCDay() + 6) % 7) + 1;
 }
 
@@ -83,7 +83,7 @@ export function firstOfMonth(month: Month): string {
 /** The days of a month's grid: 42, from the `firstWeekday` on or before the month's first day. */
 export function gridDays(month: Month, firstWeekday: number): string[] {
   const first = firstOfMonth(month);
-  const back = (weekdayOf(first) - firstWeekday + 7) % 7;
+  const back = (isoWeekday(first) - firstWeekday + 7) % 7;
   const start = addDays(first, -back);
   return Array.from({ length: GRID_DAYS }, (_, at) => addDays(start, at));
 }
@@ -215,7 +215,7 @@ export function viewOf(address: CalendarAddress): CalendarView {
 
 /** The Monday of the week a day falls in. */
 export function mondayOf(day: string): string {
-  return addDays(day, 1 - weekdayOf(day));
+  return addDays(day, 1 - isoWeekday(day));
 }
 
 /** The seven days of the week that starts on `monday`. */

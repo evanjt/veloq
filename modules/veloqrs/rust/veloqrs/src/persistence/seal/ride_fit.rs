@@ -9,7 +9,7 @@
 //! census row.
 
 use super::ride_bytes::{PackedRide, StreamRow};
-use crate::fit_recording::{FfiRecordingFit, FfiRecordingLap, FfiRecordingStreams};
+use crate::fit::recording::{FfiRecordingFit, FfiRecordingLap, FfiRecordingStreams};
 use crate::persistence::codec;
 use crate::persistence::intervals::{FfiIntervalKind, parse_activity_intervals};
 

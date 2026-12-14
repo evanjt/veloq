@@ -219,11 +219,11 @@ pub(crate) fn efficiency_trend(
 
     // Heart rate on day and load together; a series whose load never varies
     // is the day-only regression.
-    let (change, load_coefficient) = match crate::trend::adjusted_slope(&rows) {
+    let (change, load_coefficient) = match crate::stats::trend::adjusted_slope(&rows) {
         Some((change, coefficient)) => (Some(change), coefficient),
         None => {
             let day_only: Vec<(f64, f64)> = rows.iter().map(|(d, _, hr)| (*d, *hr)).collect();
-            (crate::trend::slope_change(&day_only), 0.0)
+            (crate::stats::trend::slope_change(&day_only), 0.0)
         }
     };
 
@@ -244,7 +244,7 @@ pub(crate) fn efficiency_trend(
     let efforts_needed = MIN_EFFICIENCY_DIRECTION_EFFORTS.saturating_sub(count) as u32;
     let hr_change_bpm = change.map_or(0.0, |c| c.size * time_range_days);
     let hr_change_interval_bpm = change.map_or(0.0, |c| {
-        let margin = crate::trend::t_critical_95(c.dof) * c.std_error * time_range_days;
+        let margin = crate::stats::trend::t_critical_95(c.dof) * c.std_error * time_range_days;
         if margin.is_finite() { margin } else { 0.0 }
     });
 
@@ -257,7 +257,7 @@ pub(crate) fn efficiency_trend(
     };
     let verdict = match change {
         Some(change) if efforts_needed == 0 => {
-            crate::trend::classify_estimate(&change, floor_per_day)
+            crate::stats::trend::classify_estimate(&change, floor_per_day)
         }
         _ => 0,
     };
@@ -271,8 +271,12 @@ pub(crate) fn efficiency_trend(
     // The newest effort against the mean of the series it belongs to, on
     // heart rate at the reference load.
     let moved: Vec<f64> = points.iter().map(|p| p.hr_at_reference_pace).collect();
-    let signal_delta = crate::signal::mean(&moved).and_then(|mean| {
-        crate::signal::signal_delta(*moved.last().expect("points is not empty"), mean, &moved)
+    let signal_delta = crate::stats::signal::mean(&moved).and_then(|mean| {
+        crate::stats::signal::signal_delta(
+            *moved.last().expect("points is not empty"),
+            mean,
+            &moved,
+        )
     });
 
     Some(crate::FfiEfficiencyTrend {
@@ -633,25 +637,22 @@ pub(crate) mod pooled {
                 );
 
             let (lap_pace_metric_text, lap_pace_imperial_text) =
-                crate::widget_snapshot::sport_pace_text(trav.lap_pace, &sport_name).unzip();
+                crate::units::sport_pace_text(trav.lap_pace, &sport_name).unzip();
             let (best_pace_metric_text, best_pace_imperial_text) = best_time
                 .and_then(|best| {
-                    crate::widget_snapshot::sport_pace_text(
-                        trav.distance_meters / best,
-                        &sport_name,
-                    )
+                    crate::units::sport_pace_text(trav.distance_meters / best, &sport_name)
                 })
                 .unzip();
             let (history_pace_metric_texts, history_pace_imperial_texts): (Vec<_>, Vec<_>) =
-                if crate::widget_snapshot::reads_as_pace(&sport_name) {
+                if crate::sport::reads_as_pace(&sport_name) {
                     let is_swim = crate::sport::is_swimming(&sport_name);
                     history_times
                         .iter()
                         .map(|time| {
                             let speed = trav.distance_meters / time;
                             (
-                                crate::widget_snapshot::format_sport_pace(speed, is_swim, true),
-                                crate::widget_snapshot::format_sport_pace(speed, is_swim, false),
+                                crate::units::format_sport_pace(speed, is_swim, true),
+                                crate::units::format_sport_pace(speed, is_swim, false),
                             )
                         })
                         .unzip()
@@ -1641,7 +1642,7 @@ pub(crate) mod pooled {
             previous_ftp: previous.map(|(_, ftp)| *ftp),
             previous_date: previous.map(|(date, _)| epoch_seconds(date) as f64),
             delta_watts: previous.map(|(_, ftp)| latest_ftp as i32 - *ftp as i32),
-            glyph: crate::trend_table::glyph(
+            glyph: crate::stats::trend_table::glyph(
                 "ftp",
                 Some(f64::from(latest_ftp)),
                 previous.map(|(_, ftp)| f64::from(*ftp)),
@@ -1780,7 +1781,7 @@ pub(crate) mod pooled {
         // polarity it was written for: a falling pace is a faster athlete.
         let minutes_per_unit = |speed: f64| unit_metres / speed / 60.0;
         let glyph = match moved {
-            Some((speed, _)) => crate::trend_table::glyph(
+            Some((speed, _)) => crate::stats::trend_table::glyph(
                 table_metric,
                 Some(minutes_per_unit(latest_speed)),
                 Some(minutes_per_unit(*speed)),
@@ -1791,11 +1792,10 @@ pub(crate) mod pooled {
 
         let is_swim = crate::sport::is_swimming(sport_type);
         let text = |speed: f64, is_metric: bool| {
-            crate::widget_snapshot::format_sport_pace(speed, is_swim, is_metric)
+            crate::units::format_sport_pace(speed, is_swim, is_metric)
         };
-        let parts = |speed: f64, is_metric: bool| {
-            crate::widget_snapshot::sport_pace_parts(speed, is_swim, is_metric)
-        };
+        let parts =
+            |speed: f64, is_metric: bool| crate::units::sport_pace_parts(speed, is_swim, is_metric);
         crate::FfiPaceTrend {
             latest_pace_metric_text: Some(text(latest_speed, true)),
             latest_pace_imperial_text: Some(text(latest_speed, false)),
@@ -2863,12 +2863,16 @@ pub(crate) mod highlights {
                     );
                 let days_since_last = crate::calendar_days_between(newest.date, window.now);
                 let times: Vec<f64> = counted.iter().map(|m| f64::from(m.moving_time)).collect();
-                let medians = crate::trend::median_window_medians(&times);
+                let medians = crate::stats::trend::median_window_medians(&times);
                 // The sign and the size read the same two medians.
                 let trend = crate::persistence::sections::ranking::eligible_trend(
                     medians
                         .and_then(|(previous, recent)| {
-                            crate::trend::classify_time(previous, recent, ROUTE_TREND_DEADBAND)
+                            crate::stats::trend::classify_time(
+                                previous,
+                                recent,
+                                ROUTE_TREND_DEADBAND,
+                            )
                         })
                         .unwrap_or(0),
                     days_since_last,

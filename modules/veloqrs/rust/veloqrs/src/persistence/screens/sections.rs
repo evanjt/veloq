@@ -142,7 +142,7 @@ where
         shown_best_is_record(&all, performances.best_forward_record.as_ref(), false);
     let best_reverse_is_record =
         shown_best_is_record(&all, performances.best_reverse_record.as_ref(), true);
-    let trend_curves = crate::trend_curve::trend_curves(&chart_data.points);
+    let trend_curves = crate::stats::trend_curve::trend_curves(&chart_data.points);
     let histograms = crate::persistence::sections::attempt_histogram::section_histograms(
         &chart_data.points,
         section_distance,

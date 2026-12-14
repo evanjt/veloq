@@ -107,6 +107,12 @@ export enum FfiSourceScheme {
   PersonalKey = 3,
 }
 
+/** `FfiSkylineBasis` as generated, held to the source by the same test. */
+export enum FfiSkylineBasis {
+  Power = 1,
+  HeartRate = 2,
+}
+
 /** `FfiStubVerdict` as generated, held to the source by the same test. */
 export enum FfiStubVerdict {
   NotStub = 1,
@@ -156,6 +162,13 @@ export enum FfiSyncStep {
   FirstActivities = 9,
   RecordActivities = 10,
   Calendar = 11,
+}
+
+/** `FfiBackupScope` as generated, held to the source by the same test. */
+export enum FfiBackupScope {
+  Metadata = 1,
+  Activity = 2,
+  Wellness = 3,
 }
 
 /** `FfiTrackStep` as generated, held to the source by the same test. */
@@ -312,6 +325,8 @@ export enum ThresholdSource {
   Phone = 7,
   HealthConnect = 8,
   AppleHealth = 9,
+  Wellness = 10,
+  Estimate = 11,
 }
 
 /** `FfiZoneKind` as generated, the kind of zone edges the athlete sets. */
@@ -658,8 +673,16 @@ export const fetchCalls = {
  * way it does before `initWithPath`. An engine object that exists but answers
  * nothing throws instead, and reads as a wrong value rather than as absent.
  */
+/** The engine's pounds per kilogram, for the three weight conversions of the client. */
+const POUNDS_PER_KILOGRAM = 2.204622621848776;
+
 export const engine = {
   ready: false,
+  weightInDisplayUnit: (kg: number, isMetric: boolean): number =>
+    isMetric ? kg : kg * POUNDS_PER_KILOGRAM,
+  weightToKilograms: (entered: number, isMetric: boolean): number =>
+    isMetric ? entered : entered / POUNDS_PER_KILOGRAM,
+  weightUnitSymbol: (isMetric: boolean): string => (isMetric ? 'kg' : 'lb'),
   // The sync status reader subscribes on the first mount that wants it, so a
   // closed engine still has to hand back an unsubscribe rather than throw.
   ...fetchCalls,
@@ -1127,11 +1150,13 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiProfileField,
     FfiSourceScheme,
     FfiSourceRun,
+    FfiSkylineBasis,
     FfiStubVerdict,
     FfiSwapOutcome,
     SyncState,
     FfiSyncErrorReason,
     FfiSyncStep,
+    FfiBackupScope,
     FfiTrackStep,
     RecordScope,
     FfiGroupSort,

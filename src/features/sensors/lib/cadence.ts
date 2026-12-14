@@ -16,6 +16,7 @@ export function createCrankCadenceCalculator(options?: { zeroAfterMs?: number })
   let prev: CrankData | null = null;
   let lastEventAt: number | null = null;
   let lastCadence = 0;
+  let idle = false;
 
   return {
     update(sample: CrankData, now: number): number | null {
@@ -32,8 +33,18 @@ export function createCrankCadenceCalculator(options?: { zeroAfterMs?: number })
         // No new crank event - coasting. Decay to 0 after the grace window.
         if (lastEventAt !== null && now - lastEventAt > zeroAfterMs) {
           lastCadence = 0;
+          idle = true;
           return 0;
         }
+        return null;
+      }
+
+      if (idle) {
+        // First event after a coast: the deltas span the whole gap, so the
+        // rate is meaningless. Re-prime from this sample and wait for the next.
+        idle = false;
+        prev = sample;
+        lastEventAt = now;
         return null;
       }
 
@@ -50,6 +61,7 @@ export function createCrankCadenceCalculator(options?: { zeroAfterMs?: number })
       prev = null;
       lastEventAt = null;
       lastCadence = 0;
+      idle = false;
     },
   };
 }

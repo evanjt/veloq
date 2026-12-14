@@ -24,10 +24,18 @@ export async function secretsMatch(provided: unknown, expected: string): Promise
   if (typeof provided !== 'string' || provided.length === 0) return false;
 
   const [a, b] = await Promise.all([digest(provided), digest(expected)]);
+  return equalBytes(a, b);
+}
 
-  let difference = 0;
-  for (let i = 0; i < a.length; i++) {
-    difference |= a[i] ^ b[i];
+/**
+ * Whether two byte strings are equal, walking the longer of the two whatever they hold, so the
+ * time taken does not say where they first differ. A length difference is part of the answer.
+ */
+export function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
+  const length = Math.max(a.length, b.length);
+  let difference = a.length ^ b.length;
+  for (let i = 0; i < length; i += 1) {
+    difference |= (a[i] ?? 0) ^ (b[i] ?? 0);
   }
   return difference === 0;
 }

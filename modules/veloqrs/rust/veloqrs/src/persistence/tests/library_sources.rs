@@ -7,10 +7,10 @@
 
 use super::{
     FfiSourceAdd, FfiSourceKind, FfiSourceRun, FfiSourceScheme, add, cursor_delete, cursor_get,
-    cursor_set, get, is_enabled, library_state, list, remove, remove_source, stamp_error,
-    stamp_platform_source, stamp_success,
+    cursor_set, get, is_enabled, library_state, list, remove, remove_source, ride_fates,
+    stamp_error, stamp_platform_source, stamp_success,
 };
-use crate::objects::sync::FfiSyncErrorReason;
+use crate::net::sync::FfiSyncErrorReason;
 use crate::persistence::PersistentEngine;
 use rusqlite::Connection;
 
@@ -1074,4 +1074,49 @@ fn a_ride_uploaded_from_a_dropped_original_keeps_its_data_after_removal_and_a_de
         .query_row("SELECT count(*) FROM gps_tracks", [], |row| row.get(0))
         .unwrap();
     assert_eq!(tracks, 1);
+}
+
+#[test]
+fn ride_fates_count_the_rides_a_connected_source_sends_again_and_the_rest() {
+    use crate::persistence::ride_sources::{FILE, INTERVALS, depart, record};
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    connect_intervals(db, "a1", 100);
+    add(db, FfiSourceKind::Files, None, None, 100).unwrap();
+    for id in ["i1", "i2", "gone", "f1"] {
+        store_ride(db, id);
+    }
+    record(db, "i1", INTERVALS, "a1", "i1", 100).unwrap();
+    record(db, "i2", INTERVALS, "a1", "i2", 100).unwrap();
+    record(db, "gone", INTERVALS, "a1", "g1", 100).unwrap();
+    depart(db, INTERVALS, "a1", "g1", 150).unwrap();
+    record(db, "f1", FILE, "", "h1", 100).unwrap();
+
+    let fates = ride_fates(db).unwrap();
+
+    assert_eq!(fates.returning, 2);
+    assert_eq!(fates.for_good, 2);
+    assert_eq!(fates.imported, 1);
+}
+
+#[test]
+fn ride_fates_of_an_empty_library_are_zero() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let fates = ride_fates(&engine.db).unwrap();
+    assert_eq!((fates.returning, fates.for_good, fates.imported), (0, 0, 0));
+}
+
+#[test]
+fn a_ride_held_by_a_removed_intervals_source_is_deleted_for_good() {
+    use crate::persistence::ride_sources::{INTERVALS, record};
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    connect_intervals(db, "a1", 100);
+    store_ride(db, "i1");
+    record(db, "i1", INTERVALS, "a1", "i1", 100).unwrap();
+    remove_source(db, FfiSourceKind::Intervals, 200).unwrap();
+
+    let fates = ride_fates(db).unwrap();
+
+    assert_eq!((fates.returning, fates.for_good), (0, 1));
 }

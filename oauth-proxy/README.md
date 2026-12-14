@@ -166,5 +166,5 @@ curl -X POST https://auth.veloq.fit/oauth/state \
 Test OAuth callback (will fail without valid state):
 ```bash
 curl -I "https://auth.veloq.fit/oauth/callback?code=test&state=invalid"
-# Should return 302 redirect to veloq://oauth/callback?success=false&error=invalid_state
+# Should return 200 with a meta refresh to veloq://oauth/callback?success=false&error=invalid_state
 ```

@@ -20,7 +20,7 @@ use std::io::{BufRead, Write};
 use std::net::IpAddr;
 use std::time::Duration;
 
-use veloqrs::fit_recording::{FfiRecordingFit, FfiRecordingStreams};
+use veloqrs::fit::recording::{FfiRecordingFit, FfiRecordingStreams};
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work;
 use veloqrs::remote::DisconnectReason;
 use veloqrs::remote::service::{

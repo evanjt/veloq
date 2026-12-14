@@ -125,6 +125,7 @@ describe('useSyncHealth', () => {
     mockState = {
       running: false,
       failed: [{ kind: FfiSourceKind.Garmin, reason: FfiSyncErrorReason.Unauthorized }],
+      rides: { returning: 0, forGood: 0, imported: 0 },
     };
 
     const { result } = await renderHook(() => useSyncHealth());

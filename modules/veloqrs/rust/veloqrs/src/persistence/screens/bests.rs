@@ -113,7 +113,7 @@ pub(crate) fn pace_bests(
                 .and(index)
                 .and_then(|i| positive(curve?.pace.get(i).copied()));
             let (pace_metric_text, pace_imperial_text) = value
-                .and_then(|v| crate::widget_snapshot::sport_pace_text(v, sport))
+                .and_then(|v| crate::units::sport_pace_text(v, sport))
                 .unzip();
             crate::FfiBestEffort {
                 kind,

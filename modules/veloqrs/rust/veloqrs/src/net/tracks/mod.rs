@@ -15,6 +15,7 @@
 //! `queue` is which run holds the network, `fetcher` is one batch of requests,
 //! and `run` is the thread that fetches, stores and indexes what comes back.
 
+pub(crate) mod attempts;
 pub mod fetcher;
 pub mod queue;
 pub mod run;
@@ -32,3 +33,19 @@ mod auth_tests;
 #[cfg(test)]
 #[path = "../tests/tracks_source.rs"]
 mod source_tests;
+
+#[cfg(test)]
+#[path = "tests/track_auth.rs"]
+mod track_auth_tests;
+
+#[cfg(test)]
+#[path = "tests/fetch_retention.rs"]
+mod fetch_retention_tests;
+
+#[cfg(test)]
+#[path = "tests/fetch_retry.rs"]
+mod fetch_retry_tests;
+
+#[cfg(test)]
+#[path = "tests/fetch_and_store_results.rs"]
+mod fetch_and_store_results;

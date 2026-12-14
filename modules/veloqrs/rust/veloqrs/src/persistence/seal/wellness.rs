@@ -14,10 +14,8 @@
 //! {"format": 1, "tables": [{"name", "columns": [...], "rows": [[cell, ...], ...]}]}
 //! ```
 //!
-//! A cell is `null`, `{"integer": n}`, `{"real": "<16 hex digits>"}` (the
-//! IEEE 754 binary64 bits, most significant first), `{"text": "..."}` or
-//! `{"blob": "<standard base64>"}`, so a float, a NULL and an empty string
-//! come back as they were, bit for bit.
+//! A cell is typed as SQLite stored it (`table_rows`), so a float, a NULL and
+//! an empty string come back as they were, bit for bit.
 //!
 //! A restore writes each row back, replacing a row of the same key and leaving
 //! one already identical alone. It never deletes. The source rows are placed
@@ -26,18 +24,16 @@
 
 use std::path::{Path, PathBuf};
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
-use rusqlite::types::{Value as SqlValue, ValueRef};
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use super::layout::KEY_ID_LEN;
 use super::pack::{PackError, read_limited, require_kind, seal_bare, wellness_name};
 use super::pack_run::{StagedObject, stage};
+pub use super::table_rows::{Cell, TableRows};
+use super::table_rows::{Held, place_rows, rows_of};
 use super::{Dek, Kind, Randomness, Sealing, open_with_dek};
 use crate::persistence::export::held_read;
-use crate::persistence::sql::{column_names, table_exists};
 use crate::persistence::suspension;
 use crate::persistence::tables::{BackupScope, scope_rows_of};
 use crate::remote::digest::Sha256Stream;
@@ -53,27 +49,6 @@ const PAYLOAD_LIMIT: u64 = 256 * 1024 * 1024;
 /// of what it holds, when it was staged and when a destination last took it.
 pub const WELLNESS_STATE_KEY: &str = "__wellness_object";
 
-/// One stored value, typed as SQLite stored it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase", deny_unknown_fields)]
-pub enum Cell {
-    Integer(i64),
-    /// The binary64 bits as 16 lowercase hex digits.
-    Real(String),
-    Text(String),
-    /// Standard base64 with padding.
-    Blob(String),
-}
-
-/// The rows one table gives the object.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TableRows {
-    pub name: String,
-    pub columns: Vec<String>,
-    pub rows: Vec<Vec<Option<Cell>>>,
-}
-
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WellnessFile {
@@ -85,35 +60,6 @@ fn sql(e: rusqlite::Error) -> String {
     e.to_string()
 }
 
-fn cell_of(value: ValueRef<'_>) -> Option<Cell> {
-    match value {
-        ValueRef::Null => None,
-        ValueRef::Integer(n) => Some(Cell::Integer(n)),
-        ValueRef::Real(n) => Some(Cell::Real(format!("{:016x}", n.to_bits()))),
-        ValueRef::Text(bytes) => Some(Cell::Text(String::from_utf8_lossy(bytes).into_owned())),
-        ValueRef::Blob(bytes) => Some(Cell::Blob(STANDARD.encode(bytes))),
-    }
-}
-
-fn value_of(cell: Option<&Cell>) -> Result<SqlValue, String> {
-    Ok(match cell {
-        None => SqlValue::Null,
-        Some(Cell::Integer(n)) => SqlValue::Integer(*n),
-        Some(Cell::Real(bits)) => SqlValue::Real(f64::from_bits(
-            u64::from_str_radix(bits, 16)
-                .ok()
-                .filter(|_| bits.len() == 16)
-                .ok_or_else(|| format!("{bits} is not the bits of a real"))?,
-        )),
-        Some(Cell::Text(text)) => SqlValue::Text(text.clone()),
-        Some(Cell::Blob(text)) => SqlValue::Blob(
-            STANDARD
-                .decode(text.as_bytes())
-                .map_err(|_| "a blob is not standard base64".to_string())?,
-        ),
-    })
-}
-
 /// Every row of the wellness scope, table by table in the order of the
 /// declaration, each table's rows in the order of their columns. A table that
 /// holds none is left out.
@@ -122,43 +68,7 @@ fn value_of(cell: Option<&Cell>) -> Result<SqlValue, String> {
 ///
 /// Fails when a table cannot be read.
 pub fn wellness_rows(conn: &Connection) -> Result<Vec<TableRows>, String> {
-    let mut out = Vec::new();
-    for (table, condition, columns) in scope_rows_of(BackupScope::Wellness) {
-        if !table_exists(conn, table).map_err(sql)? {
-            continue;
-        }
-        let columns = match columns {
-            Some(columns) => columns.into_iter().map(str::to_string).collect(),
-            None => column_names(conn, table).map_err(sql)?,
-        };
-        let order: Vec<String> = (1..=columns.len()).map(|n| n.to_string()).collect();
-        let mut statement = conn
-            .prepare(&format!(
-                "SELECT {} FROM {table} WHERE {condition} ORDER BY {}",
-                columns.join(", "),
-                order.join(", ")
-            ))
-            .map_err(sql)?;
-        let mut rows = statement.query([]).map_err(sql)?;
-        let mut listed = Vec::new();
-        while let Some(row) = rows.next().map_err(sql)? {
-            listed.push(
-                (0..columns.len())
-                    .map(|i| row.get_ref(i).map(cell_of))
-                    .collect::<rusqlite::Result<Vec<_>>>()
-                    .map_err(sql)?,
-            );
-        }
-        if listed.is_empty() {
-            continue;
-        }
-        out.push(TableRows {
-            name: table.to_string(),
-            columns,
-            rows: listed,
-        });
-    }
-    Ok(out)
+    rows_of(conn, &scope_rows_of(BackupScope::Wellness))
 }
 
 fn listing(tables: &[TableRows]) -> Result<Vec<u8>, PackError> {
@@ -229,89 +139,12 @@ pub fn read_wellness(bytes: &[u8], dek: &Dek) -> Result<Vec<TableRows>, PackErro
 /// Fails, having written nothing, when a table cannot be written or a value
 /// cannot be read.
 pub fn place_wellness(conn: &Connection, tables: &[TableRows]) -> Result<u32, String> {
-    let _write = suspension::begin_write()
-        .ok_or_else(|| "The restore was refused while the engine is suspended".to_string())?;
-    let transaction =
-        rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate).map_err(sql)?;
-    let declared = scope_rows_of(BackupScope::Wellness);
-    let mut written = 0u32;
-    for table in tables {
-        let conditions: Vec<&str> = declared
-            .iter()
-            .filter(|(name, _, _)| *name == table.name)
-            .map(|(_, condition, _)| condition.as_str())
-            .collect();
-        if conditions.is_empty() || !table_exists(&transaction, &table.name).map_err(sql)? {
-            continue;
-        }
-        let held = column_names(&transaction, &table.name).map_err(sql)?;
-        let kept: Vec<usize> = (0..table.columns.len())
-            .filter(|&i| held.contains(&table.columns[i]))
-            .collect();
-        if kept.is_empty() {
-            continue;
-        }
-        let names: Vec<&str> = kept.iter().map(|&i| table.columns[i].as_str()).collect();
-        let marks: Vec<String> = (1..=names.len()).map(|n| format!("?{n}")).collect();
-        let same: Vec<String> = names
-            .iter()
-            .zip(&marks)
-            .map(|(name, mark)| format!("{name} IS {mark}"))
-            .collect();
-        let row_of = format!(
-            "WITH r({}) AS (VALUES ({})) SELECT EXISTS (SELECT 1 FROM r WHERE {})",
-            names.join(", "),
-            marks.join(", "),
-            conditions
-                .iter()
-                .map(|c| format!("({c})"))
-                .collect::<Vec<_>>()
-                .join(" OR ")
-        );
-        let mut in_scope = transaction.prepare(&row_of).map_err(sql)?;
-        let mut held_as_is = transaction
-            .prepare(&format!(
-                "SELECT EXISTS (SELECT 1 FROM {} WHERE {})",
-                table.name,
-                same.join(" AND ")
-            ))
-            .map_err(sql)?;
-        let mut write = transaction
-            .prepare(&format!(
-                "INSERT OR REPLACE INTO {} ({}) VALUES ({})",
-                table.name,
-                names.join(", "),
-                marks.join(", ")
-            ))
-            .map_err(sql)?;
-        for row in &table.rows {
-            let values = kept
-                .iter()
-                .map(|&i| value_of(row.get(i).and_then(Option::as_ref)))
-                .collect::<Result<Vec<_>, _>>()?;
-            let params = rusqlite::params_from_iter(values.iter());
-            if !in_scope
-                .query_row(params, |r| r.get::<_, bool>(0))
-                .map_err(sql)?
-            {
-                continue;
-            }
-            if held_as_is
-                .query_row(rusqlite::params_from_iter(values.iter()), |r| {
-                    r.get::<_, bool>(0)
-                })
-                .map_err(sql)?
-            {
-                continue;
-            }
-            write
-                .execute(rusqlite::params_from_iter(values.iter()))
-                .map_err(sql)?;
-            written += 1;
-        }
-    }
-    transaction.commit().map_err(sql)?;
-    Ok(written)
+    place_rows(
+        conn,
+        tables,
+        &scope_rows_of(BackupScope::Wellness),
+        Held::Replaced,
+    )
 }
 
 /// Open the wellness object `bytes` with the data key and write its rows back

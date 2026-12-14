@@ -20,6 +20,11 @@ import {
 } from '@/features/settings/lib/autobackup';
 import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
 import {
+  carriersOwedObjects,
+  forgetOwedObjectsOutside,
+  holdsObjects,
+} from '@/features/settings/lib/autobackup/ridePacks';
+import {
   transferFailure,
   BackupTransferError,
   transportFailure,
@@ -170,7 +175,14 @@ jest.mock('@/shared/native/engine', () =>
 );
 
 jest.mock('@/features/settings/lib/autobackup/backupScopes', () => ({
-  wellnessScopeChosen: () => mockWellnessChosen.value,
+  readBackupScopes: () => ({
+    activity: mockActivityChosen.value,
+    wellness: mockWellnessChosen.value,
+  }),
+  forgetBackupScopes: () => {
+    mockActivityChosen.value = true;
+    mockWellnessChosen.value = false;
+  },
 }));
 
 jest.mock('expo-file-system/legacy', () =>
@@ -576,6 +588,7 @@ const backend: BackupBackend = {
   id: 'held-remote',
   name: 'Held remote',
   isRemote: true,
+  takes: () => true,
   isAvailable: async () => true,
   listBackups,
   upload,
@@ -607,6 +620,7 @@ function carrier(id: string, upload: BackupBackend['upload'], available = true):
     id,
     name: id,
     isRemote: false,
+    takes: () => true,
     isAvailable: async () => available,
     listBackups: async () => [],
     upload,
@@ -633,6 +647,7 @@ function carrierAutoBackupDestinationStamps(
     id,
     name: id,
     isRemote: false,
+    takes: () => true,
     isAvailable: async () => true,
     listBackups: async () => [],
     upload,
@@ -653,6 +668,7 @@ const testBackend: BackupBackend = {
   id: 'test-remote',
   name: 'Test Remote',
   isRemote: false,
+  takes: () => true,
   isAvailable: async () => true,
   listBackups: async () => [],
   upload: (localPath, metadata) => uploadAutoBackupFailure(localPath, metadata),
@@ -681,6 +697,7 @@ function carrierAutoBackupOwedCopy(
     id,
     name: id,
     isRemote,
+    takes: () => true,
     isAvailable: async () => true,
     listBackups: async () => [],
     upload,
@@ -724,6 +741,7 @@ function stubCarrier(id: 'webdav' | 'folder'): StubCarrier {
     id,
     name: id,
     isRemote: false,
+    takes: () => true,
     readBack: 'faithful',
     held: new Map(),
     downloads: [],
@@ -790,6 +808,7 @@ const remoteBackend: BackupBackend = {
   id: 'test-remote',
   name: 'Test Remote',
   isRemote: true,
+  takes: () => true,
   isAvailable: async () => true,
   listBackups: async () => [],
   upload: (path, entry) => uploadAutoBackupRecordArchive(path, entry),
@@ -830,6 +849,7 @@ const mockRunPackBackup = jest.fn();
 const mockRunWellnessBackup = jest.fn();
 
 const mockWellnessChosen = { value: false };
+const mockActivityChosen = { value: true };
 
 const WELLNESS = 'veloq-wellness-abc.sealed';
 
@@ -864,6 +884,7 @@ function carrierAutoBackupRidePacks(
     id,
     name: id,
     isRemote: true,
+    takes: () => true,
     isAvailable: async () => true,
     listBackups: async () => [],
     upload: async () => {
@@ -920,6 +941,7 @@ function mockUnsetCarrier(id: string) {
     id,
     name: id,
     isRemote: false,
+    takes: () => true,
     isAvailable: async () => false,
     listBackups: async () => [],
     upload: async () => '',
@@ -2240,6 +2262,7 @@ describe('autoBackupRidePacks', () => {
         return { staged: chosen ? [{ name: WELLNESS, bytes: 10 }] : [], removed: [], rows: 3 };
       }
     );
+    mockActivityChosen.value = true;
   });
 
   afterEach(() => {
@@ -2424,6 +2447,33 @@ describe('autoBackupRidePacks', () => {
       }
     });
 
+    it('stages and carries no pack with activity data off, and sends the record alone', async () => {
+      mockActivityChosen.value = false;
+
+      const result = await performBackup(true);
+
+      expect(result.wroteZip).toBe(true);
+      expect(mockRunPackBackup).not.toHaveBeenCalled();
+      for (const put of [alphaPut, betaPut]) expect(put).not.toHaveBeenCalled();
+    });
+
+    it('forgets the packs a carrier was owed once activity data is turned off', async () => {
+      let refuse = true;
+      alphaPut.mockImplementation(async () => {
+        if (refuse) throw new BackupTransferError('Upload', 'transport', 'dropped');
+      });
+      await performBackup(true);
+      expect(carriersOwedObjects()).toContain('alpha');
+
+      refuse = false;
+      mockActivityChosen.value = false;
+      alphaPut.mockClear();
+      await performBackup(true);
+
+      expect(alphaPut).not.toHaveBeenCalled();
+      expect(carriersOwedObjects()).toEqual([]);
+    });
+
     it('reports months done of months total while it goes, and clears at the end', async () => {
       const seen: ({ done: number; total: number } | null)[] = [];
       alphaPut.mockImplementation(async () => {
@@ -2493,30 +2543,112 @@ describe('icloudBackupCarrier', () => {
     mockCloud.writes = [];
     mockCloud.calls = [];
     mockSettings.set('__auto_backup_enabled', '1');
+    mockActivityChosen.value = false;
+    mockWellnessChosen.value = false;
   });
 
   afterEach(() => {
     Object.defineProperty(Platform, 'OS', { value: os, configurable: true });
+    mockActivityChosen.value = true;
+    mockWellnessChosen.value = false;
   });
 
   describe('on iPhone', () => {
     beforeEach(() => onPlatform('ios'));
 
-    it('writes nothing to the container from a run and reports no iCloud outcome', async () => {
+    it('uploads the record to the container, reads it back and stamps iCloud when only the metadata is chosen', async () => {
+      const result = await performBackup(true);
+
+      expect(result.carriers.icloud).toEqual({ status: 'written' });
+      expect(containerFiles()).toHaveLength(1);
+      expect(containerFiles()[0]).toMatch(/^\/Veloq\/veloq-.*\.zip$/);
+      expect(mockCloud.writes.filter((w) => w.startsWith('uploadFile'))).toHaveLength(1);
+      expect(mockCloud.calls.some((c) => c.startsWith('triggerSync /Veloq/'))).toBe(true);
+      expect(JSON.parse(mockSettings.get('__last_backup_by_destination') ?? '{}')).toHaveProperty(
+        'icloud'
+      );
+    });
+
+    it('writes nothing to the container, and reports it skipped, when activity data is chosen', async () => {
+      mockActivityChosen.value = true;
       seedEarlierArchives();
 
       const result = await performBackup(true);
 
-      expect(result.carriers.icloud).toBeUndefined();
+      expect(result.carriers.icloud).toEqual({ status: 'skipped', reason: 'unavailable' });
       expect(mockCloud.writes).toEqual([]);
       expect(containerFiles()).toHaveLength(2);
     });
 
-    it('stays out of the container on a first run with no folder yet', async () => {
+    it('writes nothing to the container when wellness is chosen', async () => {
+      mockWellnessChosen.value = true;
+
+      const result = await performBackup(true);
+
+      expect(result.carriers.icloud).toEqual({ status: 'skipped', reason: 'unavailable' });
+      expect(mockCloud.writes).toEqual([]);
+    });
+
+    it('writes nothing to the container once the athlete turned the switch off', async () => {
+      mockSettings.set('__backup_icloud_enabled', '0');
+
+      const result = await performBackup(true);
+
+      expect(result.carriers.icloud).toEqual({ status: 'skipped', reason: 'unavailable' });
+      expect(mockCloud.writes).toEqual([]);
+    });
+
+    it('reports iCloud unavailable when signed out, and the other carriers are not failed', async () => {
+      mockCloud.available = false;
+
+      const result = await performBackup(true);
+
+      expect(result.carriers.icloud).toEqual({ status: 'skipped', reason: 'unavailable' });
+      expect(Object.values(result.carriers).some((o) => o.status === 'failed')).toBe(false);
+      expect(mockCloud.writes).toEqual([]);
+    });
+
+    it('keeps the newest copies by the retention rule and deletes the rest', async () => {
+      mockCloud.dirs.add('/Veloq');
+      const old: string[] = [];
+      for (let day = 1; day <= 12; day += 1) {
+        const name = `veloq-2026-04-${String(day).padStart(2, '0')}T08-00-00-000Z.zip`;
+        old.push(name);
+        mockCloud.files.set(`/Veloq/${name}`, MOCK_ZIP_BYTES);
+      }
+
       await performBackup(true);
 
+      const written = containerFiles().filter((f) => !f.includes('2026-04'));
+      expect(written).toHaveLength(1);
+      expect(mockCloud.unlinks.length).toBeGreaterThan(0);
+      expect(mockCloud.unlinks).not.toContain(written[0]);
+      expect(containerFiles()).toHaveLength(13 - mockCloud.unlinks.length);
+    });
+
+    it('is never sent a ride pack or the wellness object, even when it is listed as a recipient', async () => {
+      mockActivityChosen.value = true;
+      mockWellnessChosen.value = true;
+      const putObject = icloudBackend.putObject;
+
+      expect(putObject).toBeUndefined();
+      expect(holdsObjects(icloudBackend)).toBe(false);
+      expect(icloudBackend.takes({ activity: true, wellness: false })).toBe(false);
+      expect(icloudBackend.takes({ activity: false, wellness: true })).toBe(false);
+      expect(icloudBackend.takes({ activity: false, wellness: false })).toBe(true);
+    });
+
+    it('forgets the objects an earlier build owed iCloud, and sends it none', async () => {
+      mockActivityChosen.value = true;
+      mockSettings.set(
+        '__backup_owed_objects',
+        JSON.stringify({ icloud: { packs: ['veloq-pack-abcd-2024-05.sealed'], manifest: null } })
+      );
+
+      await forgetOwedObjectsOutside({ activity: true, wellness: false }, [icloudBackend]);
+
+      expect(carriersOwedObjects()).toEqual([]);
       expect(mockCloud.writes).toEqual([]);
-      expect(mockCloud.dirs.size).toBe(0);
     });
 
     it('lists the earlier archives newest first and restores one by its listed id', async () => {
@@ -2556,9 +2688,8 @@ describe('icloudBackupCarrier', () => {
       }
     });
 
-    it('is a read-only source: no upload, delete or object write is offered', () => {
+    it('holds no object write and no per-file delete', () => {
       const offered = icloudBackend as unknown as Record<string, unknown>;
-      expect(offered.upload).toBeUndefined();
       expect(offered.deleteBackup).toBeUndefined();
       expect(offered.putObject).toBeUndefined();
     });
@@ -2602,13 +2733,16 @@ describe('icloudBackupCarrier', () => {
       expect(mockCloud.writes).toEqual([]);
     });
 
-    it('owes nothing to iCloud when an older build left it in the owed list', async () => {
-      seedEarlierArchives();
+    it('clears an owed iCloud copy once a run writes it, and drops it when scopes stop it', async () => {
       mockSettings.set('__backup_owed_carriers', JSON.stringify(['icloud']));
+      await performBackup(true);
+      expect(mockSettings.get('__backup_owed_carriers') ?? '').toBe('');
 
-      const result = await performBackup(true);
+      mockSettings.set('__backup_owed_carriers', JSON.stringify(['icloud']));
+      mockActivityChosen.value = true;
+      mockCloud.writes = [];
+      await performBackup(true);
 
-      expect(result.carriers.icloud).toBeUndefined();
       expect(mockSettings.get('__backup_owed_carriers') ?? '').toBe('');
       expect(mockCloud.writes).toEqual([]);
     });
@@ -2632,7 +2766,7 @@ describe('icloudBackupCarrier', () => {
 
       const result = await performBackup(true);
 
-      expect(result.carriers.icloud).toBeUndefined();
+      expect(result.carriers.icloud).toEqual({ status: 'skipped', reason: 'unavailable' });
       expect(containerFiles()).toEqual([]);
       expect(mockCloud.calls).toEqual([]);
     });

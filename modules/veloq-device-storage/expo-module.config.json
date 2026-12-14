@@ -1,0 +1,25 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": [
+      "VeloqBackupExclusionModule",
+      "VeloqReplaceFileModule",
+      "VeloqImageCacheModule",
+      "VeloqPlatformKeyModule",
+      "VeloqPasswordSaveModule",
+      "VeloqBackupFolderModule"
+    ]
+  },
+  "android": {
+    "modules": [
+      "com.veloq.devicestorage.VeloqImageCacheModule",
+      "com.veloq.devicestorage.VeloqPlatformKeyModule",
+      "com.veloq.devicestorage.VeloqPasswordSaveModule",
+      "com.veloq.devicestorage.VeloqBackupFolderModule",
+      "com.veloq.devicestorage.VeloqSharedDocumentsModule",
+      "com.veloq.devicestorage.VeloqSaveDocumentModule",
+      "com.veloq.devicestorage.VeloqGoogleDriveModule",
+      "com.veloq.devicestorage.VeloqAppStorageStatsModule"
+    ]
+  }
+}

@@ -42,7 +42,7 @@ const MIN_BUFFER_METRES: f64 = 15.0;
 const MAX_BUFFER_METRES: f64 = 150.0;
 
 /// The tile size the page draws the heatmap at.
-const TILE_PX: f64 = crate::tiles::TILE_SIZE as f64;
+const TILE_PX: f64 = crate::heatmap::raster::TILE_SIZE as f64;
 
 /// The equator's length in metres on the spherical Web Mercator model.
 const EQUATOR_METRES: f64 = 40_075_016.686;
@@ -198,7 +198,7 @@ pub(super) fn query(
                 }
             };
             #[cfg(test)]
-            crate::tiles::work::held_decoded(track.len());
+            crate::heatmap::raster::work::held_decoded(track.len());
             if let Some(nearest_m) = nearest_within(&track, &tap, &reach, buffer) {
                 hits.push(Hit {
                     activity_id,
@@ -376,7 +376,7 @@ fn sections_under(
                 }
             };
             #[cfg(test)]
-            crate::tiles::work::held_decoded(line.len());
+            crate::heatmap::raster::work::held_decoded(line.len());
             nearest_within(&line, tap, reach, *buffer).is_some()
         })
         .collect()

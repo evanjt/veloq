@@ -200,6 +200,9 @@ pub struct FfiBackupScreenData {
     pub destinations: Vec<FfiBackupDestination>,
     /// Whether the library has been sealed under a backup key.
     pub sealed: bool,
+    /// What a backup carries, metadata first: the athlete's choice, or the
+    /// platform's default while none was made.
+    pub scopes: Vec<crate::persistence::tables::FfiBackupScope>,
     /// Rides the library holds a body for.
     /// Unit: count.
     pub rides_total: u32,
@@ -218,6 +221,23 @@ pub struct FfiBackupScreenData {
     /// carries no ride does not give them back.
     /// Unit: count.
     pub rides_not_on_intervals: u32,
+    /// Wellness days no source could give back, by source, while the backup
+    /// does not hold wellness: the scope is off, or no wellness object has
+    /// been written yet. Empty otherwise.
+    pub wellness_unprotected: Vec<FfiWellnessUnprotected>,
+}
+
+/// The wellness days of one source that it could not give back after a lost
+/// library.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiWellnessUnprotected {
+    /// The source: `garmin`, `health_connect`, `apple_health` or `files`.
+    pub source: String,
+    /// Unit: count.
+    pub days: u32,
+    /// The oldest of those days, as `YYYY-MM-DD`.
+    pub oldest_date: String,
 }
 
 /// When one backup destination last took a backup, and how much of the library
@@ -340,6 +360,11 @@ pub enum FfiThresholdSource {
     HealthConnect,
     /// The figure the phone's Apple Health store gave, in force on the day.
     AppleHealth,
+    /// The newest wellness day at or before the ride that holds the figure.
+    Wellness,
+    /// What the app estimates from the athlete's own rides when no source
+    /// gives a figure.
+    Estimate,
 }
 
 /// One of the figures the thresholds screen lets the athlete set.
@@ -587,13 +612,13 @@ pub struct FfiBackgroundJobsData {
     pub downloads_held_cause: Option<FfiHoldCause>,
     /// What the backfill has drawn of today's allowance and when it resets.
     /// `None` where the governor only paces.
-    pub daily_limit: Option<crate::governor::FfiDailyLimit>,
+    pub daily_limit: Option<crate::net::governor::FfiDailyLimit>,
     /// Whether the one-time pass recount is running on its own thread now.
     pub pass_recount_running: bool,
     /// The fetch-again job over a list of activities: running now, or how it
     /// ended, with what is done, failed and left. `None` until one has run
     /// since launch.
-    pub ready_many: Option<crate::objects::ready_many::FfiReadyManyProgress>,
+    pub ready_many: Option<crate::net::ready_many::FfiReadyManyProgress>,
     /// How much of the library at the staged cut has its elevation decided,
     /// while older activities are still joining. `None` once the counts are
     /// written, and for a library that never staged.
@@ -1315,7 +1340,7 @@ pub enum FfiCorrelation {
 
 impl From<crate::RoutePerformanceResult> for FfiRoutePerformanceResult {
     fn from(r: crate::RoutePerformanceResult) -> Self {
-        let trend_curves = crate::trend_curve::route_trend_curves(&r.performances);
+        let trend_curves = crate::stats::trend_curve::route_trend_curves(&r.performances);
         let histograms =
             crate::persistence::sections::attempt_histogram::route_histograms(&r.performances);
         Self {

@@ -922,7 +922,7 @@ pub fn packed_entries(
 pub fn activity_recording_of(
     conn: &Connection,
     key: &str,
-) -> Result<Option<crate::fit_recording::FfiRecordingFit>, RowsError> {
+) -> Result<Option<crate::fit::recording::FfiRecordingFit>, RowsError> {
     Ok(collect_ride(conn, key)?
         .as_ref()
         .and_then(super::ride_fit::activity_recording))

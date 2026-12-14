@@ -9,6 +9,7 @@
 
 import React from 'react';
 import { render } from '@testing-library/react-native';
+import { FfiBackupScope } from 'veloqrs';
 
 import {
   BackupStatusLine,
@@ -35,6 +36,8 @@ const status = (over: Partial<BackupStatus> = {}): BackupStatus => ({
   ridesTotal: 3,
   ridesBackedUp: 2,
   monthsPending: 1,
+  wellnessUnprotected: [],
+  scopes: [FfiBackupScope.Metadata, FfiBackupScope.Activity],
   ...over,
 });
 
@@ -70,6 +73,11 @@ describe('BackupStatusLine', () => {
     expect(text).not.toContain('backup.statusRides:{"count":2}');
   });
 
+  it('leaves out the rides while the backup carries no activity data', () => {
+    const text = line(status({ scopes: [FfiBackupScope.Metadata] }));
+    expect(text).not.toContain('backup.statusRides');
+  });
+
   it('says the last backup alone when no destination has a stamp', () => {
     expect(line(status({ destinations: [] }))).toContain('backup.lastBackup:');
   });
@@ -77,5 +85,30 @@ describe('BackupStatusLine', () => {
   it('says there is none before the first backup, and nothing before the read', () => {
     expect(line(neverBackedUp())).toBe('backup.lastBackupNever');
     expect(line(undefined)).toBeNull();
+  });
+});
+
+describe('wellness the sources could not give back', () => {
+  it('names each source and the oldest day when the engine lists some', () => {
+    const view = render(
+      <BackupStatusLine
+        status={status({
+          wellnessUnprotected: [
+            { source: 'health_connect', days: 3, oldestDate: '2026-01-02' },
+            { source: 'files', days: 1, oldestDate: '2025-06-01' },
+          ],
+        })}
+        running={false}
+        testID="line"
+      />
+    );
+    const text = String(view.getByTestId('line-wellness').props.children);
+    expect(text).toContain('backup.wellnessUnprotected');
+    expect(text).toContain('Health Connect, backup.wellnessSourceFiles');
+  });
+
+  it('shows no line when the engine lists none', () => {
+    const view = render(<BackupStatusLine status={status()} running={false} testID="line" />);
+    expect(view.queryByTestId('line-wellness')).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-import { recordingOwnerId } from '@/shared/app/recordingOwner';
+import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
 import { useCallback, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
@@ -61,12 +61,12 @@ export function StrengthReview({
   useBackIntercept(!saved && !noSets, () => onBack());
 
   const handleSave = useCallback(async () => {
-    const athleteId = recordingOwnerId();
-    if (!athleteId || saving) return;
+    const ownerId = recordingOwnerId();
+    if (!ownerId || saving) return;
     setSaving(true);
     setError(null);
     try {
-      const outcome = await finishStrengthSession({ name, rpe, athleteId });
+      const outcome = await finishStrengthSession({ name, rpe, ownerId });
       if (outcome.kind === 'noSets') {
         strength.discardLiveStrengthSession();
         setNoSets(true);

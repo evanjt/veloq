@@ -40,71 +40,19 @@ pub(crate) fn rename_section(
         })
 }
 
-/// What a traversal edit leaves to do once the exclusion flag moves: the
-/// indicators the PR and trend figures read are worked out again. The
-/// phone's edit and the linked browser's both end here.
-fn refresh_indicators(
-    engine: &mut crate::persistence::PersistentEngine,
-    section_id: &str,
-    edit: &str,
-) {
-    if let Err(err) = engine.recompute_indicators_for_section(section_id) {
-        log::warn!("veloqrs: [{edit}] Indicator recomputation failed: {err}");
-    }
-}
-
-/// Leave an activity out of a section's figures.
-pub(crate) fn exclude_activity_from(
+/// Leave an activity, or one of its traversals when `start_index` is given, out
+/// of a section's figures, or count it in again. The phone's edit and the
+/// linked browser's both end here.
+pub(crate) fn set_exclusion(
     engine: &mut crate::persistence::PersistentEngine,
     section_id: &str,
     activity_id: &str,
+    start_index: Option<u32>,
+    excluded: bool,
 ) -> Result<(), VeloqError> {
     engine
-        .exclude_activity_from_section(section_id, activity_id)
-        .map_err(VeloqError::database)?;
-    refresh_indicators(engine, section_id, "exclude_activity");
-    Ok(())
-}
-
-/// Count an excluded activity in a section's figures again.
-pub(crate) fn include_activity_in(
-    engine: &mut crate::persistence::PersistentEngine,
-    section_id: &str,
-    activity_id: &str,
-) -> Result<(), VeloqError> {
-    engine
-        .include_activity_in_section(section_id, activity_id)
-        .map_err(VeloqError::database)?;
-    refresh_indicators(engine, section_id, "include_activity");
-    Ok(())
-}
-
-/// Leave one traversal out of a section's figures.
-pub(crate) fn exclude_lap_from(
-    engine: &mut crate::persistence::PersistentEngine,
-    section_id: &str,
-    activity_id: &str,
-    start_index: u32,
-) -> Result<(), VeloqError> {
-    engine
-        .exclude_section_lap(section_id, activity_id, start_index)
-        .map_err(VeloqError::database)?;
-    refresh_indicators(engine, section_id, "exclude_lap");
-    Ok(())
-}
-
-/// Count an excluded traversal in a section's figures again.
-pub(crate) fn include_lap_in(
-    engine: &mut crate::persistence::PersistentEngine,
-    section_id: &str,
-    activity_id: &str,
-    start_index: u32,
-) -> Result<(), VeloqError> {
-    engine
-        .include_section_lap(section_id, activity_id, start_index)
-        .map_err(VeloqError::database)?;
-    refresh_indicators(engine, section_id, "include_lap");
-    Ok(())
+        .set_section_exclusion(section_id, activity_id, start_index, excluded)
+        .map_err(VeloqError::database)
 }
 
 /// Cut a section from an inclusive index range of a stored activity's track.
@@ -419,19 +367,14 @@ impl SectionManager {
                 filter.min_visits,
             )
             .into_iter()
-            .map(|(section, portions)| crate::FfiSection::from(section).with_portions(portions))
+            .map(|(mut section, portions)| {
+                queries::pooled::apply_overlay(&mut section, &names);
+                crate::FfiSection::from(section).with_portions(portions)
+            })
             .collect();
             let mut last_dates = pooled::section_last_dates(conn);
             for section in &mut sections {
                 section.last_date = last_dates.remove(&section.id);
-            }
-            for section in &mut sections {
-                if section.is_user_defined && section.name.is_some() {
-                    continue;
-                }
-                if let Some(name) = names.get(&section.id) {
-                    section.name = Some(name.clone());
-                }
             }
             sections
         })
@@ -439,13 +382,8 @@ impl SectionManager {
 
     fn get_by_id(&self, section_id: String) -> Result<Option<crate::FfiSection>, VeloqError> {
         with_reader(|conn| {
-            let mut section = queries::pooled::section_raw(conn, &section_id)?;
             let names = named::pooled::overlay_names(conn);
-            if (!section.is_user_defined || section.name.is_none())
-                && let Some(name) = names.get(&section.id)
-            {
-                section.name = Some(name.clone());
-            }
+            let section = queries::pooled::section(conn, &section_id, &names)?;
             let portions = pooled::section_portions(conn, &section_id);
             Some(
                 crate::FfiSection::from(section)
@@ -625,11 +563,11 @@ impl SectionManager {
     }
 
     fn exclude_activity(&self, section_id: String, activity_id: String) -> Result<(), VeloqError> {
-        with_engine(|e| exclude_activity_from(e, &section_id, &activity_id))?
+        with_engine(|e| set_exclusion(e, &section_id, &activity_id, None, true))?
     }
 
     fn include_activity(&self, section_id: String, activity_id: String) -> Result<(), VeloqError> {
-        with_engine(|e| include_activity_in(e, &section_id, &activity_id))?
+        with_engine(|e| set_exclusion(e, &section_id, &activity_id, None, false))?
     }
 
     fn get_excluded_activities(&self, section_id: String) -> Result<Vec<String>, VeloqError> {
@@ -642,7 +580,7 @@ impl SectionManager {
         activity_id: String,
         start_index: u32,
     ) -> Result<(), VeloqError> {
-        with_engine(|e| exclude_lap_from(e, &section_id, &activity_id, start_index))?
+        with_engine(|e| set_exclusion(e, &section_id, &activity_id, Some(start_index), true))?
     }
 
     fn include_lap(
@@ -651,7 +589,7 @@ impl SectionManager {
         activity_id: String,
         start_index: u32,
     ) -> Result<(), VeloqError> {
-        with_engine(|e| include_lap_in(e, &section_id, &activity_id, start_index))?
+        with_engine(|e| set_exclusion(e, &section_id, &activity_id, Some(start_index), false))?
     }
 
     /// A stored version's line, coordinate-encoded like a section polyline.

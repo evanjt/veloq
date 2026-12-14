@@ -9,27 +9,17 @@
  * hash container still fails.
  */
 
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const REPO = join(__dirname, '../../..');
 const SCRIPT = join(REPO, 'scripts/lint-detector-ordering.mjs');
 const SECTIONS = 'modules/veloqrs/rust/tracematch/src/sections';
 
 function runGuard(cwd: string): { status: number; output: string } {
-  try {
-    const output = execFileSync('node', [SCRIPT], {
-      cwd,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runScript(SCRIPT, [], { cwd });
 }
 
 const roots: string[] = [];

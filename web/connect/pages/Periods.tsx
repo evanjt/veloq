@@ -7,6 +7,7 @@ import type { ParseKeys } from 'i18next';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { familyLabel } from '../families';
 import { DURATION_TICKS } from '../charts/scale';
 import { settledNow } from '../fitness';
 import { totalClock, dayTextOf, groupedNumber, km } from '../format';
@@ -37,8 +38,6 @@ import { DateRangePicker, type DayRange } from '../ui/DateRangePicker';
 import { PeriodPicker } from '../ui/PeriodPicker';
 import { useRead } from '../useRead';
 import type { PageProps } from './types';
-
-const FAMILY_LABEL = (family: string) => `connectPage.families.${family}` as ParseKeys;
 
 const METRIC_LABEL: Record<MetricId, ParseKeys> = {
   count: 'connectPage.fitness.colActivities',
@@ -308,7 +307,7 @@ function Summary({ answer }: { answer: Answer }) {
           <tbody key={scope.id} data-scope={scope.id}>
             <tr>
               <th scope="rowgroup" colSpan={4}>
-                {scope.id === 'total' ? t('connectPage.periods.total') : t(FAMILY_LABEL(scope.id))}
+                {scope.id === 'total' ? t('connectPage.periods.total') : t(familyLabel(scope.id))}
               </th>
             </tr>
             {scope.rows.map((row) => (

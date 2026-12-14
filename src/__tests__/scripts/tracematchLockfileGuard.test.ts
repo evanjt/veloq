@@ -11,25 +11,16 @@
  * checked out, which is every fresh worktree until the clone recipe runs.
  */
 
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-tracematch-lockfile.mjs');
 const SUB = 'modules/veloqrs/rust/tracematch';
 
 function runGuard(root: string): { status: number; output: string } {
-  try {
-    const output = execFileSync('node', [SCRIPT, '--root', root], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runScript(SCRIPT, ['--root', root]);
 }
 
 const roots: string[] = [];

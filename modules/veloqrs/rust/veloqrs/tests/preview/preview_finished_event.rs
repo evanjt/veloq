@@ -15,13 +15,14 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 use veloqrs::FfiSectionConfig;
-use veloqrs::objects::observer::set_observer;
+use veloqrs::observer::set_observer;
 
 use crate::fixture_support::line_track;
 use crate::observer_support::Recorder;
-use veloqrs::objects::start::FfiStartOutcome::Started;
-use veloqrs::objects::{FfiRunState, SectionPreview};
+use veloqrs::objects::SectionPreview;
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
+use veloqrs::persistence::run::FfiRunState;
+use veloqrs::persistence::start::FfiStartOutcome::Started;
 use veloqrs::persistence::with_persistent_engine;
 
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -122,7 +123,7 @@ fn a_completed_preview_announces_once_and_the_outcome_is_readable() {
     assert!(preview.take().is_some());
     assert_eq!(counter.count("preview_finished"), 1, "one run, one notice");
 
-    veloqrs::objects::observer::flush();
+    veloqrs::observer::flush();
     set_observer(None);
 }
 
@@ -147,7 +148,7 @@ fn a_cancelled_preview_still_announces() {
     );
     assert_eq!(counter.count("preview_finished"), 1, "one run, one notice");
 
-    veloqrs::objects::observer::flush();
+    veloqrs::observer::flush();
     set_observer(None);
 }
 
@@ -181,7 +182,7 @@ fn a_second_run_announces_again() {
     );
     assert!(preview.take().is_some());
 
-    veloqrs::objects::observer::flush();
+    veloqrs::observer::flush();
     set_observer(None);
 }
 
@@ -191,7 +192,7 @@ fn a_run_with_no_observer_registered_still_finishes() {
     let _serial_state = super::serial_state();
     let _serial = serial();
     let (_dir, cfg) = seeded_engine();
-    veloqrs::objects::observer::flush();
+    veloqrs::observer::flush();
     set_observer(None);
 
     let preview = SectionPreview::new();
@@ -229,7 +230,7 @@ fn a_completed_preview_announces_every_phase_it_enters() {
         "the run has to announce each transition, in order, or the button freezes"
     );
 
-    veloqrs::objects::observer::flush();
+    veloqrs::observer::flush();
     set_observer(None);
 }
 
@@ -261,6 +262,6 @@ fn every_announced_phase_is_readable_when_it_is_announced() {
         "the last announcement names the phase get_progress reads"
     );
 
-    veloqrs::objects::observer::flush();
+    veloqrs::observer::flush();
     set_observer(None);
 }

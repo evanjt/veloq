@@ -1,8 +1,8 @@
 use super::fetcher::*;
 use super::queue::*;
 use super::*;
-use crate::governor::Lane;
-use crate::governor::{AuthMethod, Governor, NoopPolicy};
+use crate::net::governor::Lane;
+use crate::net::governor::{AuthMethod, Governor, NoopPolicy};
 use crate::net::transport::Transport;
 use crate::net::types::StreamDto;
 use httpmock::prelude::*;

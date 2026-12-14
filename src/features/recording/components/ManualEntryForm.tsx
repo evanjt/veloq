@@ -1,4 +1,4 @@
-import { recordingOwnerId } from '@/shared/app/recordingOwner';
+import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
 import { useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { View, Keyboard } from 'react-native';
 import { useTranslation } from 'react-i18next';

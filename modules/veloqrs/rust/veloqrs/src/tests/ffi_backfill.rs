@@ -1,6 +1,6 @@
 use super::{get_elevation_backfill_remaining, get_routes_status_data};
 use crate::net::stream_backfill::start_stream_backfill;
-use crate::objects::FfiStartOutcome;
+use crate::persistence::start::FfiStartOutcome;
 use crate::test_globals::{init_global_engine, read_while_writer_holds, serial_global_state};
 
 #[test]
@@ -101,4 +101,25 @@ fn test_status_read_prices_the_owed_queue_at_rest() {
     set_phase(STREAM_PHASE_IDLE);
     assert_eq!(fetching.stream_remaining, None);
     assert_eq!(fetching.stream_remaining_bytes, None);
+}
+
+/// While a start builds its run the handle is empty, and the screen read
+/// answers what a fresh run reports, as `DetectionManager::get_progress` does.
+#[test]
+fn test_status_reports_detection_while_a_run_is_built() {
+    let _serial = serial_global_state();
+    let _tmp = init_global_engine("status_detection_start_window.db");
+    *crate::persistence::persistent_engine_ffi::SECTION_DETECTION_HANDLE
+        .lock()
+        .unwrap() = None;
+
+    let window =
+        crate::persistence::sections::detection_slot::StartWindow::open().expect("slot is free");
+    let status = get_routes_status_data();
+    drop(window);
+
+    let fresh = crate::persistence::SectionDetectionProgress::new();
+    let detection = status.detection.expect("a run being built is running");
+    assert_eq!(detection.phase, fresh.get_phase());
+    assert_eq!(detection.total, fresh.get_total());
 }

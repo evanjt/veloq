@@ -10,6 +10,7 @@ use rusqlite::Connection;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use veloqrs::PersistentEngine;
+use veloqrs::persistence::fit_columns;
 use veloqrs::persistence::originals::{MAX_COLUMNS_INPUT_BYTES, keep_original, original_of};
 
 thread_local! {
@@ -54,11 +55,7 @@ fn peak_above_start<R>(f: impl FnOnce() -> R) -> (R, isize) {
 
 /// The fixture ride repeated until the chain is at least `len` bytes.
 fn chain(len: usize) -> Vec<u8> {
-    let ride = std::fs::read(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/fit_columns/ride.fit"
-    ))
-    .unwrap();
+    let ride = fit_columns::decode(include_bytes!("fixtures/fit_columns/ride.columns")).unwrap();
     let mut out = Vec::with_capacity(len + ride.len());
     while out.len() < len {
         out.extend_from_slice(&ride);

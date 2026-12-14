@@ -157,7 +157,7 @@ fn test_cloned_activities_reach_the_heatmap_and_their_activity_rows() {
     let rows: Vec<CloneRow> = conn
         .prepare(
             "SELECT id, name, distance_meters, duration_secs FROM activities
-             WHERE id LIKE 'src_clone_%' ORDER BY id",
+             WHERE id LIKE 'local-%' ORDER BY id",
         )
         .unwrap()
         .query_map([], |row| {

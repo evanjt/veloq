@@ -15,7 +15,7 @@ pub struct FfiDashboardData {
     /// What each recent native push run did, newest first.
     pub push_runs: Vec<crate::push::FfiPushRun>,
     /// The request budget, or `None` where the governor only paces.
-    pub request_budget: Option<crate::governor::FfiRequestBudget>,
+    pub request_budget: Option<crate::net::governor::FfiRequestBudget>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
@@ -550,7 +550,7 @@ fn backup_handle(
 /// both answer through this, so the offer is never made for a record the
 /// restore would refuse.
 fn refuse_another_signed_in_athlete(imported: Option<&str>) -> Result<(), VeloqError> {
-    let signed_in = super::sync::signed_in_athlete_id().ok_or(VeloqError::NotFound {
+    let signed_in = crate::net::sync::signed_in_athlete_id().ok_or(VeloqError::NotFound {
         msg: "Sign in before importing a backup".to_string(),
     })?;
     if imported.is_some_and(|imported| imported != signed_in) {
@@ -568,7 +568,7 @@ fn refuse_another_signed_in_athlete(imported: Option<&str>) -> Result<(), VeloqE
 /// their own.
 fn cancel_every_job() {
     cancel_jobs_except_sync();
-    crate::objects::sync::SYNC_SERVICE.request_cancel();
+    crate::net::sync::SYNC_SERVICE.request_cancel();
 }
 
 fn cancel_jobs_except_sync() {
@@ -596,9 +596,9 @@ fn retire_jobs_before_clear() {
 
 /// Retire every job ahead of a partial wipe, handing back the sync it cut
 /// short so the wipe's end can start it again.
-fn retire_jobs_before_partial_clear() -> Option<crate::objects::sync::Interrupted> {
+fn retire_jobs_before_partial_clear() -> Option<crate::net::sync::Interrupted> {
     cancel_jobs_except_sync();
-    let interrupted = crate::objects::sync::interrupt_sync();
+    let interrupted = crate::net::sync::interrupt_sync();
     crate::persistence::invalidate_engine_install();
     interrupted
 }
@@ -606,8 +606,8 @@ fn retire_jobs_before_partial_clear() -> Option<crate::objects::sync::Interrupte
 /// What a partial wipe owes once it has ended: the sync it cut short, and a
 /// pass over a heatmap its retire cancelled or its removals dirtied. Run
 /// outside the engine write lock, on the install the wipe left.
-fn finish_partial_clear(interrupted: Option<crate::objects::sync::Interrupted>) {
-    crate::objects::sync::resume_sync_after_clear(interrupted);
+fn finish_partial_clear(interrupted: Option<crate::net::sync::Interrupted>) {
+    crate::net::sync::resume_sync_after_clear(interrupted);
     crate::persistence::tiles::request_tile_pass_if_dirty(crate::persistence::engine_install());
 }
 
@@ -662,8 +662,8 @@ impl VeloqEngine {
     /// this object to a pointer" on every launch from the generator upgrade on
     /// 2026-09-15 until 2026-09-20, and every screen ran deaf. A bare object
     /// goes through `lower`, which does. Clearing is its own method.
-    fn set_observer(&self, observer: Arc<dyn crate::objects::observer::EngineObserver>) {
-        crate::objects::observer::set_observer(Some(observer));
+    fn set_observer(&self, observer: Arc<dyn crate::observer::EngineObserver>) {
+        crate::observer::set_observer(Some(observer));
         crate::push::present_owed_rides();
     }
 
@@ -671,7 +671,7 @@ impl VeloqEngine {
     /// thread from its two destroy paths, when the engine is wiped or replaced,
     /// and it returns without waiting for a delivery in flight.
     fn clear_observer(&self) {
-        crate::objects::observer::set_observer(None);
+        crate::observer::set_observer(None);
     }
 
     /// How the last init in this process ended.
@@ -679,15 +679,15 @@ impl VeloqEngine {
     /// `is_initialized` says whether the engine is usable, which is what the
     /// caller needs to decide what to do next. This says why it is not, which
     /// is what the athlete needs to decide what to do about it.
-    fn init_outcome(&self) -> crate::objects::init::FfiInitOutcome {
-        crate::objects::init::last_init_outcome()
+    fn init_outcome(&self) -> crate::persistence::init::FfiInitOutcome {
+        crate::persistence::init::last_init_outcome()
     }
 
     /// The bytes the last init needed, when it stopped for want of space.
     ///
     /// Read beside `init_outcome`: `None` for every other outcome.
-    fn init_storage_shortfall(&self) -> Option<crate::objects::init::FfiStorageShortfall> {
-        crate::objects::init::last_storage_shortfall()
+    fn init_storage_shortfall(&self) -> Option<crate::persistence::init::FfiStorageShortfall> {
+        crate::persistence::init::last_storage_shortfall()
     }
 
     fn is_initialized(&self) -> bool {
@@ -725,7 +725,7 @@ impl VeloqEngine {
     fn dashboard_data(&self) -> FfiDashboardData {
         FfiDashboardData {
             push_runs: crate::push::runs::recent(),
-            request_budget: crate::governor::request_budget(),
+            request_budget: crate::net::governor::request_budget(),
         }
     }
 
@@ -821,21 +821,20 @@ impl VeloqEngine {
     /// Everything launch does to the engine once the library's identity is
     /// settled, in one call.
     ///
-    /// The name translations, the heatmap toggle, the athlete id, an activity
-    /// count and the stats the date-range store opens from were five calls
-    /// taken one after another before first paint. Each is under a millisecond
-    /// against a real library, so what this saves is four takes of the engine
-    /// lock rather than a payload. The translations are a process global and
+    /// The name translations, the heatmap toggle, an activity count and the
+    /// stats the date-range store opens from were separate calls taken one
+    /// after another before first paint. Each is under a millisecond against a
+    /// real library, so what this saves is takes of the engine lock rather
+    /// than a payload. The translations are a process global and
     /// take none.
     fn launch_data(
         &self,
         route_word: String,
         section_word: String,
-        athlete_id: Option<String>,
         heatmap_tiles_path: Option<String>,
     ) -> Result<PersistentEngineStats, VeloqError> {
         self.set_name_translations(route_word, section_word);
-        with_engine(|e| e.launch_data(athlete_id, heatmap_tiles_path))?
+        with_engine(|e| e.launch_data(heatmap_tiles_path))?
     }
 
     fn sections(&self) -> Arc<super::sections::SectionManager> {
@@ -882,8 +881,8 @@ impl VeloqEngine {
         Arc::new(super::remote::RemoteManager { _private: () })
     }
 
-    fn sync(&self) -> Arc<super::sync::SyncManager> {
-        Arc::new(super::sync::SyncManager { _private: () })
+    fn sync(&self) -> Arc<crate::net::sync::SyncManager> {
+        Arc::new(crate::net::sync::SyncManager { _private: () })
     }
 
     /// Copy the database to `dest_path` as the rollback a destructive clear
@@ -1089,7 +1088,7 @@ impl VeloqEngine {
         .await
         .ok_or(VeloqError::NotInitialized)?
         .map_err(VeloqError::database)?;
-        crate::objects::observer::notify(crate::objects::observer::Announcement::ActivitiesStored);
+        crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         Ok(result.placed)
     }
 
@@ -1464,7 +1463,7 @@ pub(crate) async fn import_prepared(
         .await
         .map_err(|e| VeloqError::database(e.to_string()))?
         .map_err(VeloqError::database)?;
-    crate::objects::observer::notify(crate::objects::observer::Announcement::ActivitiesStored);
+    crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
     Ok(FfiArchiveImport {
         form,
         record,
@@ -1560,10 +1559,10 @@ async fn restore_record_payload(
         .await
         .ok_or(VeloqError::NotInitialized)?
         .map_err(VeloqError::database)?;
-    crate::objects::observer::notify(crate::objects::observer::Announcement::ActivitiesStored);
-    crate::objects::observer::notify(crate::objects::observer::Announcement::GroupsChanged);
-    crate::objects::observer::notify(crate::objects::observer::Announcement::DetectionApplied);
-    crate::objects::observer::notify(crate::objects::observer::Announcement::SyncSettled);
+    crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
+    crate::observer::notify(crate::observer::Announcement::GroupsChanged);
+    crate::observer::notify(crate::observer::Announcement::DetectionApplied);
+    crate::observer::notify(crate::observer::Announcement::SyncSettled);
     Ok(FfiRecordRestoreResult {
         placed: result.placed,
         unplaced: result.unplaced,
@@ -1963,7 +1962,7 @@ mod tests {
     fn record_json_restore_runs_off_thread_and_returns_placement_counts() {
         let _guard = serial_global_state();
         let _tmp = init_global_engine("record-json.db");
-        let _credentials = crate::objects::sync::test_credentials();
+        let _credentials = crate::net::sync::test_credentials();
         let json = serde_json::json!({
             "version": 1,
             "entries": [{"table": "settings", "values": {"key": "units", "value": "miles"}}]
@@ -1979,7 +1978,7 @@ mod tests {
     fn record_restore_rejects_another_signed_in_athlete_before_writing() {
         let _guard = serial_global_state();
         let _tmp = init_global_engine("record-owner.db");
-        crate::objects::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
+        crate::net::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
             .unwrap();
         let json = serde_json::json!({
             "version": 1,
@@ -1987,7 +1986,7 @@ mod tests {
             "entries": [{"table": "settings", "values": {"key": "units", "value": "miles"}}]
         });
         let result = crate::runtime::block_on(VeloqEngine.restore_record_json(json.to_string()));
-        crate::objects::sync::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
         assert!(result.is_err());
         let stored = with_persistent_engine(|e| e.get_setting("units").unwrap()).unwrap();
         assert_eq!(stored, None);
@@ -2020,13 +2019,13 @@ mod tests {
             crate::runtime::block_on(VeloqEngine.check_record(FfiRecordSource::Zip { path }, None))
         };
 
-        crate::objects::sync::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
         assert!(
             check(zip("athlete-1", 1)).is_err(),
             "checked with nobody signed in"
         );
 
-        crate::objects::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
+        crate::net::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
             .unwrap();
         let own = check(zip("athlete-1", 1));
         let dated_path = tmp.path().join("dated.zip");
@@ -2062,7 +2061,7 @@ mod tests {
         )
         .unwrap();
         let unreadable = check(unreadable_path.to_str().unwrap().to_string());
-        crate::objects::sync::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
 
         assert!(
             own.is_ok(),
@@ -2102,7 +2101,7 @@ mod tests {
     fn record_check_says_what_the_record_would_place() {
         let _guard = serial_global_state();
         let tmp = init_global_engine("record-check-counts.db");
-        crate::objects::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
+        crate::net::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
             .unwrap();
         let record = serde_json::json!({
             "version": 1,
@@ -2143,7 +2142,7 @@ mod tests {
         let not_a_record = check(FfiRecordSource::Json {
             json: "{\"hello\": 1}".to_string(),
         });
-        crate::objects::sync::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
 
         for (label, checked) in [("zip", from_zip), ("json", from_json)] {
             let checked = checked.unwrap_or_else(|e| panic!("refused the {label}: {e:?}"));
@@ -2199,7 +2198,7 @@ mod tests {
             )
             .unwrap();
         });
-        crate::objects::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
+        crate::net::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
             .unwrap();
         let failed = crate::runtime::block_on(VeloqEngine.restore_record_json(json.to_string()));
         assert!(failed.is_err());
@@ -2208,7 +2207,7 @@ mod tests {
                 .unwrap()
         });
 
-        crate::objects::sync::set_credentials_from_native("api_key", "test-secret", "athlete-2")
+        crate::net::sync::set_credentials_from_native("api_key", "test-secret", "athlete-2")
             .unwrap();
         let resume = || {
             crate::runtime::block_on(
@@ -2217,10 +2216,10 @@ mod tests {
         };
         let other = resume();
         let other_wrote = with_persistent_engine(|e| e.get_setting("units").unwrap()).unwrap();
-        crate::objects::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
+        crate::net::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
             .unwrap();
         let own = resume();
-        crate::objects::sync::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
 
         assert!(other.is_err(), "resumed under another signed-in athlete");
         assert_eq!(other_wrote, None);
@@ -2234,7 +2233,7 @@ mod tests {
     fn record_restore_requires_a_signed_in_athlete_before_writing() {
         let _guard = serial_global_state();
         let _tmp = init_global_engine("record-sign-in.db");
-        crate::objects::sync::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
         let json = serde_json::json!({
             "version": 1,
             "entries": [{"table": "settings", "values": {"key": "units", "value": "miles"}}]
@@ -2383,7 +2382,7 @@ mod tests {
     fn destroy_settles_a_fetch_while_its_reply_is_held_and_new_library_stays_clean() {
         use std::io::Write;
 
-        use crate::governor::{AuthMethod, Governor, NoopPolicy};
+        use crate::net::governor::{AuthMethod, Governor, NoopPolicy};
         use crate::net::tracks::fetcher::ActivityFetcher;
         use crate::net::tracks::queue::DownloadPriority;
         use crate::net::transport::Transport;

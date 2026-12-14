@@ -16,6 +16,7 @@
 //! the process, with no JavaScript in it to push anything.
 
 use crate::persistence::settings::NotificationTemplates;
+use crate::strength::muscles::{MUSCLES, muscle_name_key};
 
 /// Roughly what an Android lock screen shows of a body before it collapses the
 /// line. iOS is more generous, around four lines, but truncates mid-word with
@@ -278,14 +279,7 @@ fn format_duration_delta(seconds: u32, strings: &Templates) -> String {
     if seconds < 60 {
         return interpolate(&strings.seconds_value, &[("value", &seconds.to_string())]);
     }
-    let hours = seconds / 3600;
-    let minutes = (seconds % 3600) / 60;
-    let secs = seconds % 60;
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{secs:02}")
-    } else {
-        format!("{minutes}:{secs:02}")
-    }
+    crate::units::format_duration(f64::from(seconds))
 }
 
 /// An unnamed section reads as "a section" rather than as an empty name.
@@ -638,17 +632,13 @@ pub fn fitness_milestone_pooled(
         if metric {
             ("Run", "s/km", 1.0)
         } else {
-            ("Run", "s/mi", 1.0 / crate::widget_snapshot::KM_TO_MI)
+            ("Run", "s/mi", 1.0 / crate::units::KM_TO_MI)
         }
     } else if crate::sport::is_swimming(&sport) {
         if metric {
             ("Swim", "s/100m", 1.0)
         } else {
-            (
-                "Swim",
-                "s/100yd",
-                crate::widget_snapshot::YARDS_100_IN_METRES / 100.0,
-            )
+            ("Swim", "s/100yd", crate::units::YARDS_100_IN_METRES / 100.0)
         }
     } else {
         return None;
@@ -779,41 +769,6 @@ pub const SECONDS_VALUE_KEY: &str = "units.secondsValue";
 /// The key of the clause naming the muscle groups a strength session worked.
 pub const STRENGTH_MUSCLES_KEY: &str = "notifications.activityBody.strengthMuscles";
 
-/// Every muscle slug a strength set can credit, which is the set of names the
-/// bundle carries under `strength.muscles`.
-pub const MUSCLE_SLUGS: [&str; 15] = [
-    "abs",
-    "adductors",
-    "biceps",
-    "calves",
-    "chest",
-    "deltoids",
-    "forearm",
-    "gluteal",
-    "hamstring",
-    "lower-back",
-    "obliques",
-    "quadriceps",
-    "trapezius",
-    "triceps",
-    "upper-back",
-];
-
-/// The translation key of a muscle's name: `lower-back` is `strength.muscles.lowerBack`.
-pub fn muscle_name_key(slug: &str) -> String {
-    let mut key = String::from("strength.muscles.");
-    let mut upper = false;
-    for c in slug.chars() {
-        if c == '-' {
-            upper = true;
-            continue;
-        }
-        key.push(if upper { c.to_ascii_uppercase() } else { c });
-        upper = false;
-    }
-    key
-}
-
 /// What a bundle stored before the seconds unit joined it is read with: the SI
 /// symbol, rather than no notification until the app is next opened.
 const SECONDS_VALUE_FALLBACK: &str = "{{value}} s";
@@ -845,7 +800,7 @@ pub fn templates_from_stored(stored: &NotificationTemplates) -> Option<Templates
         pace_milestone: at("insights.paceImproved")?,
         seconds_value: at(SECONDS_VALUE_KEY).unwrap_or_else(|| SECONDS_VALUE_FALLBACK.to_string()),
         strength_muscles: at(STRENGTH_MUSCLES_KEY),
-        muscle_names: MUSCLE_SLUGS
+        muscle_names: MUSCLES
             .iter()
             .filter_map(|slug| Some((slug.to_string(), at(&muscle_name_key(slug))?)))
             .collect(),

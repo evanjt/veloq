@@ -212,10 +212,13 @@ pub fn athlete_profile_on(conn: &Connection, today: chrono::NaiveDate) -> Option
     let body = intervals_profile(conn);
     let entries = entries(conn, body.as_ref());
     let held = thresholds_for(conn, "Ride", chrono::Utc::now().timestamp());
-    let (weight_kg, resting_hr) = (
-        held.weight_kg.map(|figure| figure.value),
-        held.resting_hr.map(|figure| figure.value),
-    );
+    // A figure Veloq estimates is not the athlete's own, so the profile does not hold it.
+    let given = |figure: Option<super::fitness::sport_settings::Sourced>| {
+        figure
+            .filter(|f| f.source != super::fitness::sport_settings::ThresholdSource::Estimate)
+            .map(|f| f.value)
+    };
+    let (weight_kg, resting_hr) = (given(held.weight_kg), given(held.resting_hr));
     if body.is_none()
         && weight_kg.is_none()
         && resting_hr.is_none()

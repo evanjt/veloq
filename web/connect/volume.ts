@@ -3,9 +3,9 @@
 // days a bucket opens to. The totals are the engine's; this file places them and adds none. No
 // browser API, so a test drives it.
 
-import { wallSeconds } from './fitness';
-import { feedPageAsk, type SportFamily } from './link';
-import { boundsOf, periodQuery, preset, readPeriod, type Period } from './period';
+import { SPORT_FAMILIES } from './families';
+import { feedPageAsk, type SportFamily } from './feedReads';
+import { boundsOf, endOfTodayWall, periodQuery, preset, readPeriod, type Period } from './period';
 import { queryValue, type Route } from './router';
 import type { Methods } from './schema';
 
@@ -22,16 +22,6 @@ export type Measure = (typeof MEASURES)[number];
 
 export const VIEWS = ['bars', 'cumulative'] as const;
 export type View = (typeof VIEWS)[number];
-
-export const SPORT_FAMILIES: readonly SportFamily[] = [
-  'ride',
-  'winter',
-  'run',
-  'water',
-  'foot',
-  'strength',
-  'other',
-];
 
 const DEFAULT_BUCKET: Bucket = 'month';
 const DEFAULT_MEASURE: Measure = 'time';
@@ -81,9 +71,7 @@ export function volumeAsk(choices: VolumeChoices, now: Date): Ask {
   const { oldestTs, newestTs } = boundsOf(choices.period, now);
   return {
     startTs: oldestTs ?? 0,
-    endTs:
-      newestTs ??
-      wallSeconds(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)),
+    endTs: newestTs ?? endOfTodayWall(now),
     bucket: choices.bucket,
     sportFamilies: choices.families,
   };

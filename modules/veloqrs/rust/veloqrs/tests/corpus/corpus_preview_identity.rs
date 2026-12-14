@@ -23,9 +23,10 @@ use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use tracematch::GpsPoint;
 use veloqrs::FfiSectionConfig;
-use veloqrs::objects::start::FfiStartOutcome::Started;
-use veloqrs::objects::{FfiRunState, SectionPreview};
+use veloqrs::objects::SectionPreview;
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
+use veloqrs::persistence::run::FfiRunState;
+use veloqrs::persistence::start::FfiStartOutcome::Started;
 use veloqrs::persistence::with_persistent_engine;
 
 const ENV: &str = "TRACEMATCH_CORPUS";

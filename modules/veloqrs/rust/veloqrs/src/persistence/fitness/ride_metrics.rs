@@ -1,7 +1,7 @@
 //! A ride's load, intensity, normalised power, zone times, efficiency factor and
 //! decoupling, worked out from its stored streams and the athlete's thresholds.
 
-use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,8 +10,7 @@ use super::sport_settings::{POWER_ZONE_OPEN_TOP_PERCENT, SportSettings, threshol
 use super::zone_settings::{
     DEFAULT_POWER_ZONE_PERCENTS, ZoneKind, default_bounds, usable_bounds, zone_bounds,
 };
-use crate::objects::start::FfiStartOutcome;
-use crate::persistence::origin::{LOCAL_KEY_PREFIX, SOURCE_KEY_PREFIX, prefix_range};
+use crate::persistence::start::FfiStartOutcome;
 use crate::persistence::{PersistentEngine, with_persistent_engine_for};
 
 /// One ride's samples: the second each was taken, and its power and heart rate.
@@ -41,6 +40,8 @@ pub(crate) struct Judged {
     /// sport settings'. Empty bins by the default heart rate bands, which are
     /// percents of `max_hr`.
     pub hr_zone_bpm: Vec<f64>,
+    /// `ftp` is Veloq's own estimate, not a figure the athlete or a source gave.
+    pub ftp_estimated: bool,
 }
 
 /// Which stream the load was worked out from.
@@ -322,7 +323,7 @@ pub(crate) const SOURCE_INTERVALS: &str = "intervals";
 /// The body keys a scored ride writes, which are the ones intervals.icu's own
 /// body names these figures by. Every one is cleared before a re-score, so a
 /// figure the streams no longer give does not outlive the others.
-pub(crate) const BODY_KEYS: [&str; 11] = [
+pub(crate) const BODY_KEYS: [&str; 12] = [
     "icu_training_load",
     "icu_intensity",
     "icu_ftp",
@@ -334,44 +335,72 @@ pub(crate) const BODY_KEYS: [&str; 11] = [
     "icu_power_zones",
     "icu_hr_zones",
     "metrics_source",
+    FTP_BASIS_KEY,
 ];
 
-/// The rows the backfill owes work: a stored row under a device or a source
-/// key that intervals.icu does not serve, has power or heart rate streams and
-/// carries either no mark or a Veloq mark with no load, which a threshold set
-/// since may now give. Binds the four bounds of [`owed_key_bounds`].
-const OWED_FROM_WHERE: &str = concat!(
-    "FROM activity_metrics m
-     WHERE ((m.activity_id >= ?1 AND m.activity_id < ?2)
-         OR (m.activity_id >= ?3 AND m.activity_id < ?4))
-       AND NOT ",
-    crate::persistence::ride_sources::intervals_linked_sql!("m.activity_id"),
-    "
+/// The body key that marks the FTP a ride was scored against as Veloq's
+/// estimate, so the ride can be found and scored again when a figure arrives.
+pub(crate) const FTP_BASIS_KEY: &str = "veloq_ftp_basis";
+
+/// The value of [`FTP_BASIS_KEY`] for an estimated FTP.
+pub(crate) const FTP_BASIS_ESTIMATE: &str = "estimate";
+
+/// The rows the backfill owes work: a stored row no connected intervals.icu
+/// holder names, other than sample data, that has power or heart rate streams
+/// and carries either no mark or a Veloq mark with no load, which a threshold
+/// set since may now give. A recording waiting for its upload is owed too, so
+/// it has figures until the server's replace them. With `estimates`, also a
+/// Veloq mark whose body says an estimated FTP judged it, which a figure given
+/// since may replace.
+fn owed_from_where(estimates: bool) -> String {
+    let estimated = if estimates {
+        format!(
+            "
+            OR (m.metrics_source = 'veloq'
+                AND (SELECT json_extract(b.raw, '$.{FTP_BASIS_KEY}')
+                     FROM activity_bodies b WHERE b.activity_id = m.activity_id)
+                    = '{FTP_BASIS_ESTIMATE}')"
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "FROM activity_metrics m
+     WHERE NOT {}
+       AND m.activity_id NOT LIKE 'demo-%'
        AND (m.metrics_source IS NULL
-            OR (m.metrics_source = 'veloq' AND m.training_load IS NULL))
+            OR (m.metrics_source = 'veloq' AND m.training_load IS NULL){estimated})
        AND EXISTS (SELECT 1 FROM activity_streams s
                    WHERE s.activity_id = m.activity_id
-                     AND s.kind IN ('watts', 'heartrate', 'velocity_smooth'))"
-);
+                     AND s.kind IN ('watts', 'heartrate', 'velocity_smooth'))",
+        crate::persistence::ride_sources::served_figures_sql!("m.activity_id"),
+    )
+}
+
+/// Set when a threshold was written that a ride scored against an estimate
+/// may now be judged by a higher rung of. The next pass takes it and scores
+/// those rides again; a pull that changes no figure never sets it.
+static ESTIMATES_OWED: AtomicBool = AtomicBool::new(false);
+
+/// Note that a threshold figure changed, so the next pass also scores the
+/// rides an estimate judged.
+pub(crate) fn note_threshold_written() {
+    ESTIMATES_OWED.store(true, Ordering::SeqCst);
+}
 
 /// Rows scored under one hold of the engine lock.
 const PAGE: usize = 25;
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
-/// The key ranges the owed rows are read from: the device namespace's and the
-/// source namespace's, each as the lower and upper bound of [`prefix_range`].
-fn owed_key_bounds() -> [String; 4] {
-    let (local_from, local_to) = prefix_range(LOCAL_KEY_PREFIX);
-    let (source_from, source_to) = prefix_range(SOURCE_KEY_PREFIX);
-    [local_from, local_to, source_from, source_to]
-}
-
 /// How many rows the backfill owes work.
 pub(crate) fn owed_count(conn: &Connection) -> SqlResult<u64> {
     conn.query_row(
-        &format!("SELECT COUNT(*) {OWED_FROM_WHERE}"),
-        params_from_iter(owed_key_bounds()),
+        &format!(
+            "SELECT COUNT(*) {}",
+            owed_from_where(ESTIMATES_OWED.load(Ordering::SeqCst))
+        ),
+        [],
         |row| row.get::<_, i64>(0),
     )
     .map(|count| count.max(0) as u64)
@@ -387,9 +416,10 @@ pub(crate) fn owed_count(conn: &Connection) -> SqlResult<u64> {
 fn run_pass(install: u64) -> usize {
     let mut attempted = HashSet::new();
     let mut scored = 0;
+    let estimates = ESTIMATES_OWED.swap(false, Ordering::SeqCst);
     loop {
         match with_persistent_engine_for(install, |engine| {
-            engine.backfill_ride_metrics_page_counted(&mut attempted, PAGE)
+            engine.backfill_ride_metrics_page_counted(&mut attempted, PAGE, estimates)
         }) {
             Some(Ok((0, _))) | None => {
                 settle_fitness_series(install);
@@ -455,9 +485,7 @@ pub fn start_backfill() -> FfiStartOutcome {
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-ridescore", move || {
         if run_pass(install) > 0 {
-            crate::objects::observer::notify(
-                crate::objects::observer::Announcement::ActivitiesStored,
-            );
+            crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         }
         RUNNING.store(false, Ordering::SeqCst);
     });
@@ -515,7 +543,7 @@ fn has_figures(m: &RideMetrics) -> bool {
 
 /// The body of a scored ride: `body` with the keys intervals.icu names these
 /// figures by set from `m`, and the mark.
-fn scored_body(mut body: Value, m: &RideMetrics, ftp: Option<f64>) -> Value {
+fn scored_body(mut body: Value, m: &RideMetrics, ftp: Option<f64>, estimated: bool) -> Value {
     let Some(map) = body.as_object_mut() else {
         return body;
     };
@@ -554,6 +582,9 @@ fn scored_body(mut body: Value, m: &RideMetrics, ftp: Option<f64>) -> Value {
         map.insert("icu_hr_zones".into(), json!(edges));
     }
     map.insert("metrics_source".into(), json!(SOURCE_VELOQ));
+    if estimated && map.contains_key("icu_ftp") {
+        map.insert(FTP_BASIS_KEY.into(), json!(FTP_BASIS_ESTIMATE));
+    }
     body
 }
 
@@ -687,6 +718,9 @@ impl PersistentEngine {
                 hr_zones.upper
             },
             ftp: value(found.ftp),
+            ftp_estimated: found
+                .ftp
+                .is_some_and(|t| t.source == super::sport_settings::ThresholdSource::Estimate),
             threshold_hr: value(found.threshold_hr),
             max_hr: value(found.max_hr),
             resting_hr: value(found.resting_hr),
@@ -701,7 +735,7 @@ impl PersistentEngine {
 
         self.settle_lap_metrics(id, &samples, &judged)?;
 
-        let scored_value = scored_body(body.clone(), &metrics, judged.ftp);
+        let scored_value = scored_body(body.clone(), &metrics, judged.ftp, judged.ftp_estimated);
         if scored_value == body && mark.as_deref() == Some(SOURCE_VELOQ) {
             return Ok(false);
         }
@@ -761,7 +795,19 @@ impl PersistentEngine {
         attempted: &mut HashSet<String>,
         limit: usize,
     ) -> SqlResult<usize> {
-        self.backfill_ride_metrics_page_counted(attempted, limit)
+        self.backfill_ride_metrics_page_with(attempted, limit, false)
+    }
+
+    /// As [`Self::backfill_ride_metrics_page`], with the rides an estimate
+    /// judged owed too when `estimates` is set.
+    #[cfg(test)]
+    pub(crate) fn backfill_ride_metrics_page_with(
+        &mut self,
+        attempted: &mut HashSet<String>,
+        limit: usize,
+        estimates: bool,
+    ) -> SqlResult<usize> {
+        self.backfill_ride_metrics_page_counted(attempted, limit, estimates)
             .map(|(tried, _)| tried)
     }
 
@@ -771,15 +817,15 @@ impl PersistentEngine {
         &mut self,
         attempted: &mut HashSet<String>,
         limit: usize,
+        estimates: bool,
     ) -> SqlResult<(usize, usize)> {
         let ids: Vec<String> = self
             .db
             .prepare(&format!(
-                "SELECT m.activity_id {OWED_FROM_WHERE} ORDER BY m.date DESC"
+                "SELECT m.activity_id {} ORDER BY m.date DESC",
+                owed_from_where(estimates)
             ))?
-            .query_map(params_from_iter(owed_key_bounds()), |row| {
-                row.get::<_, String>(0)
-            })?
+            .query_map([], |row| row.get::<_, String>(0))?
             .collect::<SqlResult<Vec<_>>>()?
             .into_iter()
             .filter(|id| !attempted.contains(id))

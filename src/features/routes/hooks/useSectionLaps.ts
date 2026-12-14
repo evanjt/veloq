@@ -6,7 +6,9 @@
  */
 
 import { useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { sections } from 'veloqrs';
+import { informSectionWriteRefused } from '@/features/routes/lib/sectionWriteRefusal';
 import type { SectionPerformanceRecord } from '@/features/routes/hooks/useSectionPerformances';
 
 export interface SectionLaps {
@@ -15,19 +17,24 @@ export interface SectionLaps {
 }
 
 export function useSectionLaps(sectionId: string | undefined): SectionLaps {
+  const { t } = useTranslation();
   const excludeLap = useCallback(
     (activityId: string, startIndex: number) => {
       if (!sectionId) return;
-      sections.excludeSectionLap(sectionId, activityId, startIndex);
+      if (!sections.excludeSectionLap(sectionId, activityId, startIndex)) {
+        informSectionWriteRefused(t);
+      }
     },
-    [sectionId]
+    [sectionId, t]
   );
   const includeLap = useCallback(
     (activityId: string, startIndex: number) => {
       if (!sectionId) return;
-      sections.includeSectionLap(sectionId, activityId, startIndex);
+      if (!sections.includeSectionLap(sectionId, activityId, startIndex)) {
+        informSectionWriteRefused(t);
+      }
     },
-    [sectionId]
+    [sectionId, t]
   );
 
   return { excludeLap, includeLap };

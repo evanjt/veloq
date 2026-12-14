@@ -10,6 +10,7 @@
 // `copyStore.ts`, which the page loads first: this half is loaded once a
 // pairing opens the copy.
 
+import { encoder, hex, inflate, resultDigest } from './bytes';
 import { readKey } from './query';
 import manifest from './methods.json';
 import { eraseStore, type CopyStore, type SealedRecord } from './copyStore';
@@ -164,18 +165,9 @@ type Header = {
   digest: string;
 };
 
-const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-const hex = (bytes: ArrayBuffer) =>
-  [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-
 const buffer = (bytes: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(bytes);
-
-async function inflate(bytes: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([buffer(bytes)]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
 
 /**
  * The text of the result inside a reply, as the phone wrote it: the phone
@@ -246,7 +238,11 @@ export async function openCopy(
   const kept = (method: string) => keeps(method) && !refused.has(method);
 
   const nameOf = async (method: string, args: object) =>
-    hex(await crypto.subtle.sign('HMAC', keys.name, encoder.encode(copyKey(method, args))));
+    hex(
+      new Uint8Array(
+        await crypto.subtle.sign('HMAC', keys.name, encoder.encode(copyKey(method, args)))
+      )
+    );
 
   /** The reply bytes and the result's text, from the wire when known, else from the data. */
   async function bodyOf(data: unknown, wire: Wire | undefined) {
@@ -302,7 +298,7 @@ export async function openCopy(
 
   /** The name the place is kept under, which no read's key can sign to. */
   const placeName = async () =>
-    hex(await crypto.subtle.sign('HMAC', keys.name, encoder.encode(PLACE_KEY)));
+    hex(new Uint8Array(await crypto.subtle.sign('HMAC', keys.name, encoder.encode(PLACE_KEY))));
 
   return {
     nameOf,
@@ -425,7 +421,7 @@ export async function openCopy(
       if (!kept(method) || data instanceof Uint8Array || data instanceof ArrayBuffer) return;
       const name = await nameOf(method, args);
       const { body, gzip, text } = await bodyOf(data, wire);
-      const digest = hex(await crypto.subtle.digest('SHA-256', encoder.encode(text)));
+      const digest = await resultDigest(text);
       const header: Header = {
         key: copyKey(method, args),
         method,

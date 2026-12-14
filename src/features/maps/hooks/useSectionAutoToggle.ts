@@ -4,8 +4,7 @@
  * When the map zooms past a threshold, sections are shown; when zoomed out,
  * they are hidden. Once the user manually toggles sections, auto-behaviour is
  * disabled for the life of the component (manual wins). The actual state
- * flip is debounced (300ms) to avoid React re-renders during gesture momentum,
- * which can cause Android MapLibre to snap the camera back.
+ * flip is debounced (300ms) so the screen does not re-render during gesture momentum.
  *
  * The hook composes with the existing `handleRegionDidChange` handler from
  * `useMapHandlers` and the existing `toggleSections` callback - it wraps both
@@ -53,9 +52,8 @@ export function useSectionAutoToggle({
   holdSections = false,
   enabled = true,
 }: UseSectionAutoToggleParams): UseSectionAutoToggleResult {
-  // Ref mirror for showSections - read inside handleRegionDidChange to keep
-  // callback identity stable. Changing onRegionDidChange prop causes Android
-  // MapLibre to re-render the native view and snap the camera back.
+  // Ref mirror for showSections, read inside handleRegionDidChange so the callback's
+  // identity does not change with it.
   const showSectionsRef = useRef(showSections);
   showSectionsRef.current = showSections;
 
@@ -64,9 +62,8 @@ export function useSectionAutoToggle({
   // the link opened on the first camera settle.
   const userToggledSectionsRef = useRef(holdSections);
 
-  // Debounce timer for auto-show/hide sections - defers setShowSections to
-  // avoid React re-renders during gesture momentum that cause Android MapLibre
-  // snap-back.
+  // Debounce timer for auto-show/hide sections: defers setShowSections so no re-render
+  // lands during gesture momentum.
   const showSectionsDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearPendingAutoToggle = useCallback(() => {

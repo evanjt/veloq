@@ -1,8 +1,8 @@
 //! Scenario: a library the first 0.4 release left, signed in to an
 //! intervals.icu athlete and holding rides, is opened by this build twice.
 //!
-//! Expected behaviour: the upgrade keeps every row and the athlete id, mints
-//! the library's own id once, and the second open reads the same id.
+//! Expected behaviour: the upgrade keeps every row and the athlete's account,
+//! mints the library's own id once, and the second open reads the same id.
 
 use super::migration_support;
 
@@ -71,10 +71,20 @@ fn an_upgrade_from_0_4_0_mints_the_library_id_once_and_keeps_every_row() {
         assert_eq!(row_count(&conn, table), Some(*count), "{table}");
     }
     let settings_after = settings(&conn);
-    for pair in &settings_before {
+    for pair in settings_before
+        .iter()
+        .filter(|(key, _)| key != "__athlete_id")
+    {
         assert!(settings_after.contains(pair), "kept {pair:?}");
     }
-    assert_eq!(setting(&conn, "__athlete_id").as_deref(), Some("i4021"));
+    let account: Option<String> = conn
+        .query_row(
+            "SELECT account_ref FROM library_sources WHERE kind = 'intervals'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("an intervals.icu source");
+    assert_eq!(account.as_deref(), Some("i4021"));
     assert_eq!(
         setting(&conn, "__library_id").as_deref(),
         Some(minted.as_str())

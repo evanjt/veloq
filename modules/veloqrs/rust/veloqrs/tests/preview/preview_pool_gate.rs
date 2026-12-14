@@ -15,9 +15,10 @@ use crate::fixture_support::line_track;
 use rusqlite::{Connection, params};
 use tempfile::TempDir;
 use veloqrs::FfiSectionConfig;
-use veloqrs::objects::start::FfiStartOutcome::Started;
-use veloqrs::objects::{FfiRunState, SectionPreview};
+use veloqrs::objects::SectionPreview;
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
+use veloqrs::persistence::run::FfiRunState;
+use veloqrs::persistence::start::FfiStartOutcome::Started;
 use veloqrs::persistence::with_persistent_engine;
 
 /// Not framed postcard, not unframed postcard, not an rmp array header: no
@@ -115,7 +116,7 @@ fn a_preview_over_an_unusable_pool_refuses() {
     );
     assert_ne!(
         preview.start(46.01, 7.0, ffi_cfg).expect("restart"),
-        veloqrs::objects::start::FfiStartOutcome::Busy,
+        veloqrs::persistence::start::FfiStartOutcome::Busy,
         "an ended run does not hold the slot against the next start"
     );
 }

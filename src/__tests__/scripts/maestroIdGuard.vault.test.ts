@@ -8,10 +8,10 @@
  * ids the tree renders, including the templated ones, and names the flows that
  * assert an id nothing renders.
  */
-import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const REPO = path.resolve(__dirname, '../../..');
 const GUARD = path.join(REPO, 'scripts/lint-maestro-ids.mjs');
@@ -29,16 +29,8 @@ function treeWith(component: string, flow: string) {
 function runGuard(root: string, baseline: string[] = []) {
   const baselineFile = path.join(root, 'baseline.json');
   fs.writeFileSync(baselineFile, JSON.stringify({ unresolved: baseline }));
-  try {
-    const out = execFileSync('node', [GUARD, '--root', root, '--baseline', baselineFile], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { code: 0, out };
-  } catch (e) {
-    const err = e as { status?: number; stdout?: string; stderr?: string };
-    return { code: err.status ?? 1, out: `${err.stdout ?? ''}${err.stderr ?? ''}` };
-  }
+  const run = runScript(GUARD, ['--root', root, '--baseline', baselineFile]);
+  return { code: run.status, out: run.output };
 }
 
 /** Whether the guard resolves `id` against a tree rendering `component`. */

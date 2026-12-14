@@ -3,13 +3,11 @@
 // and the answer is placed as it comes. A drag boxes the dots inside it, and the selection goes to
 // Compare or to the Activities list.
 
-import type { ParseKeys } from 'i18next';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
   FIGURES,
-  SPORT_FAMILIES,
   applyBox,
   boxSelection,
   decodePoints,
@@ -24,6 +22,7 @@ import {
   type Point,
   type SortKey,
 } from '../explore';
+import { SPORT_FAMILIES, familyLabel } from '../families';
 import { settledNow } from '../fitness';
 import { totalClock, dayText, dayTextOf, groupedNumber, km, kmh } from '../format';
 import { Preview } from '../ObjectPreview';
@@ -55,8 +54,6 @@ export function figureText(axis: Axis, value: number): string {
       return groupedNumber(Math.round(value));
   }
 }
-
-const FAMILY_LABEL = (family: string) => `connectPage.families.${family}` as ParseKeys;
 
 export function ExplorePage({ route }: PageProps) {
   const choices = exploreChoices(route);
@@ -126,7 +123,7 @@ function Header({
                     })
                   }
                 >
-                  {t(FAMILY_LABEL(family))}
+                  {t(familyLabel(family))}
                 </Chip>
               );
             })}

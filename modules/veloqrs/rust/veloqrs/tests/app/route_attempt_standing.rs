@@ -306,3 +306,20 @@ fn test_single_sport_route_read_without_an_activity_has_both_bests() {
     );
     assert_eq!(result.current_rank, None);
 }
+
+#[test]
+fn excluding_an_attempt_the_route_does_not_hold_is_refused() {
+    let dir = TempDir::new().unwrap();
+    let (mut engine, group_id) = engine_with_route(&dir);
+
+    assert!(
+        engine
+            .exclude_activity_from_route(&group_id, "activity_elsewhere")
+            .is_err()
+    );
+    assert!(
+        engine
+            .include_activity_in_route(&group_id, "activity_elsewhere")
+            .is_err()
+    );
+}

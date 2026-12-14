@@ -78,6 +78,26 @@ describe('useSectionChartDataEnriched', () => {
     expect(result.current.combinedChartData).toHaveLength(2);
   });
 
+  it('keeps the estimated flag, rank and record gap of an excluded attempt', async () => {
+    const { result } = await renderHook(() =>
+      useSectionChartDataEnriched({
+        chartData: counted,
+        showExcluded: true,
+        excludedPoints: [{ ...excludedPoint, estimated: true, rank: 3, recordGapSecs: 12 }],
+        preComputedCalendarSummary: null,
+        bestForwardRecord: null,
+        bestReverseRecord: null,
+      })
+    );
+
+    expect(result.current.excludedChartData[0]).toMatchObject({
+      estimated: true,
+      rank: 3,
+      recordGapSecs: 12,
+      isExcluded: true,
+    });
+  });
+
   it('draws none while they are hidden', async () => {
     const { result } = await renderHook(() =>
       useSectionChartDataEnriched({

@@ -7,14 +7,11 @@ import {
   Button,
   createTheme,
   Input,
-  DEFAULT_THEME,
   defaultCssVariablesResolver,
   defaultVariantColorsResolver,
-  mergeMantineTheme,
   type CSSVariablesResolver,
   type VariantColorsResolver,
   type MantineColorsTuple,
-  type MantineTheme,
 } from '@mantine/core';
 
 import { durationTokens } from '../../../src/theme/tokens.generated';
@@ -262,8 +259,3 @@ export const veloqTheme = createTheme({
   },
   other: { numerals: 'var(--web-numerals)' },
 });
-
-/** The theme as the provider resolves it: the app's overrides over Mantine's defaults. */
-export function resolvedTheme(): MantineTheme {
-  return mergeMantineTheme(DEFAULT_THEME, veloqTheme);
-}

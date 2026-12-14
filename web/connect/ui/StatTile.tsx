@@ -1,25 +1,9 @@
-// A figure with its label, an optional change against a comparison and an optional sparkline,
+// A figure with its label, an optional change against a comparison and an optional drawn trend,
 // and the strip that lays the tiles of a page side by side.
 
 import type { ReactNode } from 'react';
 
-const SPARK_WIDTH = 120;
-const SPARK_HEIGHT = 32;
 const MINUS = '−';
-
-/** The points of a polyline for a series scaled into the sparkline's box; empty below two points. */
-export function sparkPoints(series: readonly number[]): string {
-  if (series.length < 2) return '';
-  const low = Math.min(...series);
-  const span = Math.max(...series) - low || 1;
-  return series
-    .map((value, at) => {
-      const x = (at / (series.length - 1)) * SPARK_WIDTH;
-      const y = SPARK_HEIGHT - ((value - low) / span) * SPARK_HEIGHT;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-}
 
 export type StatDelta = {
   /** The change since the comparison, in the figure's own unit. */
@@ -47,15 +31,12 @@ export function StatTile(props: {
   delta?: StatDelta | undefined;
   /** A status label beside the figure, such as a zone badge. */
   badge?: ReactNode;
-  /** A note under the figure when there is no sparkline. */
+  /** A note under the figure when there is no drawn trend. */
   note?: string | undefined;
-  spark?: readonly number[] | undefined;
-  sparkLabel?: string | undefined;
-  /** A drawn trend that replaces the built-in sparkline. */
+  /** A drawn trend, such as a `<Sparkline>`. */
   trend?: ReactNode;
 }) {
   const delta = props.delta ? deltaText(props.delta.change, props.delta.size) : null;
-  const points = props.spark ? sparkPoints(props.spark) : '';
   return (
     <div data-kit="stat-tile">
       <p data-kit="stat-label" data-part="label">
@@ -70,20 +51,7 @@ export function StatTile(props: {
           {delta.text} {props.delta.label}
         </p>
       ) : null}
-      {props.trend ? (
-        props.trend
-      ) : points ? (
-        <svg
-          data-kit="stat-spark"
-          viewBox={`0 0 ${SPARK_WIDTH} ${SPARK_HEIGHT}`}
-          role="img"
-          aria-label={props.sparkLabel}
-        >
-          <polyline fill="none" stroke="currentColor" strokeWidth="1.5" points={points} />
-        </svg>
-      ) : props.note ? (
-        <p data-kit="stat-note">{props.note}</p>
-      ) : null}
+      {props.trend ? props.trend : props.note ? <p data-kit="stat-note">{props.note}</p> : null}
     </div>
   );
 }

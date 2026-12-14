@@ -4,19 +4,20 @@
 //! fetches, the backfills, the track fetch and the credential check make.
 //! [`SourceWrites`] holds what an upload asks: sending a file, creating an
 //! entry with no file, listing a window to find what an earlier upload
-//! created, and setting an effort. Each method has the parameters and answer
-//! the intervals.icu endpoint has, so the bytes on the wire are the endpoint's
-//! own, and a source that is not intervals.icu maps its answers into those
-//! shapes as they arrive. The lane or dispatch a caller passes goes through
-//! unchanged. The live implementation is the intervals.icu session, named in
+//! created, and setting an effort. The read methods have the parameters and
+//! answer the intervals.icu endpoint has, and a source that is not
+//! intervals.icu maps its answers into those shapes as they arrive. The write
+//! methods take and answer the engine's own types ([`UploadFile`],
+//! [`ManualEntry`], [`ListedUpload`], [`Replaced`]), a target maps them onto
+//! its own requests, and [`WriteSet`] says which of the writes it takes. The
+//! lane or dispatch a caller passes goes through unchanged. The live implementation is the intervals.icu session, named in
 //! `net/live.rs`; a test drives the sync and the writes over a fake that
 //! records what it was asked.
 
-use crate::governor::Dispatch;
-use crate::net::endpoints::{BulkActivityBodies, Replacement, UploadDetails};
+use crate::net::endpoints::BulkActivityBodies;
+use crate::net::governor::Dispatch;
 use crate::net::intervals::wire::{
-    ActivityRecord, AthleteRecord, ListedActivity, ManualActivityBody, RemoteActivitySummary,
-    WellnessRecord,
+    ActivityRecord, AthleteRecord, RemoteActivitySummary, WellnessRecord,
 };
 use crate::net::transport::{NetError, Transport};
 use crate::net::types::{ActivityHistorySummary, ParsedStreams, StreamDto};
@@ -232,21 +233,145 @@ pub trait Source: Send + Sync {
     ) -> impl Future<Output = Result<String, NetError>> + Send;
 }
 
+/// The writes a target takes. A write a target does not take is never asked
+/// of it: the upload sequence reads this before it sends, owes or sweeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WriteSet {
+    /// A recorded file sent as a new activity.
+    pub file: bool,
+    /// An activity created with no file behind it.
+    pub manual_entry: bool,
+    /// The effort the athlete gave a ride, set after the upload.
+    pub effort: bool,
+    /// An activity's file replaced in place.
+    pub replace_file: bool,
+    /// A landed upload read back, which is what confirms it and lets its
+    /// recording go.
+    pub read_back: bool,
+    /// A window of activities listed, which is how an upload that may have
+    /// landed is looked for.
+    pub listing: bool,
+}
+
+impl WriteSet {
+    /// Every write.
+    pub const ALL: Self = Self {
+        file: true,
+        manual_entry: true,
+        effort: true,
+        replace_file: true,
+        read_back: true,
+        listing: true,
+    };
+}
+
+/// A recorded file sent as a new activity.
+#[derive(Debug, Clone, Copy)]
+pub struct UploadFile<'a> {
+    /// Where the file sits on the device; it is streamed from there.
+    pub path: &'a str,
+    /// The name the file is sent under.
+    pub filename: &'a str,
+    /// The ride's own reference, which a later look for the upload matches on.
+    pub external_ref: &'a str,
+    /// The activity's name, left to the file when unset.
+    pub name: Option<&'a str>,
+    pub description: Option<&'a str>,
+    /// The planned event the ride pairs with.
+    pub paired_event_id: Option<i64>,
+    /// The device the file was recorded on, when it names one.
+    pub device_name: Option<&'a str>,
+}
+
+/// An activity entered by hand: the `manual_entries` row, with the reference
+/// the ride is sent under.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ManualEntry {
+    pub sport: String,
+    pub name: String,
+    /// The wall clock the athlete read at the start, `YYYY-MM-DDTHH:MM:SS`.
+    pub start_local: String,
+    pub elapsed_s: i64,
+    pub moving_s: Option<i64>,
+    pub distance_m: Option<f64>,
+    pub elevation_gain_m: Option<f64>,
+    pub avg_heartrate_bpm: Option<f64>,
+    pub description: Option<String>,
+    pub trainer: bool,
+    pub commute: bool,
+    pub external_ref: String,
+}
+
+impl ManualEntry {
+    /// The entry for a stored row, sent under the recording's own reference.
+    /// The start is the wall clock the athlete read, the instant shifted by the
+    /// offset the device had when it was saved.
+    pub(crate) fn from_stored(
+        entry: &crate::persistence::manual_entries::StoredEntry,
+        external_ref: &str,
+    ) -> Self {
+        let start_local = chrono::DateTime::from_timestamp_millis(
+            entry
+                .start_time
+                .saturating_add(entry.utc_offset_s.unwrap_or(0).saturating_mul(1000)),
+        )
+        .unwrap_or_default()
+        .format("%Y-%m-%dT%H:%M:%S")
+        .to_string();
+        Self {
+            sport: entry.sport.clone(),
+            name: entry.name.clone(),
+            start_local,
+            elapsed_s: entry.elapsed_s,
+            moving_s: entry.moving_s,
+            distance_m: entry.distance_m,
+            elevation_gain_m: entry.elevation_gain_m,
+            avg_heartrate_bpm: entry.avg_heartrate_bpm,
+            description: entry.description.clone(),
+            trainer: entry.trainer,
+            commute: entry.commute,
+            external_ref: external_ref.to_string(),
+        }
+    }
+}
+
+/// One activity as the upload's duplicate check lists it: what it matches a
+/// recording on.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ListedUpload {
+    /// The target's own reference to the activity, opaque to the engine.
+    pub upstream_ref: String,
+    /// The reference the upload carried, as the target kept it.
+    pub external_ref: Option<String>,
+    pub start_local: Option<String>,
+    pub sport: Option<String>,
+}
+
+/// What a file replacement answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Replaced {
+    /// The file was replaced and the activity reprocessed, under this reference.
+    Under(String),
+    /// The file was the one already held: nothing changed.
+    Unchanged,
+}
+
 /// What an upload asks of the source, beside the reads.
 pub trait SourceWrites: Source {
-    /// Send a recorded file as a new activity, answering the id it was given.
+    /// Which of the writes this target takes.
+    fn writes(&self) -> WriteSet;
+
+    /// Send a recorded file as a new activity, answering the reference it was given.
     fn upload_activity(
         &self,
-        file_path: &str,
-        filename: &str,
-        details: UploadDetails<'_>,
+        file: UploadFile<'_>,
         dispatch: Dispatch,
     ) -> impl Future<Output = Result<Option<String>, NetError>> + Send;
 
-    /// Create an activity with no file behind it, answering the id it was given.
+    /// Create an activity with no file behind it, answering the reference it was given.
     fn create_activity(
         &self,
-        activity: &ManualActivityBody,
+        entry: &ManualEntry,
         dispatch: Dispatch,
     ) -> impl Future<Output = Result<Option<String>, NetError>> + Send;
 
@@ -257,7 +382,7 @@ pub trait SourceWrites: Source {
         oldest: &str,
         newest: &str,
         dispatch: Dispatch,
-    ) -> impl Future<Output = Result<Vec<ListedActivity>, NetError>> + Send;
+    ) -> impl Future<Output = Result<Vec<ListedUpload>, NetError>> + Send;
 
     /// Replace an activity's file in place, keeping the athlete's custom
     /// fields and, when asked, the intervals they edited.
@@ -268,7 +393,7 @@ pub trait SourceWrites: Source {
         filename: &str,
         keep_intervals: bool,
         dispatch: Dispatch,
-    ) -> impl Future<Output = Result<Replacement, NetError>> + Send;
+    ) -> impl Future<Output = Result<Replaced, NetError>> + Send;
 
     /// Set the effort the athlete gave an activity.
     fn update_activity_rpe(

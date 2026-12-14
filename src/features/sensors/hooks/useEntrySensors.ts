@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 
 import { useSensorStore } from '../store';
 import { holdSensors, releaseSensors } from '../lib/sensorManager';
-import { connectPairedSensorsWhenAllowed } from './useSensorSession';
+import { connectPairedSensorsWhenAllowed } from '../lib/sensorSession';
 
 /**
  * Holds the paired sensors connected while the record entry screen is open,

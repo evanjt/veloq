@@ -1,5 +1,3 @@
-import type { SkylineData } from './skylineDecoder';
-
 /** Zones on the intervals.icu skyline scale, Z1 the easiest. */
 const SKYLINE_ZONE_COUNT = 7;
 
@@ -19,22 +17,4 @@ export function skylineSegmentHeight(zone: number, maxHeight: number): number {
   const floor = Math.min(SKYLINE_SEGMENT_FLOOR, maxHeight);
   const step = (clampZone(zone) - 1) / (SKYLINE_ZONE_COUNT - 1);
   return floor + (maxHeight - floor) * step;
-}
-
-interface SkylineZoneTotal {
-  zone: number;
-  seconds: number;
-}
-
-/** Seconds spent in each zone the skyline visits, easiest zone first. */
-export function skylineZoneTotals(decoded: SkylineData): SkylineZoneTotal[] {
-  const seconds = new Map<number, number>();
-  for (const interval of decoded.intervals) {
-    const zone = clampZone(interval.zone);
-    seconds.set(zone, (seconds.get(zone) ?? 0) + interval.duration);
-  }
-  return [...seconds.entries()]
-    .filter(([, total]) => total > 0)
-    .sort(([a], [b]) => a - b)
-    .map(([zone, total]) => ({ zone, seconds: total }));
 }

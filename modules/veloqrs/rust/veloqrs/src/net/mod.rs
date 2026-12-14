@@ -1,11 +1,11 @@
 //! Consolidated intervals.icu networking.
 //!
 //! One pooled transport carries every request through the shared governor
-//! (`crate::governor`), so all outbound traffic obeys a single dispatch pace and
+//! (`crate::net::governor`), so all outbound traffic obeys a single dispatch pace and
 //! unified retry. Endpoint fetchers (`endpoints`) build requests and parse
 //! responses with serde, replacing the per-endpoint axios methods in TypeScript.
 //!
-//! The `SyncManager` service (`crate::objects::sync`) owns a `Transport` plus
+//! The `SyncManager` service (`crate::net::sync`) owns a `Transport` plus
 //! credentials and drives these fetchers; TypeScript only issues commands and
 //! reads status.
 
@@ -47,6 +47,9 @@ pub(crate) mod recording_source;
 /// The search of the athlete's account the feed offers past its local results.
 pub(crate) mod remote_search;
 
+/// The intervals.icu sync service and its pipeline.
+pub mod sync;
+
 /// The track download queue, fetcher and fetch-and-store runner.
 pub mod tracks;
 
@@ -81,3 +84,16 @@ pub mod garmin_swap;
 
 /// The athlete's switch that swaps Garmin's file into each new Garmin ride.
 pub(crate) mod garmin_auto_swap;
+
+/// The Garmin account the connected key names.
+pub(crate) mod garmin_account;
+/// The Garmin Personal key, held in process memory.
+pub(crate) mod garmin_key;
+/// The bulk GPS track pass over a date range.
+pub(crate) mod gps_pass;
+/// The background job that fetches a list of activities again.
+pub(crate) mod ready_many;
+/// Fetching the activities a restored record names.
+pub(crate) mod record_dependency;
+/// Where the track work behind a sync stands.
+pub mod track_stage;

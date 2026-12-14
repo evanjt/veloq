@@ -30,10 +30,7 @@ beforeEach(() => {
 
 const ride = (id: string, name: string): ActivityBoundsItem => ({
   id,
-  bounds: [
-    [44.1, 5.2],
-    [44.2, 5.3],
-  ],
+  bounds: { minLat: 44.1, minLng: 5.2, maxLat: 44.2, maxLng: 5.3 },
   type: 'Ride',
   name,
   date: Date.UTC(2026, 3, 10, 8, 0, 0) / 1000,

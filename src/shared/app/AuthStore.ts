@@ -3,7 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import { FfiSourceAdd, FfiSourceKind, FfiSourceScheme, settings, sync } from 'veloqrs';
 import { getEngine } from '@/shared/native/engine';
-import { rememberStoredActivityCount } from '@/shared/storage/cachedAthleteId';
+import { rememberStoredActivityCount } from '@/shared/storage/libraryMirror';
 import { DEMO_ATHLETE_ID, sourceFor, type AuthMethod } from '@/shared/app/source';
 import {
   garminAthleteId,
@@ -58,15 +58,9 @@ async function holdOutgoingRecording(athleteId: string | null): Promise<void> {
  * not theirs; theirs keep their place.
  */
 async function holdIncomingAthletesQueue(athleteId: string): Promise<void> {
-  const { adoptFilesLibraryRecordings, holdRecordingsOfOtherAthletes } =
+  const { holdRecordingsOfOtherAthletes } =
     require('@/features/recording') as typeof import('@/features/recording');
-  // The files library's rides are the athlete's own. Both calls start in this
-  // order, and the rename in the engine is the synchronous part of the first,
-  // so it lands before the hold reads the rides.
-  await Promise.all([
-    adoptFilesLibraryRecordings(athleteId),
-    holdRecordingsOfOtherAthletes(athleteId),
-  ]);
+  await holdRecordingsOfOtherAthletes(athleteId);
 }
 
 /**
@@ -329,6 +323,11 @@ interface AuthState {
   authMethod: AuthMethod;
   /** Set when a 401 ends the session, whichever credential carried it */
   sessionExpired: SessionExpiredReason;
+  /**
+   * The athlete whose session the 401 ended, which the login screen names and
+   * offers the kept key back to. Null when nothing names them.
+   */
+  expiredAthleteId: string | null;
 
   // Actions
   initialise: () => Promise<void>;
@@ -385,6 +384,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   hideDemoBanner: false,
   authMethod: null,
   sessionExpired: null,
+  expiredAthleteId: null,
 
   initialise: async () => {
     try {
@@ -418,6 +418,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         ({ authMethod, isAuthenticated } = resolveStoredSession({ ...stored, filesSource: true }));
       }
 
+      const keyRejected =
+        !isAuthenticated &&
+        isValidCredential(apiKey) &&
+        isValidCredential(apiKeyAthleteId) &&
+        !failedKeys.includes(ATHLETE_ID_STORAGE_KEY);
       set({
         apiKey: isValidCredential(apiKey) ? apiKey.trim() : null,
         accessToken: isValidCredential(accessToken) ? accessToken.trim() : null,
@@ -429,13 +434,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         // Only `handleSessionExpired` leaves a key and its owner with no
         // athlete id. A read of that id that failed leaves the same shape, and
         // says nothing about the key.
-        sessionExpired:
-          !isAuthenticated &&
-          isValidCredential(apiKey) &&
-          isValidCredential(apiKeyAthleteId) &&
-          !failedKeys.includes(ATHLETE_ID_STORAGE_KEY)
-            ? 'key_rejected'
-            : null,
+        sessionExpired: keyRejected ? 'key_rejected' : null,
+        expiredAthleteId: keyRejected && apiKeyAthleteId ? apiKeyAthleteId.trim() : null,
       });
       pushCredentialsToEngine();
     } catch {
@@ -723,7 +723,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       settings.removeLibrarySource(ENGINE_SOURCE_KINDS[kind]);
     }
     if (kind === 'intervals') {
-      // The athlete id stays: it names the library, which the other sources keep.
+      // The account stays on the removed row, which names where the rides came from.
       await Promise.all([
         deleteCredential(secureStoreIo, API_KEY_STORAGE_KEY),
         deleteCredential(secureStoreIo, API_KEY_ATHLETE_STORAGE_KEY),
@@ -836,12 +836,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isAuthenticated: false,
       authMethod: null,
       sessionExpired: reason,
+      expiredAthleteId: currentAthleteId,
     });
     pushCredentialsToEngine();
   },
 
   clearSessionExpired: () => {
-    set({ sessionExpired: null });
+    set({ sessionExpired: null, expiredAthleteId: null });
   },
 }));
 

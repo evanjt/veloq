@@ -8,9 +8,9 @@
 //! intervals.icu serves.
 
 use super::*;
-use crate::governor::{Governor, NoopPolicy};
 use crate::net::garmin::GarminClient;
-use crate::objects::garmin_key::GARMIN_KEY;
+use crate::net::garmin_key::GARMIN_KEY;
+use crate::net::governor::{Governor, NoopPolicy};
 use crate::persistence::origin::garmin_source_key;
 use crate::test_globals::serial_global_state;
 use base64::Engine;
@@ -37,7 +37,7 @@ impl Drop for Held {
         GARMIN_KEY.clear();
         crate::net::upload_recording::set_files_root("");
         set_step_limit(None);
-        crate::objects::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
     }
 }
 
@@ -53,8 +53,8 @@ fn library() -> Held {
             .expect("the strings");
     })
     .expect("the engine");
-    crate::objects::clear_test_credentials();
-    crate::objects::set_credentials_from_native("api_key", "icu-key", ATHLETE)
+    crate::net::sync::clear_test_credentials();
+    crate::net::sync::set_credentials_from_native("api_key", "icu-key", ATHLETE)
         .expect("the credential");
     crate::net::upload_recording::set_files_root(&tmp.path().to_string_lossy());
     GARMIN_KEY.clear();
@@ -153,7 +153,7 @@ impl GarminServer {
     }
 
     fn original(&self, garmin_id: i64) -> httpmock::Mock<'_> {
-        let zipped = zip_of(&crate::fit_synthetic::outdoor_ride().to_fit());
+        let zipped = zip_of(&crate::fit::synthetic::outdoor_ride().to_fit());
         self.server.mock(move |when, then| {
             when.method(GET)
                 .path(format!("/download-service/files/activity/{garmin_id}"));
@@ -234,7 +234,7 @@ fn a_stub_with_a_key_held_is_completed_from_the_original() {
     let _guard = serial_global_state();
     let held = library();
     let icu = MockServer::start();
-    let _base = crate::objects::sync::test_base_url(icu.base_url());
+    let _base = crate::net::sync::test_base_url(icu.base_url());
     serve_detail(&icu, "i900", stub("i900", GARMIN_RIDE));
     serve_nothing_else(&icu);
     let garmin = GarminServer::start();
@@ -279,7 +279,7 @@ fn a_push_leaves_neither_the_key_nor_the_token_on_disk() {
     let _guard = serial_global_state();
     let held = library();
     let icu = MockServer::start();
-    let _base = crate::objects::sync::test_base_url(icu.base_url());
+    let _base = crate::net::sync::test_base_url(icu.base_url());
     serve_detail(&icu, "i900", stub("i900", GARMIN_RIDE));
     serve_nothing_else(&icu);
     let garmin = GarminServer::start();
@@ -334,7 +334,7 @@ fn a_stub_with_no_key_held_asks_garmin_nothing() {
     let _guard = serial_global_state();
     let held = library();
     let icu = MockServer::start();
-    let _base = crate::objects::sync::test_base_url(icu.base_url());
+    let _base = crate::net::sync::test_base_url(icu.base_url());
     serve_detail(&icu, "i900", stub("i900", GARMIN_RIDE));
     serve_nothing_else(&icu);
     let garmin = GarminServer::start();
@@ -357,7 +357,7 @@ fn a_served_ride_asks_garmin_nothing() {
     let _guard = serial_global_state();
     let held = library();
     let icu = MockServer::start();
-    let _base = crate::objects::sync::test_base_url(icu.base_url());
+    let _base = crate::net::sync::test_base_url(icu.base_url());
     serve_detail(&icu, "i901", served("i901", GARMIN_RIDE));
     serve_nothing_else(&icu);
     let garmin = GarminServer::start();
@@ -380,7 +380,7 @@ fn a_refused_download_leaves_the_push_as_it_was_without_a_key() {
     let _guard = serial_global_state();
     let held = library();
     let icu = MockServer::start();
-    let _base = crate::objects::sync::test_base_url(icu.base_url());
+    let _base = crate::net::sync::test_base_url(icu.base_url());
     serve_detail(&icu, "i900", stub("i900", GARMIN_RIDE));
     serve_nothing_else(&icu);
     let garmin = GarminServer::start();
@@ -411,12 +411,12 @@ fn a_slow_download_is_given_up_at_the_limit() {
     let _guard = serial_global_state();
     let held = library();
     let icu = MockServer::start();
-    let _base = crate::objects::sync::test_base_url(icu.base_url());
+    let _base = crate::net::sync::test_base_url(icu.base_url());
     serve_detail(&icu, "i900", stub("i900", GARMIN_RIDE));
     serve_nothing_else(&icu);
     let garmin = GarminServer::start();
     garmin.token();
-    let zipped = zip_of(&crate::fit_synthetic::outdoor_ride().to_fit());
+    let zipped = zip_of(&crate::fit::synthetic::outdoor_ride().to_fit());
     garmin.server.mock(move |when, then| {
         when.method(GET)
             .path(format!("/download-service/files/activity/{GARMIN_RIDE}"));
@@ -443,7 +443,7 @@ fn a_second_push_reuses_the_token_the_first_one_got() {
     let _guard = serial_global_state();
     let held = library();
     let icu = MockServer::start();
-    let _base = crate::objects::sync::test_base_url(icu.base_url());
+    let _base = crate::net::sync::test_base_url(icu.base_url());
     serve_detail(&icu, "i900", stub("i900", GARMIN_RIDE));
     serve_detail(&icu, "i901", stub("i901", NEXT_GARMIN_RIDE));
     serve_nothing_else(&icu);
@@ -476,7 +476,7 @@ fn a_repeated_stub_push_leaves_the_linked_row_alone() {
     let _guard = serial_global_state();
     let held = library();
     let icu = MockServer::start();
-    let _base = crate::objects::sync::test_base_url(icu.base_url());
+    let _base = crate::net::sync::test_base_url(icu.base_url());
     serve_detail(&icu, "i900", stub("i900", GARMIN_RIDE));
     serve_nothing_else(&icu);
     let garmin = GarminServer::start();
@@ -509,7 +509,7 @@ fn a_served_push_for_a_linked_row_is_stored_on_that_row() {
     let _guard = serial_global_state();
     let held = library();
     let icu = MockServer::start();
-    let _base = crate::objects::sync::test_base_url(icu.base_url());
+    let _base = crate::net::sync::test_base_url(icu.base_url());
     let mut detail = serve_detail(&icu, "i900", stub("i900", GARMIN_RIDE));
     serve_nothing_else(&icu);
     let garmin = GarminServer::start();

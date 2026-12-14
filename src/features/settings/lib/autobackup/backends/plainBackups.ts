@@ -9,7 +9,7 @@
 import { errorMessage } from '@/shared/format/errorMessage';
 import { debug } from '@/shared/debug/debug';
 import { backupNameTimestamp } from './backupName';
-import type { BackupBackend } from './types';
+import type { BackupCarrier } from './types';
 
 const log = debug.create('PlainBackups');
 
@@ -18,7 +18,7 @@ const log = debug.create('PlainBackups');
  * logged and nothing more: the sealed copy is already confirmed, and the next
  * run removes what is left.
  */
-export async function removePlainBackups(carrier: BackupBackend): Promise<void> {
+export async function removePlainBackups(carrier: BackupCarrier): Promise<void> {
   const remove = carrier.deleteBackup?.bind(carrier);
   if (!remove) return;
   try {

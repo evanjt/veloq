@@ -11,7 +11,7 @@ pub const ON_REQUEST_MIN_ZOOM: u8 = ON_REQUEST_ZOOMS.0;
 
 /// The zooms drawn on request, read off the one heatmap configuration.
 pub(super) const ON_REQUEST_ZOOMS: (u8, u8) = {
-    let config = tiles::HeatmapConfig::DEFAULT;
+    let config = crate::heatmap::raster::HeatmapConfig::DEFAULT;
     (config.pass_max_zoom + 1, config.max_zoom)
 };
 
@@ -66,7 +66,7 @@ pub(super) fn read_drawn_tile(base: &Path, z: u8, x: u32, y: u32) -> Option<Opti
     if let Ok(bytes) = std::fs::read(path) {
         return Some((!bytes.is_empty()).then_some(bytes));
     }
-    tiles::tile_exists(base, z, x, y).then_some(None)
+    crate::heatmap::raster::tile_exists(base, z, x, y).then_some(None)
 }
 
 /// Draw one tile from the tracks that reach it, as the pass draws it.
@@ -89,7 +89,7 @@ pub(super) fn draw_tile_on_request(
     };
     // The pass gives a tile the tracks whose walk at its zoom holds it, and
     // the same set here keeps the two draws of one tile the same picture.
-    let drawn: Vec<&tiles::ProjectedTrack> = tracks
+    let drawn: Vec<&crate::heatmap::raster::ProjectedTrack> = tracks
         .values()
         .filter(|track| !track.is_empty() && track.tiles_along(z).contains(&(x, y)))
         .map(|track| track.as_ref())
@@ -103,7 +103,7 @@ pub(super) fn draw_tile_on_request(
         }
     }
     count_on_request(|c| c.draws += 1);
-    Some(tiles::draw_heatmap_tile(z, x, y, &drawn))
+    Some(crate::heatmap::raster::draw_heatmap_tile(z, x, y, &drawn))
 }
 
 /// The activities whose bounds can put ink in a tile: the tile is inside the
@@ -117,18 +117,19 @@ pub(super) fn activities_reaching_tile(
 ) -> Vec<(String, Bounds)> {
     // The tile and every neighbour, which is the widest a reach can be, read
     // off the index; the exact reach is tested on what that returns.
-    let west = tiles::tile_x_to_lon(f64::from(x.saturating_sub(1)), z);
-    let east = tiles::tile_x_to_lon(f64::from(x) + 2.0, z);
-    let north = tiles::tile_y_to_lat(f64::from(y.saturating_sub(1)), z);
-    let south = tiles::tile_y_to_lat(f64::from(y) + 2.0, z);
+    let west = crate::heatmap::raster::tile_x_to_lon(f64::from(x.saturating_sub(1)), z);
+    let east = crate::heatmap::raster::tile_x_to_lon(f64::from(x) + 2.0, z);
+    let north = crate::heatmap::raster::tile_y_to_lat(f64::from(y.saturating_sub(1)), z);
+    let south = crate::heatmap::raster::tile_y_to_lat(f64::from(y) + 2.0, z);
     let around = rstar::AABB::from_corners([west, south], [east, north]);
     index
         .locate_in_envelope_intersecting(&around)
         .filter(|entry| !hidden.contains(&entry.activity_id))
         .filter(|entry| {
             let b = &entry.bounds;
-            let reach =
-                tiles::reach_range_for_bounds(b.min_lat, b.max_lat, b.min_lng, b.max_lng, z);
+            let reach = crate::heatmap::raster::reach_range_for_bounds(
+                b.min_lat, b.max_lat, b.min_lng, b.max_lng, z,
+            );
             x >= reach.x0 && x <= reach.x1 && y >= reach.y0 && y <= reach.y1
         })
         .map(|entry| (entry.activity_id.clone(), entry.bounds))
@@ -194,8 +195,8 @@ pub(super) fn keep_tile_drawn_on_request(
     }
     let base = Path::new(&drawn_from.dir);
     let written = match png {
-        Some(png) => tiles::save_tile(base, z, x, y, png),
-        None => tiles::mark_tile_empty(base, z, x, y),
+        Some(png) => crate::heatmap::raster::save_tile(base, z, x, y, png),
+        None => crate::heatmap::raster::mark_tile_empty(base, z, x, y),
     };
     match written {
         Ok(()) => {

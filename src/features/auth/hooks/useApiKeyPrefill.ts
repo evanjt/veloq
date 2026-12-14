@@ -18,13 +18,13 @@ import type { SessionExpiryNotice } from './useSessionExpiryNotice';
 
 export function useApiKeyPrefill(notice: SessionExpiryNotice | null): string | null {
   const [apiKey, setApiKey] = useState<string | null>(null);
-  const cachedAthleteId = notice?.cachedAthleteId ?? null;
+  const athleteId = notice?.athleteId ?? null;
 
   useEffect(() => {
     let cancelled = false;
 
-    if (cachedAthleteId) {
-      void readApiKeyForAthlete(cachedAthleteId).then((stored) => {
+    if (athleteId) {
+      void readApiKeyForAthlete(athleteId).then((stored) => {
         if (!cancelled) setApiKey(stored);
       });
     }
@@ -32,7 +32,7 @@ export function useApiKeyPrefill(notice: SessionExpiryNotice | null): string | n
     return () => {
       cancelled = true;
     };
-  }, [cachedAthleteId]);
+  }, [athleteId]);
 
   return apiKey;
 }

@@ -480,10 +480,32 @@ export function snapshotRenderScript(): string {
                 ].concat(endpointLayers);
               }
 
-              function addRouteLayers() {
-                if (!hasRoute) return;
+              // The route line and its start and end points, as sources keyed by id: the one
+              // definition the fast path and the full style load both draw from.
+              function routeSources() {
                 var startPt = coords[0];
                 var endPt = coords[coords.length - 1];
+                return {
+                  'route': {
+                    type: 'geojson',
+                    data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } },
+                    tolerance: 0,
+                  },
+                  'start-end-markers': {
+                    type: 'geojson',
+                    data: {
+                      type: 'FeatureCollection',
+                      features: [
+                        { type: 'Feature', properties: { type: 'start' }, geometry: { type: 'Point', coordinates: startPt } },
+                        { type: 'Feature', properties: { type: 'end' }, geometry: { type: 'Point', coordinates: endPt } },
+                      ],
+                    },
+                  },
+                };
+              }
+
+              function addRouteLayers() {
+                if (!hasRoute) return;
                 ${JSON.stringify([...ENDPOINT_3D_LAYER_IDS].reverse())}.forEach(function(id) {
                   try { window.map.removeLayer(id); } catch(e) {}
                 });
@@ -491,21 +513,8 @@ export function snapshotRenderScript(): string {
                 try { window.map.removeLayer('route-outline'); } catch(e) {}
                 try { window.map.removeSource('start-end-markers'); } catch(e) {}
                 try { window.map.removeSource('route'); } catch(e) {}
-                window.map.addSource('route', {
-                  type: 'geojson',
-                  data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } },
-                  tolerance: 0,
-                });
-                window.map.addSource('start-end-markers', {
-                  type: 'geojson',
-                  data: {
-                    type: 'FeatureCollection',
-                    features: [
-                      { type: 'Feature', properties: { type: 'start' }, geometry: { type: 'Point', coordinates: startPt } },
-                      { type: 'Feature', properties: { type: 'end' }, geometry: { type: 'Point', coordinates: endPt } },
-                    ],
-                  },
-                });
+                var sources = routeSources();
+                Object.keys(sources).forEach(function(id) { window.map.addSource(id, sources[id]); });
                 routeLayers().forEach(function(layer) { window.map.addLayer(layer); });
                 window._rn_log('Route layers added via API');
               }
@@ -585,24 +594,8 @@ export function snapshotRenderScript(): string {
 
               // Add route source + layers at the end of the style
               if (hasRoute) {
-                var startPt = coords[0];
-                var endPt = coords[coords.length - 1];
-
-                styleObj.sources['route'] = {
-                  type: 'geojson',
-                  data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } },
-                  tolerance: 0,
-                };
-                styleObj.sources['start-end-markers'] = {
-                  type: 'geojson',
-                  data: {
-                    type: 'FeatureCollection',
-                    features: [
-                      { type: 'Feature', properties: { type: 'start' }, geometry: { type: 'Point', coordinates: startPt } },
-                      { type: 'Feature', properties: { type: 'end' }, geometry: { type: 'Point', coordinates: endPt } },
-                    ],
-                  },
-                };
+                var sources = routeSources();
+                Object.keys(sources).forEach(function(id) { styleObj.sources[id] = sources[id]; });
 
                 routeLayers().forEach(function(layer) { styleObj.layers.push(layer); });
               }

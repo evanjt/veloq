@@ -706,14 +706,18 @@ pub struct OwedOriginal {
 /// copy, and a ride whose file a connector or an import already kept is not
 /// asked for again.
 pub fn originals_owed(conn: &Connection) -> SqlResult<Vec<OwedOriginal>> {
-    let mut statement = conn.prepare_cached(
-        "SELECT a.id, a.intervals_id FROM activities a
-          WHERE a.intervals_id IS NOT NULL
+    let mut statement = conn.prepare_cached(concat!(
+        "SELECT a.id, ",
+        crate::persistence::ride_sources::intervals_ref_sql!("a.id"),
+        " FROM activities a
+          WHERE ",
+        crate::persistence::ride_sources::intervals_linked_sql!("a.id"),
+        "
             AND a.id NOT LIKE 'demo-%'
             AND NOT EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = a.id)
             AND NOT EXISTS (SELECT 1 FROM original_absent n WHERE n.activity_id = a.id)
-          ORDER BY a.start_date DESC, a.id",
-    )?;
+          ORDER BY a.start_date DESC, a.id"
+    ))?;
     statement
         .query_map([], |r| {
             Ok(OwedOriginal {

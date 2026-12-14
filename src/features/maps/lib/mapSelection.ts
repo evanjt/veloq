@@ -27,16 +27,7 @@ export function nextMapSelection(_current: MapSelection | null, tap: MapTap): Ma
   if (tap.kind === 'activity') {
     return {
       kind: 'activity',
-      selected: {
-        activity: tap.activity,
-        mapData: {
-          bounds: tap.activity.bounds,
-          latlngs: null,
-          route: null,
-          weather: null,
-        },
-        isLoading: false,
-      },
+      selected: { activity: tap.activity },
     };
   }
   if (tap.kind === 'section') return { kind: 'section', sectionId: tap.sectionId };

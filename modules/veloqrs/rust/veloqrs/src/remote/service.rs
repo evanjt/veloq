@@ -218,7 +218,7 @@ impl Gate for EngineGate {
         if method == "link.hello" {
             keep_client(presented, &parsed);
         }
-        let athlete = crate::objects::sync::signed_in_athlete_id();
+        let athlete = crate::net::sync::signed_in_athlete_id();
         let connections = connections();
         let caller = super::protocol::Caller {
             browser: presented,
@@ -1996,7 +1996,7 @@ mod tests {
             .start_file("ride.fit", zip::write::SimpleFileOptions::default())
             .unwrap();
         writer
-            .write_all(&crate::fit_synthetic::outdoor_ride().to_fit())
+            .write_all(&crate::fit::synthetic::outdoor_ride().to_fit())
             .unwrap();
         writer.finish().unwrap();
         out.into_inner()

@@ -5,6 +5,7 @@
  * the two views cannot drift apart. Every source stays declared even when it is
  * empty, which keeps a toggle to a data swap rather than a layer rebuild.
  */
+import { subjectLineLayers } from '@/features/maps/lib/subjectLineLayers';
 import type { MapPalette } from '@/theme';
 import {
   boundsOfLngLat,
@@ -233,35 +234,20 @@ export function buildSectionLayers(
 
   if (showExtensionAndSection) {
     layers.push(
-      {
-        id: 'section-casing',
-        type: 'line',
+      ...subjectLineLayers({
+        idPrefix: 'section',
         source: 'section',
-        layout: roundLine,
-        paint: {
-          'line-color': palette.casing,
-          // Context lines carry no casing.
-          'line-opacity': sectionContext ? 0 : 1,
-          'line-width': size(5),
-        },
-      },
-      {
-        id: 'section-line',
-        type: 'line',
-        source: 'section',
-        layout: roundLine,
-        paint: {
-          ...(deltaBands
-            ? { 'line-gradient': lineBandExpression(deltaBands, palette) }
-            : {
-                'line-color': sectionContext ? palette.muted : (sectionColour ?? palette.route),
-                ...(sectionColour && !sectionContext
-                  ? { 'line-dasharray': [...SECTION_LINE_DASH] }
-                  : {}),
-              }),
-          'line-width': size(sectionContext ? 2 : 4),
-        },
-      }
+        palette,
+        scale,
+        context: sectionContext,
+        gradient: deltaBands ? lineBandExpression(deltaBands, palette) : null,
+        color: sectionContext ? undefined : sectionColour,
+        lineWidth: sectionContext ? 2 : 4,
+        linePaint:
+          !deltaBands && sectionColour && !sectionContext
+            ? { 'line-dasharray': [...SECTION_LINE_DASH] }
+            : {},
+      })
     );
   }
 

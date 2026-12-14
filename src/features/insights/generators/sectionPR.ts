@@ -10,8 +10,6 @@ import { TIME } from '@/shared/app/time';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 import { printedValue } from '../lib/printedValue';
 
-const formatEffortTime = (seconds: number) => formatDuration(Math.round(seconds));
-
 /**
  * The moment a record was set. The engine's stored date is the one source; a
  * record without one falls back to counting whole days back from `now`.
@@ -75,7 +73,7 @@ export function generateSectionPRInsights(
             {
               kind: 'timeline',
               mark: markedActivity(pr.recentEfforts, pr.bestActivityId),
-              format: formatEffortTime,
+              format: formatDuration,
             }
           ),
           sections: [

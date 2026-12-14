@@ -52,6 +52,8 @@ interface FitnessParts {
   countedImports: number;
   /** The imported rides no figures cover, zero without a read. */
   uncountedImports: number;
+  /** Whether the figures switch is off in a library with no intervals.icu figures, so the empty plot is the switch's doing. */
+  figuresWithheld: boolean;
   /** Whether a best effort is new since the athlete last opened the best-efforts page. */
   hasNewBestEfforts: boolean;
 }
@@ -83,6 +85,7 @@ const NO_FITNESS_PARTS: FitnessParts = {
   loadDots: [],
   countedImports: 0,
   uncountedImports: 0,
+  figuresWithheld: false,
   hasNewBestEfforts: false,
 };
 
@@ -123,6 +126,7 @@ function fitnessPartsView(read: FitnessScreenData): FitnessParts {
     ),
     countedImports: read.countedImports,
     uncountedImports: read.uncountedImports,
+    figuresWithheld: read.figuresWithheld,
     hasNewBestEfforts: read.hasNewBestEfforts,
     loadDots: read.loadDots.map((dot) => ({
       id: dot.activityId,

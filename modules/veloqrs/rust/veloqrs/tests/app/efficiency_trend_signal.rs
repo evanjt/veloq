@@ -102,9 +102,10 @@ fn the_trend_carries_the_newest_effort_against_its_own_series() {
         .iter()
         .map(|p| p.hr_at_reference_pace)
         .collect();
-    let mean = veloqrs::signal::mean(&ratios).expect("a mean");
-    let expected = veloqrs::signal::signal_delta(*ratios.last().expect("efforts"), mean, &ratios)
-        .expect("the series has spread");
+    let mean = veloqrs::stats::signal::mean(&ratios).expect("a mean");
+    let expected =
+        veloqrs::stats::signal::signal_delta(*ratios.last().expect("efforts"), mean, &ratios)
+            .expect("the series has spread");
 
     assert_eq!(
         trend.signal_delta,

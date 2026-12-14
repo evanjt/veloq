@@ -341,7 +341,6 @@
     "failedToClear": "キャッシュのクリアに失敗しました。再試行してください。",
     "failedToDisconnect": "切断に失敗しました。再試行してください。",
     "accountChangeTitle": "別のアカウントが検出されました",
-    "accountChangeDemoMessage": "このデバイスには別のアカウント（{{cachedAthleteId}}）のキャッシュデータがあります。デモモードに進むと、そのデータは完全に削除されます。データを保持するには、戻って先にそのアカウントでサインインしてください。",
     "unnamedLibraryMessage_one": "この端末にはアカウントが特定できないライブラリ（アクティビティ{{count}}件）があります。あなたのものなら残すと、このアカウントで同期されます。そうでなければ削除してください。",
     "unnamedLibraryMessage_other": "この端末にはアカウントが特定できないライブラリ（アクティビティ{{count}}件）があります。あなたのものなら残すと、このアカウントで同期されます。そうでなければ削除してください。",
     "unnamedLibraryMine": "自分のもの",
@@ -358,9 +357,10 @@
       "returns": "次回サインイン時に戻るもの：",
       "deleted": "完全に削除されるもの：",
       "kept": "このスマートフォンに残るもの：",
-      "activities": "アカウントから同期したアクティビティとそのGPSトラック",
-      "garminActivities": "Garmin のアクティビティとそのGPSトラック。Garmin パーソナルキーを入力し直すと戻ります",
-      "phoneActivities": "このスマートフォンにしか残っていないアクティビティとそのGPSトラック",
+      "activitiesReturn_one": "intervals.icu のアクティビティ {{count}} 件とその GPS トラック",
+      "activitiesReturn_other": "intervals.icu のアクティビティ {{count}} 件とその GPS トラック",
+      "activitiesDeleted_one": "接続中のどのソースにもないアクティビティ {{count}} 件とその GPS トラック",
+      "activitiesDeleted_other": "接続中のどのソースにもないアクティビティ {{count}} 件とその GPS トラック",
       "importedActivities": "ファイルからインポートしたアクティビティ",
       "wellness": "ウェルネスとフィットネス",
       "detectedSections": "アクティビティから見つかったセクションとルート",
@@ -419,6 +419,8 @@
     "title": "バックアップと復元",
     "lastBackup": "最終バックアップ: {{date}}",
     "lastBackupNever": "バックアップ未実施",
+    "wellnessUnprotected": "{{date}}より前の{{sources}}のウェルネスデータは、そこから再取得できず、バックアップにも含まれません。",
+    "wellnessSourceFiles": "取り込んだファイル",
     "pausedForKey": "復旧キーを保存するまで、バックアップは一時停止しています",
     "pausedForKeyAction": "復旧キーを保存",
     "exportSaveKeyFirst": "先に復旧キーを保存",
@@ -437,7 +439,6 @@
     "carrierGoogleDriveSignOut": "ログアウト",
     "carrierGoogleDriveSignInFailed": "Google にログインできませんでした。接続を確認してもう一度お試しください。",
     "carrierGoogleDriveDescription": "Google ドライブ内の、Veloq だけが開ける非表示フォルダに保存されます。ログアウトしてもバックアップはそこに残ります。",
-    "icloudEarlierCopies": "以前のバックアップは iCloud Drive › Veloq にあります。復元のときだけ読み込まれます。",
     "carrierOlderOnDevice": "この端末にある以前のバックアップ",
     "serverUrl": "サーバーURL",
     "username": "ユーザー名",
@@ -461,6 +462,19 @@
     "discardWaitingError": "配置待ちの記録を破棄できませんでした。まだ配置待ちのままです。",
     "unplacedActivityPending": "バックアップが参照しているアクティビティを取得しています",
     "autoBackupScope": "intervals.icu が保持しないもの（セクション名、編集内容、設定）を、同期後に毎日バックアップします。",
+    "sectionWhat": "バックアップする内容",
+    "scopeMetadata": "名前、セクション、設定",
+    "scopeMetadataCaption": "常にバックアップされます。ライドは復元後に intervals.icu から戻ります。",
+    "scopeMetadataCaptionLost_one": "ライドは復元後に intervals.icu から戻りますが、intervals.icu にない{{count}}件は戻りません。",
+    "scopeMetadataCaptionLost_other": "ライドは復元後に intervals.icu から戻りますが、intervals.icu にない{{count}}件は戻りません。",
+    "scopeActivity": "アクティビティデータ",
+    "scopeActivityCaption": "ライドのファイル、ストリーム、そこから算出した値。",
+    "scopeWellness": "ウェルネス",
+    "scopeWellnessCaption": "睡眠、安静時心拍数、HRV、体重。",
+    "icloudReason": "iCloud Drive が受け付けるのは名前、セクション、設定だけです。Apple は iCloud にヘルスケアとフィットネスのデータを置くことを認めていません。",
+    "scopeIcloudStopsTitle": "iCloud のバックアップが止まります",
+    "scopeIcloudStopsMessage": "iCloud Drive が受け付けるのは名前、セクション、設定だけです。オンにすると iCloud Drive へのバックアップは止まります。",
+    "scopeTurnOn": "オンにする",
     "recordSavedLocal": "このスマートフォンにバックアップを保存しました。Veloqをアンインストールすると削除されます。",
     "recordSavedWebdav": "記録アーカイブを{{destination}}に保存しました。",
     "carrierNotWritten": "{{destination}}には保存されませんでした。",
@@ -521,6 +535,7 @@
     "backupFailedTransport": "サーバーに接続できませんでした。後でもう一度試します。",
     "backupFailedFolder": "Veloq からバックアップフォルダーにアクセスできなくなりました。フォルダーをもう一度選択してください。",
     "backupFailedIcloud": "Veloq の iCloud Drive がオフになっているか、この iPhone が iCloud にサインインしていません。iPhone の設定でオンにしてください。",
+    "backupFailedIcloudScope": "このフォルダは iCloud Drive にあり、名前、区間、設定のみ保存できます。別の場所のフォルダを選ぶか、アクティビティデータとウェルネスをオフにしてください。",
     "backupFailedDevice": "Veloq はこの端末にバックアップを書き込めませんでした。空き容量を確認して、もう一度バックアップしてください。",
     "backupFailedUnverified": "バックアップを書き込みましたが、確認のために読み戻せませんでした。後でもう一度試します。",
     "backupFailedAddress": "WebDAVサーバーのアドレスは有効な https:// アドレスである必要があります。バックアップ設定で確認してください。",
@@ -590,13 +605,13 @@
   },
   "backupDestinations": {
     "device": "この端末",
+    "icloud": "iCloud Drive",
     "webdav": "WebDAV / Nextcloud",
     "webdavSetUp": "設定する",
     "webdavEdit": "編集",
     "webdavNotSetUp": "未設定",
     "folder": "フォルダ",
-    "googleDrive": "Google ドライブ",
-    "icloud": "iCloud Drive"
+    "googleDrive": "Google ドライブ"
   },
   "bestEffortsScreen": {
     "title": "ベストエフォート",
@@ -987,12 +1002,6 @@
     "sectionsChangedProgress": "進捗を見る",
     "sectionsChangedSee": "見る",
     "sectionsChangedDismiss": "今はしない",
-    "backupMovedTitle": "バックアップは iCloud Drive に保存されなくなりました",
-    "backupMovedBody": "自動バックアップは iCloud Drive に保存されなくなりました。以前のバックアップは「ファイル」› iCloud Drive › Veloq に残り、復元に使えます。この iPhone の外にコピーを残すには、フォルダまたは WebDAV サーバーを選んでください。",
-    "backupMovedBodySet": "自動バックアップは iCloud Drive に保存されなくなりました。以前のバックアップは「ファイル」› iCloud Drive › Veloq に残り、復元に使えます。バックアップの保存先: {{destinations}}。",
-    "backupMovedChoose": "保存先を選ぶ",
-    "backupMovedReview": "保存先を確認",
-    "backupMovedDismiss": "了解",
     "notificationsTitle": "パーソナライズ通知をお見逃しです",
     "notificationsBody": "Veloqは、ライドで自己ベストやルートでの更新タイムが出たときに、ルート名つきでお知らせできます。"
   },
@@ -1012,7 +1021,8 @@
     "noDataCause": "フィットネス、疲労、フォームは intervals.icu から取得します。この期間のデータは intervals.icu に保存されていません。",
     "restDay": "休息日",
     "selectActivity": "アクティビティを選択",
-    "noDataCauseOwnLoad": "フィットネス、疲労、フォームにはトレーニング負荷が必要ですが、この期間の負荷は Veloq にありません。"
+    "noDataCauseOwnLoad": "フィットネス、疲労、フォームにはトレーニング負荷が必要ですが、この期間の負荷は Veloq にありません。",
+    "noDataCauseFiguresOff": "フィットネス、疲労、フォームはここでは Veloq 独自の数値で、設定でオフになっています。"
   },
   "fitnessScreen": {
     "atl": "ATL",
@@ -2386,7 +2396,9 @@
       "files": "アクティビティファイルから",
       "phone": "この端末から",
       "healthConnect": "Health Connect から",
-      "appleHealth": "Apple ヘルスケアから"
+      "appleHealth": "Apple ヘルスケアから",
+      "wellness": "ウェルネスの記録から",
+      "estimate": "Veloq によるライドからの推定値"
     }
   },
   "settings": {
@@ -3249,16 +3261,8 @@
       "increase": "{{what}}を増やす",
       "decrease": "{{what}}を減らす",
       "noSets": "まだセットがありません",
-      "prefilled_one": "{{count}}日前のセット",
-      "prefilled_other": "{{count}}日前のセット",
-      "groupLabel": "グループ {{n}}",
       "ungroup": "グループから外す",
       "dragHandle": "ドラッグして並べ替え、または別の種目にドロップしてグループ化",
-      "rest": "この後の休憩",
-      "restNone": "なし",
-      "restSeconds_one": "{{count}} 秒",
-      "restSeconds_other": "{{count}} 秒",
-      "restGroup": "グループ後の休憩",
       "resting": "休憩中 {{time}}",
       "skipRest": "休憩をスキップ",
       "refused": "その変更は受け付けられませんでした。",
@@ -3266,13 +3270,25 @@
       "moveUp": "上へ移動",
       "moveDown": "下へ移動",
       "groupWithPrevious": "上の種目とグループ化",
-      "addFirstSet": "セットを追加",
       "groupAgo_zero": "今日",
       "groupAgo_one": "{{count}}日前",
       "groupAgo_other": "{{count}}日前",
       "groupDone_one": "{{count}}回実施",
       "groupDone_other": "{{count}}回実施",
-      "groupCaption": "{{when}}・{{done}}"
+      "groupCaption": "{{when}}・{{done}}",
+      "lastAgo_other": "前回 {{count}}日前",
+      "addSetShort": "+ セット",
+      "moreOnExercise": "{{name}}のその他のオプション",
+      "groupWithNext": "下の種目とグループ化",
+      "restOff": "休憩なし",
+      "firstTime": "初めて",
+      "lastAgo_zero": "前回 今日",
+      "groupRestTitle": "各ラウンド後の休憩",
+      "superset": "スーパーセット",
+      "circuit": "サーキット",
+      "groupHeader": "{{name}}・各ラウンド後に{{time}}休憩",
+      "captionJoin": "{{last}} · {{rest}}",
+      "lastAgo_one": "前回 {{count}}日前"
     }
   },
   "support": {
@@ -4361,7 +4377,8 @@
         "sportSettings": "スポーツの設定",
         "file": "ご自身のアクティビティファイル",
         "default": "既定値",
-        "connector": "接続したソース"
+        "connector": "接続したソース",
+        "estimate": "最高心拍数からのVeloqの推定値"
       },
       "provenance": {
         "intervals": "intervals.icu から同期",
@@ -4716,7 +4733,9 @@
           "healthConnect": "Health Connect",
           "appleHealth": "Apple Health",
           "default": "Veloq の既定値",
-          "athleteFrom": "ここで設定、{{day}}から"
+          "athleteFrom": "ここで設定、{{day}}から",
+          "wellness": "ウェルネスの記録",
+          "estimate": "Veloq によるアクティビティからの推定値"
         },
         "zones": {
           "title": "{{sport}}の心拍ゾーン",

@@ -657,3 +657,32 @@ fn a_section_retired_after_levelling_scans_only_its_own_line() {
         ]
     );
 }
+
+/// Scenario: an auto section holds a stored generated name and a named
+/// corridor covers it.
+/// Expected behaviour: the retired map shows the corridor's name, as every
+/// other screen does.
+#[test]
+fn an_auto_section_shows_its_corridor_name_on_the_current_map() {
+    let dir = TempDir::new().expect("tempdir");
+    let engine = library(&dir, "corridor_name.db");
+    let line = ride(7.0)[0..12].to_vec();
+    let polyline = serde_json::to_string(&line).expect("line as json");
+    engine
+        .db
+        .execute(
+            "INSERT INTO section_intents (id, kind, polyline_json, created_at, name, sport_type)
+             VALUES ('ni_hill', 'named', ?, '2026-01-01T00:00:00Z', 'Hill', 'Ride')",
+            [polyline],
+        )
+        .expect("the named intent");
+
+    let data = engine.retired_map_data();
+
+    let shown = data
+        .current
+        .iter()
+        .find(|c| c.id == "s_old")
+        .expect("s_old");
+    assert_eq!(shown.name.as_deref(), Some("Hill"));
+}

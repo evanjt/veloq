@@ -7,19 +7,13 @@ use super::*;
 ///
 /// `stored` is the id `ride_sources` holds. A demo row is seeded here and the
 /// ingest records its own key as that id, so the stored id alone would name
-/// a page that does not exist. A row the device minted has no page until an
-/// upload answers with the server's id. Every other row came from
-/// intervals.icu, so its key is that id when none is stored.
+/// a page that does not exist. `stored` is the id of the ride's connected
+/// intervals.icu holder, and a ride with none has no page, whatever its key.
 pub fn intervals_web_id(key: &str, stored: Option<&str>) -> Option<String> {
-    let origin = origin_of(key);
-    if origin == ActivityOrigin::Demo {
+    if origin_of(key) == ActivityOrigin::Demo {
         return None;
     }
-    match stored {
-        Some(id) => Some(id.to_owned()),
-        None if origin.minted_here() => None,
-        None => Some(key.to_owned()),
-    }
+    stored.map(str::to_owned)
 }
 
 /// A key for a ride the device recorded and no server has named.
@@ -298,7 +292,8 @@ impl PersistentEngine {
             Ok(None) => return Ok(false),
             Err(error) => {
                 crate::persistence::rollback_write_txn(&self.db);
-                for section_id in self.sections_anchored_to(kept) {
+                // The rollback put every re-anchored section back on the copy.
+                for section_id in self.sections_anchored_to(copy) {
                     self.invalidate_section_cache(&section_id);
                     self.refresh_section_in_memory(&section_id);
                 }
@@ -324,7 +319,7 @@ impl PersistentEngine {
     /// from the key: the two are equal for every row today and the whole
     /// point of the column is that they stop being.
     pub fn intervals_id(&self, activity_id: &str) -> Option<String> {
-        pooled::stored_intervals_id(&self.db, activity_id)
+        super::super::ride_sources::intervals_ref_of(&self.db, activity_id)
     }
 
     /// The intervals.icu id for each of `activity_ids` that has one, keyed by
@@ -340,9 +335,9 @@ impl PersistentEngine {
         }
         let placeholders = question_marks(activity_ids.len());
         let sql = format!(
-            "SELECT activity_id, upstream_ref FROM ride_sources
-             WHERE kind = ?1 AND activity_id IN ({placeholders})
-             ORDER BY first_seen DESC, rowid DESC"
+            "SELECT activity_id, upstream_ref FROM ride_holders
+             WHERE kind = ?1 AND connected = 1 AND activity_id IN ({placeholders})
+             ORDER BY first_seen DESC, upstream_ref DESC"
         );
         let Ok(mut stmt) = self.db.prepare(&sql) else {
             return out;

@@ -21,6 +21,7 @@ import {
   type MapSubjectSpecs,
 } from '@/features/maps';
 import { SUBJECT_CASING_WIDTH, SUBJECT_LINE_WIDTH } from '@/features/maps/lib/mapLineWidths';
+import { subjectLineLayers } from '@/features/maps/lib/subjectLineLayers';
 import { EFFORT_HIT_LAYER_ID } from '../lib/effortAtTap';
 import { buildScrubLayers, SCRUB_SOURCE_ID, scrubMarkerCollection } from '../lib/scrubMarker';
 
@@ -150,32 +151,14 @@ export function buildRouteLayers({
 }): MapLayerSpec[] {
   const scale = terrain ? MAP_3D_SCALE : 1;
   const routeLayers: MapLayerSpec[] = includeRoute
-    ? [
-        {
-          id: 'route-casing',
-          type: 'line',
-          source: 'route',
-          layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: {
-            'line-color': palette.casing,
-            // Context lines carry no casing.
-            'line-opacity': routeContext ? 0 : 1,
-            'line-width': SUBJECT_CASING_WIDTH * scale,
-          },
-        },
-        {
-          id: 'route-line',
-          type: 'line',
-          source: 'route',
-          layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: {
-            ...(deltaBands
-              ? { 'line-gradient': lineBandExpression(deltaBands, palette) }
-              : { 'line-color': routeContext ? palette.muted : palette.route }),
-            'line-width': SUBJECT_LINE_WIDTH * scale,
-          },
-        },
-      ]
+    ? subjectLineLayers({
+        idPrefix: 'route',
+        source: 'route',
+        palette,
+        scale,
+        context: routeContext,
+        gradient: deltaBands ? lineBandExpression(deltaBands, palette) : null,
+      })
     : [];
 
   return [

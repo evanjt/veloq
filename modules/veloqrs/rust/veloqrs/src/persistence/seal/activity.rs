@@ -1,15 +1,21 @@
 //! The activity object: the rows of the activity scope among the tables a
-//! record names, sealed as one object per library under the data key alone.
+//! record names, and the library-wide mirror tables of that scope, sealed as
+//! one object per library under the data key alone.
 //!
 //! The record every run writes holds the metadata scope only, and on iOS it is
 //! the one object that may reach the platform's cloud. What was measured
 //! during an activity and exists on no server (the recorded strength sessions,
 //! their sets and their heart rate) travels here instead, beside the packs,
-//! so it goes only where the rides go. Which rows travel is read from the
-//! scope declaration (`tables.rs`) by `record_backup::collect_activity_payload`.
+//! so it goes only where the rides go. So do the mirror rows no ride owns (the
+//! planned workouts, the curves, the pace model and the census), so a library
+//! restored offline has them. Which rows travel is read from the scope
+//! declaration (`tables.rs`), by `record_backup::collect_activity_payload` and
+//! `table_rows::library_rows`.
 //!
 //! The plaintext is the record zip a record backup seals, so a restore places
-//! the rows through the record restore, after the record. The object is named
+//! the record rows through the record restore, after the record, and the
+//! mirror rows the payload's `library_rows` holds once those are placed,
+//! keeping any row the library already holds. The object is named
 //! by key id (`pack::activity_name`) and listed in the manifest. A run seals it
 //! again only when the rows it would hold, or the key, are not what the last
 //! run recorded, and seals none for a library that holds no such row.
@@ -23,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use super::layout::KEY_ID_LEN;
 use super::pack::{ManifestObject, PackError, activity_name, require_kind, seal_bare};
 use super::pack_run::{StagedObject, stage};
+use super::table_rows::library_rows;
 use super::{Dek, Kind, Randomness, Sealing, open_with_dek};
 use crate::persistence::export::held_read;
 use crate::persistence::record_backup::{
@@ -35,14 +42,16 @@ use crate::remote::digest::Sha256Stream;
 /// of the rows it holds and its length.
 pub const ACTIVITY_STATE_KEY: &str = "__activity_object";
 
-/// The activity rows of the library, or `None` when it holds none.
+/// The activity rows of the library, with its library-wide mirror rows of the
+/// activity scope, or `None` when it holds none.
 ///
 /// # Errors
 ///
 /// Fails when the library cannot be read.
 pub(crate) fn activity_rows(conn: &Connection) -> Result<Option<RecordPayload>, String> {
-    let payload = collect_activity_payload(conn)?;
-    Ok((!payload.entries.is_empty()).then_some(payload))
+    let mut payload = collect_activity_payload(conn)?;
+    payload.library_rows = library_rows(conn)?;
+    Ok((!payload.entries.is_empty() || !payload.library_rows.is_empty()).then_some(payload))
 }
 
 /// Seal the activity rows.

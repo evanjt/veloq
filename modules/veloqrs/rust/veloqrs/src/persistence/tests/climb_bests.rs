@@ -442,7 +442,7 @@ fn a_track_that_loses_its_stream_length_drops_the_no_window_row() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_owed_work_at_open_fills_the_rows_without_a_credential() {
-    use crate::objects::FfiStartOutcome;
+    use crate::persistence::start::FfiStartOutcome;
     use crate::persistence::with_persistent_engine;
 
     let _serial = crate::test_globals::serial_global_state();
@@ -487,8 +487,8 @@ fn the_owed_work_at_open_fills_the_rows_without_a_credential() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_backfill_announces_the_rows_it_wrote_once_it_has_drained() {
-    use crate::objects::FfiStartOutcome;
-    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::observer::{recorder::Recorder, set_observer};
+    use crate::persistence::start::FfiStartOutcome;
     use crate::persistence::with_persistent_engine;
 
     let _serial = crate::test_globals::serial_global_state();

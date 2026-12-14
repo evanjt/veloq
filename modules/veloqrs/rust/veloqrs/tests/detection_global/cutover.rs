@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tempfile::TempDir;
 use tracematch::GpsPoint;
-use veloqrs::objects::observer::{EngineObserver, set_observer};
+use veloqrs::observer::{EngineObserver, set_observer};
 use veloqrs::persistence::cutover::CutoverOutcome;
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
 use veloqrs::persistence::sections::{DETECTION_PHASE_CUTOVER_OWED, DETECTOR_METHOD};
@@ -323,7 +323,7 @@ fn a_fresh_install_is_not_owed_a_cutover() {
     );
     assert_eq!(
         veloqrs::persistence::cutover::start_cutover(),
-        veloqrs::objects::FfiStartOutcome::NotOwed
+        veloqrs::persistence::start::FfiStartOutcome::NotOwed
     );
 }
 
@@ -341,7 +341,7 @@ fn elevation_owed_holds_the_native_cutover_start() {
 
     assert_eq!(
         veloqrs::persistence::cutover::start_cutover(),
-        veloqrs::objects::FfiStartOutcome::Held
+        veloqrs::persistence::start::FfiStartOutcome::Held
     );
     assert!(with_persistent_engine(|e| e.cutover_is_owed()).unwrap());
 }
@@ -383,11 +383,11 @@ fn a_decided_newest_slice_lets_the_native_cutover_start() {
         1
     );
 
-    veloqrs::objects::set_credentials_from_native("api_key", "k", "i1")
+    veloqrs::net::sync::set_credentials_from_native("api_key", "k", "i1")
         .expect("api_key is a known auth method");
     assert_eq!(
         veloqrs::persistence::cutover::start_cutover(),
-        veloqrs::objects::FfiStartOutcome::Started
+        veloqrs::persistence::start::FfiStartOutcome::Started
     );
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while veloqrs::persistence::cutover::cutover_running() {
@@ -432,7 +432,7 @@ fn a_start_while_a_run_holds_the_slot_is_busy() {
 
     assert_eq!(
         *answer.lock().unwrap(),
-        Some(veloqrs::objects::FfiStartOutcome::Busy)
+        Some(veloqrs::persistence::start::FfiStartOutcome::Busy)
     );
     assert!(matches!(outcome, CutoverOutcome::Completed(_)));
 }
@@ -450,7 +450,7 @@ fn unreadable_elevation_count_keeps_cutover_not_ready() {
 
     assert_eq!(
         veloqrs::persistence::cutover::start_cutover(),
-        veloqrs::objects::FfiStartOutcome::NotReady
+        veloqrs::persistence::start::FfiStartOutcome::NotReady
     );
     assert!(with_persistent_engine(|e| e.cutover_is_owed()).unwrap());
 }
@@ -1305,7 +1305,7 @@ fn a_completed_cutover_announces_the_settle_once_the_write_is_committed() {
     let recorder = SettleRecorder::new();
     set_observer(Some(recorder.clone()));
     let outcome = veloqrs::persistence::cutover::run_cutover().expect("cutover");
-    veloqrs::objects::observer::flush();
+    veloqrs::observer::flush();
     set_observer(None);
 
     assert!(matches!(outcome, CutoverOutcome::Completed(_)));
@@ -1332,7 +1332,7 @@ fn a_run_that_is_not_owed_announces_nothing() {
     let recorder = SettleRecorder::new();
     set_observer(Some(recorder.clone()));
     let outcome = veloqrs::persistence::cutover::run_cutover().expect("second run");
-    veloqrs::objects::observer::flush();
+    veloqrs::observer::flush();
     set_observer(None);
 
     assert_eq!(outcome, CutoverOutcome::NotOwed);
@@ -1354,7 +1354,7 @@ fn a_failed_cutover_announces_the_settle() {
     let recorder = SettleRecorder::new();
     set_observer(Some(recorder.clone()));
     let result = veloqrs::persistence::cutover::run_cutover();
-    veloqrs::objects::observer::flush();
+    veloqrs::observer::flush();
     set_observer(None);
 
     assert!(result.is_err(), "the archive was supposed to be refused");

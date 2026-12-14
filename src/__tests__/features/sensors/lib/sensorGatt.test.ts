@@ -153,6 +153,19 @@ describe('createCrankCadenceCalculator', () => {
     expect(calc.update({ cumulativeRevs: 103, eventTime1024: 2048 }, 6500)).toBe(0);
   });
 
+  it('returns null for the first event after a coast, then resumes', () => {
+    const calc = createCrankCadenceCalculator({ zeroAfterMs: 3000 });
+    calc.update({ cumulativeRevs: 100, eventTime1024: 0 }, 1000);
+    calc.update({ cumulativeRevs: 103, eventTime1024: 2048 }, 3000);
+    expect(calc.update({ cumulativeRevs: 103, eventTime1024: 2048 }, 7000)).toBe(0);
+    // One rev across a 10.5 s gap would read about 6 rpm
+    expect(calc.update({ cumulativeRevs: 104, eventTime1024: 2048 + 10_752 }, 17_500)).toBeNull();
+    // 2 revs in 2 s from the re-primed sample → 60 rpm
+    expect(calc.update({ cumulativeRevs: 106, eventTime1024: 2048 + 10_752 + 2048 }, 19_500)).toBe(
+      60
+    );
+  });
+
   vaultIt('rejects implausible cadence', () => {
     const calc = createCrankCadenceCalculator();
     calc.update({ cumulativeRevs: 0, eventTime1024: 0 }, 1000);

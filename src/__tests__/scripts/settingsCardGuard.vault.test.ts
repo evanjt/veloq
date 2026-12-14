@@ -5,10 +5,10 @@
  * Expected behaviour: a bare `<Card` outside `SettingsCard.tsx` and `whatsNew/` fails and is
  * named; `<SettingsCard>` passes. A file below its baseline fails too, so the count only falls.
  */
-import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const REPO = path.resolve(__dirname, '../../..');
 const GUARD = path.join(REPO, 'scripts/lint-settings-cards.mjs');
@@ -26,15 +26,7 @@ function treeWith(files: Record<string, string>) {
 function runGuard(root: string, baseline: Record<string, number>) {
   const baselineFile = path.join(root, 'baseline.json');
   fs.writeFileSync(baselineFile, JSON.stringify(baseline));
-  try {
-    const stdout = execFileSync('node', [GUARD, '--root', root, '--baseline', baselineFile], {
-      encoding: 'utf8',
-    });
-    return { status: 0, output: stdout };
-  } catch (error) {
-    const e = error as { status: number; stdout: string; stderr: string };
-    return { status: e.status, output: `${e.stdout}${e.stderr}` };
-  }
+  return runScript(GUARD, ['--root', root, '--baseline', baselineFile]);
 }
 
 const DIR = 'src/features/settings/components';

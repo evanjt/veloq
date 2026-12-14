@@ -757,14 +757,14 @@ const DECEMBER: i64 = 1_701_777_600;
 
 /// Two files for one ride, each holding a field the other lacks.
 fn two_complementary_files() -> (Vec<u8>, Vec<u8>) {
-    let mut indoor = crate::fit_synthetic::indoor_ride();
-    indoor.thresholds = Some(crate::fit_synthetic::Thresholds {
+    let mut indoor = crate::fit::synthetic::indoor_ride();
+    indoor.thresholds = Some(crate::fit::synthetic::Thresholds {
         ftp: Some(250),
         ..Default::default()
     });
     (
         indoor.to_fit(),
-        crate::fit_synthetic::outdoor_ride().to_fit(),
+        crate::fit::synthetic::outdoor_ride().to_fit(),
     )
 }
 

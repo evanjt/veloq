@@ -27,13 +27,11 @@ fn recording(id: &str) -> FfiRecordingEntry {
         retry_count: 3,
         last_attempt_at: Some(1_700_000_200_000.0),
         last_error: Some("offline".to_string()),
-        intervals_activity_id: None,
         engine_activity_id: None,
-        engine_reconciled: false,
         athlete_id: Some("athlete-1".to_string()),
         notes: Some("Cold start, legs heavy".to_string()),
         rpe: Some(7),
-        rpe_sent: false,
+        uploads: Vec::new(),
     }
 }
 
@@ -113,7 +111,7 @@ fn a_restore_with_no_ride_waits_and_places_when_the_ride_arrives() {
     let source = engine(&dir, "source.db");
     let mut uploaded = recording("rec-1");
     uploaded.upload_status = "uploaded".to_string();
-    uploaded.intervals_activity_id = Some("i777".to_string());
+    uploaded = uploaded.landed("i777", false);
     source.insert_recording(&uploaded).unwrap();
     let json = backup_of(&source);
 
@@ -209,7 +207,7 @@ fn an_uploaded_recording_whose_file_is_gone_restores_uploaded_and_not_owed() {
     let source = engine(&dir, "source.db");
     let mut uploaded = recording("rec-1");
     uploaded.upload_status = "uploaded".to_string();
-    uploaded.intervals_activity_id = Some("i777".to_string());
+    uploaded = uploaded.landed("i777", false);
     source.insert_recording(&uploaded).unwrap();
     let json = backup_of(&source);
 
@@ -248,7 +246,7 @@ fn an_older_backups_upload_columns_restore_as_the_intervals_upload() {
     let source = engine(&dir, "source.db");
     let mut uploaded = recording("rec-1");
     uploaded.upload_status = "uploaded".to_string();
-    uploaded.intervals_activity_id = Some("i777".to_string());
+    uploaded = uploaded.landed("i777", false);
     source.insert_recording(&uploaded).unwrap();
     let mut payload: serde_json::Value = serde_json::from_str(&backup_of(&source)).unwrap();
     for entry in payload["entries"].as_array_mut().unwrap() {
@@ -276,8 +274,8 @@ fn an_older_backups_upload_columns_restore_as_the_intervals_upload() {
 
     let row = target.get_recording("rec-1").unwrap().unwrap();
     assert_eq!(row.upload_status, "uploaded");
-    assert_eq!(row.intervals_activity_id.as_deref(), Some("i777"));
-    assert!(row.engine_reconciled);
+    assert_eq!(row.intervals_ref(), Some("i777"));
+    assert!(row.linked());
     let uploads = crate::persistence::ride_uploads::of_ride(&target.db, "i777").unwrap();
     assert_eq!(uploads.len(), 1);
     assert_eq!(uploads[0].target, "intervals");

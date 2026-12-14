@@ -424,6 +424,20 @@ interface NativeModuleInterface {
     method: Uint8Array,
     secret: Uint8Array,
   ): bigint;
+  ubrn_uniffi_veloqrs_fn_func_weight_in_display_unit(
+    kg: number,
+    isMetric: number,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): number;
+  ubrn_uniffi_veloqrs_fn_func_weight_to_kilograms(
+    entered: number,
+    isMetric: number,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): number;
+  ubrn_uniffi_veloqrs_fn_func_weight_unit_symbol(
+    isMetric: number,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_func_wellness_object_name(
     seal: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
@@ -1752,6 +1766,12 @@ interface NativeModuleInterface {
     json: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_backup_scope(
+    uniffiSelf: bigint,
+    scope: Uint8Array,
+    on: number,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_notification_templates(
     uniffiSelf: bigint,
     locale: Uint8Array,
@@ -2279,7 +2299,6 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     routeWord: Uint8Array,
     sectionWord: Uint8Array,
-    athleteId: Uint8Array,
     heatmapTilesPath: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
@@ -2445,6 +2464,9 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_func_take_fetch_and_store_result(): number;
   ubrn_uniffi_veloqrs_checksum_func_take_quarantine_report(): number;
   ubrn_uniffi_veloqrs_checksum_func_validate_credentials(): number;
+  ubrn_uniffi_veloqrs_checksum_func_weight_in_display_unit(): number;
+  ubrn_uniffi_veloqrs_checksum_func_weight_to_kilograms(): number;
+  ubrn_uniffi_veloqrs_checksum_func_weight_unit_symbol(): number;
   ubrn_uniffi_veloqrs_checksum_func_wellness_object_name(): number;
   ubrn_uniffi_veloqrs_checksum_func_wrap_backup_key(): number;
   ubrn_uniffi_veloqrs_checksum_constructor_activitymanager_new(): number;
@@ -2707,6 +2729,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_reset_screen_layout(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_screen_layout(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_athlete_profile(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_backup_scope(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_notification_templates(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_profile_field(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_purpose(): number;

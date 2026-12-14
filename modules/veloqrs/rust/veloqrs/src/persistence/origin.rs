@@ -196,13 +196,10 @@ pub fn provenance_of(key: &str) -> ActivityProvenance {
 }
 
 /// The provenance of the activity stored under `key`, read from the sources
-/// the ride is known by. A Garmin original or a file linked into a synced
-/// row makes it read as that source, though its key names another.
+/// the ride is known by. The holders are asked first, so a Garmin original or
+/// a file linked into a row makes it read as that source whatever key the row
+/// was stored under. The key decides only a row no holder names.
 pub fn provenance_in(conn: &rusqlite::Connection, key: &str) -> ActivityProvenance {
-    let own = provenance_of(key);
-    if own != ActivityProvenance::Intervals {
-        return own;
-    }
     let held = |kind: &str| {
         conn.prepare_cached("SELECT 1 FROM ride_sources WHERE activity_id = ?1 AND kind = ?2")
             .and_then(|mut q| q.exists(rusqlite::params![key, kind]))
@@ -213,34 +210,23 @@ pub fn provenance_in(conn: &rusqlite::Connection, key: &str) -> ActivityProvenan
     } else if held(super::ride_sources::FILE) {
         ActivityProvenance::FileOnPhone
     } else {
-        ActivityProvenance::Intervals
+        provenance_of(key)
     }
 }
 
 /// The kind of source a key's activity came from, as the library status
 /// reads it. A demo key is classed with intervals.icu, as the demo corpora
-/// stand in for an account.
-pub fn library_source_of(key: &str) -> crate::FfiLibrarySource {
+/// stand in for an account. A file-keyed row reads from its holders through
+/// [`provenance_in`], so a Garmin original linked into it counts as Garmin.
+pub fn library_source_of(conn: &rusqlite::Connection, key: &str) -> crate::FfiLibrarySource {
     match origin_of(key) {
         ActivityOrigin::Intervals | ActivityOrigin::Demo => crate::FfiLibrarySource::Intervals,
         ActivityOrigin::Device => crate::FfiLibrarySource::Recording,
-        ActivityOrigin::Source => match provenance_of(key) {
+        ActivityOrigin::Source => match provenance_in(conn, key) {
             ActivityProvenance::GarminOnPhone => crate::FfiLibrarySource::Garmin,
             _ => crate::FfiLibrarySource::File,
         },
     }
-}
-
-/// The half-open key range of the keys that start with `prefix`, as the lower
-/// and upper bound a text comparison takes: `key >= lower AND key < upper`
-/// holds for exactly the keys under the prefix. The prefixes this namespace
-/// mints are ASCII and end in a character with a successor.
-pub(crate) fn prefix_range(prefix: &str) -> (String, String) {
-    let mut upper = prefix.to_string();
-    if let Some(last) = upper.pop() {
-        upper.push(char::from_u32(u32::from(last) + 1).unwrap_or(last));
-    }
-    (prefix.to_string(), upper)
 }
 
 /// Whether intervals.icu can know an activity by this key. A device-minted
@@ -257,28 +243,6 @@ pub fn ingest_intervals_id(key: &str) -> Option<&str> {
     (!origin_of(key).minted_here()).then_some(key)
 }
 
-/// The id a URL upstream may name for `key`, given the id stored for it. A
-/// stored id wins whatever the origin. With none stored, a key minted here
-/// names nothing upstream and every other key is its own id.
-pub fn intervals_upstream(key: &str, stored: Option<String>) -> Option<String> {
-    match stored {
-        Some(id) => Some(id),
-        None if origin_of(key).minted_here() => None,
-        None => Some(key.to_string()),
-    }
-}
-
-/// The SQL form of [`intervals_upstream`] over a row `m` keyed by
-/// `activity_id`, for the reads that cannot call the function. The predicate holds when the
-/// row has a key that is not minted here, or when an upload stored an id for
-/// it, which is an `'intervals'` row in `ride_sources`. A minted key with neither names nothing
-/// upstream, so no download or count may treat it as owed.
-pub(crate) const NAMED_UPSTREAM_SQL: &str = "(
-    (m.activity_id NOT LIKE 'local-%' AND m.activity_id NOT LIKE 'src-%')
-    OR EXISTS (SELECT 1 FROM ride_sources rs
-               WHERE rs.activity_id = m.activity_id AND rs.kind = 'intervals')
-)";
-
 /// The rides the library holds that intervals.icu does not: a file imported
 /// here, a Garmin original, and a recording no upload has named, each in key
 /// order. A sync gives none of them back, so a backup that carries no ride
@@ -287,21 +251,12 @@ pub(crate) const NAMED_UPSTREAM_SQL: &str = "(
 pub fn rides_intervals_does_not_hold(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<String>> {
     conn.prepare_cached(&format!(
         "SELECT m.activity_id FROM activity_bodies m
-         WHERE NOT {NAMED_UPSTREAM_SQL}
-         ORDER BY m.activity_id"
+         WHERE NOT {}
+         ORDER BY m.activity_id",
+        crate::persistence::ride_sources::NAMED_UPSTREAM_SQL
     ))?
     .query_map([], |row| row.get(0))?
     .collect()
-}
-
-/// The id a fetch names `key` by: the stored id, else the key.
-///
-/// Reached only through queues whose SQL already leaves out a key minted
-/// here that no upload has named, and from push, whose key is the server's
-/// own id from a webhook. So the key fallback serves the rows an older build
-/// stored and a lookup made while the engine was closed.
-pub fn upstream_or_key<'a>(key: &'a str, stored: Option<&'a str>) -> &'a str {
-    stored.unwrap_or(key)
 }
 
 #[cfg(test)]
@@ -322,84 +277,41 @@ mod tests {
 
     struct Case {
         key: &'static str,
-        stored: Option<&'static str>,
         origin: ActivityOrigin,
         ingest: Option<&'static str>,
-        upstream: Option<&'static str>,
-        or_key: &'static str,
     }
 
-    const CASES: [Case; 7] = [
+    const CASES: [Case; 4] = [
         Case {
             key: "i123",
-            stored: None,
             origin: ActivityOrigin::Intervals,
             ingest: Some("i123"),
-            upstream: Some("i123"),
-            or_key: "i123",
         },
         Case {
             key: "local-ab",
-            stored: None,
             origin: ActivityOrigin::Device,
             ingest: None,
-            upstream: None,
-            or_key: "local-ab",
-        },
-        Case {
-            key: "local-ab",
-            stored: Some("i9"),
-            origin: ActivityOrigin::Device,
-            ingest: None,
-            upstream: Some("i9"),
-            or_key: "i9",
         },
         Case {
             key: "demo-x",
-            stored: Some("demo-x"),
             origin: ActivityOrigin::Demo,
             ingest: Some("demo-x"),
-            upstream: Some("demo-x"),
-            or_key: "demo-x",
-        },
-        Case {
-            key: "demo-x",
-            stored: None,
-            origin: ActivityOrigin::Demo,
-            ingest: Some("demo-x"),
-            upstream: Some("demo-x"),
-            or_key: "demo-x",
         },
         Case {
             key: "src-file-a",
-            stored: None,
             origin: ActivityOrigin::Source,
             ingest: None,
-            upstream: None,
-            or_key: "src-file-a",
-        },
-        Case {
-            key: "src-file-a",
-            stored: Some("i7"),
-            origin: ActivityOrigin::Source,
-            ingest: None,
-            upstream: Some("i7"),
-            or_key: "i7",
         },
     ];
 
+    /// Expected behaviour: a key outside the device and file namespaces is its
+    /// own upstream id when it is ingested, and a key this library minted has
+    /// none until an upload names it.
     #[test]
-    fn a_seeded_key_keeps_the_upstream_id_it_was_stored_with() {
+    fn a_key_is_its_own_upstream_id_unless_this_library_minted_it() {
         for case in &CASES {
-            let at = format!("{} stored {:?}", case.key, case.stored);
-            assert_eq!(origin_of(case.key), case.origin, "{at}");
-            assert_eq!(ingest_intervals_id(case.key), case.ingest, "{at}");
-            assert_eq!(
-                intervals_upstream(case.key, case.stored.map(str::to_string)).as_deref(),
-                case.upstream,
-                "{at}"
-            );
-            assert_eq!(upstream_or_key(case.key, case.stored), case.or_key, "{at}");
+            assert_eq!(origin_of(case.key), case.origin, "{}", case.key);
+            assert_eq!(ingest_intervals_id(case.key), case.ingest, "{}", case.key);
         }
     }
 
@@ -480,6 +392,17 @@ mod tests {
         assert_eq!(provenance_in(db, "i9"), ActivityProvenance::GarminOnPhone);
         super::super::ride_sources::record(db, "i8", "file", "", "abc", 2).unwrap();
         assert_eq!(provenance_in(db, "i8"), ActivityProvenance::FileOnPhone);
+
+        let file_row = file_source_key(b"abc");
+        assert_eq!(
+            provenance_in(db, &file_row),
+            ActivityProvenance::FileOnPhone
+        );
+        super::super::ride_sources::record(db, &file_row, "garmin", "", "556", 3).unwrap();
+        assert_eq!(
+            provenance_in(db, &file_row),
+            ActivityProvenance::GarminOnPhone
+        );
     }
 
     #[test]

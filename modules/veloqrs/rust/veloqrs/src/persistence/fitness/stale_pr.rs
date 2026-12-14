@@ -173,11 +173,7 @@ pub(crate) fn opportunities(
 
             let pace_text = |speed: f64, is_metric: bool| {
                 (gain.metric == "pace").then(|| {
-                    crate::widget_snapshot::format_sport_pace(
-                        speed,
-                        gain.unit == "/100m",
-                        is_metric,
-                    )
+                    crate::units::format_sport_pace(speed, gain.unit == "/100m", is_metric)
                 })
             };
             out.push(crate::FfiStalePrOpportunity {
@@ -252,9 +248,8 @@ pub(crate) fn with_record_detail(
                 .filter(positive);
             let is_swim = o.unit == "/100m";
             let text = |is_metric: bool| {
-                o.pr_speed.map(|speed| {
-                    crate::widget_snapshot::format_sport_pace(speed, is_swim, is_metric)
-                })
+                o.pr_speed
+                    .map(|speed| crate::units::format_sport_pace(speed, is_swim, is_metric))
             };
             o.pr_speed_metric_text = text(true);
             o.pr_speed_imperial_text = text(false);

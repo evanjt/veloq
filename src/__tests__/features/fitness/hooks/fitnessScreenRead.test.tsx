@@ -93,6 +93,7 @@ function screenRead(
     loadDots: [] as unknown[],
     countedImports: 0,
     uncountedImports: 0,
+    figuresWithheld: false,
     ...noCalendarParts(),
   };
 }
@@ -377,10 +378,12 @@ describe('the imports the figures hold and leave out', () => {
       ...screenRead(),
       countedImports: 2,
       uncountedImports: 3,
+      figuresWithheld: true,
     }));
     const { result } = await renderHook(useFitnessScreenRead);
     expect(result.current.countedImports).toBe(2);
     expect(result.current.uncountedImports).toBe(3);
+    expect(result.current.figuresWithheld).toBe(true);
 
     engine.getFitnessScreenData.mockImplementation(() => {
       throw new Error('engine closed');

@@ -490,10 +490,10 @@ fn hrv_verdict(
 
     // Higher HRV is the better direction, so a rise is up.
     let moved = |older: &[f64], newer: &[f64]| {
-        let older_mean = crate::signal::mean(older)?;
-        let change = crate::trend::mean_shift(older, newer)?;
+        let older_mean = crate::stats::signal::mean(older)?;
+        let change = crate::stats::trend::mean_shift(older, newer)?;
         let floor = (HRV_TREND_FLOOR * older_mean).max(HRV_WORTHWHILE_SPREADS * change.spread);
-        Some(crate::trend::classify_estimate(&change, floor))
+        Some(crate::stats::trend::classify_estimate(&change, floor))
     };
 
     let mid = halves_split(values.len());
@@ -722,7 +722,7 @@ pub(crate) mod pooled {
             avg,
             latest,
             data_points: values.len() as u32,
-            signal_delta: crate::signal::signal_delta(latest, avg, &values),
+            signal_delta: crate::stats::signal::signal_delta(latest, avg, &values),
             window_split: (reason == "halves")
                 .then(|| {
                     readings
@@ -750,7 +750,7 @@ pub(crate) mod pooled {
     /// moves too little day to day to read, so it looks back a week, and the
     /// rest look back a day. A metric with no row in its window gets no arrow,
     /// which is not the same as a flat move, and neither does one with fewer
-    /// than [`crate::claim::MIN_PRIOR_READINGS`] earlier readings in its
+    /// than [`crate::stats::claim::MIN_PRIOR_READINGS`] earlier readings in its
     /// evidence window: a week before the day, a fortnight for weight.
     pub(crate) fn summary(conn: &Connection) -> crate::FfiWellnessSummary {
         let as_percent = super::reads_form_as_percent(conn);
@@ -872,7 +872,7 @@ pub(crate) mod pooled {
             .filter(|r| r.date.as_str() < latest && r.date >= oldest && field(r).is_some())
             .count();
         Some(crate::FfiClaimBasis {
-            baseline: crate::claim::EARLIER_READING.to_string(),
+            baseline: crate::stats::claim::EARLIER_READING.to_string(),
             population: population as u32,
         })
     }
@@ -885,10 +885,10 @@ pub(crate) mod pooled {
         baseline: Option<f64>,
         basis: Option<&crate::FfiClaimBasis>,
     ) -> Option<String> {
-        if !crate::claim::holds(basis) {
+        if !crate::stats::claim::holds(basis) {
             return None;
         }
-        crate::trend_table::glyph(name, current, baseline)
+        crate::stats::trend_table::glyph(name, current, baseline)
     }
 
     /// Fitness and fatigue, as the newest day in the window has them with the
@@ -1090,12 +1090,12 @@ pub(crate) mod pooled {
             Ok((false, Some(first))) if newest < first.as_str() => {
                 let answered = crate::persistence::settings::setting_from(
                     conn,
-                    crate::objects::sync::WELLNESS_ANSWERED_KEY,
+                    crate::net::sync::WELLNESS_ANSWERED_KEY,
                 )
                 .ok()
                 .flatten();
                 if answered.is_some_and(|run| {
-                    crate::objects::sync::answered_wellness_covers(&run, oldest, newest)
+                    crate::net::sync::answered_wellness_covers(&run, oldest, newest)
                 }) {
                     crate::RangeCoverage::Empty
                 } else {
@@ -1190,7 +1190,13 @@ pub(crate) mod pooled {
     /// intervals.icu does not serve, so a day it has not served yet still
     /// counts a ride on that day.
     fn daily_window(conn: &Connection, days: u32, today: &str) -> SqlResult<Vec<WellnessRow>> {
-        let rows = stored_window_to(conn, days, today)?;
+        let show = use_computed_figures(conn);
+        let mut rows = stored_window_to(conn, days, today)?;
+        // Veloq's fold comes off before the fill, or a later day with no
+        // figures of its own would carry it forward.
+        for (row, source) in &mut rows {
+            hide_veloq_fold(show, source, &mut row.ctl, &mut row.atl, &mut row.ramp_rate);
+        }
         let Some(first) = rows.first().map(|(r, _)| r.date.clone()) else {
             return Ok(Vec::new());
         };
@@ -1579,7 +1585,7 @@ mod tests {
 
         engine
             .set_setting(
-                crate::objects::sync::WELLNESS_ANSWERED_KEY,
+                crate::net::sync::WELLNESS_ANSWERED_KEY,
                 "i1|2025-12-01|2026-04-01",
             )
             .expect("answered run");

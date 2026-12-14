@@ -42,7 +42,6 @@ export interface EngineBalancePair {
 export type { StrengthPeriod } from './periods';
 
 interface StrengthProgressPoint {
-  label: string;
   startTs: number;
   endTs: number;
   weightedSets: number;
@@ -119,11 +118,11 @@ interface MuscleExercises {
 
 /**
  * Everything the strength tab draws, from one engine read. The weeks are the
- * reader's own: the engine ranks them, and the labels are translated here.
+ * reader's own: the engine ranks them.
  */
 export interface StrengthScreenData {
   summary: StrengthSummary;
-  weeks: { label: string; startTs: number; endTs: number }[];
+  weeks: { startTs: number; endTs: number }[];
   weekly: StrengthSummary[];
   progressions: StrengthProgressionRecord[];
   exercises: MuscleExercises[];

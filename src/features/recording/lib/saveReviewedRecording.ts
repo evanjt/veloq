@@ -250,7 +250,7 @@ export async function saveReviewedRecording(
         notes,
         rpe: rpe ?? undefined,
         uploadStatus: uploadable ? 'pending' : 'localOnly',
-        athleteId: owner,
+        ownerId: owner,
       });
       if (entry) await settleSaved(false);
       if (!stillCurrent()) {
@@ -332,7 +332,7 @@ export async function saveReviewedRecording(
         notes,
         rpe: rpe ?? undefined,
         uploadStatus: uploadable ? 'pending' : 'localOnly',
-        athleteId: owner,
+        ownerId: owner,
       });
       if (entry) await settleSaved(true);
       if (!stillCurrent()) {

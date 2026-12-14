@@ -9,6 +9,7 @@ import { SectionRow } from '@/features/routes/components/SectionRow';
 import { colors, darkColors } from '@/theme';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { initialiseI18n } from '@/i18n';
+import { contrastRatio } from '@/__tests__/__shared__/contrast';
 
 jest.mock('@/shared/app', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/app', [
@@ -63,21 +64,6 @@ jest.mock('@/shared/app/navigation', () =>
 );
 
 let mockDark = false;
-
-function channels(hex: string): number[] {
-  return [1, 3, 5]
-    .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-}
-
-function contrastRatio(a: string, b: string): number {
-  const luminance = (hex: string) => {
-    const [r, g, bl] = channels(hex);
-    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-  };
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
 
 const OPAQUE = /^#[0-9A-Fa-f]{6}$/;
 

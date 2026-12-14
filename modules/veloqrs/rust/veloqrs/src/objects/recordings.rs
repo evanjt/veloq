@@ -193,7 +193,7 @@ impl RecordingManager {
     /// The FIT file of a recorded activity, written from the streams and laps
     /// the recording store holds. Nothing is stored: the caller writes the
     /// bytes under the recording's file name.
-    fn write_recording_fit(&self, recording: crate::fit_recording::FfiRecordingFit) -> Vec<u8> {
+    fn write_recording_fit(&self, recording: crate::fit::recording::FfiRecordingFit) -> Vec<u8> {
         recording.to_fit()
     }
 
@@ -202,7 +202,7 @@ impl RecordingManager {
     /// that carries only its two ends.
     fn recording_window(
         &self,
-        streams: crate::fit_recording::FfiRecordingStreams,
+        streams: crate::fit::recording::FfiRecordingStreams,
     ) -> Arc<RecordingWindow> {
         Arc::new(RecordingWindow {
             windows: crate::fit::recording_window::StreamWindows::new(&streams),

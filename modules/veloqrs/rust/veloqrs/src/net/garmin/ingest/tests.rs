@@ -1,5 +1,5 @@
 use super::*;
-use crate::fit_synthetic::{indoor_ride, outdoor_ride};
+use crate::fit::synthetic::{indoor_ride, outdoor_ride};
 use crate::persistence::origin::{ActivityOrigin, origin_of};
 use crate::persistence::originals::{original_of, originals_bytes};
 use serde_json::json;
@@ -332,10 +332,10 @@ fn a_multisport_original_is_typed_other_with_every_leg_totalled() {
     let mut file = outdoor_ride();
     file.sport = 5;
     file.totals.distance = Some(1500.0);
-    file.legs = vec![crate::fit_synthetic::Leg {
+    file.legs = vec![crate::fit::synthetic::Leg {
         sport: 1,
         sub_sport: 0,
-        totals: crate::fit_synthetic::SessionTotals {
+        totals: crate::fit::synthetic::SessionTotals {
             distance: Some(10_000.0),
             ..Default::default()
         },
@@ -373,8 +373,8 @@ fn holds(haystack: &[u8], needle: &str) -> bool {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn neither_the_key_nor_the_token_reaches_a_file_or_a_failure_text() {
-    use crate::governor::{Governor, NoopPolicy};
     use crate::net::garmin::GarminClient;
+    use crate::net::governor::{Governor, NoopPolicy};
     use base64::Engine as _;
     use httpmock::prelude::*;
     use std::sync::Arc;
@@ -425,7 +425,7 @@ fn neither_the_key_nor_the_token_reaches_a_file_or_a_failure_text() {
 
     let gov = Arc::new(Governor::new(1000, Box::new(NoopPolicy)));
     let client = GarminClient::with_governor(server.base_url(), KEY, gov);
-    let dispatch = crate::governor::Dispatch::from(crate::governor::Lane::Garmin);
+    let dispatch = crate::net::governor::Dispatch::from(crate::net::governor::Lane::Garmin);
     let listed =
         crate::runtime::block_on(client.list_activities("2026-03-01", "2026-03-31", dispatch))
             .unwrap();
@@ -517,7 +517,7 @@ fn each_refusal_to_store_an_original_says_why() {
 fn an_ingested_originals_thresholds_are_answered_for_its_sport_and_date() {
     let (_dir, mut engine) = engine();
     let mut ride = outdoor_ride();
-    ride.thresholds = Some(crate::fit_synthetic::Thresholds {
+    ride.thresholds = Some(crate::fit::synthetic::Thresholds {
         ftp: Some(251),
         threshold_hr: Some(177),
         ..Default::default()
@@ -606,7 +606,7 @@ fn a_ride_with_laps_stores_them_as_its_interval_body() {
     let mut ride = outdoor_ride();
     ride.laps = [0, 10, 20]
         .iter()
-        .map(|&start| crate::fit_synthetic::Lap {
+        .map(|&start| crate::fit::synthetic::Lap {
             start,
             elapsed_secs: 10.0,
             ..Default::default()
@@ -639,7 +639,7 @@ fn a_ride_with_laps_stores_them_as_its_interval_body() {
     assert!(read.intervals.is_empty());
 }
 
-fn device_ride(serial: u32) -> crate::fit_synthetic::Activity {
+fn device_ride(serial: u32) -> crate::fit::synthetic::Activity {
     let mut ride = outdoor_ride();
     ride.device = Some((1, 3_990));
     ride.serial = Some(serial);
@@ -668,7 +668,7 @@ fn a_garmin_original_of_an_imported_ride_links_to_the_file_row() {
     )
     .expect("imported");
     let mut from_garmin = device_ride(5);
-    from_garmin.laps = vec![crate::fit_synthetic::Lap {
+    from_garmin.laps = vec![crate::fit::synthetic::Lap {
         start: 0,
         elapsed_secs: 30.0,
         ..Default::default()

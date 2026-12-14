@@ -322,7 +322,10 @@ fn enrich_from_summary(
         .filter(|r| Some(r.direction.as_str()) == latest_direction)
         .map(|r| r.best_time)
         .collect();
-    let trend = Some(crate::trend::median_window_trend(&times, TREND_DEADBAND));
+    let trend = Some(crate::stats::trend::median_window_trend(
+        &times,
+        TREND_DEADBAND,
+    ));
 
     let name = summary
         .name
@@ -416,7 +419,7 @@ pub(crate) fn range_cutoff(time_range_days: u32, now_wall: i64) -> i64 {
 /// UTC, so every comparison with them starts from this and never from the true
 /// UTC instant.
 pub(crate) fn wall_now() -> i64 {
-    crate::widget_snapshot::Clock::now().now_wall_seconds
+    crate::clock::Clock::now().now_wall_seconds
 }
 
 /// The latest traversal date a section may have and still count as stale.
@@ -648,7 +651,7 @@ mod recency_decay_tests {
     }
 }
 
-/// Every trend on the wire is the same three-way verdict `crate::trend`
+/// Every trend on the wire is the same three-way verdict `crate::stats::trend`
 /// produces: -1 declining, 0 stable, 1 improving, and absent when there is not
 /// enough history to say. A label built here would be a fifth encoding of it.
 #[cfg(test)]
@@ -1063,7 +1066,7 @@ mod workout_trend_encoding_tests {
         unnamed.name = None;
         let fallback = enrich_from_summary(unnamed, perf(), NOW);
 
-        let mut rs = ranked(crate::trend::median_window_trend(
+        let mut rs = ranked(crate::stats::trend::median_window_trend(
             &times,
             super::TREND_DEADBAND,
         ));
@@ -1601,7 +1604,7 @@ pub(crate) mod pooled {
             },
             best_date,
             median_recent_secs,
-            trend: crate::trend::median_window_trend(&dir_times, TREND_DEADBAND),
+            trend: crate::stats::trend::median_window_trend(&dir_times, TREND_DEADBAND),
         }
     }
 
@@ -2219,7 +2222,9 @@ pub(crate) mod pooled {
         now: i64,
     ) {
         let (id, sport, count, last_date, trend) = row;
-        if selected_sport.is_some_and(|selected| selected != sport) {
+        if selected_sport
+            .is_some_and(|selected| !crate::sport::family_of(selected).contains(&sport.as_str()))
+        {
             return;
         }
         let days = crate::calendar_days_between(last_date, now);

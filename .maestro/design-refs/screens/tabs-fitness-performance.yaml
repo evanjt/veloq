@@ -1,0 +1,11 @@
+# One design reference screen, run on its own so a hang names it.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../../helpers/capture-design-ref.yaml
+    env:
+      LINK: "veloq://fitness?tab=performance"
+      TARGET: "fitness-performance-curve"
+      READY: "fitness-performance-curve"
+      NAME: "tabs-fitness-performance"
+      PAGES: "1"

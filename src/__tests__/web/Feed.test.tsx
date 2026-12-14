@@ -1,5 +1,5 @@
 import { act, create, type ReactTestRenderer, type ReactTestInstance } from 'react-test-renderer';
-import { FEED_PAGE_SIZE } from '../../../web/connect/link';
+import { FEED_PAGE_SIZE } from '../../../web/connect/feedReads';
 import { FeedPage } from '../../../web/connect/pages/Feed';
 import { parse } from '../../../web/connect/router';
 import type { Session, Snapshot } from '../../../web/connect/session';

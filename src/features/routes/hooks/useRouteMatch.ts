@@ -6,7 +6,7 @@
 import { useMemo } from 'react';
 import type { RouteGroup as NativeRouteGroup } from 'veloqrs';
 import type { RouteGroup } from '@/types';
-import { toActivityType } from '@/types';
+import { toRouteGroup } from '../lib/buildRouteGroup';
 
 interface UseRouteMatchResult {
   /** The route group this activity belongs to */
@@ -26,17 +26,7 @@ export function useRouteMatch(
     const routeGroup = groups.find((g) => g.activityIds.includes(activityId));
     if (!routeGroup) return NO_MATCH;
 
-    // The engine hands every group the name it is shown under, the athlete's
-    // own or its number in the current language.
-    const typedGroup: RouteGroup = {
-      id: routeGroup.groupId,
-      name: routeGroup.customName ?? '',
-      type: toActivityType(undefined),
-      activityIds: routeGroup.activityIds,
-      activityCount: routeGroup.activityIds.length,
-      firstDate: '', // Not available from engine
-      lastDate: '', // Not available from engine
-    };
+    const typedGroup: RouteGroup = toRouteGroup(routeGroup);
 
     return { routeGroup: typedGroup };
   }, [activityId, groups]);

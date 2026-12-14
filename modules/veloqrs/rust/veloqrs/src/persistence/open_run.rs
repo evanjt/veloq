@@ -10,8 +10,8 @@
 //! detector cutover: a start verdict, a progress read polled on a timer, and a
 //! terminal state that names how the open ended.
 
-use crate::objects::init::FfiInitOutcome;
-use crate::objects::start::FfiStartOutcome;
+use crate::persistence::init::FfiInitOutcome;
+use crate::persistence::start::FfiStartOutcome;
 use crate::poison::Recover;
 use std::sync::Mutex;
 

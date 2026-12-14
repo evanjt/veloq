@@ -208,35 +208,31 @@ describe('launchIdentity.engineInitRetryCancels', () => {
 
 describe('launchIdentity.launchIdentityGate', () => {
   /**
-   * Scenario: athlete A's library is on the device and athlete B signs in.
+   * Scenario: a library is on the device and an athlete signs in.
    *
-   * Expected behaviour: launch proceeds with A's library kept, with no question
-   * and no wipe. Only leftover demo fixtures are cleared first.
+   * Expected behaviour: launch proceeds with the library kept, with no
+   * question and no wipe, whichever accounts it holds. Only leftover demo
+   * fixtures, read from the demo marker, are cleared first.
    */
 
   describe('launchIdentityAction', () => {
-    it('proceeds when the library belongs to the athlete signing in', () => {
-      expect(launchIdentityAction('a', 'a')).toBe('proceed');
+    it('proceeds without a wipe or a question over a real library', () => {
+      expect(launchIdentityAction(false, 'i2')).toBe('proceed');
+      expect(launchIdentityAction(false, 'garmin:8841')).toBe('proceed');
     });
 
-    it('proceeds when nothing on disk is named, so there is no mismatch to find', () => {
-      expect(launchIdentityAction(null, 'a')).toBe('proceed');
+    it('proceeds when no credentials name an athlete', () => {
+      expect(launchIdentityAction(true, null)).toBe('proceed');
+      expect(launchIdentityAction(false, null)).toBe('proceed');
     });
 
-    it('proceeds when no credentials name an athlete to compare against', () => {
-      expect(launchIdentityAction('a', null)).toBe('proceed');
-    });
-
-    it('proceeds without a wipe or a question when another athlete signed in over a library', () => {
-      expect(launchIdentityAction('i1', 'i2')).toBe('proceed');
-    });
-
-    it('proceeds when a Garmin library meets an intervals.icu athlete', () => {
-      expect(launchIdentityAction('garmin:8841', 'i2')).toBe('proceed');
+    it('keeps the demo fixtures for demo mode', () => {
+      expect(launchIdentityAction(true, 'demo')).toBe('proceed');
     });
 
     it('clears leftover demo fixtures before a real athlete proceeds', () => {
-      expect(launchIdentityAction('demo', 'i2')).toBe('wipe-then-proceed');
+      expect(launchIdentityAction(true, 'i2')).toBe('wipe-then-proceed');
+      expect(launchIdentityAction(true, 'garmin:8841')).toBe('wipe-then-proceed');
     });
   });
 

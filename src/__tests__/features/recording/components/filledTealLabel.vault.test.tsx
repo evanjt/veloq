@@ -17,25 +17,11 @@ import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { GrantAccessButton } from '@/features/recording/components/GrantAccessButton';
 import { SaveErrorBanner } from '@/features/recording/components/SaveErrorBanner';
 import { colors } from '@/theme';
+import { contrastRatio } from '@/__tests__/__shared__/contrast';
 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('@/shared/ui/useAnnounceOnAppear', () => ({ useAnnounceOnAppear: () => {} }));
-
-function channels(hex: string): number[] {
-  return [1, 3, 5]
-    .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-}
-
-function contrastRatio(a: string, b: string): number {
-  const luminance = (hex: string) => {
-    const [r, g, bl] = channels(hex);
-    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-  };
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
 
 /** The colour a style prop resolves to once the array is flattened. */
 function flattened(style: unknown): Record<string, unknown> {

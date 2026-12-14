@@ -23,7 +23,7 @@ use crate::persistence::schema_info;
 use rusqlite::{OptionalExtension, Result as SqlResult, params};
 
 use super::PersistentEngine;
-use crate::objects::start::FfiStartOutcome;
+use crate::persistence::start::FfiStartOutcome;
 
 /// `schema_info` key holding the lease generation this install is on.
 pub const LEASE_GENERATION_KEY: &str = "lease_generation";
@@ -222,10 +222,7 @@ impl PersistentEngine {
         // wrote after would hold a snapshot another connection's commit can
         // make stale, which SQLite refuses at once without consulting the
         // busy timeout, and the start that asked would be refused for good.
-        let tx = rusqlite::Transaction::new_unchecked(
-            &self.db,
-            rusqlite::TransactionBehavior::Immediate,
-        )?;
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
 
         let existing: Option<(u32, Option<i64>, i64)> = tx
             .query_row(

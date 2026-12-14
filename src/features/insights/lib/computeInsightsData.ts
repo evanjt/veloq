@@ -14,7 +14,7 @@ import { fitness, type InsightsData } from 'veloqrs';
 import type { Insight } from '../types';
 import { buildInsightsParams } from './insightsParams';
 import {
-  computeInsightsFromData as computeFromBundle,
+  computeInsightsWithEnv as computeFromBundle,
   consolidateInsights as consolidateWithLog,
   type InsightsComputation,
 } from './insightsPipeline';

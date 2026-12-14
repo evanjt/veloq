@@ -77,7 +77,7 @@ pub struct Live;
 
 impl OriginalSource for Live {
     fn original(&self, garmin_id: i64) -> Result<Option<Vec<u8>>, String> {
-        let client = crate::objects::garmin_key::GARMIN_KEY
+        let client = crate::net::garmin_key::GARMIN_KEY
             .client()
             .ok_or_else(|| "no Garmin key is connected".to_string())?;
         crate::runtime::block_on(async move {

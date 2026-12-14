@@ -6,7 +6,7 @@
 import { useTranslation } from 'react-i18next';
 
 import { CompareAdd } from '../CompareAdd';
-import { feedPageAsk } from '../link';
+import { feedPageAsk } from '../feedReads';
 import { CompareFigures, missingNote, useCompareLanes, useCompareReads } from '../CompareFigures';
 import { CompareExport, CompareLegend } from '../CompareLegend';
 import {

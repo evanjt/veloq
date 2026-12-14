@@ -87,25 +87,6 @@ export type MapState = {
 /** The table id the activity list's order is kept under. */
 export const ACTIVITY_LIST = 'map-activities';
 
-export const DEFAULT_MAP: Readonly<MapState> = Object.freeze({
-  range: null,
-  sports: [],
-  band: 'all',
-  layers: [...DEFAULT_LAYERS],
-  needle: '',
-  selected: null,
-  chosen: [],
-  sort: null,
-  list: 'activities',
-  view: null,
-  colour: 'sport',
-  base: null,
-  since: null,
-  terrain: false,
-  until: null,
-  panel: true,
-});
-
 const sameLayers = (a: readonly Layer[], b: readonly Layer[]) =>
   a.length === b.length && a.every((layer, at) => layer === b[at]);
 

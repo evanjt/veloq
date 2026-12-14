@@ -6,10 +6,10 @@
  * drag and the body never scrolls back to its top. A body that scrolls through `SheetScrollView`,
  * spreads `sheetScrollProps`, or scrolls sideways passes.
  */
-import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const REPO = path.resolve(__dirname, '../../..');
 const GUARD = path.join(REPO, 'scripts/check-sheet-scroll.mjs');
@@ -25,13 +25,7 @@ function treeWith(files: Record<string, string>) {
 }
 
 function runGuard(root: string) {
-  try {
-    const stdout = execFileSync('node', [GUARD, '--root', root], { encoding: 'utf8' });
-    return { status: 0, output: stdout };
-  } catch (error) {
-    const e = error as { status: number; stdout: string; stderr: string };
-    return { status: e.status, output: `${e.stdout}${e.stderr}` };
-  }
+  return runScript(GUARD, ['--root', root]);
 }
 
 const BARE = `export default function Kiln() {

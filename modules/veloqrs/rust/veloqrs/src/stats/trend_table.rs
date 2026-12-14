@@ -13,7 +13,7 @@
 //! minutes per kilometre for threshold pace and minutes per 100 m for CSS,
 //! the unit each is printed in, and it is pace rather than the critical speed
 //! it comes from: a pace that falls is an athlete who got faster.
-//! [`crate::trend::classify_change`] takes a **fraction** of the baseline,
+//! [`crate::stats::trend::classify_change`] takes a **fraction** of the baseline,
 //! which is the right shape for a lap time and the wrong one for a weight in
 //! kilograms, so the two stay separate and a caller picks the one its metric
 //! needs.

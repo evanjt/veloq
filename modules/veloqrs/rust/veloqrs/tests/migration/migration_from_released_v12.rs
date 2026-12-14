@@ -517,13 +517,11 @@ fn an_upgraded_database_keeps_a_rides_notes_and_effort_across_a_relaunch() {
                 retry_count: 0,
                 last_attempt_at: None,
                 last_error: None,
-                intervals_activity_id: None,
                 engine_activity_id: None,
-                engine_reconciled: false,
                 athlete_id: Some("i296629".to_string()),
                 notes: Some("legs heavy".to_string()),
                 rpe: Some(8),
-                rpe_sent: false,
+                uploads: Vec::new(),
             })
             .expect("insert");
     }
@@ -535,7 +533,7 @@ fn an_upgraded_database_keeps_a_rides_notes_and_effort_across_a_relaunch() {
         .expect("the ride survived");
     assert_eq!(row.notes.as_deref(), Some("legs heavy"));
     assert_eq!(row.rpe, Some(8));
-    assert!(!row.rpe_sent);
+    assert!(!row.effort_sent());
     drop(engine);
 
     let conn = Connection::open(&path).unwrap();

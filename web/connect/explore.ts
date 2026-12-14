@@ -6,9 +6,10 @@
 import type { ParseKeys } from 'i18next';
 
 import { MAX_COMPARED, compareHref, writeSelection } from './compare';
-import { wallSeconds } from './fitness';
-import { bytesOf, type SportFamily } from './link';
-import { boundsOf, periodQuery, preset, readPeriod, type Period } from './period';
+import { SPORT_FAMILIES } from './families';
+import { bytesOf } from './link';
+import { type SportFamily } from './feedReads';
+import { boundsOf, endOfTodayWall, periodQuery, preset, readPeriod, type Period } from './period';
 import { queryValue, type Route } from './router';
 import type { Methods } from './schema';
 
@@ -42,17 +43,6 @@ const DEFAULT_X: Axis = 'distance';
 const DEFAULT_Y: Figure = 'load';
 export const DEFAULT_PERIOD: Period = preset('last90Days');
 
-const FAMILIES: readonly SportFamily[] = [
-  'ride',
-  'winter',
-  'run',
-  'water',
-  'foot',
-  'strength',
-  'other',
-];
-export const SPORT_FAMILIES = FAMILIES;
-
 export type ExploreChoices = {
   x: Axis;
   y: Figure;
@@ -78,7 +68,7 @@ export function exploreChoices(route: Route): ExploreChoices {
     y,
     period: readPeriod((key) => queryValue(route, key)) ?? DEFAULT_PERIOD,
     families: named.filter((family): family is SportFamily =>
-      (FAMILIES as readonly string[]).includes(family)
+      (SPORT_FAMILIES as readonly string[]).includes(family)
     ),
   };
 }
@@ -100,9 +90,7 @@ export function exploreAsk(choices: ExploreChoices, now: Date): Ask {
   const { oldestTs, newestTs } = boundsOf(choices.period, now);
   return {
     startTs: oldestTs ?? 0,
-    endTs:
-      newestTs ??
-      wallSeconds(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)),
+    endTs: newestTs ?? endOfTodayWall(now),
     sportFamilies: choices.families,
     pair: choices.x === 'date' ? null : { x: choices.x, y: choices.y },
   };

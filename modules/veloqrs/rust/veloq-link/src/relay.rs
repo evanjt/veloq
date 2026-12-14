@@ -302,6 +302,27 @@ mod tests {
 
     const ROOM: &str = "room-0123456789abcdefghij";
 
+    #[test]
+    fn rules_match_the_shared_rules_file() {
+        let rules: Value =
+            serde_json::from_str(include_str!("../../veloqrs/examples/link/relay-rules.json"))
+                .unwrap();
+        let text = |key: &str| rules[key].as_str().unwrap().to_string();
+        let number = |key: &str| rules[key].as_u64().unwrap();
+        assert_eq!(PING, text("ping"));
+        assert_eq!(PONG, text("pong"));
+        assert_eq!(SILENCE_LIMIT.as_millis() as u64, number("silenceLimitMs"));
+        assert_eq!(MAX_PEERS as u64, number("maxPeers"));
+        assert_eq!(MAX_MESSAGE_BYTES as u64, number("maxMessageBytes"));
+        assert_eq!(MAX_MESSAGES_PER_PEER as u64, number("maxMessagesPerPeer"));
+        assert_eq!(ROOM_TTL.as_millis() as u64, number("roomTtlMs"));
+        let id = |n: u64| "a".repeat(n as usize);
+        assert!(!is_room_id(&id(number("roomIdMinLength") - 1)));
+        assert!(is_room_id(&id(number("roomIdMinLength"))));
+        assert!(is_room_id(&id(number("roomIdMaxLength"))));
+        assert!(!is_room_id(&id(number("roomIdMaxLength") + 1)));
+    }
+
     fn peer() -> (Sender<Out>, Receiver<Out>) {
         mpsc::channel()
     }

@@ -42,12 +42,7 @@ import {
   mapPalette,
   type MapBase,
 } from '@/theme';
-import {
-  contrastRatio as contrastRatioBodyDiagramColours,
-  contrastRatio as contrastRatioDataColourTokens,
-  deltaE2000,
-  oklch,
-} from '../__shared__/contrast';
+import { contrastRatio, deltaE2000, oklch } from '../__shared__/contrast';
 import * as palette from '@/theme/colors';
 import {
   colors as colorsSportCategories,
@@ -131,33 +126,12 @@ const VERDICT_TOKENS = [
   'actionLink',
 ] as const;
 
-function relativeLuminance(hex: string): number {
-  const channels = [1, 3, 5]
-    .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
-}
-
-function contrastRatio(a: string, b: string): number {
-  const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
 const THEMES = ['light', 'dark'] as const;
 
 function channels(hex: string): [number, number, number] {
   const srgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   const linear = srgb.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return [linear[0], linear[1], linear[2]];
-}
-
-function contrastRatioControlRoles(a: string, b: string): number {
-  const lum = (hex: string) => {
-    const [r, g, b] = channels(hex);
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
 }
 
 const THEMESControlRoles = {
@@ -180,22 +154,10 @@ const LIGHT_SURFACES = [
 ];
 
 const DARK_SURFACES = [
+  palette.darkColors.surfacePage,
   palette.darkColors.surface,
   palette.darkColors.surfaceRaised,
-  palette.darkColors.surfaceRaised,
 ];
-
-function relativeLuminanceGroupContrast(hex: string): number {
-  const [r, g, b] = channels(hex);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrastRatioGroupContrast(a: string, b: string): number {
-  const [hi, lo] = [relativeLuminanceGroupContrast(a), relativeLuminanceGroupContrast(b)].sort(
-    (x, y) => y - x
-  );
-  return (hi + 0.05) / (lo + 0.05);
-}
 
 function over(fill: string, ground: string): string {
   if (fill.length !== 9) return fill;
@@ -262,12 +224,12 @@ function pairRatio(group: string, pair: PairSpec, path: string): number {
   const foreground = tone(group, path);
   if (pair.ground === 'surface') {
     const grounds = path.endsWith('.dark') ? DARK_SURFACES : LIGHT_SURFACES;
-    return Math.min(...grounds.map((surface) => contrastRatioGroupContrast(foreground, surface)));
+    return Math.min(...grounds.map((surface) => contrastRatio(foreground, surface)));
   }
   // A translucent ground is composited over the lightest surface it can sit on,
   // which is the worst case for a dark foreground.
   const settled = over(tone(group, pair.ground), LIGHT_SURFACES[0]);
-  return contrastRatioGroupContrast(over(foreground, settled), settled);
+  return contrastRatio(over(foreground, settled), settled);
 }
 
 const MARKS: [string, string, 'light' | 'dark' | 'both'][] = Object.entries(GROUP_KINDS).flatMap(
@@ -284,19 +246,6 @@ const SERIES = Object.entries(GROUP_KINDS)
   .map(([name]) => name);
 
 const AA_TEXT = 4.5;
-
-function luminance(hex: string): number {
-  const linear = [1, 3, 5].map((i) => {
-    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
-}
-
-function contrastRatioMapToolBarHintContrast(a: string, b: string): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
 
 type Rgba = [number, number, number, number];
 
@@ -417,20 +366,6 @@ const RETIRED_PALETTE_KEYS = [
   'workoutChipFill',
 ];
 
-function relativeLuminanceSportCategories(hex: string): number {
-  const [r, g, b] = [1, 3, 5]
-    .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrastRatioSportCategories(a: string, b: string): number {
-  const [hi, lo] = [relativeLuminanceSportCategories(a), relativeLuminanceSportCategories(b)].sort(
-    (x, y) => y - x
-  );
-  return (hi + 0.05) / (lo + 0.05);
-}
-
 const SURFACES = {
   light: {
     surface: colorsSportCategories.surface,
@@ -458,7 +393,7 @@ function shortfalls(mark: string): string[] {
     const colour = sportMarkColourSportCategories(mark, theme === 'dark');
     const family = isSportFamily(mark) ? mark : getActivityCategory(mark);
     for (const [name, ground] of Object.entries(SURFACES[theme])) {
-      const ratio = contrastRatioSportCategories(colour, ground);
+      const ratio = contrastRatio(colour, ground);
       if (ratio >= 3 || KNOWN_GAPS.has(`${theme} ${family} ${name}`)) continue;
       found.push(`${theme} ${name} ${ratio.toFixed(2)}`);
     }
@@ -484,13 +419,6 @@ const AA_MARK = 3;
 function relativeLuminanceTextContrast(hex: string): number {
   const [r, g, b] = channels(hex);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrastRatioTextContrast(a: string, b: string): number {
-  const [hi, lo] = [relativeLuminanceTextContrast(a), relativeLuminanceTextContrast(b)].sort(
-    (x, y) => y - x
-  );
-  return (hi + 0.05) / (lo + 0.05);
 }
 
 const LIGHT_SURFACESTextContrast = {
@@ -604,13 +532,6 @@ function relativeLuminanceVerdictLadder(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-function contrastRatioVerdictLadder(a: string, b: string): number {
-  const [hi, lo] = [relativeLuminanceVerdictLadder(a), relativeLuminanceVerdictLadder(b)].sort(
-    (x, y) => y - x
-  );
-  return (hi + 0.05) / (lo + 0.05);
-}
-
 function chroma(hex: string): number {
   const ch = channelsVerdictLadder(hex);
   return Math.max(...ch) - Math.min(...ch);
@@ -713,24 +634,20 @@ vaultDescribe('bodyDiagramColours', () => {
     });
 
     it('never draws untrained further from the page than the lightest volume', () => {
-      const untrained = contrastRatioBodyDiagramColours(roles.untrained, page);
+      const untrained = contrastRatio(roles.untrained, page);
       for (const step of roles.steps) {
-        expect(contrastRatioBodyDiagramColours(step, page)).toBeGreaterThan(untrained);
+        expect(contrastRatio(step, page)).toBeGreaterThan(untrained);
       }
     });
 
     it('keeps each step distinct from the one beside it', () => {
       for (let i = 1; i < roles.steps.length; i++) {
-        expect(
-          contrastRatioBodyDiagramColours(roles.steps[i - 1]!, roles.steps[i]!)
-        ).toBeGreaterThan(1.1);
+        expect(contrastRatio(roles.steps[i - 1]!, roles.steps[i]!)).toBeGreaterThan(1.1);
       }
     });
 
     it('outlines untrained at the mark bar against the page', () => {
-      expect(contrastRatioBodyDiagramColours(roles.untrainedStroke, page)).toBeGreaterThanOrEqual(
-        3
-      );
+      expect(contrastRatio(roles.untrainedStroke, page)).toBeGreaterThanOrEqual(3);
     });
 
     it('outlines the selected muscle in the primary text colour', () => {
@@ -761,22 +678,16 @@ vaultDescribe('controlRoles', () => {
       for (const role of MARK_ROLES) {
         it.each(surfaces)(`${theme} ${role} holds 3:1 on %s`, (surface) => {
           expect(palette[role]).toMatch(/^#[0-9A-Fa-f]{6}$/);
-          expect(contrastRatioControlRoles(palette[role], palette[surface])).toBeGreaterThanOrEqual(
-            3
-          );
+          expect(contrastRatio(palette[role], palette[surface])).toBeGreaterThanOrEqual(3);
         });
       }
 
       it(`${theme} white on controlOn holds 4.5:1`, () => {
-        expect(
-          contrastRatioControlRoles(colors.textOnFill, palette.controlOn)
-        ).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(colors.textOnFill, palette.controlOn)).toBeGreaterThanOrEqual(4.5);
       });
 
       it.each(surfaces)(`${theme} textTertiary holds 4.5:1 on %s`, (surface) => {
-        expect(
-          contrastRatioControlRoles(palette.textTertiary, palette[surface])
-        ).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(palette.textTertiary, palette[surface])).toBeGreaterThanOrEqual(4.5);
       });
     }
   });
@@ -882,7 +793,7 @@ vaultDescribe('groupContrast', () => {
             ? DARK_SURFACES
             : [...LIGHT_SURFACES, ...DARK_SURFACES];
       for (const ground of grounds) {
-        expect(contrastRatioGroupContrast(mark, ground)).toBeGreaterThanOrEqual(BARS.mark);
+        expect(contrastRatio(mark, ground)).toBeGreaterThanOrEqual(BARS.mark);
       }
     });
   });
@@ -928,9 +839,7 @@ vaultDescribe('mapToolBarHintContrast', () => {
     it.each(['textSecondary', 'warningText', 'errorText'] as const)(
       'clears AA on the raised surface for %s',
       (tone) => {
-        expect(
-          contrastRatioMapToolBarHintContrast(palette[tone], palette.surfaceRaised)
-        ).toBeGreaterThanOrEqual(AA_TEXT);
+        expect(contrastRatio(palette[tone], palette.surfaceRaised)).toBeGreaterThanOrEqual(AA_TEXT);
       }
     );
   });
@@ -1299,13 +1208,13 @@ vaultDescribe('textContrast', () => {
 
     describe('contrastRatio', () => {
       it('puts black on white at 21:1 and a colour against itself at 1:1', () => {
-        expect(contrastRatioTextContrast('#000000', '#FFFFFF')).toBeCloseTo(21, 1);
-        expect(contrastRatioTextContrast('#18181B', '#18181B')).toBeCloseTo(1, 5);
+        expect(contrastRatio('#000000', '#FFFFFF')).toBeCloseTo(21, 1);
+        expect(contrastRatio('#18181B', '#18181B')).toBeCloseTo(1, 5);
       });
 
       it('does not care which way round the pair is given', () => {
-        expect(contrastRatioTextContrast('#18181B', '#FFFFFF')).toBeCloseTo(
-          contrastRatioTextContrast('#FFFFFF', '#18181B'),
+        expect(contrastRatio('#18181B', '#FFFFFF')).toBeCloseTo(
+          contrastRatio('#FFFFFF', '#18181B'),
           5
         );
       });
@@ -1315,31 +1224,23 @@ vaultDescribe('textContrast', () => {
       it.each(Object.keys(LIGHT_SURFACESTextContrast))('light textPrimary on %s', (surface) => {
         const ground =
           LIGHT_SURFACESTextContrast[surface as keyof typeof LIGHT_SURFACESTextContrast];
-        expect(contrastRatioTextContrast(colors.textPrimary, ground)).toBeGreaterThanOrEqual(
-          AA_TEXT
-        );
+        expect(contrastRatio(colors.textPrimary, ground)).toBeGreaterThanOrEqual(AA_TEXT);
       });
 
       it.each(Object.keys(LIGHT_SURFACESTextContrast))('light textSecondary on %s', (surface) => {
         const ground =
           LIGHT_SURFACESTextContrast[surface as keyof typeof LIGHT_SURFACESTextContrast];
-        expect(contrastRatioTextContrast(colors.textSecondary, ground)).toBeGreaterThanOrEqual(
-          AA_TEXT
-        );
+        expect(contrastRatio(colors.textSecondary, ground)).toBeGreaterThanOrEqual(AA_TEXT);
       });
 
       it.each(Object.keys(DARK_SURFACESTextContrast))('dark textPrimary on %s', (surface) => {
         const ground = DARK_SURFACESTextContrast[surface as keyof typeof DARK_SURFACESTextContrast];
-        expect(contrastRatioTextContrast(darkColors.textPrimary, ground)).toBeGreaterThanOrEqual(
-          AA_TEXT
-        );
+        expect(contrastRatio(darkColors.textPrimary, ground)).toBeGreaterThanOrEqual(AA_TEXT);
       });
 
       it.each(Object.keys(DARK_SURFACESTextContrast))('dark textSecondary on %s', (surface) => {
         const ground = DARK_SURFACESTextContrast[surface as keyof typeof DARK_SURFACESTextContrast];
-        expect(contrastRatioTextContrast(darkColors.textSecondary, ground)).toBeGreaterThanOrEqual(
-          AA_TEXT
-        );
+        expect(contrastRatio(darkColors.textSecondary, ground)).toBeGreaterThanOrEqual(AA_TEXT);
       });
 
       /**
@@ -1380,15 +1281,13 @@ vaultDescribe('textContrast', () => {
 
       it.each(TEXT_VARIANTS)('light %s clears AA on every light surface', (token) => {
         for (const ground of Object.values(LIGHT_SURFACESTextContrast)) {
-          expect(contrastRatioTextContrast(colors[token], ground)).toBeGreaterThanOrEqual(AA_TEXT);
+          expect(contrastRatio(colors[token], ground)).toBeGreaterThanOrEqual(AA_TEXT);
         }
       });
 
       it.each(TEXT_VARIANTS)('dark %s clears AA on every dark surface', (token) => {
         for (const ground of Object.values(DARK_SURFACESTextContrast)) {
-          expect(contrastRatioTextContrast(darkColors[token], ground)).toBeGreaterThanOrEqual(
-            AA_TEXT
-          );
+          expect(contrastRatio(darkColors[token], ground)).toBeGreaterThanOrEqual(AA_TEXT);
         }
       });
 
@@ -1408,10 +1307,10 @@ vaultDescribe('textContrast', () => {
         const worst = Math.min(
           ...TEXT_VARIANTS.flatMap((token) => [
             ...Object.values(LIGHT_SURFACESTextContrast).map((g) =>
-              contrastRatioTextContrast(colors[token], g)
+              contrastRatio(colors[token], g)
             ),
             ...Object.values(DARK_SURFACESTextContrast).map((g) =>
-              contrastRatioTextContrast(darkColors[token], g)
+              contrastRatio(darkColors[token], g)
             ),
           ])
         );
@@ -1422,10 +1321,10 @@ vaultDescribe('textContrast', () => {
       it('holds the worst body text pair with headroom, not on the line', () => {
         const worst = Math.min(
           ...Object.values(LIGHT_SURFACESTextContrast).map((g) =>
-            contrastRatioTextContrast(colors.textSecondary, g)
+            contrastRatio(colors.textSecondary, g)
           ),
           ...Object.values(DARK_SURFACESTextContrast).map((g) =>
-            contrastRatioTextContrast(darkColors.textSecondary, g)
+            contrastRatio(darkColors.textSecondary, g)
           )
         );
 
@@ -1455,9 +1354,7 @@ vaultDescribe('textContrast', () => {
 
       describe.each(SCHEMES)('%s', (_name, scheme) => {
         it.each(PAIRS)('%s on %s', (text, ground) => {
-          expect(contrastRatioTextContrast(scheme[text], scheme[ground])).toBeGreaterThanOrEqual(
-            AA_TEXT
-          );
+          expect(contrastRatio(scheme[text], scheme[ground])).toBeGreaterThanOrEqual(AA_TEXT);
         });
       });
     });
@@ -1498,24 +1395,22 @@ vaultDescribe('textContrast', () => {
 
       it.each(ZONES)('light %s text on every light ground', (zone) => {
         for (const ground of Object.values(LIGHT_GROUNDS)) {
-          expect(
-            contrastRatioTextContrast(FORM_ZONE_TEXT_COLORS[zone], ground)
-          ).toBeGreaterThanOrEqual(AA_TEXT);
+          expect(contrastRatio(FORM_ZONE_TEXT_COLORS[zone], ground)).toBeGreaterThanOrEqual(
+            AA_TEXT
+          );
         }
       });
 
       it.each(ZONES)('dark %s text on every dark ground', (zone) => {
         for (const ground of Object.values(DARK_GROUNDS)) {
-          expect(
-            contrastRatioTextContrast(FORM_ZONE_TEXT_COLORS_DARK[zone], ground)
-          ).toBeGreaterThanOrEqual(AA_TEXT);
+          expect(contrastRatio(FORM_ZONE_TEXT_COLORS_DARK[zone], ground)).toBeGreaterThanOrEqual(
+            AA_TEXT
+          );
         }
       });
 
       it('leaves the fills alone, which are grounds and stay below the text bar', () => {
-        expect(contrastRatioTextContrast(FORM_ZONE_COLORS.greyZone, colors.surface)).toBeLessThan(
-          AA_TEXT
-        );
+        expect(contrastRatio(FORM_ZONE_COLORS.greyZone, colors.surface)).toBeLessThan(AA_TEXT);
         expect(FORM_ZONE_TEXT_COLORS.greyZone).not.toBe(FORM_ZONE_COLORS.greyZone);
       });
 
@@ -1523,10 +1418,10 @@ vaultDescribe('textContrast', () => {
         const worst = Math.min(
           ...ZONES.flatMap((zone) => [
             ...Object.values(LIGHT_GROUNDS).map((g) =>
-              contrastRatioTextContrast(FORM_ZONE_TEXT_COLORS[zone], g)
+              contrastRatio(FORM_ZONE_TEXT_COLORS[zone], g)
             ),
             ...Object.values(DARK_GROUNDS).map((g) =>
-              contrastRatioTextContrast(FORM_ZONE_TEXT_COLORS_DARK[zone], g)
+              contrastRatio(FORM_ZONE_TEXT_COLORS_DARK[zone], g)
             ),
           ])
         );
@@ -1545,13 +1440,13 @@ vaultDescribe('textContrast', () => {
     describe('the widget stale age line clears AA on its surface', () => {
       it('light', () => {
         expect(
-          contrastRatioTextContrast(widgetPalette.light.warning, widgetPalette.light.surface)
+          contrastRatio(widgetPalette.light.warning, widgetPalette.light.surface)
         ).toBeGreaterThanOrEqual(AA_TEXT);
       });
 
       it('dark', () => {
         expect(
-          contrastRatioTextContrast(widgetPalette.dark.warning, widgetPalette.dark.surface)
+          contrastRatio(widgetPalette.dark.warning, widgetPalette.dark.surface)
         ).toBeGreaterThanOrEqual(AA_TEXT);
       });
     });
@@ -1583,14 +1478,14 @@ vaultDescribe('textContrast', () => {
       it.each(Object.keys(LIGHT_MARKS))('light %s on every light surface', (mark) => {
         const tone = LIGHT_MARKS[mark as keyof typeof LIGHT_MARKS];
         for (const ground of Object.values(LIGHT_SURFACESTextContrast)) {
-          expect(contrastRatioTextContrast(tone, ground)).toBeGreaterThanOrEqual(AA_MARK);
+          expect(contrastRatio(tone, ground)).toBeGreaterThanOrEqual(AA_MARK);
         }
       });
 
       it.each(Object.keys(DARK_MARKS))('dark %s on every dark surface', (mark) => {
         const tone = DARK_MARKS[mark as keyof typeof DARK_MARKS];
         for (const ground of Object.values(DARK_SURFACESTextContrast)) {
-          expect(contrastRatioTextContrast(tone, ground)).toBeGreaterThanOrEqual(AA_MARK);
+          expect(contrastRatio(tone, ground)).toBeGreaterThanOrEqual(AA_MARK);
         }
       });
     });
@@ -1608,16 +1503,14 @@ vaultDescribe('textContrast', () => {
       it.each(Object.keys(MARK_FAMILY))('%s', (token) => {
         const mark = MARK_FAMILY[token as keyof typeof MARK_FAMILY];
         for (const ground of Object.values(ALL_SURFACES)) {
-          expect(contrastRatioTextContrast(mark, ground)).toBeGreaterThanOrEqual(AA_MARK);
+          expect(contrastRatio(mark, ground)).toBeGreaterThanOrEqual(AA_MARK);
         }
       });
 
       it.each(Object.keys(MARK_REPLACES))('%s darkens a fill that could not carry one', (token) => {
         const fill = MARK_REPLACES[token as keyof typeof MARK_REPLACES];
         const worst = Math.min(
-          ...Object.values(LIGHT_SURFACESTextContrast).map((g) =>
-            contrastRatioTextContrast(fill, g)
-          )
+          ...Object.values(LIGHT_SURFACESTextContrast).map((g) => contrastRatio(fill, g))
         );
 
         expect(worst).toBeLessThan(AA_MARK);
@@ -1632,9 +1525,9 @@ vaultDescribe('textContrast', () => {
         ] as const) {
           for (const zone of Object.keys(FORM_ZONE_COLORS) as (keyof typeof FORM_ZONE_COLORS)[]) {
             for (const ground of Object.values(grounds)) {
-              expect(
-                contrastRatioTextContrast(formZoneColor(zone, isDark), ground)
-              ).toBeGreaterThanOrEqual(AA_MARK);
+              expect(contrastRatio(formZoneColor(zone, isDark), ground)).toBeGreaterThanOrEqual(
+                AA_MARK
+              );
             }
           }
         }
@@ -1648,7 +1541,7 @@ vaultDescribe('textContrast', () => {
           const streams = chartStreamColors[theme];
           for (const stream of [streams.power, streams.gap, streams.wbal]) {
             for (const ground of Object.values(grounds)) {
-              expect(contrastRatioTextContrast(stream, ground)).toBeGreaterThanOrEqual(AA_MARK);
+              expect(contrastRatio(stream, ground)).toBeGreaterThanOrEqual(AA_MARK);
             }
           }
         }
@@ -1707,9 +1600,7 @@ vaultDescribe('textContrast', () => {
         const value = THEMES[theme].palette[token];
         if (value === undefined || !isHex(value)) return null;
         return Math.min(
-          ...grounds(token, theme).map((ground) =>
-            contrastRatioTextContrast(value, ground as string)
-          )
+          ...grounds(token, theme).map((ground) => contrastRatio(value, ground as string))
         );
       }
 
@@ -1819,9 +1710,7 @@ vaultDescribe('textContrast', () => {
       it.each(['light', 'dark'] as const)('white on every %s gradient stop', (scheme) => {
         const { gradientStart, gradientEnd } = widgetRecord[scheme];
         for (const stop of [gradientStart, gradientEnd]) {
-          expect(contrastRatioTextContrast(widgetRecord.foreground, stop)).toBeGreaterThanOrEqual(
-            AA_TEXT
-          );
+          expect(contrastRatio(widgetRecord.foreground, stop)).toBeGreaterThanOrEqual(AA_TEXT);
         }
       });
 
@@ -1838,7 +1727,7 @@ vaultDescribe('textContrast', () => {
         'separates the %s record glyph from the widget surface at the mark bar',
         (scheme) => {
           expect(
-            contrastRatioTextContrast(widgetRecord[scheme].accent, widgetPalette[scheme].surface)
+            contrastRatio(widgetRecord[scheme].accent, widgetPalette[scheme].surface)
           ).toBeGreaterThanOrEqual(AA_MARK);
         }
       );
@@ -1860,9 +1749,7 @@ vaultDescribe('textContrast', () => {
       });
 
       it.each(['light', 'dark'] as const)('carries white at AA text in %s', (theme) => {
-        expect(contrastRatioTextContrast('#FFFFFF', recording[theme])).toBeGreaterThanOrEqual(
-          AA_TEXT
-        );
+        expect(contrastRatio('#FFFFFF', recording[theme])).toBeGreaterThanOrEqual(AA_TEXT);
       });
 
       it.each([
@@ -1870,7 +1757,7 @@ vaultDescribe('textContrast', () => {
         ['dark', DARK_SURFACESTextContrast],
       ] as const)('separates from every %s surface at the mark bar', (theme, surfaces) => {
         for (const [name, ground] of Object.entries(surfaces)) {
-          expect(`${name} ${contrastRatioTextContrast(recording[theme], ground) >= AA_MARK}`).toBe(
+          expect(`${name} ${contrastRatio(recording[theme], ground) >= AA_MARK}`).toBe(
             `${name} true`
           );
         }
@@ -1944,9 +1831,7 @@ vaultDescribe('textContrast', () => {
 
       it('runs the activity calendar from the page outwards, each level further from it', () => {
         const page = paletteTextContrast(theme).surfacePage;
-        const distance = contributionRamp[theme].map((level) =>
-          contrastRatioDataColourTokens(level, page)
-        );
+        const distance = contributionRamp[theme].map((level) => contrastRatio(level, page));
 
         for (let level = 1; level < distance.length; level++) {
           expect(distance[level]).toBeGreaterThan(distance[level - 1]);
@@ -2028,8 +1913,8 @@ vaultDescribe('textContrast', () => {
         const fatigue = token['fatigue-atl'];
 
         for (const surface of [token['surface-page'], token['surface-raised']]) {
-          expect(contrastRatioDataColourTokens(fitness, surface)).toBeGreaterThanOrEqual(3);
-          expect(contrastRatioDataColourTokens(fatigue, surface)).toBeGreaterThanOrEqual(3);
+          expect(contrastRatio(fitness, surface)).toBeGreaterThanOrEqual(3);
+          expect(contrastRatio(fatigue, surface)).toBeGreaterThanOrEqual(3);
         }
         expect(deltaE2000(fitness, fatigue)).toBeGreaterThanOrEqual(25);
         const lightnessGap = Math.abs(oklch(fitness).l - oklch(fatigue).l);
@@ -2180,10 +2065,7 @@ vaultDescribe('verdictLadder', () => {
 
     it.each(['light', 'dark'] as const)('holds the stated separation per step in %s', (theme) => {
       for (let i = 1; i < POLARITY.length; i += 1) {
-        const step = contrastRatioVerdictLadder(
-          verdict[POLARITY[i - 1]][theme],
-          verdict[POLARITY[i]][theme]
-        );
+        const step = contrastRatio(verdict[POLARITY[i - 1]][theme], verdict[POLARITY[i]][theme]);
         expect(step).toBeGreaterThanOrEqual(MIN_ADJACENT_CONTRAST);
       }
     });
@@ -2194,10 +2076,8 @@ vaultDescribe('verdictLadder', () => {
     ] as const)('reads as text on every %s surface it is drawn on', (theme, grounds) => {
       for (const [name, rung] of Object.entries(verdict)) {
         for (const ground of grounds) {
-          expect(
-            `${name} on ${ground}: ${contrastRatioVerdictLadder(rung[theme], ground).toFixed(2)}`
-          ).toBe(
-            `${name} on ${ground}: ${Math.max(contrastRatioVerdictLadder(rung[theme], ground), MIN_SURFACE_CONTRAST).toFixed(2)}`
+          expect(`${name} on ${ground}: ${contrastRatio(rung[theme], ground).toFixed(2)}`).toBe(
+            `${name} on ${ground}: ${Math.max(contrastRatio(rung[theme], ground), MIN_SURFACE_CONTRAST).toFixed(2)}`
           );
         }
       }
@@ -2220,9 +2100,7 @@ vaultDescribe('verdictLadder', () => {
     });
 
     it('cannot use the light-mode brand gold, which is why the record rung darkens it', () => {
-      expect(contrastRatioVerdictLadder(brand.goldDark, LIGHT_SURFACE)).toBeLessThan(
-        MIN_SURFACE_CONTRAST
-      );
+      expect(contrastRatio(brand.goldDark, LIGHT_SURFACE)).toBeLessThan(MIN_SURFACE_CONTRAST);
     });
   });
 
@@ -2305,13 +2183,13 @@ vaultDescribe('verdictLadder', () => {
     // The pill is a solid with white text, which is the opposite of what the
     // ladder's tones are sized for, so it takes the darker tone in both themes.
     it('carries white text on the declining pill at AA', () => {
-      expect(contrastRatioVerdictLadder(verdict.negative.light, '#FFFFFF')).toBeGreaterThanOrEqual(
+      expect(contrastRatio(verdict.negative.light, '#FFFFFF')).toBeGreaterThanOrEqual(
         MIN_SURFACE_CONTRAST
       );
     });
 
     it('carries white text on the improving pill at AA', () => {
-      expect(contrastRatioVerdictLadder(verdict.positive.light, '#FFFFFF')).toBeGreaterThanOrEqual(
+      expect(contrastRatio(verdict.positive.light, '#FFFFFF')).toBeGreaterThanOrEqual(
         MIN_SURFACE_CONTRAST
       );
     });

@@ -1,10 +1,5 @@
 import { useMemo } from 'react';
-import {
-  castDirection,
-  castOffScale,
-  ensureFinite,
-  fromWallClockSeconds,
-} from '@/shared/ffi/ffiConversions';
+import { toChartPoint } from './useSectionChartData';
 import type { FfiCalendarSummary, FfiSectionChartPoint } from 'veloqrs';
 import type { PerformanceDataPoint } from '@/types';
 import type { SectionPerformanceRecord } from './useSectionPerformances';
@@ -35,30 +30,9 @@ export function useSectionChartDataEnriched({
   // The excluded attempts, dimmed on the scatter chart when shown.
   const excludedChartData = useMemo((): (PerformanceDataPoint & { x: number })[] => {
     if (!showExcluded) return [];
-    return excludedPoints.flatMap((p) => {
-      const date = fromWallClockSeconds(p.activityDate);
-      if (!date || !(p.speed > 0)) return [];
-      return [
-        {
-          x: 0,
-          id: p.lapId,
-          activityId: p.activityId,
-          speed: ensureFinite(p.speed, 0),
-          speedPace: p.speedPace ?? undefined,
-          date,
-          activityName: p.activityName,
-          direction: castDirection(p.direction),
-          sectionTime: ensureFinite(p.sectionTime, 0),
-          sectionDistance: ensureFinite(p.sectionDistance, 0),
-          lapCount: 1,
-          isExcluded: true,
-          avgPower: p.avgPower ?? undefined,
-          outsideDistanceBand: p.outsideDistanceBand,
-          matchPercentage: p.matchPercentage ?? undefined,
-          offScale: castOffScale(p.offScale),
-        },
-      ];
-    });
+    return excludedPoints
+      .filter((p) => p.speed > 0)
+      .map((p) => ({ ...toChartPoint(p, 0, 1), isExcluded: true }));
   }, [showExcluded, excludedPoints]);
 
   const calendarSummary = preComputedCalendarSummary;

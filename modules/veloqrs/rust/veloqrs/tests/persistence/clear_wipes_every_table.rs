@@ -195,19 +195,20 @@ fn a_logout_keeps_the_recordings_whose_fit_files_stay_on_disk() {
     );
 }
 
-/// Scenario: the athlete signs out and deletes their data, then taps Try Demo
-/// without a restart. The open engine still answered the previous athlete's
-/// id, so the demo was offered as another account's library.
+/// Scenario: the athlete leaves demo mode, which clears the library, then
+/// signs in with a real account without a restart. Left behind, the demo
+/// marker would call the real library demo, and the next sign-in would clear
+/// it without asking.
 ///
-/// Expected behaviour: a clear takes the athlete's id with the library it
-/// names, a second clear finds nothing to trip on, and every other setting
+/// Expected behaviour: a clear takes the demo marker with the library it
+/// describes, a second clear finds nothing to trip on, and every other setting
 /// survives.
 #[test]
-fn clear_forgets_whose_library_it_was() {
+fn clear_forgets_that_the_library_was_demo() {
     let dir = TempDir::new().expect("tempdir");
     let path = dir.path().join("clear.db");
     let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("engine");
-    engine.set_setting("__athlete_id", "i1").expect("athlete");
+    engine.set_setting("__demo_library", "1").expect("marker");
     engine
         .set_setting("unit_system", "metric")
         .expect("preference");
@@ -215,19 +216,19 @@ fn clear_forgets_whose_library_it_was() {
     engine.clear().expect("clear");
 
     assert_eq!(
-        engine.get_setting("__athlete_id").expect("read"),
+        engine.get_setting("__demo_library").expect("read"),
         None,
-        "the previous athlete's id outlived the library it names"
+        "the demo marker outlived the library it describes"
     );
     assert_eq!(
         engine.get_setting("unit_system").expect("read").as_deref(),
         Some("metric"),
-        "a device setting went with the athlete's id"
+        "a device setting went with the demo marker"
     );
 
     engine.clear().expect("a second clear");
 
-    assert_eq!(engine.get_setting("__athlete_id").expect("read"), None);
+    assert_eq!(engine.get_setting("__demo_library").expect("read"), None);
     assert_eq!(
         engine.get_setting("unit_system").expect("read").as_deref(),
         Some("metric")

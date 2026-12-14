@@ -25,7 +25,7 @@ use super::codec::{self, TrackRead};
 use super::records::activity_sport_sql;
 use super::{PersistentEngine, with_persistent_engine_for};
 use crate::metrics::vertical_power::{CLIMB_WINDOWS_S, ClimbBest, best_climb_windows};
-use crate::objects::start::FfiStartOutcome;
+use crate::persistence::start::FfiStartOutcome;
 use crate::sport::{UNPOWERED_ELEVATION_EXCLUDED, climbing_family, sql_list};
 
 /// The `window_s` of the row an activity holds when it was measured and gave
@@ -279,9 +279,7 @@ pub fn start_backfill() -> FfiStartOutcome {
     let install = super::engine_install();
     crate::threads::spawn_named("veloq-climb", move || {
         if run_pass(install) > 0 {
-            crate::objects::observer::notify(
-                crate::objects::observer::Announcement::ActivitiesStored,
-            );
+            crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         }
         RUNNING.store(false, Ordering::SeqCst);
     });

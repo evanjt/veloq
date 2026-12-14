@@ -1,4 +1,7 @@
-use super::*;
+use crate::net::tracks::run::{
+    FetchThread, TrackRefusal, counts_as_failure, elevation_state_of, final_refusal,
+    store_downloaded_track, store_track, track_points, usable_track,
+};
 use crate::poison::Recover;
 
 /// Scenario: the storing loop unwinds while the fetch thread is still
@@ -162,9 +165,8 @@ mod usable_track {
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{elevation_state_of, store_downloaded_track, store_track, track_points};
-use crate::objects::observer::recorder::Recorder;
-use crate::objects::observer::{EngineObserver, set_observer};
+use crate::observer::recorder::Recorder;
+use crate::observer::{EngineObserver, set_observer};
 use crate::persistence::{
     ELEVATION_STATE_FETCHED, ELEVATION_STATE_UNAVAILABLE, ElevationSeries, PERSISTENT_ENGINE,
 };
@@ -371,7 +373,7 @@ fn a_downloaded_track_is_announced_with_the_lock_released() {
         &[],
     )
     .expect("current install");
-    crate::objects::observer::flush();
+    crate::observer::flush();
     set_observer(None);
 
     assert!(stored, "the fixture track must store");
@@ -414,7 +416,7 @@ fn a_foreign_thread_holding_the_lock_is_not_an_announcement_under_it() {
 
     recorder.gps_track_stored("a1".to_string());
     neighbour.join().expect("the neighbour thread");
-    crate::objects::observer::flush();
+    crate::observer::flush();
     set_observer(None);
 
     let (id, free, _points) = recorder
@@ -547,7 +549,7 @@ fn a_re_ingested_track_is_announced_again() {
         )
         .is_some_and(|(stored, _, _)| stored)
     );
-    crate::objects::observer::flush();
+    crate::observer::flush();
     assert_eq!(recorder.count("gps_track_stored:a1"), 1);
     assert_eq!(crate::persistence::engine_install(), install);
     assert!(
@@ -562,7 +564,7 @@ fn a_re_ingested_track_is_announced_again() {
         )
         .is_some_and(|(stored, _, _)| stored)
     );
-    crate::objects::observer::flush();
+    crate::observer::flush();
     set_observer(None);
 
     assert_eq!(recorder.count("gps_track_stored:a1"), 2);

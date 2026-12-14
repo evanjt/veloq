@@ -58,3 +58,10 @@ it('marks the fullscreen PR markers as PR', async () => {
     expect.objectContaining({ sectionId: 'ridge-climb', isPR: true }),
   ]);
 });
+
+it('puts the fullscreen PR trophy where the inline one is', async () => {
+  const { fullscreenPRMarkersGeoJSON, sectionMarkersGeoJSON } = await renderLayers();
+
+  expect(sectionMarkersGeoJSON.features).toHaveLength(1);
+  expect(fullscreenPRMarkersGeoJSON).toEqual(sectionMarkersGeoJSON);
+});

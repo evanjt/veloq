@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { act, render, screen } from '@testing-library/react-native';
+import { CurveChart } from '@/shared/charts';
 import { PaceCurveChart } from '@/features/stats/components/PaceCurveChart';
 import { PowerCurveChart } from '@/features/stats/components/PowerCurveChart';
 import type { PaceCurve, PowerCurve } from '@/types';
@@ -157,5 +158,47 @@ describe('paceCurveGapSwitch', () => {
     expect(screen.getByText('Grade adjusted pace')).toBeTruthy();
     expect(screen.queryByText('GAP')).toBeNull();
     expect(screen.getAllByRole('switch')[0]?.props.accessibilityLabel).toBe('Grade adjusted pace');
+  });
+});
+
+describe('swim pace curve readout', () => {
+  beforeAll(async () => {
+    useVariant('@/features/stats/hooks/usePowerCurve', 0);
+    useVariant('@/features/stats/hooks/usePaceCurve', 0);
+    useVariant('@/features/activity/hooks/useActivities', 0);
+    await initialiseI18n('en-GB');
+  });
+
+  /**
+   * Scenario: a swimmer scrubs the swim pace curve, lets go, then the range changes so a
+   * different curve is drawn.
+   *
+   * Expected behaviour: the readout keeps the scrubbed point after release, and falls back to
+   * the new curve's longest effort rather than showing a point the new curve does not draw.
+   */
+  const swimCurve = (distances: number[]): PaceCurve => ({
+    type: 'pace',
+    sport: 'Swim',
+    distances,
+    times: distances.map((d) => d * 1.5),
+    pace: distances.map(() => 0.67),
+    source: 'veloq',
+  });
+
+  it('keeps a released point, and drops it once another curve is drawn', async () => {
+    pace.current = swimCurve([100, 200, 400]);
+    const tree = await render(<PaceCurveChart sport="Swim" days={30} />);
+    const plot = () => tree.UNSAFE_getByType(CurveChart);
+
+    expect(screen.getByTestId('swim-pace-curve-distance')).toHaveTextContent(/^400 m/);
+
+    await act(async () => plot().props.onSelect((plot().props.data as unknown[])[0]));
+    await act(async () => plot().props.onInteractionChange(false));
+    expect(screen.getByTestId('swim-pace-curve-distance')).toHaveTextContent(/^100 m/);
+
+    pace.current = swimCurve([100, 200, 800]);
+    await tree.rerender(<PaceCurveChart sport="Swim" days={60} />);
+
+    expect(screen.getByTestId('swim-pace-curve-distance')).toHaveTextContent(/^800 m/);
   });
 });

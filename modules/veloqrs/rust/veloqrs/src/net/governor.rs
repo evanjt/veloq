@@ -267,13 +267,14 @@ const FIFTEEN_MINUTES: chrono::TimeDelta = chrono::TimeDelta::minutes(15);
 /// response's budget pair at `now`, or `None` when the pair is absent or
 /// healthy.
 ///
-/// Below a quarter of the day left it holds until the next midnight UTC, when
-/// the daily count resets. Below a quarter of the 15-minute window left it
+/// Below a quarter of the day left it holds until the next midnight UTC plus
+/// `day_offset`, when the daily count resets for this install. Below a quarter of the 15-minute window left it
 /// holds for the window. A figure only ever holds the backfill: nothing here
 /// speeds anything up, and work a user is waiting on is never gated by it.
 pub fn budget_hold_until(
     budget: &RateBudget,
     now: chrono::DateTime<chrono::Utc>,
+    day_offset: TimeDelta,
 ) -> Option<chrono::DateTime<chrono::Utc>> {
     let remaining = budget.remaining?;
     let limit = budget.limit.unwrap_or(SHARED_LIMITS);
@@ -282,7 +283,7 @@ pub fn budget_hold_until(
     };
     if low(remaining.daily, limit.daily) {
         let tomorrow = now.date_naive().succ_opt()?;
-        return Some(tomorrow.and_hms_opt(0, 0, 0)?.and_utc());
+        return Some(tomorrow.and_hms_opt(0, 0, 0)?.and_utc() + day_offset);
     }
     if low(remaining.fifteen_minutes, limit.fifteen_minutes) {
         return Some(now + FIFTEEN_MINUTES);
@@ -417,7 +418,7 @@ pub fn share_left(share: Option<u32>, drawn: u32) -> Option<u32> {
 /// Whether the held credential is a personal key, the only sign-in the day
 /// cap may be lifted on.
 fn held_key_session() -> bool {
-    crate::objects::sync::held_auth_kind() == Some(crate::objects::sync::AuthKind::ApiKey)
+    crate::net::sync::held_auth_kind() == Some(crate::net::sync::AuthKind::ApiKey)
 }
 
 /// The backfill's share of the budget day the process governor is in now and
@@ -670,9 +671,9 @@ pub fn daily_limit() -> Option<FfiDailyLimit> {
 pub fn request_budget() -> Option<FfiRequestBudget> {
     GOVERNOR.budget_snapshot(GOVERNOR.now()).map(|seen| {
         let mut budget = FfiRequestBudget::from(seen);
-        budget.signed_in_with = crate::objects::sync::held_auth_kind().map(|kind| match kind {
-            crate::objects::sync::AuthKind::OAuth => "oauth".to_string(),
-            crate::objects::sync::AuthKind::ApiKey => "apiKey".to_string(),
+        budget.signed_in_with = crate::net::sync::held_auth_kind().map(|kind| match kind {
+            crate::net::sync::AuthKind::OAuth => "oauth".to_string(),
+            crate::net::sync::AuthKind::ApiKey => "apiKey".to_string(),
         });
         budget
     })
@@ -1031,7 +1032,7 @@ impl Budget {
                 seen_at: now,
             });
         }
-        if let Some(until) = budget_hold_until(rate, now) {
+        if let Some(until) = budget_hold_until(rate, now, self.day_offset) {
             self.low_figure_until = Some(self.low_figure_until.map_or(until, |c| c.max(until)));
         }
     }
@@ -1341,7 +1342,7 @@ impl CountNotice {
 /// The announcement the production governor makes: the engine's observer hears
 /// the count moved.
 fn announce_count_moved() {
-    crate::objects::observer::notify(crate::objects::observer::Announcement::RequestBudgetChanged);
+    crate::observer::notify(crate::observer::Announcement::RequestBudgetChanged);
 }
 
 /// The process-wide dispatch choke point. Every outbound intervals.icu request
@@ -2350,11 +2351,23 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_absent_or_healthy_budget_holds_nothing() {
         let now = at("2026-03-04T10:00:00Z");
-        assert_eq!(budget_hold_until(&RateBudget::default(), now), None);
-        assert_eq!(budget_hold_until(&retry_after(370), now), None);
-        assert_eq!(budget_hold_until(&remaining(2_000, 5_400), now), None);
+        assert_eq!(
+            budget_hold_until(&RateBudget::default(), now, TimeDelta::zero()),
+            None
+        );
+        assert_eq!(
+            budget_hold_until(&retry_after(370), now, TimeDelta::zero()),
+            None
+        );
+        assert_eq!(
+            budget_hold_until(&remaining(2_000, 5_400), now, TimeDelta::zero()),
+            None
+        );
         // Exactly a quarter left is not below a quarter.
-        assert_eq!(budget_hold_until(&remaining(625, 2_000), now), None);
+        assert_eq!(
+            budget_hold_until(&remaining(625, 2_000), now, TimeDelta::zero()),
+            None
+        );
     }
 
     #[test]
@@ -2362,12 +2375,28 @@ mod tests {
     fn a_low_daily_figure_holds_the_backfill_until_midnight_utc() {
         let now = at("2026-03-04T22:15:00Z");
         assert_eq!(
-            budget_hold_until(&remaining(2_000, 1_999), now),
+            budget_hold_until(&remaining(2_000, 1_999), now, TimeDelta::zero()),
             Some(at("2026-03-05T00:00:00Z"))
         );
         assert_eq!(
-            budget_hold_until(&remaining(2_000, 0), at("2026-03-04T00:00:00Z")),
+            budget_hold_until(
+                &remaining(2_000, 0),
+                at("2026-03-04T00:00:00Z"),
+                TimeDelta::zero()
+            ),
             Some(at("2026-03-05T00:00:00Z"))
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_low_daily_figure_holds_until_the_installs_own_midnight() {
+        let mut budget = Budget::new(900);
+        let now = at("2026-03-04T22:15:00Z");
+        budget.succeeded(&remaining(2_000, 100), now);
+        assert_eq!(
+            budget.pool_hold_until(now),
+            Some(at("2026-03-05T00:15:00Z"))
         );
     }
 
@@ -2376,12 +2405,12 @@ mod tests {
     fn a_low_fifteen_minute_figure_holds_the_backfill_for_the_window() {
         let now = at("2026-03-04T10:00:00Z");
         assert_eq!(
-            budget_hold_until(&remaining(624, 5_400), now),
+            budget_hold_until(&remaining(624, 5_400), now, TimeDelta::zero()),
             Some(at("2026-03-04T10:15:00Z"))
         );
         // Both low: the later of the two.
         assert_eq!(
-            budget_hold_until(&remaining(0, 0), now),
+            budget_hold_until(&remaining(0, 0), now, TimeDelta::zero()),
             Some(at("2026-03-05T00:00:00Z"))
         );
     }
@@ -2397,13 +2426,13 @@ mod tests {
             }),
             ..remaining(30, 120)
         };
-        assert_eq!(budget_hold_until(&budget, now), None);
+        assert_eq!(budget_hold_until(&budget, now, TimeDelta::zero()), None);
         let low = RateBudget {
             limit: budget.limit,
             ..remaining(24, 120)
         };
         assert_eq!(
-            budget_hold_until(&low, now),
+            budget_hold_until(&low, now, TimeDelta::zero()),
             Some(at("2026-03-04T10:15:00Z"))
         );
         // A zero limit says nothing usable, so it holds nothing rather than dividing by it.
@@ -2414,7 +2443,7 @@ mod tests {
             }),
             ..remaining(0, 0)
         };
-        assert_eq!(budget_hold_until(&zero, now), None);
+        assert_eq!(budget_hold_until(&zero, now, TimeDelta::zero()), None);
     }
 
     #[test]

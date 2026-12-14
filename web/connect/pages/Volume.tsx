@@ -7,6 +7,7 @@ import type { ParseKeys } from 'i18next';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { SPORT_FAMILIES, familyLabel } from '../families';
 import { Chart } from '../charts/Chart';
 import { compareLineColour } from '../charts/colours';
 import { monthTickLabels } from '../dashboard';
@@ -42,7 +43,6 @@ import { useRead } from '../useRead';
 import {
   BUCKETS,
   MEASURES,
-  SPORT_FAMILIES,
   VIEWS,
   bucketActivitiesHref,
   bucketFeedAsk,
@@ -64,8 +64,6 @@ import {
   type VolumeRow,
 } from '../volume';
 import type { PageProps } from './types';
-
-const FAMILY_LABEL = (family: string) => `connectPage.families.${family}` as ParseKeys;
 
 /** A measure's value as the page writes it, in the athlete's units. */
 export function measureText(measure: Measure, value: number): string {
@@ -173,7 +171,7 @@ function Header({
                     })
                   }
                 >
-                  {t(FAMILY_LABEL(family))}
+                  {t(familyLabel(family))}
                 </Chip>
               );
             })}
@@ -237,7 +235,7 @@ function Body({
                 : monthTickLabels(days, i18n.language)
             }
             series={stackSeries(answer, measure).map((stack) => ({
-              name: t(FAMILY_LABEL(stack.family)),
+              name: t(familyLabel(stack.family)),
               colour: `var(--colour-sport-${stack.family})`,
               values: stack.values.map((value) => chartValue(measure, value)),
             }))}
@@ -360,7 +358,7 @@ function VolumeTable(props: {
     figure('load', 'connectPage.volume.measure.load', (total) => total.load, 'load'),
     ...families.map((family): Column<VolumeRow> => ({
       key: `family-${family}`,
-      header: t(FAMILY_LABEL(family)),
+      header: t(familyLabel(family)),
       numeric: true,
       defaultHidden: true,
       cell: (row) => {

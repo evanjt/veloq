@@ -49,9 +49,11 @@ export { useKmSplitBannerEffect } from './hooks/useKmSplitBannerEffect';
 export { useLibrarySports } from './hooks/useLibrarySports';
 export { useLapBanner } from './hooks/useLapBanner';
 export { useLocationPermission } from './hooks/useLocationPermission';
+export { useNearbyRouteOverlay } from './hooks/useNearbyRouteOverlay';
 export { usePermissionUpgrade } from './hooks/usePermissionUpgrade';
 export { useRecordingColumnLayout } from './hooks/useRecordingColumnLayout';
 export { fieldGridCells } from './lib/fieldGridCells';
+export { useRecordingOwner } from './lib/recordingOwner';
 export { TILE_COLUMNS, tileModeOf } from './lib/recordingColumnLayout';
 export type {
   ActivityTypeSheetInput,
@@ -100,7 +102,7 @@ export {
   parseRecordingType,
   screenRecordingMode,
 } from './lib/recordingModes';
-export { installRecordingSession } from './lib/recordingSession';
+export { installRecordingSession, type SensorSessionPort } from './lib/recordingSession';
 export { discardReviewedRecording } from './lib/discardReview';
 export { resumeStoppedRecording } from './lib/resumeStoppedRecording';
 export { sessionReturnRoute } from './lib/sessionReturnRoute';
@@ -111,9 +113,7 @@ export {
   settleOwnerlessAdoptions,
 } from './lib/storage/recordingBackup';
 export {
-  adoptFilesLibraryRecordings,
   adoptOwnerlessRecordings,
-  adoptRecordingBackups,
   holdRecordingsOfOtherAthletes,
   recordingFitExists,
 } from './lib/storage/recordingLibrary';

@@ -852,3 +852,33 @@ mod pace_one_source {
         assert_eq!((css.trend_dir, css.verdict), ("flat", "flat"));
     }
 }
+
+/// Scenario: a move of exactly a metric's deadband, taken off a base whose subtraction lands a
+/// hair under it.
+///
+/// Expected behaviour: the widget draws the arrow the shared trend table draws, a rise or a
+/// fall alike, so a metric routed through it never reads flat where the app shows a move.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_move_of_exactly_the_deadband_draws_the_trend_table_arrow() {
+    use crate::stats::trend_table::{Polarity, TREND_METRICS, glyph as table_glyph};
+    for m in TREND_METRICS {
+        for base in [70.0, 70.3, 0.1, 123.456] {
+            for sign in [1.0, -1.0] {
+                let current = base + sign * m.deadband;
+                let expected = from_glyph(
+                    table_glyph(m.name, Some(current), Some(base)).as_deref(),
+                    m.polarity != Polarity::None,
+                );
+                assert_eq!(
+                    judge(m.name, Some(current), Some(base)),
+                    expected,
+                    "{} from {base} by {}",
+                    m.name,
+                    sign * m.deadband
+                );
+                assert_ne!(expected, FLAT, "{} from {base} is a move", m.name);
+            }
+        }
+    }
+}

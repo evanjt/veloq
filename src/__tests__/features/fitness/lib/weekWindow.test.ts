@@ -6,7 +6,7 @@
  * resolves to the same number in every timezone.
  */
 
-import { formatWeekRange, getMonday, getSunday } from '@/shared/format/format';
+import { getMonday, getSunday } from '@/shared/format/format';
 import { startDateLocalToEpochSeconds } from '@/shared/time/startDate';
 import { periodWindow, trailingDays } from '@/shared/time/trailingWeeks';
 
@@ -64,7 +64,6 @@ describe('the calendar week around a date', () => {
       const sunday = getSunday(date);
       expect([monday.getMonth(), monday.getDate(), monday.getHours()]).toEqual([0, 19, 0]);
       expect([sunday.getMonth(), sunday.getDate()]).toEqual([0, 25]);
-      expect(formatWeekRange(monday, 'en-AU')).toBe('19–25 Jan');
     }
   });
 

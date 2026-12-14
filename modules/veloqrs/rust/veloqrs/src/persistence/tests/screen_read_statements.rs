@@ -306,7 +306,7 @@ fn reads(small: Ids, large: Ids) -> Vec<(&'static str, Read)> {
             Box::new(|_, e| {
                 consume(e.best_efforts_data(
                     0,
-                    crate::widget_snapshot::Clock {
+                    crate::clock::Clock {
                         now_seconds: NOW,
                         now_wall_seconds: NOW,
                     },

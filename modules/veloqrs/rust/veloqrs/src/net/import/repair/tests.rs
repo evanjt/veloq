@@ -9,7 +9,7 @@
 //! Each outcome is counted in the pass's run row.
 
 use super::*;
-use crate::fit_synthetic::outdoor_ride;
+use crate::fit::synthetic::outdoor_ride;
 use crate::net::garmin::ingest::{Kept, prepare_file, settle};
 use crate::net::types::StreamDto;
 use crate::persistence::codec;
@@ -922,7 +922,7 @@ fn wait_until_idle(running: &std::sync::atomic::AtomicBool) {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_repair_pass_announces_the_parts_it_rewrote() {
-    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::observer::{recorder::Recorder, set_observer};
     use crate::persistence::with_persistent_engine;
 
     let _serial = crate::test_globals::serial_global_state();

@@ -1,9 +1,10 @@
 /**
  * What launch owes the library already on disk, and in what order.
  *
- * Launch opens the library, finds out whose it was last synced for, and only then may start anything that writes: the launch sync,
- * the elevation backfill and the detector cutover all carry the signed-in
- * athlete's credentials.
+ * Launch opens the library, finds out whether it holds demo fixtures, and
+ * only then may start anything that writes: the launch sync, the elevation
+ * backfill and the detector cutover all carry the signed-in athlete's
+ * credentials.
  */
 
 import { DEMO_ATHLETE_ID } from '@/shared/app/source';
@@ -12,7 +13,7 @@ import { DEMO_ATHLETE_ID } from '@/shared/app/source';
 type LaunchIdentityAction = 'proceed' | 'wipe-then-proceed';
 
 /**
- * Whose library is on disk against who signed in.
+ * What library is on disk against who signed in.
  *
  * A real account over a real library proceeds with every row kept, whoever
  * the library was last synced for: the engine reports the change when the
@@ -20,14 +21,11 @@ type LaunchIdentityAction = 'proceed' | 'wipe-then-proceed';
  * cleared, because they are generated on demand and belong to no account.
  */
 export function launchIdentityAction(
-  cachedAthleteId: string | null | undefined,
+  demoLibrary: boolean,
   credentialsAthleteId: string | null | undefined
 ): LaunchIdentityAction {
-  if (!cachedAthleteId || !credentialsAthleteId) return 'proceed';
-  if (cachedAthleteId === DEMO_ATHLETE_ID && credentialsAthleteId !== DEMO_ATHLETE_ID) {
-    return 'wipe-then-proceed';
-  }
-  return 'proceed';
+  if (!demoLibrary || !credentialsAthleteId) return 'proceed';
+  return credentialsAthleteId === DEMO_ATHLETE_ID ? 'proceed' : 'wipe-then-proceed';
 }
 
 interface LaunchIdentitySteps {

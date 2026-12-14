@@ -23,21 +23,21 @@ describe('getSetting', () => {
       throw failure;
     });
 
-    expect(() => getSetting(h, '__athlete_id')).toThrow(failure);
+    expect(() => getSetting(h, '__library_id')).toThrow(failure);
   });
 
   it('answers undefined for an absent key', () => {
     expect(
       getSetting(
         host(true, () => undefined),
-        '__athlete_id'
+        '__library_id'
       )
     ).toBeUndefined();
   });
 
   it('answers undefined when the engine is not ready', () => {
     const read = jest.fn();
-    expect(getSetting(host(false, read), '__athlete_id')).toBeUndefined();
+    expect(getSetting(host(false, read), '__library_id')).toBeUndefined();
     expect(read).not.toHaveBeenCalled();
   });
 
@@ -45,7 +45,7 @@ describe('getSetting', () => {
     expect(
       getSetting(
         host(true, () => '42'),
-        '__athlete_id'
+        '__library_id'
       )
     ).toBe('42');
   });

@@ -235,9 +235,9 @@ fn pace_readings(conn: &Connection, window: Window) -> Vec<FfiThresholdPaceReadi
             continue;
         };
         let text: fn(f64, bool) -> String = if crate::sport::is_swimming(sport) {
-            crate::widget_snapshot::format_swim_pace
+            crate::units::format_swim_pace
         } else {
-            crate::widget_snapshot::format_pace_compact
+            crate::units::format_pace_compact
         };
         readings.extend(rows.flatten().map(|(date, speed)| FfiThresholdPaceReading {
             sport: sport.to_string(),

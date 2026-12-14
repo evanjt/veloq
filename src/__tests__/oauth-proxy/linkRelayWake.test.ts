@@ -21,6 +21,9 @@ import {
   MAX_MESSAGES_PER_PEER,
   admitsAddress,
   isRoomId,
+  MAX_PEERS,
+  PING_INTERVAL_MS,
+  ROOM_TTL_MS,
   nextJoin,
   relay,
   type AddressLimiter,
@@ -40,6 +43,41 @@ const vectors = require('../../../modules/veloqrs/rust/veloqrs/examples/link/vec
 };
 
 const VECTOR = vectors.outputs.wake;
+
+const relayRules =
+  require('../../../modules/veloqrs/rust/veloqrs/examples/link/relay-rules.json') as {
+    ping: string;
+    pong: string;
+    heartbeatMs: number;
+    silenceLimitMs: number;
+    maxPeers: number;
+    maxMessageBytes: number;
+    maxMessagesPerPeer: number;
+    roomTtlMs: number;
+    roomIdMinLength: number;
+    roomIdMaxLength: number;
+  };
+
+describe('relay room rules', () => {
+  it('match the shared rules file', () => {
+    expect(PING).toBe(relayRules.ping);
+    expect(PONG).toBe(relayRules.pong);
+    expect(PING_INTERVAL_MS).toBe(relayRules.heartbeatMs);
+    expect(SILENCE_LIMIT_MS).toBe(relayRules.silenceLimitMs);
+    expect(MAX_PEERS).toBe(relayRules.maxPeers);
+    expect(MAX_MESSAGE_BYTES).toBe(relayRules.maxMessageBytes);
+    expect(MAX_MESSAGES_PER_PEER).toBe(relayRules.maxMessagesPerPeer);
+    expect(ROOM_TTL_MS).toBe(relayRules.roomTtlMs);
+  });
+
+  it('accepts a room id only inside the shared length bounds', () => {
+    const id = (n: number) => 'a'.repeat(n);
+    expect(isRoomId(id(relayRules.roomIdMinLength - 1))).toBe(false);
+    expect(isRoomId(id(relayRules.roomIdMinLength))).toBe(true);
+    expect(isRoomId(id(relayRules.roomIdMaxLength))).toBe(true);
+    expect(isRoomId(id(relayRules.roomIdMaxLength + 1))).toBe(false);
+  });
+});
 
 const relayModule = require('../../../oauth-proxy/src/worker');
 

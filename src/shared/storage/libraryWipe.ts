@@ -12,10 +12,10 @@ import { getEngine, getRouteDbPath } from '@/shared/native/engine';
 import { clearTerrainPreviews } from '@/features/maps/lib/storage/terrainPreviewCache';
 import { clearCrashLog } from '@/shared/debug/crashLog';
 import {
-  forgetCachedAthleteId,
+  forgetDemoLibraryMirror,
   forgetLibraryIdMirror,
   forgetStoredActivityCount,
-} from './cachedAthleteId';
+} from './libraryMirror';
 import { deleteRecordTemporaries, platformRecordUri } from './platformRecord';
 import { basemapStore } from '@/shared/native/basemapStore';
 import { clearImageDiskCache } from '@/shared/native/imageDiskCache';
@@ -242,7 +242,7 @@ export async function wipeLibrary(): Promise<void> {
     () => clearTaskRuns(),
     () => clearCrashLog(),
     ...LEGACY_LIBRARY_KEYS.map((key) => () => removeSetting(key)),
-    () => forgetCachedAthleteId(),
+    () => forgetDemoLibraryMirror(),
     () => forgetStoredActivityCount(),
     () => forgetLibraryIdMirror(),
     () => forgetInsightFingerprint(),

@@ -39,6 +39,10 @@ import { promptInterruptedRecording } from '@/features/recording/lib/interrupted
 import { resumeRecordingBackup } from '@/features/recording/lib/restoreRecordingBackup';
 import { sessionReturnRoute } from '@/features/recording/lib/sessionReturnRoute';
 
+jest.mock('@/features/recording/lib/recordingOwner', () =>
+  require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
+);
+
 jest.mock('@/shared/ui/haptics', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/ui/haptics', [
     () => ({
@@ -1125,14 +1129,13 @@ describe('useReviewSave', () => {
         expect.objectContaining({
           startTime: 0,
           endTime: 5,
-          distance: 50,
-          avgSpeed: 10,
-          avgHeartrate: 140,
+          startIndex: 0,
+          endIndex: 1,
         }),
       ]);
     });
 
-    it('drops a lap the trim removes and reads the next one from its own samples', async () => {
+    it('drops a lap the trim removes and keeps the next one on the saved window', async () => {
       const sliced = {
         ...STREAMS,
         time: [25, 35, 45],
@@ -1179,9 +1182,6 @@ describe('useReviewSave', () => {
           endTime: 20,
           startIndex: 0,
           endIndex: 2,
-          distance: 200,
-          avgSpeed: 10,
-          avgHeartrate: 160,
         }),
       ]);
     });
@@ -1820,7 +1820,7 @@ describe('reviewSaveHeldRide', () => {
     });
   });
 
-  it('stamps a ride whose save finishes after another athlete signs in with its own athlete', async () => {
+  it('stamps a ride whose save finishes after another athlete signs in with its own library', async () => {
     await stopRide('athlete-a');
     mockUploadRecording.mockResolvedValue({ outcome: FfiUploadOutcome.Uploaded });
     let finishSave!: (entry: unknown) => void;
@@ -1850,7 +1850,7 @@ describe('reviewSaveHeldRide', () => {
 
     expect(mockSaveRecording).toHaveBeenCalledTimes(1);
     expect(mockSaveRecording).toHaveBeenCalledWith(
-      expect.objectContaining({ athleteId: 'athlete-a' })
+      expect.objectContaining({ ownerId: 'athlete-a' })
     );
     expect(mockUploadRecording).not.toHaveBeenCalled();
   });

@@ -510,8 +510,7 @@ pub(crate) fn confirm_as(
         // The confirm reads the run before it writes it. Taken deferred, the
         // read's snapshot cannot become a write once another connection has
         // written, and SQLite answers busy at once rather than waiting.
-        let tx =
-            rusqlite::Transaction::new_unchecked(&e.db, rusqlite::TransactionBehavior::Immediate)?;
+        let tx = crate::persistence::WriteTxn::begin(&e.db)?;
         let confirmed = import_runs::confirm_run(&tx, run_id, now())?;
         tx.commit()?;
         Ok(confirmed)
@@ -870,9 +869,7 @@ impl Batch {
         }
         self.tracked += tracked;
         if !stored_keys.is_empty() {
-            crate::objects::observer::notify(
-                crate::objects::observer::Announcement::ActivitiesStored,
-            );
+            crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         }
         Ok(())
     }

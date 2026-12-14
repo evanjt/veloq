@@ -3,7 +3,7 @@ import { exportRecordBackupResult as mockExportRecordBackupResult } from '@/__te
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { AccessibilityInfo, Alert, Platform, StyleSheet } from 'react-native';
 import * as Notice from '@/shared/ui/Notice';
-import { SyncState, FfiSyncStep } from 'veloqrs';
+import { SyncState, FfiSyncStep, FfiBackupScope } from 'veloqrs';
 import {
   BackupDestinations,
   BackupDestinationsView,
@@ -136,6 +136,7 @@ jest.mock('veloqrs', () =>
         settings: {
           ...require('@/__tests__/__shared__/veloqrsStub').settings,
           getBackupScreenData: () => mockScreen(),
+          setBackupScope: (scope: unknown, on: boolean) => mockSetScope(scope, on),
         },
       }),
     () =>
@@ -415,6 +416,8 @@ jest.mock('@/features/settings/lib/autobackup', () =>
               ? 'backup.backupFailedDevice'
               : 'backup.backupFailedFolder',
       isIcloudSupported: () => mockIcloudSupported,
+      isIcloudSwitchOn: () => true,
+      setIcloudSwitch: jest.fn(),
       icloudBackend: {
         id: 'icloud',
         name: 'iCloud Drive',
@@ -468,6 +471,8 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       testWebdavConnection: jest.fn(),
       webdavUrlProblem: () => null,
       isIcloudSupported: () => false,
+      isIcloudSwitchOn: () => true,
+      setIcloudSwitch: jest.fn(),
       icloudBackend: { id: 'icloud', name: 'iCloud Drive' },
     }),
     () => ({
@@ -495,6 +500,8 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       testWebdavConnection: jest.fn(),
       webdavUrlProblem: () => null,
       isIcloudSupported: () => false,
+      isIcloudSwitchOn: () => true,
+      setIcloudSwitch: jest.fn(),
       icloudBackend: { id: 'icloud', name: 'iCloud Drive' },
     }),
     () => ({
@@ -516,6 +523,8 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       performBackup: jest.fn(),
       getWebdavConfig: () => null,
       isIcloudSupported: () => false,
+      isIcloudSwitchOn: () => true,
+      setIcloudSwitch: jest.fn(),
     }),
   ])
 );
@@ -531,6 +540,7 @@ jest.mock('@/shared/native/engine', () =>
           getUnplacedBackupRecords: async () => [],
           getBackupScreenData: () => ({ recordBackupRun: mockRecordRun }),
           cancelRun: (run: number) => mockCancelRun(run),
+          getWellnessSource: () => undefined,
         }),
         getRouteDbPath: () => '/data/veloq.db',
         getNativeModule: () => ({}),
@@ -616,6 +626,8 @@ const mockScreen = jest.fn((): Record<string, unknown> => ({
 }));
 
 const mockPruneStamps = jest.fn();
+
+const mockSetScope = jest.fn();
 
 const mockDownload = jest.fn(async (_id: string, _path: string) => {});
 
@@ -790,6 +802,8 @@ const mockStatus = {
   ridesBackedUp: 12,
   monthsPending: 0,
   wellnessWrittenAt: null,
+  wellnessUnprotected: [],
+  scopes: [FfiBackupScope.Metadata, FfiBackupScope.Activity],
 };
 
 async function renderPart(part?: 'destinations' | 'export' | 'restore') {
@@ -1888,6 +1902,115 @@ describe('BackupSection', () => {
       });
     });
 
+    describe('what is backed up', () => {
+      const withScopes = (scopes: FfiBackupScope[], extra: Record<string, unknown> = {}) =>
+        mockScreen.mockImplementation(() => ({
+          notRestored: 0,
+          namesNotRestored: 0,
+          destinations: [],
+          scopes,
+          ...extra,
+        }));
+
+      beforeAll(() => {
+        useVariant('@/shared/ui/dialog', 1);
+      });
+
+      afterAll(() => {
+        useVariant('@/shared/ui/dialog', 0);
+      });
+
+      beforeEach(() => {
+        mockSetScope.mockReset();
+        (confirmAction as jest.Mock).mockReset();
+      });
+
+      it('on iOS offers iCloud Drive while the backup holds names, sections and settings only', async () => {
+        mockIcloudSupported = true;
+        withScopes([FfiBackupScope.Metadata]);
+        await render(<BackupSection part="destinations" />);
+
+        expect(screen.getByTestId('backup-carrier-icloud').props.accessibilityState.disabled).toBe(
+          false
+        );
+        expect(screen.queryByTestId('backup-icloud-reason')).toBeNull();
+        expect(screen.queryByTestId('backup-icloud-earlier')).toBeNull();
+      });
+
+      it.each([
+        ['activity data', [FfiBackupScope.Metadata, FfiBackupScope.Activity]],
+        ['wellness', [FfiBackupScope.Metadata, FfiBackupScope.Wellness]],
+      ])('on iOS disables iCloud Drive and says why when %s is on', async (_name, scopes) => {
+        mockIcloudSupported = true;
+        withScopes(scopes);
+        await render(<BackupSection part="destinations" />);
+
+        expect(screen.getByTestId('backup-carrier-icloud').props.accessibilityState.disabled).toBe(
+          true
+        );
+        expect(screen.getByTestId('backup-icloud-reason')).toHaveTextContent('backup.icloudReason');
+      });
+
+      it('on Android has no iCloud row and both switches', async () => {
+        mockIcloudSupported = false;
+        withScopes([FfiBackupScope.Metadata]);
+        await render(<BackupSection part="destinations" />);
+
+        expect(screen.queryByTestId('backup-carrier-icloud')).toBeNull();
+        expect(screen.getByTestId('backup-scope-activity')).toBeTruthy();
+        expect(screen.getByTestId('backup-scope-wellness')).toBeTruthy();
+      });
+
+      it('sends one engine command when the activity switch is turned on', async () => {
+        mockIcloudSupported = false;
+        withScopes([FfiBackupScope.Metadata]);
+        await render(<BackupSection part="destinations" />);
+
+        await fireEvent.press(screen.getByTestId('backup-scope-activity'));
+
+        expect(mockSetScope).toHaveBeenCalledTimes(1);
+        expect(mockSetScope).toHaveBeenCalledWith(FfiBackupScope.Activity, true);
+        expect(confirmAction).not.toHaveBeenCalled();
+      });
+
+      it('asks before a scope stops the iCloud Drive backups, and saves it only once confirmed', async () => {
+        mockIcloudSupported = true;
+        withScopes([FfiBackupScope.Metadata]);
+        await render(<BackupSection part="destinations" />);
+
+        await fireEvent.press(screen.getByTestId('backup-scope-wellness'));
+
+        expect(confirmAction).toHaveBeenCalledTimes(1);
+        expect(mockSetScope).not.toHaveBeenCalled();
+        await act(async () => {
+          await (confirmAction as jest.Mock).mock.calls[0][0].onConfirm();
+        });
+        expect(mockSetScope).toHaveBeenCalledTimes(1);
+        expect(mockSetScope).toHaveBeenCalledWith(FfiBackupScope.Wellness, true);
+      });
+
+      it('turns a scope off without asking', async () => {
+        mockIcloudSupported = true;
+        withScopes([FfiBackupScope.Metadata, FfiBackupScope.Activity]);
+        await render(<BackupSection part="destinations" />);
+
+        await fireEvent.press(screen.getByTestId('backup-scope-activity'));
+
+        expect(confirmAction).not.toHaveBeenCalled();
+        expect(mockSetScope).toHaveBeenCalledWith(FfiBackupScope.Activity, false);
+      });
+
+      it('says how many rides intervals.icu does not hold while activity data is off', async () => {
+        mockIcloudSupported = false;
+        withScopes([FfiBackupScope.Metadata], { ridesNotOnIntervals: 7 });
+        await render(<BackupSection part="destinations" />);
+
+        expect(screen.getByTestId('backup-scope-metadata-caption')).toHaveTextContent(
+          'backup.scopeMetadataCaptionLost:{"count":7}'
+        );
+      });
+    });
+
     describe('on Android, where the app carries nothing in the device backup', () => {
       const originalOS = Platform.OS;
 
@@ -2116,12 +2239,10 @@ describe('BackupSection', () => {
     });
 
     describe('the earlier iCloud Drive backups', () => {
-      it('has no destination row or switch on iPhone', async () => {
+      it('has no device backup row on iPhone', async () => {
         mockIcloudSupported = true;
         await render(<BackupSection part="all" />);
 
-        expect(screen.queryByTestId('backup-carrier-icloud')).toBeNull();
-        expect(screen.queryByTestId('backup-icloud-switch')).toBeNull();
         expect(screen.queryByTestId('backup-carrier-device')).toBeNull();
       });
 

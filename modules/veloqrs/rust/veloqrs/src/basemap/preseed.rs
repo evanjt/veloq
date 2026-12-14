@@ -17,8 +17,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use super::{TileFetchError, TileFetcher, TileStore, notfound, throttle};
+use crate::heatmap::raster::tiles_for_bounds;
 use crate::poison::Recover;
-use crate::tiles::tiles_for_bounds;
 use tracematch::Bounds;
 
 /// The zooms the ground pre-seed covers.

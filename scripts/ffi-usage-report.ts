@@ -289,10 +289,7 @@ function report(): UsageInfo[] {
 function clientReport(): [string, number][] {
   const classPath = path.join(REPO, 'modules/veloqrs/src/EngineClient.ts');
   const classSource = fs.readFileSync(classPath, 'utf-8');
-  const files = callerFiles().map((file) => ({
-    file,
-    source: fs.readFileSync(path.join(REPO, file), 'utf-8'),
-  }));
+  const files = callerFiles().map((file) => ({ file, source: sourceOf(file) }));
   return [...clientMethodReach(classSource, files)].sort((a, b) => a[1] - b[1]);
 }
 

@@ -6,7 +6,7 @@
 //! alone would have written.
 
 use super::*;
-use crate::objects::sync::{DETAIL_STREAM_TYPES_KEY, ready_newest_activities};
+use crate::net::sync::{DETAIL_STREAM_TYPES_KEY, ready_newest_activities};
 use crate::test_globals::serial_global_state;
 use httpmock::prelude::*;
 use serde_json::{Value, json};
@@ -198,13 +198,13 @@ fn serve<'a>(server: &'a MockServer, shape: &Shape, sync_date: &str) -> Vec<http
 }
 
 fn transport_to(server: &MockServer) -> crate::net::transport::Transport {
-    let governor = std::sync::Arc::new(crate::governor::Governor::new(
+    let governor = std::sync::Arc::new(crate::net::governor::Governor::new(
         1000,
-        Box::new(crate::governor::NoopPolicy),
+        Box::new(crate::net::governor::NoopPolicy),
     ));
     crate::net::transport::Transport::with_governor(
         server.base_url(),
-        crate::governor::AuthMethod::ApiKey("k"),
+        crate::net::governor::AuthMethod::ApiKey("k"),
         governor,
     )
     .expect("transport")
@@ -216,8 +216,8 @@ fn signed_in_library(file: &str) -> tempfile::TempDir {
         engine.sign_in_for_test(ATHLETE).expect("the owner");
     })
     .expect("the engine");
-    crate::objects::clear_test_credentials();
-    crate::objects::set_credentials_from_native("api_key", "key", ATHLETE).expect("credential");
+    crate::net::sync::clear_test_credentials();
+    crate::net::sync::set_credentials_from_native("api_key", "key", ATHLETE).expect("credential");
     tmp
 }
 
@@ -255,7 +255,7 @@ fn store_list_page(shape: &Shape, sync_date: &str) {
     let raw = list_body(shape, sync_date);
     let record: crate::net::intervals::wire::ActivityRecord =
         serde_json::from_str(&raw).expect("the row");
-    let date = crate::objects::sync::start_date_to_timestamp(Some(START)).expect("a date");
+    let date = crate::net::sync::start_date_to_timestamp(Some(START)).expect("a date");
     let metrics = vec![crate::net::intervals::activity_metrics_row(record, date)];
     let id = shape.id.to_string();
     crate::persistence::with_persistent_engine(move |engine| {
@@ -367,7 +367,7 @@ fn a_pushed_activity_leaves_the_ready_pass_nothing_to_fetch() {
     let _guard = serial_global_state();
     let _tmp = signed_in_library("pushed-ready.db");
     let server = MockServer::start();
-    let _base = crate::objects::sync::test_base_url(server.base_url());
+    let _base = crate::net::sync::test_base_url(server.base_url());
     let shape = &shapes()[0];
     let _served = serve(&server, shape, "2026-09-17T09:05:00Z");
 
@@ -384,7 +384,7 @@ fn a_pushed_activity_leaves_the_ready_pass_nothing_to_fetch() {
         0,
         "the sync asked for what the push stored"
     );
-    crate::objects::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
 }
 
 /// Scenario: the sync's list page reaches a day holding a pushed activity.
@@ -423,7 +423,7 @@ fn a_list_page_keeps_a_pushed_detail_until_the_census_names_a_moved_version() {
         Some(list_body(shape, "2026-09-18T10:00:00Z")),
         "the summary replaces a detail the census says is stale"
     );
-    crate::objects::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
 }
 
 /// Scenario: a detail body with no `icu_sync_date` says nothing about the
@@ -447,7 +447,7 @@ fn a_detail_with_no_version_marks_no_census_row() {
     .expect("the record");
 
     assert_eq!(census_versions(), vec![]);
-    crate::objects::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
 }
 
 /// Scenario: the analysed push arrives after the uploaded one, and the
@@ -461,7 +461,7 @@ fn an_analysed_push_after_the_upload_replaces_what_the_upload_stored() {
     let _guard = serial_global_state();
     let _tmp = signed_in_library("pushed-twice.db");
     let server = MockServer::start();
-    let _base = crate::objects::sync::test_base_url(server.base_url());
+    let _base = crate::net::sync::test_base_url(server.base_url());
     let uploaded = &shapes()[0];
     let analysed = Shape {
         streams: Some(track_streams(30, &["watts", "heartrate", "w_bal"])),
@@ -511,7 +511,7 @@ fn an_analysed_push_after_the_upload_replaces_what_the_upload_stored() {
     assert_eq!(served[0].calls(), 2, "the detail is asked each time");
     assert_eq!(served[1].calls(), 1, "a repeated push asks no streams");
     assert_eq!(served[2].calls(), 1, "a repeated push asks no intervals");
-    crate::objects::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
 }
 
 /// Scenario: the same activity reaches one library through a push and then a
@@ -528,7 +528,7 @@ fn a_push_then_a_sync_leaves_the_library_the_sync_alone_would() {
         let pushed = {
             let _tmp = signed_in_library("pushed-path.db");
             let server = MockServer::start();
-            let _base = crate::objects::sync::test_base_url(server.base_url());
+            let _base = crate::net::sync::test_base_url(server.base_url());
             let _served = serve(&server, &shape, version);
             push(shape.id);
 
@@ -556,11 +556,11 @@ fn a_push_then_a_sync_leaves_the_library_the_sync_alone_would() {
             assert_eq!(by_push, by_sync, "{}: {table}", shape.label);
         }
     }
-    crate::objects::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
 }
 
 /// How many times the feed's channel was announced to `recorder`.
-fn activities_announced(recorder: &crate::objects::observer::recorder::Recorder) -> usize {
+fn activities_announced(recorder: &crate::observer::recorder::Recorder) -> usize {
     recorder
         .events()
         .iter()
@@ -577,12 +577,12 @@ fn activities_announced(recorder: &crate::objects::observer::recorder::Recorder)
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_stored_push_tells_the_feed_its_list_changed() {
-    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::observer::{recorder::Recorder, set_observer};
 
     let _guard = serial_global_state();
     let _tmp = signed_in_library("pushed-announced.db");
     let server = MockServer::start();
-    let _base = crate::objects::sync::test_base_url(server.base_url());
+    let _base = crate::net::sync::test_base_url(server.base_url());
     let shape = &shapes()[0];
     let _served = serve(&server, shape, "2026-09-17T09:05:00Z");
     let recorder = Recorder::new();
@@ -598,7 +598,7 @@ fn a_stored_push_tells_the_feed_its_list_changed() {
         Some("activities_stored"),
         "the feed was told before the ride's bodies and index landed: {events:?}"
     );
-    crate::objects::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
 }
 
 /// Scenario: the library changed owner under the push, so nothing of the ride
@@ -608,7 +608,7 @@ fn a_stored_push_tells_the_feed_its_list_changed() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_dropped_push_tells_the_feed_nothing() {
-    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::observer::{recorder::Recorder, set_observer};
 
     let _guard = serial_global_state();
     let _tmp = signed_in_library("pushed-dropped.db");
@@ -617,7 +617,7 @@ fn a_dropped_push_tells_the_feed_nothing() {
     })
     .expect("the engine");
     let server = MockServer::start();
-    let _base = crate::objects::sync::test_base_url(server.base_url());
+    let _base = crate::net::sync::test_base_url(server.base_url());
     let shape = &shapes()[0];
     let _served = serve(&server, shape, "2026-09-17T09:05:00Z");
     let recorder = Recorder::new();
@@ -643,7 +643,7 @@ fn a_dropped_push_tells_the_feed_nothing() {
         "{:?}",
         recorder.events()
     );
-    crate::objects::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
 }
 
 /// Scenario: the athlete turned notifications off, so the push stops at the
@@ -653,12 +653,12 @@ fn a_dropped_push_tells_the_feed_nothing() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_gated_push_tells_the_feed_nothing() {
-    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::observer::{recorder::Recorder, set_observer};
 
     let _guard = serial_global_state();
     let _tmp = signed_in_library("pushed-gated.db");
     let server = MockServer::start();
-    let _base = crate::objects::sync::test_base_url(server.base_url());
+    let _base = crate::net::sync::test_base_url(server.base_url());
     let shape = &shapes()[0];
     let served = serve(&server, shape, "2026-09-17T09:05:00Z");
     let recorder = Recorder::new();
@@ -675,7 +675,7 @@ fn a_gated_push_tells_the_feed_nothing() {
         "{:?}",
         recorder.events()
     );
-    crate::objects::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
 }
 
 /// The route a ride over `coords(30)` joins: three earlier rides over the same
@@ -736,7 +736,7 @@ fn a_new_ride_faster_than_every_earlier_one_on_its_route_is_announced_as_a_route
     let _tmp = signed_in_library("pushed-route-pr.db");
     grouped_route_of_three();
     let server = MockServer::start();
-    let _base = crate::objects::sync::test_base_url(server.base_url());
+    let _base = crate::net::sync::test_base_url(server.base_url());
     let shape = Shape {
         label: "a ride over the route",
         id: "i804",
@@ -762,5 +762,5 @@ fn a_new_ride_faster_than_every_earlier_one_on_its_route_is_announced_as_a_route
         .expect("a sentence")
         .json(false);
     assert!(sentence.contains("Route PR"), "{sentence}");
-    crate::objects::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
 }

@@ -107,9 +107,8 @@ The fitness tab has one flow per sub-tab, `fitness-metrics` (the core flow, the 
 Packs group flows by feature area and are what the `e2e.yml` shards select on.
 The pack tags the flows carry are `pack-activity`, `pack-auth`, `pack-data`,
 `pack-fitness`, `pack-home`, `pack-map`, `pack-nav`, `pack-recording`,
-`pack-recording-long`, `pack-routes`, `pack-routes-long`, `pack-settings` and
-`pack-training`. A flow with a real library is tagged `real-account` and no suite
-picks it up, as `first-sync-section-growth.yaml` explains in its header.
+`pack-recording-long`, `pack-routes`, `pack-routes-long` and `pack-settings`. A flow with a real library is tagged `real-account`
+and no suite picks it up, as `first-sync-section-growth.yaml` explains in its header.
 
 ## Writing New Flows
 

@@ -5,8 +5,8 @@ use super::queue::{
     run_priority, track_lane, wait_out_interactive_runs,
 };
 use crate::elapsed_ms;
-use crate::governor::Lane;
 use crate::net::LiveSource;
+use crate::net::governor::Lane;
 use crate::net::source::Source;
 use crate::net::transport::{NetError, Transport};
 use crate::net::types::{StreamDto, parse_streams};
@@ -80,8 +80,8 @@ impl ActivityFetcher {
     /// Build a fetcher from the credential the sync service holds. Errors when
     /// no credential is set, rather than issuing an unauthenticated request.
     pub fn from_credentials() -> Result<Self, String> {
-        let session =
-            crate::objects::current_session().ok_or_else(|| "no credentials set".to_string())??;
+        let session = crate::net::sync::current_session()
+            .ok_or_else(|| "no credentials set".to_string())??;
         Ok(Self { session })
     }
 
@@ -127,20 +127,11 @@ impl ActivityFetcher {
     }
 }
 
-/// The intervals.icu id for each key that has one. Read once per batch, and
-/// empty when the engine is not open, in which case each URL falls back to the
-/// key it was given.
-async fn upstream_ids(activity_ids: &[String]) -> std::collections::HashMap<String, String> {
-    let ids = activity_ids.to_vec();
-    crate::persistence::with_persistent_engine_blocking(move |engine| engine.intervals_ids(&ids))
-        .await
-        .unwrap_or_default()
-}
-
 impl ActivityFetcher {
     /// Fetch map data for multiple activities in parallel
-    /// `wide_ids` names the activities that download every series the app can
-    /// use; the rest stay on the three the track needs.
+    /// `activity_ids` are the intervals.icu ids the URLs name, as the census and
+    /// the webhook hand them over. `wide_ids` names the activities that download
+    /// every series the app can use; the rest stay on the three the track needs.
     pub async fn fetch_activity_maps(
         &self,
         run: u64,
@@ -218,11 +209,6 @@ impl ActivityFetcher {
 
         let start = Instant::now();
 
-        // The URL names the activity upstream, the result names it locally.
-        // Resolved once for the whole batch rather than per fetch, so the
-        // dispatch loop never waits on the engine lock.
-        let upstream = Arc::new(upstream_ids(&activity_ids).await);
-
         // Per-fetch counters only; the governor owns dispatch pacing.
         let counter = Arc::new(DispatchCounter::new());
 
@@ -235,7 +221,6 @@ impl ActivityFetcher {
                 let total_bytes = Arc::clone(&total_bytes);
                 let callback = on_progress.clone();
                 let start_time = start;
-                let upstream = Arc::clone(&upstream);
                 let wide_ids = Arc::clone(&wide_ids);
                 let wide_bytes = Arc::clone(&wide_bytes);
                 let unauthorized = Arc::clone(&unauthorized);
@@ -268,11 +253,7 @@ impl ActivityFetcher {
                     let dispatch_time = start_time.elapsed();
 
                     let wide = wide_ids.contains(&id);
-                    let named = crate::persistence::origin::upstream_or_key(
-                        &id,
-                        upstream.get(&id).map(String::as_str),
-                    );
-                    let result = Self::fetch_single_track(session, &id, named, wide, lane).await;
+                    let result = Self::fetch_single_track(session, &id, &id, wide, lane).await;
                     if result.error.as_deref() == Some("unauthorized") {
                         unauthorized.store(true, Ordering::Release);
                     }
@@ -386,9 +367,9 @@ impl ActivityFetcher {
     /// space.
     /// `wide` asks for every series the app can use rather than the three the
     /// track needs.
-    /// `activity_id` is the local key the result is filed under, `upstream`
-    /// the intervals.icu id the URL names. Equal for every row an older build
-    /// stored, and the whole point of the column is that they stop being.
+    /// `activity_id` is the id the result is filed under, `upstream` the
+    /// intervals.icu id the URL names. A caller that holds only the upstream id
+    /// passes it for both.
     pub(super) async fn fetch_single_track(
         source: &impl Source,
         activity_id: &str,

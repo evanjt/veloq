@@ -194,4 +194,39 @@ describe('the Maestro flow guard', () => {
     expect(result.status).toBe(1);
     expect(result.output).toContain('nothing was checked');
   });
+
+  describe('packs', () => {
+    const tagged = (tag: string) =>
+      ['appId: ${APP_ID}', `tags: [${tag}]`, '---', '- launchApp', ''].join('\n');
+
+    it('refuses a pack the package scripts name and no flow carries', () => {
+      const result = runOver(
+        { 'a.yaml': tagged('pack-x') },
+        {
+          'package.json':
+            '{"scripts":{"a":"maestro --include-tags=pack-x","b":"maestro --include-tags=pack-y"}}',
+        }
+      );
+      expect(result.status).toBe(1);
+      expect(result.output).toContain('pack-y');
+      expect(result.output).not.toContain('pack-x:');
+    });
+
+    it('refuses a pack a workflow names and no flow carries', () => {
+      const result = runOver(
+        { 'a.yaml': tagged('pack-x') },
+        { '.github/workflows/e2e.yml': 'packs: pack-x,pack-gone\n' }
+      );
+      expect(result.status).toBe(1);
+      expect(result.output).toContain('pack-gone');
+    });
+
+    it('passes when every named pack is carried', () => {
+      const result = runOver(
+        { 'a.yaml': tagged('pack-x-long') },
+        { 'package.json': '{"scripts":{"a":"--include-tags=pack-x-long"}}' }
+      );
+      expect(result.status).toBe(0);
+    });
+  });
 });

@@ -23,6 +23,7 @@ fn store(engine: &mut PersistentEngine, id: &str, lat: f64, state: u8) {
     engine
         .record_elevation_state(&[(id.to_string(), state)])
         .expect("record_elevation_state");
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
 }
 
 fn library(dir: &TempDir) -> PersistentEngine {
@@ -58,7 +59,7 @@ fn detect(engine: &mut PersistentEngine) -> Vec<String> {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_owed_track_is_left_out_and_unprocessed_until_decided() {
     let _serial = crate::test_globals::serial_global_state();
-    let _creds = crate::objects::test_credentials();
+    let _creds = crate::net::sync::test_credentials();
     let dir = TempDir::new().expect("tempdir");
     let mut engine = library(&dir);
 
@@ -86,7 +87,7 @@ fn an_owed_track_is_left_out_and_unprocessed_until_decided() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn nothing_is_held_out_when_the_download_cannot_run() {
     let _serial = crate::test_globals::serial_global_state();
-    crate::objects::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
     let dir = TempDir::new().expect("tempdir");
     let mut engine = library(&dir);
 
@@ -99,7 +100,7 @@ fn nothing_is_held_out_when_the_download_cannot_run() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_library_wholly_owed_has_an_empty_pool() {
     let _serial = crate::test_globals::serial_global_state();
-    let _creds = crate::objects::test_credentials();
+    let _creds = crate::net::sync::test_credentials();
     let dir = TempDir::new().expect("tempdir");
     let mut engine =
         PersistentEngine::new(dir.path().join("owed.db").to_str().unwrap()).expect("engine");
@@ -117,7 +118,7 @@ fn a_library_wholly_owed_has_an_empty_pool() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_wholly_owed_library_detects_without_abandoning_the_pool() {
     let _serial = crate::test_globals::serial_global_state();
-    let _creds = crate::objects::test_credentials();
+    let _creds = crate::net::sync::test_credentials();
     let dir = TempDir::new().expect("tempdir");
     let mut engine =
         PersistentEngine::new(dir.path().join("owed.db").to_str().unwrap()).expect("engine");

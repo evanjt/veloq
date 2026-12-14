@@ -5,17 +5,15 @@
  * Test code is left alone.
  */
 
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/check-no-install-gate.mjs');
 
 function runGuard(root?: string): { status: number; output: string } {
-  const args = root ? [SCRIPT, '--root', root] : [SCRIPT];
-  const result = spawnSync('node', args, { encoding: 'utf8' });
-  return { status: result.status ?? -1, output: `${result.stdout}${result.stderr}` };
+  return runScript(SCRIPT, root ? ['--root', root] : []);
 }
 
 const roots: string[] = [];

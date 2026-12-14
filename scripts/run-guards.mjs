@@ -261,6 +261,13 @@ const GUARDS = [
       'a connect export labelled from a retired per-page key set, or a locale missing one of the file-kind labels, so one action reads differently in two places',
   },
   {
+    name: 'check:connect-root-scale',
+    kind: 'correctness',
+    cmd: node('check-connect-root-scale.mjs'),
+    catches:
+      'a pixel length in the connect page root font size or the web scale tokens, so browser zoom, the browser font setting and the text size choice stop reaching the page',
+  },
+  {
     name: 'check:connect-write-policy',
     kind: 'correctness',
     cmd: node('check-connect-write-policy.mjs'),
@@ -770,6 +777,13 @@ const GUARDS = [
     cmd: node('lint-rust-test-serial.mjs'),
     catches:
       'a Rust test reading the global engine install without the serial lock, which is refused only in filtered or loaded runs when a parallel test moves the install',
+  },
+  {
+    name: 'lint:test-contrast-copies',
+    kind: 'style',
+    cmd: node('lint-test-contrast-copies.mjs'),
+    catches:
+      'a suite defining its own contrastRatio, which skips the alpha and opacity compositing of the shared helper, so a translucent ink passes the suite and fails on screen',
   },
   {
     name: 'lint:test-temp-dirs',
@@ -1361,7 +1375,7 @@ const GUARDS = [
     kind: 'style',
     cmd: node('lint-test-tree.mjs', '--rules', 'style'),
     catches:
-      'an app suite naming a tooling path, a test mocking the engine binding with its own object instead of the shared stub, or a test writing a fixture under src/ that other gates scan',
+      'an app suite naming a tooling path, a test mocking the engine binding with its own object instead of the shared stub, a test writing a fixture under src/ that other gates scan, or a runGuard that spawns node itself instead of through runScript, which keeps a copy of how the status and output of a guard are read',
   },
   {
     name: 'check:no-install-gate',

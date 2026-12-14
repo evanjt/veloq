@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RangeCoverage } from '@/__tests__/__shared__/veloqrsStub';
 import { PowerCurveChart, powerCurveAxisLabels } from '@/features/stats/components/PowerCurveChart';
 import { PaceCurveChart } from '@/features/stats/components/PaceCurveChart';
-import { SwimPaceCurveChart } from '@/features/stats/components/SwimPaceCurveChart';
 import type { PowerCurve } from '@/types';
 import { layout } from '@/theme';
 import { layoutViews } from '@/__tests__/__shared__/layoutViews';
@@ -264,7 +263,7 @@ describe('PowerCurveChart', () => {
       vaultIt('says the same on the swim pace curve', async () => {
         coverage.current = RangeCoverage.NotFetched;
 
-        await render(<SwimPaceCurveChart />, { wrapper });
+        await render(<PaceCurveChart sport="Swim" />, { wrapper });
 
         expect(screen.getByText(NOT_DOWNLOADED)).toBeTruthy();
         expect(screen.queryByText('stats.noSwimPaceData')).toBeNull();
@@ -284,7 +283,7 @@ describe('PowerCurveChart', () => {
       const charts: [string, () => React.ReactElement][] = [
         ['power', () => <PowerCurveChart ftp={300} />],
         ['pace', () => <PaceCurveChart />],
-        ['swim pace', () => <SwimPaceCurveChart />],
+        ['swim pace', () => <PaceCurveChart sport="Swim" />],
       ];
 
       it.each(charts)(
@@ -342,7 +341,7 @@ describe('PowerCurveChart', () => {
       const charts: [string, () => React.ReactElement, string][] = [
         ['power', () => <PowerCurveChart ftp={300} />, 'stats.noPowerData'],
         ['pace', () => <PaceCurveChart />, 'stats.noPaceData'],
-        ['swim pace', () => <SwimPaceCurveChart />, 'stats.noSwimPaceData'],
+        ['swim pace', () => <PaceCurveChart sport="Swim" />, 'stats.noSwimPaceData'],
       ];
 
       it.each(charts)(

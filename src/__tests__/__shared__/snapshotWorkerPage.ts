@@ -27,6 +27,8 @@ export interface FakeMap {
   isStyleLoaded: jest.Mock;
   /** Answers no source unless a test says otherwise, so a 3D render takes the full path. */
   getSource: jest.Mock;
+  /** Records each source a render adds by hand, as the fast path does. */
+  addSource: jest.Mock;
   queryTerrainElevation?: jest.Mock;
   /** Fire a map event the way MapLibre would, to every listener on it. */
   emit: (name: string, event?: Record<string, unknown>) => void;

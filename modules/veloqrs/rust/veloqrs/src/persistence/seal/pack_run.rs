@@ -18,7 +18,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, params};
 
 use super::activity::{activity_rows, stage_activity, write_activity};
 use super::layout::KEY_ID_LEN;
@@ -436,7 +436,7 @@ pub fn mark_pack_carried(
     took: &[String],
     missed: &[String],
 ) -> rusqlite::Result<()> {
-    let transaction = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    let transaction = crate::persistence::WriteTxn::begin(conn)?;
     let rows: Vec<(String, Vec<u8>, i64)> = {
         let mut statement = transaction.prepare("SELECT month, key_id, rides FROM pack_state")?;
         statement
@@ -539,8 +539,7 @@ fn save_state(conn: &Connection, sealing: &Sealing, sealed: &[Month1]) -> Result
     // Immediate, so the write lock is taken up front and waited for under the
     // busy timeout: a deferred transaction reads first, and its upgrade to a
     // write fails at once when another connection has committed since.
-    let transaction =
-        rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate).map_err(sql)?;
+    let transaction = crate::persistence::WriteTxn::begin(conn).map_err(sql)?;
     // A month this run left alone keeps its carried mark; one it sealed again
     // is not carried until the destination takes the new object.
     let carried: std::collections::BTreeSet<String> = {

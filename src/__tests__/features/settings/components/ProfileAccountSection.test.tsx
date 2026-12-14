@@ -10,6 +10,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ChromeIcon } from '@/shared/ui/ChromeIcon';
 import { colors } from '@/theme';
 import { initialiseI18n } from '@/i18n';
+import { settings } from 'veloqrs';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('react-i18next', () =>
@@ -310,22 +311,24 @@ describe('ProfileAccountSection', () => {
       }
     });
 
-    it('lists a files library activities under what is deleted for good, not what comes back', async () => {
-      mockLibraryOrigin = { intervals: false, garmin: false };
+    it('counts the activities that come back and those deleted for good from the engine', async () => {
+      jest
+        .mocked(settings.getLibraryState)
+        .mockReturnValue({ rides: { returning: 4, forGood: 3, imported: 0 } } as never);
       try {
         const { alert } = await openConfirm();
         try {
           const message = alert.mock.calls[0][1] ?? '';
           const block = (heading: string) =>
             message.split('\n\n').find((part) => part.startsWith(`${heading}\n`)) ?? '';
-          expect(block('alerts.wipeList.deleted')).toContain('• alerts.wipeList.phoneActivities');
-          expect(block('alerts.wipeList.returns')).not.toContain('alerts.wipeList.activities');
-          expect(message).not.toContain('alerts.wipeList.activities');
+          expect(block('alerts.wipeList.returns')).toContain('• alerts.wipeList.activitiesReturn');
+          expect(block('alerts.wipeList.deleted')).toContain('• alerts.wipeList.activitiesDeleted');
+          expect(message).not.toContain('alerts.wipeList.importedActivities');
         } finally {
           alert.mockRestore();
         }
       } finally {
-        mockLibraryOrigin = { intervals: true, garmin: false };
+        jest.mocked(settings.getLibraryState).mockReturnValue(undefined);
       }
     });
 

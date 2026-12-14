@@ -18,6 +18,7 @@ import type {
   ExportPrivacyPreview as FfiExportPrivacyPreview,
   GpxFile as FfiGpxFile,
   FitCourseFile as FfiFitCourseFile,
+  FfiBackupScope,
   FfiBackupScreenData,
   FfiCacheScreenData,
   FfiHistoryRangeEstimate,
@@ -112,6 +113,12 @@ export function hrZoneFor(host: DelegateHost, sportType: string, bpm: number): n
 export function getBackupScreenData(host: DelegateHost): FfiBackupScreenData | undefined {
   if (!host.ready) return undefined;
   return host.timed('getBackupScreenData', () => host.engine.settings().backupScreenData());
+}
+
+/** Turn one backup scope on or off for this install. A failed write throws the engine's error. */
+export function setBackupScope(host: DelegateHost, scope: FfiBackupScope, on: boolean): void {
+  if (!host.ready) throw new Error('The engine is not open');
+  host.timed('setBackupScope', () => host.engine.settings().setBackupScope(scope, on));
 }
 
 /** The sports the record screen offers as chips: the library's, most activities first. */

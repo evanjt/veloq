@@ -167,7 +167,7 @@ fn an_upgrade_puts_every_ride_an_attempt_may_have_reached_in_doubt() {
         .unwrap();
     }
 
-    Migrations::new(scripts.iter().copied().map(M::up).collect())
+    Migrations::new(scripts[..=doubt].iter().copied().map(M::up).collect())
         .to_latest(&mut conn)
         .unwrap();
 

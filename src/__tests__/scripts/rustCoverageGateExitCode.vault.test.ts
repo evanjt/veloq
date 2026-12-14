@@ -81,7 +81,7 @@ describe('Rust coverage floor', () => {
     const [report, baseline] = withReport(
       [
         { path: 'veloqrs/src/objects/engine.rs', count: 200, covered: 82 },
-        { path: 'veloqrs/src/net/sync.rs', count: 100, covered: 95 },
+        { path: 'veloqrs/src/net/sync/mod.rs', count: 100, covered: 95 },
       ],
       { 'src/objects': 42, 'src/net': 94 }
     );

@@ -3,11 +3,10 @@
 //! what a caller asked rather than what reached a mock server. A clone shares
 //! the record, so a test keeps one while the caller takes the other.
 
-use crate::governor::Dispatch;
-use crate::net::endpoints::{BulkActivityBodies, UploadDetails};
+use crate::net::endpoints::BulkActivityBodies;
+use crate::net::governor::Dispatch;
 use crate::net::intervals::wire::{
-    ActivityRecord, AthleteRecord, ListedActivity, ManualActivityBody, RemoteActivitySummary,
-    WellnessRecord,
+    ActivityRecord, AthleteRecord, RemoteActivitySummary, WellnessRecord,
 };
 use crate::net::source::{Source, SourceWrites};
 use crate::net::transport::{NetError, Transport};
@@ -46,7 +45,7 @@ pub(crate) struct RecordingSource {
     pub time_stream: Vec<u32>,
     pub original_file: Vec<u8>,
     pub created: Option<String>,
-    pub listed: Vec<ListedActivity>,
+    pub listed: Vec<crate::net::source::ListedUpload>,
     /// What the search and the dated listing answer, `None` for a source with no search.
     pub remote: Option<Vec<RemoteActivitySummary>>,
     /// An HTTP status both of them refuse with instead.
@@ -102,7 +101,7 @@ impl RecordingSource {
 pub(crate) fn unreachable_transport() -> Transport {
     Transport::new(
         "http://127.0.0.1:9",
-        crate::governor::AuthMethod::ApiKey("unused"),
+        crate::net::governor::AuthMethod::ApiKey("unused"),
     )
     .expect("a transport for no server")
 }
@@ -318,25 +317,27 @@ impl Source for RecordingSource {
 
 impl SourceWrites for RecordingSource {
     /// Records the file and each detail, an unset detail as empty.
+    fn writes(&self) -> crate::net::source::WriteSet {
+        crate::net::source::WriteSet::ALL
+    }
+
     async fn upload_activity(
         &self,
-        file_path: &str,
-        filename: &str,
-        details: UploadDetails<'_>,
+        file: crate::net::source::UploadFile<'_>,
         dispatch: Dispatch,
     ) -> Result<Option<String>, NetError> {
-        let paired = details
+        let paired = file
             .paired_event_id
             .map(|id| id.to_string())
             .unwrap_or_default();
         self.note(
             "upload_activity",
             &[
-                file_path,
-                filename,
-                details.external_id.unwrap_or_default(),
-                details.name.unwrap_or_default(),
-                details.description.unwrap_or_default(),
+                file.path,
+                file.filename,
+                file.external_ref,
+                file.name.unwrap_or_default(),
+                file.description.unwrap_or_default(),
                 &paired,
             ],
             dispatch,
@@ -352,24 +353,22 @@ impl SourceWrites for RecordingSource {
         filename: &str,
         keep_intervals: bool,
         dispatch: Dispatch,
-    ) -> Result<crate::net::endpoints::Replacement, NetError> {
+    ) -> Result<crate::net::source::Replaced, NetError> {
         self.note(
             "replace_activity_file",
             &[upstream, file_path, filename, &keep_intervals.to_string()],
             dispatch,
         );
-        Ok(crate::net::endpoints::Replacement::Replaced(
-            upstream.into(),
-        ))
+        Ok(crate::net::source::Replaced::Under(upstream.into()))
     }
 
-    /// Records the body as the JSON that would go on the wire.
+    /// Records the entry as its debug text.
     async fn create_activity(
         &self,
-        activity: &ManualActivityBody,
+        entry: &crate::net::source::ManualEntry,
         dispatch: Dispatch,
     ) -> Result<Option<String>, NetError> {
-        let body = serde_json::to_string(activity).expect("a manual entry serialises");
+        let body = format!("{entry:?}");
         self.note("create_activity", &[&body], dispatch);
         Ok(self.created.clone())
     }
@@ -379,7 +378,7 @@ impl SourceWrites for RecordingSource {
         oldest: &str,
         newest: &str,
         dispatch: Dispatch,
-    ) -> Result<Vec<ListedActivity>, NetError> {
+    ) -> Result<Vec<crate::net::source::ListedUpload>, NetError> {
         self.note("activities_between", &[oldest, newest], dispatch);
         Ok(self.listed.clone())
     }

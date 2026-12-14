@@ -1,4 +1,5 @@
 import { KM_TO_MI, YARDS_100_IN_METRES } from './format';
+import { parseDay } from '@/shared/time/localDay';
 
 const METRES_PER_KM = 1000;
 const METRES_PER_MILE = METRES_PER_KM / KM_TO_MI;
@@ -42,8 +43,5 @@ export function formatPaceText(metresPerSecond: number, isMetric: boolean, swim 
 export function readEffectiveDay(text: string, today: string): string | null {
   const trimmed = text.trim();
   if (trimmed === '') return today;
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
-  if (!match) return null;
-  const day = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-  return day.toISOString().slice(0, 10) === trimmed ? trimmed : null;
+  return parseDay(trimmed) ? trimmed : null;
 }

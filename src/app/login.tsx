@@ -35,8 +35,6 @@ import {
   INTERVALS_URLS,
   demoEntryAction,
   confirmAccountChange,
-  getCachedAthleteId,
-  UNNAMED_LIBRARY,
   useApiKeyLogin,
   useGarminLogin,
   useOAuthLogin,
@@ -132,9 +130,7 @@ function LoginScreenContent() {
     // is closed here by design and a closed handle reports no activities, so
     // the count comes from the library rather than from the handle.
     if ((await demoEntryAction()) === 'confirm-then-wipe') {
-      const proceed = await confirmAccountChange({
-        cachedAthleteId: (await getCachedAthleteId()) ?? UNNAMED_LIBRARY,
-      });
+      const proceed = await confirmAccountChange();
       // A refusal drops a key queued offline, as a refused sign-in does.
       if (!proceed) {
         await discardQueuedKey();

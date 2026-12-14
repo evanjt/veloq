@@ -16,7 +16,7 @@
 use std::fs;
 use std::sync::Mutex;
 use tempfile::TempDir;
-use veloqrs::objects::FfiInitOutcome;
+use veloqrs::persistence::init::FfiInitOutcome;
 use veloqrs::persistence::persistent_engine_ffi::{last_init_outcome, persistent_engine_init};
 use veloqrs::{GpsPoint, PersistentEngine};
 

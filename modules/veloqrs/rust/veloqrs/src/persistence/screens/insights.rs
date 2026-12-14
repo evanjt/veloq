@@ -158,7 +158,7 @@ pub(super) fn period_comparison(
         crate::FfiLoadMetric::Tss => ("weekTss", 1.0),
         crate::FfiLoadMetric::Duration => ("weekHours", 1.0 / 3600.0),
     };
-    let (direction, verdict) = crate::trend_table::judge(name, cur * scale, prev * scale);
+    let (direction, verdict) = crate::stats::trend_table::judge(name, cur * scale, prev * scale);
     Some(crate::FfiPeriodComparison {
         metric,
         current: cur,

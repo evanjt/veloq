@@ -1,6 +1,9 @@
-import type { BestEffortsSport } from './useBestEfforts';
 import { formatDurationHuman, epochDayKeyUtc, formatTimeSince } from '@/shared/format/format';
-import { bestEffortCheckpointLabel, type PrimarySport } from '@/features/fitness';
+import {
+  bestEffortCheckpointLabel,
+  PRIMARY_SPORT_ENGINE_TYPE,
+  type PrimarySport,
+} from '@/features/fitness';
 import type { BestEffortsData, BestEffort as ReadBestEffort } from 'veloqrs';
 import type { TFunction } from 'i18next';
 
@@ -48,13 +51,6 @@ export interface ClimbBest {
   activity: BestActivityLabel | undefined;
 }
 
-/** The engine's name for each sport the bests are read under. */
-export const BEST_EFFORTS_SPORT: Record<PrimarySport, BestEffortsSport> = {
-  Cycling: 'Ride',
-  Running: 'Run',
-  Swimming: 'Swim',
-};
-
 /**
  * The name and date the read gives the activity holding a best, the date written
  * by `dateOf` from the start in epoch seconds. The start is the wall clock stamped
@@ -75,7 +71,7 @@ export function bestEffortsOf(
   t: TFunction,
   now: number
 ): BestEffort[] {
-  const row = data?.sports.find((s) => s.sport === BEST_EFFORTS_SPORT[sport]);
+  const row = data?.sports.find((s) => s.sport === PRIMARY_SPORT_ENGINE_TYPE[sport]);
   // Power checkpoints are durations, written in the locale's units; pace
   // checkpoints are distances and keep the read's label. A new best's activity
   // reads as the time since its start, so the row says how recent it is.
@@ -100,7 +96,7 @@ export function climbBestsOf(
   data: BestEffortsData | null | undefined,
   sport: PrimarySport
 ): ClimbBest[] {
-  const row = data?.climbing.find((c) => c.sport === BEST_EFFORTS_SPORT[sport]);
+  const row = data?.climbing.find((c) => c.sport === PRIMARY_SPORT_ENGINE_TYPE[sport]);
   return (row?.bests ?? []).map((b) => ({
     label: formatDurationHuman(b.windowS),
     windowS: b.windowS,
@@ -116,6 +112,6 @@ export function climbStatusOf(
   data: BestEffortsData | null | undefined,
   sport: PrimarySport
 ): ClimbStatus {
-  const row = data?.climbing.find((c) => c.sport === BEST_EFFORTS_SPORT[sport]);
+  const row = data?.climbing.find((c) => c.sport === PRIMARY_SPORT_ENGINE_TYPE[sport]);
   return { owed: row?.owed ?? 0, sourceExcluded: row?.sourceExcluded ?? 0 };
 }

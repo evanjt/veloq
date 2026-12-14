@@ -9,12 +9,12 @@
  * check above the target, and reads the target from app.json.
  */
 
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { gitFreeEnv, initFixtureRepo } from '../__shared__/gitFixture';
+import { initFixtureRepo } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-ios-availability.mjs');
 
@@ -40,17 +40,7 @@ function fixture(target: string | null, files: Record<string, string>): string {
 }
 
 function runGuard(root: string): { status: number; output: string } {
-  try {
-    const output = execFileSync('node', [SCRIPT, '--root', root], {
-      env: gitFreeEnv(),
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runScript(SCRIPT, ['--root', root]);
 }
 
 afterAll(() => {

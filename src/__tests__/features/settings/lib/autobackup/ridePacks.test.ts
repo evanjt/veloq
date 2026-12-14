@@ -63,6 +63,7 @@ function carrier(id: string, keep: { fraction: number }): BackupBackend {
   const stored = new Map<string, string>();
   return {
     id,
+    takes: () => true,
     putObject: async (name: string, path: string) => {
       const bytes = mockFiles.get(path) ?? '';
       stored.set(name, bytes.slice(0, Math.ceil(bytes.length * keep.fraction)));

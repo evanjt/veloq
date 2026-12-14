@@ -200,6 +200,14 @@ describe('registry', () => {
         tree.unmount();
       });
     });
+    it('draws a chart card header value and trend from a chart-card variant', () => {
+      const found = findVariant('chart-card', 'value-up');
+      expect(found).toBeDefined();
+      const tree = render(found!.entry.render(found!.variant.props));
+      expect(tree.getByTestId('gallery-value-up-header-value', { hidden: true })).toBeTruthy();
+      tree.unmount();
+    });
+
     describe('the shared components render every variant', () => {
       const SHARED_IDS = [
         'floating-pill',

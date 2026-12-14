@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 use veloqrs::objects::DetectionManager;
-use veloqrs::objects::observer::set_observer;
+use veloqrs::observer::set_observer;
 
 use crate::fixture_support::line_track;
 use crate::observer_support::Recorder;
@@ -128,7 +128,7 @@ fn a_completed_detection_announces_once_and_the_outcome_is_readable() {
     );
     assert_eq!(counter.count("detection_applied"), 1, "one run, one notice");
 
-    veloqrs::objects::observer::flush();
+    veloqrs::observer::flush();
     set_observer(None);
 }
 
@@ -156,7 +156,7 @@ fn a_second_run_announces_again() {
         "the second announcement must not outrun its outcome either"
     );
 
-    veloqrs::objects::observer::flush();
+    veloqrs::observer::flush();
     set_observer(None);
 }
 
@@ -166,7 +166,7 @@ fn a_run_with_no_observer_registered_still_finishes() {
     let _serial_state = super::serial_state();
     let _serial = serial();
     let _dir = seeded_engine();
-    veloqrs::objects::observer::flush();
+    veloqrs::observer::flush();
     set_observer(None);
 
     let detection = DetectionManager::new();

@@ -13,6 +13,7 @@ export {
 } from './components/sections';
 
 export {
+  useFitnessPlace,
   useFitnessRefresh,
   useFitnessScreenData,
   useFitnessWindow,
@@ -38,6 +39,7 @@ export {
   useSportPreference,
   initialiseSportPreference,
   PRIMARY_SPORT_FAMILY,
+  PRIMARY_SPORT_ENGINE_TYPE,
   type PrimarySport,
 } from './stores';
 export {

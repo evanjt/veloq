@@ -20,7 +20,6 @@ import type { FrequentSection, RoutePoint } from '@/types';
 import { announceDepartedRides } from '../lib/departedRides';
 import { confirmAction, inform } from '@/shared/ui/dialog';
 import { keepsEnoughPoints } from '@/shared/math/trimRange';
-import { sectionEditRange } from '../lib/sectionEditRange';
 import { shortCoordsFromNative } from '@/shared/ffi/shortPoints';
 
 /** What the slider ranges over while the tool is open. */
@@ -137,15 +136,12 @@ export function useSectionTrim(
         fallBack();
         return;
       }
-      const range = sectionEditRange(track, result.sectionStartIdx, result.sectionEndIdx);
-      setSpan({
-        points: range.points,
-        storedStart: range.storedStart,
-        storedEnd: range.storedEnd,
-        isTrack: true,
-      });
-      setTrimStart(range.storedStart);
-      setTrimEnd(range.storedEnd);
+      // Both handles start on the stored bounds and can reach either end of the track.
+      const storedStart = result.sectionStartIdx;
+      const storedEnd = result.sectionEndIdx;
+      setSpan({ points: track, storedStart, storedEnd, isTrack: true });
+      setTrimStart(storedStart);
+      setTrimEnd(storedEnd);
       setIsTrimming(true);
     } catch (error) {
       // A failed read is not a missing track, so the engine's failure is named.

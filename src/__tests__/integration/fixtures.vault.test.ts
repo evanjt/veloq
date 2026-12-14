@@ -18,7 +18,6 @@ const KNOWN_PACKS = new Set([
   'pack-activity',
   'pack-map',
   'pack-fitness',
-  'pack-training',
   'pack-routes',
   'pack-settings',
   'pack-data',

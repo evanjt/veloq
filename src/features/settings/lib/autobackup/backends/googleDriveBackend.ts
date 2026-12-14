@@ -355,6 +355,7 @@ export const googleDriveBackend: BackupBackend = {
   id: 'googleDrive',
   name: 'Google Drive',
   isRemote: true,
+  takes: () => true,
 
   async isAvailable(): Promise<boolean> {
     if (!isGoogleDriveSupported()) return false;

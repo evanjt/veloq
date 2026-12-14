@@ -7,7 +7,7 @@ use tracematch::sections::{NamedCandidate, score_named_candidate, select_candida
 
 use crate::net::upload_recording::RECORDINGS_DIR;
 
-use super::origin::{garmin_id_of_source_key, names_upstream_activity, origin_of};
+use super::origin::{garmin_id_of_source_key, names_upstream_activity};
 use super::record_backup::{
     EXPORT_HOME, RecordGround, RecordPayload, RecordRow, check_record_version, home_as_marker,
     integer, names_setting, string,
@@ -179,6 +179,93 @@ fn intervals_refs(reference: &RideRef) -> impl Iterator<Item = &str> {
         .iter()
         .filter(|holder| holder.kind == ride_sources::INTERVALS)
         .map(|holder| holder.upstream_ref.as_str())
+}
+
+/// What a restore owes the ride a record names that this library does not hold.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Owed {
+    /// Ask intervals.icu for this id.
+    Fetch(String),
+    /// Wait for the Garmin backfill to store it.
+    Garmin,
+    /// No request is spent. The ride waits for what follows the record, and
+    /// the settling pass marks it unavailable.
+    Nothing,
+}
+
+/// The account the library's enabled intervals.icu source is connected as,
+/// none while no such source is enabled.
+fn intervals_account(conn: &Connection) -> Result<Option<String>, String> {
+    source_account(conn, ride_sources::INTERVALS)
+}
+
+fn source_account(conn: &Connection, kind: &str) -> Result<Option<String>, String> {
+    let enabled: Option<Option<String>> = conn
+        .query_row(
+            "SELECT account_ref FROM library_sources WHERE kind = ?1 AND enabled = 1",
+            [kind],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    Ok(enabled.map(Option::unwrap_or_default))
+}
+
+/// Whether `holder` is one a connected source serves: its source is enabled
+/// under the holder's account, and the library has not stamped it gone.
+fn holder_serves(conn: &Connection, holder: &HolderRef) -> Result<bool, String> {
+    let Some(account) = source_account(conn, &holder.kind)? else {
+        return Ok(false);
+    };
+    if !holder.account_ref.is_empty() && holder.account_ref != account {
+        return Ok(false);
+    }
+    let gone: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM ride_sources
+                 WHERE kind = ?1 AND account_ref = ?2 AND upstream_ref = ?3
+                   AND gone_at IS NOT NULL)",
+            params![holder.kind, holder.account_ref, holder.upstream_ref],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(!gone)
+}
+
+/// What a restore owes the missing ride `key`, read from its reference.
+///
+/// A connected intervals.icu holder is asked for by its own id, whatever key
+/// the ride was stored under. A Garmin holder, or a Garmin key, waits for the
+/// backfill while Garmin is connected. A key with no reference falls to the key's
+/// shape: an intervals.icu key is owed while that source is connected.
+fn owes(conn: &Connection, key: &str, reference: Option<&RideRef>) -> Result<Owed, String> {
+    let Some(reference) = reference else {
+        if names_upstream_activity(key) && intervals_account(conn)?.is_some() {
+            return Ok(Owed::Fetch(key.to_string()));
+        }
+        return garmin_owed(conn, garmin_id_of_source_key(key).is_some());
+    };
+    for holder in &reference.holders {
+        if holder.kind == ride_sources::INTERVALS && holder_serves(conn, holder)? {
+            return Ok(Owed::Fetch(holder.upstream_ref.clone()));
+        }
+    }
+    let garmin_held = garmin_id_of_source_key(key).is_some()
+        || reference
+            .holders
+            .iter()
+            .any(|holder| holder.kind == ride_sources::GARMIN);
+    garmin_owed(conn, garmin_held)
+}
+
+fn garmin_owed(conn: &Connection, garmin_held: bool) -> Result<Owed, String> {
+    Ok(
+        if garmin_held && source_account(conn, ride_sources::GARMIN)?.is_some() {
+            Owed::Garmin
+        } else {
+            Owed::Nothing
+        },
+    )
 }
 
 /// Name, in a record row, each key that `moves` maps by the row it was found
@@ -373,21 +460,28 @@ impl PersistentEngine {
     /// Place the rows of an activity object (the recorded strength sessions),
     /// after the record they were written with: the same checks and placement
     /// as a record, leaving the not-restored totals of the record's restore as
-    /// they stand.
+    /// they stand. Its library-wide mirror rows are placed once the record
+    /// rows are, each row the library already holds kept.
     pub(crate) fn restore_activity_payload(
         &mut self,
-        payload: RecordPayload,
+        mut payload: RecordPayload,
     ) -> Result<RestoreRecordResult, String> {
-        self.restore_payload(payload, false)
+        let library_rows = std::mem::take(&mut payload.library_rows);
+        let result = self.restore_payload(payload, false)?;
+        super::seal::table_rows::place_library_rows(&self.db, &library_rows)?;
+        Ok(result)
     }
 
     /// Restore `payload`. A `new_restore` with entries starts the not-restored
     /// totals again.
     fn restore_payload(
         &mut self,
-        payload: RecordPayload,
+        mut payload: RecordPayload,
         new_restore: bool,
     ) -> Result<RestoreRecordResult, String> {
+        // Library-wide mirror rows are placed by the caller that carried them,
+        // never by the record restore, nor kept with a paused import.
+        payload.library_rows = Vec::new();
         check_record_version(payload.version)?;
         check_record_athlete_from_conn(&self.db, payload.athlete_id.as_deref())?;
         for row in &payload.entries {
@@ -427,6 +521,7 @@ impl PersistentEngine {
                     written_at: payload.written_at,
                     left_out,
                     shown_sections: payload.shown_sections.or(paused.shown_sections),
+                    library_rows: Vec::new(),
                 }
             }
             None => payload,
@@ -491,7 +586,7 @@ impl PersistentEngine {
             engine.hold_ride_refs(payload.rides)?;
             let mut entries = engine.pending_record_rows()?;
             entries.extend(payload.entries);
-            let mut entries = distinct_rows(readable_rows(entries))?;
+            let mut entries = merge_recording_parts(distinct_rows(readable_rows(entries))?);
             let home_left_out = payload
                 .left_out
                 .iter()
@@ -678,12 +773,12 @@ impl PersistentEngine {
     /// that finds nothing stays, and is asked again only once a ride or a
     /// source has been stored since it was last asked.
     ///
-    /// Answers, for each key minted here whose ride is still missing, the
-    /// intervals.icu id it was uploaded as, which the fetch asks for.
+    /// Answers the references that found nothing, by key, which [`owes`]
+    /// reads to say what each missing ride is asked for.
     fn resolve_ride_refs(
         &mut self,
         entries: &mut [RecordRow],
-    ) -> Result<BTreeMap<String, String>, String> {
+    ) -> Result<BTreeMap<String, RideRef>, String> {
         let waiting = ride_refs_from_conn(&self.db)?;
         if waiting.is_empty() {
             return Ok(BTreeMap::new());
@@ -748,15 +843,6 @@ impl PersistentEngine {
             self.write_id_set(OWED_KEY, &owed)?;
             self.write_id_set(UNAVAILABLE_KEY, &unavailable)?;
         }
-        let fetch_as = kept
-            .iter()
-            .filter(|(key, _)| origin_of(key).minted_here())
-            .filter_map(|(key, reference)| {
-                intervals_refs(reference)
-                    .next()
-                    .map(|id| (key.clone(), id.to_string()))
-            })
-            .collect();
         if kept.is_empty() {
             for key in [RIDES_KEY, RIDES_ASKED_KEY] {
                 self.delete_setting(key).map_err(|e| e.to_string())?;
@@ -770,7 +856,7 @@ impl PersistentEngine {
             self.set_setting(RIDES_ASKED_KEY, &stamp)
                 .map_err(|e| e.to_string())?;
         }
-        Ok(fetch_as)
+        Ok(kept)
     }
 
     /// End the replay once every ride it waits for is stored here or known
@@ -781,10 +867,21 @@ impl PersistentEngine {
             return Ok(());
         }
         let unavailable = id_set_from_conn(&self.db, UNAVAILABLE_KEY)?;
-        if rides
-            .iter()
-            .all(|id| self.has_activity(id) || unavailable.contains(id))
-        {
+        let refs = ride_refs_from_conn(&self.db)?;
+        let mut landed = true;
+        for id in &rides {
+            let settled = self.has_activity(id)
+                || unavailable.contains(id)
+                || matches!(
+                    owes(&self.db, id, refs.get(id))?,
+                    Owed::Fetch(upstream) if unavailable.contains(&upstream)
+                );
+            if !settled {
+                landed = false;
+                break;
+            }
+        }
+        if landed {
             self.delete_setting(REPLAY_KEY).map_err(|e| e.to_string())?;
         }
         Ok(())
@@ -870,6 +967,9 @@ impl PersistentEngine {
     /// row exists, the last write of the store, so one interrupted after its
     /// track was written is still owed and is stored again whole.
     pub fn owed_record_activities(&self) -> Result<Vec<String>, String> {
+        if intervals_account(&self.db)?.is_none() {
+            return Ok(Vec::new());
+        }
         Ok(id_set_from_conn(&self.db, OWED_KEY)?
             .into_iter()
             .filter(|id| {
@@ -908,7 +1008,7 @@ impl PersistentEngine {
         settled: bool,
         cut_owed: bool,
     ) -> Result<RestoreRecordResult, String> {
-        let fetch_as = self.resolve_ride_refs(&mut entries)?;
+        let fetch_refs = self.resolve_ride_refs(&mut entries)?;
         // A pinned section is the athlete's own, so its history keeps waiting
         // for the pin to land.
         let pinned: BTreeSet<String> = entries
@@ -1019,15 +1119,16 @@ impl PersistentEngine {
                 if self.has_activity(&id) {
                     continue;
                 }
-                if names_upstream_activity(&id) {
-                    missing.insert(id);
-                } else if let Some(upstream) = fetch_as.get(&id) {
-                    // Uploaded from the library the record was taken on: the
-                    // server holds it, and storing it there finds this key.
-                    missing.insert(upstream.clone());
-                } else if garmin_id_of_source_key(&id).is_some() && !garmin_backfill_done {
-                    // The Garmin backfill stores this ride when it reaches it.
-                } else if settled || garmin_id_of_source_key(&id).is_some() {
+                let owed_as = match owes(&self.db, &id, fetch_refs.get(&id))? {
+                    Owed::Fetch(upstream) if !unavailable.contains(&upstream) => Some(upstream),
+                    Owed::Garmin if !garmin_backfill_done => continue,
+                    _ => None,
+                };
+                if let Some(upstream) = owed_as {
+                    missing.insert(upstream);
+                } else if settled
+                    || (garmin_id_of_source_key(&id).is_some() && garmin_backfill_done)
+                {
                     // Written at once: this row's own cut reads the stored set.
                     // A Garmin key arrives only through the backfill, so once
                     // that is done no pack or archive ride can bring it.
@@ -1449,7 +1550,8 @@ impl PersistentEngine {
                     &super::exercise_corrections::PlacedCorrection {
                         from: (from_category, integer(&row.values, "from_name")),
                         chosen: (category, integer(&row.values, "exercise_name")),
-                        corrected_at: integer(&row.values, "corrected_at").unwrap_or(0),
+                        corrected_at: integer(&row.values, "corrected_at")
+                            .unwrap_or_else(|| chrono::Utc::now().timestamp()),
                     },
                 )
                 .map_err(|e| e.to_string())?;
@@ -1552,6 +1654,40 @@ impl PersistentEngine {
             .map_err(|e| e.to_string())
     }
 
+    /// Put the measured columns of a recording this library holds back, by
+    /// id. A recording it does not hold yet keeps the row waiting, so it takes
+    /// them with its words.
+    fn place_recording_figures(&self, id: &str, row: &RecordRow) -> Result<bool, String> {
+        let held: Option<(Option<String>, i64, String)> = self
+            .db
+            .query_row(
+                "SELECT engine_activity_id, start_time, kind FROM recordings WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let Some((ride, start, kind)) = held else {
+            return Ok(false);
+        };
+        for column in measured_columns().iter().filter(|c| **c != "manual_body") {
+            if let Some(value) = row.values.get(*column) {
+                self.db
+                    .execute(
+                        &format!("UPDATE recordings SET {column} = ?1 WHERE id = ?2"),
+                        params![value.as_f64(), id],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        if kind == "manual"
+            && let Some(ride) = ride
+        {
+            self.restore_manual_values(id, &ride, start, row)?;
+        }
+        Ok(true)
+    }
+
     /// Put a recording's name, notes, effort and paired workout back.
     ///
     /// A recording this library holds takes the four on its row. One it does
@@ -1566,6 +1702,9 @@ impl PersistentEngine {
         let Some(id) = string(&row.values, "id") else {
             return Ok(false);
         };
+        if !row.values.contains_key("name") {
+            return self.place_recording_figures(id, row);
+        }
         let words = params![
             string(&row.values, "name").unwrap_or_default(),
             string(&row.values, "notes"),
@@ -1638,15 +1777,14 @@ impl PersistentEngine {
         // A record from before the column carries none, and its ride is as reconciled as
         // any the engine wrote.
         let reconciled = integer(&row.values, "engine_reconciled").is_none_or(|v| v != 0);
-        // `upload_status` is written only because the column refuses a NULL;
-        // the upload is the ride's `ride_uploads` row.
+        // The upload is the ride's `ride_uploads` row.
         self.db
             .execute(
                 "INSERT INTO recordings (id, kind, fit_path, streams_path, activity_type, name,
                      start_time, duration_seconds, distance_meters, elevation_gain, avg_heartrate,
-                     paired_event_id, created_at, upload_status, engine_activity_id, athlete_id,
+                     paired_event_id, created_at, engine_activity_id, athlete_id,
                      notes, rpe)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?7, '', ?13, ?14,
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?7, ?13, ?14,
                      ?15, ?16)",
                 params![
                     id,
@@ -2737,6 +2875,38 @@ fn distinct_rows(rows: Vec<RecordRow>) -> Result<Vec<RecordRow>, String> {
         }
     }
     Ok(distinct)
+}
+
+/// The columns of a recording row that its measured part carries.
+fn measured_columns() -> &'static [&'static str] {
+    super::tables::part_columns_of("recordings", super::tables::BackupScope::Activity)
+}
+
+/// One row per recording: the record's part (the athlete's words) and the
+/// activity object's part (the measured columns) of the same id are joined, so
+/// a row that waits for its ride places with both. A row that holds the whole
+/// recording, as an earlier record wrote it, is unchanged.
+fn merge_recording_parts(rows: Vec<RecordRow>) -> Vec<RecordRow> {
+    let mut first: BTreeMap<String, usize> = BTreeMap::new();
+    let mut merged: Vec<RecordRow> = Vec::with_capacity(rows.len());
+    for row in rows {
+        let id = (row.table == "recordings")
+            .then(|| string(&row.values, "id").map(str::to_owned))
+            .flatten();
+        match id.map(|id| first.get(&id).copied().ok_or(id)) {
+            Some(Ok(at)) => {
+                for (key, value) in row.values {
+                    merged[at].values.entry(key).or_insert(value);
+                }
+            }
+            Some(Err(id)) => {
+                first.insert(id, merged.len());
+                merged.push(row);
+            }
+            None => merged.push(row),
+        }
+    }
+    merged
 }
 
 /// The two number stores, each a key column and a number unique across it.

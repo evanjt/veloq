@@ -237,7 +237,7 @@ vaultIt('keeps Share and Delete out of the body, in the header overflow', async 
   expect(screen.queryByText('Delete')).toBeNull();
 
   await openOverflow();
-  expect(screen.getByRole('menuitem', { name: 'Share FIT file' })).toBeTruthy();
+  expect(await screen.findByRole('menuitem', { name: 'Share FIT file' })).toBeTruthy();
 });
 
 it('shows the average speed of a saved ride and the average pace of a saved run', async () => {
@@ -296,7 +296,7 @@ vaultIt('says so when the FIT cannot be shared', async () => {
   expect(alert.mock.calls[0][0]).toBe('export.shareFailedTitle');
 
   await openOverflow();
-  expect(screen.getByRole('menuitem', { name: 'Share FIT file' })).toBeTruthy();
+  expect(await screen.findByRole('menuitem', { name: 'Share FIT file' })).toBeTruthy();
 });
 
 vaultIt.each([
@@ -316,7 +316,7 @@ vaultIt.each([
 vaultIt('does not hand a removed FIT to the share sheet', async () => {
   await render(<RecordingDetailScreen />);
   await openOverflow();
-  const share = screen.getByRole('menuitem', { name: 'Share FIT file' });
+  const share = await screen.findByRole('menuitem', { name: 'Share FIT file' });
   (recordingFitExists as jest.Mock).mockResolvedValue(false);
   await fireEvent.press(share);
   await waitFor(() => expect(recordingFitExists).toHaveBeenCalledTimes(2));
@@ -361,7 +361,7 @@ describe('a share that does not open', () => {
     expect(alert.mock.calls[0][0]).toBe('export.shareFailedTitle');
     expect(alert.mock.calls[0][1]).toBe('export.shareFailed');
     await openOverflow();
-    expect(screen.getByRole('menuitem', { name: 'Share FIT file' })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: 'Share FIT file' })).toBeTruthy();
   });
 
   vaultIt('says the device cannot share, apart from a failure', async () => {

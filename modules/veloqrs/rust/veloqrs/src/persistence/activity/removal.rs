@@ -81,9 +81,9 @@ const SWEEP_MARGIN: f64 = 0.001;
 /// The tile ranges a sweep of `bound` deletes, one per zoom.
 fn bounds_ground_spans(
     bound: &Bounds,
-    config: &crate::tiles::HeatmapConfig,
-) -> Vec<crate::tiles::TileSpan> {
-    crate::tiles::bounds_spans(
+    config: &crate::heatmap::raster::HeatmapConfig,
+) -> Vec<crate::heatmap::raster::TileSpan> {
+    crate::heatmap::raster::bounds_spans(
         bound.min_lat - SWEEP_MARGIN,
         bound.max_lat + SWEEP_MARGIN,
         bound.min_lng - SWEEP_MARGIN,
@@ -117,11 +117,11 @@ pub(super) fn spawn_tile_sweep(tiles_path: String, ground: Vec<SweepGround>, rea
         // it takes this sweep's registration and leaves every sibling's, so a
         // sweep that ends cannot make another one unstoppable.
         let _registration = registration;
-        let config = crate::tiles::HeatmapConfig::default();
+        let config = crate::heatmap::raster::HeatmapConfig::default();
         let path = std::path::Path::new(&tiles_path);
         let mut total_deleted = 0;
         let mut stopped = false;
-        let mut swept: Vec<crate::tiles::TileSpan> = Vec::new();
+        let mut swept: Vec<crate::heatmap::raster::TileSpan> = Vec::new();
         for one in &ground {
             // Per activity, which is the sweep's only boundary: one is a
             // bounded walk of one activity's tiles, and there are as many of
@@ -133,11 +133,11 @@ pub(super) fn spawn_tile_sweep(tiles_path: String, ground: Vec<SweepGround>, rea
             swept.extend(match one {
                 SweepGround::Bounds(bound) => bounds_ground_spans(bound, &config),
                 SweepGround::Track(track) => {
-                    crate::tiles::track_spans(track, config.min_zoom, config.max_zoom)
+                    crate::heatmap::raster::track_spans(track, config.min_zoom, config.max_zoom)
                 }
             });
             total_deleted += match one {
-                SweepGround::Bounds(bound) => crate::tiles::invalidate_tiles_in_bounds(
+                SweepGround::Bounds(bound) => crate::heatmap::raster::invalidate_tiles_in_bounds(
                     path,
                     bound.min_lat - SWEEP_MARGIN,
                     bound.max_lat + SWEEP_MARGIN,
@@ -146,7 +146,7 @@ pub(super) fn spawn_tile_sweep(tiles_path: String, ground: Vec<SweepGround>, rea
                     config.min_zoom,
                     config.max_zoom,
                 ),
-                SweepGround::Track(track) => crate::tiles::invalidate_tiles_along_track(
+                SweepGround::Track(track) => crate::heatmap::raster::invalidate_tiles_along_track(
                     path,
                     track,
                     config.min_zoom,
@@ -618,8 +618,8 @@ impl PersistentEngine {
         // Marked here rather than after the sweep: the rows are already gone,
         // so the ground they drew is stale whatever the sweep manages. The
         // mark names that ground, so the pass redraws it and not the library.
-        let config = crate::tiles::HeatmapConfig::default();
-        let spans: Vec<crate::tiles::TileSpan> = bounds
+        let config = crate::heatmap::raster::HeatmapConfig::default();
+        let spans: Vec<crate::heatmap::raster::TileSpan> = bounds
             .iter()
             .flat_map(|bound| bounds_ground_spans(bound, &config))
             .collect();
@@ -864,9 +864,9 @@ impl PersistentEngine {
         // restore keys describe the library that was just deleted. Left
         // behind, the next athlete to sign in inherits the previous one's
         // detector and a spent cutover token, with no surface to change
-        // either, the athlete id keeps naming an owner for a library that is
-        // gone, and the restore state keeps the previous athlete's section
-        // names and activity ids. The export home and the sync history are
+        // either, the demo marker keeps calling a real library demo, and the
+        // restore state keeps the previous athlete's section names and
+        // activity ids. The export home and the sync history are
         // the athlete's too, and the record zip carries every settings key, so
         // left behind they would go out in the next athlete's backup. The
         // Garmin pull's checkpoints describe the originals this library holds,
@@ -877,7 +877,7 @@ impl PersistentEngine {
             super::super::cutover::CUTOVER_PREVIOUS_CONFIG_KEY,
             super::super::cutover::CUTOVER_ARCHIVE_KEY,
             super::super::settings_keys::SECTION_CONFIG_JSON,
-            super::super::settings_keys::ATHLETE_ID,
+            super::super::settings_keys::DEMO_LIBRARY,
             super::super::settings_keys::LIBRARY_ID,
             super::super::settings_keys::SECTION_PROXIMITY_THRESHOLD,
             super::super::settings_keys::SECTION_MIN_LENGTH,
@@ -908,9 +908,9 @@ impl PersistentEngine {
             super::super::settings_keys::FITNESS_MODEL_EVENTS,
             super::super::settings_keys::BEST_EFFORTS_SEEN,
             super::super::settings_keys::WIDGET_CONTEXT,
-            crate::objects::sync::OLDEST_ACTIVITY_DATE_KEY,
-            crate::objects::sync::ACTIVITY_YEAR_COUNTS_KEY,
-            crate::objects::sync::WELLNESS_ANSWERED_KEY,
+            crate::net::sync::OLDEST_ACTIVITY_DATE_KEY,
+            crate::net::sync::ACTIVITY_YEAR_COUNTS_KEY,
+            crate::net::sync::WELLNESS_ANSWERED_KEY,
         ];
         let mut stmt = tx.prepare("DELETE FROM settings WHERE key = ?")?;
         for key in library_keys {

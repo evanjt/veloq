@@ -7,10 +7,9 @@
 use super::attempts::{Claim, JobKey, Release, now_ms};
 use super::codec::TrackRead;
 use super::{PersistentEngine, TileGenerationHandle};
-use crate::objects::observer::Announcement;
+use crate::observer::Announcement;
 use crate::persistence::sql::{FailedChunk, IN_LIST_CHUNK, TrackChunkEvent, read_track_chunks};
 use crate::poison::{Recover, RecoverRw};
-use crate::tiles;
 use log::info;
 use rayon::prelude::*;
 use rusqlite::Connection;
@@ -233,7 +232,7 @@ fn priority_rank(coord: (u8, u32, u32), priority: Option<(f64, f64, u8)>) -> u8 
     let Some((lat, lon, zoom)) = priority else {
         return 0;
     };
-    let zoom = zoom.min(tiles::HeatmapConfig::DEFAULT.pass_max_zoom);
+    let zoom = zoom.min(crate::heatmap::raster::HeatmapConfig::DEFAULT.pass_max_zoom);
     let (z, x, y) = coord;
     // In world units, where the whole map is 0 to 1 each way, so tiles at any
     // zoom compare with the window drawn at the zoom shown.
@@ -244,8 +243,8 @@ fn priority_rank(coord: (u8, u32, u32), priority: Option<(f64, f64, u8)>) -> u8 
             (centre + PRIORITY_WINDOW_TILES + 1.0) / shown,
         )
     };
-    let (west, east) = span(crate::tiles::lon_to_tile_x(lon, zoom).floor());
-    let (north, south) = span(crate::tiles::lat_to_tile_y(lat, zoom).floor());
+    let (west, east) = span(crate::heatmap::raster::lon_to_tile_x(lon, zoom).floor());
+    let (north, south) = span(crate::heatmap::raster::lat_to_tile_y(lat, zoom).floor());
     let tiles = 2f64.powi(i32::from(z));
     let (x, y) = (f64::from(x), f64::from(y));
     let covers = x / tiles < east
@@ -303,7 +302,7 @@ impl PersistentEngine {
                 current_version.trim(),
                 TILE_FORMAT_VERSION
             );
-            let cleared = match tiles::clear_all_tiles(Path::new(&path)) {
+            let cleared = match crate::heatmap::raster::clear_all_tiles(Path::new(&path)) {
                 Ok(_) => true,
                 Err(e) => {
                     log::warn!("[heatmap] {}", e);
@@ -365,7 +364,7 @@ impl PersistentEngine {
         *super::persistent_engine_ffi::TILE_GENERATION_HANDLE.lock_recover() = Some(handle);
         // The sync status carries the pass from here, and the screens that
         // render it read again on this rather than polling an idle engine.
-        crate::objects::observer::notify(Announcement::SyncProgress);
+        crate::observer::notify(Announcement::SyncProgress);
         true
     }
 
@@ -492,7 +491,7 @@ impl PersistentEngine {
             // The worker owns no engine lock, so the announcement is safe to
             // make from here. A screen waiting on the pass hears it instead of
             // draining this receiver on a timer.
-            crate::objects::observer::notify(Announcement::TilesGenerated);
+            crate::observer::notify(Announcement::TilesGenerated);
         });
 
         Some(TileGenerationHandle {
@@ -671,9 +670,9 @@ pub fn heatmap_hidden_listing(conn: &Connection) -> Vec<crate::FfiHeatmapHiddenA
         .unwrap_or_default()
 }
 
-type LoadedTracksById = HashMap<String, Arc<tiles::ProjectedTrack>>;
+type LoadedTracksById = HashMap<String, Arc<crate::heatmap::raster::ProjectedTrack>>;
 type TileKey = (u8, u32, u32);
-type Tracks = Vec<Arc<tiles::ProjectedTrack>>;
+type Tracks = Vec<Arc<crate::heatmap::raster::ProjectedTrack>>;
 
 /// Which tracks reach which tiles, and how many tracks were swept to find out,
 /// counted once per track and zoom.
@@ -684,7 +683,7 @@ type Tracks = Vec<Arc<tiles::ProjectedTrack>>;
 fn plan_tiles(
     activities: &[(String, Bounds)],
     tracks_by_id: &LoadedTracksById,
-    config: &tiles::HeatmapConfig,
+    config: &crate::heatmap::raster::HeatmapConfig,
     swept: Option<&SweptGround>,
 ) -> (HashMap<TileKey, Tracks>, usize) {
     let mut tile_tracks: HashMap<TileKey, Tracks> = HashMap::new();
@@ -698,7 +697,7 @@ fn plan_tiles(
         }
         for z in config.min_zoom..=config.pass_max_zoom {
             if let Some(ground) = swept {
-                let reach = tiles::reach_range_for_bounds(
+                let reach = crate::heatmap::raster::reach_range_for_bounds(
                     bounds.min_lat,
                     bounds.max_lat,
                     bounds.min_lng,
@@ -748,7 +747,7 @@ fn background_generate_tiles(
 ) -> TileGeneration {
     let start = std::time::Instant::now();
     let base = Path::new(tiles_path);
-    let config = tiles::HeatmapConfig::default();
+    let config = crate::heatmap::raster::HeatmapConfig::default();
     // Taken at the start, so a pass that returns before drawing drops it and
     // the waiting test hears that rather than hanging.
     #[cfg(any(test, feature = "synthetic"))]
@@ -852,7 +851,7 @@ fn background_generate_tiles(
     let mut pending: Vec<(TileKey, Tracks)> = tile_tracks
         .into_iter()
         .filter(|(coord, _)| {
-            if !tiles::tile_exists(base, coord.0, coord.1, coord.2) {
+            if !crate::heatmap::raster::tile_exists(base, coord.0, coord.1, coord.2) {
                 return true;
             }
             let stale = stale_bounds
@@ -931,7 +930,7 @@ fn background_generate_tiles(
     let processed = AtomicU32::new(0);
 
     pending.par_iter().enumerate().for_each_init(
-        tiles::TileCanvas::new,
+        crate::heatmap::raster::TileCanvas::new,
         |canvas, (index, (coord, arcs))| {
             // Per tile, not per batch: a tile is tens of milliseconds and a whole
             // pass is minutes, so this is where a cancel actually lands. A tile
@@ -954,10 +953,15 @@ fn background_generate_tiles(
                     let _ = release.recv();
                 }
             }
-            let tracks: Vec<&tiles::ProjectedTrack> = arcs.iter().map(|a| a.as_ref()).collect();
-            match tiles::draw_heatmap_tile_on(canvas, coord.0, coord.1, coord.2, &tracks) {
+            let tracks: Vec<&crate::heatmap::raster::ProjectedTrack> =
+                arcs.iter().map(|a| a.as_ref()).collect();
+            match crate::heatmap::raster::draw_heatmap_tile_on(
+                canvas, coord.0, coord.1, coord.2, &tracks,
+            ) {
                 Some(png_data) => {
-                    if tiles::save_tile(base, coord.0, coord.1, coord.2, &png_data).is_ok() {
+                    if crate::heatmap::raster::save_tile(base, coord.0, coord.1, coord.2, &png_data)
+                        .is_ok()
+                    {
                         generated.fetch_add(1, Ordering::Relaxed);
                     }
                 }
@@ -966,13 +970,14 @@ fn background_generate_tiles(
                 // schedules it again on every pass for as long as the library
                 // exists. It is not counted as generated: nothing was drawn.
                 None => {
-                    let _ = tiles::mark_tile_empty(base, coord.0, coord.1, coord.2);
+                    let _ =
+                        crate::heatmap::raster::mark_tile_empty(base, coord.0, coord.1, coord.2);
                 }
             }
             let done = processed.fetch_add(1, Ordering::Relaxed) + 1;
             generated_counter.store(done, Ordering::SeqCst);
             if first_band_drawn.tile_done(index < first_band) {
-                crate::objects::observer::notify(Announcement::TilesGenerated);
+                crate::observer::notify(Announcement::TilesGenerated);
             }
         },
     );
@@ -1062,15 +1067,18 @@ fn load_tracks_in_chunks(
                 TrackChunkEvent::ChunkDone => {
                     let chunk = std::mem::take(&mut decoded);
                     #[cfg(test)]
-                    tiles::work::held_decoded(chunk.iter().map(|(_, track)| track.len()).sum());
+                    crate::heatmap::raster::work::held_decoded(
+                        chunk.iter().map(|(_, track)| track.len()).sum(),
+                    );
                     // Placed on the map once here, so neither the plan nor the
                     // draw projects a point again. The decoded points are
                     // dropped as each track is placed.
-                    tracks.par_extend(
-                        chunk
-                            .into_par_iter()
-                            .map(|(id, track)| (id, Arc::new(tiles::ProjectedTrack::new(&track)))),
-                    );
+                    tracks.par_extend(chunk.into_par_iter().map(|(id, track)| {
+                        (
+                            id,
+                            Arc::new(crate::heatmap::raster::ProjectedTrack::new(&track)),
+                        )
+                    }));
                 }
             }
             Ok(())

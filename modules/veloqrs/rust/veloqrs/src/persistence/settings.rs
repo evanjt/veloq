@@ -103,13 +103,14 @@ pub mod settings_keys {
     /// it, stamps nothing more. Deleted with the activity's rows.
     pub const CURVE_DEPARTED_PREFIX: &str = "__curve_departed:";
 
-    /// Whose library this database holds. It names the data, not the device,
-    /// so a clear takes it with the library.
-    pub const ATHLETE_ID: &str = "__athlete_id";
+    /// The library holds the demo fixtures, written where they are loaded.
+    /// Demo data belongs to no account, so a real sign-in clears it without
+    /// asking and Try Demo keeps it. It describes the data, so a clear takes
+    /// it with the library.
+    pub const DEMO_LIBRARY: &str = "__demo_library";
 
-    /// The library's own identity, a UUID minted at its first open. Unlike
-    /// the athlete id it names no source, so a library filled from files has
-    /// one, and a source signed in later adopts the library rather than
+    /// The library's own identity, a UUID minted at its first open. It names
+    /// no source, so a library filled from files has one, and a source signed in later adopts the library rather than
     /// meeting a stranger's. A clear ends the library and mints another; a
     /// record backup leaves it out, so a restore keeps the id of the library
     /// it lands in.
@@ -253,7 +254,7 @@ pub mod settings_keys {
 /// backfill request; a value that will not parse reads as absent.
 pub fn request_budget_from(
     conn: &rusqlite::Connection,
-) -> SqlResult<Option<crate::governor::StoredBudget>> {
+) -> SqlResult<Option<crate::net::governor::StoredBudget>> {
     let Some(day) = setting_from(conn, settings_keys::REQUEST_BUDGET_DAY)?
         .and_then(|raw| chrono::NaiveDate::parse_from_str(&raw, "%Y-%m-%d").ok())
     else {
@@ -272,7 +273,7 @@ pub fn request_budget_from(
         .map(|at| at.with_timezone(&chrono::Utc));
     let upgrade_day = setting_from(conn, settings_keys::REQUEST_BUDGET_UPGRADE_DAY)?
         .and_then(|raw| chrono::NaiveDate::parse_from_str(&raw, "%Y-%m-%d").ok());
-    Ok(Some(crate::governor::StoredBudget {
+    Ok(Some(crate::net::governor::StoredBudget {
         cooldown_until,
         asked_until,
         day,
@@ -290,7 +291,7 @@ pub fn request_budget_from(
 /// another moment.
 pub fn set_request_budget_on(
     conn: &rusqlite::Connection,
-    stored: &crate::governor::StoredBudget,
+    stored: &crate::net::governor::StoredBudget,
 ) -> SqlResult<usize> {
     let pairs = [
         (
@@ -345,15 +346,15 @@ pub fn set_request_budget_on(
 /// runs on what it has in memory.
 pub struct RequestBudgetRows;
 
-impl crate::governor::BudgetStore for RequestBudgetRows {
-    fn load(&self) -> Option<crate::governor::StoredBudget> {
+impl crate::net::governor::BudgetStore for RequestBudgetRows {
+    fn load(&self) -> Option<crate::net::governor::StoredBudget> {
         super::settings_conn::with_settings_conn(request_budget_from)?.unwrap_or_else(|e| {
             log::warn!("veloqrs: [budget] could not read the request budget: {e}");
             None
         })
     }
 
-    fn save(&self, stored: &crate::governor::StoredBudget) {
+    fn save(&self, stored: &crate::net::governor::StoredBudget) {
         if let Some(Err(e)) =
             super::settings_conn::with_settings_conn(|conn| set_request_budget_on(conn, stored))
         {
@@ -481,7 +482,7 @@ pub fn set_settings_on(
     if pairs.is_empty() {
         return Ok(0);
     }
-    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    let tx = crate::persistence::WriteTxn::begin(conn)?;
     let mut written = 0usize;
     {
         let mut read = tx.prepare("SELECT value FROM settings WHERE key = ?")?;
@@ -632,7 +633,7 @@ pub struct AthleteProfile {
     pub weight_kg: Option<f64>,
     /// The athlete's resting heart rate, from `icu_resting_hr`. Absent unless
     /// positive.
-    /// Unit: beats per minute.
+    /// Unit: beat_per_minute.
     pub resting_hr: Option<f64>,
     /// `icu_garmin_sync_activities`: intervals.icu imports the athlete's Garmin
     /// activities itself.
@@ -932,8 +933,8 @@ impl PersistentEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::governor::StoredBudget;
-    use crate::objects::garmin_account::record_name;
+    use crate::net::garmin_account::record_name;
+    use crate::net::governor::StoredBudget;
     use crate::persistence::library_sources::{self, FfiSourceKind, FfiSourceScheme};
     use crate::persistence::profile::{
         FfiProfileField, FfiProfileFieldEntry, athlete_profile, athlete_profile_on, profile_fields,
@@ -1372,8 +1373,8 @@ mod tests {
         );
     }
 
-    fn garmin_account(name: &str) -> crate::objects::garmin_account::GarminAccount {
-        crate::objects::garmin_account::GarminAccount {
+    fn garmin_account(name: &str) -> crate::net::garmin_account::GarminAccount {
+        crate::net::garmin_account::GarminAccount {
             display_name: Some(name.into()),
             account_id: None,
         }

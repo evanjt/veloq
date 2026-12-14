@@ -3,25 +3,15 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initFixtureRepo, gitFreeEnv, runGit } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-prose.mjs');
 
 function runGuard(root?: string): { status: number; output: string } {
-  try {
-    const output = execFileSync(
-      'node',
-      root ? [SCRIPT, '--rule', 'audit-ids', '--root', root] : [SCRIPT, '--rule', 'audit-ids'],
-      {
-        env: gitFreeEnv(),
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }
-    );
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runScript(
+    SCRIPT,
+    root ? ['--rule', 'audit-ids', '--root', root] : ['--rule', 'audit-ids']
+  );
 }
 
 const roots: string[] = [];
@@ -92,17 +82,7 @@ const RULES = [
 const CAPITALISED = ['Intervals', 'icu'].join('.');
 
 function runGuardServiceNameGuard(root: string): { status: number; output: string } {
-  try {
-    const output = execFileSync('node', [SCRIPT, '--rule', 'service-name', '--root', root], {
-      env: gitFreeEnv(),
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runScript(SCRIPT, ['--rule', 'service-name', '--root', root]);
 }
 
 function fixtureServiceNameGuard(files: Record<string, string>): string {
@@ -133,24 +113,12 @@ function runGuardGuardsRefuseAnEmptyCorpus(
   script: string,
   root: string
 ): { code: number; out: string } {
-  try {
-    // `gitFreeEnv` for the child too: the guard reads git itself, and a hook's
-    // `GIT_DIR` beats the `--root` it was handed, so without this the guard
-    // would answer about the repository running the suite.
-    const out = execFileSync(
-      'node',
-      [...script.split(' ').map((p, i) => (i === 0 ? join(SCRIPTS, p) : p)), '--root', root],
-      {
-        encoding: 'utf8',
-        env: gitFreeEnv(),
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }
-    );
-    return { code: 0, out };
-  } catch (error) {
-    const e = error as { status?: number; stdout?: string; stderr?: string };
-    return { code: e.status ?? 1, out: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  // `gitFreeEnv` for the child too: the guard reads git itself, and a hook's
+  // `GIT_DIR` beats the `--root` it was handed, so without this the guard
+  // would answer about the repository running the suite.
+  const [name, ...rest] = script.split(' ');
+  const run = runScript(join(SCRIPTS, name), [...rest, '--root', root]);
+  return { code: run.status, out: run.output };
 }
 
 const LISTING_GUARDS = [
@@ -583,23 +551,10 @@ describe('lintProse', () => {
       const TRACEMATCH = 'modules/veloqrs/rust/tracematch';
 
       function runGuard(root?: string): { status: number; output: string } {
-        try {
-          const output = execFileSync(
-            'node',
-            root
-              ? [SCRIPT, '--rule', 'au-spelling', '--root', root]
-              : [SCRIPT, '--rule', 'au-spelling'],
-            {
-              env: gitFreeEnv(),
-              encoding: 'utf8',
-              stdio: ['ignore', 'pipe', 'pipe'],
-            }
-          );
-          return { status: 0, output };
-        } catch (error) {
-          const e = error as { status: number; stdout?: string; stderr?: string };
-          return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-        }
+        return runScript(
+          SCRIPT,
+          root ? ['--rule', 'au-spelling', '--root', root] : ['--rule', 'au-spelling']
+        );
       }
 
       const roots: string[] = [];
@@ -1056,23 +1011,10 @@ describe('lintProse', () => {
       const SCRIPT = join(__dirname, '../../../scripts/lint-prose.mjs');
 
       function runGuard(root?: string): { status: number; output: string } {
-        try {
-          const output = execFileSync(
-            'node',
-            root
-              ? [SCRIPT, '--rule', 'comment-line-refs', '--root', root]
-              : [SCRIPT, '--rule', 'comment-line-refs'],
-            {
-              env: gitFreeEnv(),
-              encoding: 'utf8',
-              stdio: ['ignore', 'pipe', 'pipe'],
-            }
-          );
-          return { status: 0, output };
-        } catch (error) {
-          const e = error as { status: number; stdout?: string; stderr?: string };
-          return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-        }
+        return runScript(
+          SCRIPT,
+          root ? ['--rule', 'comment-line-refs', '--root', root] : ['--rule', 'comment-line-refs']
+        );
       }
 
       const roots: string[] = [];
@@ -1288,23 +1230,10 @@ describe('lintProse', () => {
       const SCRIPT = join(__dirname, '../../../scripts/lint-prose.mjs');
 
       function runGuard(root?: string): { status: number; output: string } {
-        try {
-          const output = execFileSync(
-            'node',
-            root
-              ? [SCRIPT, '--rule', 'em-dashes', '--root', root]
-              : [SCRIPT, '--rule', 'em-dashes'],
-            {
-              env: gitFreeEnv(),
-              encoding: 'utf8',
-              stdio: ['ignore', 'pipe', 'pipe'],
-            }
-          );
-          return { status: 0, output };
-        } catch (error) {
-          const e = error as { status: number; stdout?: string; stderr?: string };
-          return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-        }
+        return runScript(
+          SCRIPT,
+          root ? ['--rule', 'em-dashes', '--root', root] : ['--rule', 'em-dashes']
+        );
       }
 
       const roots: string[] = [];
@@ -1485,17 +1414,7 @@ describe('lintProse', () => {
       const SCRIPT = join(__dirname, '../../../scripts/lint-prose.mjs');
 
       function runGuard(root: string): { status: number; output: string } {
-        try {
-          const output = execFileSync('node', [SCRIPT, '--rule', 'jsdoc-tags', '--root', root], {
-            env: gitFreeEnv(),
-            encoding: 'utf8',
-            stdio: ['ignore', 'pipe', 'pipe'],
-          });
-          return { status: 0, output };
-        } catch (error) {
-          const e = error as { status: number; stdout?: string; stderr?: string };
-          return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-        }
+        return runScript(SCRIPT, ['--rule', 'jsdoc-tags', '--root', root]);
       }
 
       const roots: string[] = [];
@@ -1671,23 +1590,11 @@ describe('lintProse', () => {
         // inherits-git-env: deliberate. The environment is this suite's subject: it
         // hands each guard a `GIT_DIR` and `GIT_INDEX_FILE` pointing somewhere else
         // and asks what the guard then reports.
-        const result = execFileSync('node', [PROSE, '--rule', script, '--root', root], {
-          cwd: process.cwd(),
-          env,
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'pipe'],
-          // A guard that fails exits 1, which execFileSync would throw on.
-        });
-        return result;
+        return runScript(PROSE, ['--rule', script, '--root', root], { cwd: process.cwd(), env });
       }
 
       function guardStatus(script: string, root: string, env: NodeJS.ProcessEnv): number {
-        try {
-          runGuard(script, root, env);
-          return 0;
-        } catch (e) {
-          return (e as { status?: number }).status ?? -1;
-        }
+        return runGuard(script, root, env).status;
       }
 
       afterAll(() => {

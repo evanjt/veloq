@@ -11,6 +11,7 @@ import type { RoutePath } from './navigation';
 import type { PrimarySport } from '@/features/fitness/stores';
 import { PERIOD_DAYS, SPAN_PERIODS } from '@/shared/app/period';
 import type { TimeRange } from '@/shared/app/timeRange';
+import { parseDay } from '@/shared/time/localDay';
 
 /** The charts on the fitness tab a link can open. */
 export const FITNESS_CHARTS = [
@@ -106,8 +107,6 @@ export function fitnessChartAnchor(chart: FitnessChart): FitnessAnchor {
   return FITNESS_CHART_CARD[chart] ?? 'chart';
 }
 
-const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
-
 function isChart(value: string): value is FitnessChart {
   return (FITNESS_CHARTS as readonly string[]).includes(value);
 }
@@ -122,9 +121,7 @@ function isRange(value: string): value is TimeRange {
 
 /** A day the chart can select: a real calendar date, written as the engine writes it. */
 function isDay(value: string): boolean {
-  if (!ISO_DAY.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  return parseDay(value) !== null;
 }
 
 /**

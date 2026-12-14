@@ -153,7 +153,11 @@ fn a_section_page_read_through_its_index_equals_the_walk() {
                 };
                 let paged = super::paged_section_page(&engine.db, &query)
                     .unwrap_or_else(|| panic!("{section_sort:?} was not paged in SQL"));
-                let walked = super::walked_section_page(&engine.db, &query);
+                let walked = super::walked_section_page(
+                    &engine.db,
+                    &query,
+                    crate::persistence::sections::ranking::wall_now(),
+                );
                 assert_eq!(
                     section_view(&paged),
                     section_view(&walked),
@@ -415,6 +419,7 @@ fn the_sections_total_includes_removed_sections_when_the_filter_shows_them() {
                 section_limit: 50,
                 ..base()
             },
+            crate::persistence::sections::ranking::wall_now(),
         );
         assert_eq!(
             (shown.total_count, shown.filtered_count),
@@ -430,6 +435,7 @@ fn the_sections_total_includes_removed_sections_when_the_filter_shows_them() {
                 section_limit: 50,
                 ..base()
             },
+            crate::persistence::sections::ranking::wall_now(),
         );
         assert_eq!(
             (hidden.total_count, hidden.filtered_count),
@@ -446,6 +452,7 @@ fn the_sections_total_includes_removed_sections_when_the_filter_shows_them() {
             section_limit: 50,
             ..base()
         },
+        crate::persistence::sections::ranking::wall_now(),
     );
     assert_eq!(searched.total_count, 15);
     assert!(searched.filtered_count < 15 && searched.filtered_count > 0);
@@ -462,6 +469,7 @@ fn section_ids_by_page(engine: &PersistentEngine, query: &FfiRoutesScreenQuery) 
                 section_limit: 4,
                 ..query.clone()
             },
+            crate::persistence::sections::ranking::wall_now(),
         );
         ids.extend(page.sections.iter().map(|s| s.id.clone()));
         if !page.has_more {
@@ -505,6 +513,7 @@ fn a_section_list_in_the_other_direction_is_the_reverse_across_pages() {
             section_limit: 50,
             ..base()
         },
+        crate::persistence::sections::ranking::wall_now(),
     )
     .sections
     .iter()
@@ -517,6 +526,7 @@ fn a_section_list_in_the_other_direction_is_the_reverse_across_pages() {
             section_limit: 50,
             ..base()
         },
+        crate::persistence::sections::ranking::wall_now(),
     )
     .sections
     .iter()
@@ -642,4 +652,79 @@ fn a_list_in_the_other_direction_is_walked_not_read_through_the_index() {
     };
     assert!(super::paged_group_page(&engine.db, &flipped_groups).is_none());
     assert!(super::paged_group_page(&engine.db, &base()).is_some());
+}
+
+/// Scenario: the device sits ten hours east of UTC, so the wall clock activity
+/// dates are kept in runs ten hours ahead of the true instant. A section's
+/// record was set an hour more than the window before the wall-clock now.
+///
+/// Expected behaviour: the recent-record filter measures its window from the
+/// wall-clock now it is given, so it drops that section, as the insights read
+/// does.
+#[test]
+fn the_recent_record_filter_measures_its_window_from_the_wall_clock_now() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let now_wall = chrono::Utc::now().timestamp() + 10 * 3_600;
+    engine
+        .db
+        .execute(
+            "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                                   distance_meters, disabled, version, source_activity_id)
+             VALUES ('birch_loop', 'auto', 'Birch Loop', 'Ride', '[]', 800.0, 0, 1, NULL)",
+            [],
+        )
+        .unwrap();
+    let record_age = 7 * 86_400 + 3_600;
+    for (n, lap, age) in [
+        (0, 240.0, record_age),
+        (1, 250.0, 3 * 86_400),
+        (2, 260.0, 86_400),
+    ] {
+        let id = format!("birch_{n}");
+        let date = now_wall - age;
+        engine
+            .db
+            .execute(
+                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng,
+                                         start_date, name, distance_meters, duration_secs)
+                 VALUES (?1, 'Ride', 46.0, 46.1, 7.0, 7.1, ?2, ?1, 1000.0, 300)",
+                params![id, date],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                                               elapsed_time, elevation_gain, sport_type)
+                 VALUES (?1, ?1, ?2, 1000.0, 300, 300, 0.0, 'Ride')",
+                params![id, date],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_activities (section_id, activity_id, direction, start_index,
+                                                 end_index, distance_meters, lap_time, lap_pace,
+                                                 excluded)
+                 VALUES ('birch_loop', ?1, 'same', 0, 40, 800.0, ?2, ?3, 0)",
+                params![id, lap, 800.0 / lap],
+            )
+            .unwrap();
+    }
+    let query = |recent_record_days| FfiRoutesScreenQuery {
+        section_filters: FfiSectionFilters {
+            recent_record_days,
+            recent_record_min_outings: 3,
+            ..Default::default()
+        },
+        ..base()
+    };
+    let listed = |days, now| {
+        super::walked_section_page(&engine.db, &query(days), now)
+            .sections
+            .len()
+    };
+    assert_eq!(listed(0, now_wall), 1, "no window narrows nothing");
+    assert_eq!(listed(8, now_wall), 1, "a record inside the window stays");
+    assert_eq!(listed(7, now_wall), 0, "a record past the window goes");
 }

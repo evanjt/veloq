@@ -7,6 +7,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { gitFreeEnv, runGit } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-render-engine-reads.mjs');
 
@@ -50,16 +51,8 @@ function treeWith(files: Tree) {
 
 function runGuard(root: string, storeCeiling?: number) {
   const flags = storeCeiling === undefined ? [] : ['--store-ceiling', String(storeCeiling)];
-  const args = [GUARD, '--root', root, ...flags, '--list-call-sites'];
-  try {
-    return {
-      code: 0,
-      out: execFileSyncEngineSurfaceRatchet('node', args, { encoding: 'utf8', env: gitFreeEnv() }),
-    };
-  } catch (e) {
-    const err = e as { status?: number; stdout?: string; stderr?: string };
-    return { code: err.status ?? 1, out: `${err.stdout ?? ''}${err.stderr ?? ''}` };
-  }
+  const run = runScript(GUARD, ['--root', root, ...flags, '--list-call-sites']);
+  return { code: run.status, out: run.output };
 }
 
 function callSites(out: string): string[] {
@@ -907,18 +900,12 @@ describe('engineSurfaceRatchet', () => {
     }
 
     function runGuardWithEnv(root: string, env: NodeJS.ProcessEnv) {
-      const args = [GUARD, '--root', root, '--store-ceiling', '0', '--list-call-sites'];
-      try {
-        // inherits-git-env: deliberate. `env` is a parameter here because one case
-        // asks what the guard reports under a `GIT_DIR` pointing elsewhere.
-        return {
-          code: 0,
-          out: execFileSyncEngineSurfaceRatchet('node', args, { encoding: 'utf8', env }),
-        };
-      } catch (e) {
-        const err = e as { status?: number; stdout?: string; stderr?: string };
-        return { code: err.status ?? 1, out: `${err.stdout ?? ''}${err.stderr ?? ''}` };
-      }
+      // inherits-git-env: deliberate. `env` is a parameter here because one case
+      // asks what the guard reports under a `GIT_DIR` pointing elsewhere.
+      const run = runScript(GUARD, ['--root', root, '--store-ceiling', '0', '--list-call-sites'], {
+        env,
+      });
+      return { code: run.status, out: run.output };
     }
 
     it('counts the root it was given, not the tree its environment names', () => {
@@ -993,17 +980,10 @@ describe('engineSurfaceRatchet', () => {
     }
 
     function runGuardOnPath(root: string, pathPrefix: string) {
-      const args = [GUARD, '--root', root, '--store-ceiling', '0', '--list-call-sites'];
-      try {
-        const out = execFileSyncEngineSurfaceRatchet('node', args, {
-          encoding: 'utf8',
-          env: { ...gitFreeEnv(), PATH: `${pathPrefix}${path.delimiter}${process.env.PATH}` },
-        });
-        return { code: 0, out };
-      } catch (e) {
-        const err = e as { status?: number; stdout?: string; stderr?: string };
-        return { code: err.status ?? 1, out: `${err.stdout ?? ''}${err.stderr ?? ''}` };
-      }
+      const run = runScript(GUARD, ['--root', root, '--store-ceiling', '0', '--list-call-sites'], {
+        env: { ...gitFreeEnv(), PATH: `${pathPrefix}${path.delimiter}${process.env.PATH}` },
+      });
+      return { code: run.status, out: run.output };
     }
 
     it('fails on an unreadable call site rather than asking for the ceiling to fall', () => {

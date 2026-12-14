@@ -1,6 +1,7 @@
 import { colors, colourTokens, colorWithOpacity, darkColors, opacity } from '@/theme';
 import { zoneColour, zoneTint } from '@/theme/zoneColour';
-import { intervalBandToken, resolveBandColour } from '@/features/stats/lib';
+import { intervalBandToken } from '@/features/activity/lib/streamLanes';
+import { resolveBandColour } from '@/features/activity/lib/streamLaneColours';
 import { intervalChips } from '@/features/activity/lib/intervalChips';
 import { skylineColours } from '@/features/activity/lib/skylineColours';
 import type { ActivityInterval } from '@/types';
@@ -11,18 +12,7 @@ import {
   colors as colorsZoneTextOnTint,
   darkColors as darkColorsZoneTextOnTint,
 } from '@/theme/colors';
-
-function relativeLuminance(hex: string): number {
-  const [r, g, b] = [1, 3, 5]
-    .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrastRatio(a: string, b: string): number {
-  const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
+import { contrastRatio } from '@/__tests__/__shared__/contrast';
 
 const LIGHT_SURFACES = [colors.surfacePage, colors.surface, colors.surfaceRaised];
 

@@ -12,12 +12,12 @@
  * clone does not hold all pass.
  */
 
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { runGit, gitFreeEnv } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-detector-revision.mjs');
 const SUB = 'modules/veloqrs/rust/tracematch';
@@ -31,17 +31,7 @@ function runGuard(
   args: string[] = [],
   env: Record<string, string> = {}
 ): { status: number; output: string } {
-  try {
-    const output = execFileSync('node', [SCRIPT, '--root', root, ...args], {
-      env: { ...gitFreeEnv(), ...env },
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runScript(SCRIPT, ['--root', root, ...args], { env: { ...gitFreeEnv(), ...env } });
 }
 
 function commit(cwd: string, message: string): string {

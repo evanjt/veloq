@@ -13,6 +13,7 @@ import { colors, darkColors, sectionPalette, sectionPaletteIndex, stroke } from 
 import type { SectionEncounter } from 'veloqrs';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { contrastRatio } from '@/__tests__/__shared__/contrast';
 
 jest.mock('react-i18next', () =>
   require('@/__tests__/__shared__/i18nMock').keysExcept({
@@ -83,17 +84,6 @@ function renderGroup(
       swipeableRefs={{ current: new Map() }}
     />
   );
-}
-
-function relativeLuminance(hex: string): number {
-  const srgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-  const [r, g, b] = srgb.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrastRatio(a: string, b: string): number {
-  const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
 }
 
 function sectionIdInSlot(slot: number): string {

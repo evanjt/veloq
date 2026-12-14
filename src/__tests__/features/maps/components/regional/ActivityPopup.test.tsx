@@ -45,18 +45,13 @@ function selectedAt(date: number): SelectedActivity {
   return {
     activity: {
       id: 'day-ride',
-      bounds: [
-        [46.1, 7.1],
-        [46.2, 7.2],
-      ],
+      bounds: { minLat: 46.1, minLng: 7.1, maxLat: 46.2, maxLng: 7.2 },
       type: 'Ride',
       name: 'Day ride',
       date,
       distance: 12000,
       duration: 1800,
     },
-    mapData: null,
-    isLoading: false,
   };
 }
 
@@ -76,18 +71,13 @@ function selectedActivity(type: ActivityBoundsItem['type']): SelectedActivity {
   return {
     activity: {
       id: 'sample-ride',
-      bounds: [
-        [46.1, 7.1],
-        [46.2, 7.2],
-      ],
+      bounds: { minLat: 46.1, minLng: 7.1, maxLat: 46.2, maxLng: 7.2 },
       type,
       name: 'Morning session',
       date: Date.UTC(2026, 9, 1, 9, 0, 0) / 1000,
       distance: 12000,
       duration: 1800,
     },
-    mapData: null,
-    isLoading: false,
   };
 }
 
@@ -106,18 +96,13 @@ async function showPopup(type: ActivityBoundsItem['type']) {
 const SELECTED: SelectedActivity = {
   activity: {
     id: 'lantern-walk',
-    bounds: [
-      [46.1, 7.1],
-      [46.2, 7.2],
-    ],
+    bounds: { minLat: 46.1, minLng: 7.1, maxLat: 46.2, maxLng: 7.2 },
     type: 'Ride',
     name: 'Lantern walk',
     date: Date.UTC(2026, 9, 1, 9, 0, 0) / 1000,
     distance: 12000,
     duration: 1800,
   },
-  mapData: null,
-  isLoading: false,
 };
 
 const SECTION = {
@@ -145,18 +130,13 @@ function activity(id: string, name: string): SelectedActivity {
   return {
     activity: {
       id,
-      bounds: [
-        [46.1, 7.1],
-        [46.2, 7.2],
-      ],
+      bounds: { minLat: 46.1, minLng: 7.1, maxLat: 46.2, maxLng: 7.2 },
       type: 'Ride',
       name,
       date: Date.UTC(2026, 9, 1, 9, 0, 0) / 1000,
       distance: 12000,
       duration: 1800,
     },
-    mapData: null,
-    isLoading: false,
   };
 }
 
@@ -189,18 +169,13 @@ function section(id: string): FrequentSection {
 const SELECTEDMapPopupGlyphs: SelectedActivity = {
   activity: {
     id: 'harbour-spin',
-    bounds: [
-      [46.1, 7.1],
-      [46.2, 7.2],
-    ],
+    bounds: { minLat: 46.1, minLng: 7.1, maxLat: 46.2, maxLng: 7.2 },
     type: 'Ride',
     name: 'Harbour spin',
     date: Date.UTC(2026, 9, 1, 9, 0, 0) / 1000,
     distance: 12000,
     duration: 1800,
   },
-  mapData: null,
-  isLoading: false,
 };
 
 const RIDE_SECTION = {

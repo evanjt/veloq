@@ -2,12 +2,11 @@ import React from 'react';
 import { Platform, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { Row, Txt } from '@/shared/ui';
+import { Row, SwitchRow, Txt, SectionTitle } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
-import { RowDivider } from '@/shared/ui/RowGroup';
+import { RowDivider, RowGroup } from '@/shared/ui/RowGroup';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize } from '@/theme';
-import { hasEarlierIcloudBackups } from '@/features/settings/lib/autobackup';
 import { destinationActions } from '@/features/settings/lib/backup/backupDestinationActions';
 import { SettingsCard } from '../SettingsCard';
 import { settingsStyles } from '../settingsStyles';
@@ -35,19 +34,69 @@ export function BackupDestinationsView({
     webdavSet,
     carrierFailures,
     destinationStamps,
+    scopes,
+    metadataOnly,
+    wellnessListed,
+    icloudListed,
+    icloudOn,
+    backupStatus,
+    onScopeChange,
+    onIcloudChange,
     handlers,
   } = destinations;
+  const ridesNotOnIntervals = backupStatus?.ridesNotOnIntervals ?? 0;
 
   return (
     <>
-      {/* Neither platform's own backup gets a row: Android's is off for the app, and
-          iPhone's iCloud Drive folder is only read for a restore. */}
-      {Platform.OS === 'ios' && hasEarlierIcloudBackups() ? (
-        <Txt role="caption" tone="secondary" testID="backup-icloud-earlier">
-          {t('backup.icloudEarlierCopies')}
-        </Txt>
-      ) : null}
+      <SectionTitle level="group" style={settingsStyles.groupLabel}>
+        {t('backup.sectionWhat')}
+      </SectionTitle>
       <SettingsCard>
+        <RowGroup>
+          <Row>
+            <View style={styles.fill} testID="backup-scope-metadata">
+              <Text style={labelStyle}>{t('backup.scopeMetadata')}</Text>
+              <Txt testID="backup-scope-metadata-caption" role="caption" tone="secondary">
+                {!scopes.activity && ridesNotOnIntervals > 0
+                  ? t('backup.scopeMetadataCaptionLost', { count: ridesNotOnIntervals })
+                  : t('backup.scopeMetadataCaption')}
+              </Txt>
+            </View>
+          </Row>
+          <SwitchRow
+            testID="backup-scope-activity"
+            title={t('backup.scopeActivity')}
+            description={t('backup.scopeActivityCaption')}
+            value={scopes.activity}
+            onValueChange={(on) => onScopeChange('activity', on)}
+          />
+          {wellnessListed ? (
+            <SwitchRow
+              testID="backup-scope-wellness"
+              title={t('backup.scopeWellness')}
+              description={t('backup.scopeWellnessCaption')}
+              value={scopes.wellness}
+              onValueChange={(on) => onScopeChange('wellness', on)}
+            />
+          ) : null}
+        </RowGroup>
+      </SettingsCard>
+      <SettingsCard>
+        {icloudListed ? (
+          <>
+            <SwitchRow
+              testID="backup-carrier-icloud"
+              icon="cloud-outline"
+              title={t('backupDestinations.icloud')}
+              description={metadataOnly ? undefined : t('backup.icloudReason')}
+              descriptionTestID="backup-icloud-reason"
+              value={metadataOnly ? icloudOn : false}
+              disabled={!metadataOnly}
+              onValueChange={onIcloudChange}
+            />
+            <RowDivider />
+          </>
+        ) : null}
         <View testID="backup-carrier-folder">
           <Row>
             <Icon name="folder-outline" size={iconSize.lg} color={iconColor} />

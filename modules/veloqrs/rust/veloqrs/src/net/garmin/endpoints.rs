@@ -5,7 +5,7 @@ use super::wire::{
     DailySummaries, DailySummary, HrvAnswer, HrvSummary, ListedActivity, MaxMetDay, SleepSummary,
     WeightAnswer, WeightSummary,
 };
-use crate::governor::Dispatch;
+use crate::net::governor::Dispatch;
 use crate::net::transport::{NetError, Transport};
 use chrono::{Duration, NaiveDate};
 use serde::de::DeserializeOwned;

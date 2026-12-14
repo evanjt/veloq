@@ -72,7 +72,7 @@ export type AthleteProfile = {
   /**
    * The athlete's resting heart rate, from `icu_resting_hr`. Absent unless
    * positive.
-   * Unit: beats per minute.
+   * Unit: beat_per_minute.
    */
   restingHr: number | null;
   /**
@@ -347,6 +347,13 @@ export type FfiActivityDetailDataItem = {
    * every sport but `Swim`.
    */
   poolSwim: FfiPoolSwim | null;
+  /**
+   * The beat intervals of the stored original's `hrv` messages, in file
+   * order. A slot the device left unset is None, so a gap stays a gap.
+   * Empty when the original holds none, is not a FIT file or is not kept.
+   * Unit: second.
+   */
+  hrvBeatIntervals: (number | null)[];
   /**
    * The fault the last sync met readying this activity, which the screen
    * marks with a retry. None when its last readying was clean.
@@ -1275,6 +1282,12 @@ export type FfiBackupDestination = {
   ridesBackedUp: number;
 };
 
+/**
+ * `BackupScope` on the wire. The order is the contract: append, never
+ * reorder. The discriminants start at one so no member is falsy.
+ */
+export type FfiBackupScope = 'metadata' | 'activity' | 'wellness';
+
 export type FfiBackupScreenData = {
   homeLat: string | null;
   homeLng: string | null;
@@ -1313,6 +1326,11 @@ export type FfiBackupScreenData = {
    */
   sealed: boolean;
   /**
+   * What a backup carries, metadata first: the athlete's choice, or the
+   * platform's default while none was made.
+   */
+  scopes: FfiBackupScope[];
+  /**
    * Rides the library holds a body for.
    * Unit: count.
    */
@@ -1340,6 +1358,12 @@ export type FfiBackupScreenData = {
    * Unit: count.
    */
   ridesNotOnIntervals: number;
+  /**
+   * Wellness days no source could give back, by source, while the backup
+   * does not hold wellness: the scope is off, or no wellness object has
+   * been written yet. Empty otherwise.
+   */
+  wellnessUnprotected: FfiWellnessUnprotected[];
 };
 
 export type FfiBestEffort = {
@@ -1827,7 +1851,7 @@ export type FfiChangeReason = {
 /**
  * What a trend or verdict was measured against and how much evidence stood
  * behind it, so a surface can state the method and the engine can withhold a
- * claim its evidence cannot carry (`crate::claim`).
+ * claim its evidence cannot carry (`crate::stats::claim`).
  */
 export type FfiClaimBasis = {
   /**
@@ -2680,9 +2704,10 @@ export type FfiFeedCard = {
    */
   averageWeatherTemp: number | null;
   /**
-   * The elevation skyline as intervals.icu encodes it, base64.
+   * The skyline intervals.icu stored, decoded. None when the body has none
+   * or its bytes do not read.
    */
-  skylineChartBytes: string | null;
+  skyline: FfiSkyline | null;
   /**
    * Whether the activity recorded a `latlng` stream.
    */
@@ -3173,6 +3198,12 @@ export type FfiFitnessScreenData = {
    */
   uncountedImports: number;
   /**
+   * Whether the figures switch is off in a library with no intervals.icu
+   * figures, so Veloq's own fold, the only fitness, fatigue and form it
+   * holds, is withheld and the plot is empty for that reason.
+   */
+  figuresWithheld: boolean;
+  /**
    * The tab's cards in the order the athlete's layout draws them, hidden
    * ones included. Each page draws the cards that belong to it, in this order.
    */
@@ -3396,7 +3427,7 @@ export type FfiFtpTrend = {
    */
   deltaWatts: number | null;
   /**
-   * The arrow the step draws, judged by [`crate::trend_table::glyph`]: up
+   * The arrow the step draws, judged by [`crate::stats::trend_table::glyph`]: up
    * for a gain, flat inside the deadband, `None` when there is nothing to
    * compare against.
    */
@@ -4517,6 +4548,11 @@ export type FfiLibraryState = {
    * paused source is waiting, not failed, and is not here.
    */
   failed: FfiSourceFailure[];
+  /**
+   * What a wipe does to the rides. `library_state` leaves it zero: the read
+   * that has the database fills it from `ride_fates`.
+   */
+  rides: FfiRideFates;
 };
 
 /**
@@ -8788,7 +8824,7 @@ export type FfiMapUnmapped = {
  * Where an activity's max HR came from.
  */
 export type FfiMaxHrSource =
-  'activityZones' | 'athleteSet' | 'sportSettings' | 'file' | 'default' | 'connector';
+  'activityZones' | 'athleteSet' | 'sportSettings' | 'file' | 'default' | 'connector' | 'estimate';
 
 /**
  * Candidate for merging with another section.
@@ -9213,7 +9249,7 @@ export type FfiPaceTrend = {
   deltaSeconds: number | null;
   /**
    * The arrow the move draws, judged on pace in the unit the sport is paced
-   * in by [`crate::trend_table::glyph`]: up for faster. Flat when no earlier
+   * in by [`crate::stats::trend_table::glyph`]: up for faster. Flat when no earlier
    * snapshot differs, `None` with no snapshot at all.
    */
   glyph: string | null;
@@ -10095,6 +10131,11 @@ export type FfiRecordingEntry = {
    * Unit: epoch_millisecond.
    */
   createdAt: number;
+  /**
+   * The engine's one summary of the ride's uploads: the least settled state
+   * among them, `localOnly` when there is none. On a read made for the
+   * upload processor it is the state of the intervals.icu upload alone.
+   */
   uploadStatus: string;
   /**
    * Unit: count.
@@ -10105,17 +10146,10 @@ export type FfiRecordingEntry = {
    */
   lastAttemptAt: number | null;
   lastError: string | null;
-  intervalsActivityId: string | null;
   /**
    * The engine key the recording was written under at save time.
    */
   engineActivityId: string | null;
-  /**
-   * Whether the engine row has taken the id intervals.icu gave the upload.
-   * False on a ride uploaded while the engine was closed, which is the case
-   * the reconcile sweep exists to replay.
-   */
-  engineReconciled: boolean;
   /**
    * The intervals.icu account the recording is queued to upload to, `None`
    * when none was connected at save. The library lists every row whatever
@@ -10135,10 +10169,11 @@ export type FfiRecordingEntry = {
    */
   rpe: number | null;
   /**
-   * Whether intervals.icu has the effort. It goes up after the upload, so a
-   * failed update is retried from here without sending the file again.
+   * Every upload of the recording's ride, one per target and account, read
+   * from `ride_uploads`. A write of an entry takes the reference, link and
+   * effort of the one to intervals.icu under its athlete from here.
    */
-  rpeSent: boolean;
+  uploads: FfiRideUpload[];
 };
 
 /**
@@ -10236,6 +10271,69 @@ export type FfiRetiredSection = {
    * holds pending, whose ground is not present yet.
    */
   restorableVersion: WholeNumber | null;
+};
+
+/**
+ * What a wipe of the library does to its rides: how many a connected source
+ * sends again, how many are deleted for good, and how many came from an
+ * imported file.
+ */
+export type FfiRideFates = {
+  /**
+   * Rides a connected source that sends whole rides again holds.
+   * Unit: count.
+   */
+  returning: number;
+  /**
+   * Rides no such source holds: a wipe deletes them for good.
+   * Unit: count.
+   */
+  forGood: number;
+  /**
+   * Rides an imported file holds, connected or not.
+   * Unit: count.
+   */
+  imported: number;
+};
+
+/**
+ * One upload of a recording's ride to one target under one account, as the
+ * library lists it.
+ */
+export type FfiRideUpload = {
+  /**
+   * The kind word of the target the ride is owed to.
+   */
+  target: string;
+  /**
+   * The account the upload goes to, empty for one under none.
+   */
+  accountRef: string;
+  /**
+   * Where the upload has got, one of the upload state words.
+   */
+  state: string;
+  /**
+   * What the target calls the ride, once it has answered with one.
+   */
+  upstreamRef: string | null;
+  /**
+   * Unit: count.
+   */
+  attempts: number;
+  /**
+   * Unit: epoch_millisecond.
+   */
+  lastAttemptAt: number | null;
+  lastError: string | null;
+  /**
+   * The ride's own row has taken `upstream_ref`.
+   */
+  linked: boolean;
+  /**
+   * The target has the effort the athlete set.
+   */
+  effortSent: boolean;
 };
 
 /**
@@ -12320,6 +12418,41 @@ export type FfiSeriesPoint = {
 };
 
 /**
+ * An activity's skyline, decoded from the stored bytes.
+ */
+export type FfiSkyline = {
+  basis: FfiSkylineBasis;
+  /**
+   * The steps in the order the activity ran them, zone clamped to 1 to 7.
+   */
+  intervals: FfiSkylineZone[];
+  /**
+   * Seconds in each zone the skyline visits, easiest first, zones with no
+   * time left out.
+   */
+  zones: FfiSkylineZone[];
+};
+
+/**
+ * What the skyline's zones are measured against.
+ */
+export type FfiSkylineBasis = 'power' | 'heartRate';
+
+/**
+ * Seconds spent in one zone, or in one step of the skyline.
+ */
+export type FfiSkylineZone = {
+  /**
+   * 1 to 7, Z1 the easiest.
+   */
+  zone: number;
+  /**
+   * Unit: second.
+   */
+  seconds: number;
+};
+
+/**
  * A connected source that failed, and why.
  */
 export type FfiSourceFailure = {
@@ -12341,7 +12474,7 @@ export type FfiSourceRun =
   | 'running'
   | {
       paused: {
-        resumesAtMs: number;
+        /** Unit: epoch_millisecond. */ resumesAtMs: number;
       };
     };
 
@@ -13226,7 +13359,9 @@ export type FfiThresholdSource =
   | 'garmin'
   | 'phone'
   | 'healthConnect'
-  | 'appleHealth';
+  | 'appleHealth'
+  | 'wellness'
+  | 'estimate';
 
 /**
  * What the thresholds settings screen shows.
@@ -13888,6 +14023,25 @@ export type FfiWellnessSummary = {
    */
   weightPreviousDate: number | null;
   weightBasis: FfiClaimBasis | null;
+};
+
+/**
+ * The wellness days of one source that it could not give back after a lost
+ * library.
+ */
+export type FfiWellnessUnprotected = {
+  /**
+   * The source: `garmin`, `health_connect`, `apple_health` or `files`.
+   */
+  source: string;
+  /**
+   * Unit: count.
+   */
+  days: number;
+  /**
+   * The oldest of those days, as `YYYY-MM-DD`.
+   */
+  oldestDate: string;
 };
 
 /**

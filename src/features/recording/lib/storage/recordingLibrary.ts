@@ -5,10 +5,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { debug } from '@/shared/debug/debug';
 import { getEngine } from '@/shared/native/engine';
 import { present } from 'veloqrs/src/delegates/optional';
-import { recordingOwnerId, ownLibraryId } from '@/shared/app/recordingOwner';
-import { DEMO_ATHLETE_ID } from '@/shared/app/source';
-import { isGarminAthleteId } from '@/shared/app/storedSession';
-import { OWNERLESS_RECORDINGS_SETTLED_KEY, adoptRecordingBackup } from './recordingBackup';
+import {
+  connectedIntervalsAccount,
+  recordingOwnerId,
+} from '@/features/recording/lib/recordingOwner';
+import { OWNERLESS_RECORDINGS_SETTLED_KEY } from './recordingBackup';
 import {
   DOCUMENTS_ROOT,
   LEGACY_UPLOADS_DIR,
@@ -42,8 +43,8 @@ type EngineEntry = ReturnType<typeof recordings.listRecordings>[number];
 
 /**
  * The app's entry as the engine row wants it. An absent average heart rate is
- * an absent field rather than a recorded `null`, an entry with no reconcile or
- * effort flag reads as owing one, and each file is stored by its name relative to the documents
+ * an absent field rather than a recorded `null`, an entry with no uploads
+ * listed reads as having none, and each file is stored by its name relative to the documents
  * directory, which is what survives a move of the app's container.
  */
 function toEngineEntry(entry: RecordingLibraryEntry): EngineEntry {
@@ -53,8 +54,7 @@ function toEngineEntry(entry: RecordingLibraryEntry): EngineEntry {
     fitPath: storedRecordingName(entry.fitPath),
     ...(streamsPath !== undefined && { streamsPath: storedRecordingName(streamsPath) }),
     ...(avgHeartrate != null && { avgHeartrate }),
-    engineReconciled: entry.engineReconciled ?? false,
-    rpeSent: entry.rpeSent ?? false,
+    uploads: entry.uploads ?? [],
   };
 }
 
@@ -138,11 +138,11 @@ export interface SaveRecordingParams {
   rpe?: number | undefined;
   uploadStatus: Extract<RecordingUploadStatus, 'pending' | 'localOnly'>;
   /**
-   * Whose ride this is, taken when Save was tapped. The write can finish after
-   * that athlete signed out and another signed in, so it is never read from
+   * The library the ride was recorded in, taken when Save was tapped. The
+   * write can finish after the library changed, so it is never read from
    * whoever is signed in at write time.
    */
-  athleteId: string;
+  ownerId: string;
 }
 
 function newRecordingId(): string {
@@ -153,8 +153,8 @@ export interface FinishStrengthParams {
   name: string;
   /** The effort from 1 to 10, absent when the slider was never moved. */
   rpe?: number | undefined;
-  /** Whose session this is, taken when Save was tapped. */
-  athleteId: string;
+  /** The library the session was recorded in, taken when Save was tapped. */
+  ownerId: string;
   /** The row waits on the device instead of joining the upload queue. */
   keepOnDevice: boolean;
 }
@@ -169,11 +169,11 @@ export function finishStrengthRecording(
   params: FinishStrengthParams
 ): RecordingLibraryEntry | null {
   const signedIn = recordingOwnerId();
-  const othersSignedIn = !!signedIn && signedIn !== params.athleteId;
+  const othersSignedIn = !!signedIn && signedIn !== params.ownerId;
   const answer = store(true).finishStrengthRecording({
     recordingId: newRecordingId(),
     name: params.name,
-    athleteId: params.athleteId,
+    athleteId: connectedIntervalsAccount() ?? undefined,
     nowSeconds: Date.now() / 1000,
     rpe: params.rpe,
     keepOnDevice: params.keepOnDevice || othersSignedIn,
@@ -210,7 +210,7 @@ export async function saveRecording(
 
     const kind: RecordingKind = manual ? 'manual' : 'fit';
     const signedIn = recordingOwnerId();
-    const othersSignedIn = !!signedIn && signedIn !== params.athleteId;
+    const othersSignedIn = !!signedIn && signedIn !== params.ownerId;
     const entry: RecordingLibraryEntry = present({
       id,
       kind,
@@ -226,16 +226,14 @@ export async function saveRecording(
       pairedEventId: params.pairedEventId,
       notes: params.notes?.trim() ? params.notes : undefined,
       rpe: params.rpe,
-      rpeSent: false,
       createdAt: Date.now(),
       // The sign-in hold has already run when another athlete is signed in by
       // the time the write lands, so the row is held here instead.
       uploadStatus: othersSignedIn ? 'localOnly' : params.uploadStatus,
       retryCount: 0,
-      // A forced sign-out holds pending entries instead of demoting them, so
-      // this is what keeps one athlete's recording out of the next athlete's
-      // account.
-      athleteId: params.athleteId,
+      // The account the upload goes to, read from the engine now: a library
+      // with no intervals.icu source names none.
+      athleteId: connectedIntervalsAccount() ?? undefined,
     });
 
     if (params.manualEntry) store().addManualRecording(toEngineEntry(entry), params.manualEntry);
@@ -315,27 +313,6 @@ export async function attachEngineActivity(
 export async function holdRecordingsOfOtherAthletes(athleteId: string): Promise<void> {
   store().holdRecordingsOfOtherAthletes(athleteId);
   log.log(`Held any recording not belonging to ${athleteId}`);
-}
-
-/**
- * An intervals.icu sign-in adopted a library named for a Garmin account: the
- * interrupted-ride backup takes the new identity. The library lists every
- * recording whatever it names, so no row moves.
- */
-export async function adoptRecordingBackups(from: string, to: string): Promise<void> {
-  await adoptRecordingBackup(from, to);
-  log.log('Moved the interrupted-ride backup to the adopting athlete');
-}
-
-/**
- * An intervals.icu sign-in takes over the interrupted-ride backup a files
- * library keyed by its own id. Any other identity is left to the Garmin adoption.
- */
-export async function adoptFilesLibraryRecordings(athleteId: string): Promise<void> {
-  if (athleteId === DEMO_ATHLETE_ID || isGarminAthleteId(athleteId)) return;
-  const libraryId = ownLibraryId();
-  if (!libraryId || libraryId === athleteId) return;
-  await adoptRecordingBackups(libraryId, athleteId);
 }
 
 /**

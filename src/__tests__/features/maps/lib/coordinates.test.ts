@@ -3,6 +3,7 @@ import {
   emptyGrowingLngLat,
   growLngLat,
   lngLatFromFlat,
+  lngLatFromLatLng,
   pointsBetweenSourceIndices,
   EMPTY_FEATURE_COLLECTION,
 } from '@/features/maps/lib/coordinates';
@@ -87,6 +88,26 @@ describe('coordinates', () => {
     vaultIt('is null when no point is finite, and when there are none', () => {
       expect(boundsOfLngLat([[Number.NaN, 1]])).toBeNull();
       expect(boundsOfLngLat([])).toBeNull();
+    });
+  });
+
+  describe('lngLatFromLatLng', () => {
+    it('flips each point to [lng, lat] and drops one holding a NaN or an Infinity', () => {
+      expect(
+        lngLatFromLatLng([
+          { latitude: 46, longitude: 7 },
+          { latitude: Number.NaN, longitude: 7.1 },
+          { latitude: 46.2, longitude: Number.POSITIVE_INFINITY },
+          { latitude: 46.3, longitude: 7.3 },
+        ])
+      ).toEqual([
+        [7, 46],
+        [7.3, 46.3],
+      ]);
+    });
+
+    it('is empty for no points', () => {
+      expect(lngLatFromLatLng([])).toEqual([]);
     });
   });
 

@@ -14,9 +14,10 @@ use std::time::{Duration, Instant};
 use tracematch::GpsPoint;
 use veloqrs::FfiSectionConfig;
 use veloqrs::PersistentEngine;
-use veloqrs::objects::start::FfiStartOutcome;
-use veloqrs::objects::{FfiRunState, SectionPreview};
+use veloqrs::objects::SectionPreview;
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
+use veloqrs::persistence::run::FfiRunState;
+use veloqrs::persistence::start::FfiStartOutcome;
 use veloqrs::persistence::with_persistent_engine;
 
 const BASE: (f64, f64) = (46.0, 7.0);

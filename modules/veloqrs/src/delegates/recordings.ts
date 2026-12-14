@@ -15,6 +15,7 @@ import type {
   FfiRecordingFit,
   FfiRecordingStreams,
   FfiRecordingWindowSummary,
+  FfiRideUpload,
   FfiUploadResult,
   RecordingWindowLike,
 } from '../generated/veloqrs';
@@ -47,18 +48,15 @@ export interface RecordingEntry {
   retryCount: number;
   lastAttemptAt?: number;
   lastError?: string;
-  intervalsActivityId?: string;
   engineActivityId?: string;
-  /** Whether the engine row has taken the id intervals.icu gave the upload. */
-  engineReconciled: boolean;
   /** The athlete this recording was saved under. */
   athleteId?: string;
   /** What the athlete wrote on the review screen. */
   notes?: string;
   /** The effort from 1 to 10, absent when the slider was never moved. */
   rpe?: number;
-  /** Whether intervals.icu has the effort. */
-  rpeSent: boolean;
+  /** Every upload of the ride, one per target and account. */
+  uploads: FfiRideUpload[];
 }
 
 function toEntry(row: FfiRecordingEntry): RecordingEntry {
@@ -80,13 +78,11 @@ function toEntry(row: FfiRecordingEntry): RecordingEntry {
     retryCount: row.retryCount,
     lastAttemptAt: row.lastAttemptAt === undefined ? undefined : Number(row.lastAttemptAt),
     lastError: row.lastError ?? undefined,
-    intervalsActivityId: row.intervalsActivityId ?? undefined,
     engineActivityId: row.engineActivityId ?? undefined,
-    engineReconciled: row.engineReconciled,
     athleteId: row.athleteId ?? undefined,
     notes: row.notes ?? undefined,
     rpe: row.rpe ?? undefined,
-    rpeSent: row.rpeSent,
+    uploads: row.uploads,
   });
 }
 
@@ -109,13 +105,11 @@ function toRow(entry: RecordingEntry): FfiRecordingEntry {
     retryCount: entry.retryCount,
     lastAttemptAt: entry.lastAttemptAt === undefined ? undefined : Math.trunc(entry.lastAttemptAt),
     lastError: entry.lastError,
-    intervalsActivityId: entry.intervalsActivityId,
     engineActivityId: entry.engineActivityId,
-    engineReconciled: entry.engineReconciled,
     athleteId: entry.athleteId,
     notes: entry.notes,
     rpe: entry.rpe,
-    rpeSent: entry.rpeSent,
+    uploads: entry.uploads,
   });
 }
 

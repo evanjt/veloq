@@ -271,14 +271,12 @@ const ACTIVITY: MapSelection = {
   kind: 'activity',
   selected: {
     activity: { id: 'a1' } as never,
-    mapData: null,
-    isLoading: false,
   },
 };
 
 const ACTIVITYUseMapHandlersRouteLineTap: MapSelection = {
   kind: 'activity',
-  selected: { activity: { id: 'a1' } as never, mapData: null, isLoading: false },
+  selected: { activity: { id: 'a1' } as never },
 };
 
 async function mountUseMapHandlersRouteLineTap() {
@@ -340,10 +338,7 @@ const mockEngine = new Proxy({ getActivityCount: jest.fn(() => 2000) } as Record
 function library(count: number): ActivityBoundsItem[] {
   return Array.from({ length: count }, (_, i) => ({
     id: `a${i}`,
-    bounds: [
-      [46.5, 6.6],
-      [46.51, 6.61],
-    ],
+    bounds: { minLat: 46.5, minLng: 6.6, maxLat: 46.51, maxLng: 6.61 },
     type: 'Ride' as ActivityBoundsItem['type'],
     name: `a${i}`,
     date: Date.UTC(2026, 8, 1, 6, 0, 0) / 1000,
@@ -396,10 +391,7 @@ const mockGetGpsTrack = jest.fn((_id: string) => '');
 function ride(id: string, start: [number, number] = [46.5, 6.6]): ActivityBoundsItem {
   return {
     id,
-    bounds: [
-      [46.5, 6.6],
-      [46.59, 6.73],
-    ],
+    bounds: { minLat: 46.5, minLng: 6.6, maxLat: 46.59, maxLng: 6.73 },
     type: 'Ride' as ActivityBoundsItem['type'],
     name: id,
     date: Date.UTC(2026, 8, 1, 6, 0, 0) / 1000,
@@ -482,10 +474,7 @@ function pressUseMapHandlersStartDotTap(hits: MapFeatureHit[]) {
 
 const ventoux: ActivityBoundsItem = {
   id: 'a-ventoux',
-  bounds: [
-    [44.1, 5.2],
-    [44.2, 5.3],
-  ],
+  bounds: { minLat: 44.1, minLng: 5.2, maxLat: 44.2, maxLng: 5.3 },
   type: 'Ride',
   name: 'Mont Ventoux',
   date: Date.UTC(2026, 3, 10, 8, 0, 0) / 1000,
@@ -1187,9 +1176,7 @@ describe('useMapHandlers', () => {
           );
         });
 
-        expect(openedPopup(rendered)).toEqual(
-          expect.objectContaining({ activity: a1, isLoading: false })
-        );
+        expect(openedPopup(rendered)).toEqual(expect.objectContaining({ activity: a1 }));
         expect(setSpider).not.toHaveBeenCalledWith(
           expect.objectContaining({ leaves: expect.anything() })
         );
@@ -1292,9 +1279,7 @@ describe('useMapHandlers', () => {
           jest.runOnlyPendingTimers();
         });
 
-        expect(openedPopup(rendered)).toEqual(
-          expect.objectContaining({ activity: a1, isLoading: false })
-        );
+        expect(openedPopup(rendered)).toEqual(expect.objectContaining({ activity: a1 }));
         expect(mockGetGpsTrack).not.toHaveBeenCalled();
       });
     });
@@ -1355,7 +1340,7 @@ vaultDescribe('useMapHandlers', () => {
 
         expect(rendered.result.current.selection).toEqual({
           kind: 'activity',
-          selected: expect.objectContaining({ activity: ventoux, isLoading: false }),
+          selected: expect.objectContaining({ activity: ventoux }),
         });
         expect(ref.fitBounds).toHaveBeenCalledTimes(1);
         expect((ref.fitBounds as jest.Mock).mock.calls[0][0]).toEqual({

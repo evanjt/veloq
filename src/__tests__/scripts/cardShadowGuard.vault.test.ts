@@ -6,10 +6,10 @@
  * `variant={...}` expression is refused outside the chart card and the gallery, and `flat`
  * passes anywhere.
  */
-import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const REPO = path.resolve(__dirname, '../../..');
 const GUARD = path.join(REPO, 'scripts/lint-card-shadow.mjs');
@@ -21,13 +21,7 @@ function runGuard(files: Record<string, string>) {
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.writeFileSync(full, body);
   }
-  try {
-    const stdout = execFileSync('node', [GUARD, '--root', root], { encoding: 'utf8' });
-    return { status: 0, output: stdout };
-  } catch (error) {
-    const e = error as { status: number; stdout: string; stderr: string };
-    return { status: e.status, output: `${e.stdout}${e.stderr}` };
-  }
+  return runScript(GUARD, ['--root', root]);
 }
 
 const RAISED = `export const A = () => <Card variant="raised" padding="none" />;`;

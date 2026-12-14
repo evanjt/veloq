@@ -1,0 +1,126 @@
+/**
+ * AsyncStorage mirrors of what the library on disk is, for a closed engine.
+ *
+ * The engine only initialises inside the authenticated branch, so on a cold
+ * start at the login screen it is closed and every SQLite read answers its
+ * empty default for a device that is full of a library. The mirrors survive
+ * the engine being down, so the destructive paths can still tell what is on
+ * disk. Each is written where the engine is open and the fact is known, and
+ * removed by `wipeLibrary`, which every path that empties the library takes.
+ */
+
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { settings } from 'veloqrs';
+
+/**
+ * How many activities the library on disk holds.
+ *
+ * `getActivityCount()` on a closed engine answers 0, which is also the honest
+ * answer for an empty device, so a destructive path at the login screen could
+ * not tell a restored library from no library at all. The mirror is written
+ * where the count is known and the engine is open, and read where it is not.
+ */
+const STORED_ACTIVITY_COUNT_KEY = 'stored_activity_count';
+
+export async function rememberStoredActivityCount(count: number): Promise<void> {
+  try {
+    await AsyncStorage.setItem(STORED_ACTIVITY_COUNT_KEY, String(count));
+  } catch {
+    // Best-effort: the engine stays authoritative while it is open
+  }
+}
+
+export async function forgetStoredActivityCount(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(STORED_ACTIVITY_COUNT_KEY);
+  } catch {
+    // Best-effort, as above
+  }
+}
+
+/** Zero for a device with no mirror, which is what an empty library reads as. */
+export async function readStoredActivityCountMirror(): Promise<number> {
+  try {
+    const raw = await AsyncStorage.getItem(STORED_ACTIVITY_COUNT_KEY);
+    const parsed = raw === null ? NaN : Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * The engine's `__library_id`: the login screen meets a library filled from
+ * files with the engine closed, and the id is what says a source signing in
+ * adopts it rather than meeting a stranger's.
+ */
+const LIBRARY_ID_KEY = 'cached_library_id';
+
+export async function rememberLibraryId(libraryId: string): Promise<void> {
+  if (!libraryId) return;
+  try {
+    await AsyncStorage.setItem(LIBRARY_ID_KEY, libraryId);
+  } catch {
+    // Best-effort, as above
+  }
+}
+
+export async function forgetLibraryIdMirror(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(LIBRARY_ID_KEY);
+  } catch {
+    // Best-effort, as above
+  }
+}
+
+export async function readLibraryIdMirror(): Promise<string | null> {
+  try {
+    return await AsyncStorage.getItem(LIBRARY_ID_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** The engine setting the demo seed writes beside the fixtures, taken by a clear. */
+export const DEMO_LIBRARY_SETTING = '__demo_library';
+
+/**
+ * The engine's `__demo_library` marker: the library holds the demo fixtures.
+ * A real sign-in at the login screen clears a demo library without asking and
+ * Try Demo keeps one, so both read this while the engine is closed.
+ */
+const DEMO_LIBRARY_KEY = 'demo_library';
+
+/**
+ * Marks the open library as the demo fixtures, in the engine and in the
+ * mirror. Written where the fixtures are loaded.
+ */
+export function markDemoLibrary(): void {
+  settings.setSetting(DEMO_LIBRARY_SETTING, '1');
+  void rememberDemoLibrary();
+}
+
+export async function rememberDemoLibrary(): Promise<void> {
+  try {
+    await AsyncStorage.setItem(DEMO_LIBRARY_KEY, '1');
+  } catch {
+    // Best-effort, as above
+  }
+}
+
+export async function forgetDemoLibraryMirror(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(DEMO_LIBRARY_KEY);
+  } catch {
+    // Best-effort, as above
+  }
+}
+
+/** False for a device with no mirror, which is what a real or empty library reads as. */
+export async function readDemoLibraryMirror(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(DEMO_LIBRARY_KEY)) === '1';
+  } catch {
+    return false;
+  }
+}

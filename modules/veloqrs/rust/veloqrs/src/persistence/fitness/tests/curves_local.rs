@@ -256,6 +256,7 @@ fn add_activity(engine: &PersistentEngine, id: &str, sport: &str, at: i64, strea
             params![id, at, sport],
         )
         .unwrap();
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
     engine.store_trackless_streams(id, streams).unwrap();
 }
 
@@ -424,7 +425,7 @@ fn a_garmin_original_linked_to_an_intervals_activity_ends_the_garmin_only_librar
     );
     assert!(holds_no_server_figures(&engine.db).unwrap());
 
-    crate::persistence::ride_sources::link_intervals(&engine.db, "src-garmin-1", "i77", 0).unwrap();
+    crate::persistence::ride_sources::hold_for_test(&engine.db, "src-garmin-1", "i77");
 
     assert!(!holds_no_server_figures(&engine.db).unwrap());
 }
@@ -859,7 +860,7 @@ fn mixed_library(file_ride_at: i64, watts: f64) -> (TempDir, PersistentEngine) {
         NOW - 5 * DAY_S,
         &power_streams(vec![250.0; 1300]),
     );
-    crate::persistence::ride_sources::link_intervals(&engine.db, "i-ride", "i-ride", 0).unwrap();
+    crate::persistence::ride_sources::hold_for_test(&engine.db, "i-ride", "i-ride");
     add_activity(
         &engine,
         "src-file",
@@ -944,7 +945,7 @@ fn a_duration_the_server_curve_lacks_is_added_from_the_unserved_ride() {
         NOW - 5 * DAY_S,
         &power_streams(vec![250.0; 1300]),
     );
-    crate::persistence::ride_sources::link_intervals(&engine.db, "i-ride", "i-ride", 0).unwrap();
+    crate::persistence::ride_sources::hold_for_test(&engine.db, "i-ride", "i-ride");
     add_activity(
         &engine,
         "src-file",
@@ -975,7 +976,7 @@ fn an_unserved_run_beats_the_server_pace_time_and_is_marked() {
     for (id, at) in [("i-run", NOW - 5 * DAY_S), ("src-run", NOW - DAY_S)] {
         add_activity(&engine, id, "Run", at, &[]);
     }
-    crate::persistence::ride_sources::link_intervals(&engine.db, "i-run", "i-run", 0).unwrap();
+    crate::persistence::ride_sources::hold_for_test(&engine.db, "i-run", "i-run");
     // 5 m/s for 1300 s: 1000 m in 200 s ties the server, 5000 m in 1000 s beats it.
     let time: Vec<f64> = (0..1300).map(f64::from).collect();
     let distance: Vec<f64> = time.iter().map(|t| t * 5.0).collect();
@@ -1074,4 +1075,122 @@ fn a_new_day_with_no_import_decays_fitness_and_ages_a_best_out_of_its_window() {
         !settle_day(&engine.db, later).unwrap(),
         "second call folds nothing"
     );
+}
+
+fn connect_intervals(engine: &PersistentEngine) {
+    crate::persistence::library_sources::add(
+        &engine.db,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
+        None,
+        Some("a1"),
+        10,
+    )
+    .unwrap();
+}
+
+fn unserved_ids(engine: &PersistentEngine) -> Vec<String> {
+    let mut ids: Vec<String> = load_unserved_rides(&engine.db, "power", "Ride")
+        .unwrap()
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
+    ids.sort();
+    ids
+}
+
+#[test]
+fn a_ride_kept_after_its_intervals_holder_departs_is_owed_a_score_and_unserved() {
+    let (_dir, engine) = engine();
+    connect_intervals(&engine);
+    add_activity(
+        &engine,
+        "i5",
+        "Ride",
+        RIDE_AT,
+        &power_streams(vec![250.0; 600]),
+    );
+    let db = &engine.db;
+    store_ride_curve(db, "i5", "power", &[250.0; 4]).unwrap();
+    add_activity(
+        &engine,
+        "i8",
+        "Ride",
+        RIDE_AT,
+        &power_streams(vec![250.0; 600]),
+    );
+    crate::persistence::ride_sources::record(db, "i5", "intervals", "", "i5", 1).unwrap();
+    crate::persistence::ride_sources::record(db, "i5", "file", "", "digest-5", 1).unwrap();
+    assert_eq!(
+        crate::persistence::fitness::ride_metrics::owed_count(db).unwrap(),
+        0
+    );
+    assert!(unserved_ids(&engine).is_empty());
+
+    crate::persistence::ride_sources::depart(db, "intervals", "", "i5", 5).unwrap();
+
+    assert_eq!(
+        crate::persistence::fitness::ride_metrics::owed_count(db).unwrap(),
+        1
+    );
+    assert_eq!(unserved_ids(&engine), vec!["i5".to_string()]);
+    assert_eq!(imports_outside_server_figures(db).unwrap(), 1);
+}
+
+#[test]
+fn a_library_whose_intervals_source_was_removed_is_scored_locally_throughout() {
+    let (_dir, engine) = engine();
+    connect_intervals(&engine);
+    add_activity(
+        &engine,
+        "i6",
+        "Ride",
+        RIDE_AT,
+        &power_streams(vec![250.0; 600]),
+    );
+    add_activity(
+        &engine,
+        "src-garmin-7",
+        "Ride",
+        RIDE_AT,
+        &power_streams(vec![250.0; 600]),
+    );
+    let db = &engine.db;
+    crate::persistence::ride_sources::record(db, "i6", "intervals", "a1", "i6", 1).unwrap();
+    assert!(!holds_no_server_figures(db).unwrap());
+
+    crate::persistence::library_sources::remove(
+        db,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
+        20,
+    )
+    .unwrap();
+
+    assert!(holds_no_server_figures(db).unwrap());
+    assert_eq!(
+        crate::persistence::fitness::ride_metrics::owed_count(db).unwrap(),
+        2
+    );
+}
+
+#[test]
+fn a_file_import_with_an_intervals_holder_is_served() {
+    let (_dir, engine) = engine();
+    connect_intervals(&engine);
+    add_activity(
+        &engine,
+        "src-file-1",
+        "Ride",
+        RIDE_AT,
+        &power_streams(vec![250.0; 600]),
+    );
+    let db = &engine.db;
+    crate::persistence::ride_sources::record(db, "src-file-1", "intervals", "a1", "i9", 1).unwrap();
+
+    assert!(!holds_no_server_figures(db).unwrap());
+    assert_eq!(
+        crate::persistence::fitness::ride_metrics::owed_count(db).unwrap(),
+        0
+    );
+    assert!(unserved_ids(&engine).is_empty());
+    assert_eq!(imports_outside_server_figures(db).unwrap(), 0);
 }

@@ -358,6 +358,7 @@ function themeSubset(root) {
  * else still fails the build.
  */
 const SHIMMED = [
+  { filter: /^veloqrs$/, importers: ['src/shared/format/weight.ts'], shim: 'veloqrs.ts' },
   { filter: /^react-native$/, importers: ['src/shared/format/format.ts'], shim: 'reactNative.ts' },
   {
     filter: /^expo-localization$/,

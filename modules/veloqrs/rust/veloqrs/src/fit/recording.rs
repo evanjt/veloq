@@ -11,7 +11,7 @@
 
 use super::recording_window::{FfiRecordingWindowSummary, StreamWindows};
 use crate::GpsPoint;
-use crate::fit_write::{
+use crate::fit::write::{
     BASE_ENUM, BASE_SINT32, BASE_UINT8, BASE_UINT16, BASE_UINT32, FIT_EPOCH_UNIX, INVALID_SINT32,
     INVALID_UINT8, INVALID_UINT16, INVALID_UINT32, MESG_ACTIVITY, MESG_EVENT, MESG_LAP,
     MESG_RECORD, MESG_SESSION, activity_identity, definition, scaled_u32, semicircles, wrap,
@@ -506,7 +506,7 @@ fn write_event_data(out: &mut Vec<u8>, time: u32, event_type: u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fit_write::crc;
+    use crate::fit::write::crc;
     use fitparser::profile::MesgNum;
 
     const START_MILLIS: f64 = 1_768_471_200_000.0;

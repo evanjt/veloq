@@ -60,10 +60,8 @@ interface UseRouteDataSyncResult {
  * queue, so the request names no activity, and answers NotOwed when it is empty. Undefined
  * when there is no engine to ask.
  */
-export function requestOwedFitFiles(
-  native: { engine: typeof engine } | null
-): StartVerdict | undefined {
-  if (!native) return undefined;
+export function requestOwedFitFiles(): StartVerdict | undefined {
+  if (!getNativeModule()) return undefined;
   // Fire and forget: the downloads run on a Rust thread and what each file held
   // is read back from SQLite when a screen asks.
   return strength.batchFetchOwedFitFiles();
@@ -139,7 +137,6 @@ export function useRouteDataSync(enabled: boolean = true): UseRouteDataSyncResul
     isAuthenticatedRef,
     isDemoModeRef,
     isOnlineRef,
-    isSyncingRef,
     createAbortController,
     canStartSync,
     markSyncComplete,
@@ -255,7 +252,7 @@ export function useRouteDataSync(enabled: boolean = true): UseRouteDataSyncResul
       // and pool swims itself.
       if (plan.fetchFitFiles) {
         try {
-          const outcome = requestOwedFitFiles(nativeModule);
+          const outcome = requestOwedFitFiles();
           if (__DEV__ && outcome !== undefined) {
             log.log(
               `[RouteDataSync] FIT batch: ${
@@ -458,16 +455,13 @@ export function useRouteDataSync(enabled: boolean = true): UseRouteDataSyncResul
 
     const unsubscribe = nativeModule.engine.subscribe('syncReset', () => {
       // Reset GLOBAL syncing state so next sync can proceed
-      // Note: Don't directly mutate isSyncingRef.current here - resetGlobalSyncState()
-      // handles the global mutex, and each component's local ref should be managed
-      // through markSyncComplete() in its own sync lifecycle
       resetGlobalSyncState();
       // Increment trigger to force useEffect to re-run after activities are refetched
       setSyncTrigger((prev) => prev + 1);
     });
 
     return unsubscribe;
-  }, [isSyncingRef]);
+  }, []);
 
   // One pass per stored page and per range the athlete selects. The candidate
   // read takes the range, so a wider window already local still gets its pass.

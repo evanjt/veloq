@@ -8,7 +8,7 @@
 //! table: what a source brought stays when it goes. Credentials stay in the
 //! keychain; a row names the scheme and the account and never a secret.
 
-use crate::objects::sync::FfiSyncErrorReason;
+use crate::net::sync::FfiSyncErrorReason;
 use rusqlite::{Connection, OptionalExtension, params};
 
 /// What fills a library.
@@ -148,6 +148,23 @@ pub struct FfiSourceFailure {
     pub reason: FfiSyncErrorReason,
 }
 
+/// What a wipe of the library does to its rides: how many a connected source
+/// sends again, how many are deleted for good, and how many came from an
+/// imported file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiRideFates {
+    /// Rides a connected source that sends whole rides again holds.
+    /// Unit: count.
+    pub returning: u32,
+    /// Rides no such source holds: a wipe deletes them for good.
+    /// Unit: count.
+    pub for_good: u32,
+    /// Rides an imported file holds, connected or not.
+    /// Unit: count.
+    pub imported: u32,
+}
+
 /// What the library's sources say together.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -162,6 +179,9 @@ pub struct FfiLibraryState {
     /// The connected sources whose last run failed, in the order given. A
     /// paused source is waiting, not failed, and is not here.
     pub failed: Vec<FfiSourceFailure>,
+    /// What a wipe does to the rides. `library_state` leaves it zero: the read
+    /// that has the database fills it from `ride_fates`.
+    pub rides: FfiRideFates,
 }
 
 /// The library's state from its sources. A disabled source says nothing.
@@ -171,6 +191,7 @@ pub fn library_state(sources: &[FfiLibrarySourceEntry]) -> FfiLibraryState {
         resumes_at_ms: None,
         resumes_kind: None,
         failed: Vec::new(),
+        rides: FfiRideFates::default(),
     };
     for source in sources.iter().filter(|source| source.enabled) {
         match source.run {
@@ -423,6 +444,32 @@ pub struct FfiSourceRemoval {
     pub rides_left_unheld: u32,
     /// The kinds still connected.
     pub still_connected: Vec<FfiSourceKind>,
+}
+
+/// What a wipe does to each ride, read from `ride_holders`. A ride returns when
+/// a connected holder of a kind that sends whole rides again holds it, and is
+/// deleted for good otherwise.
+pub fn ride_fates(conn: &Connection) -> rusqlite::Result<FfiRideFates> {
+    let kind = crate::persistence::ride_sources::INTERVALS;
+    debug_assert!(crate::persistence::ride_sources::refills_whole_ride(kind));
+    conn.query_row(
+        "SELECT
+           (SELECT count(*) FROM activities a WHERE EXISTS (
+               SELECT 1 FROM ride_holders h
+               WHERE h.activity_id = a.id AND h.connected AND h.kind = ?1)),
+           (SELECT count(*) FROM activities a WHERE NOT EXISTS (
+               SELECT 1 FROM ride_holders h
+               WHERE h.activity_id = a.id AND h.connected AND h.kind = ?1)),
+           (SELECT count(DISTINCT activity_id) FROM ride_holders WHERE kind = 'file')",
+        [kind],
+        |row| {
+            Ok(FfiRideFates {
+                returning: row.get(0)?,
+                for_good: row.get(1)?,
+                imported: row.get(2)?,
+            })
+        },
+    )
 }
 
 /// How many rides are held by connected sources of `kind` alone, so

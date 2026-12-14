@@ -33,6 +33,16 @@ jest.mock('veloqrs', () =>
     },
     settings: {
       getSetting: (key: string) => (key === '__library_id' ? mockLibraryId : ''),
+      getLibrarySources: () =>
+        mockSignedIn
+          ? [
+              {
+                kind: require('@/__tests__/__shared__/veloqrsStub').FfiSourceKind.Intervals,
+                accountRef: mockSignedIn,
+                enabled: true,
+              },
+            ]
+          : [],
     },
   })
 );
@@ -247,7 +257,21 @@ describe('replayProvisionalWrites', () => {
   });
 
   it('replays the row of a ride whose upload already landed', async () => {
-    const uploaded = { ...ENTRY, uploadStatus: 'uploaded' as const, intervalsActivityId: 'i123' };
+    const uploaded = {
+      ...ENTRY,
+      uploadStatus: 'uploaded' as const,
+      uploads: [
+        {
+          target: 'intervals',
+          accountRef: 'i296629',
+          state: 'uploaded',
+          upstreamRef: 'i123',
+          attempts: 0,
+          linked: false,
+          effortSent: false,
+        },
+      ],
+    };
     mockList.mockResolvedValue([uploaded]);
 
     expect(await replayProvisionalWrites()).toBe(1);
@@ -306,11 +330,11 @@ describe('replayProvisionalWrites', () => {
     expect(mockAttach).toHaveBeenCalledWith(MANUAL.id, 'local-deadbeef');
   });
 
-  it("replays a files library's ride under the library id", async () => {
+  it("replays a files library's ride, which names no account", async () => {
     mockAuthMethod = 'files';
     mockSignedIn = null;
     mockLibraryId = 'lib-1';
-    mockList.mockResolvedValue([{ ...ENTRY, athleteId: 'lib-1' }]);
+    mockList.mockResolvedValue([{ ...ENTRY, athleteId: undefined }]);
 
     expect(await replayProvisionalWrites()).toBe(1);
     expect(mockAttach).toHaveBeenCalledWith(ENTRY.id, 'local-deadbeef');

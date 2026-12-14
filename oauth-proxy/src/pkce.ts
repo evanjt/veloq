@@ -10,6 +10,7 @@
  * holding the stolen code has nothing to redeem it with.
  */
 
+import { equalBytes } from './secrets';
 const encoder = new TextEncoder();
 
 /** The unreserved characters RFC 7636 allows in a verifier, and its length bounds. */
@@ -37,13 +38,7 @@ export async function verifierMatches(verifier: unknown, challenge: unknown): Pr
 
   const computed = encoder.encode(await codeChallengeFor(verifier));
   const expected = encoder.encode(challenge);
-  if (computed.length !== expected.length) return false;
-
-  let difference = 0;
-  for (let i = 0; i < computed.length; i++) {
-    difference |= computed[i] ^ expected[i];
-  }
-  return difference === 0;
+  return equalBytes(computed, expected);
 }
 
 /**

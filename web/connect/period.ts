@@ -160,6 +160,11 @@ export function spanOf(period: Period | null, today: Date): { from: string; to: 
   return span ? { from: dayString(span.first), to: dayString(span.last) } : null;
 }
 
+/** The last second of `now`'s local day, as the epoch seconds activity dates are stored in. */
+export function endOfTodayWall(now: Date): number {
+  return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59) / 1000;
+}
+
 /**
  * The epoch seconds the phone's reads take: whole local days stamped as UTC, the space activity
  * dates are stored in, both ends inclusive. No period, or all time, is no bound.

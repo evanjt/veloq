@@ -23,7 +23,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use tracematch::GpsPoint;
-use veloqrs::governor::{AuthMethod, Governor, NoopPolicy};
 use veloqrs::net::Transport;
 use veloqrs::net::elevation_backfill::{
     BACKFILL_PHASE_COMPLETE, BACKFILL_PHASE_FETCHING, BACKFILL_PHASE_PARTIAL,
@@ -31,7 +30,8 @@ use veloqrs::net::elevation_backfill::{
     backfill_progress, detect_runs_started, elevation_backfill_paused, pause_elevation_backfill,
     reset_elevation_backfill_pause, run_elevation_backfill,
 };
-use veloqrs::objects::{SYNC_SERVICE, SyncState};
+use veloqrs::net::governor::{AuthMethod, Governor, NoopPolicy};
+use veloqrs::net::sync::{SYNC_SERVICE, SyncState};
 use veloqrs::persistence::persistent_engine_ffi::{
     SECTION_DETECTION_HANDLE, persistent_engine_init,
 };
@@ -112,7 +112,7 @@ fn confirm_rejection(server: &MockServer) {
 /// that is held off with a pause while it is set and waited out after.
 fn live_session() {
     pause_elevation_backfill();
-    veloqrs::objects::set_credentials_from_native("api_key", "k", ATHLETE)
+    veloqrs::net::sync::set_credentials_from_native("api_key", "k", ATHLETE)
         .expect("api_key is a known auth method");
     SYNC_SERVICE.finish(SyncState::Idle, None, false);
     wait_for_background_work();
@@ -834,7 +834,7 @@ fn seeded_older_build_engine_dated(
     // tracks out of the seed detect, which an older build ran without one.
     // `live_session` lifts the pause and sets the credential again.
     pause_elevation_backfill();
-    veloqrs::objects::clear_credentials_from_native();
+    veloqrs::net::sync::clear_credentials_from_native();
     wait_for_background_work();
     drain_detection();
     let dir = TempDir::new().expect("tempdir");
@@ -2523,7 +2523,7 @@ fn pushback_leaves_the_track_owed() {
             .body("{\"status\":429}");
     });
     let gov = Arc::new(Governor::new(1000, Box::new(NoopPolicy)).with_budget(
-        veloqrs::governor::Budget::new(0),
+        veloqrs::net::governor::Budget::new(0),
         None,
         || 0.0,
     ));

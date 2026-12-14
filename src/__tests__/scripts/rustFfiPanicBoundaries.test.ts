@@ -1,14 +1,14 @@
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const ROOT = resolve(__dirname, '../../..');
 const GUARD = join(ROOT, 'scripts/check-rust-ffi-panic-boundaries.mjs');
 
 function runGuard(root: string): { status: number | null; output: string } {
-  const result = spawnSync('node', [GUARD, '--root', root], { cwd: ROOT, encoding: 'utf8' });
-  return { status: result.status, output: `${result.stdout}${result.stderr}` };
+  const run = runScript(GUARD, ['--root', root], { cwd: ROOT });
+  return { status: run.status, output: run.output };
 }
 
 function checkFixture(source: string): { status: number | null; output: string } {

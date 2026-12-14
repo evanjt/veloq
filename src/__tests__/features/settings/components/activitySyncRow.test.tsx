@@ -1,7 +1,7 @@
 /**
  * Scenario: a first sync of ten years of history runs for minutes, and the only
  * way out was to kill the app. The engine has held a soft cancel since
- * `objects/sync.rs`, and `EngineClient.cancelSync` has reached it since the
+ * `net/sync/mod.rs`, and `EngineClient.cancelSync` has reached it since the
  * client was written, but nothing in the UI ever called either.
  *
  * Expected behaviour: while the engine reports `syncing` the row names the sync

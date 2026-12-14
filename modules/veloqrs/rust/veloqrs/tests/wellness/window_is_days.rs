@@ -222,8 +222,8 @@ fn the_hrv_trend_carries_the_latest_day_against_its_own_window() {
         .signal_delta
         .expect("a window with spread reads a distance");
     let window: Vec<f64> = trend.sparkline.iter().map(|p| p.value).collect();
-    let expected =
-        veloqrs::signal::signal_delta(trend.latest, trend.avg, &window).expect("the same window");
+    let expected = veloqrs::stats::signal::signal_delta(trend.latest, trend.avg, &window)
+        .expect("the same window");
     assert_eq!(delta, expected);
     assert!(delta > 0.0, "the last day is not the window average");
 }

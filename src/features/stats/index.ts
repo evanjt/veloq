@@ -1,7 +1,6 @@
 export {
   PowerCurveChart,
   PaceCurveChart,
-  SwimPaceCurveChart,
   ZoneDistributionChart,
   FTPTrendChart,
   WeeklySummary,
@@ -16,7 +15,6 @@ export {
   usePaceCurve,
   useCalendarPartlyDownloaded,
   usePowerCurve,
-  BEST_EFFORTS_SPORT,
   bestEffortsOf,
   climbBestsOf,
   climbStatusOf,
@@ -28,32 +26,7 @@ export {
   type BestEffortsSport,
 } from './hooks';
 
-export {
-  buildChartData,
-  laneStack,
-  LANE_AXIS_HEIGHT,
-  LANE_TITLE_HEIGHT,
-  laneReadout,
-  bandUnderScrub,
-  computeIntervalBands,
-  shadedBands,
-  intervalIndices,
-  formatScrubValue,
-  seriesAverage,
-  seriesUnit,
-  type DataSeries,
-  type SeriesInfo,
-  type LaneReadout,
-  type LaneReadoutMark,
-  type ChartDataResult,
-  type EmptyPlotCause,
-  type IntervalBand,
-  type BandColourToken,
-  resolveBandColour,
-  intervalBandToken,
-  curveFreshness,
-  type CurveFreshness,
-} from './lib';
+export { curveFreshness, type CurveFreshness } from './lib';
 export {
   BEST_EFFORTS_DEFAULT_PERIOD,
   BEST_EFFORTS_PERIODS,

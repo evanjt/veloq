@@ -165,7 +165,7 @@ fn deep_tiles_drawn_on_request_match_fixture() {
     let reached: std::collections::BTreeSet<(u32, u32)> = corpus()
         .bucket_a
         .iter()
-        .flat_map(|a| veloqrs::tiles::tiles_along_track(&a.gps_points, z))
+        .flat_map(|a| veloqrs::heatmap::raster::tiles_along_track(&a.gps_points, z))
         .collect();
     let mut per_tile: BTreeMap<String, String> = BTreeMap::new();
     for (x, y) in reached {

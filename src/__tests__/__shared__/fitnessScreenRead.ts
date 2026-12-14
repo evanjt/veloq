@@ -221,6 +221,7 @@ export const NO_FITNESS_PARTS = {
   weeklyHours: [],
   countedImports: 0,
   uncountedImports: 0,
+  figuresWithheld: false,
 };
 
 export function fitnessScreenRead(parts: Parts) {

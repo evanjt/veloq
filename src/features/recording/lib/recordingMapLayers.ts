@@ -1,5 +1,6 @@
 import type { MapPalette } from '@/theme';
 import type { MapLayerSpec } from '@/features/maps';
+import { subjectLineLayers } from '@/features/maps/lib/subjectLineLayers';
 import { NEARBY_ROUTE_HIT_LAYER } from './nearbyRouteLines';
 import type { TurnMarkSize } from './routeTurnMarks';
 
@@ -62,20 +63,13 @@ export function recordingMapLayers(
       layout: roundLine,
       paint: { 'line-color': layer.recordingExcluded, 'line-width': 4 },
     },
-    {
-      id: 'recording-route-casing',
-      type: 'line',
+    ...subjectLineLayers({
+      idPrefix: 'recording-route',
       source: 'recording-route',
-      layout: roundLine,
-      paint: { 'line-color': layer.positionHalo, 'line-width': 5 },
-    },
-    {
-      id: 'recording-route-line',
-      type: 'line',
-      source: 'recording-route',
-      layout: roundLine,
-      paint: { 'line-color': layer.recording[isDark ? 'dark' : 'light'], 'line-width': 4 },
-    },
+      palette,
+      casingColor: layer.positionHalo,
+      color: layer.recording[isDark ? 'dark' : 'light'],
+    }),
     {
       id: 'current-accuracy-fill',
       type: 'fill',

@@ -63,9 +63,7 @@ jest.mock('@/shared/app/NetworkContext', () => ({
 
 jest.mock('@/features/auth', () => ({
   ...jest.requireActual('@/features/auth/lib/launchIdentity'),
-  getCachedAthleteId: async () => mockEngineHolder.engine?.getSetting('__athlete_id') ?? null,
   getLibraryId: jest.requireActual('@/features/auth/lib/accountChange').getLibraryId,
-  nameLibrary: jest.requireActual('@/features/auth/lib/accountChange').nameLibrary,
 }));
 
 type MockEngine = Record<string, jest.Mock>;
@@ -122,6 +120,7 @@ function engine(overrides: Partial<MockEngine> = {}): MockEngine {
   };
 }
 
+/** Whether anything wrote a setting naming an account beside the library. */
 function stamped(e: MockEngine | null): boolean {
   return (e?.setSetting.mock.calls ?? []).some(([key]) => key === '__athlete_id');
 }
@@ -225,7 +224,7 @@ it('sends an athlete with no session to the login screen, as before', async () =
   expect(mockEngineHolder.engine!.initWithPath).not.toHaveBeenCalled();
 });
 
-it('keeps every row when an athlete signs in over the library, and names it for them', async () => {
+it('keeps every row when an athlete signs in over the library, and writes no athlete stamp', async () => {
   await render(<AuthGate>{null}</AuthGate>);
   await act(async () => {
     useAuthStore.getState().enterFilesMode();
@@ -250,9 +249,9 @@ it('keeps every row when an athlete signs in over the library, and names it for 
 
   await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
   const held = mockEngineHolder.engine!;
-  expect(launchIdentityAction(undefined, 'i1')).toBe('proceed');
+  expect(launchIdentityAction(false, 'i1')).toBe('proceed');
   expect(held.clear).not.toHaveBeenCalled();
-  expect(stamped(held)).toBe(true);
+  expect(stamped(held)).toBe(false);
   expect(rememberStoredActivityCount).toHaveBeenCalledWith(5);
 });
 

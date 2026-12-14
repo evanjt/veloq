@@ -349,7 +349,7 @@ pub fn parse_pace_curve(body: &str, sport: &str, fetched_at: i64) -> Option<FfiP
         .collect();
 
     let text_of = |speed: f64| {
-        crate::widget_snapshot::sport_pace_text(speed, sport).map(|(metric_text, imperial_text)| {
+        crate::units::sport_pace_text(speed, sport).map(|(metric_text, imperial_text)| {
             crate::FfiPaceText {
                 metric_text,
                 imperial_text,
@@ -385,9 +385,9 @@ pub(crate) mod pooled {
     use rusqlite::{Connection, Result};
 
     use super::{FfiPaceCurve, FfiPowerCurve, parse_pace_curve, parse_power_curve};
+    use crate::clock::Clock;
     use crate::persistence::bodies::{CurveKind, pooled::stored_curve};
     use crate::persistence::fitness::curves_local::{self, ends_before_today};
-    use crate::widget_snapshot::Clock;
 
     /// [`power_curve`] with the best of the rides intervals.icu does not
     /// serve in the window ending now laid over the server's points.

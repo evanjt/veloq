@@ -39,7 +39,10 @@ jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('@/shared/native/engine', () => ({ isEngineReady: () => true, getEngine: () => null }));
 jest.mock('@/features/auth/lib/accountChange', () => ({
-  getCachedAthleteId: jest.fn(async () => 'i1'),
+  getLibraryId: jest.fn(async () => 'library-1'),
+}));
+jest.mock('@/features/auth/lib/storedActivityCount', () => ({
+  resolveStoredActivityCount: jest.fn(async () => 0),
 }));
 jest.mock('@/features/recording', () =>
   require('@/__tests__/__shared__/recordingBarrelStub').withRecordingOverrides()
@@ -87,7 +90,7 @@ describe('the notice', () => {
   vaultIt('names the held ride and where it reappears', async () => {
     const view = await render(
       <SessionExpiredNotice
-        notice={{ reason: 'signed_out', cachedAthleteId: 'i1', heldRideStart: START }}
+        notice={{ reason: 'signed_out', athleteId: 'i1', heldRideStart: START }}
       />
     );
     expect(
@@ -98,7 +101,7 @@ describe('the notice', () => {
   vaultIt('mentions no ride when none is held', async () => {
     const view = await render(
       <SessionExpiredNotice
-        notice={{ reason: 'signed_out', cachedAthleteId: 'i1', heldRideStart: null }}
+        notice={{ reason: 'signed_out', athleteId: 'i1', heldRideStart: null }}
       />
     );
     expect(view.queryByText(/login\.sessionHeldRide/)).toBeNull();
@@ -108,12 +111,12 @@ describe('the notice', () => {
 describe('the notice source', () => {
   it('reads the outgoing athlete’s held ride', async () => {
     await saveRecordingBackup(backup());
-    useAuthStore.setState({ sessionExpired: 'signed_out' });
+    useAuthStore.setState({ sessionExpired: 'signed_out', expiredAthleteId: 'i1' });
     const { result } = await renderHook(() => useSessionExpiryNotice());
     await waitFor(() => expect(result.current[0]).not.toBeNull());
     expect(result.current[0]).toEqual({
       reason: 'signed_out',
-      cachedAthleteId: 'i1',
+      athleteId: 'i1',
       heldRideStart: START,
     });
   });
@@ -121,7 +124,7 @@ describe('the notice source', () => {
   it('holds no ride for a backup of a live ride or of another athlete', async () => {
     await saveRecordingBackup(backup({ status: 'paused', stopTime: null }));
     await saveRecordingBackup(backup({ athleteId: 'i2' }));
-    useAuthStore.setState({ sessionExpired: 'signed_out' });
+    useAuthStore.setState({ sessionExpired: 'signed_out', expiredAthleteId: 'i1' });
     const { result } = await renderHook(() => useSessionExpiryNotice());
     await waitFor(() => expect(result.current[0]).not.toBeNull());
     expect(result.current[0]?.heldRideStart).toBeNull();

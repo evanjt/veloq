@@ -9,6 +9,8 @@
  * keeps nothing it forwards.
  */
 
+import { errorName, reportFault } from '../faults';
+
 /** The phone and the browser. */
 export const MAX_PEERS = 2;
 
@@ -114,6 +116,29 @@ export interface AddressLimiter {
  */
 export async function admitsAddress(limiter: AddressLimiter, address: string): Promise<boolean> {
   return (await limiter.limit({ key: address })).success;
+}
+
+/**
+ * The client's address as Cloudflare reports it. The header is set on every request and a client
+ * cannot choose it; any other address header is the client's own. A request without one shares
+ * one fixed key rather than skipping the limit.
+ */
+export function clientAddress(request: Request): string {
+  return request.headers.get('CF-Connecting-IP') || 'unknown';
+}
+
+/**
+ * Whether the request's address may proceed through `limiter`, for every route that is limited.
+ * A failing limiter allows the request and reports the fault: refusing a valid request because
+ * the limiter could not count it costs more than one uncounted request.
+ */
+export async function limited(limiter: AddressLimiter, request: Request): Promise<boolean> {
+  try {
+    return await admitsAddress(limiter, clientAddress(request));
+  } catch (error) {
+    reportFault({ kind: 'upstream_failed', upstream: 'rate_limit', name: errorName(error) });
+    return true;
+  }
 }
 
 function isSetupMessage(message: string | ArrayBuffer): message is string {

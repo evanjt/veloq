@@ -383,7 +383,7 @@ fn the_weekly_comparison_ends_last_week_at_the_same_hour_as_now() {
 #[test]
 fn the_weekly_comparison_matches_the_home_card_window_to_the_second() {
     let now = day("2026-03-04") + 9 * 3_600 + 17;
-    let (cs, ce, ps, pe) = crate::widget_snapshot::week_bounds(now);
+    let (cs, ce, ps, pe) = crate::clock::week_bounds(now);
     let w = FfiFitnessScreenWindows {
         now_wall_seconds: now as f64,
         ..windows()
@@ -1040,7 +1040,7 @@ fn insert_row(engine: &PersistentEngine, id: &str, intervals_id: Option<&str>) {
         )
         .unwrap();
     if let Some(intervals_id) = intervals_id {
-        crate::persistence::ride_sources::link_intervals(&engine.db, id, intervals_id, 0).unwrap();
+        crate::persistence::ride_sources::hold_for_test(&engine.db, id, intervals_id);
     }
 }
 
@@ -1072,6 +1072,14 @@ fn imports_the_server_figures_leave_out_are_counted() {
     );
 
     insert_row(&engine, "local-d", None);
+    crate::persistence::ride_uploads::open(
+        &engine.db,
+        &crate::persistence::ride_uploads::RideUpload::new(
+            &crate::persistence::ride_uploads::UploadKey::new("local-d", "intervals", ""),
+            "pending",
+        ),
+    )
+    .unwrap();
     insert_row(&engine, "demo-e", None);
     assert_eq!(
         uncounted(&engine),

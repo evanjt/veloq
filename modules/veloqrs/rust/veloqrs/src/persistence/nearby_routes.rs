@@ -178,7 +178,7 @@ pub(crate) mod pooled {
         family: Option<&[&str]>,
     ) -> Option<PlaceFigures> {
         #[cfg(test)]
-        crate::tiles::work::figures_read();
+        crate::heatmap::raster::work::figures_read();
         let (metrics, performances) = family_performances(conn, family, group_id)?;
         let representative = routes::group_by_id(conn, group_id)
             .and_then(|group| metrics.get(&group.representative_id).cloned());
@@ -207,7 +207,7 @@ pub(crate) mod pooled {
         family: Option<&[&str]>,
     ) -> Option<PlaceFigures> {
         #[cfg(test)]
-        crate::tiles::work::figures_read();
+        crate::heatmap::raster::work::figures_read();
         let (sport_type, distance, gain, visits) = conn
             .query_row(
                 "SELECT sport_type, distance_meters, elevation_gain_m, visit_count

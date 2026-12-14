@@ -9,14 +9,16 @@
 //          wrote the repository's own index and a merge was left holding the fixture's two
 //          files in place of 3,012. A test whose subject is a hostile environment writes
 //          `inherits-git-env: deliberate` beside the call.
-//   style  Three rules that keep the tree readable and the gates stable:
+//   style  Four rules that keep the tree readable and the gates stable:
 //          - a suite in the `app` project names no path under scripts/, config/, .husky/,
 //            .github/ or .maestro/ (config/jest.tooling.js lists the tooling suites), except
 //            a cross-language contract under src/__tests__/contracts/;
 //          - a test mocks the engine binding through the shared stub, never its own object
 //            literal;
 //          - no test writes a fixture into the repository's src/ tree, which other gates scan
-//            while a suite is running.
+//            while a suite is running;
+//          - a runGuard calls runScript (src/__tests__/__shared__/scriptFixture) rather than
+//            spawning node or a shell itself, so how a guard's status and output are read lives in one place.
 //
 // Usage: node scripts/lint-test-tree.mjs [--rules git|style] [--root DIR]
 
@@ -25,10 +27,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { flag, guardRoot } from './lib/guardArgs.mjs';
-import { refuseEmptyListing, trackedText, treeSources } from './lib/indexedSources.mjs';
+import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
+import { ceilingFailures, CEILINGS, readCeilings } from './lib/suiteCeilings.mjs';
 
 const TESTS = 'src/__tests__/';
-const CEILINGS = 'config/suite-ceilings.json';
 const HELPER = 'src/__tests__/__shared__/gitFixture.ts';
 const CONTRACT_DIRECTORY = 'src/__tests__/contracts/';
 // This guard's own suite writes the sources it judges as fixture text, which the rules would read
@@ -38,6 +40,8 @@ const OWN_SUITE = 'src/__tests__/scripts/lintTestTree.vault.test.ts';
 const SHELLS_OUT_TO_GIT = /\b(execFileSync|execSync|spawnSync|spawn|exec)\(\s*['"`]git['"`]/;
 const SPAWNS_A_CHILD = /\b(execFileSync|execSync|spawnSync|spawn)\(|(?<![.\w$])exec\(/;
 const DELIBERATE = 'inherits-git-env: deliberate';
+const RUN_GUARD_DEFINITION = /^\s*(?:export\s+)?function\s+runGuard\w*\s*\(/;
+const SPAWNS_NODE = /\b(?:execFileSync|spawnSync)\(\s*(?:['"](?:node|sh)['"]|process\.execPath\b)/;
 const REPO_SRC_PATH = /join\(\s*(?:process\.cwd\(\)|ROOT|__dirname)\s*,\s*['"`]src/;
 const CREATES_A_FILE = /\b(?:writeFileSync|appendFileSync|copyFileSync|cpSync|mkdirSync)\s*\(/;
 
@@ -144,6 +148,30 @@ export function engineMockFactories(source) {
   });
 }
 
+/**
+ * The line numbers of the lines that spawn node inside a `runGuard` helper, from its declaration
+ * to the brace that closes its body.
+ */
+export function localGuardSpawns(source) {
+  const found = [];
+  let inBody = false;
+  let depth = 0;
+  for (const [index, line] of source.split('\n').entries()) {
+    if (!inBody && RUN_GUARD_DEFINITION.test(line)) {
+      inBody = true;
+      depth = 0;
+    }
+    if (!inBody) continue;
+    if (hasCodeMatch(line, SPAWNS_NODE)) found.push(index + 1);
+    for (const c of line) {
+      if (c === '{') depth++;
+      if (c === '}') depth--;
+    }
+    if (depth <= 0 && line.includes('}')) inBody = false;
+  }
+  return found;
+}
+
 /** Whether a test builds a path into the repository's `src/` and creates a file. */
 export const writesIntoTheTree = (source) =>
   REPO_SRC_PATH.test(source) && CREATES_A_FILE.test(source);
@@ -169,16 +197,18 @@ function gitFailures(tests, ceiling) {
     if (!touchesGit(source)) continue;
     for (const call of unsafeChildSpawns(source)) spawns.push(`${path}: ${call}`);
   }
-  if (spawns.length > ceiling) {
-    failures.push(
-      `gitEnvSpawns is ${spawns.length}, over its ceiling of ${ceiling}. A child of a test that uses git reads git too: pass gitFreeEnv, or write "${DELIBERATE}" beside a call whose subject is the environment.`,
-      ...spawns.map((spawn) => `  ${spawn}`)
-    );
-  } else if (spawns.length < ceiling) {
-    console.log(
-      `gitEnvSpawns is ${spawns.length}, under its ceiling of ${ceiling}. Lower the ceiling to ${spawns.length}.`
-    );
-  }
+  failures.push(
+    ...ceilingFailures(
+      { gitEnvSpawns: ceiling },
+      { gitEnvSpawns: spawns.length },
+      {
+        gitEnvSpawns: [
+          `A child of a test that uses git reads git too: pass gitFreeEnv, or write "${DELIBERATE}" beside a call whose subject is the environment.`,
+          ...spawns,
+        ],
+      }
+    )
+  );
   return failures;
 }
 
@@ -213,6 +243,11 @@ function styleFailures(tests, config) {
         `${path} builds a fixture path under src/. Make the fixture under os.tmpdir() so the gates that scan the tree never see it half-written.`
       );
     }
+    for (const line of localGuardSpawns(source)) {
+      failures.push(
+        `${path}:${line} spawns a process inside a runGuard. Call runScript or runCommand from src/__tests__/__shared__/scriptFixture, which reads the guard's status and output.`
+      );
+    }
   }
   return failures;
 }
@@ -240,10 +275,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const config = createRequire(import.meta.url)(join(here, 'config/jest.tooling.js'));
   let gitEnvSpawns = 0;
   if (rules === 'git') {
-    try {
-      gitEnvSpawns = JSON.parse(trackedText(root, CEILINGS) ?? '{}').gitEnvSpawns ?? 0;
-    } catch {
-      console.error(`${CEILINGS} is not JSON, so the spawn count has no ceiling.`);
+    gitEnvSpawns = readCeilings(root)?.gitEnvSpawns;
+    if (!Number.isInteger(gitEnvSpawns)) {
+      console.error(
+        `${CEILINGS} has no integer for gitEnvSpawns, so the spawn count has no ceiling.`
+      );
       process.exit(1);
     }
   }

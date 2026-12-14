@@ -146,7 +146,7 @@ describe('localDayEpochSeconds', () => {
  * Scenario: `activity_metrics.date` is written by both TypeScript and Rust.
  * Expected behaviour: identical epoch seconds for the same `start_date_local`,
  * independent of the device timezone, since the source string carries no zone.
- * The same fixtures are asserted in `start_date_parity_tests` in objects/sync.rs.
+ * The same fixtures are asserted in `start_date_parity_tests` in net/sync/mod.rs.
  */
 
 describe('start_date_local to epoch seconds', () => {
@@ -207,5 +207,18 @@ describe('weekWindowTimebase', () => {
       const params = withTz(tz, () => buildInsightsParams());
       expect(new Date(Number(params.todayStart) * 1000).toISOString()).toMatch(/T00:00:00\.000Z$/);
     });
+  });
+});
+
+describe('an impossible calendar day', () => {
+  it('has no epoch and is passed through unshifted', () => {
+    expect(dayStartEpochSeconds('2026-02-31')).toBeNaN();
+    expect(dayEndEpochSeconds('2026-02-31')).toBeNaN();
+    expect(addDaysToDay('2026-02-30', 1)).toBe('2026-02-30');
+  });
+
+  it('keeps a real leap day', () => {
+    expect(addDaysToDay('2024-02-28', 1)).toBe('2024-02-29');
+    expect(addDaysToDay('2026-02-28', 1)).toBe('2026-03-01');
   });
 });

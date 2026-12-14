@@ -251,6 +251,7 @@ fn a_library_holding_anything_from_intervals_is_not_touched() {
     let (_dir, engine) = engine();
     ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
     ride(&engine, "i42", "Ride", FIRST_DAY_AT + DAY, 80.0);
+    crate::persistence::ride_sources::hold_for_test(&engine.db, "i42", "i42");
 
     assert_eq!(refresh(&engine.db, &day(3)).unwrap(), 0);
     assert!(row(&engine, &day(0)).is_none());
@@ -330,7 +331,7 @@ fn scored(
         )
         .unwrap();
     if let Some(intervals_id) = intervals_id {
-        crate::persistence::ride_sources::link_intervals(&engine.db, id, intervals_id, 0).unwrap();
+        crate::persistence::ride_sources::hold_for_test(&engine.db, id, intervals_id);
     }
     engine
         .db
@@ -710,6 +711,37 @@ fn switching_the_figures_off_hides_the_fold_of_a_files_only_library() {
     assert_eq!(on[0].source.as_deref(), Some("veloq"));
 }
 
+/// Scenario: Veloq's fold covers days 0 and 1, and a body-only day from
+/// intervals.icu follows on day 2 with no fitness of its own.
+///
+/// Expected behaviour: switched off, no day of the daily window and no
+/// sparkline carries Veloq's fitness, fatigue or ramp rate forward onto it.
+#[test]
+fn switching_the_figures_off_stops_the_fold_carrying_onto_a_later_day() {
+    use crate::persistence::wellness::pooled::{latest_ramp_rate_to, sparklines_to};
+
+    let (_dir, engine) = engine();
+    scored(&engine, "src-watch", None, "veloq", FIRST_DAY_AT, 100.0);
+    scored(
+        &engine,
+        "src-watch-2",
+        None,
+        "veloq",
+        FIRST_DAY_AT + DAY,
+        100.0,
+    );
+    refresh(&engine.db, &day(1)).unwrap();
+    served(&engine, &day(2), None, Some("{}"));
+
+    switch_figures(&engine, "0");
+    let sparklines = sparklines_to(&engine.db, 3, &day(2)).unwrap();
+    if let Some(sparklines) = sparklines {
+        assert!(sparklines.fitness.is_empty());
+        assert!(sparklines.fatigue.is_empty());
+    }
+    assert_eq!(latest_ramp_rate_to(&engine.db, 3, &day(2)), None);
+}
+
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_figures_are_on_until_the_setting_says_zero() {
@@ -719,4 +751,33 @@ fn the_figures_are_on_until_the_setting_says_zero() {
     assert!(!use_computed_figures(&engine.db));
     switch_figures(&engine, "true");
     assert!(use_computed_figures(&engine.db));
+}
+
+/// Scenario: a library with no intervals.icu account holds Veloq's own fold.
+///
+/// Expected behaviour: the fold is withheld only while the figures are
+/// switched off; a library that holds a server ride has nothing withheld, since
+/// the server's figures stand either way.
+#[test]
+fn the_fold_is_withheld_only_in_a_no_account_library_with_the_figures_off() {
+    let (_dir, engine) = engine();
+    scored(&engine, "src-watch", None, "veloq", FIRST_DAY_AT, 100.0);
+    assert!(!fold_withheld(&engine.db).unwrap());
+
+    switch_figures(&engine, "0");
+    assert!(fold_withheld(&engine.db).unwrap());
+
+    switch_figures(&engine, "1");
+    assert!(!fold_withheld(&engine.db).unwrap());
+
+    scored(
+        &engine,
+        "i7",
+        Some("i7"),
+        "intervals",
+        FIRST_DAY_AT + DAY,
+        50.0,
+    );
+    switch_figures(&engine, "0");
+    assert!(!fold_withheld(&engine.db).unwrap());
 }

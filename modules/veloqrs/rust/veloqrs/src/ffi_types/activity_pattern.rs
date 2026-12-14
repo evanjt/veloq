@@ -576,6 +576,36 @@ pub struct FfiFeedSort {
     pub descending: bool,
 }
 
+/// What the skyline's zones are measured against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiSkylineBasis {
+    Power,
+    HeartRate,
+}
+
+/// Seconds spent in one zone, or in one step of the skyline.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSkylineZone {
+    /// 1 to 7, Z1 the easiest.
+    pub zone: u32,
+    /// Unit: second.
+    pub seconds: u32,
+}
+
+/// An activity's skyline, decoded from the stored bytes.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSkyline {
+    pub basis: FfiSkylineBasis,
+    /// The steps in the order the activity ran them, zone clamped to 1 to 7.
+    pub intervals: Vec<FfiSkylineZone>,
+    /// Seconds in each zone the skyline visits, easiest first, zones with no
+    /// time left out.
+    pub zones: Vec<FfiSkylineZone>,
+}
+
 /// What one feed card draws, typed from the stored body.
 ///
 /// Built from the body rather than `activity_metrics`, which files a body
@@ -625,8 +655,9 @@ pub struct FfiFeedCard {
     /// Degrees Celsius.
     /// Unit: degree_celsius.
     pub average_weather_temp: Option<f64>,
-    /// The elevation skyline as intervals.icu encodes it, base64.
-    pub skyline_chart_bytes: Option<String>,
+    /// The skyline intervals.icu stored, decoded. None when the body has none
+    /// or its bytes do not read.
+    pub skyline: Option<FfiSkyline>,
     /// Whether the activity recorded a `latlng` stream.
     pub has_gps: bool,
     /// Whether the activity recorded an `altitude` stream, which makes a zero

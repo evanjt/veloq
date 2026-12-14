@@ -41,10 +41,8 @@ import {
   SAME,
   step,
   VersionRefused,
-  phoneAway,
   withoutHiddenCandidates,
   wireOf,
-  writeNotice,
   type Build,
   type DirectMode,
   type PhoneAddress,
@@ -52,17 +50,17 @@ import {
   type Event,
   type State,
 } from './link';
+import { writeNotice } from './notices';
 import { QueryClient } from './query';
 import { invitationEndpoints, relayOrigin, roomsUrl, stunServer } from './relay';
 import type { Sync, SyncView } from './sync';
 import type { Waker, Woken } from './wake';
 import type { Methods } from './schema';
-import { pullArchive, type ArchiveSink, type ExportOptions, type PullState } from './exportArchive';
-import { hashBlob, heldDigests, sendArchive } from './upload';
+import { exportLibrary, type ArchiveSink, type ExportOptions } from './exportArchive';
+import { importArchive, STATUS_POLL_MS, type ImportHost, type TransferHost } from './upload';
 import { watchHeartbeat, type HeartbeatWatcher } from '../../src/shared/link/relayHeartbeat';
 import type { UnreadableOriginal } from '../../src/features/settings/lib/unreadableOriginals';
 
-const STATUS_POLL_MS = 1000;
 const GATHER_LIMIT_MS = 3000;
 /** How long the page waits for the phone before it says the app has to be open, not in the background. */
 const STILL_WAITING_MS = 30_000;
@@ -191,37 +189,8 @@ export function browserEnvironment(): Environment {
   };
 }
 
-/** What an import reads as when the phone held the file already and nothing was sent. */
-const alreadyHeldJob: Methods['import.status']['result'] = {
-  state: 'done',
-  stopped: null,
-  detail: null,
-  seen: 1,
-  stored: 0,
-  alreadyStored: 1,
-  failed: 0,
-  otherFormat: 0,
-  skipped: 0,
-  ambiguous: 0,
-  current: null,
-  failures: [],
-  storedKeys: [],
-  ambiguousKeys: [],
-  runId: null,
-  rows: [],
-};
-
 /** What the phone's scan of a sent archive found, as `import.preview` answers it. */
 export type ImportPreview = NonNullable<Methods['import.preview']['result']['preview']>;
-
-/**
- * The phase an import ends in: the athlete's own stop is `cancelled`, a stop the phone made
- * (`unreadable`, `unstorable`) is `stopped`, and anything else is `finished`.
- */
-function importEndPhase(job: Methods['import.status']['result']): Upload['phase'] {
-  if (job.stopped === 'cancelled') return 'cancelled';
-  return job.stopped ? 'stopped' : 'finished';
-}
 
 /** What is drawn. A new object on every change. */
 /**
@@ -1305,6 +1274,24 @@ export function createSession(env: Environment): Session {
     return () => void listeners.delete(listener);
   }
 
+  /** What the transfers read of this session, and the draws they ask of it. */
+  const transferHost = (): ImportHost &
+    TransferHost & { setExport: (state: LibraryExport) => void } => ({
+    connected: () => snapshot.state.name === 'connected',
+    generation: () => generation,
+    client: () => client,
+    channel: () => channel,
+    subscribe,
+    upload: () => snapshot.upload,
+    setUpload: (upload) => change({ upload }),
+    notice: (key) => change({ writeNotice: key }),
+    hold(controls) {
+      stopCurrentImport = controls?.stop ?? null;
+      confirmCurrentImport = controls?.confirm ?? null;
+    },
+    setExport: (libraryExport) => change({ libraryExport }),
+  });
+
   return {
     subscribe,
     get: () => snapshot,
@@ -1414,299 +1401,8 @@ export function createSession(env: Environment): Session {
     confirmImport() {
       confirmCurrentImport?.();
     },
-    async importArchive(file) {
-      let cancelled = false;
-      /** The id `import.begin` answered, once it has. */
-      let importId: number | null = null;
-      /** Whether the archive was committed, so a retry follows it rather than sending again. */
-      let committed = false;
-      /** The athlete's answer to the preview, kept across a dropped link. */
-      let decision: boolean | null = null;
-      let decide: ((confirm: boolean) => void) | null = null;
-      const control = new AbortController();
-      const asked = () => client;
-      // Before the athlete confirms, a stop discards the import on the phone; after, it stops the
-      // job, which keeps what it stored.
-      const discard = () => {
-        if (importId === null) return;
-        void asked()
-          ?.ask('import.cancel', { importId })
-          .catch(() => undefined);
-      };
-      stopCurrentImport = () => {
-        cancelled = true;
-        control.abort();
-        if (decision === true) {
-          void asked()
-            ?.ask('import.stop', {} as never)
-            .catch(() => undefined);
-        } else {
-          discard();
-        }
-        decide?.(false);
-      };
-      confirmCurrentImport = () => decide?.(true);
-      // An update is a new state of the transfer: the phone is away only when the update says so.
-      const show = (next: Partial<Upload>) =>
-        change({
-          upload: {
-            name: file.name,
-            size: file.size,
-            done: 0,
-            phase: 'hashing',
-            preview: null,
-            job: null,
-            error: null,
-            ...snapshot.upload,
-            away: false,
-            ...next,
-          },
-        });
-      change({ upload: null });
-      show({ phase: 'hashing' });
-      try {
-        const sha256 = await hashBlob(file, (done) => show({ done }));
-        if (cancelled) {
-          show({ phase: 'cancelled' });
-          return;
-        }
-        const connected = () =>
-          new Promise<void>((resolve) => {
-            if (snapshot.state.name === 'connected') {
-              resolve();
-              return;
-            }
-            const stop = subscribe(() => {
-              if (snapshot.state.name !== 'connected') return;
-              stop();
-              resolve();
-            });
-          });
-        for (;;) {
-          await connected();
-          if (cancelled) {
-            show({ phase: 'cancelled' });
-            return;
-          }
-          const mine = generation;
-          const sending = channel;
-          const asking = client;
-          if (!sending || !asking) {
-            await new Promise((resolve) => setTimeout(resolve, STATUS_POLL_MS));
-            continue;
-          }
-          const stop = new AbortController();
-          const watch = subscribe(() => {
-            if (mine !== generation || snapshot.state.name !== 'connected') stop.abort();
-          });
-          const onStop = () => stop.abort();
-          control.signal.addEventListener('abort', onStop);
-          try {
-            if (!committed) {
-              // An archive is sent whole and read on the phone; a loose file the phone
-              // already holds is not sent.
-              if (!file.name.toLowerCase().endsWith('.zip')) {
-                const held = await heldDigests([sha256], (method, params) =>
-                  asking.ask(method as keyof Methods, params as never)
-                );
-                if (held.has(sha256)) {
-                  show({ phase: 'finished', job: alreadyHeldJob });
-                  return;
-                }
-              }
-              show({ phase: 'sending', done: 0 });
-              await sendArchive({
-                file,
-                sha256,
-                ask: (method, params) => asking.ask(method as keyof Methods, params as never),
-                channel: {
-                  get bufferedAmount() {
-                    return sending.bufferedAmount;
-                  },
-                  get bufferedAmountLowThreshold() {
-                    return sending.bufferedAmountLowThreshold;
-                  },
-                  set bufferedAmountLowThreshold(value: number) {
-                    sending.bufferedAmountLowThreshold = value;
-                  },
-                  send: (data) => sending.send(data),
-                  onBufferedAmountLow: (listener) =>
-                    sending.addEventListener('bufferedamountlow', listener, { once: true }),
-                },
-                onProgress: (done) => show({ done }),
-                onBegun: (begun) => {
-                  importId = begun;
-                  if (cancelled) discard();
-                },
-                signal: stop.signal,
-              });
-              if (cancelled || importId === null) {
-                show({ phase: 'cancelled' });
-                return;
-              }
-              await asking.ask('import.commit', { importId });
-              committed = true;
-            }
-            if (importId === null) throw new Error('the phone gave the import no id');
-            const id = importId;
-            // Ask after this import until it leaves the states the phone works through on its own.
-            const settled = async (passing: readonly string[], drawn: boolean) => {
-              for (;;) {
-                const job = await asking.ask('import.status', { importId: id });
-                if (drawn) show({ job });
-                if (!passing.includes(job.state)) return job;
-                await new Promise((resolve) => setTimeout(resolve, STATUS_POLL_MS));
-              }
-            };
-            if (decision === null) {
-              show({ phase: 'scanning' });
-              const scanned = await settled(['receiving', 'scanning'], false);
-              if (scanned.state !== 'scanned') {
-                show({ phase: cancelled ? 'cancelled' : importEndPhase(scanned), job: scanned });
-                return;
-              }
-              const { preview } = await asking.ask('import.preview', {
-                importId: id,
-                kind: 'new',
-                offset: 0,
-                limit: 0,
-              });
-              // The answer is awaited from before the preview is drawn, so a confirm made the
-              // moment it shows is not lost.
-              let answer: (confirm: boolean) => void = () => undefined;
-              const answered = new Promise<boolean>((resolve) => {
-                answer = resolve;
-              });
-              decide = answer;
-              show({ phase: 'previewed', preview });
-              if (cancelled) answer(false);
-              decision = await answered;
-              decide = null;
-            }
-            if (!decision) {
-              show({ phase: 'cancelled' });
-              return;
-            }
-            const before = await asking.ask('import.status', { importId: id });
-            if (before.state === 'scanned') await asking.ask('import.confirm', { importId: id });
-            show({ phase: 'importing' });
-            const job = await settled(['scanned', 'running'], true);
-            show({ phase: importEndPhase(job), job });
-            return;
-          } catch (error) {
-            if (cancelled) {
-              show({ phase: 'cancelled' });
-              return;
-            }
-            if (
-              snapshot.state.name === 'connected' &&
-              mine === generation &&
-              !stop.signal.aborted
-            ) {
-              // The phone is away, so the import goes on from the step it stopped at: the bytes
-              // from the offset the phone holds, or the confirm once the phone is back in front.
-              if (phoneAway(error)) {
-                show({ phase: 'waiting', away: true });
-                await new Promise((resolve) => setTimeout(resolve, STATUS_POLL_MS));
-                continue;
-              }
-              const text = writeNotice(error);
-              if (text !== undefined) change({ writeNotice: text });
-              show({
-                phase: 'failed',
-                error: error instanceof Error ? error.message : String(error),
-              });
-              throw error;
-            }
-            show({ phase: 'waiting' });
-          } finally {
-            watch();
-            control.signal.removeEventListener('abort', onStop);
-          }
-        }
-      } finally {
-        stopCurrentImport = null;
-        confirmCurrentImport = null;
-      }
-    },
-    async exportLibrary(options, sink) {
-      const state: PullState = { exportId: null, sha256: null, bytes: 0, written: 0 };
-      let latest: LibraryExport = {
-        phase: 'building',
-        rides: 0,
-        ridesDone: 0,
-        written: 0,
-        bytes: 0,
-        unreadableOriginals: [],
-        error: null,
-      };
-      const show = (next: Partial<LibraryExport>) => {
-        latest = { ...latest, away: false, ...next };
-        change({ libraryExport: latest });
-      };
-      show({});
-      for (;;) {
-        await new Promise<void>((resolve) => {
-          if (snapshot.state.name === 'connected') {
-            resolve();
-            return;
-          }
-          const stop = subscribe(() => {
-            if (snapshot.state.name !== 'connected') return;
-            stop();
-            resolve();
-          });
-        });
-        const mine = generation;
-        const asking = client;
-        if (!asking) {
-          await new Promise((resolve) => setTimeout(resolve, STATUS_POLL_MS));
-          continue;
-        }
-        const stop = new AbortController();
-        const watch = subscribe(() => {
-          if (mine !== generation || snapshot.state.name !== 'connected') stop.abort();
-        });
-        try {
-          await pullArchive({
-            ask: (method, params) => asking.ask(method as keyof Methods, params as never),
-            sink,
-            state,
-            options,
-            signal: stop.signal,
-            onProgress: (progress) =>
-              show({
-                phase: progress.building ? 'building' : 'reading',
-                rides: progress.rides,
-                ridesDone: progress.ridesDone,
-                written: progress.written,
-                bytes: progress.bytes,
-                unreadableOriginals: progress.unreadableOriginals,
-              }),
-          });
-          show({ phase: 'finished' });
-          return;
-        } catch (error) {
-          if (snapshot.state.name === 'connected' && mine === generation && !stop.signal.aborted) {
-            // The phone is away: the saved bytes stay in the sink and the pull goes on from them.
-            if (phoneAway(error)) {
-              show({ phase: 'waiting', away: true });
-              await new Promise((resolve) => setTimeout(resolve, STATUS_POLL_MS));
-              continue;
-            }
-            await sink.abort().catch(() => undefined);
-            show({
-              phase: 'failed',
-              error: error instanceof Error ? error.message : String(error),
-            });
-            return;
-          }
-          show({ phase: 'waiting' });
-        } finally {
-          watch();
-        }
-      }
-    },
+    importArchive: (file) => importArchive(transferHost(), file),
+    exportLibrary: (options, sink) => exportLibrary(transferHost(), options, sink),
   };
 }
 

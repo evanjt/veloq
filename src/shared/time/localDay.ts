@@ -26,3 +26,27 @@ export function formatLocalDate(date: Date): string {
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }
+
+const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * The year, month (1 to 12) and day of a `YYYY-MM-DD` string, or null when the
+ * text is not that shape or names a day the calendar does not have. `2026-02-31`
+ * is null, never March.
+ */
+export function parseDay(value: string): { year: number; month: number; day: number } | null {
+  const m = CALENDAR_DAY.exec(value);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return { year, month, day };
+}

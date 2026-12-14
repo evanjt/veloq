@@ -128,7 +128,7 @@ fn test_background_jobs_data_carries_the_garmin_pull_only_while_a_key_is_held() 
     let _guard = serial_global_state();
     let _tmp = init_global_engine("settings.db");
     let settings = SettingsManager::new();
-    crate::objects::garmin_key::clear_garmin_key();
+    crate::net::garmin_key::clear_garmin_key();
 
     assert!(
         settings
@@ -138,7 +138,7 @@ fn test_background_jobs_data_carries_the_garmin_pull_only_while_a_key_is_held() 
             .is_none()
     );
 
-    crate::objects::garmin_key::hold_garmin_key("held-key");
+    crate::net::garmin_key::hold_garmin_key("held-key");
     {
         use crate::persistence::library_sources::{FfiSourceKind, cursor_set};
         crate::error::with_reader(|_| ()).unwrap();
@@ -153,7 +153,7 @@ fn test_background_jobs_data_carries_the_garmin_pull_only_while_a_key_is_held() 
         .unwrap();
     }
     let pull = settings.background_jobs_data().unwrap().garmin_pull;
-    crate::objects::garmin_key::clear_garmin_key();
+    crate::net::garmin_key::clear_garmin_key();
 
     let pull = pull.expect("a held key shows the pull");
     assert_eq!(pull.stored, 7);

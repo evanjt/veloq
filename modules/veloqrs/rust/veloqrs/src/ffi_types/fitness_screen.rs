@@ -83,6 +83,10 @@ pub struct FfiFitnessScreenData {
     /// day. Zero for a Garmin-only library.
     /// Unit: count.
     pub uncounted_imports: u32,
+    /// Whether the figures switch is off in a library with no intervals.icu
+    /// figures, so Veloq's own fold, the only fitness, fatigue and form it
+    /// holds, is withheld and the plot is empty for that reason.
+    pub figures_withheld: bool,
     /// The tab's cards in the order the athlete's layout draws them, hidden
     /// ones included. Each page draws the cards that belong to it, in this order.
     pub blocks: Vec<FfiLayoutBlock>,

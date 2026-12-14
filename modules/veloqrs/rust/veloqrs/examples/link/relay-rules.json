@@ -1,0 +1,13 @@
+{
+  "note": "The relay's protocol rules, written once. The worker, the app client and the Rust relay each assert their constants against this file.",
+  "ping": "{\"type\":\"ping\"}",
+  "pong": "{\"type\":\"pong\"}",
+  "heartbeatMs": 25000,
+  "silenceLimitMs": 60000,
+  "maxPeers": 2,
+  "maxMessageBytes": 16384,
+  "maxMessagesPerPeer": 256,
+  "roomTtlMs": 600000,
+  "roomIdMinLength": 22,
+  "roomIdMaxLength": 128
+}

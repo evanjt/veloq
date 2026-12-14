@@ -10,4 +10,9 @@ export {
   stopBackupFolder,
 } from './folderBackend';
 export { googleDriveBackend } from './googleDriveBackend';
-export { icloudBackend, isIcloudSupported } from './icloudBackend';
+export {
+  icloudBackend,
+  isIcloudSupported,
+  isIcloudSwitchOn,
+  setIcloudSwitch,
+} from './icloudBackend';

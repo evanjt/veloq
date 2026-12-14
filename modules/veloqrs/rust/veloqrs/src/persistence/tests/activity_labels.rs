@@ -1,5 +1,5 @@
 use super::*;
-use crate::fit_synthetic::outdoor_ride;
+use crate::fit::synthetic::outdoor_ride;
 use crate::net::garmin::ingest::ingest_into;
 use crate::net::garmin::wire::ListedActivity;
 use crate::net::types::ActivityRecord;
@@ -59,7 +59,7 @@ fn page_body(id: &str, name: &str) -> String {
 fn sync_page(engine: &mut PersistentEngine, id: &str, raw: String) {
     let record: ActivityRecord = serde_json::from_str(&raw).unwrap();
     let date =
-        crate::objects::sync::start_date_to_timestamp(record.start_date_local.as_deref()).unwrap();
+        crate::net::sync::start_date_to_timestamp(record.start_date_local.as_deref()).unwrap();
     let metrics = crate::net::intervals::metrics_from_body(&raw, date, id).unwrap();
     engine
         .store_synced_activity_bodies(

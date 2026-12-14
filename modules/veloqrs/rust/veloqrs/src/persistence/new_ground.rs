@@ -2,7 +2,7 @@
 //!
 //! The ground of an activity is the set of z17 tiles its track touches, with
 //! the tiles a segment crosses and none of the drawing halo (see
-//! [`crate::tiles::tiles_touched_by_track`]). Its new ground is the share of
+//! [`crate::heatmap::raster::tiles_touched_by_track`]). Its new ground is the share of
 //! those tiles that no earlier activity touched, activities taken in start
 //! order. The fraction is tile coverage against the activities held, not
 //! metres of new road: the grid is fixed, so where a boundary falls decides
@@ -30,7 +30,7 @@ use rusqlite::{Connection, Result as SqlResult, params};
 use super::codec::TrackRead;
 use super::with_persistent_engine_for;
 use crate::GpsPoint;
-use crate::tiles::tiles_touched_by_track;
+use crate::heatmap::raster::tiles_touched_by_track;
 
 /// The zoom whose tile is the cell of ground. A coarser cell moves the entirely
 /// new activities into the mostly new ones.
@@ -253,9 +253,9 @@ fn run_pass(install: u64) {
             // The feed and the detail read the values with the highlights, and
             // the pass lands after they first read, so they are asked to read
             // again.
-            Some(Ok(true)) => crate::objects::observer::notify(
-                crate::objects::observer::Announcement::ActivitiesStored,
-            ),
+            Some(Ok(true)) => {
+                crate::observer::notify(crate::observer::Announcement::ActivitiesStored)
+            }
             Some(Ok(false)) => continue,
             Some(Err(error)) => {
                 log::warn!("veloqrs: [new-ground] store failed: {error}");

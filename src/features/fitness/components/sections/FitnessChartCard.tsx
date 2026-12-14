@@ -41,6 +41,8 @@ interface FitnessChartCardProps {
   countedImports?: number;
   /** The imported rides no figures cover, left out of fitness and the curves. */
   uncountedImports?: number;
+  /** The figures switch is off in a library with no intervals.icu figures, which empties the plot. */
+  figuresWithheld?: boolean;
   dailyLoads: DayLoad[];
   /** The activities that moved the accepted eFTP, marked on the fitness plot. */
   eftpChanges: EftpChange[];
@@ -64,6 +66,7 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
   loadDots,
   countedImports = 0,
   uncountedImports = 0,
+  figuresWithheld = false,
   dailyLoads,
   eftpChanges,
   selectedDate,
@@ -143,6 +146,7 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
         <FitnessChart
           data={wellness}
           coverage={wellnessCoverage}
+          figuresWithheld={figuresWithheld}
           markers={eftpChanges}
           plotHeight={chartHeight.trend}
           selectedDate={selectedDate}

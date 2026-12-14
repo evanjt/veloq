@@ -20,7 +20,6 @@ import { ValueRow, ValueRowsSkeleton } from '@/shared/ui/ValueRow';
 import { ValueRowGroup } from '@/shared/ui/ValueRowGroup';
 import { periodRangeDays, type Period } from '@/shared/app/period';
 import {
-  BEST_EFFORTS_SPORT,
   BEST_EFFORTS_PERIODS,
   bestEffortsDays,
   bestEffortsPeriodFromParam,
@@ -43,9 +42,11 @@ import {
   bestEffortDisplay,
   bestEffortRows,
   PRIMARY_SPORT_FAMILY,
+  PRIMARY_SPORT_ENGINE_TYPE,
   type PrimarySport,
 } from '@/features/fitness';
 import { colors, darkColors, iconSize, layout, spacing, themePalette, typography } from '@/theme';
+import { SPORT_FAMILY_ICONS } from '@/shared/activity/sportFamilyIcons';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
@@ -55,9 +56,7 @@ const CLIMBING_SPORTS: PrimarySport[] = ['Cycling', 'Running'];
 const SHOWN = ['Ride', 'Run', 'Swim'] as const;
 
 function sportIcon(sport: PrimarySport): keyof typeof MaterialCommunityIcons.glyphMap {
-  if (sport === 'Cycling') return 'bike';
-  if (sport === 'Running') return 'run';
-  return 'swim';
+  return SPORT_FAMILY_ICONS[PRIMARY_SPORT_FAMILY[sport]];
 }
 
 interface SportSectionProps {
@@ -307,7 +306,7 @@ function BestEffortsScreenContent() {
                 key={sport}
                 sport={sport}
                 efforts={effortsBySport.get(sport) ?? []}
-                curve={curves[BEST_EFFORTS_SPORT[sport]]}
+                curve={curves[PRIMARY_SPORT_ENGINE_TYPE[sport]]}
                 isLoading={isLoading}
                 isDark={isDark}
               />

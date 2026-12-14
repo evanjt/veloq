@@ -578,7 +578,7 @@ pub(super) fn geo_section_passes(conn: &Connection, ask: Value) -> Result<Value,
 /// answers it, so a tile the pass drew is the same bytes on both.
 pub(super) fn heatmap_tile(_conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkHeatmapTileAsk = params(ask)?;
-    let base = crate::tiles::HeatmapBase::from_name(&ask.base)
+    let base = crate::heatmap::raster::HeatmapBase::from_name(&ask.base)
         .ok_or_else(|| format!("no heatmap base {}", ask.base))?;
     if !HEATMAP_ZOOMS.contains(&ask.z) {
         return Err(format!("zoom {} is outside the heatmap's range", ask.z));
@@ -729,7 +729,7 @@ pub(super) fn labels_list(conn: &Connection, ask: Value) -> Result<Value, String
 pub(super) fn feed_summary(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkSummaryAsk = params(ask)?;
     let (current_start, current_end, prev_start, prev_end) =
-        crate::widget_snapshot::week_bounds(crate::ffi_types::int_from_wire(ask.now_wall_seconds));
+        crate::clock::week_bounds(crate::ffi_types::int_from_wire(ask.now_wall_seconds));
     to_result(&crate::persistence::screens::pooled::summary_card(
         conn,
         current_start,
@@ -1491,7 +1491,7 @@ pub(super) fn fitness_power_curve(conn: &Connection, ask: Value) -> Result<Value
         &ask.sport,
         days,
         end,
-        crate::widget_snapshot::Clock::now(),
+        crate::clock::Clock::now(),
     )
     .map_err(|error| error.to_string())?;
     to_result(&FfiLinkPowerCurve { curve })
@@ -1507,7 +1507,7 @@ pub(super) fn fitness_pace_curve(conn: &Connection, ask: Value) -> Result<Value,
         days,
         ask.gap,
         end,
-        crate::widget_snapshot::Clock::now(),
+        crate::clock::Clock::now(),
     )
     .map_err(|error| error.to_string())?;
     to_result(&FfiLinkPaceCurve { curve })
@@ -1516,7 +1516,7 @@ pub(super) fn fitness_pace_curve(conn: &Connection, ask: Value) -> Result<Value,
 pub(super) fn fitness_hr_curve(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkHeartRateCurveAsk = params(ask)?;
     let days = day_window(ask.days)?;
-    let clock = crate::widget_snapshot::Clock::now();
+    let clock = crate::clock::Clock::now();
     let end = window_end(ask.end_ts)?.unwrap_or(clock.now_wall_seconds);
     let curve = crate::persistence::fitness::hr_curve::heart_rate_curve_ending(
         conn,
@@ -1551,7 +1551,7 @@ pub(super) fn fitness_curve_set(conn: &Connection, ask: Value) -> Result<Value, 
         &ask.sport,
         ask.gap,
         &windows,
-        crate::widget_snapshot::Clock::now(),
+        crate::clock::Clock::now(),
     )
     .map_err(|error| error.to_string())?;
     to_result(&set)
@@ -1597,7 +1597,7 @@ pub(super) fn fitness_best_efforts(conn: &Connection, ask: Value) -> Result<Valu
         conn,
         days,
         end,
-        crate::widget_snapshot::Clock::now(),
+        crate::clock::Clock::now(),
     )
     .map_err(|error| error.to_string())?;
     to_result(&data)
@@ -2087,7 +2087,7 @@ pub(super) fn strength_save_workout(
     let ask: FfiLinkSaveWorkoutAsk = params(ask)?;
     let unit = athlete_unit(&engine.db)?;
     let (exercises, groups) = session_parts(ask.exercises, ask.groups, unit);
-    let now = crate::widget_snapshot::Clock::now().now_seconds;
+    let now = crate::clock::Clock::now().now_seconds;
     let saved = engine
         .save_strength_draft(ask.id.as_deref(), &ask.name, exercises, groups, now)
         .map_err(|error| error.to_string())?;
@@ -2109,7 +2109,7 @@ pub(super) fn strength_live_edit(
     ask: Value,
 ) -> Result<Written, String> {
     let ask: FfiLinkLiveEditAsk = params(ask)?;
-    let now = crate::widget_snapshot::Clock::now().now_seconds;
+    let now = crate::clock::Clock::now().now_seconds;
     let outcome = crate::objects::strength_live::edit_session(engine, &ask.edit, now)
         .map_err(|error| error.to_string())?;
     let id = outcome.session.id.clone();
@@ -2193,7 +2193,7 @@ pub(super) fn views_save(
     ask: Value,
 ) -> Result<Written, String> {
     let ask: FfiLinkViewSaveAsk = params(ask)?;
-    let now = crate::widget_snapshot::Clock::now().now_seconds;
+    let now = crate::clock::Clock::now().now_seconds;
     let saved = crate::persistence::saved_views::save(&engine.db, &ask.name, &ask.address, now)?;
     let verb = if saved.replaced { "Replaced" } else { "Saved" };
     Ok(Written {
@@ -2211,7 +2211,7 @@ pub(super) fn views_rename(
     ask: Value,
 ) -> Result<Written, String> {
     let ask: FfiLinkViewRenameAsk = params(ask)?;
-    let now = crate::widget_snapshot::Clock::now().now_seconds;
+    let now = crate::clock::Clock::now().now_seconds;
     let view = crate::persistence::saved_views::rename(&engine.db, &ask.id, &ask.name, now)?;
     Ok(Written {
         result: to_result(&view)?,
@@ -2403,11 +2403,11 @@ pub(super) fn status_connections(
 }
 
 pub(super) fn status_coverage(conn: &Connection, _ask: Value) -> Result<Value, String> {
-    to_result(&crate::objects::sync::library_coverage_of(conn))
+    to_result(&crate::net::sync::library_coverage_of(conn))
 }
 
 pub(super) fn status_sync(_conn: &Connection, _ask: Value) -> Result<Value, String> {
-    to_result(&crate::objects::sync::sync_status())
+    to_result(&crate::net::sync::sync_status())
 }
 
 pub(super) fn section_rename(
@@ -2476,7 +2476,7 @@ pub(super) fn done(
 
 pub(super) fn calendar_fetch_window(_browser: &str, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkCalendarFetchAsk = params(ask)?;
-    let (oldest, newest) = crate::objects::sync::fetch_calendar_window(&ask.oldest, &ask.newest)?;
+    let (oldest, newest) = crate::net::sync::fetch_calendar_window(&ask.oldest, &ask.newest)?;
     to_result(&FfiLinkCalendarFetched { oldest, newest })
 }
 
@@ -3056,7 +3056,7 @@ pub(super) fn section_exclude_activity(
     let ask: FfiLinkExcludeAsk = params(ask)?;
     let section = section_label(engine, &ask.id);
     let activity = activity_label(engine, &ask.activity_id);
-    crate::objects::sections::exclude_activity_from(engine, &ask.id, &ask.activity_id)
+    crate::objects::sections::set_exclusion(engine, &ask.id, &ask.activity_id, None, true)
         .map_err(error_message)?;
     done(
         "sections",
@@ -3072,7 +3072,7 @@ pub(super) fn section_include_activity(
     let ask: FfiLinkExcludeAsk = params(ask)?;
     let section = section_label(engine, &ask.id);
     let activity = activity_label(engine, &ask.activity_id);
-    crate::objects::sections::include_activity_in(engine, &ask.id, &ask.activity_id)
+    crate::objects::sections::set_exclusion(engine, &ask.id, &ask.activity_id, None, false)
         .map_err(error_message)?;
     done(
         "sections",
@@ -3088,8 +3088,14 @@ pub(super) fn section_exclude_lap(
     let ask: FfiLinkLapAsk = params(ask)?;
     let section = section_label(engine, &ask.id);
     let activity = activity_label(engine, &ask.activity_id);
-    crate::objects::sections::exclude_lap_from(engine, &ask.id, &ask.activity_id, ask.start_index)
-        .map_err(error_message)?;
+    crate::objects::sections::set_exclusion(
+        engine,
+        &ask.id,
+        &ask.activity_id,
+        Some(ask.start_index),
+        true,
+    )
+    .map_err(error_message)?;
     done(
         "sections",
         ask.id,
@@ -3104,8 +3110,14 @@ pub(super) fn section_include_lap(
     let ask: FfiLinkLapAsk = params(ask)?;
     let section = section_label(engine, &ask.id);
     let activity = activity_label(engine, &ask.activity_id);
-    crate::objects::sections::include_lap_in(engine, &ask.id, &ask.activity_id, ask.start_index)
-        .map_err(error_message)?;
+    crate::objects::sections::set_exclusion(
+        engine,
+        &ask.id,
+        &ask.activity_id,
+        Some(ask.start_index),
+        false,
+    )
+    .map_err(error_message)?;
     done(
         "sections",
         ask.id,
@@ -3526,7 +3538,7 @@ pub(super) fn activity_ready_many(
         .iter()
         .collect::<std::collections::HashSet<_>>()
         .len();
-    crate::objects::ready_many::start(ask.activity_ids)?;
+    crate::net::ready_many::start(ask.activity_ids)?;
     let noun = if count == 1 { "activity" } else { "activities" };
     done(
         "activities",
@@ -3539,7 +3551,7 @@ pub(super) fn activity_stop_ready_many(
     _engine: &mut crate::persistence::PersistentEngine,
     _ask: Value,
 ) -> Result<Written, String> {
-    crate::objects::ready_many::READY_MANY.stop();
+    crate::net::ready_many::READY_MANY.stop();
     done(
         "activities",
         String::new(),

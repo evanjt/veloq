@@ -19,6 +19,7 @@ import { PACE_SNAPSHOT_WINDOW_DAYS, TIME_RANGES } from '@/shared/app/constants';
 import { PERIOD_DAYS } from '@/shared/app/period';
 import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
 import { startDateLocalToEpochSeconds } from '@/shared/time/startDate';
+import { markDemoLibrary } from '@/shared/storage/libraryMirror';
 
 /**
  * The curve windows the Fitness tab can request, one per period its picker
@@ -110,6 +111,9 @@ export function seedDemoEngine(): void {
       require('@/shared/demo/fitness/curves') as typeof import('@/shared/demo/fitness/curves');
     const library = demoLibrary();
 
+    // The marker goes first, so a library interrupted mid-seed still reads as
+    // demo and a real sign-in clears it without asking.
+    markDemoLibrary();
     settings.setAthleteProfile(library.athleteJson);
     settings.setSportSettings(library.sportSettingsJson);
 

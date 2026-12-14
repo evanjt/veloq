@@ -25,10 +25,7 @@ const clusterSearch = densestClusterIndices as jest.Mock;
 function activity(id: string, lat: number, lng: number): ActivityBoundsItem {
   return {
     id,
-    bounds: [
-      [lat, lng],
-      [lat + 0.01, lng + 0.01],
-    ],
+    bounds: { minLat: lat, minLng: lng, maxLat: lat + 0.01, maxLng: lng + 0.01 },
     type: 'Ride',
     name: `Ride ${id}`,
     date: Date.UTC(2026, 0, 15, 10, 0, 0) / 1000,
@@ -65,10 +62,7 @@ function render(initial: ActivityBoundsItem[], cameraRestored = false) {
 const WORLD = [
   {
     ...activity('w1', 0, 0),
-    bounds: [
-      [-40, -120],
-      [60, 120],
-    ] as ActivityBoundsItem['bounds'],
+    bounds: { minLat: -40, minLng: -120, maxLat: 60, maxLng: 120 },
   },
 ];
 
@@ -199,20 +193,4 @@ describe('the regional map opening camera', () => {
       expect(commands()).toBe(0);
     });
   });
-});
-
-describe('the regional map opening camera walk', () => {
-  vaultIt(
-    'reads each activity bounds twice at most: once to find centres, once to bound the cluster',
-    async () => {
-      const polyline = require('@/shared/geo/polyline');
-      const spy = jest.spyOn(polyline, 'normaliseBounds');
-      try {
-        await render(PLUS_ONE);
-        expect(spy.mock.calls.length).toBeLessThanOrEqual(PLUS_ONE.length * 2);
-      } finally {
-        spy.mockRestore();
-      }
-    }
-  );
 });

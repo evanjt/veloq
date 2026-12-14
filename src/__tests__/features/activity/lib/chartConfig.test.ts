@@ -22,12 +22,13 @@ import {
   shadedBands,
   bandUnderScrub,
   type IntervalBand,
-} from '@/features/stats/lib/combinedPlotData';
+} from '@/features/activity/lib/streamLanes';
 import { ABSENT } from '@/shared/format/absent';
 import { I18nManager } from 'react-native';
 import { paceMinutesFromSample, paceMinutesFromSpeed } from '@/shared/math/kinematics';
 import { formatSpeed, formatTemperature, YARDS_100_IN_METRES } from '@/shared/format/format';
 import { stoppedSpeedMs } from '@/features/recording/light';
+import { getActivityStreams } from '@/shared/demo/activity';
 
 function idle(id: ChartTypeId, streams: StreamArrays) {
   const config = CHART_CONFIGS[id];
@@ -132,6 +133,20 @@ describe('chartConfig', () => {
         for (const id of ['elevation', 'temp', 'wbal', 'gap']) {
           expect(ids).not.toContain(id);
         }
+      });
+
+      it('offers the demo ride the chips the chart-type Maestro flow taps as mandatory', () => {
+        const raw = getActivityStreams('demo-test-0')!;
+        const streams = streamsOf(
+          Object.fromEntries(
+            Object.entries(raw).filter(([key]) => key !== 'latlng')
+          ) as StreamArrays
+        );
+        const ids = getAvailableCharts(streams, 'Ride').map((c) => c.id);
+        expect(ids).toEqual(
+          expect.arrayContaining(['heartrate', 'power', 'elevation', 'speed', 'cadence', 'grade'])
+        );
+        expect(ids).not.toContain('pace');
       });
 
       vaultIt('returns empty for empty streams', () => {
@@ -418,16 +433,20 @@ describe('chartConfig', () => {
 
     describe('a lane readout', () => {
       it('reads a power lane at rest as its average, marked so', () => {
-        expect(laneReadout(CHART_CONFIGS.power, watts, null, true)).toEqual({
+        const readout = laneReadout(CHART_CONFIGS.power, watts, null, true);
+        expect(readout).toEqual({
           mark: 'average',
           value: '215',
           unit: 'W',
+          average: expect.any(Number),
         });
+        expect(readout.average).toBe(seriesAverage(CHART_CONFIGS.power, watts));
+        expect(laneReadout(CHART_CONFIGS.power, watts, null, true, 300).average).toBe(300);
       });
 
       it('reads elevation at rest as nothing, since the climb is in the activity summary', () => {
         for (const isMetric of [true, false]) {
-          expect(laneReadout(CHART_CONFIGS.elevation, altitude, null, isMetric)).toEqual({
+          expect(laneReadout(CHART_CONFIGS.elevation, altitude, null, isMetric)).toMatchObject({
             mark: null,
             value: '',
             unit: '',
@@ -440,11 +459,13 @@ describe('chartConfig', () => {
           mark: null,
           value: '220',
           unit: 'W',
+          average: null,
         });
         expect(laneReadout(CHART_CONFIGS.elevation, altitude, 3, true)).toEqual({
           mark: null,
           value: '530',
           unit: 'm',
+          average: null,
         });
       });
 
@@ -463,6 +484,7 @@ describe('chartConfig', () => {
           mark: 'average',
           value: ABSENT,
           unit: 'bpm',
+          average: null,
         });
       });
 

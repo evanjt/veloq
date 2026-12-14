@@ -8,14 +8,9 @@ import { colors, darkColors, spacing, typography } from '@/theme';
 import { DetailFallback } from '../components';
 import { isLapped, SectionLapList, SectionStreamsNotice } from '../components/section';
 import { RANGE_DAYS, type SectionTimeRange } from '../constants';
-import { useSectionDetailData, useSectionDetailPerformance } from '../hooks/useSectionDetailData';
+import { useSectionCardReads } from '../hooks/useSectionCardReads';
 import { useSectionLaps } from '../hooks/useSectionLaps';
-import {
-  toPerformanceRecord,
-  useSectionTimeStreamSync,
-  withoutRecordMarks,
-} from '../hooks/useSectionPerformances';
-import { portionActivityIds } from '../lib/sectionFacts';
+import { toPerformanceRecord, withoutRecordMarks } from '../hooks/useSectionPerformances';
 import { scopeLabels } from '../lib/heroStats';
 import { type CardPlacement } from './cardPlacement';
 import { SheetCardScroll } from './SheetCardScroll';
@@ -63,23 +58,15 @@ export function SectionLapsCard({
   const titled = placement === 'sheet';
   const { isDark } = useTheme();
   const [refreshKey, setRefreshKey] = useState(0);
-  const { data: detail, status } = useSectionDetailData(id, refreshKey);
   const timeRange: SectionTimeRange =
     range && range in RANGE_DAYS ? (range as SectionTimeRange) : 'all';
-  const activityIds = useMemo(() => portionActivityIds(detail?.section), [detail]);
   const {
-    ready,
-    error: streamsError,
-    outstanding,
-    refetch: refetchStreams,
-  } = useSectionTimeStreamSync(activityIds, detail?.missingTimeStreamIds);
-  const { data: performance, error: performanceError } = useSectionDetailPerformance(
-    id,
-    RANGE_DAYS[timeRange],
-    sport || undefined,
-    ready,
-    refreshKey
-  );
+    detail,
+    status,
+    streamSync: { ready, error: streamsError, outstanding, refetch: refetchStreams },
+    performance,
+    performanceError,
+  } = useSectionCardReads(id, timeRange, sport || undefined, refreshKey);
   const records = useMemo(() => {
     const read = performance?.lapRecords.map(toPerformanceRecord) ?? [];
     return outstanding > 0 ? withoutRecordMarks(read) : read;

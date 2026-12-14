@@ -164,10 +164,7 @@ const METRICS = {
 function activity(id: string, overrides: Partial<ActivityBoundsItem> = {}): ActivityBoundsItem {
   return {
     id,
-    bounds: [
-      [46.94, 7.44],
-      [46.96, 7.46],
-    ],
+    bounds: { minLat: 46.94, minLng: 7.44, maxLat: 46.96, maxLng: 7.46 },
     type: 'Ride',
     name: `Ride ${id}`,
     date: Date.UTC(2026, 0, 15, 10, 0, 0) / 1000,
@@ -322,10 +319,7 @@ describe('RegionalMapView', () => {
       activities: [
         activity('a1'),
         activity('a2', {
-          bounds: [
-            [-23.0, -43.2],
-            [-22.9, -43.1],
-          ],
+          bounds: { minLat: -23.0, minLng: -43.2, maxLat: -22.9, maxLng: -43.1 },
         }),
       ],
       focusActivityId: 'a2',
@@ -872,10 +866,7 @@ describe('RegionalMapView', () => {
         {
           activities: [
             activity('a1', {
-              bounds: [
-                [46.948, 7.447],
-                [46.948, 7.447],
-              ],
+              bounds: { minLat: 46.948, minLng: 7.447, maxLat: 46.948, maxLng: 7.447 },
             }),
           ],
         },

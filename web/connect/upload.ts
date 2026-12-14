@@ -13,6 +13,13 @@
  * archive.
  */
 
+import type { ParseKeys } from 'i18next';
+
+import type { Client } from './client';
+import { phoneAway, writeNotice } from './notices';
+import type { Methods } from './schema';
+import type { Upload } from './session';
+
 /** The engine's `MAX_PAYLOAD`: the most archive bytes one frame carries. */
 export const PAYLOAD_BYTES = 16 * 1024;
 /** The engine's inbound `HEADER_BYTES`. */
@@ -247,4 +254,273 @@ export async function heldDigests(
     for (const file of answer.files) if (file.held) held.add(file.sha256);
   }
   return held;
+}
+
+/** The pause between asks while a transfer waits on the phone or the link. */
+export const STATUS_POLL_MS = 1000;
+
+/** What a transfer reads of the session it runs in, so it holds none of the session's state. */
+export type TransferHost = {
+  connected: () => boolean;
+  /** Counts the links made, so a transfer knows the link it started on has gone. */
+  generation: () => number;
+  client: () => Client | null;
+  channel: () => RTCDataChannel | null;
+  subscribe: (listener: () => void) => () => void;
+};
+
+export type ImportHost = TransferHost & {
+  upload: () => Upload | null;
+  setUpload: (upload: Upload | null) => void;
+  /** Puts up the notice for a refused write. */
+  notice: (key: ParseKeys) => void;
+  /** Holds the controls of the import running, or releases them with null. */
+  hold: (controls: { stop: () => void; confirm: () => void } | null) => void;
+};
+
+/** Resolves once the link is connected, at once when it is. */
+export function whenConnected(host: Pick<TransferHost, 'connected' | 'subscribe'>): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (host.connected()) {
+      resolve();
+      return;
+    }
+    const stop = host.subscribe(() => {
+      if (!host.connected()) return;
+      stop();
+      resolve();
+    });
+  });
+}
+
+/** What an import reads as when the phone held the file already and nothing was sent. */
+const alreadyHeldJob: Methods['import.status']['result'] = {
+  state: 'done',
+  stopped: null,
+  detail: null,
+  seen: 1,
+  stored: 0,
+  alreadyStored: 1,
+  failed: 0,
+  otherFormat: 0,
+  skipped: 0,
+  ambiguous: 0,
+  current: null,
+  failures: [],
+  storedKeys: [],
+  ambiguousKeys: [],
+  runId: null,
+  rows: [],
+};
+
+/**
+ * The phase an import ends in: the athlete's own stop is `cancelled`, a stop the phone made
+ * (`unreadable`, `unstorable`) is `stopped`, and anything else is `finished`.
+ */
+function importEndPhase(job: Methods['import.status']['result']): Upload['phase'] {
+  if (job.stopped === 'cancelled') return 'cancelled';
+  return job.stopped ? 'stopped' : 'finished';
+}
+
+/**
+ * Sends `file` to the phone and follows its import to the end, drawing each step through `host`.
+ * A dropped link is waited out and the transfer goes on from the step it stopped at.
+ */
+export async function importArchive(host: ImportHost, file: File): Promise<void> {
+  let cancelled = false;
+  /** The id `import.begin` answered, once it has. */
+  let importId: number | null = null;
+  /** Whether the archive was committed, so a retry follows it rather than sending again. */
+  let committed = false;
+  /** The athlete's answer to the preview, kept across a dropped link. */
+  let decision: boolean | null = null;
+  let decide: ((confirm: boolean) => void) | null = null;
+  const control = new AbortController();
+  const asked = () => host.client();
+  // Before the athlete confirms, a stop discards the import on the phone; after, it stops the
+  // job, which keeps what it stored.
+  const discard = () => {
+    if (importId === null) return;
+    void asked()
+      ?.ask('import.cancel', { importId })
+      .catch(() => undefined);
+  };
+  host.hold({
+    stop: () => {
+      cancelled = true;
+      control.abort();
+      if (decision === true) {
+        void asked()
+          ?.ask('import.stop', {} as never)
+          .catch(() => undefined);
+      } else {
+        discard();
+      }
+      decide?.(false);
+    },
+    confirm: () => decide?.(true),
+  });
+  // An update is a new state of the transfer: the phone is away only when the update says so.
+  const show = (next: Partial<Upload>) =>
+    host.setUpload({
+      name: file.name,
+      size: file.size,
+      done: 0,
+      phase: 'hashing',
+      preview: null,
+      job: null,
+      error: null,
+      ...host.upload(),
+      away: false,
+      ...next,
+    });
+  host.setUpload(null);
+  show({ phase: 'hashing' });
+  try {
+    const sha256 = await hashBlob(file, (done) => show({ done }));
+    if (cancelled) {
+      show({ phase: 'cancelled' });
+      return;
+    }
+    for (;;) {
+      await whenConnected(host);
+      if (cancelled) {
+        show({ phase: 'cancelled' });
+        return;
+      }
+      const mine = host.generation();
+      const sending = host.channel();
+      const asking = host.client();
+      if (!sending || !asking) {
+        await new Promise((resolve) => setTimeout(resolve, STATUS_POLL_MS));
+        continue;
+      }
+      const stop = new AbortController();
+      const watch = host.subscribe(() => {
+        if (mine !== host.generation() || !host.connected()) stop.abort();
+      });
+      const onStop = () => stop.abort();
+      control.signal.addEventListener('abort', onStop);
+      try {
+        if (!committed) {
+          // An archive is sent whole and read on the phone; a loose file the phone
+          // already holds is not sent.
+          if (!file.name.toLowerCase().endsWith('.zip')) {
+            const held = await heldDigests([sha256], (method, params) =>
+              asking.ask(method as keyof Methods, params as never)
+            );
+            if (held.has(sha256)) {
+              show({ phase: 'finished', job: alreadyHeldJob });
+              return;
+            }
+          }
+          show({ phase: 'sending', done: 0 });
+          await sendArchive({
+            file,
+            sha256,
+            ask: (method, params) => asking.ask(method as keyof Methods, params as never),
+            channel: {
+              get bufferedAmount() {
+                return sending.bufferedAmount;
+              },
+              get bufferedAmountLowThreshold() {
+                return sending.bufferedAmountLowThreshold;
+              },
+              set bufferedAmountLowThreshold(value: number) {
+                sending.bufferedAmountLowThreshold = value;
+              },
+              send: (data) => sending.send(data),
+              onBufferedAmountLow: (listener) =>
+                sending.addEventListener('bufferedamountlow', listener, { once: true }),
+            },
+            onProgress: (done) => show({ done }),
+            onBegun: (begun) => {
+              importId = begun;
+              if (cancelled) discard();
+            },
+            signal: stop.signal,
+          });
+          if (cancelled || importId === null) {
+            show({ phase: 'cancelled' });
+            return;
+          }
+          await asking.ask('import.commit', { importId });
+          committed = true;
+        }
+        if (importId === null) throw new Error('the phone gave the import no id');
+        const id = importId;
+        // Ask after this import until it leaves the states the phone works through on its own.
+        const settled = async (passing: readonly string[], drawn: boolean) => {
+          for (;;) {
+            const job = await asking.ask('import.status', { importId: id });
+            if (drawn) show({ job });
+            if (!passing.includes(job.state)) return job;
+            await new Promise((resolve) => setTimeout(resolve, STATUS_POLL_MS));
+          }
+        };
+        if (decision === null) {
+          show({ phase: 'scanning' });
+          const scanned = await settled(['receiving', 'scanning'], false);
+          if (scanned.state !== 'scanned') {
+            show({ phase: cancelled ? 'cancelled' : importEndPhase(scanned), job: scanned });
+            return;
+          }
+          const { preview } = await asking.ask('import.preview', {
+            importId: id,
+            kind: 'new',
+            offset: 0,
+            limit: 0,
+          });
+          // The answer is awaited from before the preview is drawn, so a confirm made the
+          // moment it shows is not lost.
+          let answer: (confirm: boolean) => void = () => undefined;
+          const answered = new Promise<boolean>((resolve) => {
+            answer = resolve;
+          });
+          decide = answer;
+          show({ phase: 'previewed', preview });
+          if (cancelled) answer(false);
+          decision = await answered;
+          decide = null;
+        }
+        if (!decision) {
+          show({ phase: 'cancelled' });
+          return;
+        }
+        const before = await asking.ask('import.status', { importId: id });
+        if (before.state === 'scanned') await asking.ask('import.confirm', { importId: id });
+        show({ phase: 'importing' });
+        const job = await settled(['scanned', 'running'], true);
+        show({ phase: importEndPhase(job), job });
+        return;
+      } catch (error) {
+        if (cancelled) {
+          show({ phase: 'cancelled' });
+          return;
+        }
+        if (host.connected() && mine === host.generation() && !stop.signal.aborted) {
+          // The phone is away, so the import goes on from the step it stopped at: the bytes
+          // from the offset the phone holds, or the confirm once the phone is back in front.
+          if (phoneAway(error)) {
+            show({ phase: 'waiting', away: true });
+            await new Promise((resolve) => setTimeout(resolve, STATUS_POLL_MS));
+            continue;
+          }
+          const text = writeNotice(error);
+          if (text !== undefined) host.notice(text);
+          show({
+            phase: 'failed',
+            error: error instanceof Error ? error.message : String(error),
+          });
+          throw error;
+        }
+        show({ phase: 'waiting' });
+      } finally {
+        watch();
+        control.signal.removeEventListener('abort', onStop);
+      }
+    }
+  } finally {
+    host.hold(null);
+  }
 }

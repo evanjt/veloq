@@ -65,7 +65,7 @@ pub fn fitness_screen_data(
     let now_wall_seconds = crate::ffi_types::int_from_wire(windows.now_wall_seconds);
     let season = super::season_windows(now_wall_seconds);
     let [week, month, three_months, six_months] =
-        crate::widget_snapshot::summary_period_bounds(now_wall_seconds)
+        crate::clock::summary_period_bounds(now_wall_seconds)
             .map(|bounds| super::summary_comparison(conn, bounds));
     let dots = load_dots(conn, today_date, span_days);
     Ok(crate::FfiFitnessScreenData {
@@ -120,6 +120,7 @@ pub fn fitness_screen_data(
         counted_imports: crate::persistence::fitness::fitness_series::rides_in_share(conn)?,
         uncounted_imports:
             crate::persistence::fitness::curves_local::imports_outside_server_figures(conn)?,
+        figures_withheld: crate::persistence::fitness::fitness_series::fold_withheld(conn)?,
     })
 }
 
@@ -136,7 +137,7 @@ fn threshold_paces(conn: &Connection, span_days: &[u32]) -> Vec<crate::FfiSpanTh
     use crate::persistence::curves::pooled::pace_curve;
     use crate::persistence::fitness::derivations::pooled::pace_trend;
     use crate::persistence::fitness::sport_settings::{ThresholdField, thresholds_for};
-    use crate::widget_snapshot::{format_pace_compact, format_swim_pace};
+    use crate::units::{format_pace_compact, format_swim_pace};
 
     let positive = |speed: Option<f64>| speed.filter(|s| s.is_finite() && *s > 0.0);
     let now = chrono::Utc::now().timestamp();
@@ -395,12 +396,10 @@ fn weekly_hours(conn: &Connection) -> Vec<crate::FfiWeeklyHours> {
                     })
                 })
                 .collect();
-            let monday = chrono::DateTime::from_timestamp(
-                crate::widget_snapshot::week_start_seconds(week),
-                0,
-            )
-            .map(|t| t.format("%Y-%m-%d").to_string())
-            .unwrap_or_default();
+            let monday =
+                chrono::DateTime::from_timestamp(crate::clock::week_start_seconds(week), 0)
+                    .map(|t| t.format("%Y-%m-%d").to_string())
+                    .unwrap_or_default();
             crate::FfiWeeklyHours {
                 week_start: monday,
                 hours,
@@ -515,7 +514,7 @@ fn sport_mix(conn: &Connection) -> crate::FfiSportMix {
 pub fn best_efforts_data(
     conn: &Connection,
     days: i64,
-    clock: crate::widget_snapshot::Clock,
+    clock: crate::clock::Clock,
 ) -> rusqlite::Result<crate::FfiBestEffortsData> {
     let mut data = best_efforts_data_ending(conn, days, None, clock)?;
     // The seen-state is the row the sync judged and a visit moved: this read
@@ -542,7 +541,7 @@ pub fn best_efforts_data_ending(
     conn: &Connection,
     days: i64,
     end: Option<i64>,
-    clock: crate::widget_snapshot::Clock,
+    clock: crate::clock::Clock,
 ) -> rusqlite::Result<crate::FfiBestEffortsData> {
     use crate::persistence::curves::pooled::{
         closed_window_end, pace_curve_ending, power_curve_ending,
@@ -1101,7 +1100,7 @@ pub fn activity_detail_data(
     activity_id: &str,
     min_route_activities: u32,
 ) -> crate::FfiActivityDetailData {
-    let key_held = crate::objects::garmin_key::GARMIN_KEY.client().is_some();
+    let key_held = crate::net::garmin_key::GARMIN_KEY.client().is_some();
     activity_detail_data_with_key(conn, activity_id, min_route_activities, key_held)
 }
 

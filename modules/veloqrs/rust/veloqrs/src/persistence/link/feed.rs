@@ -27,7 +27,7 @@
 
 use std::fmt::Write;
 
-use rusqlite::{Connection, Result as SqlResult, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, Result as SqlResult, params};
 
 use crate::persistence::tables::{Domain, Feed, declared_tables};
 
@@ -290,7 +290,7 @@ pub fn next_revision(conn: &Connection) -> SqlResult<i64> {
 /// that asks with another epoch, or with a revision the library never reached
 /// (a file restored from before it), is answered `reset` and nothing else.
 pub fn changes_since(conn: &Connection, epoch: &str, revision: i64) -> SqlResult<Changes> {
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    let tx = crate::persistence::WriteTxn::begin(conn)?;
     let (held_epoch, held_revision): (String, i64) =
         tx.query_row("SELECT epoch, revision FROM link_clock", [], |row| {
             Ok((row.get(0)?, row.get(1)?))

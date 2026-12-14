@@ -27,6 +27,7 @@
 
 use std::fmt;
 
+use crate::fit::FitExerciseSet;
 use crate::persistence::exercise_usage::LastTime;
 use crate::persistence::strength_sessions::{
     SessionExercise, SessionGroup, SessionKind, SessionRest, SessionSet, StrengthSession,
@@ -299,6 +300,204 @@ pub(crate) fn settle_groups(
         });
     }
     (ordered, kept)
+}
+
+/// The rest after a set when none is stored for its lift or group, in seconds.
+pub const DEFAULT_REST_SECS: u32 = 90;
+
+/// The shortest and longest rest read from a logged activity.
+const INFERRED_REST_RANGE: std::ops::RangeInclusive<f64> = 15.0..=300.0;
+const INFERRED_REST_STEP_SECS: f64 = 15.0;
+
+/// A rest between two changeovers shorter than this, at the median, makes two
+/// lifts a superset pair.
+const SUPERSET_REST_SECS: f64 = 30.0;
+
+/// The rest between the active rows at `a` and `b` (`a < b`) of a logged
+/// activity: the rest rows between them when one carries a length, else the
+/// gap from the end of the first set to the start of the next when both times
+/// are known, else unknown.
+pub(crate) fn rest_between(rows: &[FitExerciseSet], a: usize, b: usize) -> Option<f64> {
+    let between = &rows[a + 1..b];
+    let rests: Vec<f64> = between
+        .iter()
+        .filter(|row| row.set_type == crate::fit::STORED_REST)
+        .filter_map(|row| row.duration_secs)
+        .collect();
+    if !rests.is_empty() {
+        return Some(rests.iter().sum());
+    }
+    let (first, next) = (&rows[a], &rows[b]);
+    let ended = first.start_time? as f64 + first.duration_secs?;
+    Some((next.start_time? as f64 - ended).max(0.0))
+}
+
+fn median(mut values: Vec<f64>) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    values.sort_by(f64::total_cmp);
+    let mid = values.len() / 2;
+    Some(if values.len() % 2 == 1 {
+        values[mid]
+    } else {
+        (values[mid - 1] + values[mid]) / 2.0
+    })
+}
+
+/// The rest a logged activity shows, from the rests `known` between its sets:
+/// the median, rounded to 15 s and held between 15 s and 300 s. None when no
+/// rest is known, which leaves the stored rest unset.
+pub(crate) fn inferred_rest(known: &[f64]) -> Option<u32> {
+    let secs = median(known.to_vec())?;
+    let rounded = (secs / INFERRED_REST_STEP_SECS).round() * INFERRED_REST_STEP_SECS;
+    Some(rounded.clamp(*INFERRED_REST_RANGE.start(), *INFERRED_REST_RANGE.end()) as u32)
+}
+
+fn same_lift(a: &FitExerciseSet, b: &FitExerciseSet) -> bool {
+    a.exercise_category == b.exercise_category && a.exercise_name == b.exercise_name
+}
+
+/// One section per lift of a logged activity, in the order each lift first
+/// appears, with its sets in time order. Two lifts done alternately, with a
+/// median changeover rest under half a minute, form one group; an unknown
+/// rest is not short. Groups chain: lifts joined by pairs share one group.
+pub(crate) fn merged_lifts(rows: &[FitExerciseSet]) -> (Vec<SessionExercise>, Vec<SessionGroup>) {
+    let active: Vec<usize> = (0..rows.len())
+        .filter(|&i| {
+            rows[i].set_type == crate::fit::STORED_ACTIVE
+                && !UNNAMED_CATEGORIES.contains(&rows[i].exercise_category)
+        })
+        .collect();
+    let mut exercises: Vec<SessionExercise> = Vec::new();
+    let mut lift_of: Vec<usize> = Vec::with_capacity(active.len());
+    for &i in &active {
+        let row = &rows[i];
+        let reps = row.repetitions.map(u32::from);
+        let set = SessionSet {
+            reps,
+            weight_kg: row.weight_kg,
+            duration_secs: row.duration_secs,
+            planned_reps: reps,
+            planned_weight_kg: row.weight_kg,
+            planned_duration_secs: row.duration_secs,
+            ..SessionSet::default()
+        };
+        let at = active
+            .iter()
+            .take(lift_of.len())
+            .position(|&j| same_lift(&rows[j], row))
+            .map(|earlier| lift_of[earlier]);
+        match at {
+            Some(lift) => {
+                exercises[lift].sets.push(set);
+                lift_of.push(lift);
+            }
+            None => {
+                exercises.push(SessionExercise {
+                    exercise_category: row.exercise_category,
+                    exercise_name: row.exercise_name,
+                    sets: vec![set],
+                    ..SessionExercise::default()
+                });
+                lift_of.push(exercises.len() - 1);
+            }
+        }
+    }
+    let count = exercises.len();
+    let mut changeovers: Vec<((usize, usize), f64)> = Vec::new();
+    for pair in 1..active.len() {
+        let (from, to) = (lift_of[pair - 1], lift_of[pair]);
+        if from != to {
+            let rest = rest_between(rows, active[pair - 1], active[pair]).unwrap_or(f64::INFINITY);
+            changeovers.push(((from, to), rest));
+        }
+    }
+    let mut parent: Vec<usize> = (0..count).collect();
+    fn root(parent: &[usize], mut at: usize) -> usize {
+        while parent[at] != at {
+            at = parent[at];
+        }
+        at
+    }
+    for a in 0..count {
+        for b in a + 1..count {
+            let mut rests: Vec<f64> = changeovers
+                .iter()
+                .filter(|((from, to), _)| (*from, *to) == (a, b) || (*from, *to) == (b, a))
+                .map(|(_, rest)| *rest)
+                .collect();
+            let both_ways = changeovers.iter().any(|((f, t), _)| (*f, *t) == (a, b))
+                && changeovers.iter().any(|((f, t), _)| (*f, *t) == (b, a));
+            if !both_ways {
+                continue;
+            }
+            rests.sort_by(f64::total_cmp);
+            let mid = rests.len() / 2;
+            let median = if rests.len() % 2 == 1 {
+                rests[mid]
+            } else {
+                (rests[mid - 1] + rests[mid]) / 2.0
+            };
+            if median < SUPERSET_REST_SECS {
+                let (ra, rb) = (root(&parent, a), root(&parent, b));
+                parent[rb.max(ra)] = ra.min(rb);
+            }
+        }
+    }
+    let mut numbers: Vec<(usize, u32)> = Vec::new();
+    let mut lift_group: Vec<Option<u32>> = vec![None; count];
+    for (lift, exercise) in exercises.iter_mut().enumerate() {
+        let top = root(&parent, lift);
+        if (0..count).filter(|&o| root(&parent, o) == top).count() < 2 {
+            continue;
+        }
+        let no = match numbers.iter().find(|(r, _)| *r == top) {
+            Some((_, no)) => *no,
+            None => {
+                let no = numbers.len() as u32 + 1;
+                numbers.push((top, no));
+                no
+            }
+        };
+        exercise.group_no = Some(no);
+        lift_group[lift] = Some(no);
+    }
+    let rest_after = |pair: usize| rest_between(rows, active[pair - 1], active[pair]);
+    for (lift, exercise) in exercises.iter_mut().enumerate() {
+        if lift_group[lift].is_some() {
+            continue;
+        }
+        let own: Vec<f64> = (1..active.len())
+            .filter(|&pair| lift_of[pair - 1] == lift && lift_of[pair] == lift)
+            .filter_map(rest_after)
+            .collect();
+        let known = if own.is_empty() {
+            (1..active.len())
+                .filter(|&pair| lift_of[pair - 1] == lift)
+                .filter_map(rest_after)
+                .collect()
+        } else {
+            own
+        };
+        exercise.rest_secs = inferred_rest(&known);
+    }
+    let mut groups: Vec<SessionGroup> = Vec::new();
+    for (_, no) in &numbers {
+        let members: Vec<usize> = (0..count).filter(|&l| lift_group[l] == Some(*no)).collect();
+        let (Some(&first), Some(&last)) = (members.first(), members.last()) else {
+            continue;
+        };
+        let known: Vec<f64> = (1..active.len())
+            .filter(|&pair| lift_of[pair - 1] == last && lift_of[pair] == first)
+            .filter_map(rest_after)
+            .collect();
+        groups.push(SessionGroup {
+            group_no: *no,
+            rest_secs: inferred_rest(&known),
+        });
+    }
+    settle_groups(exercises, groups)
 }
 
 impl StrengthSession {
@@ -708,15 +907,21 @@ impl StrengthSession {
         Ok(())
     }
 
-    /// The rest planned after a set of this exercise: its group's when it is in
-    /// one that has a rest, else its own.
+    /// The rest planned after a set of this exercise: its group's when the
+    /// group has one stored, else its own. A rest stored as unset reads as
+    /// `DEFAULT_REST_SECS`; a stored 0 is Off and reads as no timed rest.
     pub fn rest_secs_after(&self, exercise: u32) -> Option<u32> {
         let found = self.exercises.get(exercise as usize)?;
-        found
+        let stored = found
             .group_no
             .and_then(|no| self.groups.iter().find(|g| g.group_no == no))
             .and_then(|g| g.rest_secs)
-            .or(found.rest_secs)
+            .or(found.rest_secs);
+        match stored {
+            None => Some(DEFAULT_REST_SECS),
+            Some(0) => None,
+            Some(secs) => Some(secs),
+        }
     }
 
     /// Point the position at a set, to do it next. A done set is refused and
@@ -979,4 +1184,135 @@ pub(crate) fn prepared_from(source: &StrengthSession, id: String, now: i64) -> S
     };
     session.settle_position();
     session
+}
+
+#[cfg(test)]
+mod merged_lift_tests {
+    use super::*;
+
+    const A: (u16, u16) = (0, 1);
+    const B: (u16, u16) = (23, 2);
+    const C: (u16, u16) = (28, 3);
+
+    fn active(order: u32, lift: (u16, u16)) -> FitExerciseSet {
+        FitExerciseSet {
+            set_order: order,
+            exercise_category: lift.0,
+            exercise_name: Some(lift.1),
+            set_type: crate::fit::STORED_ACTIVE,
+            repetitions: Some(8),
+            weight_kg: Some(20.0),
+            duration_secs: None,
+            start_time: None,
+            corrected_from: None,
+        }
+    }
+
+    fn rest(order: u32, secs: f64) -> FitExerciseSet {
+        FitExerciseSet {
+            set_type: crate::fit::STORED_REST,
+            repetitions: None,
+            weight_kg: None,
+            duration_secs: Some(secs),
+            ..active(order, A)
+        }
+    }
+
+    fn lay_out(lifts: &[(u16, u16)], rest_secs: Option<f64>) -> Vec<FitExerciseSet> {
+        let mut rows = Vec::new();
+        for (i, lift) in lifts.iter().enumerate() {
+            if i > 0
+                && let Some(secs) = rest_secs
+            {
+                rows.push(rest(rows.len() as u32, secs));
+            }
+            rows.push(active(rows.len() as u32, *lift));
+        }
+        rows
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn an_inferred_rest_rounds_to_fifteen_seconds_and_stays_between_fifteen_and_three_hundred() {
+        assert_eq!(inferred_rest(&[]), None);
+        assert_eq!(inferred_rest(&[22.0]), Some(15));
+        assert_eq!(inferred_rest(&[22.5]), Some(30));
+        assert_eq!(inferred_rest(&[7.4]), Some(15));
+        assert_eq!(inferred_rest(&[0.0]), Some(15));
+        assert_eq!(inferred_rest(&[1000.0]), Some(300));
+        assert_eq!(inferred_rest(&[120.0, 120.0, 95.0]), Some(120));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_group_takes_its_rest_from_the_changeover_back_to_its_first_member() {
+        let mut rows = Vec::new();
+        for (i, (lift, rest_after)) in [(A, 5.0), (B, 60.0), (A, 5.0), (B, 80.0)]
+            .iter()
+            .enumerate()
+        {
+            rows.push(active(rows.len() as u32, *lift));
+            if i < 3 {
+                rows.push(rest(rows.len() as u32, *rest_after));
+            }
+        }
+        let (exercises, groups) = merged_lifts(&rows);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].rest_secs, Some(60));
+        assert!(exercises.iter().all(|e| e.rest_secs.is_none()));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_lift_with_one_set_takes_the_rest_after_it() {
+        let (exercises, _) = merged_lifts(&lay_out(&[A, B], Some(100.0)));
+        assert_eq!(exercises[0].rest_secs, Some(105));
+        assert_eq!(exercises[1].rest_secs, None);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn alternating_lifts_with_long_rests_stay_ungrouped() {
+        let (exercises, groups) = merged_lifts(&lay_out(&[A, B, A, B], Some(90.0)));
+        assert_eq!(exercises.len(), 2);
+        assert_eq!(exercises[0].sets.len(), 2);
+        assert!(exercises.iter().all(|e| e.group_no.is_none()));
+        assert!(groups.is_empty());
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn alternating_lifts_with_no_rest_rows_or_times_stay_ungrouped() {
+        let (exercises, groups) = merged_lifts(&lay_out(&[A, B, A], None));
+        assert_eq!(exercises.len(), 2);
+        assert!(exercises.iter().all(|e| e.group_no.is_none()));
+        assert!(groups.is_empty());
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_gap_between_set_times_stands_in_for_a_missing_rest_row() {
+        let mut rows = lay_out(&[A, B, A, B], None);
+        for (i, row) in rows.iter_mut().enumerate() {
+            row.start_time = Some(1_000 + 20 * i as i64);
+            row.duration_secs = Some(10.0);
+        }
+        assert_eq!(rest_between(&rows, 0, 1), Some(10.0));
+        let (exercises, groups) = merged_lifts(&rows);
+        assert_eq!(groups.len(), 1);
+        assert!(exercises.iter().all(|e| e.group_no.is_some()));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn three_lifts_chained_by_short_changeovers_form_one_group() {
+        let (exercises, groups) = merged_lifts(&lay_out(&[A, B, A, B, C, B, C], Some(5.0)));
+        assert_eq!(exercises.len(), 3);
+        assert_eq!(groups.len(), 1);
+        assert!(
+            exercises
+                .iter()
+                .all(|e| e.group_no == Some(groups[0].group_no))
+        );
+    }
 }

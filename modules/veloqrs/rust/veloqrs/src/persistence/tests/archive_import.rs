@@ -499,13 +499,11 @@ fn phone_recording(id: &str, status: &str, fit_path: &str) -> FfiRecordingEntry 
         retry_count: 0,
         last_attempt_at: None,
         last_error: None,
-        intervals_activity_id: None,
         engine_activity_id: Some(format!("local-recording-{id}")),
-        engine_reconciled: false,
         athlete_id: Some("athlete-1".to_string()),
         notes: None,
         rpe: None,
-        rpe_sent: false,
+        uploads: Vec::new(),
     }
 }
 
@@ -702,5 +700,182 @@ fn an_encrypted_export_carries_the_recorded_sessions_beside_the_record_and_resto
             ("lift".to_string(), "finished".to_string(), 2),
             ("plan".to_string(), "saved".to_string(), 0),
         ]
+    );
+}
+
+/// The library-wide mirror tables an export carries apart from any ride, each
+/// with the condition naming the rows compared.
+const LIBRARY_WIDE: [(&str, &str); 5] = [
+    ("sport_settings", "1 = 1"),
+    ("calendar_event_bodies", "1 = 1"),
+    ("curve_bodies", "1 = 1"),
+    ("pace_history", "1 = 1"),
+    // A held ride's census row travels in its pack and is written there.
+    ("activity_census", "intervals_id = 'i-4242'"),
+];
+
+/// Rows for each library-wide mirror table, with a fractional real, a NULL and
+/// an empty string wherever the table's columns take one.
+fn seed_library_wide(db: &Connection) {
+    db.execute_batch(
+        "INSERT INTO sport_settings (id, data, updated_at)
+             VALUES ('current', '{\"ftp\":251.5,\"lthr\":null,\"note\":\"\"}', 1700000000);
+         INSERT INTO calendar_event_bodies (event_id, date, raw, updated_at)
+             VALUES ('ev-1', 1700000000, '{\"name\":\"Tempo\",\"load\":61.5}', NULL),
+                    ('ev-2', 1700086400, '', 1700000123.25);
+         INSERT INTO curve_bodies (kind, sport, days, gap, raw, updated_at)
+             VALUES ('power', 'Ride', 42, 0, '{\"watts\":[401.5]}', NULL),
+                    ('pace', 'Run', 42, 1, '', 1700000456.75);
+         INSERT INTO pace_history (date, sport_type, critical_speed, d_prime, r2)
+             VALUES (19700, 'Run', 4.123456789, NULL, 0.30000000000000004),
+                    (19701, '', 1.25, 180.5, NULL);
+         INSERT INTO activity_census
+             (athlete_id, intervals_id, start_date_local, created, icu_sync_date,
+              census_at, fetched_sync_date, has_latlng, has_series, track_refusal)
+             VALUES ('i-athlete', 'i-4242', '2026-02-01T07:00:00', NULL, '',
+                     '2026-02-02 08:00:00', NULL, 1, 0, '');",
+    )
+    .unwrap();
+}
+
+/// Every row of `table` meeting `condition`, as SQLite stored it, in order.
+fn stored_rows(db: &Connection, table: &str, condition: &str) -> Vec<Vec<rusqlite::types::Value>> {
+    let width = crate::persistence::sql::column_names(db, table)
+        .unwrap()
+        .len();
+    let order: Vec<String> = (1..=width).map(|n| n.to_string()).collect();
+    let mut statement = db
+        .prepare(&format!(
+            "SELECT * FROM {table} WHERE {condition} ORDER BY {}",
+            order.join(", ")
+        ))
+        .unwrap();
+    statement
+        .query_map([], |r| {
+            (0..width)
+                .map(|i| r.get::<_, rusqlite::types::Value>(i))
+                .collect()
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+fn assert_library_wide_restored(source: &PersistentEngine, target: &PersistentEngine) {
+    for (table, condition) in LIBRARY_WIDE {
+        let held = stored_rows(&source.db, table, condition);
+        assert!(!held.is_empty(), "{table} is seeded");
+        assert_eq!(stored_rows(&target.db, table, condition), held, "{table}");
+    }
+}
+
+/// Scenario: a library holds intervals.icu's zones, planned workouts, power
+/// and pace curves, the pace model and the census of a ride it never stored.
+/// Expected behaviour: the open export restores each of those tables row for
+/// row on a fresh engine, a float, a NULL and an empty string as they were.
+#[test]
+fn a_decrypted_export_restores_the_library_wide_mirror_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = seeded();
+    seed_library_wide(&source.db);
+    let path = export(&source, dir.path(), "all.zip", all());
+    let mut target = fresh();
+
+    import(&mut target, &path, ArchiveKey::None);
+
+    assert_library_wide_restored(&source, &target);
+}
+
+/// Scenario: as the open export, sealed.
+/// Expected behaviour: the library-wide rows travel in the sealed objects and
+/// come back row for row.
+#[test]
+fn an_encrypted_export_restores_the_library_wide_mirror_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = seeded();
+    seed_library_wide(&source.db);
+    let path = export_sealed(&source, dir.path(), "all.sealed.zip", None, &sealing());
+    let mut target = fresh();
+
+    import(
+        &mut target,
+        &path,
+        ArchiveKey::Secret(RECOVERY_KEY.as_bytes()),
+    );
+
+    assert_library_wide_restored(&source, &target);
+}
+
+/// Scenario: a library-wide row the library already holds under the same key
+/// differs from the one an export carries.
+/// Expected behaviour: the library's own row stands, and the rows it lacks are
+/// placed beside it.
+#[test]
+fn an_import_leaves_a_library_wide_row_the_library_already_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = seeded();
+    seed_library_wide(&source.db);
+    let path = export(&source, dir.path(), "all.zip", all());
+    let mut target = fresh();
+    target
+        .db
+        .execute(
+            "INSERT INTO calendar_event_bodies (event_id, date, raw) VALUES ('ev-1', 1700000000, 'newer')",
+            [],
+        )
+        .unwrap();
+
+    import(&mut target, &path, ArchiveKey::None);
+
+    let raws: Vec<(String, String)> = target
+        .db
+        .prepare("SELECT event_id, raw FROM calendar_event_bodies ORDER BY event_id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(
+        raws,
+        [
+            ("ev-1".to_string(), "newer".to_string()),
+            ("ev-2".to_string(), String::new())
+        ]
+    );
+}
+
+/// Scenario: an open export is edited by hand to carry a table file for the
+/// linked browsers and one for a record table.
+/// Expected behaviour: the import writes neither: only the library-wide mirror
+/// tables of the activity scope are read from table files.
+#[test]
+fn a_table_file_for_a_table_no_export_writes_restores_no_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = export(&seeded(), dir.path(), "all.zip", all());
+    let mut entries = entries_of(&path);
+    entries.push((
+        "tables/linked_devices.jsonl".to_string(),
+        br#"{"id":7,"fingerprint":"12:34:56","name":"Planted","created_at":1}"#.to_vec(),
+    ));
+    entries.push((
+        "tables/route_names.jsonl".to_string(),
+        br#"{"route_id":"planted-route","custom_name":"Planted"}"#.to_vec(),
+    ));
+    let borrowed: Vec<(&str, &[u8])> = entries
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+        .collect();
+    let edited = zip_of(dir.path(), "edited.zip", &borrowed);
+    let mut target = fresh();
+
+    import(&mut target, &edited, ArchiveKey::None);
+
+    assert_eq!(count(&target.db, "SELECT COUNT(*) FROM linked_devices"), 0);
+    assert_eq!(
+        count(
+            &target.db,
+            "SELECT COUNT(*) FROM route_names WHERE route_id = 'planted-route'"
+        ),
+        0
     );
 }

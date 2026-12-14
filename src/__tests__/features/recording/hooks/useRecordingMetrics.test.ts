@@ -270,19 +270,21 @@ describe('useRecordingMetrics', () => {
   // -------------------------------------------------------------------------
 
   it('estimates calories per activity-type MET over elapsed hours', async () => {
-    // calories = elapsed_hours * 70 kg * MET. MET resolves by substring match on
-    // activityType: cycling 8, running 10, walking/hiking 4, swimming 7, default 6.
-    // Aliases (VirtualRide, Treadmill, ...) hit the same MET via getMet substrings.
+    // calories = elapsed_hours * 70 kg * MET. MET resolves by the engine's sport family:
+    // cycling 8, running 10, walking 4, swimming 7, any other sport 6.
     const cases: { type: string; seconds: number; expected: number }[] = [
       { type: 'Ride', seconds: 3600, expected: 560 },
       { type: 'VirtualRide', seconds: 3600, expected: 560 },
       { type: 'MountainBikeRide', seconds: 3600, expected: 560 },
-      { type: 'Cycling', seconds: 3600, expected: 560 },
+      { type: 'Cyclocross', seconds: 3600, expected: 560 },
+      { type: 'Handcycle', seconds: 3600, expected: 560 },
+      { type: 'Velomobile', seconds: 3600, expected: 560 },
       { type: 'Run', seconds: 3600, expected: 700 },
       { type: 'Treadmill', seconds: 3600, expected: 700 },
       { type: 'Run', seconds: 1800, expected: 350 },
       { type: 'Hike', seconds: 7200, expected: 560 },
       { type: 'Swim', seconds: 3600, expected: 490 },
+      { type: 'OpenWaterSwim', seconds: 3600, expected: 490 },
       { type: 'Other', seconds: 3600, expected: 420 },
     ];
 
@@ -809,6 +811,9 @@ describe("useRecordingMetrics reads the store's running totals", () => {
     const kcalFor = async (profile: Partial<Athlete>) => {
       mockProfile = { id: 'a1', name: 'Test Rider', weightKg: 60, sex: 'M', ...profile };
       setStoreState({
+        status: 'recording',
+        startTime: Date.now() - 39_000,
+        pausedDuration: 0,
         activityType: 'Ride',
         streams: makeStreams({
           time: heartrate.map((_, i) => i),

@@ -1,9 +1,11 @@
+import { parseDay } from './localDay';
+
 /**
  * intervals.icu sends `start_date_local` as a zoneless local wall clock, so no
  * true instant can be recovered from it. Both writers of `activity_metrics.date`
  * stamp those components as UTC, which keeps the athlete's calendar intact
  * wherever the device happens to be. Mirrors `start_date_to_timestamp` in
- * `objects/sync.rs`.
+ * `net/sync/mod.rs`.
  */
 const WALL_CLOCK = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/;
 
@@ -25,12 +27,9 @@ export function startDateLocalToEpochSeconds(
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
 }
 
-const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
-
 function dayParts(day: string): [number, number, number] | null {
-  const m = CALENDAR_DAY.exec(day);
-  if (!m) return null;
-  return [Number(m[1]), Number(m[2]) - 1, Number(m[3])];
+  const parsed = parseDay(day);
+  return parsed ? [parsed.year, parsed.month - 1, parsed.day] : null;
 }
 
 /**

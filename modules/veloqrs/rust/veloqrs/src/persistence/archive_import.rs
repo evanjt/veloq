@@ -8,8 +8,8 @@
 //! - an entry ending `.sealed`: an encrypted library export, the objects a backup
 //!   carrier holds. The record is the entry whose container says it is one, and
 //!   the rest are packs, the manifest that lists them, the activity object and
-//!   the wellness object. The activity object's rows are restored with the
-//!   record, after its own.
+//!   the wellness object. The activity object's record rows are restored with
+//!   the record, after its own.
 //! - a lone `record.json`, or a sealed container: a record backup.
 //! - anything else: recordings, left to the file import.
 //!
@@ -22,6 +22,12 @@
 //! or from the table files of the wellness scope in a decrypted one, once the
 //! rides are stored. The days they hold are resolved after the rides' own
 //! figures are derived.
+//!
+//! The library-wide mirror rows of the activity scope (the planned workouts,
+//! the curves, the pace model and the census) come back the same way, from the
+//! activity object or from their table files, each row the library already
+//! holds kept. Which table files are read is the declaration's, never a name
+//! the archive lists, so a hand-edited file for any other table writes nothing.
 
 use std::fs::File;
 use std::io::Read;
@@ -35,6 +41,7 @@ use super::record_backup::{
 use super::seal::activity::read_activity;
 use super::seal::pack::{ENTRY_LIMIT, EntryKind, PackRide, RideEntry, check_key, read_manifest};
 use super::seal::pack_restore::{PackImport, store_pack, store_ride};
+use super::seal::table_rows::{library_activity_tables, place_library_rows};
 use super::seal::wellness::{Cell, TableRows, place_wellness, resolve_restored, restore_wellness};
 use super::seal::{Kind, PlatformKey, Sealing, header};
 use super::tables::{BackupScope, scope_rows_of};
@@ -216,6 +223,9 @@ pub(crate) struct Prepared {
     /// The record, for every form but [`ArchiveForm::Files`]. For an encrypted
     /// export it carries the data key that opens the packs.
     pub record: Option<OpenedRecord>,
+    /// The library-wide mirror rows of an encrypted export's activity object,
+    /// placed once the rides are stored.
+    pub library_rows: Vec<TableRows>,
 }
 
 /// Read what the archive at `path` is and open its record with `key`.
@@ -227,9 +237,14 @@ pub(crate) struct Prepared {
 pub(crate) fn prepare(path: &Path, key: ArchiveKey<'_>) -> Result<Prepared, String> {
     let form = archive_form(path);
     if form == ArchiveForm::Files {
-        return Ok(Prepared { form, record: None });
+        return Ok(Prepared {
+            form,
+            record: None,
+            library_rows: Vec::new(),
+        });
     }
     let text = path.to_str().ok_or("The file's path is not readable")?;
+    let mut library_rows = Vec::new();
     let mut record = match key {
         ArchiveKey::None => read_record_file(text, None),
         ArchiveKey::Secret(secret) => read_record_file(text, Some(secret)),
@@ -237,8 +252,9 @@ pub(crate) fn prepare(path: &Path, key: ArchiveKey<'_>) -> Result<Prepared, Stri
     }?;
     if form == ArchiveForm::Encrypted
         && let Some(sealing) = &record.sealing
-        && let Some(activity) = sealed_activity(path, sealing)?
+        && let Some(mut activity) = sealed_activity(path, sealing)?
     {
+        library_rows = std::mem::take(&mut activity.library_rows);
         // The recorded sessions are placed after the record they go with.
         record.payload.entries.extend(activity.entries);
         record.payload.upstream_ids.extend(activity.upstream_ids);
@@ -247,6 +263,7 @@ pub(crate) fn prepare(path: &Path, key: ArchiveKey<'_>) -> Result<Prepared, Stri
     Ok(Prepared {
         form,
         record: Some(record),
+        library_rows,
     })
 }
 
@@ -432,22 +449,28 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
             (Err(_), _) => done.refused += 1,
         }
     }
-    place_wellness(conn, &wellness_table_files(archive)?)?;
-    Ok(done)
-}
-
-/// The rows of each wellness-scope table a decrypted export holds as a table
-/// file, `tables/<name>.jsonl` with its blob columns in `tables/<name>.bin`.
-fn wellness_table_files<R: std::io::Read + std::io::Seek>(
-    archive: &mut zip::ZipArchive<R>,
-) -> Result<Vec<TableRows>, String> {
-    let mut tables = Vec::new();
-    let mut names: Vec<&str> = scope_rows_of(BackupScope::Wellness)
+    let mut wellness: Vec<&str> = scope_rows_of(BackupScope::Wellness)
         .into_iter()
         .map(|(name, _, _)| name)
         .collect();
-    names.dedup();
-    for name in names {
+    wellness.dedup();
+    place_wellness(conn, &table_files(archive, &wellness)?)?;
+    let library: Vec<&str> = library_activity_tables(conn)?
+        .into_iter()
+        .map(|(name, _, _)| name)
+        .collect();
+    place_library_rows(conn, &table_files(archive, &library)?)?;
+    Ok(done)
+}
+
+/// The rows of each of `names` a decrypted export holds as a table file,
+/// `tables/<name>.jsonl` with its blob columns in `tables/<name>.bin`.
+fn table_files<R: std::io::Read + std::io::Seek>(
+    archive: &mut zip::ZipArchive<R>,
+    names: &[&str],
+) -> Result<Vec<TableRows>, String> {
+    let mut tables = Vec::new();
+    for &name in names {
         let Some(lines) = read_entry(archive, &format!("tables/{name}.jsonl"), ENTRY_LIMIT)? else {
             continue;
         };
@@ -524,6 +547,7 @@ fn import_encrypted<R: std::io::Read + std::io::Seek>(
     conn: &Connection,
     archive: &mut zip::ZipArchive<R>,
     sealing: &Sealing,
+    library_rows: &[TableRows],
 ) -> Result<RideImport, String> {
     let entries = sealed_entries(archive);
     let mut expected: Vec<(String, u32)> = Vec::new();
@@ -568,6 +592,7 @@ fn import_encrypted<R: std::io::Read + std::io::Seek>(
             done.refused += rides;
         }
     }
+    place_library_rows(conn, library_rows)?;
     Ok(done)
 }
 
@@ -595,7 +620,7 @@ pub(crate) fn import_rides(
                 .as_ref()
                 .and_then(|record| record.sealing.as_ref())
                 .ok_or("The sealed record holds no key for the packs")?;
-            import_encrypted(conn, &mut open()?, sealing)
+            import_encrypted(conn, &mut open()?, sealing, &prepared.library_rows)
         }
     }?;
     // An interrupted import that stored nothing this time may have left bodies

@@ -1,5 +1,5 @@
 use super::*;
-use crate::objects::init::{FfiInitOutcome, record_init_outcome, record_storage_shortfall};
+use crate::persistence::init::{FfiInitOutcome, record_init_outcome, record_storage_shortfall};
 use crate::poison::Recover;
 use log::info;
 
@@ -67,7 +67,7 @@ fn install_panic_hook(db_path: &str) {
 }
 
 /// How the last init in this process ended, for the banner to translate.
-pub use crate::objects::init::last_init_outcome;
+pub use crate::persistence::init::last_init_outcome;
 
 /// Initialise the persistent engine with a database path.
 /// Called by VeloqEngine::create() - not exported via FFI directly.

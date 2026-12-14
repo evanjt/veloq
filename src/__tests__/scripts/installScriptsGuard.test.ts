@@ -5,10 +5,11 @@
  * its own install, in a tree whose `node_modules` links each entry into another
  * checkout, and in a tree with no install at all.
  */
-import { spawnSync } from 'child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+
+import { runScript } from '../__shared__/scriptFixture';
 
 const root = join(__dirname, '../../..');
 const guard = join(root, 'scripts', 'check-install-scripts.mjs');
@@ -74,10 +75,12 @@ function runGuard(cwd: string) {
       },
     ])
   );
-  return spawnSync(
-    process.execPath,
-    [join(root, 'scripts', 'run-guards.mjs'), '--set', 'commit', '--guards', guards],
-    { cwd, encoding: 'utf8' }
+  return runScript(
+    join(root, 'scripts', 'run-guards.mjs'),
+    ['--set', 'commit', '--guards', guards],
+    {
+      cwd,
+    }
   );
 }
 

@@ -19,11 +19,13 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::form::{FORM_ZONE_BOUNDS, form_zone};
+use crate::strength::weight::{self as strength_weight, WeightUnit};
 use crate::{
     FfiWidgetSnapshotData, GpsPoint, WidgetLatestComparison, WidgetRouteStanding,
     WidgetWellnessSummary,
 };
 
+mod format;
 #[cfg(test)]
 mod tests;
 
@@ -59,19 +61,12 @@ const IMPACT_MAX_AGE_DAYS: f64 = 2.0;
 /// What a metric prints where the athlete has no reading, so a native never draws a zero.
 const TEXT_NONE: &str = "-";
 
-pub use crate::clock::{Clock, summary_period_bounds, week_bounds};
-pub(crate) use crate::clock::{SECONDS_PER_DAY, trailing_days_bounds, week_start_seconds};
-pub use crate::sport::reads_as_pace;
-pub(crate) use crate::units::{
-    KM_TO_MI, MAX_DURATION_SECONDS, MAX_PACE_SECONDS, YARDS_100_IN_METRES, js_round,
-    pace_unit_metres,
-};
-pub use crate::units::{
-    format_duration, format_pace_compact, format_sport_pace, format_swim_pace, pace_seconds,
-    sport_pace_parts, sport_pace_text,
+use crate::clock::{Clock, SECONDS_PER_DAY, trailing_days_bounds, week_bounds};
+use crate::units::{format_duration, format_pace_compact, format_swim_pace, js_round};
+use format::{
+    duration_human, fixed1, format_distance, number_text, plural_category, relative_date_label,
 };
 
-const KG_TO_LB: f64 = 2.20462;
 const M_TO_FT: f64 = 3.28084;
 
 // ============================================================================
@@ -891,14 +886,15 @@ fn from_glyph(glyph: Option<&str>, judged: bool) -> (&'static str, &'static str)
     }
 }
 
-/// The same judgement for a move the engine does not judge, off the shared
-/// polarity and deadband table. An improvement draws up and a decline down.
+/// The same judgement for a move the engine does not judge, taken from the shared trend
+/// table's glyph so the boundary and the tolerance are the app's. An improvement draws up
+/// and a decline down.
 fn judge(
     metric: &str,
     current: Option<f64>,
     baseline: Option<f64>,
 ) -> (&'static str, &'static str) {
-    let Some(m) = crate::trend_table::metric(metric) else {
+    let Some(m) = crate::stats::trend_table::metric(metric) else {
         return FLAT;
     };
     let (Some(current), Some(baseline)) = (current, baseline) else {
@@ -907,17 +903,10 @@ fn judge(
     if !current.is_finite() || !baseline.is_finite() {
         return FLAT;
     }
-    let delta = current - baseline;
-    if delta.abs() < m.deadband {
-        return FLAT;
-    }
-    let up = delta > 0.0;
-    match m.polarity {
-        crate::trend_table::Polarity::None => (if up { "up" } else { "down" }, "moved"),
-        crate::trend_table::Polarity::Higher if up => ("up", "improved"),
-        crate::trend_table::Polarity::Lower if !up => ("up", "improved"),
-        _ => ("down", "declined"),
-    }
+    from_glyph(
+        crate::stats::trend_table::glyph(metric, Some(current), Some(baseline)).as_deref(),
+        m.polarity != crate::stats::trend_table::Polarity::None,
+    )
 }
 
 fn metric(value: f64, (trend_dir, verdict): (&'static str, &'static str)) -> MetricValue {
@@ -954,7 +943,7 @@ fn fatigue_metric(
     if previous.is_none() {
         return metric(finite(v), FLAT);
     }
-    let arrow = if crate::claim::holds(basis) {
+    let arrow = if crate::stats::claim::holds(basis) {
         judge("fatigue", value, previous)
     } else {
         FLAT
@@ -1279,11 +1268,12 @@ fn summary_entry(
 
 /// Kilograms in the athlete's unit, and the unit's label.
 fn display_weight(kg: f64, is_metric: bool) -> (f64, &'static str) {
-    if is_metric {
-        (kg, "kg")
+    let unit = if is_metric {
+        WeightUnit::Kilogram
     } else {
-        (kg * KG_TO_LB, "lbs")
-    }
+        WeightUnit::Pound
+    };
+    (strength_weight::weight_in_unit(kg, unit), unit.symbol())
 }
 
 /// Weight to one decimal at most, a space before the unit.
@@ -1291,47 +1281,6 @@ fn weight_text(kg: f64, ctx: &FfiWidgetContext) -> String {
     let (value, unit) = display_weight(kg, ctx.is_metric);
     let rounded = js_round(value * 10.0) / 10.0;
     format!("{} {unit}", number_text(&rounded.to_string(), ctx))
-}
-
-/// A number already written with a point and no grouping, rewritten with the
-/// locale's decimal separator and grouped as the locale groups it.
-fn number_text(ascii: &str, ctx: &FfiWidgetContext) -> String {
-    let words = &ctx.numbers;
-    let (sign, unsigned) = match ascii.strip_prefix('-') {
-        Some(rest) => ("-", rest),
-        None => ("", ascii),
-    };
-    let (whole, fraction) = match unsigned.split_once('.') {
-        Some((whole, fraction)) => (whole, Some(fraction)),
-        None => (unsigned, None),
-    };
-    let minimum = words.minimum_grouping_digits.max(1) as usize;
-    let grouped = if words.group.is_empty()
-        || !whole.bytes().all(|b| b.is_ascii_digit())
-        || whole.len() < 3 + minimum
-    {
-        whole.to_string()
-    } else {
-        let mut out = String::new();
-        for (i, digit) in whole.chars().enumerate() {
-            if i > 0 && (whole.len() - i) % 3 == 0 {
-                out.push_str(&words.group);
-            }
-            out.push(digit);
-        }
-        out
-    };
-    match fraction {
-        Some(fraction) => {
-            let decimal = if words.decimal.is_empty() {
-                "."
-            } else {
-                &words.decimal
-            };
-            format!("{sign}{grouped}{decimal}{fraction}")
-        }
-        None => format!("{sign}{grouped}"),
-    }
 }
 
 fn int_text(v: f64) -> String {
@@ -1613,7 +1562,7 @@ fn strength_window(
         .take(STRENGTH_TOP_MAX)
         .map(|m| StrengthTopMuscle {
             slug: m.slug.clone(),
-            name: phrase(ctx, &crate::notifications::muscle_name_key(&m.slug))
+            name: phrase(ctx, &crate::strength::muscles::muscle_name_key(&m.slug))
                 .unwrap_or_else(|| m.slug.clone()),
             sets_text: sets_text(m.weighted_sets, ctx),
             volume_text: volume_text(m.volume_kg, ctx),
@@ -1714,53 +1663,6 @@ fn volume_text(kg: f64, ctx: &FfiWidgetContext) -> Option<String> {
     (rounded > 0.0).then(|| format!("{} {unit}", number_text(&(rounded as i64).to_string(), ctx)))
 }
 
-/// The CLDR cardinal category the app's translator picks for `count` in
-/// `locale`'s language, for the languages the app ships and counts below a
-/// million, where the only rules that differ are these. The operands are the
-/// integer part and whether a decimal is shown, as `set_count` writes it.
-fn plural_category(locale: &str, count: f64) -> &'static str {
-    let language = locale.split(['-', '_']).next().unwrap_or("");
-    let whole = count.fract() == 0.0;
-    let i = count.trunc().abs() as u64;
-    match language {
-        "ja" | "zh" => "other",
-        // One for anything under two: 0, 1 and 1.5.
-        "fr" | "pt" => {
-            if i <= 1 {
-                "one"
-            } else {
-                "other"
-            }
-        }
-        // One for 1, and for a fraction whose integer part is 0 or 1.
-        "da" => {
-            if count == 1.0 || (!whole && i <= 1) {
-                "one"
-            } else {
-                "other"
-            }
-        }
-        "pl" => {
-            if !whole {
-                "other"
-            } else if i == 1 {
-                "one"
-            } else if (2..=4).contains(&(i % 10)) && !(12..=14).contains(&(i % 100)) {
-                "few"
-            } else {
-                "many"
-            }
-        }
-        _ => {
-            if whole && i == 1 {
-                "one"
-            } else {
-                "other"
-            }
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Latest activity and its impact
 // ---------------------------------------------------------------------------
@@ -1845,36 +1747,6 @@ fn phrase(ctx: &FfiWidgetContext, key: &str) -> Option<String> {
         .get(key)
         .filter(|text| !text.is_empty() && text.as_str() != key)
         .cloned()
-}
-
-/// A week's time in the units the app passes: "45 s", "30 min", "1 h 30 min",
-/// seconds dropped once there is a whole minute, as they are once there are
-/// hours. A unit the context lacks is written with its SI symbol.
-fn duration_human(ctx: &FfiWidgetContext, seconds: f64) -> String {
-    let total = if seconds.is_finite() && seconds > 0.0 {
-        seconds.min(MAX_DURATION_SECONDS).round() as u64
-    } else {
-        0
-    };
-    if total < 60 {
-        return fill(ctx, "units.secondsValue", &[("value", total.to_string())])
-            .unwrap_or_else(|| format!("{total} s"));
-    }
-    let minutes = total / 60;
-    if minutes < 60 {
-        return fill(ctx, "units.minutesValue", &[("value", minutes.to_string())])
-            .unwrap_or_else(|| format!("{minutes} min"));
-    }
-    let (hours, minutes) = (minutes / 60, minutes % 60);
-    if minutes == 0 {
-        return fill(ctx, "units.hoursValue", &[("value", hours.to_string())])
-            .unwrap_or_else(|| format!("{hours} h"));
-    }
-    let slots = [
-        ("hours", hours.to_string()),
-        ("minutes", minutes.to_string()),
-    ];
-    fill(ctx, "units.hoursMinutes", &slots).unwrap_or_else(|| format!("{hours} h {minutes} min"))
 }
 
 /// A phrase with its `{{name}}` slots filled.
@@ -2163,72 +2035,6 @@ fn compose_impact(
 // ---------------------------------------------------------------------------
 // Formatting
 // ---------------------------------------------------------------------------
-
-/// `toFixed(1)`: an exact tie rounds away from zero, where Rust's own
-/// formatting rounds it to even and would print 1.25 km as "1.2 km".
-fn fixed1(v: f64) -> String {
-    let quarter = v * 4.0;
-    if quarter.fract() == 0.0 && (quarter as i64) % 2 != 0 {
-        return format!("{:.1}", v + 0.05 * v.signum());
-    }
-    format!("{v:.1}")
-}
-
-/// "500 m" and "1.5 km", or "800 ft" and "0.9 mi".
-pub fn format_distance(meters: f64, ctx: &FfiWidgetContext) -> String {
-    let is_metric = ctx.is_metric;
-    if !meters.is_finite() || meters < 0.0 {
-        return if is_metric { "0 m" } else { "0 ft" }.to_string();
-    }
-    if is_metric {
-        if meters < 1000.0 {
-            return format!("{} m", number_text(&int_text(meters), ctx));
-        }
-        return format!("{} km", number_text(&fixed1(meters / 1000.0), ctx));
-    }
-    let miles = meters / 1000.0 * KM_TO_MI;
-    if miles < 0.25 {
-        return format!("{} ft", number_text(&int_text(meters * M_TO_FT), ctx));
-    }
-    format!("{} mi", number_text(&fixed1(miles), ctx))
-}
-
-/// "Today", "Yesterday", a weekday within the week, then a short date, with
-/// the year once it is not this one. Calendar days on the wall clock, so a ride
-/// yesterday at 4 pm reads as yesterday at 8 am today.
-fn relative_date_label(wall_seconds: f64, clock: Clock, ctx: &FfiWidgetContext) -> String {
-    if !wall_seconds.is_finite() || wall_seconds <= 0.0 {
-        return String::new();
-    }
-    let Some(date) = chrono::DateTime::from_timestamp(wall_seconds as i64, 0) else {
-        return String::new();
-    };
-    let Some(now) = chrono::DateTime::from_timestamp(clock.now_wall_seconds, 0) else {
-        return String::new();
-    };
-    let (date, now) = (date.date_naive(), now.date_naive());
-    let diff = (now - date).num_days();
-    use chrono::Datelike;
-    if diff == 0 {
-        return translate(ctx, "time.today").to_string();
-    }
-    if diff == 1 {
-        return translate(ctx, "time.yesterday").to_string();
-    }
-    if diff < 7 {
-        let weekday = date.weekday().num_days_from_sunday() as usize;
-        if let Some(name) = ctx.dates.weekdays.get(weekday) {
-            return name.clone();
-        }
-        return date.format("%Y-%m-%d").to_string();
-    }
-    let pattern = if date.year() == now.year() {
-        &ctx.dates.month_day
-    } else {
-        &ctx.dates.month_day_year
-    };
-    write_date(pattern, date).unwrap_or_else(|| date.format("%Y-%m-%d").to_string())
-}
 
 /// A date in the locale's own order, or none when the pattern is not one this can write.
 fn write_date(pattern: &DatePattern, date: chrono::NaiveDate) -> Option<String> {

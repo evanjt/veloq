@@ -482,14 +482,11 @@ impl PersistentEngine {
         pooled::interval_body(&self.db, activity_id)
     }
 
-    /// Every activity in the library with no interval body, newest first, except a
-    /// key minted here, a recording or an import, that no upload has given a
-    /// server id: upstream has no such activity to ask for.
+    /// Every activity in the library with no interval body, newest first,
+    /// that a connected intervals.icu holder names: a ride no such holder
+    /// names has nothing upstream to ask for.
     ///
-    /// The predicate is `origin::intervals_upstream` over the id stored in
-    /// `ride_sources`. Demo rows are in, since that function names
-    /// them: demo mode holds no credential and never runs the sync that drains
-    /// this queue, so they cost nothing.
+    /// The predicate is `ride_sources::named_upstream_exists_sql`.
     ///
     /// The sync's prefetch queue, derived rather than stored: an id that was
     /// fetched has a row and leaves the queue, so a killed pass resumes by
@@ -499,10 +496,9 @@ impl PersistentEngine {
             "SELECT m.activity_id FROM activity_metrics m
              LEFT JOIN interval_bodies b ON b.activity_id = m.activity_id
              WHERE b.activity_id IS NULL
-               AND ((m.activity_id NOT LIKE 'local-%' AND m.activity_id NOT LIKE 'src-%')
-                    OR ",
-            crate::persistence::ride_sources::intervals_linked_sql!("m.activity_id"),
-            ")
+               AND ",
+            crate::persistence::ride_sources::named_upstream_exists_sql!("m.activity_id"),
+            "
              ORDER BY m.date DESC"
         ))?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
@@ -1691,8 +1687,7 @@ mod tests {
 
     /// Three anonymised bodies in the shape the server sends, nearly half their
     /// interval and group keys null.
-    const FETCHED_BODIES: &str =
-        include_str!("../../../../../../src/__tests__/__fixtures__/intervalBodies.json");
+    const FETCHED_BODIES: &str = include_str!("../../tests/fixtures/intervalBodies.json");
 
     /// The fields a lap row reads, where an absent key and a null one are both `None`.
     #[derive(serde::Deserialize, PartialEq, Debug)]
@@ -1810,6 +1805,7 @@ mod tests {
             .unwrap();
         engine.set_interval_body("fetched", "{}").unwrap();
 
+        crate::persistence::ride_sources::hold_stored_rides(&engine.db);
         assert_eq!(
             engine.activities_missing_interval_bodies().unwrap(),
             vec!["newer".to_string(), "older".to_string()],
@@ -1840,6 +1836,7 @@ mod tests {
         crate::persistence::ride_sources::link_intervals(&engine.db, "local-sent", "i500", 0)
             .unwrap();
 
+        crate::persistence::ride_sources::hold_stored_rides(&engine.db);
         assert_eq!(
             engine.activities_missing_interval_bodies().unwrap(),
             vec!["local-sent".to_string()]
@@ -1879,6 +1876,7 @@ mod tests {
         crate::persistence::ride_sources::link_intervals(&engine.db, "local-trackless", "i300", 0)
             .unwrap();
 
+        crate::persistence::ride_sources::hold_stored_rides(&engine.db);
         assert_eq!(
             engine.activities_missing_interval_bodies().unwrap(),
             vec![

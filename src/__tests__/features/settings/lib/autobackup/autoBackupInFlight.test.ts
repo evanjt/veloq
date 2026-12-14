@@ -4,17 +4,12 @@ import {
   onSyncComplete,
   onAppBackground,
   type BackupBackend,
-  answerBackupMovedNotice,
-  backupMovedNoticeDue,
   forgetBackupCarrier,
-  hasEarlierIcloudBackups,
-  pruneStaleDestinationStamps,
   getBackupFailures,
   getDestinationLastBackup,
   onBackupCarrierSignedIn,
   onBackupReconnect,
 } from '@/features/settings/lib/autobackup';
-import { launchSurfaces, type LaunchFacts } from '@/features/settings/lib/launchSurfaces';
 import { Platform } from 'react-native';
 import {
   backupFileName,
@@ -35,6 +30,11 @@ import {
   googleDriveBackend,
   signInToGoogleDrive,
 } from '@/features/settings/lib/autobackup/backends/googleDriveBackend';
+
+jest.mock('@/features/settings/lib/autobackup/backupScopes', () => ({
+  readBackupScopes: () => ({ activity: true, wellness: false }),
+  forgetBackupScopes: () => {},
+}));
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/veloqrsStub').withOverrides(
@@ -214,6 +214,7 @@ jest.mock('@/features/settings/lib/autobackup/backends/webdavBackend', () =>
           id: 'webdav',
           name: 'WebDAV',
           isRemote: true,
+          takes: () => true,
           isAvailable: async () => true,
           listBackups: async () => [],
           upload: async (path: string, entry: unknown) => {
@@ -437,6 +438,7 @@ const testBackend: BackupBackend = {
   id: 'test-inflight',
   name: 'Test In Flight',
   isRemote: false,
+  takes: () => true,
   isAvailable: async () => true,
   listBackups: async () => [],
   upload: () => upload(),
@@ -452,10 +454,6 @@ async function untilUploading(nth = 1) {
   }
   if (upload.mock.calls.length < nth) throw new Error(`upload ${nth} never started`);
 }
-
-const ICLOUD_STAMP = JSON.stringify({
-  icloud: { at: Date.parse('2026-11-20T06:30:00Z'), to: 'iCloud.com.veloq.app' },
-});
 
 const RECORD_URI = 'file:///docs/veloq-decisions.zip';
 
@@ -516,6 +514,10 @@ function installIosNative(): void {
       return { bookmark: 'Ym9va21hcmstMg==' };
     }
   );
+  mockNative.isFolderUbiquitous = jest.fn((_bookmark: string) => ({
+    ubiquitous: false,
+    bookmark: null,
+  }));
   mockNative.listBookmarkedFolder = jest.fn((_bookmark: string) => {
     if (!mockFolder.reachable) throw unavailable();
     return {
@@ -596,6 +598,7 @@ function mockUnsetCarrier(id: string) {
     id,
     name: id,
     isRemote: false,
+    takes: () => true,
     isAvailable: async () => false,
     listBackups: async () => [],
     upload: async () => '',
@@ -806,7 +809,7 @@ describe('autoBackupInFlight', () => {
     });
   });
 
-  describe('backupMovedNotice', () => {
+  describe('the iCloud Drive notice an earlier build answered', () => {
     beforeAll(() => {
       useVariant('@/features/settings/lib/autobackup/backends/carriers', 1);
       useVariant('@/shared/native/engine', 1);
@@ -818,121 +821,10 @@ describe('autoBackupInFlight', () => {
       useVariant('expo-file-system', 0);
     });
 
-    /**
-     * Scenario: an iPhone athlete whose automatic backups went to iCloud Drive
-     * until the carrier was removed, and who has not been told.
-     * Expected behaviour: the notice is due once, only to an athlete with auto-backup
-     * on, the iCloud switch not turned off and an iCloud stamp from a past run; an
-     * answer ends it, a wipe resets it, and opening the backup screen does not
-     * erase the stamp it depends on.
-     */
-
-    beforeEach(() => {
-      mockSettings.clear();
-      mockSettings.set('__auto_backup_enabled', '1');
-      mockSettings.set('__last_backup_by_destination', ICLOUD_STAMP);
-    });
-
-    describe('who is owed the notice', () => {
-      it('is due on iOS with auto-backup on, the switch unset and an iCloud stamp', () => {
-        expect(backupMovedNoticeDue('ios')).toBe(true);
-      });
-
-      it('is due when the switch was left explicitly on', () => {
-        mockSettings.set('__backup_icloud_enabled', '1');
-        expect(backupMovedNoticeDue('ios')).toBe(true);
-      });
-
-      it.each([
-        [
-          'the athlete turned iCloud Drive off',
-          () => mockSettings.set('__backup_icloud_enabled', '0'),
-        ],
-        ['no run wrote to iCloud', () => mockSettings.delete('__last_backup_by_destination')],
-        [
-          'only other destinations hold a stamp',
-          () =>
-            mockSettings.set(
-              '__last_backup_by_destination',
-              JSON.stringify({ device: { at: 1, to: 'device' } })
-            ),
-        ],
-        ['auto-backup is off', () => mockSettings.set('__auto_backup_enabled', '0')],
-        ['the notice was answered', () => mockSettings.set('__backup_icloud_notice_answered', '1')],
-      ])('is not due when %s', (_why, change) => {
-        change();
-        expect(backupMovedNoticeDue('ios')).toBe(false);
-      });
-
-      it('is never due on Android', () => {
-        expect(backupMovedNoticeDue('android')).toBe(false);
-      });
-
-      it('ends once answered, and stays ended on a second read', () => {
-        answerBackupMovedNotice();
-        expect(backupMovedNoticeDue('ios')).toBe(false);
-        expect(backupMovedNoticeDue('ios')).toBe(false);
-      });
-
-      it('is forgotten with the other backup settings, so a new athlete sees no card', () => {
-        answerBackupMovedNotice();
-        forgetBackupCarrier();
-        expect(mockSettings.has('__backup_icloud_notice_answered')).toBe(false);
-        expect(hasEarlierIcloudBackups()).toBe(false);
-        expect(backupMovedNoticeDue('ios')).toBe(false);
-      });
-    });
-
-    describe('the iCloud stamp', () => {
-      it('survives the prune the backup screen runs when it opens', () => {
-        pruneStaleDestinationStamps();
-        expect(hasEarlierIcloudBackups()).toBe(true);
-        expect(backupMovedNoticeDue('ios')).toBe(true);
-      });
-    });
-
-    describe('the ask it takes in a session', () => {
-      const facts: LaunchFacts = {
-        taken: null,
-        settingsLoaded: true,
-        tourEligible: true,
-        lastSeenVersion: '1.2.0',
-        currentVersion: '1.2.0',
-        missedSlideCount: 0,
-        libraryRebuilt: false,
-        restoreOffered: false,
-        tourOpen: false,
-        firstSyncSettled: false,
-        useDays: 1,
-        launches: 2,
-        sessionAsk: null,
-        eligibleAsks: ['backupMoved'],
-      };
-
-      it('asks during the quiet period, because it is about the athlete’s own data', () => {
-        expect(launchSurfaces(facts).ask).toBe('backupMoved');
-      });
-
-      it('comes straight after the restore offer and before every other ask', () => {
-        const all: LaunchFacts['eligibleAsks'] = [
-          'support',
-          'garmin',
-          'notifications',
-          'tourOffer',
-          'seriesConsent',
-          'sectionsChanged',
-          'backupMoved',
-        ];
-        const later = { ...facts, firstSyncSettled: true, useDays: 3, eligibleAsks: all };
-        expect(launchSurfaces(later).ask).toBe('backupMoved');
-        expect(launchSurfaces({ ...later, restoreOffered: true }).ask).toBe('restore');
-      });
-
-      it('asks nothing once it is no longer eligible', () => {
-        expect(
-          launchSurfaces({ ...facts, sessionAsk: 'backupMoved', eligibleAsks: [] }).ask
-        ).toBeNull();
-      });
+    it('is cleared by a wipe, so a new athlete on the same phone starts without it', () => {
+      mockSettings.set('__backup_icloud_notice_answered', '1');
+      forgetBackupCarrier();
+      expect(mockSettings.has('__backup_icloud_notice_answered')).toBe(false);
     });
   });
 

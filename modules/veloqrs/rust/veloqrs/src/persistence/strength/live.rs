@@ -8,12 +8,10 @@ use crate::persistence::PersistentEngine;
 use crate::persistence::climb_bests::in_connection_write_txn;
 use crate::persistence::exercise_usage::last_time;
 use crate::persistence::strength_sessions::{
-    HEART_RATE_RANGE, SessionExercise, SessionKind, SessionSet, StrengthSession, read_session,
+    HEART_RATE_RANGE, SessionExercise, SessionKind, StrengthSession, read_session,
 };
 pub use crate::strength::live_edit::{LiveEdit, LiveError, LiveOutcome, StartFrom};
-pub(crate) use crate::strength::live_edit::{
-    UNNAMED_CATEGORIES, prefilled_sets, prepared_from, settle_groups,
-};
+pub(crate) use crate::strength::live_edit::{prefilled_sets, prepared_from, settle_groups};
 use crate::strength::plan_line::{PlanLineReading, read_line};
 
 impl From<rusqlite::Error> for LiveError {
@@ -199,36 +197,8 @@ impl PersistentEngine {
         {
             return Ok(Some(prepared_from(&found, id, now)));
         }
-        let mut exercises: Vec<SessionExercise> = Vec::new();
-        for logged in self.get_exercise_sets(activity)? {
-            if logged.set_type != 0 || UNNAMED_CATEGORIES.contains(&logged.exercise_category) {
-                continue;
-            }
-            let reps = logged.repetitions.map(u32::from);
-            let row = SessionSet {
-                reps,
-                weight_kg: logged.weight_kg,
-                duration_secs: logged.duration_secs,
-                planned_reps: reps,
-                planned_weight_kg: logged.weight_kg,
-                planned_duration_secs: logged.duration_secs,
-                ..SessionSet::default()
-            };
-            match exercises.last_mut() {
-                Some(last)
-                    if last.exercise_category == logged.exercise_category
-                        && last.exercise_name == logged.exercise_name =>
-                {
-                    last.sets.push(row);
-                }
-                _ => exercises.push(SessionExercise {
-                    exercise_category: logged.exercise_category,
-                    exercise_name: logged.exercise_name,
-                    sets: vec![row],
-                    ..SessionExercise::default()
-                }),
-            }
-        }
+        let rows = self.get_exercise_sets(activity)?;
+        let (exercises, groups) = crate::strength::live_edit::merged_lifts(&rows);
         if exercises.is_empty() {
             return Ok(None);
         }
@@ -243,7 +213,7 @@ impl PersistentEngine {
             last_used_at: None,
             created_at: now,
             exercises,
-            groups: Vec::new(),
+            groups,
             rests: Vec::new(),
             current_exercise: None,
             current_set: None,
@@ -337,7 +307,7 @@ impl PersistentEngine {
 mod tests {
     use super::*;
     use crate::fit::FitExerciseSet;
-    use crate::persistence::strength_sessions::SessionRest;
+    use crate::persistence::strength_sessions::{SessionRest, SessionSet};
     use crate::strength::weight::WeightUnit;
     use tempfile::TempDir;
 
@@ -897,6 +867,29 @@ mod tests {
     }
 
     #[test]
+    fn an_unset_rest_reads_as_ninety_seconds_and_off_reads_as_no_timed_rest() {
+        let mut session = live(vec![
+            exercise(BENCH, vec![set(8, 40.0)]),
+            exercise(ROW, vec![set(10, 30.0)]),
+            exercise((7, 4), vec![set(12, 10.0)]),
+        ]);
+        assert_eq!(session.rest_secs_after(0), Some(90));
+        session.set_exercise_rest(0, Some(0)).unwrap();
+        assert_eq!(session.rest_secs_after(0), None);
+        session.set_exercise_rest(0, None).unwrap();
+        assert_eq!(session.rest_secs_after(0), Some(90));
+
+        session.set_exercise_rest(2, Some(45)).unwrap();
+        session.group_exercises(2, 1).unwrap();
+        let group = session.exercises[1].group_no.unwrap();
+        assert_eq!(session.rest_secs_after(2), Some(45));
+        session.set_group_rest(group, Some(0)).unwrap();
+        assert_eq!(session.rest_secs_after(2), None);
+        session.set_group_rest(group, None).unwrap();
+        assert_eq!(session.rest_secs_after(1), Some(90));
+    }
+
+    #[test]
     fn rest_is_planned_per_exercise_or_group_and_recorded_as_it_happens() {
         let mut session = live(vec![
             exercise(BENCH, vec![set(8, 40.0), set(8, 40.0)]),
@@ -1285,10 +1278,10 @@ mod tests {
 
         let metric = engine.strength_session_fit("past").unwrap().unwrap();
         assert_eq!(
-            crate::fit::strength_weight_unit(&metric).unwrap(),
+            crate::fit::parse::strength_weight_unit(&metric).unwrap(),
             Some(crate::strength::weight::WeightUnit::Kilogram)
         );
-        let sets = crate::fit::parse_fit_strength_sets(&metric).unwrap();
+        let sets = crate::fit::parse::parse_fit_strength_sets(&metric).unwrap();
         assert_eq!(sets.len(), 3);
 
         engine
@@ -1296,7 +1289,7 @@ mod tests {
             .unwrap();
         let imperial = engine.strength_session_fit("past").unwrap().unwrap();
         assert_eq!(
-            crate::fit::strength_weight_unit(&imperial).unwrap(),
+            crate::fit::parse::strength_weight_unit(&imperial).unwrap(),
             Some(crate::strength::weight::WeightUnit::Pound)
         );
     }
@@ -1335,21 +1328,32 @@ mod tests {
     }
 
     #[test]
-    fn starting_from_a_logged_activity_makes_an_exercise_of_each_run_of_sets() {
+    fn a_logged_activity_starts_one_section_per_lift_with_back_to_back_lifts_grouped() {
         let (_dir, engine) = engine();
-        let mut rest = library_set(3, BENCH, 0, 0.0);
-        rest.set_type = 1;
-        rest.repetitions = None;
-        rest.weight_kg = None;
+        const SQUAT: (u16, u16) = (28, 3);
+        let rest = |order: u32, secs: f64| {
+            let mut row = library_set(order, BENCH, 0, 0.0);
+            row.set_type = crate::fit::STORED_REST;
+            row.repetitions = None;
+            row.weight_kg = None;
+            row.duration_secs = Some(secs);
+            row
+        };
         engine
             .store_exercise_sets(
                 "watch-1",
                 &[
                     library_set(0, BENCH, 10, 40.0),
-                    library_set(1, BENCH, 8, 45.0),
-                    library_set(2, ROW, 12, 30.0),
-                    rest,
-                    library_set(4, BENCH, 6, 50.0),
+                    rest(1, 10.0),
+                    library_set(2, SQUAT, 8, 60.0),
+                    rest(3, 10.0),
+                    library_set(4, BENCH, 8, 45.0),
+                    rest(5, 10.0),
+                    library_set(6, SQUAT, 6, 65.0),
+                    rest(7, 90.0),
+                    library_set(8, ROW, 12, 30.0),
+                    rest(9, 90.0),
+                    library_set(10, BENCH, 6, 50.0),
                 ],
             )
             .unwrap();
@@ -1366,6 +1370,7 @@ mod tests {
             .map(|e| {
                 (
                     (e.exercise_category, e.exercise_name),
+                    e.group_no.is_some(),
                     e.sets
                         .iter()
                         .map(|s| (s.planned_reps, s.planned_weight_kg, s.done))
@@ -1378,14 +1383,63 @@ mod tests {
             [
                 (
                     (BENCH.0, Some(BENCH.1)),
-                    vec![(Some(10), Some(40.0), false), (Some(8), Some(45.0), false)]
+                    true,
+                    vec![
+                        (Some(10), Some(40.0), false),
+                        (Some(8), Some(45.0), false),
+                        (Some(6), Some(50.0), false)
+                    ]
                 ),
-                ((ROW.0, Some(ROW.1)), vec![(Some(12), Some(30.0), false)]),
-                ((BENCH.0, Some(BENCH.1)), vec![(Some(6), Some(50.0), false)]),
+                (
+                    (SQUAT.0, Some(SQUAT.1)),
+                    true,
+                    vec![(Some(8), Some(60.0), false), (Some(6), Some(65.0), false)]
+                ),
+                (
+                    (ROW.0, Some(ROW.1)),
+                    false,
+                    vec![(Some(12), Some(30.0), false)]
+                ),
             ]
         );
+        assert_eq!(started.exercises[0].group_no, started.exercises[1].group_no);
+        assert_eq!(started.groups.len(), 1);
         assert_eq!(position(&started), Some((0, 0)));
         assert_eq!(engine.live_strength_session().unwrap(), Some(started));
+    }
+
+    #[test]
+    fn a_watch_workout_takes_each_lift_s_rest_from_its_rest_rows() {
+        let (_dir, engine) = engine();
+        let rest = |order: u32, secs: f64| {
+            let mut row = library_set(order, BENCH, 0, 0.0);
+            row.set_type = crate::fit::STORED_REST;
+            row.repetitions = None;
+            row.weight_kg = None;
+            row.duration_secs = Some(secs);
+            row
+        };
+        engine
+            .store_exercise_sets(
+                "watch-rest",
+                &[
+                    library_set(0, BENCH, 10, 40.0),
+                    rest(1, 120.0),
+                    library_set(2, BENCH, 8, 45.0),
+                    rest(3, 120.0),
+                    library_set(4, BENCH, 8, 45.0),
+                    rest(5, 95.0),
+                    library_set(6, BENCH, 6, 50.0),
+                ],
+            )
+            .unwrap();
+
+        let started = engine
+            .start_live_strength_session(&StartFrom::Activity("watch-rest".to_string()), NOW)
+            .unwrap();
+
+        assert_eq!(started.exercises.len(), 1);
+        assert_eq!(started.exercises[0].rest_secs, Some(120));
     }
 
     #[test]
@@ -1533,7 +1587,7 @@ mod tests {
         engine.record_live_heart_rate(110, NOW + 9).unwrap();
 
         let session = engine.live_strength_session().unwrap().unwrap();
-        let written = crate::fit_strength::StrengthSession {
+        let written = crate::fit::strength::StrengthSession {
             start_unix: NOW,
             sets: Vec::new(),
             heart_rate: session.fit_heart_rate(),

@@ -7,7 +7,6 @@
  * the role guard refuses a token family read from a file not allowed to read it.
  */
 
-import { execFileSync } from 'node:child_process';
 import fs from 'fs';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,7 +15,7 @@ import path from 'path';
 import { FORM_ZONE_COLORS, FORM_ZONE_COLORS_DARK } from '@/features/fitness/lib/fitness';
 import { colourTokens } from '@/theme/colourTokens.generated';
 
-import { gitFreeEnv, initFixtureRepo } from '../__shared__/gitFixture';
+import { initFixtureRepo } from '../__shared__/gitFixture';
 import {
   ACHIEVEMENT_COLOUR,
   directionColour,
@@ -24,6 +23,7 @@ import {
   wellnessColour,
   zoneColour,
 } from '../../../web/connect/charts/colours';
+import { runScript } from '../__shared__/scriptFixture';
 
 const CSS = fs.readFileSync(
   path.join(__dirname, '../../../web/connect/tokens.generated.css'),
@@ -99,17 +99,7 @@ describe('the chart colour role guard', () => {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), text);
     initFixtureRepo(root);
-    try {
-      const output = execFileSync('node', [SCRIPT, '--root', root], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-        env: gitFreeEnv(),
-      });
-      return { status: 0, output };
-    } catch (error) {
-      const e = error as { status: number; stdout?: string; stderr?: string };
-      return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-    }
+    return runScript(SCRIPT, ['--root', root]);
   }
 
   it('refuses a gold read outside the records', () => {

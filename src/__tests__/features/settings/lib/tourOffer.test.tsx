@@ -77,8 +77,6 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       () => jest.requireActual('@/features/settings/lib/autobackup'),
       () => ({
         isAutoBackupEnabled: () => false,
-        backupMovedNoticeDue: () => false,
-        subscribeBackupMovedNotice: () => () => undefined,
       }),
     ],
     1

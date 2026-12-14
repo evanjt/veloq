@@ -194,6 +194,7 @@ export const webdavBackend: BackupBackend = {
   id: 'webdav',
   name: 'WebDAV',
   isRemote: true,
+  takes: () => true,
 
   async isAvailable(): Promise<boolean> {
     return webdavConfigProblem() === null;

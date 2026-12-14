@@ -1,21 +1,16 @@
 //! Writes a strength session as a FIT activity file: one `set` message per
 //! exercise set and per rest, heart rate `record` messages with no position,
 //! and the lap and session totals. Only fields the FIT profile defines are
-//! written, so `fit::parse_fit_strength_sets` reads the sets back.
+//! written, so `fit::parse::parse_fit_strength_sets` reads the sets back.
 
-use crate::fit_write::{
-    BASE_ENUM, BASE_UINT8, BASE_UINT16, BASE_UINT32, FIT_EPOCH_UNIX, INVALID_UINT8, INVALID_UINT16,
-    MESG_ACTIVITY, MESG_EVENT, MESG_LAP, MESG_RECORD, MESG_SESSION, activity_identity, definition,
-    scaled_u32, wrap,
+use crate::fit::write::{
+    BASE_ENUM, BASE_UINT8, BASE_UINT16, BASE_UINT32, FIT_EPOCH_UNIX, FIT_SET_TYPE_ACTIVE,
+    FIT_SET_TYPE_REST, INVALID_UINT8, INVALID_UINT16, MESG_ACTIVITY, MESG_EVENT, MESG_LAP,
+    MESG_RECORD, MESG_SESSION, activity_identity, definition, scaled_u32, wrap,
 };
 use crate::strength::weight::WeightUnit;
 
 const MESG_SET: u16 = 225;
-
-/// The profile's `set_type` numbers. The profile at this version names only
-/// these two.
-const SET_TYPE_REST: u8 = 0;
-const SET_TYPE_ACTIVE: u8 = 1;
 
 /// What a `set` message records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,8 +152,8 @@ impl StrengthSession {
             });
             out.extend_from_slice(&weight.to_le_bytes());
             out.push(match set.kind {
-                SetKind::Rest => SET_TYPE_REST,
-                SetKind::Active | SetKind::WarmUp => SET_TYPE_ACTIVE,
+                SetKind::Rest => FIT_SET_TYPE_REST,
+                SetKind::Active | SetKind::WarmUp => FIT_SET_TYPE_ACTIVE,
             });
             out.extend_from_slice(&self.fit_time(set.start_offset_secs).to_le_bytes());
             out.extend_from_slice(&set.category.unwrap_or(INVALID_UINT16).to_le_bytes());
@@ -263,8 +258,9 @@ impl StrengthSession {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fit::{inspect, parse_fit_strength_sets};
-    use crate::fit_write::crc;
+    use crate::fit::inspect;
+    use crate::fit::parse::parse_fit_strength_sets;
+    use crate::fit::write::crc;
 
     fn session() -> StrengthSession {
         let set = |kind, category, name, reps, weight, start, duration| WrittenSet {
@@ -407,7 +403,7 @@ mod tests {
         pounds.sets[0].weight_kg = Some(stored_weight_kg(45.0, WeightUnit::Pound));
         let file = pounds.to_fit();
         assert_eq!(
-            crate::fit::strength_weight_unit(&file).unwrap(),
+            crate::fit::parse::strength_weight_unit(&file).unwrap(),
             Some(WeightUnit::Pound)
         );
         let read = parse_fit_strength_sets(&file).unwrap();
@@ -418,7 +414,7 @@ mod tests {
 
         let metric = session().to_fit();
         assert_eq!(
-            crate::fit::strength_weight_unit(&metric).unwrap(),
+            crate::fit::parse::strength_weight_unit(&metric).unwrap(),
             Some(WeightUnit::Kilogram)
         );
     }

@@ -3147,9 +3147,7 @@ impl Answered {
             crate::persistence::sections::rank_off_lock(crate::persistence::engine_install());
         }
         if let Some(kind) = self.moved {
-            crate::objects::observer::notify(crate::objects::observer::Announcement::RemoteWrote(
-                kind.to_owned(),
-            ));
+            crate::observer::notify(crate::observer::Announcement::RemoteWrote(kind.to_owned()));
         }
         if self.starts_backfill {
             crate::net::elevation_backfill::start_elevation_backfill();

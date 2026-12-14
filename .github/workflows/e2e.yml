@@ -79,7 +79,7 @@ jobs:
             packs: pack-routes,pack-auth
             tiers: tier2
           - name: recording
-            packs: pack-recording,pack-training
+            packs: pack-recording
             tiers: tier2
           - name: recording-long
             packs: pack-recording-long,pack-data

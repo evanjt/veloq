@@ -11,7 +11,7 @@
 
 use std::time::Instant;
 
-use veloqrs::fit_recording::{FfiRecordingFit, FfiRecordingLap, FfiRecordingStreams};
+use veloqrs::fit::recording::{FfiRecordingFit, FfiRecordingLap, FfiRecordingStreams};
 
 const HOURS: &[usize] = &[1, 3, 6];
 const RUNS: usize = 30;
@@ -23,11 +23,8 @@ fn ride(points: usize) -> FfiRecordingFit {
             start_time: (n * 1800) as f64,
             end_time: ((n + 1) * 1800) as f64,
             moving_end_time: ((n + 1) * 1800) as f64,
-            distance: 14_400.0,
-            avg_speed: 8.0,
-            avg_heartrate: Some(140.0),
-            avg_power: Some(200.0),
-            avg_cadence: Some(90.0),
+            start_index: (n * 1800) as u32,
+            end_index: Some(((n + 1) * 1800 - 1) as u32),
         })
         .collect();
     FfiRecordingFit {

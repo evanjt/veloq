@@ -53,13 +53,12 @@ fn the_same_athlete_opens_an_encrypted_export_with_the_recovery_key() {
     let _guard = serial_global_state();
     let tmp = init_global_engine("cross-import-same.db");
     let path = export_of("athlete-1", tmp.path());
-    crate::objects::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
-        .unwrap();
+    crate::net::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1").unwrap();
 
     let checked = check(&path, RECOVERY_KEY);
     let written_by_check = (rides_held(), units());
     let imported = import(&path, RECOVERY_KEY);
-    crate::objects::sync::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
 
     let checked = checked.expect("the check refused the athlete's own export");
     assert!(checked.names_account);
@@ -87,12 +86,11 @@ fn another_athletes_export_is_refused_and_writes_nothing() {
     let _guard = serial_global_state();
     let tmp = init_global_engine("cross-import-other.db");
     let path = export_of("athlete-2", tmp.path());
-    crate::objects::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
-        .unwrap();
+    crate::net::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1").unwrap();
 
     let checked = check(&path, RECOVERY_KEY);
     let imported = import(&path, RECOVERY_KEY);
-    crate::objects::sync::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
 
     assert!(checked.is_err(), "the check accepted another athlete");
     assert!(imported.is_err(), "the import accepted another athlete");
@@ -104,7 +102,7 @@ fn an_export_is_refused_with_nobody_signed_in_and_writes_nothing() {
     let _guard = serial_global_state();
     let tmp = init_global_engine("cross-import-anonymous.db");
     let path = export_of("athlete-1", tmp.path());
-    crate::objects::sync::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
 
     let checked = check(&path, RECOVERY_KEY);
     let imported = import(&path, RECOVERY_KEY);
@@ -122,13 +120,12 @@ fn a_mistyped_recovery_key_is_refused_and_writes_nothing() {
     let _guard = serial_global_state();
     let tmp = init_global_engine("cross-import-mistyped.db");
     let path = export_of("athlete-1", tmp.path());
-    crate::objects::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
-        .unwrap();
+    crate::net::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1").unwrap();
     let mistyped = RECOVERY_KEY.replace("ABCD", "ABCE");
 
     let checked = check(&path, &mistyped);
     let imported = import(&path, &mistyped);
-    crate::objects::sync::clear_test_credentials();
+    crate::net::sync::clear_test_credentials();
 
     assert!(checked.is_err(), "the check accepted a mistyped key");
     assert!(imported.is_err(), "the import accepted a mistyped key");

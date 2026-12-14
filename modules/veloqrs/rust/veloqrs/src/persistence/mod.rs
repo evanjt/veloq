@@ -183,6 +183,7 @@ pub mod wellness;
 pub mod wellness_order;
 pub(crate) mod wellness_resolve;
 pub(crate) mod wellness_store;
+pub(crate) mod wellness_unprotected;
 
 // ============================================================================
 // Name Translation Support
@@ -539,7 +540,7 @@ impl CheckpointSlot {
     pub fn mark_installed(self: &Arc<Self>, install: u64) {
         self.2.store(install, Ordering::Release);
         if self.1.fetch_or(1, Ordering::SeqCst) & 2 != 0 {
-            crate::objects::detection::settle_finished_worker(self);
+            crate::persistence::sections::detection_slot::settle_finished_worker(self);
         }
     }
 
@@ -570,7 +571,7 @@ impl CheckpointSlot {
     /// Release a self-applying run after its result channel has closed.
     pub fn mark_worker_finished(self: &Arc<Self>) {
         if self.1.fetch_or(2, Ordering::SeqCst) & 1 != 0 {
-            crate::objects::detection::settle_finished_worker(self);
+            crate::persistence::sections::detection_slot::settle_finished_worker(self);
         }
     }
 }
@@ -4138,3 +4139,14 @@ mod backup_value_probe;
 #[cfg(test)]
 #[path = "tests/routes_and_sections_kept.rs"]
 mod routes_and_sections_kept_tests;
+
+/// What a date range holds, for a screen.
+pub mod coverage;
+/// Why the engine did not open.
+pub mod init;
+/// How much of the library is on the device.
+pub mod library_coverage;
+/// The one shape every engine run handle answers in.
+pub mod run;
+/// The verdict on a request to start exclusive work.
+pub mod start;

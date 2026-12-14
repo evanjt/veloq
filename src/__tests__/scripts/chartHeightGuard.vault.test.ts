@@ -8,12 +8,12 @@
  * `chartHeight` family, and fails a baseline that has fallen behind the tree.
  */
 
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { gitFreeEnv, initFixtureRepo } from '../__shared__/gitFixture';
+import { initFixtureRepo } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-chart-heights.mjs');
 
@@ -37,16 +37,9 @@ function fixture(files: Record<string, string>, sites: Record<string, number> = 
 }
 
 function runGuard(root: string): { status: number | null; output: string } {
-  const run = spawnSync(
-    'node',
-    [SCRIPT, '--root', root, '--baseline', join(root, 'baseline.json')],
-    {
-      cwd: root,
-      env: gitFreeEnv(),
-      encoding: 'utf8',
-    }
-  );
-  return { status: run.status, output: `${run.stdout}${run.stderr}` };
+  return runScript(SCRIPT, ['--root', root, '--baseline', join(root, 'baseline.json')], {
+    cwd: root,
+  });
 }
 
 it('fails a numeric height on a chart element', () => {

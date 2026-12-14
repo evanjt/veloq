@@ -90,9 +90,8 @@ import { formatMonthYear } from '@/shared/format/format';
 import { openHistoryRange } from '@/shared/app/historyRange';
 import { Txt } from '@/shared/ui/Txt';
 
-// Stable date references - creating new Date() in the component body triggers
-// useEngineMapActivities useMemo on every render, causing cascading re-renders
-// that make Android MapLibre snap the camera back.
+// Stable date references: a new Date() in the component body would change the
+// useEngineMapActivities memo key on every render and re-run the read.
 const ALL_TIME_END = new Date('2099-12-31');
 
 const MAX_SEARCH_RESULTS = 5;

@@ -1,35 +1,23 @@
 import { useMemo } from 'react';
 
+import { SPORT_FAMILIES } from '@/shared/native/sportTaxonomy.generated';
 import { freshValue, useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { useClock } from '@/features/recording/hooks/useTimer';
 import { heartRateKcalPerMinute } from '@/features/recording/lib/heartRateCalories';
 import { liveFigures } from '@/features/recording/lib/recordingClock';
 import { useCaloriesWeight } from '@/features/recording/hooks/useCaloriesWeight';
 
-// MET values for calorie estimation
-const MET_VALUES: Record<string, number> = {
-  cycling: 8,
-  running: 10,
-  walking: 4,
-  swimming: 7,
-  default: 6,
-};
+// MET values for calorie estimation, by the engine's sport family
+const MET_BY_FAMILY: readonly { sports: readonly string[]; met: number }[] = [
+  { sports: SPORT_FAMILIES.cycling, met: 8 },
+  { sports: SPORT_FAMILIES.running, met: 10 },
+  { sports: SPORT_FAMILIES.walking, met: 4 },
+  { sports: SPORT_FAMILIES.swimming, met: 7 },
+];
+const DEFAULT_MET = 6;
 
 function getMet(activityType: string): number {
-  const lower = activityType.toLowerCase();
-  if (lower.includes('ride') || lower.includes('cycling') || lower.includes('bike')) {
-    return MET_VALUES.cycling;
-  }
-  if (lower.includes('run') || lower.includes('treadmill')) {
-    return MET_VALUES.running;
-  }
-  if (lower.includes('walk') || lower.includes('hike')) {
-    return MET_VALUES.walking;
-  }
-  if (lower.includes('swim')) {
-    return MET_VALUES.swimming;
-  }
-  return MET_VALUES.default;
+  return MET_BY_FAMILY.find(({ sports }) => sports.includes(activityType))?.met ?? DEFAULT_MET;
 }
 
 export function useRecordingMetrics(): {

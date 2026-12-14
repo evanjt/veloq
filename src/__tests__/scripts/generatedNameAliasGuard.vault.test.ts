@@ -4,12 +4,12 @@
  * generated names unchanged.
  */
 
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { gitFreeEnv, initFixtureRepo } from '../__shared__/gitFixture';
+import { initFixtureRepo } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-generated-name-aliases.mjs');
 const BARREL = 'modules/veloqrs/src/index.ts';
@@ -31,17 +31,7 @@ function fixture(barrel: string): string {
 }
 
 function runGuard(root: string): { status: number; output: string } {
-  try {
-    const output = execFileSync('node', [SCRIPT, '--root', root], {
-      encoding: 'utf8',
-      env: gitFreeEnv(),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runScript(SCRIPT, ['--root', root]);
 }
 
 it('fails a renamed runtime export', () => {

@@ -20,7 +20,7 @@ pub mod wellness;
 
 pub mod wire;
 
-use crate::governor::{self, AuthMethod, Dispatch, Governor, Lane};
+use crate::net::governor::{self, AuthMethod, Dispatch, Governor, Lane};
 use crate::net::transport::{NetError, Transport};
 use crate::poison::Recover;
 use base64::Engine;

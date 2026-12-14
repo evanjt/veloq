@@ -6,15 +6,23 @@ import {
   watchHeartbeat,
 } from '@/shared/link/relayHeartbeat';
 
+const relayRules =
+  require('../../../../modules/veloqrs/rust/veloqrs/examples/link/relay-rules.json') as {
+    ping: string;
+    pong: string;
+    heartbeatMs: number;
+    silenceLimitMs: number;
+  };
+
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
 describe('relay heartbeat', () => {
   it('uses the texts and beats the relay fixes', () => {
-    expect(PING).toBe('{"type":"ping"}');
-    expect(PONG).toBe('{"type":"pong"}');
-    expect(HEARTBEAT_MS).toBe(25_000);
-    expect(SILENCE_LIMIT_MS).toBe(60_000);
+    expect(PING).toBe(relayRules.ping);
+    expect(PONG).toBe(relayRules.pong);
+    expect(HEARTBEAT_MS).toBe(relayRules.heartbeatMs);
+    expect(SILENCE_LIMIT_MS).toBe(relayRules.silenceLimitMs);
   });
 
   it('pings on each beat and reports silence once', () => {

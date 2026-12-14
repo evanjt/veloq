@@ -15,7 +15,7 @@ export const SessionExpiredNotice = React.memo(function SessionExpiredNotice({
   notice,
 }: SessionExpiredNoticeProps) {
   const { t } = useTranslation();
-  const { reason, cachedAthleteId, heldRideStart } = notice;
+  const { reason, athleteId, heldRideStart } = notice;
 
   const title =
     reason === 'key_rejected' ? t('login.sessionKeyRejected') : t('login.sessionSignedOut');
@@ -23,8 +23,8 @@ export const SessionExpiredNotice = React.memo(function SessionExpiredNotice({
     heldRideStart !== null
       ? t('login.sessionHeldRide', { when: formatClockOrDate(heldRideStart) })
       : null;
-  const restore = cachedAthleteId
-    ? t('login.sessionRestoreAthlete', { athleteId: cachedAthleteId })
+  const restore = athleteId
+    ? t('login.sessionRestoreAthlete', { athleteId })
     : t('login.sessionRestore');
 
   return (

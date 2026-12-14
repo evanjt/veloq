@@ -283,8 +283,20 @@ fn set_days(
 fn hold_intervals_icu_ride(conn: &rusqlite::Connection) {
     conn.execute(
         "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng,
-                                 start_date, name, distance_meters, duration_secs, intervals_id)
-         VALUES ('i1', 'Ride', 0, 0, 0, 0, 0, 'i1', 0, 0, 'i1')",
+                                 start_date, name, distance_meters, duration_secs)
+         VALUES ('i1', 'Ride', 0, 0, 0, 0, 0, 'i1', 0, 0)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT OR IGNORE INTO library_sources (kind, enabled, added_at)
+         VALUES ('intervals', 1, 0)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO ride_sources (activity_id, kind, account_ref, upstream_ref, first_seen)
+         VALUES ('i1', 'intervals', '', 'i1', 0)",
         [],
     )
     .unwrap();
@@ -1282,6 +1294,28 @@ mod activity_max_hr {
     fn takes_the_top_of_the_activitys_own_zones_first() {
         assert_eq!(
             resolve_max_hr(Some(ZONED_RIDE), Some(RIDE_185), None),
+            (196.0, Source::ActivityZones)
+        );
+    }
+
+    #[test]
+    fn takes_the_estimate_after_the_sport_setting_and_before_the_default() {
+        use crate::persistence::fitness::sport_settings::{Sourced, ThresholdSource};
+        let estimate = Some(Sourced {
+            value: 181.0,
+            source: ThresholdSource::Estimate,
+            from: None,
+        });
+        assert_eq!(
+            resolve_max_hr(Some(RIDE), None, estimate),
+            (181.0, Source::Estimate)
+        );
+        assert_eq!(
+            resolve_max_hr(Some(RIDE), Some(RIDE_175), estimate),
+            (175.0, Source::SportSettings)
+        );
+        assert_eq!(
+            resolve_max_hr(Some(ZONED_RIDE), None, estimate),
             (196.0, Source::ActivityZones)
         );
     }
@@ -2381,7 +2415,7 @@ fn test_insights_weekly_bars_draw_last_week_whole_and_this_week_so_far() {
     // 2023-11-14 is a Tuesday.
     let tuesday_noon = 1_699_963_200i64;
     let (current_start, current_end, prev_start, prev_end) =
-        crate::widget_snapshot::week_bounds(tuesday_noon);
+        crate::clock::week_bounds(tuesday_noon);
     let hour = 3_600i64;
     let engine = insights_engine(
         dir.path().join("insights.db").to_str().unwrap(),
@@ -2435,7 +2469,7 @@ fn test_insights_boundary_second_activities_count_in_one_week() {
     // 2023-11-14 is a Tuesday.
     let tuesday_noon = 1_699_963_200i64;
     let (current_start, current_end, prev_start, prev_end) =
-        crate::widget_snapshot::week_bounds(tuesday_noon);
+        crate::clock::week_bounds(tuesday_noon);
     let day = 86_400i64;
     let chronic_start = prev_start - 28 * day;
     let engine = insights_engine(
@@ -4795,6 +4829,7 @@ fn the_screen_reads_carry_the_id_a_web_link_may_name() {
     }
     assert!(engine.record_upload("local-ride-2", "i900").unwrap());
     assert!(engine.record_upload("local-ride-3", "i903").unwrap());
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
 
     for (key, expected) in rows {
         assert_eq!(
@@ -4907,7 +4942,7 @@ fn activity_detail_carries_a_pool_swims_lengths_on_both_paths() {
             widget_metric("ride", 1_700_000_000, 600),
         ])
         .expect("metrics");
-    let fixture = crate::fit::parse_fit_pool_swim(&crate::fit::pool_swim_fit()).unwrap();
+    let fixture = crate::fit::parse::parse_fit_pool_swim(&crate::fit::pool_swim_fit()).unwrap();
     engine.settle_pool_swim("read", &fixture).unwrap();
     engine
         .settle_pool_swim("settled", &crate::fit::FitPoolSwim::default())
@@ -5818,7 +5853,7 @@ fn launch_data_reports_the_held_window_not_the_oldest_stored_ride() {
             r#"[{"ground":{"rep_activity_id":"old"}}]"#,
         )
         .expect("pending record");
-    let stats = engine.launch_data(Some("i1".into()), None).unwrap();
+    let stats = engine.launch_data(None).unwrap();
     assert_eq!(stats.activity_window_oldest, default);
     assert!(stats.oldest_date.unwrap() < (chrono::Utc::now().timestamp() - 365 * 86_400) as f64);
 
@@ -5830,13 +5865,38 @@ fn launch_data_reports_the_held_window_not_the_oldest_stored_ride() {
         .expect("ask");
     let asked = (chrono::Local::now().date_naive() - chrono::Duration::days(3 * 365)).to_string();
     assert_eq!(
-        engine
-            .launch_data(Some("i1".into()), None)
-            .unwrap()
-            .activity_window_oldest,
+        engine.launch_data(None).unwrap().activity_window_oldest,
         asked
     );
     assert_eq!(engine.stats().unwrap().activity_window_oldest, asked);
+}
+
+/// The account belongs to the source row, so a launch over a library with a
+/// connected source leaves no athlete stamp beside it.
+#[test]
+fn launch_data_writes_no_athlete_stamp_over_a_connected_source() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+    crate::persistence::library::sources::add(
+        &engine.db,
+        crate::persistence::library::sources::FfiSourceKind::Intervals,
+        None,
+        Some("i5"),
+        1,
+    )
+    .expect("connect");
+
+    engine.launch_data(None).unwrap();
+
+    let stamped: i64 = engine
+        .db
+        .query_row(
+            "SELECT count(*) FROM settings WHERE key = '__athlete_id'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(stamped, 0);
 }
 
 #[test]
@@ -5852,10 +5912,7 @@ fn launch_data_window_is_the_default_without_an_athlete_or_a_library() {
         Some(4 * 365),
     );
     assert_eq!(
-        with_rides
-            .launch_data(None, None)
-            .unwrap()
-            .activity_window_oldest,
+        with_rides.launch_data(None).unwrap().activity_window_oldest,
         default
     );
 
@@ -5864,10 +5921,7 @@ fn launch_data_window_is_the_default_without_an_athlete_or_a_library() {
     )
     .expect("engine");
     assert_eq!(
-        empty
-            .launch_data(Some("i1".into()), None)
-            .unwrap()
-            .activity_window_oldest,
+        empty.launch_data(None).unwrap().activity_window_oldest,
         default
     );
 }

@@ -493,7 +493,7 @@ pub(crate) fn activity_window_oldest_on(
     athlete_id: &str,
     today: chrono::NaiveDate,
 ) -> String {
-    let default = (today - chrono::Duration::days(crate::objects::sync::ACTIVITY_DAYS)).to_string();
+    let default = (today - chrono::Duration::days(crate::net::sync::ACTIVITY_DAYS)).to_string();
     let athlete_id = match library_kind(conn, athlete_id) {
         LibraryKind::Census(athlete_id) => athlete_id,
         LibraryKind::Garmin => {
@@ -813,7 +813,7 @@ pub(crate) fn claiming_key(conn: &Connection, intervals_id: &str) -> Option<Stri
 /// The intervals.icu id `ride_sources` holds for an activity, whichever table
 /// holds its row. None for one the server has never named.
 pub(crate) fn stored_intervals_id(conn: &Connection, activity_id: &str) -> Option<String> {
-    crate::persistence::ride_sources::intervals_ref_of(conn, activity_id)
+    crate::persistence::ride_sources::named_upstream(conn, activity_id)
 }
 
 /// The feed's read: the bodies matched and paged, each typed as the card
@@ -823,7 +823,7 @@ pub(crate) fn feed_card_page(
     conn: &Connection,
     query: &crate::FfiActivityBodiesQuery,
 ) -> rusqlite::Result<crate::FfiFeedCardsPage> {
-    let key_held = crate::objects::garmin_key::GARMIN_KEY.client().is_some();
+    let key_held = crate::net::garmin_key::GARMIN_KEY.client().is_some();
     feed_card_page_with_key(conn, query, key_held)
 }
 
@@ -1148,7 +1148,7 @@ fn page_bodies(
         concat!(
             "SELECT {prefix}, {columns},
                 b.activity_id, ",
-            crate::persistence::ride_sources::intervals_ref_sql!("b.activity_id"),
+            crate::persistence::ride_sources::named_upstream_sql!("b.activity_id"),
             ",
                 COALESCE(m.name, {name_body})
          FROM activity_bodies b

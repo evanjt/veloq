@@ -1,13 +1,13 @@
 //! A recording observer for integration tests.
 //!
 //! It keeps every announcement it hears as a name, with its arguments after a
-//! colon, in arrival order. The in-crate double at `objects::observer::recorder`
+//! colon, in arrival order. The in-crate double at `observer::recorder`
 //! records the same names.
 
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use veloqrs::objects::observer::EngineObserver;
+use veloqrs::observer::EngineObserver;
 
 /// How long `wait_for` lets a missing announcement hold the run up.
 const WAIT_BOUND: Duration = Duration::from_secs(30);

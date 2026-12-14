@@ -5,7 +5,7 @@ import { formatDistance, formatDuration, formatFullDateWithWeekday } from '@/sha
 import { useMetricSystem } from '@/shared/app';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 import { SportIcon } from '@/shared/activity/SportIcon';
-import type { ActivityBoundsItem, ActivityMapData } from '@/types';
+import type { ActivityBoundsItem } from '@/types';
 import { useFocusOnAppear } from '@/shared/ui/useFocusOnAppear';
 import { motionSpring, motionTiming } from '@/shared/ui/reduceMotion';
 import { duration, iconSize } from '@/theme';
@@ -15,8 +15,6 @@ const FADE_IN_MS = duration.instant;
 
 export interface SelectedActivity {
   activity: ActivityBoundsItem;
-  mapData: ActivityMapData | null;
-  isLoading: boolean;
 }
 
 /** What the activity page leads with beyond the summary: the sections where it holds the record. */

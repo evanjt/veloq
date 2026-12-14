@@ -58,6 +58,7 @@ fn library(ids: &[&str]) -> TempDir {
                 .add_activity(id.to_string(), line(i as f64 * 0.01), "Ride".into())
                 .expect("add activity");
         }
+        crate::persistence::ride_sources::hold_stored_rides(&engine.db);
     })
     .expect("engine");
     tmp
@@ -78,6 +79,7 @@ fn fetched_library(ids: &[&str]) -> TempDir {
                 )
                 .expect("add activity");
         }
+        crate::persistence::ride_sources::hold_stored_rides(&engine.db);
         let states: Vec<(String, u8)> = ids
             .iter()
             .map(|id| (id.to_string(), ELEVATION_STATE_FETCHED))

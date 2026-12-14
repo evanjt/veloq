@@ -134,6 +134,7 @@ fn a_cutover_behind_owed_elevation_names_the_elevation_wait() {
                 .collect();
             e.add_activity(id.into(), track, "Ride".into()).unwrap();
         }
+        crate::persistence::ride_sources::hold_stored_rides(&e.db);
     })
     .unwrap();
 

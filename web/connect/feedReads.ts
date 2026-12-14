@@ -5,7 +5,6 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-import { FEED_PAGE_SIZE, feedChips, feedPageAsk, feedRows, type FeedFilter } from './link';
 import type { QueryClient, ReadState } from './query';
 import type { FfiActivitySyncFailure, FfiCadenceUnit, FfiStubVerdict, Methods } from './schema';
 import { useQueries, useRead, useReads } from './useRead';
@@ -218,4 +217,239 @@ export function useDetails(ids: readonly string[]): Readonly<Record<string, Deta
     return details;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [states]);
+}
+
+/** Cards in one page of the feed table, the most the phone answers at once. */
+export const FEED_PAGE_SIZE = 100;
+
+/**
+ * What narrows the feed: the sport family chips, the search text and the span
+ * of start times in epoch seconds (unbounded when absent).
+ */
+export type FeedFilter = {
+  families: SportFamily[];
+  needle: string;
+  oldestTs?: number | null;
+  newestTs?: number | null;
+  /** Inclusive distance bounds in metres, unbounded when absent. */
+  minDistance?: number | null;
+  maxDistance?: number | null;
+  /** Inclusive moving time bounds in seconds, unbounded when absent. */
+  minMovingTime?: number | null;
+  maxMovingTime?: number | null;
+  /** The stored-figure, sport, device and flag filters; none when absent. */
+  filters?: FeedFilters;
+  /** The column the engine orders by; the engine's default (newest first) when absent. */
+  sort?: FeedSortChoice | null;
+};
+
+export type FeedFilters = Methods['feed.page']['params']['filters'];
+export type FeedFigure = FeedFilters['figures'][number]['figure'];
+export type FeedFlag = FeedFilters['flags'][number]['flag'];
+
+/** A feed column, and the direction the engine orders it. */
+export type FeedSortChoice = {
+  column: FeedSortColumn;
+  dir: 'asc' | 'desc';
+};
+
+/** The feed columns the engine orders by, each mapped to its key in `FEED_SORT_KEYS`. */
+export type FeedSortColumn =
+  | 'date'
+  | 'name'
+  | 'distance'
+  | 'time'
+  | 'climb'
+  | 'load'
+  | 'hr'
+  | 'power'
+  | 'speed'
+  | 'maxHr'
+  | 'np'
+  | 'intensity'
+  | 'cadence'
+  | 'calories'
+  | 'temperature'
+  | 'elapsed'
+  | 'effort'
+  | 'feel';
+
+export const FEED_SORT_KEYS: Record<
+  FeedSortColumn,
+  NonNullable<Methods['feed.page']['params']['sort']>['key']
+> = {
+  date: 'date',
+  name: 'name',
+  distance: 'distance',
+  time: 'movingTime',
+  climb: 'elevationGain',
+  load: 'trainingLoad',
+  hr: 'averageHeartRate',
+  power: 'averagePower',
+  speed: 'averageSpeed',
+  maxHr: 'maxHeartRate',
+  np: 'normalisedPower',
+  intensity: 'intensity',
+  cadence: 'cadence',
+  calories: 'calories',
+  temperature: 'temperature',
+  elapsed: 'elapsedTime',
+  effort: 'effort',
+  feel: 'feel',
+};
+
+export type SportFamily = Methods['feed.page']['params']['sportFamilies'][number];
+
+/** The ask for the page of the feed that starts at `offset` under `filter`. */
+export function feedPageAsk(
+  filter: FeedFilter,
+  offset: number,
+  sort: FeedSortChoice | null = filter.sort ?? null
+): Methods['feed.page']['params'] {
+  return {
+    offset,
+    limit: FEED_PAGE_SIZE,
+    needle: filter.needle,
+    sportFamilies: filter.families,
+    oldestTs: filter.oldestTs ?? null,
+    newestTs: filter.newestTs ?? null,
+    minDistance: filter.minDistance ?? null,
+    maxDistance: filter.maxDistance ?? null,
+    minMovingTime: filter.minMovingTime ?? null,
+    maxMovingTime: filter.maxMovingTime ?? null,
+    sort: sort ? { key: FEED_SORT_KEYS[sort.column], descending: sort.dir === 'desc' } : null,
+    filters: filter.filters ?? {
+      figures: [],
+      sports: [],
+      devices: [],
+      flags: [],
+      labels: [],
+      importRun: null,
+    },
+    lean: false,
+  };
+}
+
+/**
+ * The ask for the totals of the activities `filter` matches, or of the rows named by `ids`. A
+ * named set is not narrowed by the filter, so its ask carries none of the filter's fields and
+ * reads the same whatever the filter is.
+ */
+export function feedTotalsAsk(
+  filter: FeedFilter,
+  ids: readonly string[] | null
+): Methods['feed.totals']['params'] {
+  const filters = { figures: [], sports: [], devices: [], flags: [], labels: [], importRun: null };
+  if (ids !== null) {
+    return {
+      ids: [...ids],
+      needle: '',
+      sportFamilies: [],
+      oldestTs: null,
+      newestTs: null,
+      minDistance: null,
+      maxDistance: null,
+      minMovingTime: null,
+      maxMovingTime: null,
+      filters,
+    };
+  }
+  return {
+    ids: null,
+    needle: filter.needle,
+    sportFamilies: filter.families,
+    oldestTs: filter.oldestTs ?? null,
+    newestTs: filter.newestTs ?? null,
+    minDistance: filter.minDistance ?? null,
+    maxDistance: filter.maxDistance ?? null,
+    minMovingTime: filter.minMovingTime ?? null,
+    maxMovingTime: filter.maxMovingTime ?? null,
+    filters,
+  };
+}
+
+/** The ask for the totals of the matches of `filter` per label. */
+export function feedLabelTotalsAsk(filter: FeedFilter): Methods['feed.labelTotals']['params'] {
+  return {
+    needle: filter.needle,
+    sportFamilies: filter.families,
+    oldestTs: filter.oldestTs ?? null,
+    newestTs: filter.newestTs ?? null,
+    minDistance: filter.minDistance ?? null,
+    maxDistance: filter.maxDistance ?? null,
+    minMovingTime: filter.minMovingTime ?? null,
+    maxMovingTime: filter.maxMovingTime ?? null,
+    filters: filter.filters ?? {
+      figures: [],
+      sports: [],
+      devices: [],
+      flags: [],
+      labels: [],
+      importRun: null,
+    },
+  };
+}
+
+/**
+ * The filter of one label group: the page's own with that label added, or for the unlabelled group
+ * the `labelled` flag turned off. The engine's label filter matches any listed label, so a label
+ * the filter already names is replaced by this one, not added beside it.
+ */
+export function groupFilter(filter: FeedFilter, label: string | null): FeedFilter {
+  const held = filter.filters ?? {
+    figures: [],
+    sports: [],
+    devices: [],
+    flags: [],
+    labels: [],
+    importRun: null,
+  };
+  return {
+    ...filter,
+    filters:
+      label === null
+        ? {
+            ...held,
+            flags: [
+              ...held.flags.filter((f) => f.flag !== 'labelled'),
+              { flag: 'labelled', wanted: false },
+            ],
+          }
+        : { ...held, labels: [label] },
+  };
+}
+
+/**
+ * The rows shown once a page answers: the first page replaces every row, so a
+ * changed filter never leaves old rows behind, and a later page is appended
+ * without repeating a row already held.
+ */
+export function feedRows<Row extends { id: string }>(
+  held: readonly Row[],
+  page: readonly Row[],
+  offset: number
+): Row[] {
+  if (offset === 0) return [...page];
+  const known = new Set(held.map((row) => row.id));
+  return [...held, ...page.filter((row) => !known.has(row.id))];
+}
+
+/**
+ * The chips under the cards of a page, as the engine worded them: every id of
+ * the page gets a row, empty when it holds none, and the rows held for other
+ * pages stay as they were. A label the bundle names for an id outside `ids` is
+ * not added to a row another page holds.
+ */
+export function feedChips(
+  held: Readonly<Record<string, string[]>>,
+  ids: readonly string[],
+  bundle: {
+    routeHighlights: readonly { activityId: string; label: string }[];
+    indicators: readonly { activityId: string; label: string }[];
+  }
+): Record<string, string[]> {
+  const page = new Map<string, string[]>(ids.map((id) => [id, []]));
+  for (const route of bundle.routeHighlights) page.get(route.activityId)?.push(route.label);
+  for (const indicator of bundle.indicators) page.get(indicator.activityId)?.push(indicator.label);
+  return { ...held, ...Object.fromEntries(page) };
 }

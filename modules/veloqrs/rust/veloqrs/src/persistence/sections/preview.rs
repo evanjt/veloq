@@ -6,7 +6,7 @@
 //! evidence cache are untouched; the result leaves as one record.
 
 use crate::FrequentSection;
-use crate::objects::observer::Announcement;
+use crate::observer::Announcement;
 use rusqlite::{Connection, OpenFlags};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -24,7 +24,7 @@ use super::super::{PersistentEngine, SectionDetectionProgress};
 /// The call blocks on JavaScript, so every site is on the worker thread and
 /// none is under the engine lock or the preview slot lock.
 fn notify_phase(phase: &str) {
-    crate::objects::observer::notify(Announcement::PreviewPhase(phase.to_string()));
+    crate::observer::notify(Announcement::PreviewPhase(phase.to_string()));
 }
 
 fn announce_phase(progress: &SectionDetectionProgress, phase: &str, total: u32) {
@@ -273,7 +273,7 @@ impl PreviewLease {
             key,
             install,
             release: crate::persistence::attempts::Release::failed(
-                crate::objects::start::FfiStartOutcome::Failed,
+                crate::persistence::start::FfiStartOutcome::Failed,
                 Some("the preview did not return"),
             ),
         }
@@ -312,7 +312,7 @@ struct PreviewFinished;
 
 impl Drop for PreviewFinished {
     fn drop(&mut self) {
-        crate::objects::observer::notify(Announcement::PreviewFinished);
+        crate::observer::notify(Announcement::PreviewFinished);
     }
 }
 
@@ -887,11 +887,10 @@ impl PersistentEngine {
             let seconds = super::track_pool::load_seconds_chunked(&conn, &pool.tracks);
             let seconds_view = super::track_pool::seconds_view(&seconds);
 
-            let detection = tracematch::detect_sections_dated(
-                &pool.tracks,
-                &seconds_view,
-                &sport_map,
-                &start_epochs,
+            let detection = tracematch::detect_batch(
+                &tracematch::DetectInput::new(&pool.tracks, &sport_map)
+                    .with_seconds(&seconds_view)
+                    .with_start_epochs(&start_epochs),
                 &effective_config,
                 &Tunables::DEFAULT,
             );

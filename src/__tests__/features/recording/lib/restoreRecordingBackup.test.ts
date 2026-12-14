@@ -19,6 +19,10 @@ import {
 import type { RecordingBackup } from '@/types';
 
 const mockFiles = new Map<string, string>();
+jest.mock('@/features/recording/lib/recordingOwner', () =>
+  require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
+);
+
 jest.mock('expo-file-system/legacy', () => ({
   ...jest.requireActual('expo-file-system/legacy'),
   documentDirectory: '/mock/docs/',

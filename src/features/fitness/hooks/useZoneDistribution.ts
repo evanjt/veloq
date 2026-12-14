@@ -3,7 +3,7 @@ import { fitness } from 'veloqrs';
 import type { ZoneDistribution } from '@/types';
 import { useTranslation } from 'react-i18next';
 import { DEFAULT_ZONE_NAME_KEYS } from '@/shared/app/zoneNameKeys';
-import { type PrimarySport } from '@/features/fitness/stores';
+import { PRIMARY_SPORT_ENGINE_TYPE, type PrimarySport } from '@/features/fitness/stores';
 import { trailingDays } from '@/shared/time/trailingWeeks';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { formatLocalDate } from '@/shared/time/localDay';
@@ -15,13 +15,6 @@ interface UseZoneDistributionOptions {
   /** The trailing range, in days, the totals cover. */
   days: number;
 }
-
-// Map PrimarySport to API sport type for engine query
-const SPORT_TO_ENGINE_TYPE: Record<PrimarySport, string> = {
-  Cycling: 'Ride',
-  Running: 'Run',
-  Swimming: 'Swim',
-};
 
 /** Name of default zone `zone` (1-based) in the app language, undefined past the seventh. */
 type DefaultZoneName = (type: 'power' | 'hr', zone: number) => string | undefined;
@@ -67,7 +60,7 @@ export function useZoneDistribution({
   return useMemo(() => {
     if (!sport) return undefined;
 
-    const sportType = SPORT_TO_ENGINE_TYPE[sport];
+    const sportType = PRIMARY_SPORT_ENGINE_TYPE[sport];
     if (!sportType) return undefined;
 
     const { startTs, endTs } = trailingDays(days, new Date());

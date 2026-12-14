@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { gitFreeEnv, initFixtureRepo, runGit } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 import { execFileSync, fork, spawnSync as spawnSyncGuardRunTrap } from 'child_process';
 import fsGuardRunTrap, * as fs from 'fs';
 import osGuardRunTrap, * as os from 'os';
@@ -316,11 +317,7 @@ fs.writeFileSync(path.join(output, 'cpp/generated/sample.hpp'), 'void clear_cach
 }
 
 function runGuard(root: string): { status: number | null; output: string } {
-  const listing = spawnSync(process.execPath, [RUNNER, '--set', 'all', '--json'], {
-    cwd: root,
-    encoding: 'utf8',
-    env: gitFreeEnv(),
-  });
+  const listing = runScript(RUNNER, ['--set', 'all', '--json'], { cwd: root });
   const guards = (JSON.parse(listing.stdout) as { name: string; cmd: string[] }[])
     .filter((guard) => guard.name === 'check:bindings-fresh')
     .map((guard) => ({
@@ -330,16 +327,12 @@ function runGuard(root: string): { status: number | null; output: string } {
   const guardsFile = `${root}.guards.json`;
   roots.push(guardsFile);
   writeFileSync(guardsFile, JSON.stringify(guards));
-  const run = spawnSync(
-    process.execPath,
-    [RUNNER, '--only', 'check:bindings-fresh', '--guards', guardsFile],
-    {
-      cwd: root,
-      encoding: 'utf8',
-      env: gitFreeEnv(),
-    }
+  const { status, output } = runScript(
+    RUNNER,
+    ['--only', 'check:bindings-fresh', '--guards', guardsFile],
+    { cwd: root }
   );
-  return { status: run.status, output: `${run.stdout}${run.stderr}` };
+  return { status, output };
 }
 
 const repo = pathGuardRunTrap.join(__dirname, '../../..');

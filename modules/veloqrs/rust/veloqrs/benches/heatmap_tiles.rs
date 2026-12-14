@@ -20,10 +20,11 @@ use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use tracematch::GpsPoint;
 use tracematch::scenarios::{LifecycleActivity, LifecycleConfig, LifecycleCorpus};
+use veloqrs::PersistentEngine;
+use veloqrs::heatmap::raster;
 use veloqrs::persistence::TileGenerationHandle;
 use veloqrs::persistence::persistent_engine_ffi::{TILE_GENERATION_HANDLE, persistent_engine_init};
 use veloqrs::persistence::with_persistent_engine;
-use veloqrs::{PersistentEngine, tiles};
 
 // ============================================================================
 // Tile-level bench fixtures
@@ -71,8 +72,8 @@ fn overlapping_tracks(
 }
 
 fn tile_xy_for(lat: f64, lng: f64, zoom: u8) -> (u32, u32) {
-    let tx = tiles::lon_to_tile_x(lng, zoom).floor() as u32;
-    let ty = tiles::lat_to_tile_y(lat, zoom).floor() as u32;
+    let tx = raster::lon_to_tile_x(lng, zoom).floor() as u32;
+    let ty = raster::lat_to_tile_y(lat, zoom).floor() as u32;
     (tx, ty)
 }
 
@@ -92,7 +93,7 @@ fn bench_single_tile(c: &mut Criterion) {
             BenchmarkId::new("z8_sparse", 1),
             &(8u8, x, y, tracks),
             |b, (z, x, y, t)| {
-                b.iter(|| tiles::generate_heatmap_tile(*z, *x, *y, t));
+                b.iter(|| raster::generate_heatmap_tile(*z, *x, *y, t));
             },
         );
     }
@@ -107,7 +108,7 @@ fn bench_single_tile(c: &mut Criterion) {
             BenchmarkId::new("z14_medium", 10),
             &(14u8, x, y, tracks),
             |b, (z, x, y, t)| {
-                b.iter(|| tiles::generate_heatmap_tile(*z, *x, *y, t));
+                b.iter(|| raster::generate_heatmap_tile(*z, *x, *y, t));
             },
         );
     }
@@ -122,7 +123,7 @@ fn bench_single_tile(c: &mut Criterion) {
             BenchmarkId::new("z17_dense", 50),
             &(17u8, x, y, tracks),
             |b, (z, x, y, t)| {
-                b.iter(|| tiles::generate_heatmap_tile(*z, *x, *y, t));
+                b.iter(|| raster::generate_heatmap_tile(*z, *x, *y, t));
             },
         );
     }

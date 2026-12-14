@@ -79,6 +79,7 @@ fn wide_series(len: usize) -> Vec<StreamDto> {
             kind: (*kind).to_string(),
             data: (0..len).map(|i| Some((i * (k + 1)) as f64 * 0.1)).collect(),
             data2: None,
+            lists: None,
         })
         .collect()
 }

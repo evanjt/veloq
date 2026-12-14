@@ -1,0 +1,17 @@
+{
+  "name": "veloq-device-storage",
+  "version": "0.1.0",
+  "description": "Native device storage for Veloq: backup exclusion, atomic file replace, image cache, backup keys and folders, documents, Google Drive and storage statistics",
+  "main": "index.ts",
+  "author": "Evan Thomas <evan@evanjt.com>",
+  "homepage": "https://github.com/evanjt/veloq",
+  "license": "MIT",
+  "peerDependencies": {
+    "expo": "*",
+    "react": "*",
+    "react-native": "*"
+  },
+  "devDependencies": {
+    "expo-modules-core": "*"
+  }
+}

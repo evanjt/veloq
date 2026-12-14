@@ -30,10 +30,11 @@ use crate::fixture_support::line_track;
 use rusqlite::Connection;
 use tempfile::TempDir;
 use veloqrs::FfiSectionConfig;
-use veloqrs::objects::start::FfiStartOutcome;
-use veloqrs::objects::start::FfiStartOutcome::Started;
-use veloqrs::objects::{FfiRunState, SectionPreview};
+use veloqrs::objects::SectionPreview;
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
+use veloqrs::persistence::run::FfiRunState;
+use veloqrs::persistence::start::FfiStartOutcome;
+use veloqrs::persistence::start::FfiStartOutcome::Started;
 use veloqrs::persistence::{detection_suspended, with_persistent_engine};
 
 static SERIAL: Mutex<()> = Mutex::new(());

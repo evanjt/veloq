@@ -7,10 +7,9 @@
 
 use super::catalogue::{self, Exercise};
 use super::labels;
+use super::weight::{WeightUnit, stored_weight_kg};
 use crate::persistence::strength_sessions::{SessionExercise, SessionSet};
 use std::collections::HashMap;
-
-const KG_PER_LB: f64 = 0.453_592_37;
 
 /// One planned set.
 #[derive(Debug, Clone, PartialEq)]
@@ -297,7 +296,9 @@ fn read_numbers(tokens: &[Token]) -> Option<NumbersRead> {
                 }
                 match word(i + 1) {
                     Some("kg" | "kgs" | "kilo" | "kilos") => weight_kg = Some(n),
-                    Some("lb" | "lbs" | "pound" | "pounds") => weight_kg = Some(n * KG_PER_LB),
+                    Some("lb" | "lbs" | "pound" | "pounds") => {
+                        weight_kg = Some(stored_weight_kg(n, WeightUnit::Pound))
+                    }
                     Some("min" | "mins" | "minute" | "minutes") => {
                         duration_secs = Some(n * 60.0);
                     }

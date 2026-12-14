@@ -64,7 +64,7 @@ pub(crate) fn feed_card(
         calories: body.calories,
         has_weather: body.has_weather.unwrap_or(false),
         average_weather_temp: body.average_weather_temp,
-        skyline_chart_bytes: body.skyline_chart_bytes,
+        skyline: body.skyline_chart_bytes.as_deref().and_then(decode_skyline),
         sync_failure: None,
         stub,
         heatmap_hidden: false,
@@ -146,4 +146,101 @@ impl PersistentEngine {
     ) -> SqlResult<crate::FfiFeedCardsPage> {
         pooled::feed_card_page(&self.db, query)
     }
+}
+
+const SKYLINE_ZONE_COUNT: u64 = 7;
+
+/// A protobuf varint at `pos`, and the position after it. None when the
+/// buffer ends first or the varint runs past ten bytes.
+fn read_varint(buf: &[u8], mut pos: usize) -> Option<(u64, usize)> {
+    let mut value = 0u64;
+    for shift in (0..70).step_by(7) {
+        let byte = *buf.get(pos)?;
+        pos += 1;
+        value |= u64::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return Some((value, pos));
+        }
+    }
+    None
+}
+
+fn read_packed(buf: &[u8], mut pos: usize, end: usize) -> Option<Vec<u64>> {
+    let mut values = Vec::new();
+    while pos < end {
+        let (value, next) = read_varint(buf, pos)?;
+        values.push(value);
+        pos = next;
+    }
+    Some(values)
+}
+
+/// The skyline intervals.icu stores as base64 protobuf: field 2 the seconds
+/// of each step, field 4 its zone, field 5 the basis (2 is heart rate, any
+/// other value power). None when either array is missing or the bytes do not
+/// parse. Unknown fields are skipped, and a step with no pair in the other
+/// array is dropped.
+pub(crate) fn decode_skyline(encoded: &str) -> Option<crate::FfiSkyline> {
+    use base64::Engine as _;
+    let buf = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .ok()?;
+    let (mut durations, mut zones, mut basis) = (Vec::new(), Vec::new(), 1u64);
+    let mut pos = 0;
+    while pos < buf.len() {
+        let (tag, next) = read_varint(&buf, pos)?;
+        pos = next;
+        match tag & 7 {
+            0 => {
+                let (value, next) = read_varint(&buf, pos)?;
+                pos = next;
+                if tag >> 3 == 5 {
+                    basis = value;
+                }
+            }
+            2 => {
+                let (length, next) = read_varint(&buf, pos)?;
+                let end = next.checked_add(usize::try_from(length).ok()?)?;
+                if end > buf.len() {
+                    return None;
+                }
+                match tag >> 3 {
+                    2 => durations = read_packed(&buf, next, end)?,
+                    4 => zones = read_packed(&buf, next, end)?,
+                    _ => {}
+                }
+                pos = end;
+            }
+            _ => break,
+        }
+    }
+    let intervals: Vec<crate::FfiSkylineZone> = durations
+        .iter()
+        .zip(&zones)
+        .map(|(seconds, zone)| crate::FfiSkylineZone {
+            zone: u32::try_from((*zone).clamp(1, SKYLINE_ZONE_COUNT)).unwrap_or(1),
+            seconds: u32::try_from(*seconds).unwrap_or(u32::MAX),
+        })
+        .collect();
+    if intervals.is_empty() {
+        return None;
+    }
+    let mut totals = std::collections::BTreeMap::<u32, u32>::new();
+    for step in &intervals {
+        let total = totals.entry(step.zone).or_insert(0);
+        *total = total.saturating_add(step.seconds);
+    }
+    Some(crate::FfiSkyline {
+        basis: if basis == 2 {
+            crate::FfiSkylineBasis::HeartRate
+        } else {
+            crate::FfiSkylineBasis::Power
+        },
+        intervals,
+        zones: totals
+            .into_iter()
+            .filter(|(_, seconds)| *seconds > 0)
+            .map(|(zone, seconds)| crate::FfiSkylineZone { zone, seconds })
+            .collect(),
+    })
 }

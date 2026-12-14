@@ -103,7 +103,7 @@ impl Drop for TilePassGuard {
     fn drop(&mut self) {
         let release = if std::thread::panicking() {
             Release::failed(
-                crate::objects::start::FfiStartOutcome::Failed,
+                crate::persistence::start::FfiStartOutcome::Failed,
                 Some("the tile pass panicked"),
             )
         } else {
@@ -268,7 +268,7 @@ pub(super) fn wipe_tile_sets_within_after_stop(
             )),
         }
         if stopped {
-            match tiles::clear_all_tiles(dir) {
+            match crate::heatmap::raster::clear_all_tiles(dir) {
                 Ok(removed) => info!("[heatmap] Wipe removed {} zoom levels of tiles", removed),
                 Err(e) => failed.push(e),
             }

@@ -12,7 +12,7 @@
 //! percentage setting neither has a day whose fitness rounds to zero, since
 //! there is nothing to divide by.
 
-use crate::widget_snapshot::js_round;
+use crate::units::js_round;
 
 /// Where the form zones change, on the intervals.icu TSB boundaries: below the
 /// first is high risk, then optimal, grey zone, fresh, and from the last

@@ -65,8 +65,8 @@ pub fn prepare_native_session(
         return Err(format!("the engine did not open at {db_path}"));
     };
     log::info!("[native session] open_if_closed opened={opened}");
-    if crate::objects::current_transport().is_none() {
-        crate::objects::set_credentials_from_native(auth_method, secret, athlete_id)?;
+    if crate::net::sync::current_transport().is_none() {
+        crate::net::sync::set_credentials_from_native(auth_method, secret, athlete_id)?;
     }
     Ok(())
 }
@@ -93,8 +93,8 @@ fn prepare_extension_session(
             "the extension could not open the engine at {db_path}"
         ));
     }
-    if crate::objects::current_transport().is_none() {
-        crate::objects::set_credentials_from_native(auth_method, secret, athlete_id)?;
+    if crate::net::sync::current_transport().is_none() {
+        crate::net::sync::set_credentials_from_native(auth_method, secret, athlete_id)?;
     }
     Ok(())
 }
@@ -376,7 +376,7 @@ pub fn record_activity_detail(
 ) -> Result<ActivityDetail, String> {
     let record: crate::net::intervals::wire::ActivityRecord =
         serde_json::from_str(body).map_err(|e| format!("the body of {activity_id}: {e}"))?;
-    let date = crate::objects::sync::start_date_to_timestamp(record.start_date_local.as_deref())
+    let date = crate::net::sync::start_date_to_timestamp(record.start_date_local.as_deref())
         .ok_or_else(|| format!("the body of {activity_id} carries no start date"))?;
     let census = crate::net::types::ActivityCensusEntry::from(&record);
     let owner = crate::persistence::library::identity::account_of(
@@ -490,7 +490,7 @@ pub fn activity_push_json(
     // Taken before the session is read: every write this run makes is refused
     // once a wipe has moved the install, whatever the session still names.
     let install = crate::persistence::engine_install();
-    if let Some(session) = crate::objects::current_session()
+    if let Some(session) = crate::net::sync::current_session()
         && session?.account() != incoming_athlete_id
     {
         runs::record_for(install, activity_id, PushRunOutcome::AthleteMismatch, None);
@@ -665,7 +665,7 @@ fn activity_push_run(
     announce_milestones: bool,
 ) -> Result<Option<Result<Entry, Quiet>>, String> {
     let session =
-        crate::objects::current_session().ok_or_else(|| "no credentials set".to_string())??;
+        crate::net::sync::current_session().ok_or_else(|| "no credentials set".to_string())??;
     // The push names the activity by intervals.icu's id. A row that claims that
     // id, an uploaded recording or a Garmin original linked to it, is the one
     // the ride lives on, so everything below reads and writes that row's key
@@ -681,18 +681,19 @@ fn activity_push_run(
         crate::persistence::ride_sources::intervals_ref_of(conn, library_key)
     })
     .flatten();
-    let upstream =
-        crate::persistence::origin::upstream_or_key(library_key, stored.as_deref()).to_string();
+    // A webhook's id is the server's own, so with no holder yet it names the
+    // ride by the id it arrived under.
+    let upstream = stored.unwrap_or_else(|| library_key.to_string());
     let body = crate::runtime::block_on(crate::net::source::Source::activity_body(
         &session,
         &upstream,
-        crate::governor::Lane::Interactive.into(),
+        crate::net::governor::Lane::Interactive.into(),
     ))
     .map_err(|e| {
         if matches!(e, crate::net::transport::NetError::Unauthorized)
-            && let Some(Ok(current)) = crate::objects::current_session()
+            && let Some(Ok(current)) = crate::net::sync::current_session()
         {
-            crate::runtime::block_on(crate::objects::park_auth_expired(&current));
+            crate::runtime::block_on(crate::net::sync::park_auth_expired(&current));
         }
         format!("the detail of {activity_id}: {e}")
     })?;
@@ -725,7 +726,7 @@ fn activity_push_run(
     else {
         return Ok(None);
     };
-    crate::objects::observer::notify(crate::objects::observer::Announcement::BodyStored {
+    crate::observer::notify(crate::observer::Announcement::BodyStored {
         kind: "activity_detail".to_string(),
         activity_id: library_key.to_string(),
     });
@@ -741,7 +742,7 @@ fn activity_push_run(
     // the feed hears of the ride as it would from a sync: once, after the
     // index, and not for a library the install has moved away from.
     if crate::persistence::engine_install() == install {
-        crate::objects::observer::notify(crate::objects::observer::Announcement::ActivitiesStored);
+        crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
     }
     readied?;
     let detail = stored.detail;
@@ -753,7 +754,7 @@ fn activity_push_run(
         let downloaded = crate::runtime::block_on(settle_strength_sets(
             install,
             library_key,
-            session.original_file(&upstream, crate::governor::Lane::Interactive.into()),
+            session.original_file(&upstream, crate::net::governor::Lane::Interactive.into()),
         ));
         if let Err(why) = downloaded {
             log::warn!("[push] {activity_id} has no sets for its sentence: {why}");
@@ -787,12 +788,12 @@ fn announce_completed(
     announce_prs: bool,
     announce_milestones: bool,
 ) -> Result<Result<Entry, Quiet>, String> {
-    crate::objects::observer::notify(crate::objects::observer::Announcement::BodyStored {
+    crate::observer::notify(crate::observer::Announcement::BodyStored {
         kind: "activity_detail".to_string(),
         activity_id: key.to_string(),
     });
     if crate::persistence::engine_install() == install {
-        crate::objects::observer::notify(crate::objects::observer::Announcement::ActivitiesStored);
+        crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
     }
     let name = garmin::stored_name(key).unwrap_or_default();
     Ok(
@@ -843,18 +844,18 @@ fn ready_pushed_activity(
             // left to the next sync, which asks for whatever is still owed, so
             // only a refused credential stops the push; the ladder reads
             // whatever did land.
-            let readied = crate::runtime::block_on(crate::objects::sync::ready_activity(
+            let readied = crate::runtime::block_on(crate::net::sync::ready_activity(
                 install,
                 session,
                 gap,
                 upstream,
-                crate::governor::Lane::Interactive,
+                crate::net::governor::Lane::Interactive,
             ));
             match readied {
                 Ok(()) => {}
                 Err(crate::net::transport::NetError::Unauthorized) => {
-                    if let Some(Ok(current)) = crate::objects::current_session() {
-                        crate::runtime::block_on(crate::objects::park_auth_expired(&current));
+                    if let Some(Ok(current)) = crate::net::sync::current_session() {
+                        crate::runtime::block_on(crate::net::sync::park_auth_expired(&current));
                     }
                     return Err(format!("the bodies of {activity_id}: unauthorized"));
                 }
@@ -939,7 +940,7 @@ fn store_pushed_detail(
 ) -> Result<Option<StoredDetail>, String> {
     // A plain sign-out keeps the library, so the owner check below cannot see
     // it: the credential is what says the athlete asked to be forgotten.
-    if !crate::objects::sync::still_signed_in(incoming_athlete_id) {
+    if !crate::net::sync::still_signed_in(incoming_athlete_id) {
         return Ok(None);
     }
     let taken = crate::persistence::with_persistent_engine_for(install, |engine| {
@@ -952,7 +953,7 @@ fn store_pushed_detail(
         }
         let detail = record_activity_detail(engine, activity_id, body)?;
         let owed = engine
-            .activity_owing_bodies(activity_id, crate::objects::sync::DETAIL_STREAM_TYPES_KEY)
+            .activity_owing_bodies(activity_id, crate::net::sync::DETAIL_STREAM_TYPES_KEY)
             .map_err(|e| e.to_string())?;
         let owed = match owed {
             Some(gap) if detail.moved => Some(crate::persistence::BodiesOwed {
@@ -1097,7 +1098,7 @@ mod tests {
         assert!(crate::persistence::with_persistent_engine(|_| ()).is_some());
         assert!(db.exists(), "the file the handler named");
         assert!(
-            crate::objects::current_transport().is_some(),
+            crate::net::sync::current_transport().is_some(),
             "the credential the handler carried"
         );
         crate::persistence::clear_persistent_engine();
@@ -1316,7 +1317,7 @@ mod tests {
     fn a_push_honours_the_switch_before_it_writes_a_sentence() {
         let _guard = serial_global_state();
         let _tmp = global_engine_with_a_section_pr();
-        crate::objects::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
 
         assert_eq!(activity_push_json("a1", "i1"), Ok(None), "no row");
 
@@ -1507,7 +1508,7 @@ mod tests {
     fn a_push_records_why_it_posted_nothing() {
         let _guard = serial_global_state();
         let _tmp = global_engine_with_a_section_pr();
-        crate::objects::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
         write_preferences(r#"{"enabled":false,"categories":{"sectionPr":true}}"#);
 
         assert_eq!(activity_push_json("a1", "i1"), Ok(None));
@@ -1529,7 +1530,7 @@ mod tests {
     fn a_failed_push_records_the_sentence_rather_than_a_silent_outcome() {
         let _guard = serial_global_state();
         let _tmp = global_engine_with_a_section_pr();
-        crate::objects::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
         write_preferences(r#"{"enabled":true}"#);
 
         assert!(
@@ -1853,7 +1854,7 @@ mod tests {
     fn a_push_with_notifications_off_posts_nothing_and_fetches_nothing() {
         let _guard = serial_global_state();
         let _tmp = crate::test_globals::seeded_global_engine();
-        crate::objects::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
         crate::persistence::with_persistent_engine(|engine| {
             engine
                 .set_setting("veloq-notification-preferences", r#"{"enabled":false}"#)
@@ -1875,7 +1876,7 @@ mod tests {
     fn a_push_that_fails_past_the_gate_still_posts_a_plain_entry() {
         let _guard = serial_global_state();
         let _tmp = crate::test_globals::seeded_global_engine();
-        crate::objects::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
         crate::persistence::with_persistent_engine(|engine| {
             engine
                 .set_setting("veloq-notification-preferences", r#"{"enabled":true}"#)
@@ -1906,7 +1907,7 @@ mod tests {
     fn a_second_push_for_one_ride_answers_with_a_repeat() {
         let _guard = serial_global_state();
         let _tmp = crate::test_globals::seeded_global_engine();
-        crate::objects::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
         crate::persistence::with_persistent_engine(|engine| {
             engine
                 .set_setting("veloq-notification-preferences", r#"{"enabled":true}"#)
@@ -1940,8 +1941,9 @@ mod tests {
     fn a_push_for_another_athlete_fetches_and_stores_nothing() {
         let _guard = serial_global_state();
         let _tmp = crate::test_globals::seeded_global_engine();
-        crate::objects::clear_test_credentials();
-        crate::objects::set_credentials_from_native("api_key", "secret", "i2").expect("credential");
+        crate::net::sync::clear_test_credentials();
+        crate::net::sync::set_credentials_from_native("api_key", "secret", "i2")
+            .expect("credential");
         crate::persistence::with_persistent_engine(|engine| {
             engine
                 .set_setting("veloq-notification-preferences", r#"{"enabled":true}"#)
@@ -2042,7 +2044,7 @@ mod tests {
     fn notifications_off_is_the_one_outcome_that_posts_nothing() {
         let _guard = serial_global_state();
         let _tmp = global_engine_with_a_section_pr();
-        crate::objects::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
         write_preferences(r#"{"enabled":false,"categories":{"sectionPr":true}}"#);
 
         assert_eq!(activity_push_json("a1", "i1"), Ok(None));
@@ -2078,8 +2080,9 @@ mod tests {
         let _guard = serial_global_state();
         let _tmp = crate::test_globals::seeded_global_engine();
         stamp_library_owner("i1");
-        crate::objects::clear_test_credentials();
-        crate::objects::set_credentials_from_native("api_key", "secret", "i1").expect("credential");
+        crate::net::sync::clear_test_credentials();
+        crate::net::sync::set_credentials_from_native("api_key", "secret", "i1")
+            .expect("credential");
         let body = detail_body("i9", "Evening Run", Some("2026-09-17T18:30:00"));
 
         let stored = store_pushed_detail(
@@ -2115,8 +2118,9 @@ mod tests {
             .expect("removed");
         })
         .expect("the engine");
-        crate::objects::clear_test_credentials();
-        crate::objects::set_credentials_from_native("api_key", "secret", "i1").expect("credential");
+        crate::net::sync::clear_test_credentials();
+        crate::net::sync::set_credentials_from_native("api_key", "secret", "i1")
+            .expect("credential");
         let body = detail_body("i9", "Evening Run", Some("2026-09-17T18:30:00"));
         let push = || {
             store_pushed_detail(
@@ -2146,7 +2150,7 @@ mod tests {
         let _guard = serial_global_state();
         let _tmp = crate::test_globals::seeded_global_engine();
         stamp_library_owner("i1");
-        crate::objects::clear_test_credentials();
+        crate::net::sync::clear_test_credentials();
         let body = detail_body("i9", "Evening Run", Some("2026-09-17T18:30:00"));
 
         let stored = store_pushed_detail(
@@ -2237,14 +2241,15 @@ mod tests {
     /// service, and one that does not leaves the session standing.
     #[test]
     fn a_401_on_the_push_detail_parks_only_when_the_profile_confirms_it() {
-        use crate::objects::{SYNC_SERVICE, SyncState};
+        use crate::net::sync::{SYNC_SERVICE, SyncState};
         use httpmock::prelude::*;
 
         let _guard = serial_global_state();
         for (status, expected) in [(401, SyncState::AuthExpired), (200, SyncState::Idle)] {
             let server = MockServer::start();
-            let _base = crate::objects::sync::test_base_url(server.base_url());
-            crate::objects::set_credentials_from_native("api_key", "key", "1").expect("credential");
+            let _base = crate::net::sync::test_base_url(server.base_url());
+            crate::net::sync::set_credentials_from_native("api_key", "key", "1")
+                .expect("credential");
             server.mock(|when, then| {
                 when.method(GET).path("/activity/a1");
                 then.status(401);
@@ -2265,7 +2270,7 @@ mod tests {
 
             assert!(outcome.is_err(), "a refused detail posts nothing");
             assert_eq!(SYNC_SERVICE.snapshot().state, expected, "profile {status}");
-            crate::objects::clear_test_credentials();
+            crate::net::sync::clear_test_credentials();
         }
     }
 }

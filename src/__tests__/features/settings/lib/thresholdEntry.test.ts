@@ -42,11 +42,11 @@ describe('readThresholdEntry', () => {
 });
 
 describe('threshold weight units', () => {
-  it('shows a stored 72.5 kg as 159.8 lbs to an imperial athlete', () => {
+  it('shows a stored 72.5 kg as 159.8 lb to an imperial athlete', () => {
     expect(toThresholdDisplay(true, 72.5, false)).toBeCloseTo(159.8, 1);
   });
 
-  it('stores 160 lbs typed by an imperial athlete as about 72.57 kg', () => {
+  it('stores 160 lb typed by an imperial athlete as about 72.57 kg', () => {
     expect(fromThresholdDisplay(true, 160, false)).toBeCloseTo(72.57, 2);
   });
 
@@ -79,12 +79,20 @@ describe('figureHint', () => {
     expect(figureHint(t, ftp, true)).toBe('250 W · From your sport settings');
   });
 
+  it('names an FTP the app estimated from the rides as an estimate', () => {
+    const ftp = figure(FfiThresholdField.Ftp, {
+      value: 240,
+      source: FfiThresholdSource.Estimate,
+    });
+    expect(figureHint(t, ftp, true)).toBe("240 W · Veloq's estimate from your rides");
+  });
+
   it('shows an inherited weight in the pounds an imperial athlete reads', () => {
     const weight = figure(FfiThresholdField.WeightKg, {
       value: 72.4,
       source: FfiThresholdSource.SportSettings,
     });
-    expect(figureHint(t, weight, false)).toBe('159.6 lbs · From your sport settings');
+    expect(figureHint(t, weight, false)).toBe('159.6 lb · From your sport settings');
   });
 
   it('shows an inherited threshold pace as the engine pace text', () => {

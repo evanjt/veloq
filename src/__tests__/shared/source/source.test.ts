@@ -5,7 +5,8 @@ import {
   isGarminAthleteId,
 } from '@/shared/app/storedSession';
 import { completeLaunchIdentity, launchIdentityAction } from '@/features/auth/lib/launchIdentity';
-import { accountChangeAction, getCachedAthleteId } from '@/features/auth/lib/accountChange';
+import * as accountChange from '@/features/auth/lib/accountChange';
+import { accountChangeAction } from '@/features/auth/lib/accountChange';
 import { resolveLoginLibrary } from '@/features/auth/lib/loginLibrary';
 import { connectGarminKey } from '@/features/settings/lib/garmin/garminConnector';
 import { GarminKeyStatus, type GarminAccount } from 'veloqrs';
@@ -167,9 +168,9 @@ describe('source', () => {
     });
 
     describe('a later sign-in over a files library', () => {
-      it('proceeds, because the library names no athlete', () => {
-        expect(launchIdentityAction(undefined, 'i1')).toBe('proceed');
-        expect(launchIdentityAction(null, 'garmin:8841')).toBe('proceed');
+      it('proceeds, because the library is not demo', () => {
+        expect(launchIdentityAction(false, 'i1')).toBe('proceed');
+        expect(launchIdentityAction(false, 'garmin:8841')).toBe('proceed');
       });
 
       it('wipes nothing and asks nothing', async () => {
@@ -178,7 +179,7 @@ describe('source', () => {
           reopen: jest.fn(() => true),
           proceed: jest.fn(),
         };
-        const settled = await completeLaunchIdentity(launchIdentityAction(undefined, 'i1'), steps);
+        const settled = await completeLaunchIdentity(launchIdentityAction(false, 'i1'), steps);
         expect(settled).toBe(true);
         expect(steps.proceed).toHaveBeenCalledTimes(1);
         expect(steps.wipe).not.toHaveBeenCalled();
@@ -306,36 +307,31 @@ describe('source', () => {
     });
 
     describe('a Garmin library at launch', () => {
-      it('is kept when the identity on disk is the Garmin identity signing in', () => {
-        expect(launchIdentityAction('garmin:8841', 'garmin:8841')).toBe('proceed');
+      const garminLibrary = (storedActivityCount: number) => ({
+        demo: false,
+        libraryId: 'library-1',
+        storedActivityCount,
       });
 
-      it('is kept, never wiped or asked about, when another account signs in over it', () => {
-        expect(launchIdentityAction('garmin:8841', 'garmin:9000')).toBe('proceed');
-        expect(launchIdentityAction('i77', 'garmin:8841')).toBe('proceed');
+      it('is kept, never wiped or asked about, whichever account signs in over it', () => {
+        expect(launchIdentityAction(false, 'garmin:8841')).toBe('proceed');
+        expect(launchIdentityAction(false, 'garmin:9000')).toBe('proceed');
+        expect(launchIdentityAction(false, 'i77')).toBe('proceed');
       });
 
-      it('is kept, not asked about, when an intervals.icu athlete signs in over it', () => {
-        expect(launchIdentityAction('garmin:8841', 'i77')).toBe('proceed');
+      it('is adopted by a sign-in as a Garmin account and by an intervals.icu one', () => {
+        expect(accountChangeAction(garminLibrary(400), 'garmin:8841')).toBe('adopt');
+        expect(accountChangeAction(garminLibrary(400), 'i77')).toBe('adopt');
+        expect(accountChangeAction(garminLibrary(0), 'i77')).toBe('adopt');
       });
 
-      it('is kept by a sign-in as the same Garmin account and as another', () => {
-        expect(accountChangeAction('garmin:8841', 'garmin:8841', 400)).toBe('keep');
-        expect(accountChangeAction('garmin:8841', 'garmin:9000', 400)).toBe('keep');
-      });
-
-      it('is kept, never wiped, by an intervals.icu sign-in', () => {
-        expect(accountChangeAction('garmin:8841', 'i77', 400)).toBe('keep');
-        expect(accountChangeAction('garmin:8841', 'i77', 0)).toBe('keep');
-      });
-
-      it('is kept when a Garmin key signs in over an intervals.icu library', () => {
-        expect(accountChangeAction('i77', 'garmin:8841', 400)).toBe('keep');
-      });
-
-      it('is not returned to from demo mode or by an intervals.icu sign-in', () => {
-        expect(accountChangeAction('demo', 'garmin:8841', 400)).toBe('wipe');
-        expect(accountChangeAction('i77', 'i88', 400)).toBe('keep');
+      it('is not returned to from demo mode', () => {
+        expect(
+          accountChangeAction(
+            { demo: true, libraryId: 'library-1', storedActivityCount: 400 },
+            'garmin:8841'
+          )
+        ).toBe('wipe');
       });
     });
 
@@ -346,8 +342,8 @@ describe('source', () => {
         (confirmAction as jest.Mock).mockReset();
       });
 
-      it('leaves the library named for intervals.icu, so a Garmin sign-in by that account keeps it', async () => {
-        mockEngineState.settings.set('__athlete_id', 'i77');
+      it('keeps the library, so a Garmin sign-in by that account keeps it', async () => {
+        mockEngineState.settings.set('__library_id', 'library-1');
         const held = new Map<string, string>();
         const io = {
           read: jest.fn(async (key: string) => held.get(key) ?? null),
@@ -365,10 +361,13 @@ describe('source', () => {
           clearGarminKey: jest.fn(),
         };
         await connectGarminKey('abc', { io, engine, setEnabled: jest.fn() });
+        const settle = jest
+          .spyOn(accountChange, 'settleBeforeNamingLibrary')
+          .mockResolvedValue(undefined);
 
-        expect(await getCachedAthleteId()).toBe('i77');
-        expect(accountChangeAction('i77', 'garmin:8841', 400)).toBe('keep');
         await expect(resolveLoginLibrary('garmin:8841')).resolves.toBe('keep');
+        expect(settle).toHaveBeenCalled();
+        settle.mockRestore();
         expect(confirmAction).not.toHaveBeenCalled();
       });
     });

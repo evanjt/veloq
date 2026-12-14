@@ -99,9 +99,26 @@ fn the_library_reads_by_year_and_source() {
     assert!(status.total.original_bytes > 0.0);
 }
 
+/// Scenario: an imported file's row also holds the Garmin original it was
+/// matched with.
+///
+/// Expected behaviour: the row counts under Garmin, as the ride screen reads
+/// the same row.
+#[test]
+fn a_file_row_holding_a_garmin_original_counts_under_garmin() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    add(&engine, "src-file-abc", Y2025);
+    crate::persistence::ride_sources::record(&engine.db, "src-file-abc", "garmin", "", "555", 1)
+        .unwrap();
+
+    let status = library_status(&engine.db).unwrap();
+    let cells: Vec<_> = status.rows.iter().map(|r| (r.year, r.source)).collect();
+    assert_eq!(cells, vec![(Some(2025), Some(Garmin))]);
+}
+
 #[test]
 fn the_library_names_each_source_with_its_reason_and_the_sum() {
-    use crate::objects::sync::FfiSyncErrorReason;
+    use crate::net::sync::FfiSyncErrorReason;
     use crate::persistence::library_sources::{FfiSourceKind, FfiSourceRun, add, stamp_error};
     let engine = PersistentEngine::in_memory().unwrap();
     add(&engine.db, FfiSourceKind::Intervals, None, None, 1).unwrap();

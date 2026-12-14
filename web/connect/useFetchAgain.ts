@@ -49,9 +49,7 @@ export function useFetchAgain<Row extends Marked & { id: string }>(
         await new Promise((resolve) => setTimeout(resolve, FETCH_POLL_MS));
         let progress: { running: boolean; done: number; failed: number; left: number } | null;
         try {
-          const jobs = (await queries.ask('status.backgroundJobs', {})) as {
-            readyMany: typeof progress;
-          };
+          const jobs = await queries.ask('status.backgroundJobs', { unused: null });
           progress = jobs.readyMany;
         } catch {
           continue;

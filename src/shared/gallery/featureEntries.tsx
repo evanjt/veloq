@@ -175,7 +175,7 @@ export const FEATURE_GALLERY_ENTRIES: readonly GalleryEntry[] = [
           distance: _distance,
           avgHr: _avgHr,
           avgPower: _avgPower,
-          skylineChartBytes: _skyline,
+          skyline: _skyline,
           ...bare
         } = demoFeedCard('Ride');
         return { activity: { ...bare, hasGps: false } };

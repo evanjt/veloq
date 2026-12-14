@@ -9,7 +9,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 use tracematch::GpsPoint;
-use veloqrs::tiles;
+use veloqrs::heatmap::raster;
 
 // ------------------------------------------------------------ allocator
 
@@ -122,18 +122,18 @@ const MIB: isize = 1024 * 1024;
 fn a_dense_tile_is_drawn_in_a_fixed_handful_of_buffers() {
     let (lat, lng, zoom) = (47.37, 8.55, 12);
     let rides = overlapping_tracks(500, lat, lng);
-    let placed: Vec<tiles::ProjectedTrack> = rides
+    let placed: Vec<raster::ProjectedTrack> = rides
         .iter()
-        .map(|t| tiles::ProjectedTrack::new(t))
+        .map(|t| raster::ProjectedTrack::new(t))
         .collect();
-    let placed: Vec<&tiles::ProjectedTrack> = placed.iter().collect();
-    let x = tiles::lon_to_tile_x(lng, zoom).floor() as u32;
-    let y = tiles::lat_to_tile_y(lat, zoom).floor() as u32;
+    let placed: Vec<&raster::ProjectedTrack> = placed.iter().collect();
+    let x = raster::lon_to_tile_x(lng, zoom).floor() as u32;
+    let y = raster::lat_to_tile_y(lat, zoom).floor() as u32;
 
     // Once outside the count, so the pool and every lazy table exist before it.
-    assert!(tiles::draw_heatmap_tile(zoom, x, y, &placed).is_some());
+    assert!(raster::draw_heatmap_tile(zoom, x, y, &placed).is_some());
 
-    let (png, peak, allocations) = measure(|| tiles::draw_heatmap_tile(zoom, x, y, &placed));
+    let (png, peak, allocations) = measure(|| raster::draw_heatmap_tile(zoom, x, y, &placed));
     assert!(png.is_some());
     assert!(
         peak <= 2 * MIB,

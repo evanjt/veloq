@@ -18,7 +18,8 @@
 //! (`IngestDownload`): the view the download ends on does not depend on how
 //! many runs the cadence fired or which rides each one saw.
 
-use crate::objects::detection::{SlotWait, wait_on_slot};
+use crate::objects::detection::wait_on_slot;
+use crate::persistence::sections::detection_slot::SlotWait;
 use crate::poison::Recover;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -247,7 +248,8 @@ pub(crate) fn try_start_conditioning_with(
     // conditioner back too: the pending count keeps standing and the next due
     // batch used to start another run at once, with nothing between a failing
     // detect and the next scan of the whole pool.
-    let Ok(claim) = crate::objects::detection::claim_detect_guarded(install) else {
+    let Ok(claim) = crate::persistence::sections::detection_slot::claim_detect_guarded(install)
+    else {
         return false;
     };
     after_claim();
@@ -256,7 +258,7 @@ pub(crate) fn try_start_conditioning_with(
     // never waits behind the engine hold. A second starter finds the window
     // open and is refused, so no loser starts a worker of its own that
     // rewrites `route_groups` on its own connection beside the winner.
-    let Some(window) = crate::objects::detection::StartWindow::open() else {
+    let Some(window) = crate::persistence::sections::detection_slot::StartWindow::open() else {
         drop(claim);
         return false;
     };
@@ -339,7 +341,7 @@ fn spawn_conditioning_driver(install: u64) {
     // but not until the thread has reached it, so a caller that asks straight
     // after `try_start_conditioning` would otherwise race the spawn and read
     // no driver at all.
-    let counted = crate::objects::detection::SlotDriver::started();
+    let counted = crate::persistence::sections::detection_slot::SlotDriver::started();
     crate::threads::spawn_named("veloq-cond", move || {
         let _counted = counted;
         // Bounded: a worker that hangs rather than panicking never reports
@@ -595,10 +597,10 @@ mod tests {
         }));
         drain_detection();
         assert!(
-            crate::objects::detection::claim_detect_for(install).is_ok(),
+            crate::persistence::sections::detection_slot::claim_detect_for(install).is_ok(),
             "the completed conditioning run releases its own detect claim"
         );
-        crate::objects::detection::settle_detect_for(
+        crate::persistence::sections::detection_slot::settle_detect_for(
             install,
             crate::persistence::attempts::Release::Done,
         );
@@ -619,15 +621,16 @@ mod tests {
         note_stored_for(install, 1);
         assert!(condition_pending_for(Some(install)));
         drain_detection();
-        let held = crate::objects::detection::claim_detect_for(install).unwrap_err();
+        let held =
+            crate::persistence::sections::detection_slot::claim_detect_for(install).unwrap_err();
         assert_eq!(
             held.outcome,
-            crate::objects::start::FfiStartOutcome::Held,
+            crate::persistence::start::FfiStartOutcome::Held,
             "a failed conditioning run backs off rather than wedging the key"
         );
         let row = crate::persistence::with_persistent_engine_for(install, |engine| {
             engine
-                .job_attempt(&crate::objects::detection::detect_key())
+                .job_attempt(&crate::persistence::sections::detection_slot::detect_key())
                 .expect("read")
                 .expect("row")
         })

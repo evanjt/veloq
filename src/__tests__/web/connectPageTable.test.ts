@@ -19,7 +19,7 @@ import {
   nextFeedSort,
   FEED_SORTABLE,
 } from '../../../web/connect/table';
-import { feedPageAsk } from '../../../web/connect/link';
+import { feedPageAsk } from '../../../web/connect/feedReads';
 import { parse, write } from '../../../web/connect/router';
 import { atUtcOffset } from '../__shared__/fixedOffsetDate';
 

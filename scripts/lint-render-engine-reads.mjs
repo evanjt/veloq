@@ -125,6 +125,11 @@ const MEMO_ALLOWLIST = new Map([
   // Both reads are pure functions of the recording's own in-memory streams and a
   // trim window: no stored library data enters them, so a sync cannot make them stale.
   ['src/features/recording/hooks/useActivitySummary.ts', 'pure over the live recording streams'],
+  // The reads are unit conversions of the weights passed in, with no stored library data in them.
+  [
+    'src/features/wellness/components/WellnessTrendsChart.tsx',
+    'pure unit conversion of its inputs',
+  ],
 ]);
 
 // Hooks whose callback React runs during render. useMemo runs it whenever the

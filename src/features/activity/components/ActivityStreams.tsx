@@ -56,13 +56,12 @@ import {
   laneStack,
   LANE_AXIS_HEIGHT,
   LANE_TITLE_HEIGHT,
-  resolveBandColour,
-  seriesAverage,
   seriesUnit,
   type EmptyPlotCause,
   type IntervalBand,
   type SeriesInfo,
-} from '@/features/stats';
+} from '../lib/streamLanes';
+import { resolveBandColour } from '../lib/streamLaneColours';
 import { ChartXAxisLabel, type ChartXAxisLabelHandle } from './ChartXAxisLabel';
 import type { LaneAverages } from '../lib/laneAverages';
 import { ABSENT } from '@/shared/format/absent';
@@ -402,11 +401,6 @@ function StreamLane({
   colours,
 }: StreamLaneProps) {
   const [bottom, top] = lane.domain;
-  const average = useMemo(
-    () =>
-      lane.kind === 'line' ? (engineAverage ?? seriesAverage(lane.config, lane.rawData)) : null,
-    [lane, engineAverage]
-  );
   const strongStyle = [chartStyles.chartLabelStrong, isDark && chartStyles.chartLabelStrongDark];
   const { t } = useTranslation();
   // The rest value reads the whole stream, so it is taken once rather than per scrub tick.
@@ -414,6 +408,7 @@ function StreamLane({
     () => laneReadout(lane.config, lane.rawData, null, isMetric, engineAverage),
     [lane, isMetric, engineAverage]
   );
+  const average = lane.kind === 'line' ? atRest.average : null;
   const readout =
     scrubSample === null
       ? atRest

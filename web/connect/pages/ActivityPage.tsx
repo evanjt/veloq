@@ -980,6 +980,7 @@ const MAX_HR_SOURCES = {
   file: 'connectPage.activity.maxHrSource.file',
   default: 'connectPage.activity.maxHrSource.default',
   connector: 'connectPage.activity.maxHrSource.connector',
+  estimate: 'connectPage.activity.maxHrSource.estimate',
 } as const satisfies Record<DetailData['maxHrSource'], ParseKeys>;
 
 const LAP_VALUES = {

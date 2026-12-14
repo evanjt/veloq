@@ -69,6 +69,10 @@ pub mod ride_bytes;
 #[cfg(not(veloq_unseal))]
 pub mod ride_fit;
 #[cfg(not(veloq_unseal))]
+pub mod scope_choice;
+#[cfg(not(veloq_unseal))]
+pub mod table_rows;
+#[cfg(not(veloq_unseal))]
 pub mod wellness;
 
 use argon2::{Algorithm, Argon2, Params, Version};

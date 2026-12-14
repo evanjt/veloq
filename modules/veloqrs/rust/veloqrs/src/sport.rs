@@ -60,13 +60,14 @@ pub const STROKE_CADENCE: &[&str] = &[
     "StandUpPaddling",
 ];
 
-/// Sports whose effort is a power number: every cycling sport, and rowing,
-/// which the activity chart already opens on power.
 /// Whether the sport's speed reads as a pace: foot and water sports.
 pub fn reads_as_pace(sport: &str) -> bool {
     crate::sport::is_swimming(sport) || crate::sport::shows_pace(sport)
 }
 
+/// Sports whose effort is a power number: every cycling sport, and rowing,
+/// which the activity chart already opens on power. This list and the family lists below are
+/// `cfg(test)` in Rust because `scripts/generate-sport-taxonomy.ts` reads them as text.
 #[cfg(test)]
 pub const POWER: &[&str] = &[
     "Ride",

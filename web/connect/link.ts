@@ -2,9 +2,7 @@
 // tested on their own. The engine holds the other half of every derivation
 // here, and the two must agree byte for byte.
 
-import type { ParseKeys } from 'i18next';
-
-import type { Methods } from './schema';
+import { encoder, hex, inflate } from './bytes';
 
 /** The longest an invitation lasts. The phone refuses one past two minutes. */
 export const INVITATION_TTL_SECS = 110;
@@ -128,8 +126,6 @@ export const PAIRING_REDIAL_MS = 1_000;
 const FIRST_RETRY_MS = 2_000;
 const LAST_RETRY_MS = 30_000;
 
-const encoder = new TextEncoder();
-
 /**
  * The bytes a link answer carries as one base64 string, which is how the
  * engine writes every byte field and each run of floats.
@@ -210,9 +206,6 @@ export async function roomFor(
 
 /** The ICE username fragment and password of a direct link, in lower-case hex. */
 export type DirectCredentials = { ufrag: string; pwd: string };
-
-const hex = (bytes: Uint8Array) =>
-  Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
 async function directMac(
   secret: Uint8Array<ArrayBuffer>,
@@ -1020,16 +1013,7 @@ export function isSame(reply: Reply): boolean {
  */
 export const SAME: unique symbol = Symbol('same');
 
-/**
- * The `have` a request carries: the lower-case hex SHA-256 of the UTF-8 text of
- * the `result` as the reply carried it. Take it over the text received, before
- * it is parsed, since the engine digests the text it sent. The engine's
- * `result_digest` in the link crate is the same rule, and
- * `examples/link/vectors.json` pins it.
- */
-export async function resultDigest(resultText: string): Promise<string> {
-  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(resultText))));
-}
+export { resultDigest } from './bytes';
 
 /**
  * The raw size limit of one message on the data channel, header included. It
@@ -1180,11 +1164,6 @@ const WIRES = new WeakMap<object, { body: Uint8Array; gzip: boolean }>();
  */
 export function wireOf(result: unknown): { body: Uint8Array; gzip: boolean } | undefined {
   return result !== null && typeof result === 'object' ? WIRES.get(result) : undefined;
-}
-
-async function inflate(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
 /** Whether a text message is the refusal of an id no frame carries. */
@@ -1430,241 +1409,6 @@ export class Replies {
   }
 }
 
-/** Cards in one page of the feed table, the most the phone answers at once. */
-export const FEED_PAGE_SIZE = 100;
-
-/**
- * What narrows the feed: the sport family chips, the search text and the span
- * of start times in epoch seconds (unbounded when absent).
- */
-export type FeedFilter = {
-  families: SportFamily[];
-  needle: string;
-  oldestTs?: number | null;
-  newestTs?: number | null;
-  /** Inclusive distance bounds in metres, unbounded when absent. */
-  minDistance?: number | null;
-  maxDistance?: number | null;
-  /** Inclusive moving time bounds in seconds, unbounded when absent. */
-  minMovingTime?: number | null;
-  maxMovingTime?: number | null;
-  /** The stored-figure, sport, device and flag filters; none when absent. */
-  filters?: FeedFilters;
-  /** The column the engine orders by; the engine's default (newest first) when absent. */
-  sort?: FeedSortChoice | null;
-};
-
-export type FeedFilters = Methods['feed.page']['params']['filters'];
-export type FeedFigure = FeedFilters['figures'][number]['figure'];
-export type FeedFlag = FeedFilters['flags'][number]['flag'];
-
-/** A feed column, and the direction the engine orders it. */
-export type FeedSortChoice = {
-  column: FeedSortColumn;
-  dir: 'asc' | 'desc';
-};
-
-/** The feed columns the engine orders by, each mapped to its key in `FEED_SORT_KEYS`. */
-export type FeedSortColumn =
-  | 'date'
-  | 'name'
-  | 'distance'
-  | 'time'
-  | 'climb'
-  | 'load'
-  | 'hr'
-  | 'power'
-  | 'speed'
-  | 'maxHr'
-  | 'np'
-  | 'intensity'
-  | 'cadence'
-  | 'calories'
-  | 'temperature'
-  | 'elapsed'
-  | 'effort'
-  | 'feel';
-
-export const FEED_SORT_KEYS: Record<
-  FeedSortColumn,
-  NonNullable<Methods['feed.page']['params']['sort']>['key']
-> = {
-  date: 'date',
-  name: 'name',
-  distance: 'distance',
-  time: 'movingTime',
-  climb: 'elevationGain',
-  load: 'trainingLoad',
-  hr: 'averageHeartRate',
-  power: 'averagePower',
-  speed: 'averageSpeed',
-  maxHr: 'maxHeartRate',
-  np: 'normalisedPower',
-  intensity: 'intensity',
-  cadence: 'cadence',
-  calories: 'calories',
-  temperature: 'temperature',
-  elapsed: 'elapsedTime',
-  effort: 'effort',
-  feel: 'feel',
-};
-
-export type SportFamily = Methods['feed.page']['params']['sportFamilies'][number];
-
-/** The ask for the page of the feed that starts at `offset` under `filter`. */
-export function feedPageAsk(
-  filter: FeedFilter,
-  offset: number,
-  sort: FeedSortChoice | null = filter.sort ?? null
-): Methods['feed.page']['params'] {
-  return {
-    offset,
-    limit: FEED_PAGE_SIZE,
-    needle: filter.needle,
-    sportFamilies: filter.families,
-    oldestTs: filter.oldestTs ?? null,
-    newestTs: filter.newestTs ?? null,
-    minDistance: filter.minDistance ?? null,
-    maxDistance: filter.maxDistance ?? null,
-    minMovingTime: filter.minMovingTime ?? null,
-    maxMovingTime: filter.maxMovingTime ?? null,
-    sort: sort ? { key: FEED_SORT_KEYS[sort.column], descending: sort.dir === 'desc' } : null,
-    filters: filter.filters ?? {
-      figures: [],
-      sports: [],
-      devices: [],
-      flags: [],
-      labels: [],
-      importRun: null,
-    },
-    lean: false,
-  };
-}
-
-/**
- * The ask for the totals of the activities `filter` matches, or of the rows named by `ids`. A
- * named set is not narrowed by the filter, so its ask carries none of the filter's fields and
- * reads the same whatever the filter is.
- */
-export function feedTotalsAsk(
-  filter: FeedFilter,
-  ids: readonly string[] | null
-): Methods['feed.totals']['params'] {
-  const filters = { figures: [], sports: [], devices: [], flags: [], labels: [], importRun: null };
-  if (ids !== null) {
-    return {
-      ids: [...ids],
-      needle: '',
-      sportFamilies: [],
-      oldestTs: null,
-      newestTs: null,
-      minDistance: null,
-      maxDistance: null,
-      minMovingTime: null,
-      maxMovingTime: null,
-      filters,
-    };
-  }
-  return {
-    ids: null,
-    needle: filter.needle,
-    sportFamilies: filter.families,
-    oldestTs: filter.oldestTs ?? null,
-    newestTs: filter.newestTs ?? null,
-    minDistance: filter.minDistance ?? null,
-    maxDistance: filter.maxDistance ?? null,
-    minMovingTime: filter.minMovingTime ?? null,
-    maxMovingTime: filter.maxMovingTime ?? null,
-    filters,
-  };
-}
-
-/** The ask for the totals of the matches of `filter` per label. */
-export function feedLabelTotalsAsk(filter: FeedFilter): Methods['feed.labelTotals']['params'] {
-  return {
-    needle: filter.needle,
-    sportFamilies: filter.families,
-    oldestTs: filter.oldestTs ?? null,
-    newestTs: filter.newestTs ?? null,
-    minDistance: filter.minDistance ?? null,
-    maxDistance: filter.maxDistance ?? null,
-    minMovingTime: filter.minMovingTime ?? null,
-    maxMovingTime: filter.maxMovingTime ?? null,
-    filters: filter.filters ?? {
-      figures: [],
-      sports: [],
-      devices: [],
-      flags: [],
-      labels: [],
-      importRun: null,
-    },
-  };
-}
-
-/**
- * The filter of one label group: the page's own with that label added, or for the unlabelled group
- * the `labelled` flag turned off. The engine's label filter matches any listed label, so a label
- * the filter already names is replaced by this one, not added beside it.
- */
-export function groupFilter(filter: FeedFilter, label: string | null): FeedFilter {
-  const held = filter.filters ?? {
-    figures: [],
-    sports: [],
-    devices: [],
-    flags: [],
-    labels: [],
-    importRun: null,
-  };
-  return {
-    ...filter,
-    filters:
-      label === null
-        ? {
-            ...held,
-            flags: [
-              ...held.flags.filter((f) => f.flag !== 'labelled'),
-              { flag: 'labelled', wanted: false },
-            ],
-          }
-        : { ...held, labels: [label] },
-  };
-}
-
-/**
- * The rows shown once a page answers: the first page replaces every row, so a
- * changed filter never leaves old rows behind, and a later page is appended
- * without repeating a row already held.
- */
-export function feedRows<Row extends { id: string }>(
-  held: readonly Row[],
-  page: readonly Row[],
-  offset: number
-): Row[] {
-  if (offset === 0) return [...page];
-  const known = new Set(held.map((row) => row.id));
-  return [...held, ...page.filter((row) => !known.has(row.id))];
-}
-
-/**
- * The chips under the cards of a page, as the engine worded them: every id of
- * the page gets a row, empty when it holds none, and the rows held for other
- * pages stay as they were. A label the bundle names for an id outside `ids` is
- * not added to a row another page holds.
- */
-export function feedChips(
-  held: Readonly<Record<string, string[]>>,
-  ids: readonly string[],
-  bundle: {
-    routeHighlights: readonly { activityId: string; label: string }[];
-    indicators: readonly { activityId: string; label: string }[];
-  }
-): Record<string, string[]> {
-  const page = new Map<string, string[]>(ids.map((id) => [id, []]));
-  for (const route of bundle.routeHighlights) page.get(route.activityId)?.push(route.label);
-  for (const indicator of bundle.indicators) page.get(indicator.activityId)?.push(indicator.label);
-  return { ...held, ...Object.fromEntries(page) };
-}
-
 /**
  * The span of days each strength period reads, keyed by the period the
  * strength tab's `period` query names.
@@ -1684,60 +1428,3 @@ const STRENGTH_PERIOD_DEFAULT = '7d';
 export function strengthPeriodDays(period: string | null): number {
   return STRENGTH_PERIOD_DAYS[period ?? ''] ?? STRENGTH_PERIOD_DAYS[STRENGTH_PERIOD_DEFAULT] ?? 7;
 }
-
-/**
- * The phone's wall clock in seconds, from the browser's own: the instant in
- * epoch seconds shifted by the zone's offset, so it reads the local date and
- * time the way an activity's date is stamped.
- */
-export function wallSeconds(nowMs: number, zoneOffsetMinutes: number): number {
-  return nowMs / 1000 - zoneOffsetMinutes * 60;
-}
-
-/** What the engine answers a write made while the app is not in front. */
-export const PHONE_LOCKED = 'phone locked';
-
-/**
- * Whether a refused write is the phone being away rather than a failure: the
- * app is not in front, so the phone holds the write back and takes it once it
- * is. A transfer waits for it and goes on, where any other refusal ends it.
- */
-export function phoneAway(error: unknown): boolean {
-  const text = error instanceof Error ? error.message : String(error);
-  return text === PHONE_LOCKED;
-}
-
-/**
- * The key of the notice to show for a refused ask, or nothing when the page
- * has no words of its own for the refusal and the engine's text stands. The
- * edit was not made, so the page changes nothing it holds.
- */
-export function writeNotice(error: unknown): ParseKeys | undefined {
-  if (phoneAway(error)) return 'connectPage.notice.phoneLocked';
-  const text = error instanceof Error ? error.message : String(error);
-  if (text === BAD_ID_ERROR) return 'connectPage.notice.badId';
-  return undefined;
-}
-
-/**
- * The words to show for a refused ask: the page's own notice when it has one,
- * else the engine's text. Every refusal the page shows goes through here, so a
- * wire token never reaches the athlete as it came off the phone.
- */
-export function refusalText(error: unknown, translate: (key: ParseKeys) => string): string {
-  const notice = writeNotice(error);
-  if (notice) return translate(notice);
-  return error instanceof Error ? error.message : String(error);
-}
-
-/** The settings the page shows, in the order the phone's settings list has them. */
-export const SETTING_LABELS: readonly (readonly [key: string, label: ParseKeys])[] = [
-  ['veloq-theme-preference', 'connectPage.settings.values.theme'],
-  ['veloq-language-preference', 'connectPage.settings.values.language'],
-  ['veloq-unit-preference', 'connectPage.settings.values.units'],
-  ['veloq-primary-sport', 'connectPage.settings.values.primarySport'],
-  ['veloq-wellness-smoothing', 'connectPage.settings.values.wellnessSmoothing'],
-  ['veloq-route-settings', 'connectPage.settings.values.routes'],
-  ['veloq-recording-preferences', 'connectPage.settings.values.recording'],
-  ['veloq-experimental', 'connectPage.settings.values.experimental'],
-];

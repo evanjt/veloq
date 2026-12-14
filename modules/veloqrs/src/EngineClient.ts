@@ -688,6 +688,21 @@ class EngineClient implements DelegateHost {
     return this.timed('makeBackupKey', () => generated.makeBackupKey(platformKey));
   }
 
+  /** Kilograms in the athlete's weight unit, unrounded. Needs no open library. */
+  weightInDisplayUnit(kg: number, isMetric: boolean): number {
+    return this.timed('weightInDisplayUnit', () => generated.weightInDisplayUnit(kg, isMetric));
+  }
+
+  /** A weight entered in the athlete's unit, as the stored kilograms. */
+  weightToKilograms(entered: number, isMetric: boolean): number {
+    return this.timed('weightToKilograms', () => generated.weightToKilograms(entered, isMetric));
+  }
+
+  /** The symbol beside a weight in the athlete's unit. */
+  weightUnitSymbol(isMetric: boolean): string {
+    return this.timed('weightUnitSymbol', () => generated.weightUnitSymbol(isMetric));
+  }
+
   /** A new recovery key, 26 base32 characters, that opens nothing until wrapped. */
   makeRecoveryKey(): string {
     return this.timed('makeRecoveryKey', () => generated.makeRecoveryKey());

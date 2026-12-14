@@ -25,10 +25,10 @@ const ZERO = {
   misplacedFiles: 99,
 };
 
-function run(
+function runWith(
   files: Record<string, string>,
-  ceilings: Record<string, number> = ZERO,
-  extraArgs: string[] = []
+  ceilings: Record<string, number>,
+  extraArgs: string[]
 ): { status: number; output: string } {
   const root = mkdtempSync(join(tmpdir(), 'test-placement-'));
   roots.push(root);
@@ -53,6 +53,28 @@ function run(
     const e = error as { status: number; stdout?: string; stderr?: string };
     return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
   }
+}
+
+/**
+ * Runs the guard on a tree. Every ceiling not set by the case sits exactly on the tree's own
+ * count, read off the guard's under-ceiling lines from a first run against a roomy set, so the
+ * case is judged on its rules and not on the slack of the ceilings. A ceiling the case sets to
+ * something other than the roomy value is kept as given.
+ */
+function run(
+  files: Record<string, string>,
+  ceilings: Record<string, number> = ZERO,
+  extraArgs: string[] = []
+): { status: number; output: string } {
+  const probe = runWith(files, ZERO, extraArgs);
+  const exact: Record<string, number> = { ...ZERO };
+  for (const [, key, count] of probe.output.matchAll(/^(\w+) is (\d+), under its ceiling/gm)) {
+    exact[key] = Number(count);
+  }
+  for (const [key, value] of Object.entries(ceilings)) {
+    if (ZERO[key as keyof typeof ZERO] !== value) exact[key] = value;
+  }
+  return runWith(files, exact, extraArgs);
 }
 
 afterAll(() => {
@@ -176,7 +198,7 @@ it('counts a tooling suite that reads a script or workflow text under its own ce
   expect(run(tree, { ...ZERO, toolingSourceReadingFiles: 1 }).status).toBe(0);
 });
 
-it('refuses a tree one file over the ceiling and accepts one under it', () => {
+it('refuses a tree one file over the ceiling and accepts one at it', () => {
   const two = {
     'src/__tests__/lib/alpha.test.ts': `it('a', () => {});`,
     'src/__tests__/lib/beta.test.ts': `it('a', () => {});`,
@@ -184,7 +206,8 @@ it('refuses a tree one file over the ceiling and accepts one under it', () => {
   const over = run(two, { ...ZERO, appJestFiles: 1 });
   expect(over.status).toBe(1);
   expect(over.output).toContain('appJestFiles is 2, over its ceiling of 1');
-  expect(run(two, { ...ZERO, appJestFiles: 3 }).status).toBe(0);
+  expect(run(two, { ...ZERO, appJestFiles: 2 }).status).toBe(0);
+  expect(run(two, { ...ZERO, appJestFiles: 3 }).status).toBe(1);
 });
 
 describe('mirrored directory rule', () => {
@@ -239,12 +262,12 @@ describe('mirrored directory rule', () => {
     expect(status).toBe(0);
   });
 
-  it('prints the lower count when a suite moves to its mirrored path', () => {
+  it('refuses a count under its ceiling when a suite moves to its mirrored path', () => {
     const { status, output } = run(
       { ...unit, 'src/__tests__/features/gizmo/lib/spin.test.ts': spinBody },
       { ...atCeiling, misplacedFiles: 1 }
     );
-    expect(status).toBe(0);
+    expect(status).toBe(1);
     expect(output).toContain(
       'misplacedFiles is 0, under its ceiling of 1. Lower the ceiling to 0.'
     );

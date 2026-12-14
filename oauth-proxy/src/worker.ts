@@ -26,7 +26,7 @@
  */
 
 import { secretsMatch } from './secrets';
-import { dedupeKey, exchangeKey, stateKey } from './keys';
+import { athleteKey, dedupeKey, exchangeKey, stateKey, tokenOwnerKey } from './keys';
 import { authoriseDevice, type DeviceAuth, intervalsAthleteResolver } from './deviceAuth';
 import { isValidVerifier, newOpaqueToken, verifierMatches } from './pkce';
 import { buildPushMessages, pushDataFor } from './pushMessages';
@@ -46,7 +46,7 @@ import { webhookShapeLine } from './webhookShape';
 import { errorName, reportFault, reportWebhookShape } from './faults';
 import { capTokenRows } from './tokenCap';
 import { handleLink, LINK_PREFIX, type LinkEnv } from './link/worker';
-import { admitsAddress } from './link/room';
+import { limited } from './link/room';
 
 export { LinkRoom, LinkWake } from './link/worker';
 
@@ -72,8 +72,6 @@ interface DeviceToken {
   /** Registered with no credential, by a build from before device verification. */
   legacy?: boolean;
 }
-
-const tokenOwnerKey = (token: string) => `token:${token}`;
 
 /**
  * Whether a stored row is legacy. A row stored before the flag existed came
@@ -112,7 +110,7 @@ async function findTokenRow(
   token: string
 ): Promise<DeviceToken | null> {
   const rows = liveRows(
-    (await env.DEVICE_TOKENS.get(`athlete:${athleteId}`, 'json')) as DeviceToken[] | null,
+    (await env.DEVICE_TOKENS.get(athleteKey(athleteId), 'json')) as DeviceToken[] | null,
     Date.now()
   );
   return rows.find((entry) => entry.token === token) ?? null;
@@ -123,7 +121,7 @@ function missingCredential(): Response {
 }
 
 async function removeTokenFromAthlete(env: Env, athleteId: string, token: string): Promise<void> {
-  const key = `athlete:${athleteId}`;
+  const key = athleteKey(athleteId);
   const stored = (await env.DEVICE_TOKENS.get(key, 'json')) as DeviceToken[] | null;
   if (!stored) return;
 
@@ -253,33 +251,12 @@ export default {
 };
 
 /**
- * Check the rate limit for the client address on one route, through that
- * route's Rate Limiting binding. Returns true if the request should be allowed,
- * false if rate limited. The binding keeps its counter outside KV, so a
- * limited route costs no storage write.
- *
- * A failing limiter allows the request: refusing a valid sign-in because the
- * limiter could not count it costs more than one uncounted request.
- */
-async function checkRateLimit(limiter: RateLimit, request: Request): Promise<boolean> {
-  // Cloudflare sets this on every request; any other address header is the
-  // client's own to choose.
-  const address = request.headers.get('CF-Connecting-IP') || 'unknown';
-  try {
-    return await admitsAddress(limiter, address);
-  } catch (error) {
-    reportFault({ kind: 'upstream_failed', upstream: 'rate_limit', name: errorName(error) });
-    return true;
-  }
-}
-
-/**
  * Register a state parameter for CSRF protection
  * App calls this before starting OAuth flow
  */
 async function handleRegisterState(request: Request, env: Env): Promise<Response> {
   try {
-    const allowed = await checkRateLimit(env.STATE_LIMIT, request);
+    const allowed = await limited(env.STATE_LIMIT, request);
     if (!allowed) {
       return new Response(JSON.stringify({ error: 'Too many requests. Please try again later.' }), {
         status: 429,
@@ -475,7 +452,7 @@ function challengeFromStoredState(storedState: string): string | null {
  * out, so a code works once whatever happens next.
  */
 async function handleTokenExchange(request: Request, env: Env): Promise<Response> {
-  if (!(await checkRateLimit(env.TOKEN_LIMIT, request))) {
+  if (!(await limited(env.TOKEN_LIMIT, request))) {
     return new Response(JSON.stringify({ error: 'Too many requests' }), {
       status: 429,
       headers: {
@@ -715,7 +692,7 @@ function visibleContentForEvent(
 async function handleDeviceRegister(request: Request, env: Env): Promise<Response> {
   // Spent before the credential is forwarded to intervals.icu, so no address
   // can make the proxy send lookups at any volume.
-  if (!(await checkRateLimit(env.REGISTER_LIMIT, request))) {
+  if (!(await limited(env.REGISTER_LIMIT, request))) {
     return deviceRateLimited();
   }
   try {
@@ -758,7 +735,7 @@ async function handleDeviceRegister(request: Request, env: Env): Promise<Respons
       await removeTokenFromAthlete(env, previousAthlete, body.token);
     }
 
-    const key = `athlete:${body.athleteId}`;
+    const key = athleteKey(body.athleteId);
     const storedRows = (await env.DEVICE_TOKENS.get(key, 'json')) as DeviceToken[] | null;
     const tokens = liveRows(storedRows, Date.now());
 
@@ -830,7 +807,7 @@ async function handleDeviceRegister(request: Request, env: Env): Promise<Respons
 async function handleDeviceUnregister(request: Request, env: Env): Promise<Response> {
   // Its own budget, so registrations that spent theirs still let the
   // unregister at sign-out through.
-  if (!(await checkRateLimit(env.UNREGISTER_LIMIT, request))) {
+  if (!(await limited(env.UNREGISTER_LIMIT, request))) {
     return deviceRateLimited();
   }
   try {
@@ -978,7 +955,7 @@ async function startEventPushes(
   }
 
   // Look up device tokens for this athlete
-  const key = `athlete:${athleteId}`;
+  const key = athleteKey(athleteId);
   let tokens: DeviceToken[] | null;
   try {
     tokens = (await env.DEVICE_TOKENS.get(key, 'json')) as DeviceToken[] | null;
@@ -1028,7 +1005,7 @@ async function startEventPushes(
 /** Remove tokens Expo reported unregistered from one athlete's row. */
 async function pruneDeadTokens(env: Env, athleteId: string, dead: string[]): Promise<void> {
   if (dead.length === 0) return;
-  const key = `athlete:${athleteId}`;
+  const key = athleteKey(athleteId);
   const latest = (await env.DEVICE_TOKENS.get(key, 'json')) as DeviceToken[] | null;
   const surviving = liveRows(latest, Date.now()).filter((t) => !dead.includes(t.token));
   if (surviving.length === 0) {

@@ -7,7 +7,7 @@ import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { Optimistic } from './query';
-import { refusalText } from './link';
+import { refusalText } from './notices';
 import { useToast } from './ui';
 import { useWrite } from './useRead';
 

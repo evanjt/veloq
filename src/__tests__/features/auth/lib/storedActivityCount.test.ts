@@ -2,11 +2,15 @@ import {
   resolveStoredActivityCount,
   demoEntryAction,
 } from '@/features/auth/lib/storedActivityCount';
+import { Alert } from 'react-native';
 import {
   rememberStoredActivityCount,
   readStoredActivityCountMirror,
   forgetStoredActivityCount,
+  rememberLibraryId,
+  rememberDemoLibrary,
 } from '@/shared/storage';
+import { resolveLoginLibrary } from '@/features/auth/lib/loginLibrary';
 import { accountChangeAction } from '@/features/auth/lib/accountChange';
 import { DEMO_ATHLETE_ID } from '@/shared/app/AuthStore';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -28,7 +32,7 @@ jest.mock('@/shared/native/engine', () =>
         getActivityCount: () => 0,
         getStats: () => ({ activityCount: 0, libraryCount: mockEngineStateDemoEntryAction.count }),
         getAthleteProfile: () => null,
-        getSetting: () => mockEngineStateDemoEntryAction.athleteId,
+        getSetting: () => mockEngineStateDemoEntryAction.setting,
       }),
     }),
   ])
@@ -48,7 +52,7 @@ const mockEngineState = { ready: false, count: 0 };
 
 const mockStore = new Map<string, string>();
 
-const mockEngineStateDemoEntryAction = { ready: false, count: 0, athleteId: '' };
+const mockEngineStateDemoEntryAction = { ready: false, count: 0, setting: '' };
 
 afterAll(settleVariants);
 
@@ -112,7 +116,12 @@ describe('storedActivityCount', () => {
       await rememberStoredActivityCount(240);
 
       const count = await resolveStoredActivityCount();
-      expect(accountChangeAction(null, DEMO_ATHLETE_ID, count)).toBe('confirm-then-wipe');
+      expect(
+        accountChangeAction(
+          { demo: false, libraryId: null, storedActivityCount: count },
+          DEMO_ATHLETE_ID
+        )
+      ).toBe('confirm-then-wipe');
     });
   });
 });
@@ -138,7 +147,7 @@ describe('demoEntryAction', () => {
       mockStore.clear();
       mockEngineStateDemoEntryAction.ready = false;
       mockEngineStateDemoEntryAction.count = 0;
-      mockEngineStateDemoEntryAction.athleteId = '';
+      mockEngineStateDemoEntryAction.setting = '';
     });
 
     it('asks before seeding over a library restored while the engine was closed', async () => {
@@ -165,5 +174,60 @@ describe('demoEntryAction', () => {
 
       expect(await demoEntryAction()).toBe('keep');
     });
+  });
+
+  /**
+   * Scenario: the device holds no athlete id, only the library's own id, its
+   * count and, for demo fixtures, the demo marker. intervals.icu was removed
+   * from a real library, or the app was closed in demo mode, and the engine is
+   * closed at the login screen.
+   *
+   * Expected behaviour: Try Demo over the real library asks before clearing
+   * it, and over the demo library asks nothing. A real sign-in over the demo
+   * library clears it without asking.
+   */
+  describe('the demo marker', () => {
+    beforeEach(() => {
+      mockStore.clear();
+      mockEngineStateDemoEntryAction.ready = false;
+      mockEngineStateDemoEntryAction.count = 0;
+      mockEngineStateDemoEntryAction.setting = '';
+      jest.restoreAllMocks();
+    });
+
+    it('asks before Try Demo clears a library whose intervals.icu source was removed', async () => {
+      await rememberLibraryId('library-1');
+      await rememberStoredActivityCount(80);
+
+      expect(await demoEntryAction()).toBe('confirm-then-wipe');
+    });
+
+    it('lets Try Demo keep a demo library without asking', async () => {
+      await rememberLibraryId('library-1');
+      await rememberStoredActivityCount(80);
+      await rememberDemoLibrary();
+
+      expect(await demoEntryAction()).toBe('keep');
+    });
+
+    it('clears a demo library without asking when a real athlete signs in', async () => {
+      await rememberLibraryId('library-1');
+      await rememberStoredActivityCount(80);
+      await rememberDemoLibrary();
+      const alert = jest.spyOn(Alert, 'alert');
+
+      expect(await resolveLoginLibrary('i5')).toBe('wipe');
+      expect(alert).not.toHaveBeenCalled();
+    });
+
+    vaultIt(
+      'reads a library from before the marker with demo fixtures as real, and asks',
+      async () => {
+        mockEngineStateDemoEntryAction.ready = true;
+        mockEngineStateDemoEntryAction.count = 80;
+
+        expect(await demoEntryAction()).toBe('confirm-then-wipe');
+      }
+    );
   });
 });

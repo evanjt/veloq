@@ -334,7 +334,7 @@ describe('exerciseSetsNotDownloaded', () => {
       );
 
       await waitFor(() => expect(screen.getByText('Engine Squat')).toBeTruthy());
-      expect(screen.getByText(/9,526 lbs/)).toBeTruthy();
+      expect(screen.getByText(/9,526 lb/)).toBeTruthy();
       expect(screen.getByText(/strength.bestSet/)).toBeTruthy();
       expect(screen.getByText(/strength.restBetweenSets: 1:00/)).toBeTruthy();
       expect(screen.queryByText(/strength.restBetweenSets: 3:00/)).toBeNull();
@@ -388,7 +388,7 @@ describe('exerciseSetsNotDownloaded', () => {
       const bestSet = screen.getByText(/strength.bestSet/);
       expect(bestSet).toHaveTextContent('strength.bestSet: strength.repsCount');
       expect(screen.queryByText(/0 kg/)).toBeNull();
-      expect(screen.queryByText(/0 lbs/)).toBeNull();
+      expect(screen.queryByText(/0 lb/)).toBeNull();
       const absent = screen.getAllByLabelText('common.noData');
       expect(absent.length).toBeGreaterThanOrEqual(2);
       absent.forEach((cell) => expect(cell).toHaveTextContent('--'));

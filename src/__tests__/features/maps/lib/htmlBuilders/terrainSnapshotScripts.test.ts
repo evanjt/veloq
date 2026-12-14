@@ -534,6 +534,27 @@ describe('terrainSnapshotScripts', () => {
       expect(page.map.setStyle).toHaveBeenCalledTimes(1);
     });
 
+    it('draws the same route and endpoint sources on the fast path as on a full style load', () => {
+      const full = bootWorkerPage();
+      full.render(requestSnapshotWorkerRecycle, 1);
+      const styled = full.map.setStyle.mock.calls[0][0].sources;
+
+      const fast = bootWorkerPage();
+      fast.window._currentBaseStyle = 'light';
+      fast.window._currentBaseMode = 'flat';
+      fast.render(requestSnapshotWorkerRecycle, 1);
+      const added = Object.fromEntries(
+        fast.map.addSource.mock.calls.map(([id, source]: [string, unknown]) => [id, source])
+      );
+
+      expect(fast.map.setStyle).not.toHaveBeenCalled();
+      expect(styled.route.data.geometry.coordinates).toEqual(
+        requestSnapshotWorkerRecycle.coordinates
+      );
+      expect(added.route).toEqual(styled.route);
+      expect(added['start-end-markers']).toEqual(styled['start-end-markers']);
+    });
+
     vaultIt('can be run again on a page it already recycled', () => {
       const page = bootWorkerPage();
 

@@ -35,10 +35,24 @@ import {
 import { handleBackgroundLocations } from '@/features/recording/lib/backgroundLocation';
 import { pausedSecondsBetween } from '@/features/recording/lib/pausedTime';
 import { recording } from '@/theme';
+import { sensorSessionPort } from '@/features/sensors/lib/sensorSession';
+import { disconnectAllSensors, holdSensors } from '@/features/sensors/lib/sensorManager';
 
 // Each block below sets these in its own beforeEach; the top-level beforeEach
 // puts them back to the default, which is the real module where a block did
 // not mock it.
+jest.mock('@/features/sensors/lib/sensorManager', () => ({
+  connectKnownSensors: jest.fn(),
+  disconnectAllSensors: jest.fn(),
+  holdSensors: jest.fn(),
+  holdsSensors: jest.fn(() => true),
+  requestBlePermissions: jest.fn(async () => 'granted'),
+}));
+jest.mock('@/features/sensors/lib/simulatedSensors', () => ({
+  startSimulatedSensors: jest.fn(),
+  stopSimulatedSensors: jest.fn(),
+}));
+
 let mockNotificationMocked = false;
 let mockLiveActivityMocked = false;
 let mockBuiltBackup: { startTime: number } | null = { startTime: 1 };
@@ -1055,5 +1069,46 @@ vaultDescribe('the recording session and its notification', () => {
     expect(clearRecordingNotification).not.toHaveBeenCalled();
     useRecordingStore.getState().stopRecording();
     expect(clearRecordingNotification).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the recording session and the paired sensors', () => {
+  let uninstall: () => void;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useRecordingStore.getState().reset();
+    useRecordingLiveStore.getState().reset();
+    uninstall = installRecordingSession(sensorSessionPort);
+  });
+
+  afterEach(() => uninstall());
+
+  it('holds the sensors as the ride starts and disconnects them once as it ends, with no screen', () => {
+    useRecordingStore.getState().startRecording('Ride', 'indoor');
+    expect(holdSensors).toHaveBeenCalledTimes(1);
+    expect(holdSensors).toHaveBeenCalledWith('session');
+    expect(disconnectAllSensors).not.toHaveBeenCalled();
+
+    useRecordingStore.getState().reset();
+    expect(disconnectAllSensors).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the sensors through a pause and a resume', () => {
+    useRecordingStore.getState().startRecording('Ride', 'indoor');
+    useRecordingStore.getState().pauseRecording();
+    useRecordingStore.getState().resumeRecording();
+    expect(holdSensors).toHaveBeenCalledTimes(1);
+    expect(disconnectAllSensors).not.toHaveBeenCalled();
+    useRecordingStore.getState().reset();
+  });
+
+  it('takes no sensors for a session it was not given a port for', () => {
+    uninstall();
+    uninstall = installRecordingSession();
+    useRecordingStore.getState().startRecording('Ride', 'indoor');
+    useRecordingStore.getState().reset();
+    expect(holdSensors).not.toHaveBeenCalled();
+    expect(disconnectAllSensors).not.toHaveBeenCalled();
   });
 });

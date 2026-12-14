@@ -4,7 +4,6 @@ import {
   loadRecordingBackup,
   clearRecordingBackup,
   adoptOwnerlessRecordingBackup,
-  adoptRecordingBackup,
   settleOwnerlessAdoptions,
 } from '@/features/recording/lib/storage/recordingBackup';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -28,6 +27,10 @@ jest.mock('@/shared/debug/debug', () =>
     }),
     () => jest.requireActual('@/shared/debug/debug'),
   ])
+);
+
+jest.mock('@/features/recording/lib/recordingOwner', () =>
+  require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
 );
 
 jest.mock('expo-file-system/legacy', () =>
@@ -268,84 +271,6 @@ describe('recordingBackup', () => {
       useAuthStore.setState({ athleteId: 'i2' });
       expect((await loadRecordingBackup())?.status).toBe('recording');
     });
-    it('moves an interrupted ride to the athlete who adopted its library', async () => {
-      const ride = {
-        ...buildRecordingBackup(makeState({ status: 'stopped' }))!,
-        athleteId: 'garmin:1',
-      };
-      await saveRecordingBackup(ride);
-
-      await adoptRecordingBackup('garmin:1', 'i5');
-
-      expect(await loadRecordingBackup('garmin:1')).toBeNull();
-      expect(await loadRecordingBackup('i5')).toMatchObject({
-        athleteId: 'i5',
-        startTime: ride.startTime,
-      });
-    });
-
-    it('carries the rides set aside under the old identity to the adopting athlete', async () => {
-      const rideA = {
-        ...buildRecordingBackup(makeState({ startTime: 1_000_000 }))!,
-        athleteId: 'garmin:1',
-      };
-      const rideB = {
-        ...buildRecordingBackup(makeState({ startTime: 2_000_000 }))!,
-        athleteId: 'garmin:1',
-      };
-      await saveRecordingBackup(rideA);
-      await saveRecordingBackup(rideB);
-
-      await adoptRecordingBackup('garmin:1', 'i5');
-      expect((await loadRecordingBackup('i5'))?.startTime).toBe(2_000_000);
-      await clearRecordingBackup('i5', { athleteId: 'i5', startTime: 2_000_000 });
-
-      expect(await loadRecordingBackup('i5')).toMatchObject({
-        athleteId: 'i5',
-        startTime: 1_000_000,
-      });
-      expect(await loadRecordingBackup('garmin:1')).toBeNull();
-    });
-
-    it('keeps an unreadable set-aside ride in place and still carries the readable ones', async () => {
-      for (const startTime of [1_000_000, 2_000_000, 3_000_000]) {
-        await saveRecordingBackup({
-          ...buildRecordingBackup(makeState({ startTime }))!,
-          athleteId: 'garmin:1',
-        });
-      }
-      const unreadable = '/mock/docs/recording_backup_garmin%3A1.interrupted.json';
-      expect(mockFileStore.has(unreadable)).toBe(true);
-      const kept = mockFileStore.get('/mock/docs/recording_backup_garmin%3A1.interrupted.1.json');
-      expect(kept).toBeDefined();
-      mockFileStore.set(unreadable, '{not json');
-
-      await adoptRecordingBackup('garmin:1', 'i5');
-
-      expect(mockFileStore.get(unreadable)).toBe('{not json');
-      expect((await loadRecordingBackup('i5'))?.startTime).toBe(3_000_000);
-      await clearRecordingBackup('i5', { athleteId: 'i5', startTime: 3_000_000 });
-      expect(await loadRecordingBackup('i5')).toMatchObject({
-        athleteId: 'i5',
-        startTime: JSON.parse(kept!).startTime,
-      });
-    });
-
-    it('leaves a backup the adopting athlete already holds', async () => {
-      const old = { ...buildRecordingBackup(makeState())!, athleteId: 'garmin:1' };
-      const own = {
-        ...buildRecordingBackup(makeState({ startTime: 5_000_000 }))!,
-        athleteId: 'i5',
-      };
-      await saveRecordingBackup(old);
-      await saveRecordingBackup(own);
-
-      await adoptRecordingBackup('garmin:1', 'i5');
-
-      expect((await loadRecordingBackup('i5'))?.startTime).toBe(5_000_000);
-      expect(await loadRecordingBackup('garmin:1')).not.toBeNull();
-    });
-
     it('round-trips a v2 backup', async () => {
       const backup = buildRecordingBackup(makeState())!;
       await saveRecordingBackup(backup);

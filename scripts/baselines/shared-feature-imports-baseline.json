@@ -7,7 +7,6 @@
   "src/shared/app/launch.ts": 12,
   "src/shared/app/sheetRequest.ts": 20,
   "src/shared/app/useAthlete.ts": 1,
-  "src/shared/app/useNearbyRouteOverlay.ts": 1,
   "src/shared/gallery/demoFixtures.ts": 3,
   "src/shared/gallery/featureEntries.tsx": 14,
   "src/shared/native/syncRefresh.ts": 1,

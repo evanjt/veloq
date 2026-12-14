@@ -11,10 +11,10 @@
  * handle alone.
  */
 
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-ffi-bigint.mjs');
 const roots: string[] = [];
@@ -28,17 +28,7 @@ function runGuard(generated: string): { status: number; output: string } {
   roots.push(root);
   mkdirSync(join(root, 'modules/veloqrs/src/generated'), { recursive: true });
   writeFileSync(join(root, 'modules/veloqrs/src/generated/veloqrs.ts'), generated);
-  const args = [SCRIPT, '--root', root];
-  try {
-    const output = execFileSync('node', args, {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { status: 0, output };
-  } catch (error) {
-    const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
-  }
+  return runScript(SCRIPT, ['--root', root]);
 }
 
 it('fails a record field lifted as bigint', () => {

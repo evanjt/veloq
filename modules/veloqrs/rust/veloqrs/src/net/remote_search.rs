@@ -8,7 +8,7 @@
 
 use crate::FfiActivityBodiesQuery;
 use crate::FfiSportFamily;
-use crate::governor::{Dispatch, Intent, Lane};
+use crate::net::governor::{Dispatch, Intent, Lane};
 use crate::net::intervals::endpoints::SEARCH_LIMIT;
 use crate::net::intervals::wire::RemoteActivitySummary;
 use crate::net::source::Source;
@@ -70,7 +70,7 @@ fn in_range(query: &FfiActivityBodiesQuery, start: Option<i64>) -> bool {
 
 /// The start of a row as the library stamps it.
 pub(crate) fn start_of(row: &RemoteActivitySummary) -> Option<i64> {
-    crate::objects::sync::start_date_to_timestamp(row.start_date_local.as_deref())
+    crate::net::sync::start_date_to_timestamp(row.start_date_local.as_deref())
 }
 
 /// Search the account for the query's rows the library does not hold.

@@ -7,8 +7,8 @@
 //! fraction.
 
 use super::*;
+use crate::heatmap::raster::{lat_to_tile_y, lon_to_tile_x, tile_x_to_lon, tile_y_to_lat};
 use crate::persistence::PersistentEngine;
-use crate::tiles::{lat_to_tile_y, lon_to_tile_x, tile_x_to_lon, tile_y_to_lat};
 
 const ROW: u32 = 52_000;
 const FIRST_COLUMN: u32 = 68_000;

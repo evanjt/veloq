@@ -341,7 +341,6 @@
     "failedToClear": "Kunne ikke rydde cache. Prøv venligst igen.",
     "failedToDisconnect": "Kunne ikke afbryde forbindelse. Prøv venligst igen.",
     "accountChangeTitle": "Anden konto registreret",
-    "accountChangeDemoMessage": "Denne enhed har cachedata for en anden konto ({{cachedAthleteId}}). Fortsætter du til demotilstand, slettes disse data permanent. Gå tilbage og log ind på den konto først for at beholde dem.",
     "unnamedLibraryMessage_one": "Denne enhed har et bibliotek med {{count}} aktivitet, der ikke angiver nogen konto. Hvis det er dit, så behold det, og det synkroniseres med denne konto. Ellers slet det.",
     "unnamedLibraryMessage_other": "Denne enhed har et bibliotek med {{count}} aktiviteter, der ikke angiver nogen konto. Hvis det er dit, så behold det, og det synkroniseres med denne konto. Ellers slet det.",
     "unnamedLibraryMine": "Det er mit",
@@ -358,9 +357,10 @@
       "returns": "Kommer tilbage, når du logger ind igen:",
       "deleted": "Slettes for altid:",
       "kept": "Bliver på denne telefon:",
-      "activities": "Aktiviteter synkroniseret fra din konto og deres GPS-spor",
-      "garminActivities": "Aktiviteter fra Garmin og deres GPS-spor, når Garmin-personnøglen er indtastet igen",
-      "phoneActivities": "Aktiviteter og deres GPS-spor, som kun findes på denne telefon",
+      "activitiesReturn_one": "{{count}} aktivitet fra intervals.icu og dens GPS-spor",
+      "activitiesReturn_other": "{{count}} aktiviteter fra intervals.icu og deres GPS-spor",
+      "activitiesDeleted_one": "{{count}} aktivitet og dens GPS-spor, som ingen tilsluttet kilde har",
+      "activitiesDeleted_other": "{{count}} aktiviteter og deres GPS-spor, som ingen tilsluttet kilde har",
       "importedActivities": "Aktiviteter importeret fra filer",
       "wellness": "Velvære og form",
       "detectedSections": "Sektioner og ruter fundet i dine aktiviteter",
@@ -419,6 +419,8 @@
     "title": "Sikkerhedskopi og gendannelse",
     "lastBackup": "Sidste backup: {{date}}",
     "lastBackupNever": "Aldrig sikkerhedskopieret",
+    "wellnessUnprotected": "Velværedage fra {{sources}} før {{date}} kan ikke læses igen derfra og er ikke sikkerhedskopieret.",
+    "wellnessSourceFiles": "Importerede filer",
     "pausedForKey": "Sikkerhedskopiering er sat på pause, indtil du gemmer din gendannelsesnøgle",
     "pausedForKeyAction": "Gem gendannelsesnøgle",
     "exportSaveKeyFirst": "Gem gendannelsesnøgle først",
@@ -437,7 +439,6 @@
     "carrierGoogleDriveSignOut": "Log ud",
     "carrierGoogleDriveSignInFailed": "Kunne ikke logge ind hos Google. Tjek forbindelsen, og prøv igen.",
     "carrierGoogleDriveDescription": "Gemmes i en skjult mappe i dit Google Drev, som kun Veloq kan åbne. Når du logger ud, bliver sikkerhedskopierne liggende der.",
-    "icloudEarlierCopies": "Tidligere sikkerhedskopier ligger i iCloud Drive › Veloq. De læses kun ved en gendannelse.",
     "carrierOlderOnDevice": "Ældre sikkerhedskopier på denne enhed",
     "serverUrl": "Server-URL",
     "username": "Brugernavn",
@@ -461,6 +462,19 @@
     "discardWaitingError": "De ventende poster kunne ikke kasseres. De venter stadig.",
     "unplacedActivityPending": "Henter de aktiviteter, din sikkerhedskopi henviser til",
     "autoBackupScope": "Sikkerhedskopierer alt, som intervals.icu ikke gemmer: dine sektionsnavne, redigeringer og indstillinger, hver dag efter synkronisering.",
+    "sectionWhat": "Hvad der sikkerhedskopieres",
+    "scopeMetadata": "Navne, sektioner og indstillinger",
+    "scopeMetadataCaption": "Sikkerhedskopieres altid. Ture kommer tilbage fra intervals.icu efter en gendannelse.",
+    "scopeMetadataCaptionLost_one": "Ture kommer tilbage fra intervals.icu efter en gendannelse, undtagen {{count}} tur, som det ikke har.",
+    "scopeMetadataCaptionLost_other": "Ture kommer tilbage fra intervals.icu efter en gendannelse, undtagen {{count}} ture, som det ikke har.",
+    "scopeActivity": "Aktivitetsdata",
+    "scopeActivityCaption": "Turfiler, datastrømme og de tal, der beregnes ud fra dem.",
+    "scopeWellness": "Velvære",
+    "scopeWellnessCaption": "Søvn, hvilepuls, HRV og vægt.",
+    "icloudReason": "iCloud Drive tager kun navne, sektioner og indstillinger. Apple tillader ikke sundheds- og fitnessdata i iCloud.",
+    "scopeIcloudStopsTitle": "iCloud-sikkerhedskopier stopper",
+    "scopeIcloudStopsMessage": "iCloud Drive tager kun navne, sektioner og indstillinger. Hvis du slår det til, stopper sikkerhedskopier til iCloud Drive.",
+    "scopeTurnOn": "Slå til",
     "recordSavedLocal": "Sikkerhedskopi gemt på denne telefon. Afinstallerer du Veloq, slettes den.",
     "recordSavedWebdav": "Dataarkiv gemt på {{destination}}.",
     "carrierNotWritten": "Ikke gemt i {{destination}}.",
@@ -521,6 +535,7 @@
     "backupFailedTransport": "Veloq kunne ikke nå serveren. Den prøver igen senere.",
     "backupFailedFolder": "Veloq kan ikke længere få adgang til backup-mappen. Vælg mappen igen.",
     "backupFailedIcloud": "iCloud Drive er slået fra for Veloq, eller denne iPhone er ikke logget ind på iCloud. Slå det til i iPhonens Indstillinger.",
+    "backupFailedIcloudScope": "Denne mappe ligger i iCloud Drive, som kun tager navne, sektioner og indstillinger. Vælg en mappe et andet sted, eller slå aktivitetsdata og velvære fra.",
     "backupFailedDevice": "Veloq kunne ikke skrive backuppen på denne telefon. Tjek, at der er ledig lagerplads, og tag derefter backup igen.",
     "backupFailedUnverified": "Veloq skrev backuppen, men kunne ikke læse den tilbage for at tjekke den. Den prøver igen senere.",
     "backupFailedAddress": "WebDAV-serverens adresse skal være en gyldig https://-adresse. Tjek den i backupindstillingerne.",
@@ -590,13 +605,13 @@
   },
   "backupDestinations": {
     "device": "denne enhed",
+    "icloud": "iCloud Drive",
     "webdav": "WebDAV / Nextcloud",
     "webdavSetUp": "Opsæt",
     "webdavEdit": "Rediger",
     "webdavNotSetUp": "Ikke opsat",
     "folder": "Mappe",
-    "googleDrive": "Google Drev",
-    "icloud": "iCloud Drive"
+    "googleDrive": "Google Drev"
   },
   "bestEffortsScreen": {
     "title": "Bedste indsatser",
@@ -987,12 +1002,6 @@
     "sectionsChangedProgress": "Se fremskridt",
     "sectionsChangedSee": "Se dem",
     "sectionsChangedDismiss": "Ikke nu",
-    "backupMovedTitle": "Sikkerhedskopier går ikke længere til iCloud Drive",
-    "backupMovedBody": "Automatiske sikkerhedskopier går ikke længere til iCloud Drive. De tidligere ligger stadig i Filer › iCloud Drive › Veloq og kan stadig gendannes. Vælg en mappe eller en WebDAV-server for at beholde en kopi uden for denne iPhone.",
-    "backupMovedBodySet": "Automatiske sikkerhedskopier går ikke længere til iCloud Drive. De tidligere ligger stadig i Filer › iCloud Drive › Veloq og kan stadig gendannes. Dine sikkerhedskopier går til: {{destinations}}.",
-    "backupMovedChoose": "Vælg en destination",
-    "backupMovedReview": "Se destinationer",
-    "backupMovedDismiss": "Forstået",
     "notificationsTitle": "Du går glip af personlige notifikationer",
     "notificationsBody": "Veloq kan fortælle dig, når en tur giver en personlig rekord eller en hurtigere tid på en rute, med ruten nævnt."
   },
@@ -1012,7 +1021,8 @@
     "noDataCause": "Form, træthed og balance kommer fra intervals.icu, som ikke har noget gemt for dette interval.",
     "restDay": "Hviledag",
     "selectActivity": "Vælg aktivitet",
-    "noDataCauseOwnLoad": "Kondition, træthed og form kræver træningsbelastning, som Veloq ikke har for denne periode."
+    "noDataCauseOwnLoad": "Kondition, træthed og form kræver træningsbelastning, som Veloq ikke har for denne periode.",
+    "noDataCauseFiguresOff": "Form, træthed og balance er Veloqs egne tal her, og de er slået fra i Indstillinger."
   },
   "fitnessScreen": {
     "atl": "ATL",
@@ -2386,7 +2396,9 @@
       "files": "Fra dine aktivitetsfiler",
       "phone": "Fra denne telefon",
       "healthConnect": "Fra Health Connect",
-      "appleHealth": "Fra Apple Sundhed"
+      "appleHealth": "Fra Apple Sundhed",
+      "wellness": "Fra dine wellness-dage",
+      "estimate": "Veloqs estimat ud fra dine ture"
     }
   },
   "settings": {
@@ -3249,16 +3261,8 @@
       "increase": "Øg {{what}}",
       "decrease": "Reducer {{what}}",
       "noSets": "Ingen sæt endnu",
-      "prefilled_one": "Sæt fra for {{count}} d siden",
-      "prefilled_other": "Sæt fra for {{count}} d siden",
-      "groupLabel": "Gruppe {{n}}",
       "ungroup": "Tag ud af gruppen",
       "dragHandle": "Træk for at ændre rækkefølgen, eller slip på en anden øvelse for at gruppere",
-      "rest": "Pause efter",
-      "restNone": "Ingen",
-      "restSeconds_one": "{{count}} s",
-      "restSeconds_other": "{{count}} s",
-      "restGroup": "Pause efter gruppen",
       "resting": "Hviler {{time}}",
       "skipRest": "Spring pausen over",
       "refused": "Ændringen blev afvist.",
@@ -3266,13 +3270,25 @@
       "moveUp": "Flyt op",
       "moveDown": "Flyt ned",
       "groupWithPrevious": "Gruppér med øvelsen ovenfor",
-      "addFirstSet": "Tilføj et sæt",
       "groupAgo_zero": "i dag",
       "groupAgo_one": "for {{count}} dag siden",
       "groupAgo_other": "for {{count}} dage siden",
       "groupDone_one": "udført én gang",
       "groupDone_other": "udført {{count}} gange",
-      "groupCaption": "{{when}} · {{done}}"
+      "groupCaption": "{{when}} · {{done}}",
+      "lastAgo_one": "Sidst for {{count}} dag siden",
+      "lastAgo_other": "Sidst for {{count}} dage siden",
+      "addSetShort": "+ Sæt",
+      "moreOnExercise": "Flere valgmuligheder for {{name}}",
+      "groupWithNext": "Gruppér med øvelsen nedenfor",
+      "restOff": "Hvile fra",
+      "firstTime": "Første gang",
+      "lastAgo_zero": "Sidst i dag",
+      "groupRestTitle": "Hvile efter hver runde",
+      "superset": "Superset",
+      "circuit": "Cirkeltræning",
+      "groupHeader": "{{name}} · Hvile {{time}} efter hver runde",
+      "captionJoin": "{{last}} · {{rest}}"
     }
   },
   "support": {
@@ -4361,7 +4377,8 @@
         "sportSettings": "sportens indstillinger",
         "file": "dine aktivitetsfiler",
         "default": "standarden",
-        "connector": "en tilsluttet kilde"
+        "connector": "en tilsluttet kilde",
+        "estimate": "Veloqs skøn ud fra din højeste puls"
       },
       "provenance": {
         "intervals": "Synkroniseret fra intervals.icu",
@@ -4716,7 +4733,9 @@
           "healthConnect": "Health Connect",
           "appleHealth": "Apple Health",
           "default": "Veloq-standard",
-          "athleteFrom": "Sat her, fra {{day}}"
+          "athleteFrom": "Sat her, fra {{day}}",
+          "wellness": "Wellness-dage",
+          "estimate": "Veloqs estimat ud fra dine aktiviteter"
         },
         "zones": {
           "title": "{{sport}}-pulszoner",

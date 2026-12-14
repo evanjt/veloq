@@ -776,6 +776,62 @@ export async function validateCredentials(
 }
 
 /**
+ * Kilograms in the athlete's weight unit, unrounded: pounds when `is_metric` is false.
+ */
+export function weightInDisplayUnit(kg: number, isMetric: boolean): number {
+  return FfiConverterFloat64.lift(
+    uniffiCaller.rustCall(
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_func_weight_in_display_unit(
+          FfiConverterFloat64.lower(kg, nativeModule().rustbuffer_alloc),
+          FfiConverterBool.lower(isMetric, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ),
+  );
+}
+
+/**
+ * A weight the athlete entered in their unit, back to the kilograms that are stored.
+ */
+export function weightToKilograms(entered: number, isMetric: boolean): number {
+  return FfiConverterFloat64.lift(
+    uniffiCaller.rustCall(
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_func_weight_to_kilograms(
+          FfiConverterFloat64.lower(entered, nativeModule().rustbuffer_alloc),
+          FfiConverterBool.lower(isMetric, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ),
+  );
+}
+
+/**
+ * The symbol printed beside a weight in the athlete's unit, `"kg"` or `"lb"`.
+ */
+export function weightUnitSymbol(isMetric: boolean): string {
+  const __rb: Uint8Array = uniffiCaller.rustCall(
+    /*caller:*/ (callStatus) => {
+      return nativeModule().ubrn_uniffi_veloqrs_fn_func_weight_unit_symbol(
+        FfiConverterBool.lower(isMetric, nativeModule().rustbuffer_alloc),
+        callStatus,
+      );
+    },
+    /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+  );
+  try {
+    return FfiConverterString.lift(__rb);
+  } finally {
+    nativeModule().rustbuffer_free(__rb);
+  }
+}
+
+/**
  * The name of the wellness object the library sealed under `seal` keeps at a
  * carrier, which a restore lists to find it.
  */
@@ -1018,7 +1074,7 @@ export type AthleteProfile = {
   /**
    * The athlete's resting heart rate, from `icu_resting_hr`. Absent unless
    * positive.
-   * Unit: beats per minute.
+   * Unit: beat_per_minute.
    */
   restingHr?: number;
   /**
@@ -5446,6 +5502,11 @@ export enum FfiMaxHrSource {
    * for the sport, on its date.
    */
   Connector,
+  /**
+   * Veloq's estimate: the highest peak heart rate stored for the sport up to
+   * the activity's day.
+   */
+  Estimate,
 }
 
 const FfiConverterTypeFfiMaxHrSource = (() => {
@@ -5465,6 +5526,8 @@ const FfiConverterTypeFfiMaxHrSource = (() => {
           return FfiMaxHrSource.Default;
         case 6:
           return FfiMaxHrSource.Connector;
+        case 7:
+          return FfiMaxHrSource.Estimate;
         default:
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
@@ -5483,6 +5546,8 @@ const FfiConverterTypeFfiMaxHrSource = (() => {
           return c.writeI32(5);
         case FfiMaxHrSource.Connector:
           return c.writeI32(6);
+        case FfiMaxHrSource.Estimate:
+          return c.writeI32(7);
       }
     }
     allocationSize(value: TypeName): number {
@@ -7237,6 +7302,13 @@ export type FfiActivityDetailData = {
    */
   poolSwim?: FfiPoolSwim;
   /**
+   * The beat intervals of the stored original's `hrv` messages, in file
+   * order. A slot the device left unset is None, so a gap stays a gap.
+   * Empty when the original holds none, is not a FIT file or is not kept.
+   * Unit: second.
+   */
+  hrvBeatIntervals: Array<number | undefined>;
+  /**
    * The fault the last sync met readying this activity, which the screen
    * marks with a retry. None when its last readying was clean.
    */
@@ -7358,6 +7430,7 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
           FfiConverterSequenceTypeFfiActivityLedgerChange.readFromCursor(c),
         intervalsId: FfiConverterOptionalString.readFromCursor(c),
         poolSwim: FfiConverterOptionalTypeFfiPoolSwim.readFromCursor(c),
+        hrvBeatIntervals: FfiConverterSequenceOptionalFloat64.readFromCursor(c),
         syncFailure:
           FfiConverterOptionalTypeFfiActivitySyncFailure.readFromCursor(c),
         heldBack: FfiConverterOptionalTypeFfiActivityHeldBack.readFromCursor(c),
@@ -7434,6 +7507,10 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
       );
       FfiConverterOptionalString.writeIntoCursor(value.intervalsId, c);
       FfiConverterOptionalTypeFfiPoolSwim.writeIntoCursor(value.poolSwim, c);
+      FfiConverterSequenceOptionalFloat64.writeIntoCursor(
+        value.hrvBeatIntervals,
+        c,
+      );
       FfiConverterOptionalTypeFfiActivitySyncFailure.writeIntoCursor(
         value.syncFailure,
         c,
@@ -7507,6 +7584,9 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
         ) +
         FfiConverterOptionalString.allocationSize(value.intervalsId) +
         FfiConverterOptionalTypeFfiPoolSwim.allocationSize(value.poolSwim) +
+        FfiConverterSequenceOptionalFloat64.allocationSize(
+          value.hrvBeatIntervals,
+        ) +
         FfiConverterOptionalTypeFfiActivitySyncFailure.allocationSize(
           value.syncFailure,
         ) +
@@ -10029,6 +10109,112 @@ const FfiConverterTypeSuggestedHome = (() => {
   return new FFIConverter();
 })();
 
+/**
+ * `BackupScope` on the wire. The order is the contract: append, never
+ * reorder. The discriminants start at one so no member is falsy.
+ */
+export enum FfiBackupScope {
+  Metadata = 1,
+  Activity = 2,
+  Wellness = 3,
+}
+
+const FfiConverterTypeFfiBackupScope = (() => {
+  type TypeName = FfiBackupScope;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiBackupScope.Metadata;
+        case 2:
+          return FfiBackupScope.Activity;
+        case 3:
+          return FfiBackupScope.Wellness;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiBackupScope.Metadata:
+          return c.writeI32(1);
+        case FfiBackupScope.Activity:
+          return c.writeI32(2);
+        case FfiBackupScope.Wellness:
+          return c.writeI32(3);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * The wellness days of one source that it could not give back after a lost
+ * library.
+ */
+export type FfiWellnessUnprotected = {
+  /**
+   * The source: `garmin`, `health_connect`, `apple_health` or `files`.
+   */
+  source: string;
+  /**
+   * Unit: count.
+   */
+  days: number;
+  /**
+   * The oldest of those days, as `YYYY-MM-DD`.
+   */
+  oldestDate: string;
+};
+
+/**
+ * Generated factory for {@link FfiWellnessUnprotected} record objects.
+ */
+export const FfiWellnessUnprotected = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiWellnessUnprotected,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () =>
+      Object.freeze(defaults()) as Partial<FfiWellnessUnprotected>,
+  });
+})();
+
+const FfiConverterTypeFfiWellnessUnprotected = (() => {
+  type TypeName = FfiWellnessUnprotected;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        source: FfiConverterString.readFromCursor(c),
+        days: FfiConverterUInt32.readFromCursor(c),
+        oldestDate: FfiConverterString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.source, c);
+      FfiConverterUInt32.writeIntoCursor(value.days, c);
+      FfiConverterString.writeIntoCursor(value.oldestDate, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.source) +
+        FfiConverterUInt32.allocationSize(value.days) +
+        FfiConverterString.allocationSize(value.oldestDate)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
 export type FfiBackupScreenData = {
   homeLat?: string;
   homeLng?: string;
@@ -10067,6 +10253,11 @@ export type FfiBackupScreenData = {
    */
   sealed: boolean;
   /**
+   * What a backup carries, metadata first: the athlete's choice, or the
+   * platform's default while none was made.
+   */
+  scopes: Array<FfiBackupScope>;
+  /**
    * Rides the library holds a body for.
    * Unit: count.
    */
@@ -10094,6 +10285,12 @@ export type FfiBackupScreenData = {
    * Unit: count.
    */
   ridesNotOnIntervals: number;
+  /**
+   * Wellness days no source could give back, by source, while the backup
+   * does not hold wellness: the scope is off, or no wellness object has
+   * been written yet. Empty otherwise.
+   */
+  wellnessUnprotected: Array<FfiWellnessUnprotected>;
 };
 
 /**
@@ -10129,11 +10326,14 @@ const FfiConverterTypeFfiBackupScreenData = (() => {
         destinations:
           FfiConverterSequenceTypeFfiBackupDestination.readFromCursor(c),
         sealed: FfiConverterBool.readFromCursor(c),
+        scopes: FfiConverterSequenceTypeFfiBackupScope.readFromCursor(c),
         ridesTotal: FfiConverterUInt32.readFromCursor(c),
         ridesBackedUp: FfiConverterUInt32.readFromCursor(c),
         monthsPending: FfiConverterUInt32.readFromCursor(c),
         wellnessWrittenAt: FfiConverterOptionalFloat64.readFromCursor(c),
         ridesNotOnIntervals: FfiConverterUInt32.readFromCursor(c),
+        wellnessUnprotected:
+          FfiConverterSequenceTypeFfiWellnessUnprotected.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -10153,11 +10353,16 @@ const FfiConverterTypeFfiBackupScreenData = (() => {
         c,
       );
       FfiConverterBool.writeIntoCursor(value.sealed, c);
+      FfiConverterSequenceTypeFfiBackupScope.writeIntoCursor(value.scopes, c);
       FfiConverterUInt32.writeIntoCursor(value.ridesTotal, c);
       FfiConverterUInt32.writeIntoCursor(value.ridesBackedUp, c);
       FfiConverterUInt32.writeIntoCursor(value.monthsPending, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.wellnessWrittenAt, c);
       FfiConverterUInt32.writeIntoCursor(value.ridesNotOnIntervals, c);
+      FfiConverterSequenceTypeFfiWellnessUnprotected.writeIntoCursor(
+        value.wellnessUnprotected,
+        c,
+      );
     }
     allocationSize(value: TypeName): number {
       return (
@@ -10173,11 +10378,15 @@ const FfiConverterTypeFfiBackupScreenData = (() => {
           value.destinations,
         ) +
         FfiConverterBool.allocationSize(value.sealed) +
+        FfiConverterSequenceTypeFfiBackupScope.allocationSize(value.scopes) +
         FfiConverterUInt32.allocationSize(value.ridesTotal) +
         FfiConverterUInt32.allocationSize(value.ridesBackedUp) +
         FfiConverterUInt32.allocationSize(value.monthsPending) +
         FfiConverterOptionalFloat64.allocationSize(value.wellnessWrittenAt) +
-        FfiConverterUInt32.allocationSize(value.ridesNotOnIntervals)
+        FfiConverterUInt32.allocationSize(value.ridesNotOnIntervals) +
+        FfiConverterSequenceTypeFfiWellnessUnprotected.allocationSize(
+          value.wellnessUnprotected,
+        )
       );
     }
   }
@@ -12992,7 +13201,7 @@ const FfiConverterTypeFfiCatalogueCounts = (() => {
 /**
  * What a trend or verdict was measured against and how much evidence stood
  * behind it, so a surface can state the method and the engine can withhold a
- * claim its evidence cannot carry (`crate::claim`).
+ * claim its evidence cannot carry (`crate::stats::claim`).
  */
 export type FfiClaimBasis = {
   /**
@@ -16413,6 +16622,158 @@ const FfiConverterTypeFfiFamilyHours = (() => {
 })();
 
 /**
+ * What the skyline's zones are measured against.
+ */
+export enum FfiSkylineBasis {
+  Power,
+  HeartRate,
+}
+
+const FfiConverterTypeFfiSkylineBasis = (() => {
+  type TypeName = FfiSkylineBasis;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiSkylineBasis.Power;
+        case 2:
+          return FfiSkylineBasis.HeartRate;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiSkylineBasis.Power:
+          return c.writeI32(1);
+        case FfiSkylineBasis.HeartRate:
+          return c.writeI32(2);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * Seconds spent in one zone, or in one step of the skyline.
+ */
+export type FfiSkylineZone = {
+  /**
+   * 1 to 7, Z1 the easiest.
+   */
+  zone: number;
+  /**
+   * Unit: second.
+   */
+  seconds: number;
+};
+
+/**
+ * Generated factory for {@link FfiSkylineZone} record objects.
+ */
+export const FfiSkylineZone = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiSkylineZone, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiSkylineZone>,
+  });
+})();
+
+const FfiConverterTypeFfiSkylineZone = (() => {
+  type TypeName = FfiSkylineZone;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        zone: FfiConverterUInt32.readFromCursor(c),
+        seconds: FfiConverterUInt32.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterUInt32.writeIntoCursor(value.zone, c);
+      FfiConverterUInt32.writeIntoCursor(value.seconds, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterUInt32.allocationSize(value.zone) +
+        FfiConverterUInt32.allocationSize(value.seconds)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * An activity's skyline, decoded from the stored bytes.
+ */
+export type FfiSkyline = {
+  basis: FfiSkylineBasis;
+  /**
+   * The steps in the order the activity ran them, zone clamped to 1 to 7.
+   */
+  intervals: Array<FfiSkylineZone>;
+  /**
+   * Seconds in each zone the skyline visits, easiest first, zones with no
+   * time left out.
+   */
+  zones: Array<FfiSkylineZone>;
+};
+
+/**
+ * Generated factory for {@link FfiSkyline} record objects.
+ */
+export const FfiSkyline = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiSkyline, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiSkyline>,
+  });
+})();
+
+const FfiConverterTypeFfiSkyline = (() => {
+  type TypeName = FfiSkyline;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        basis: FfiConverterTypeFfiSkylineBasis.readFromCursor(c),
+        intervals: FfiConverterSequenceTypeFfiSkylineZone.readFromCursor(c),
+        zones: FfiConverterSequenceTypeFfiSkylineZone.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterTypeFfiSkylineBasis.writeIntoCursor(value.basis, c);
+      FfiConverterSequenceTypeFfiSkylineZone.writeIntoCursor(
+        value.intervals,
+        c,
+      );
+      FfiConverterSequenceTypeFfiSkylineZone.writeIntoCursor(value.zones, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterTypeFfiSkylineBasis.allocationSize(value.basis) +
+        FfiConverterSequenceTypeFfiSkylineZone.allocationSize(value.intervals) +
+        FfiConverterSequenceTypeFfiSkylineZone.allocationSize(value.zones)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * What one feed card draws, typed from the stored body.
  *
  * Built from the body rather than `activity_metrics`, which files a body
@@ -16490,9 +16851,10 @@ export type FfiFeedCard = {
    */
   averageWeatherTemp?: number;
   /**
-   * The elevation skyline as intervals.icu encodes it, base64.
+   * The skyline intervals.icu stored, decoded. None when the body has none
+   * or its bytes do not read.
    */
-  skylineChartBytes?: string;
+  skyline?: FfiSkyline;
   /**
    * Whether the activity recorded a `latlng` stream.
    */
@@ -16625,7 +16987,7 @@ const FfiConverterTypeFfiFeedCard = (() => {
         calories: FfiConverterOptionalFloat64.readFromCursor(c),
         hasWeather: FfiConverterBool.readFromCursor(c),
         averageWeatherTemp: FfiConverterOptionalFloat64.readFromCursor(c),
-        skylineChartBytes: FfiConverterOptionalString.readFromCursor(c),
+        skyline: FfiConverterOptionalTypeFfiSkyline.readFromCursor(c),
         hasGps: FfiConverterBool.readFromCursor(c),
         hasAltitude: FfiConverterBool.readFromCursor(c),
         syncFailure:
@@ -16664,7 +17026,7 @@ const FfiConverterTypeFfiFeedCard = (() => {
       FfiConverterOptionalFloat64.writeIntoCursor(value.calories, c);
       FfiConverterBool.writeIntoCursor(value.hasWeather, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.averageWeatherTemp, c);
-      FfiConverterOptionalString.writeIntoCursor(value.skylineChartBytes, c);
+      FfiConverterOptionalTypeFfiSkyline.writeIntoCursor(value.skyline, c);
       FfiConverterBool.writeIntoCursor(value.hasGps, c);
       FfiConverterBool.writeIntoCursor(value.hasAltitude, c);
       FfiConverterOptionalTypeFfiActivitySyncFailure.writeIntoCursor(
@@ -16705,7 +17067,7 @@ const FfiConverterTypeFfiFeedCard = (() => {
         FfiConverterOptionalFloat64.allocationSize(value.calories) +
         FfiConverterBool.allocationSize(value.hasWeather) +
         FfiConverterOptionalFloat64.allocationSize(value.averageWeatherTemp) +
-        FfiConverterOptionalString.allocationSize(value.skylineChartBytes) +
+        FfiConverterOptionalTypeFfiSkyline.allocationSize(value.skyline) +
         FfiConverterBool.allocationSize(value.hasGps) +
         FfiConverterBool.allocationSize(value.hasAltitude) +
         FfiConverterOptionalTypeFfiActivitySyncFailure.allocationSize(
@@ -17377,7 +17739,7 @@ export type FfiFtpTrend = {
    */
   deltaWatts?: number;
   /**
-   * The arrow the step draws, judged by [`crate::trend_table::glyph`]: up
+   * The arrow the step draws, judged by [`crate::stats::trend_table::glyph`]: up
    * for a gain, flat inside the deadband, `None` when there is nothing to
    * compare against.
    */
@@ -18347,6 +18709,12 @@ export type FfiFitnessScreenData = {
    */
   uncountedImports: number;
   /**
+   * Whether the figures switch is off in a library with no intervals.icu
+   * figures, so Veloq's own fold, the only fitness, fatigue and form it
+   * holds, is withheld and the plot is empty for that reason.
+   */
+  figuresWithheld: boolean;
+  /**
    * The tab's cards in the order the athlete's layout draws them, hidden
    * ones included. Each page draws the cards that belong to it, in this order.
    */
@@ -18401,6 +18769,7 @@ const FfiConverterTypeFfiFitnessScreenData = (() => {
         comparisons: FfiConverterTypeFfiSummaryComparisons.readFromCursor(c),
         countedImports: FfiConverterUInt32.readFromCursor(c),
         uncountedImports: FfiConverterUInt32.readFromCursor(c),
+        figuresWithheld: FfiConverterBool.readFromCursor(c),
         blocks: FfiConverterSequenceTypeFfiLayoutBlock.readFromCursor(c),
       };
     }
@@ -18442,6 +18811,7 @@ const FfiConverterTypeFfiFitnessScreenData = (() => {
       );
       FfiConverterUInt32.writeIntoCursor(value.countedImports, c);
       FfiConverterUInt32.writeIntoCursor(value.uncountedImports, c);
+      FfiConverterBool.writeIntoCursor(value.figuresWithheld, c);
       FfiConverterSequenceTypeFfiLayoutBlock.writeIntoCursor(value.blocks, c);
     }
     allocationSize(value: TypeName): number {
@@ -18478,6 +18848,7 @@ const FfiConverterTypeFfiFitnessScreenData = (() => {
         ) +
         FfiConverterUInt32.allocationSize(value.countedImports) +
         FfiConverterUInt32.allocationSize(value.uncountedImports) +
+        FfiConverterBool.allocationSize(value.figuresWithheld) +
         FfiConverterSequenceTypeFfiLayoutBlock.allocationSize(value.blocks)
       );
     }
@@ -21701,7 +22072,7 @@ export type FfiPaceTrend = {
   deltaSeconds?: number;
   /**
    * The arrow the move draws, judged on pace in the unit the sport is paced
-   * in by [`crate::trend_table::glyph`]: up for faster. Flat when no earlier
+   * in by [`crate::stats::trend_table::glyph`]: up for faster. Flat when no earlier
    * snapshot differs, `None` with no snapshot at all.
    */
   glyph?: string;
@@ -24500,8 +24871,10 @@ export type FfiLibraryExportResult = {
    */
   originals: number;
   /**
-   * Library tables written as table files. The encrypted form has none: its
-   * tables travel inside the sealed record.
+   * Library tables written as table files. The encrypted form writes none:
+   * the library-wide rows of the activity scope travel in the sealed
+   * activity object, the wellness rows in the wellness object and the zones
+   * in the sealed record.
    */
   tables: number;
   totalBytes: number;
@@ -25369,6 +25742,72 @@ const FfiConverterTypeFfiSourceFailure = (() => {
 })();
 
 /**
+ * What a wipe of the library does to its rides: how many a connected source
+ * sends again, how many are deleted for good, and how many came from an
+ * imported file.
+ */
+export type FfiRideFates = {
+  /**
+   * Rides a connected source that sends whole rides again holds.
+   * Unit: count.
+   */
+  returning: number;
+  /**
+   * Rides no such source holds: a wipe deletes them for good.
+   * Unit: count.
+   */
+  forGood: number;
+  /**
+   * Rides an imported file holds, connected or not.
+   * Unit: count.
+   */
+  imported: number;
+};
+
+/**
+ * Generated factory for {@link FfiRideFates} record objects.
+ */
+export const FfiRideFates = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiRideFates, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiRideFates>,
+  });
+})();
+
+const FfiConverterTypeFfiRideFates = (() => {
+  type TypeName = FfiRideFates;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        returning: FfiConverterUInt32.readFromCursor(c),
+        forGood: FfiConverterUInt32.readFromCursor(c),
+        imported: FfiConverterUInt32.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterUInt32.writeIntoCursor(value.returning, c);
+      FfiConverterUInt32.writeIntoCursor(value.forGood, c);
+      FfiConverterUInt32.writeIntoCursor(value.imported, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterUInt32.allocationSize(value.returning) +
+        FfiConverterUInt32.allocationSize(value.forGood) +
+        FfiConverterUInt32.allocationSize(value.imported)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * What the library's sources say together.
  */
 export type FfiLibraryState = {
@@ -25390,6 +25829,11 @@ export type FfiLibraryState = {
    * paused source is waiting, not failed, and is not here.
    */
   failed: Array<FfiSourceFailure>;
+  /**
+   * What a wipe does to the rides. `library_state` leaves it zero: the read
+   * that has the database fills it from `ride_fates`.
+   */
+  rides: FfiRideFates;
 };
 
 /**
@@ -25418,6 +25862,7 @@ const FfiConverterTypeFfiLibraryState = (() => {
         resumesAtMs: FfiConverterOptionalFloat64.readFromCursor(c),
         resumesKind: FfiConverterOptionalTypeFfiSourceKind.readFromCursor(c),
         failed: FfiConverterSequenceTypeFfiSourceFailure.readFromCursor(c),
+        rides: FfiConverterTypeFfiRideFates.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -25428,6 +25873,7 @@ const FfiConverterTypeFfiLibraryState = (() => {
         c,
       );
       FfiConverterSequenceTypeFfiSourceFailure.writeIntoCursor(value.failed, c);
+      FfiConverterTypeFfiRideFates.writeIntoCursor(value.rides, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -25436,7 +25882,8 @@ const FfiConverterTypeFfiLibraryState = (() => {
         FfiConverterOptionalTypeFfiSourceKind.allocationSize(
           value.resumesKind,
         ) +
-        FfiConverterSequenceTypeFfiSourceFailure.allocationSize(value.failed)
+        FfiConverterSequenceTypeFfiSourceFailure.allocationSize(value.failed) +
+        FfiConverterTypeFfiRideFates.allocationSize(value.rides)
       );
     }
   }
@@ -39684,6 +40131,107 @@ const FfiConverterTypeFfiLinkReadyManyAsk = (() => {
 })();
 
 /**
+ * One upload of a recording's ride to one target under one account, as the
+ * library lists it.
+ */
+export type FfiRideUpload = {
+  /**
+   * The kind word of the target the ride is owed to.
+   */
+  target: string;
+  /**
+   * The account the upload goes to, empty for one under none.
+   */
+  accountRef: string;
+  /**
+   * Where the upload has got, one of the upload state words.
+   */
+  state: string;
+  /**
+   * What the target calls the ride, once it has answered with one.
+   */
+  upstreamRef?: string;
+  /**
+   * Unit: count.
+   */
+  attempts: number;
+  /**
+   * Unit: epoch_millisecond.
+   */
+  lastAttemptAt?: number;
+  lastError?: string;
+  /**
+   * The ride's own row has taken `upstream_ref`.
+   */
+  linked: boolean;
+  /**
+   * The target has the effort the athlete set.
+   */
+  effortSent: boolean;
+};
+
+/**
+ * Generated factory for {@link FfiRideUpload} record objects.
+ */
+export const FfiRideUpload = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiRideUpload, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiRideUpload>,
+  });
+})();
+
+const FfiConverterTypeFfiRideUpload = (() => {
+  type TypeName = FfiRideUpload;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        target: FfiConverterString.readFromCursor(c),
+        accountRef: FfiConverterString.readFromCursor(c),
+        state: FfiConverterString.readFromCursor(c),
+        upstreamRef: FfiConverterOptionalString.readFromCursor(c),
+        attempts: FfiConverterUInt32.readFromCursor(c),
+        lastAttemptAt: FfiConverterOptionalFloat64.readFromCursor(c),
+        lastError: FfiConverterOptionalString.readFromCursor(c),
+        linked: FfiConverterBool.readFromCursor(c),
+        effortSent: FfiConverterBool.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.target, c);
+      FfiConverterString.writeIntoCursor(value.accountRef, c);
+      FfiConverterString.writeIntoCursor(value.state, c);
+      FfiConverterOptionalString.writeIntoCursor(value.upstreamRef, c);
+      FfiConverterUInt32.writeIntoCursor(value.attempts, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.lastAttemptAt, c);
+      FfiConverterOptionalString.writeIntoCursor(value.lastError, c);
+      FfiConverterBool.writeIntoCursor(value.linked, c);
+      FfiConverterBool.writeIntoCursor(value.effortSent, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.target) +
+        FfiConverterString.allocationSize(value.accountRef) +
+        FfiConverterString.allocationSize(value.state) +
+        FfiConverterOptionalString.allocationSize(value.upstreamRef) +
+        FfiConverterUInt32.allocationSize(value.attempts) +
+        FfiConverterOptionalFloat64.allocationSize(value.lastAttemptAt) +
+        FfiConverterOptionalString.allocationSize(value.lastError) +
+        FfiConverterBool.allocationSize(value.linked) +
+        FfiConverterBool.allocationSize(value.effortSent)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * One recording, as the library screen and the upload processor see it.
  */
 export type FfiRecordingEntry = {
@@ -39733,6 +40281,11 @@ export type FfiRecordingEntry = {
    * Unit: epoch_millisecond.
    */
   createdAt: number;
+  /**
+   * The engine's one summary of the ride's uploads: the least settled state
+   * among them, `localOnly` when there is none. On a read made for the
+   * upload processor it is the state of the intervals.icu upload alone.
+   */
   uploadStatus: string;
   /**
    * Unit: count.
@@ -39743,17 +40296,10 @@ export type FfiRecordingEntry = {
    */
   lastAttemptAt?: number;
   lastError?: string;
-  intervalsActivityId?: string;
   /**
    * The engine key the recording was written under at save time.
    */
   engineActivityId?: string;
-  /**
-   * Whether the engine row has taken the id intervals.icu gave the upload.
-   * False on a ride uploaded while the engine was closed, which is the case
-   * the reconcile sweep exists to replay.
-   */
-  engineReconciled: boolean;
   /**
    * The intervals.icu account the recording is queued to upload to, `None`
    * when none was connected at save. The library lists every row whatever
@@ -39773,10 +40319,11 @@ export type FfiRecordingEntry = {
    */
   rpe?: number;
   /**
-   * Whether intervals.icu has the effort. It goes up after the upload, so a
-   * failed update is retried from here without sending the file again.
+   * Every upload of the recording's ride, one per target and account, read
+   * from `ride_uploads`. A write of an entry takes the reference, link and
+   * effort of the one to intervals.icu under its athlete from here.
    */
-  rpeSent: boolean;
+  uploads: Array<FfiRideUpload>;
 };
 
 /**
@@ -39818,13 +40365,11 @@ const FfiConverterTypeFfiRecordingEntry = (() => {
         retryCount: FfiConverterUInt32.readFromCursor(c),
         lastAttemptAt: FfiConverterOptionalFloat64.readFromCursor(c),
         lastError: FfiConverterOptionalString.readFromCursor(c),
-        intervalsActivityId: FfiConverterOptionalString.readFromCursor(c),
         engineActivityId: FfiConverterOptionalString.readFromCursor(c),
-        engineReconciled: FfiConverterBool.readFromCursor(c),
         athleteId: FfiConverterOptionalString.readFromCursor(c),
         notes: FfiConverterOptionalString.readFromCursor(c),
         rpe: FfiConverterOptionalUInt32.readFromCursor(c),
-        rpeSent: FfiConverterBool.readFromCursor(c),
+        uploads: FfiConverterSequenceTypeFfiRideUpload.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -39845,13 +40390,11 @@ const FfiConverterTypeFfiRecordingEntry = (() => {
       FfiConverterUInt32.writeIntoCursor(value.retryCount, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.lastAttemptAt, c);
       FfiConverterOptionalString.writeIntoCursor(value.lastError, c);
-      FfiConverterOptionalString.writeIntoCursor(value.intervalsActivityId, c);
       FfiConverterOptionalString.writeIntoCursor(value.engineActivityId, c);
-      FfiConverterBool.writeIntoCursor(value.engineReconciled, c);
       FfiConverterOptionalString.writeIntoCursor(value.athleteId, c);
       FfiConverterOptionalString.writeIntoCursor(value.notes, c);
       FfiConverterOptionalUInt32.writeIntoCursor(value.rpe, c);
-      FfiConverterBool.writeIntoCursor(value.rpeSent, c);
+      FfiConverterSequenceTypeFfiRideUpload.writeIntoCursor(value.uploads, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -39872,13 +40415,11 @@ const FfiConverterTypeFfiRecordingEntry = (() => {
         FfiConverterUInt32.allocationSize(value.retryCount) +
         FfiConverterOptionalFloat64.allocationSize(value.lastAttemptAt) +
         FfiConverterOptionalString.allocationSize(value.lastError) +
-        FfiConverterOptionalString.allocationSize(value.intervalsActivityId) +
         FfiConverterOptionalString.allocationSize(value.engineActivityId) +
-        FfiConverterBool.allocationSize(value.engineReconciled) +
         FfiConverterOptionalString.allocationSize(value.athleteId) +
         FfiConverterOptionalString.allocationSize(value.notes) +
         FfiConverterOptionalUInt32.allocationSize(value.rpe) +
-        FfiConverterBool.allocationSize(value.rpeSent)
+        FfiConverterSequenceTypeFfiRideUpload.allocationSize(value.uploads)
       );
     }
   }
@@ -54031,6 +54572,15 @@ export enum FfiThresholdSource {
    * The figure the phone's Apple Health store gave, in force on the day.
    */
   AppleHealth,
+  /**
+   * The newest wellness day at or before the ride that holds the figure.
+   */
+  Wellness,
+  /**
+   * What the app estimates from the athlete's own rides when no source
+   * gives a figure.
+   */
+  Estimate,
 }
 
 const FfiConverterTypeFfiThresholdSource = (() => {
@@ -54058,6 +54608,10 @@ const FfiConverterTypeFfiThresholdSource = (() => {
           return FfiThresholdSource.HealthConnect;
         case 10:
           return FfiThresholdSource.AppleHealth;
+        case 11:
+          return FfiThresholdSource.Wellness;
+        case 12:
+          return FfiThresholdSource.Estimate;
         default:
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
@@ -54084,6 +54638,10 @@ const FfiConverterTypeFfiThresholdSource = (() => {
           return c.writeI32(9);
         case FfiThresholdSource.AppleHealth:
           return c.writeI32(10);
+        case FfiThresholdSource.Wellness:
+          return c.writeI32(11);
+        case FfiThresholdSource.Estimate:
+          return c.writeI32(12);
       }
     }
     allocationSize(value: TypeName): number {
@@ -56314,7 +56872,7 @@ const FfiConverterTypeFfiUnplacedRecord = (() => {
  */
 export enum FfiUploadOutcome {
   /**
-   * intervals.icu took the ride.
+   * The target took the ride.
    */
   Uploaded = 1,
   /**
@@ -56334,7 +56892,7 @@ export enum FfiUploadOutcome {
    */
   Retriable = 5,
   /**
-   * The request failed in transport. It may have reached intervals.icu, so
+   * The request failed in transport. It may have reached the target, so
    * the ride is looked for there before it is sent again.
    */
   Network = 6,
@@ -58632,48 +59190,6 @@ const FfiConverterTypeEngineLogLevel = (() => {
           return c.writeI32(1);
         case EngineLogLevel.Info:
           return c.writeI32(2);
-      }
-    }
-    allocationSize(value: TypeName): number {
-      return 4;
-    }
-  }
-  return new FFIConverter();
-})();
-
-/**
- * `BackupScope` on the wire. The order is the contract: append, never
- * reorder. The discriminants start at one so no member is falsy.
- */
-export enum FfiBackupScope {
-  Metadata = 1,
-  Activity = 2,
-  Wellness = 3,
-}
-
-const FfiConverterTypeFfiBackupScope = (() => {
-  type TypeName = FfiBackupScope;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      switch (c.readI32()) {
-        case 1:
-          return FfiBackupScope.Metadata;
-        case 2:
-          return FfiBackupScope.Activity;
-        case 3:
-          return FfiBackupScope.Wellness;
-        default:
-          throw new UniffiInternalError.UnexpectedEnumCase();
-      }
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      switch (value) {
-        case FfiBackupScope.Metadata:
-          return c.writeI32(1);
-        case FfiBackupScope.Activity:
-          return c.writeI32(2);
-        case FfiBackupScope.Wellness:
-          return c.writeI32(3);
       }
     }
     allocationSize(value: TypeName): number {
@@ -70874,6 +71390,11 @@ export interface SettingsManagerLike {
   screenLayout(screen: string) /*throws*/ : Array<FfiLayoutBlock>;
   setAthleteProfile(json: string) /*throws*/ : void;
   /**
+   * Turn one backup scope on or off for this install. Metadata is in every
+   * backup, so a choice for it is refused.
+   */
+  setBackupScope(scope: FfiBackupScope, on: boolean) /*throws*/ : void;
+  /**
    * Hand the engine the notification templates for the locale the app is
    * running in. Answers whether anything was written, which is false for
    * the ordinary launch that re-pushes the bundle it pushed last time.
@@ -71780,6 +72301,30 @@ export class SettingsManager
         nativeModule().ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_athlete_profile(
           uniffiTypeSettingsManagerObjectFactory.clonePointer(this),
           FfiConverterString.lower(json, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  /**
+   * Turn one backup scope on or off for this install. Metadata is in every
+   * backup, so a choice for it is refused.
+   */
+  setBackupScope(scope: FfiBackupScope, on: boolean): void /*throws*/ {
+    uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        nativeModule().ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_backup_scope(
+          uniffiTypeSettingsManagerObjectFactory.clonePointer(this),
+          FfiConverterTypeFfiBackupScope.lower(
+            scope,
+            nativeModule().rustbuffer_alloc,
+          ),
+          FfiConverterBool.lower(on, nativeModule().rustbuffer_alloc),
           callStatus,
         );
       },
@@ -75169,17 +75714,16 @@ export interface VeloqEngineLike {
    * Everything launch does to the engine once the library's identity is
    * settled, in one call.
    *
-   * The name translations, the heatmap toggle, the athlete id, an activity
-   * count and the stats the date-range store opens from were five calls
-   * taken one after another before first paint. Each is under a millisecond
-   * against a real library, so what this saves is four takes of the engine
-   * lock rather than a payload. The translations are a process global and
+   * The name translations, the heatmap toggle, an activity count and the
+   * stats the date-range store opens from were separate calls taken one
+   * after another before first paint. Each is under a millisecond against a
+   * real library, so what this saves is takes of the engine lock rather
+   * than a payload. The translations are a process global and
    * take none.
    */
   launchData(
     routeWord: string,
     sectionWord: string,
-    athleteId: string | undefined,
     heatmapTilesPath: string | undefined,
   ) /*throws*/ : PersistentEngineStats;
   /**
@@ -76211,17 +76755,16 @@ export class VeloqEngine
    * Everything launch does to the engine once the library's identity is
    * settled, in one call.
    *
-   * The name translations, the heatmap toggle, the athlete id, an activity
-   * count and the stats the date-range store opens from were five calls
-   * taken one after another before first paint. Each is under a millisecond
-   * against a real library, so what this saves is four takes of the engine
-   * lock rather than a payload. The translations are a process global and
+   * The name translations, the heatmap toggle, an activity count and the
+   * stats the date-range store opens from were separate calls taken one
+   * after another before first paint. Each is under a millisecond against a
+   * real library, so what this saves is takes of the engine lock rather
+   * than a payload. The translations are a process global and
    * take none.
    */
   launchData(
     routeWord: string,
     sectionWord: string,
-    athleteId: string | undefined,
     heatmapTilesPath: string | undefined,
   ): PersistentEngineStats /*throws*/ {
     const __rb: Uint8Array = uniffiCaller.rustCallWithError(
@@ -76234,10 +76777,6 @@ export class VeloqEngine
           FfiConverterString.lower(routeWord, nativeModule().rustbuffer_alloc),
           FfiConverterString.lower(
             sectionWord,
-            nativeModule().rustbuffer_alloc,
-          ),
-          FfiConverterOptionalString.lower(
-            athleteId,
             nativeModule().rustbuffer_alloc,
           ),
           FfiConverterOptionalString.lower(
@@ -77635,6 +78174,11 @@ const FfiConverterOptionalTypeFfiPoolSwim = new FfiConverterOptional(
   FfiConverterTypeFfiPoolSwim,
 );
 
+// FfiConverter for Array<number | undefined>
+const FfiConverterSequenceOptionalFloat64 = new FfiConverterArray(
+  FfiConverterOptionalFloat64,
+);
+
 // FfiConverter for FfiActivitySyncFailure | undefined
 const FfiConverterOptionalTypeFfiActivitySyncFailure = new FfiConverterOptional(
   FfiConverterTypeFfiActivitySyncFailure,
@@ -77737,6 +78281,16 @@ const FfiConverterOptionalTypeSuggestedHome = new FfiConverterOptional(
 // FfiConverter for Array<FfiBackupDestination>
 const FfiConverterSequenceTypeFfiBackupDestination = new FfiConverterArray(
   FfiConverterTypeFfiBackupDestination,
+);
+
+// FfiConverter for Array<FfiBackupScope>
+const FfiConverterSequenceTypeFfiBackupScope = new FfiConverterArray(
+  FfiConverterTypeFfiBackupScope,
+);
+
+// FfiConverter for Array<FfiWellnessUnprotected>
+const FfiConverterSequenceTypeFfiWellnessUnprotected = new FfiConverterArray(
+  FfiConverterTypeFfiWellnessUnprotected,
 );
 
 // FfiConverter for FfiActivityName | undefined
@@ -77939,6 +78493,16 @@ const FfiConverterSequenceTypeFfiExercisePickerRow = new FfiConverterArray(
 // FfiConverter for Array<FfiPickerMuscle>
 const FfiConverterSequenceTypeFfiPickerMuscle = new FfiConverterArray(
   FfiConverterTypeFfiPickerMuscle,
+);
+
+// FfiConverter for Array<FfiSkylineZone>
+const FfiConverterSequenceTypeFfiSkylineZone = new FfiConverterArray(
+  FfiConverterTypeFfiSkylineZone,
+);
+
+// FfiConverter for FfiSkyline | undefined
+const FfiConverterOptionalTypeFfiSkyline = new FfiConverterOptional(
+  FfiConverterTypeFfiSkyline,
 );
 
 // FfiConverter for Array<FfiFeedCard>
@@ -78608,6 +79172,11 @@ const FfiConverterOptionalTypeFfiLinkWindowForm = new FfiConverterOptional(
   FfiConverterTypeFfiLinkWindowForm,
 );
 
+// FfiConverter for Array<FfiRideUpload>
+const FfiConverterSequenceTypeFfiRideUpload = new FfiConverterArray(
+  FfiConverterTypeFfiRideUpload,
+);
+
 // FfiConverter for FfiRecordingEntry | undefined
 const FfiConverterOptionalTypeFfiRecordingEntry = new FfiConverterOptional(
   FfiConverterTypeFfiRecordingEntry,
@@ -78815,11 +79384,6 @@ const FfiConverterOptionalTypeFfiPaceGap = new FfiConverterOptional(
 // FfiConverter for Array<FfiRecordStep>
 const FfiConverterSequenceTypeFfiRecordStep = new FfiConverterArray(
   FfiConverterTypeFfiRecordStep,
-);
-
-// FfiConverter for Array<number | undefined>
-const FfiConverterSequenceOptionalFloat64 = new FfiConverterArray(
-  FfiConverterOptionalFloat64,
 );
 
 // FfiConverter for Array<FfiRecordingLap>
@@ -79356,7 +79920,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_func_check_garmin_key() !==
-    20494
+    44158
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_func_check_garmin_key",
@@ -79364,7 +79928,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_func_consent_stream_backfill() !==
-    28113
+    63851
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_func_consent_stream_backfill",
@@ -79504,7 +80068,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_func_start_engine_open() !==
-    46726
+    43922
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_func_start_engine_open",
@@ -79543,10 +80107,34 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_func_validate_credentials() !==
-    22452
+    28043
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_func_validate_credentials",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_func_weight_in_display_unit() !==
+    4627
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_func_weight_in_display_unit",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_func_weight_to_kilograms() !==
+    25517
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_func_weight_to_kilograms",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_func_weight_unit_symbol() !==
+    34253
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_func_weight_unit_symbol",
     );
   }
   if (
@@ -79990,7 +80578,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_cachesizerun_progress() !==
-    8692
+    44719
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_cachesizerun_progress",
@@ -79998,7 +80586,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_cachesizerun_start() !==
-    8473
+    878
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_cachesizerun_start",
@@ -80038,7 +80626,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_detectionmanager_force_redetect() !==
-    51619
+    60054
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_detectionmanager_force_redetect",
@@ -80102,7 +80690,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_detectionmanager_start() !==
-    15925
+    53457
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_detectionmanager_start",
@@ -80110,7 +80698,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_sync_progress() !==
-    13052
+    31840
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_sync_progress",
@@ -80118,7 +80706,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_sync_settled() !==
-    19642
+    32100
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_sync_settled",
@@ -80126,7 +80714,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_activities_stored() !==
-    51380
+    35691
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_activities_stored",
@@ -80134,7 +80722,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_body_stored() !==
-    33295
+    42289
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_body_stored",
@@ -80142,7 +80730,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_time_streams_stored() !==
-    47035
+    7839
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_time_streams_stored",
@@ -80150,7 +80738,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_gps_track_stored() !==
-    2420
+    51528
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_gps_track_stored",
@@ -80158,7 +80746,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_gps_tracks_mutated() !==
-    31103
+    36823
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_gps_tracks_mutated",
@@ -80166,7 +80754,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_fit_parsed() !==
-    10335
+    19305
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_fit_parsed",
@@ -80174,7 +80762,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_detection_applied() !==
-    16475
+    51148
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_detection_applied",
@@ -80182,7 +80770,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_groups_changed() !==
-    18753
+    52880
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_groups_changed",
@@ -80190,7 +80778,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_tiles_generated() !==
-    9495
+    9046
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_tiles_generated",
@@ -80198,7 +80786,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_backfill_phase() !==
-    22974
+    29579
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_backfill_phase",
@@ -80206,7 +80794,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_stream_backfill_phase() !==
-    5895
+    5055
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_stream_backfill_phase",
@@ -80214,7 +80802,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_cutover_settled() !==
-    18933
+    27489
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_cutover_settled",
@@ -80222,7 +80810,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_preview_phase() !==
-    5481
+    27773
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_preview_phase",
@@ -80230,7 +80818,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_preview_finished() !==
-    49573
+    26752
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_preview_finished",
@@ -80238,7 +80826,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_recordings_changed() !==
-    25141
+    42210
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_recordings_changed",
@@ -80246,7 +80834,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_upload_permission_refused() !==
-    19252
+    36335
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_upload_permission_refused",
@@ -80254,7 +80842,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_request_budget_changed() !==
-    10626
+    54151
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_request_budget_changed",
@@ -80262,7 +80850,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_remote_wrote() !==
-    10038
+    48689
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_remote_wrote",
@@ -81382,7 +81970,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_sectionpreview_progress() !==
-    15307
+    19937
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_sectionpreview_progress",
@@ -81390,7 +81978,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_sectionpreview_start() !==
-    17623
+    3179
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_sectionpreview_start",
@@ -81645,6 +82233,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_backup_scope() !==
+    41602
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_settingsmanager_set_backup_scope",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_notification_templates() !==
     30882
   ) {
@@ -81734,7 +82330,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_stamp_source() !==
-    26778
+    2427
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_settingsmanager_stamp_source",
@@ -81790,7 +82386,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_strengthmanager_batch_fetch_owed_fit_files() !==
-    22556
+    3227
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_strengthmanager_batch_fetch_owed_fit_files",
@@ -81822,7 +82418,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_strengthmanager_fetch_and_parse_exercise_sets() !==
-    14754
+    55373
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_strengthmanager_fetch_and_parse_exercise_sets",
@@ -81982,7 +82578,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_constructor_syncmanager_new() !==
-    47871
+    42182
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_constructor_syncmanager_new",
@@ -81990,7 +82586,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_bodies_stored() !==
-    43901
+    38224
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_bodies_stored",
@@ -81998,7 +82594,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_cancel() !==
-    47470
+    21894
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_cancel",
@@ -82006,7 +82602,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_cancel_import() !==
-    428
+    12036
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_cancel_import",
@@ -82014,7 +82610,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_clear_credentials() !==
-    47041
+    4367
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_clear_credentials",
@@ -82022,7 +82618,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_clear_garmin_key() !==
-    25692
+    13658
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_clear_garmin_key",
@@ -82030,7 +82626,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_confirm_import() !==
-    56776
+    28987
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_confirm_import",
@@ -82038,7 +82634,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_connect_garmin() !==
-    16090
+    43079
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_connect_garmin",
@@ -82046,7 +82642,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_drop_import_scan() !==
-    26285
+    60902
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_drop_import_scan",
@@ -82054,7 +82650,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_garmin_account() !==
-    32144
+    15521
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_garmin_account",
@@ -82062,7 +82658,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_garmin_swap_check() !==
-    29185
+    2165
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_garmin_swap_check",
@@ -82070,7 +82666,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_garmin_swap_match() !==
-    37256
+    46656
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_garmin_swap_match",
@@ -82078,7 +82674,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_garmin_swap_replace() !==
-    12279
+    8804
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_garmin_swap_replace",
@@ -82086,7 +82682,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_garmin_swap_state() !==
-    43585
+    26120
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_garmin_swap_state",
@@ -82094,7 +82690,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_garmin_swap_undo() !==
-    52687
+    28897
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_garmin_swap_undo",
@@ -82102,7 +82698,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_get_sync_status() !==
-    47339
+    1807
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_get_sync_status",
@@ -82110,7 +82706,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_hold_garmin_key() !==
-    48631
+    32958
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_hold_garmin_key",
@@ -82118,7 +82714,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_history() !==
-    52314
+    51062
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_import_history",
@@ -82126,7 +82722,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_preview() !==
-    13238
+    53643
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_import_preview",
@@ -82134,7 +82730,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_progress() !==
-    41353
+    12265
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_import_progress",
@@ -82142,7 +82738,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_reads_name() !==
-    19702
+    34571
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_import_reads_name",
@@ -82150,7 +82746,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_library_coverage() !==
-    17821
+    35534
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_library_coverage",
@@ -82158,7 +82754,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_pull_garmin_for_activity() !==
-    30793
+    54248
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_pull_garmin_for_activity",
@@ -82166,7 +82762,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_pull_garmin_now() !==
-    20972
+    11132
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_pull_garmin_now",
@@ -82174,7 +82770,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_range_coverage() !==
-    62411
+    54994
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_range_coverage",
@@ -82182,7 +82778,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_ready_activity_bodies() !==
-    6882
+    44407
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_ready_activity_bodies",
@@ -82190,7 +82786,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_resume_import() !==
-    668
+    36915
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_resume_import",
@@ -82198,7 +82794,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_retry_garmin_given_up() !==
-    27535
+    21345
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_retry_garmin_given_up",
@@ -82206,7 +82802,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_scan_import() !==
-    50023
+    20538
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_scan_import",
@@ -82214,7 +82810,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_search_remote_activities() !==
-    26752
+    29506
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_search_remote_activities",
@@ -82222,7 +82818,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_set_backfill_cap_lifted() !==
-    46506
+    11587
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_set_backfill_cap_lifted",
@@ -82230,7 +82826,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_set_credentials() !==
-    34406
+    1394
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_set_credentials",
@@ -82238,7 +82834,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_start_import() !==
-    3692
+    26946
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_start_import",
@@ -82246,7 +82842,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_sync_activities_window() !==
-    45003
+    1876
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_sync_activities_window",
@@ -82254,7 +82850,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_sync_activity_detail() !==
-    35396
+    40172
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_sync_activity_detail",
@@ -82262,7 +82858,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_sync_activity_intervals() !==
-    61752
+    2763
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_sync_activity_intervals",
@@ -82270,7 +82866,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_sync_activity_streams() !==
-    12201
+    8115
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_sync_activity_streams",
@@ -82278,7 +82874,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_sync_calendar_events() !==
-    61338
+    36567
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_sync_calendar_events",
@@ -82286,7 +82882,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_sync_now() !==
-    6440
+    8793
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_sync_now",
@@ -82294,7 +82890,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_sync_pace_curve() !==
-    15704
+    18021
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_sync_pace_curve",
@@ -82302,7 +82898,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_sync_power_curve() !==
-    26922
+    32484
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_sync_power_curve",
@@ -82310,7 +82906,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_sync_time_streams() !==
-    58742
+    43347
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_sync_time_streams",
@@ -82478,7 +83074,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_init_outcome() !==
-    20566
+    2480
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_veloqengine_init_outcome",
@@ -82486,7 +83082,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_init_storage_shortfall() !==
-    12622
+    41818
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_veloqengine_init_storage_shortfall",
@@ -82502,7 +83098,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_launch_data() !==
-    6303
+    32627
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_veloqengine_launch_data",
@@ -82686,7 +83282,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_set_observer() !==
-    63624
+    55860
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_veloqengine_set_observer",
@@ -82710,7 +83306,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_sync() !==
-    23546
+    31633
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_veloqengine_sync",
@@ -83328,6 +83924,8 @@ export default Object.freeze({
     FfiConverterTypeFfiRetiredPairLink,
     FfiConverterTypeFfiRetiredSection,
     FfiConverterTypeFfiRetryNow,
+    FfiConverterTypeFfiRideFates,
+    FfiConverterTypeFfiRideUpload,
     FfiConverterTypeFfiRouteDetailData,
     FfiConverterTypeFfiRouteFollow,
     FfiConverterTypeFfiRouteGroup,
@@ -83386,6 +83984,9 @@ export default Object.freeze({
     FfiConverterTypeFfiSectionTrendCurves,
     FfiConverterTypeFfiSectionWithPolyline,
     FfiConverterTypeFfiSeriesPoint,
+    FfiConverterTypeFfiSkyline,
+    FfiConverterTypeFfiSkylineBasis,
+    FfiConverterTypeFfiSkylineZone,
     FfiConverterTypeFfiSourceAdd,
     FfiConverterTypeFfiSourceFailure,
     FfiConverterTypeFfiSourceKind,
@@ -83472,6 +84073,7 @@ export default Object.freeze({
     FfiConverterTypeFfiWellnessSource,
     FfiConverterTypeFfiWellnessSparklines,
     FfiConverterTypeFfiWellnessSummary,
+    FfiConverterTypeFfiWellnessUnprotected,
     FfiConverterTypeFfiWidgetContext,
     FfiConverterTypeFfiWorkoutSection,
     FfiConverterTypeFfiYearCount,

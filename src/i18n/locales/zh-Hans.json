@@ -341,7 +341,6 @@
     "failedToClear": "清除缓存失败。请重试。",
     "failedToDisconnect": "断开连接失败。请重试。",
     "accountChangeTitle": "检测到不同账户",
-    "accountChangeDemoMessage": "此设备有另一个账户（{{cachedAthleteId}}）的缓存数据。继续进入演示模式将永久删除这些数据。如需保留，请先返回并登录该账户。",
     "unnamedLibraryMessage_one": "此设备上有一个未标明账户的资料库，含 {{count}} 项活动。如果是你的，保留后将以此账户同步。否则请删除。",
     "unnamedLibraryMessage_other": "此设备上有一个未标明账户的资料库，含 {{count}} 项活动。如果是你的，保留后将以此账户同步。否则请删除。",
     "unnamedLibraryMine": "这是我的",
@@ -358,9 +357,10 @@
       "returns": "重新登录后恢复：",
       "deleted": "永久删除：",
       "kept": "保留在此手机上：",
-      "activities": "从你的账户同步的活动及其 GPS 轨迹",
-      "garminActivities": "来自 Garmin 的活动及其 GPS 轨迹，重新输入 Garmin 个人密钥后返回",
-      "phoneActivities": "仅存在于这部手机上的活动及其 GPS 轨迹",
+      "activitiesReturn_one": "来自 intervals.icu 的 {{count}} 项活动及其 GPS 轨迹",
+      "activitiesReturn_other": "来自 intervals.icu 的 {{count}} 项活动及其 GPS 轨迹",
+      "activitiesDeleted_one": "{{count}} 项活动及其 GPS 轨迹，没有任何已连接的来源持有",
+      "activitiesDeleted_other": "{{count}} 项活动及其 GPS 轨迹，没有任何已连接的来源持有",
       "importedActivities": "从文件导入的活动",
       "wellness": "健康与体能",
       "detectedSections": "从你的活动中找到的路段和路线",
@@ -419,6 +419,8 @@
     "title": "备份与恢复",
     "lastBackup": "上次备份：{{date}}",
     "lastBackupNever": "从未备份",
+    "wellnessUnprotected": "{{date}}之前来自{{sources}}的健康数据无法从该处重新读取，也未备份。",
+    "wellnessSourceFiles": "导入的文件",
     "pausedForKey": "保存恢复密钥之前，备份已暂停",
     "pausedForKeyAction": "保存恢复密钥",
     "exportSaveKeyFirst": "请先保存恢复密钥",
@@ -437,7 +439,6 @@
     "carrierGoogleDriveSignOut": "退出登录",
     "carrierGoogleDriveSignInFailed": "无法登录 Google。请检查网络连接后重试。",
     "carrierGoogleDriveDescription": "保存在您 Google 云端硬盘中一个只有 Veloq 能打开的隐藏文件夹里。退出登录后，备份仍保留在那里。",
-    "icloudEarlierCopies": "之前的备份位于 iCloud Drive › Veloq，仅在恢复时读取。",
     "carrierOlderOnDevice": "此设备上的旧备份",
     "serverUrl": "服务器 URL",
     "username": "用户名",
@@ -461,6 +462,19 @@
     "discardWaitingError": "无法放弃等待中的记录，它们仍在等待。",
     "unplacedActivityPending": "正在获取备份所引用的活动",
     "autoBackupScope": "备份 intervals.icu 不保存的内容：你的路段名称、编辑和设置，每天同步后备份一次。",
+    "sectionWhat": "备份的内容",
+    "scopeMetadata": "名称、路段和设置",
+    "scopeMetadataCaption": "始终备份。恢复后，骑行记录会从 intervals.icu 找回。",
+    "scopeMetadataCaptionLost_one": "恢复后，骑行记录会从 intervals.icu 找回，但其中没有的 {{count}} 条除外。",
+    "scopeMetadataCaptionLost_other": "恢复后，骑行记录会从 intervals.icu 找回，但其中没有的 {{count}} 条除外。",
+    "scopeActivity": "活动数据",
+    "scopeActivityCaption": "骑行文件、数据流以及由此算出的数值。",
+    "scopeWellness": "健康",
+    "scopeWellnessCaption": "睡眠、静息心率、HRV 和体重。",
+    "icloudReason": "iCloud Drive 只接收名称、路段和设置。Apple 不允许在 iCloud 中存放健康和健身数据。",
+    "scopeIcloudStopsTitle": "iCloud 备份将停止",
+    "scopeIcloudStopsMessage": "iCloud Drive 只接收名称、路段和设置。开启后，将停止备份到 iCloud Drive。",
+    "scopeTurnOn": "开启",
     "recordSavedLocal": "备份已保存在这部手机上。卸载 Veloq 会删除它。",
     "recordSavedWebdav": "记录归档已保存到 {{destination}}。",
     "carrierNotWritten": "未保存到 {{destination}}。",
@@ -521,6 +535,7 @@
     "backupFailedTransport": "无法连接到服务器，稍后会重试。",
     "backupFailedFolder": "Veloq 无法再访问备份文件夹。请重新选择该文件夹。",
     "backupFailedIcloud": "Veloq 的 iCloud 云盘已关闭，或此 iPhone 未登录 iCloud。请在 iPhone 的设置中打开。",
+    "backupFailedIcloudScope": "此文件夹位于 iCloud Drive，只能保存名称、路段和设置。请选择其他位置的文件夹，或关闭活动数据和健康数据。",
     "backupFailedDevice": "Veloq 无法在此手机上写入备份。请检查是否有可用存储空间，然后重新备份。",
     "backupFailedUnverified": "已写入备份，但无法读回进行核对。稍后会重试。",
     "backupFailedAddress": "WebDAV 服务器地址必须是有效的 https:// 地址。请在备份设置中检查。",
@@ -590,13 +605,13 @@
   },
   "backupDestinations": {
     "device": "此设备",
+    "icloud": "iCloud 云盘",
     "webdav": "WebDAV / Nextcloud",
     "webdavSetUp": "设置",
     "webdavEdit": "编辑",
     "webdavNotSetUp": "未设置",
     "folder": "文件夹",
-    "googleDrive": "Google 云端硬盘",
-    "icloud": "iCloud 云盘"
+    "googleDrive": "Google 云端硬盘"
   },
   "bestEffortsScreen": {
     "title": "最佳表现",
@@ -987,12 +1002,6 @@
     "sectionsChangedProgress": "查看进度",
     "sectionsChangedSee": "查看",
     "sectionsChangedDismiss": "暂不",
-    "backupMovedTitle": "备份不再保存到 iCloud Drive",
-    "backupMovedBody": "自动备份不再保存到 iCloud Drive。之前的备份仍在“文件” › iCloud Drive › Veloq 中，依然可以恢复。若要在这台 iPhone 之外保留一份副本，请选择一个文件夹或 WebDAV 服务器。",
-    "backupMovedBodySet": "自动备份不再保存到 iCloud Drive。之前的备份仍在“文件” › iCloud Drive › Veloq 中，依然可以恢复。你的备份保存到：{{destinations}}。",
-    "backupMovedChoose": "选择保存位置",
-    "backupMovedReview": "查看保存位置",
-    "backupMovedDismiss": "知道了",
     "notificationsTitle": "你错过了个性化通知",
     "notificationsBody": "当一次骑行刷新个人最佳或在某条路线上跑出更快用时，Veloq 可以通知你，并注明路线名称。"
   },
@@ -1012,7 +1021,8 @@
     "noDataCause": "体能、疲劳和状态来自 intervals.icu，而 intervals.icu 在此时间段内没有保存任何数据。",
     "restDay": "休息日",
     "selectActivity": "选择活动",
-    "noDataCauseOwnLoad": "体能、疲劳和状态需要训练负荷，而 Veloq 没有这一时段的训练负荷。"
+    "noDataCauseOwnLoad": "体能、疲劳和状态需要训练负荷，而 Veloq 没有这一时段的训练负荷。",
+    "noDataCauseFiguresOff": "体能、疲劳和状态在此处是 Veloq 自己的数值，已在设置中关闭。"
   },
   "fitnessScreen": {
     "atl": "ATL",
@@ -2386,7 +2396,9 @@
       "files": "来自你的活动文件",
       "phone": "来自此手机",
       "healthConnect": "来自 Health Connect",
-      "appleHealth": "来自 Apple 健康"
+      "appleHealth": "来自 Apple 健康",
+      "wellness": "来自你的健康日",
+      "estimate": "Veloq 根据你的骑行估算"
     }
   },
   "settings": {
@@ -3249,16 +3261,8 @@
       "increase": "增加{{what}}",
       "decrease": "减少{{what}}",
       "noSets": "还没有组",
-      "prefilled_one": "{{count}} 天前的组",
-      "prefilled_other": "{{count}} 天前的组",
-      "groupLabel": "组合 {{n}}",
       "ungroup": "移出组合",
       "dragHandle": "拖动以重新排序，或拖放到另一个动作上以组合",
-      "rest": "之后休息",
-      "restNone": "无",
-      "restSeconds_one": "{{count}} 秒",
-      "restSeconds_other": "{{count}} 秒",
-      "restGroup": "组合之后休息",
       "resting": "休息 {{time}}",
       "skipRest": "跳过休息",
       "refused": "该更改被拒绝。",
@@ -3266,13 +3270,25 @@
       "moveUp": "上移",
       "moveDown": "下移",
       "groupWithPrevious": "与上方动作组合",
-      "addFirstSet": "添加一组",
       "groupAgo_zero": "今天",
       "groupAgo_one": "{{count}} 天前",
       "groupAgo_other": "{{count}} 天前",
       "groupDone_one": "已完成 {{count}} 次",
       "groupDone_other": "已完成 {{count}} 次",
-      "groupCaption": "{{when}} · {{done}}"
+      "groupCaption": "{{when}} · {{done}}",
+      "lastAgo_other": "上次 {{count}} 天前",
+      "addSetShort": "+ 一组",
+      "moreOnExercise": "{{name}} 的更多选项",
+      "groupWithNext": "与下方动作组合",
+      "restOff": "不休息",
+      "firstTime": "首次",
+      "lastAgo_zero": "上次 今天",
+      "groupRestTitle": "每轮后休息",
+      "superset": "超级组",
+      "circuit": "循环训练",
+      "groupHeader": "{{name}} · 每轮后休息 {{time}}",
+      "captionJoin": "{{last}} · {{rest}}",
+      "lastAgo_one": "上次 {{count}} 天前"
     }
   },
   "support": {
@@ -4361,7 +4377,8 @@
         "sportSettings": "运动设置",
         "file": "你的活动文件",
         "default": "默认值",
-        "connector": "已连接的来源"
+        "connector": "已连接的来源",
+        "estimate": "Veloq 根据你的最高心率得出的估算"
       },
       "provenance": {
         "intervals": "已从 intervals.icu 同步",
@@ -4716,7 +4733,9 @@
           "healthConnect": "Health Connect",
           "appleHealth": "Apple Health",
           "default": "Veloq 默认值",
-          "athleteFrom": "在此设置，自 {{day}} 起"
+          "athleteFrom": "在此设置，自 {{day}} 起",
+          "wellness": "健康日",
+          "estimate": "Veloq 根据你的活动估算"
         },
         "zones": {
           "title": "{{sport}}心率区间",

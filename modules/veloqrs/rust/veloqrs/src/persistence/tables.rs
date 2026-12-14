@@ -1072,6 +1072,18 @@ pub fn record_columns_of(table: &str, scope: BackupScope) -> Option<Vec<&'static
     Some(columns)
 }
 
+/// The columns of `table` that `scope` carries beyond the row's keys, empty
+/// for a table that does not divide by column or a scope holding no part of it.
+pub fn part_columns_of(table: &str, scope: BackupScope) -> &'static [&'static str] {
+    let Some(Scoping::Columns { parts, .. }) = scoping_of(table) else {
+        return &[];
+    };
+    parts
+        .iter()
+        .find(|(s, _)| *s == scope)
+        .map_or(&[], |(_, names)| *names)
+}
+
 /// Every declaration, in schema order.
 pub fn declared_tables() -> &'static [Table] {
     TABLES

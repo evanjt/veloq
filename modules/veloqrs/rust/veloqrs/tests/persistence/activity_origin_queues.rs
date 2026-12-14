@@ -233,3 +233,43 @@ fn the_time_stream_queue_leaves_out_unnamed_keys() {
         names(&["demo-x", "i1", "local-b", "local-d", "local-r"])
     );
 }
+
+/// Scenario: a developer clones a server activity for scale testing.
+///
+/// Expected behaviour: the clones are device-minted rows that intervals.icu
+/// has never named, so no queue that asks upstream about an activity grows by
+/// them.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_clone_of_a_server_activity_joins_no_upstream_queue() {
+    let (_dir, mut engine) = library();
+    let interval_bodies = |engine: &PersistentEngine| {
+        sorted(engine.activities_missing_interval_bodies().expect("queue"))
+    };
+    let stream_gaps = |engine: &PersistentEngine| {
+        sorted(
+            engine
+                .activities_missing_streams(u32::MAX)
+                .expect("queue")
+                .into_iter()
+                .map(|gap| gap.activity_id)
+                .collect(),
+        )
+    };
+    engine
+        .set_activity_metrics(vec![veloqrs::ActivityMetrics {
+            activity_id: "i1".to_string(),
+            date: 1_735_689_600,
+            sport_type: "Ride".to_string(),
+            ..Default::default()
+        }])
+        .expect("source metrics");
+    let bodies_before = interval_bodies(&engine);
+    let gaps_before = stream_gaps(&engine);
+    assert!(bodies_before.contains(&"i1".to_string()));
+
+    assert_eq!(engine.debug_clone_activity("i1", 2), 2);
+
+    assert_eq!(interval_bodies(&engine), bodies_before);
+    assert_eq!(stream_gaps(&engine), gaps_before);
+}

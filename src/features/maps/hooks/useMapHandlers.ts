@@ -6,7 +6,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated } from 'react-native';
 import { useLocateUser } from '@/features/maps/hooks/useLocateUser';
-import { normaliseBounds } from '@/shared/geo/polyline';
 import { isNorthUpFlat } from '@/features/maps/lib/northUpFlat';
 import { planClusterZoom, stackedOn } from '@/features/maps/lib/clusterZoom';
 import type { LngLat, LngLatBounds } from '@/features/maps/lib/coordinates';
@@ -15,6 +14,7 @@ import { sectionIdsAtTap } from '@/features/maps/lib/sectionIdsAtTap';
 import type { MapSelectionKind, MapTap } from '@/features/maps/lib/mapSelection';
 import { UNDER_POINT_MIN_ZOOM } from '@/features/maps/lib/underPoint';
 import { saveMapCameraState } from '@/features/maps/lib/storage/mapCameraState';
+import { mapLibreBoundsOf } from '@/shared/geo/polyline';
 import type { ActivityBoundsItem } from '@/types';
 import type { SelectedActivity } from '../components/regional/ActivityPopup';
 import type {
@@ -183,15 +183,7 @@ export function useMapHandlers({
     (activity: ActivityBoundsItem): boolean => {
       const surface = surfaceRef.current;
       if (!fitPadding || !surface) return false;
-      const normalised = normaliseBounds(activity.bounds);
-      surface.fitBounds(
-        {
-          sw: [normalised.minLng, normalised.minLat],
-          ne: [normalised.maxLng, normalised.maxLat],
-        },
-        fitPadding,
-        cameraMove.move
-      );
+      surface.fitBounds(mapLibreBoundsOf(activity.bounds), fitPadding, cameraMove.move);
       return true;
     },
     [surfaceRef, fitPadding]
@@ -451,24 +443,16 @@ export function useMapHandlers({
   const handleFitAll = useCallback(() => {
     if (activities.length === 0 || !overviewPadding) return;
 
-    // Calculate bounds from all activities
-    // bounds format: [[minLat, minLng], [maxLat, maxLng]]
     let minLat = Infinity;
     let maxLat = -Infinity;
     let minLng = Infinity;
     let maxLng = -Infinity;
 
-    for (const activity of activities) {
-      const bounds = activity.bounds;
-      if (bounds && Array.isArray(bounds) && bounds.length === 2) {
-        const [min, max] = bounds;
-        if (Array.isArray(min) && Array.isArray(max) && min.length >= 2 && max.length >= 2) {
-          minLat = Math.min(minLat, min[0]);
-          minLng = Math.min(minLng, min[1]);
-          maxLat = Math.max(maxLat, max[0]);
-          maxLng = Math.max(maxLng, max[1]);
-        }
-      }
+    for (const { bounds } of activities) {
+      minLat = Math.min(minLat, bounds.minLat);
+      minLng = Math.min(minLng, bounds.minLng);
+      maxLat = Math.max(maxLat, bounds.maxLat);
+      maxLng = Math.max(maxLng, bounds.maxLng);
     }
 
     // Validate bounds

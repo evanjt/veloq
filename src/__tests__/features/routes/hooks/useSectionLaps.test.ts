@@ -5,6 +5,11 @@ import { useSectionLedger, type BundledLedger } from '@/features/routes/hooks/us
 import * as visibility from '../../../../../modules/veloqrs/src/delegates/sections/visibility';
 import { getEngine } from '@/shared/native/engine';
 import type { SectionPerformanceRecord } from '@/features/routes/hooks/useSectionPerformances';
+import { informSectionWriteRefused } from '@/features/routes/lib/sectionWriteRefusal';
+
+jest.mock('@/features/routes/lib/sectionWriteRefusal', () => ({
+  informSectionWriteRefused: jest.fn(),
+}));
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/veloqrsStub').withOverrides({
@@ -168,6 +173,28 @@ describe('useSectionLaps', () => {
 
       await act(() => result.current.includeLap('a', 40));
       expect(engine.includeSectionLap).toHaveBeenCalledWith('sec1', 'a', 40);
+    });
+
+    it('informs once when the engine refuses a lap move, and not when it accepts', async () => {
+      const refusing = {
+        excludeSectionLap: jest.fn(() => false),
+        includeSectionLap: jest.fn(() => false),
+      };
+      (getEngine as jest.Mock).mockReturnValue(refusing);
+      const { result } = await renderHook(() => useSectionLaps('sec1'));
+
+      await act(() => result.current.excludeLap('a', 10));
+      expect(informSectionWriteRefused).toHaveBeenCalledTimes(1);
+      await act(() => result.current.includeLap('a', 10));
+      expect(informSectionWriteRefused).toHaveBeenCalledTimes(2);
+
+      (informSectionWriteRefused as jest.Mock).mockClear();
+      (getEngine as jest.Mock).mockReturnValue({
+        excludeSectionLap: jest.fn(() => true),
+        includeSectionLap: jest.fn(() => true),
+      });
+      await act(() => result.current.excludeLap('a', 10));
+      expect(informSectionWriteRefused).not.toHaveBeenCalled();
     });
 
     vaultIt('does nothing without an engine', async () => {

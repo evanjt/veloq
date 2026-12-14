@@ -57,8 +57,8 @@ fn a_synced_upload_that_disappears_can_retry_without_another_local_copy() {
     );
     let rejected = engine.get_recording("r1").unwrap().unwrap();
     assert_eq!(rejected.upload_status, "failed");
-    assert_eq!(rejected.intervals_activity_id, None);
-    assert!(!rejected.engine_reconciled);
+    assert_eq!(rejected.intervals_ref(), None);
+    assert!(!rejected.linked());
     assert_eq!(rejected.fit_path, "ride.fit");
     assert!(engine.next_pending_recording(10_000).unwrap().is_none());
     assert_eq!(engine.activity_id_for_intervals_id("i-old"), None);
@@ -73,13 +73,7 @@ fn a_synced_upload_that_disappears_can_retry_without_another_local_copy() {
     }
     // The landing linked the stored row in the same write, so there is
     // nothing left for a reconcile to write.
-    assert!(
-        engine
-            .get_recording("r1")
-            .unwrap()
-            .unwrap()
-            .engine_reconciled
-    );
+    assert!(engine.get_recording("r1").unwrap().unwrap().linked());
     assert!(!engine.record_upload(&canonical, "i-new").unwrap());
     assert_eq!(engine.activity_count(), 1);
     assert_eq!(
@@ -94,8 +88,8 @@ fn a_synced_upload_that_disappears_can_retry_without_another_local_copy() {
     assert_eq!(engine.get_activity_ids(), vec![canonical]);
     let recording = engine.get_recording("r1").unwrap().unwrap();
     assert_eq!(recording.upload_status, "uploaded");
-    assert_eq!(recording.intervals_activity_id.as_deref(), Some("i-new"));
-    assert!(recording.engine_reconciled);
+    assert_eq!(recording.intervals_ref(), Some("i-new"));
+    assert!(recording.linked());
 }
 
 /// Scenario: a section's line is cut from the provisional ride, and the server's
@@ -162,13 +156,7 @@ fn a_kept_provisional_duplicate_leaves_the_recording_unreconciled() {
 
     for _ in 0..2 {
         assert!(!engine.reconcile_recording_upload("r1").unwrap());
-        assert!(
-            !engine
-                .get_recording("r1")
-                .unwrap()
-                .unwrap()
-                .engine_reconciled
-        );
+        assert!(!engine.get_recording("r1").unwrap().unwrap().linked());
         assert!(engine.get_gps_track("prov").is_some());
     }
 }

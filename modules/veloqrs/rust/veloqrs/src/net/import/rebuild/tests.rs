@@ -8,7 +8,7 @@
 //! lets go of the sources that said its file was read.
 
 use super::*;
-use crate::fit_synthetic::{indoor_ride, outdoor_ride};
+use crate::fit::synthetic::{indoor_ride, outdoor_ride};
 use crate::net::garmin::ingest::prepare_file;
 use crate::persistence::origin::file_source_key;
 use crate::persistence::originals::keep_original;
@@ -166,13 +166,11 @@ fn recording_for(
         retry_count: 0,
         last_attempt_at: None,
         last_error: None,
-        intervals_activity_id: None,
         engine_activity_id: Some(key.to_string()),
-        engine_reconciled: false,
         athlete_id: None,
         notes: Some("Rode the loop twice".to_string()),
         rpe: Some(7),
-        rpe_sent: false,
+        uploads: Vec::new(),
     }
 }
 
@@ -274,8 +272,8 @@ fn wait_until_idle(running: &std::sync::atomic::AtomicBool) {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_rebuild_pass_announces_the_rides_it_rebuilt() {
-    use crate::objects::FfiStartOutcome;
-    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::observer::{recorder::Recorder, set_observer};
+    use crate::persistence::start::FfiStartOutcome;
     use crate::persistence::with_persistent_engine;
 
     let _serial = crate::test_globals::serial_global_state();

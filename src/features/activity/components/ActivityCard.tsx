@@ -423,8 +423,8 @@ export const ActivityCard = React.memo(
                 </View>
 
                 {/* Skyline bar or divider */}
-                {activity.skylineChartBytes ? (
-                  <SkylineBar skylineBytes={activity.skylineChartBytes} isDark={isDark} />
+                {activity.skyline ? (
+                  <SkylineBar skyline={activity.skyline} isDark={isDark} />
                 ) : (
                   <Divider style={[styles.dividerLine, { backgroundColor: compactDividerColor }]} />
                 )}
@@ -591,8 +591,8 @@ export const ActivityCard = React.memo(
             </View>
           ) : null}
         </PressTarget>
-        {activity.skylineChartBytes ? (
-          <SkylineBar skylineBytes={activity.skylineChartBytes} isDark={isDark} />
+        {activity.skyline ? (
+          <SkylineBar skyline={activity.skyline} isDark={isDark} />
         ) : (
           <Divider style={[styles.dividerLine, { backgroundColor: textTheme.divider }]} />
         )}

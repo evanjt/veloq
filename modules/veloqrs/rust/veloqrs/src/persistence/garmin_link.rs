@@ -34,6 +34,7 @@ use super::ride_door::{self, Arrival, Placed};
 use super::ride_identity::{Existing, RideIdentity, existing_ride_for};
 use super::ride_sources;
 use super::ride_sources::garmin_id_of;
+use super::ride_uploads;
 use crate::net::garmin_auto_swap::garmin_writes_chosen;
 use crate::net::intervals::wire::ActivityRecord;
 
@@ -301,13 +302,10 @@ pub fn originals_to_offer(conn: &Connection) -> SqlResult<Vec<String>> {
     Ok(out)
 }
 
-/// A Garmin original owed to the upload: its key, the local start in seconds
-/// its body stores and the body's record.
+/// A Garmin original owed to the upload, by the key of its ride.
 #[derive(Debug, Clone)]
 pub struct UploadOffer {
     pub key: String,
-    pub date: i64,
-    pub record: ActivityRecord,
 }
 
 /// Give the stored original `key` the intervals.icu id `intervals_id`, as an
@@ -492,20 +490,13 @@ impl PersistentEngine {
         }
         let mut out = Vec::new();
         for key in originals_to_offer(&self.db)? {
-            if self.get_recording(&key)?.is_some() {
+            if ride_uploads::of_ride(&self.db, &key)?
+                .iter()
+                .any(|upload| upload.target == ride_uploads::INTERVALS)
+            {
                 continue;
             }
-            let row: Option<(i64, String)> = self
-                .db
-                .query_row(
-                    "SELECT date, raw FROM activity_bodies WHERE activity_id = ?1",
-                    params![key],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .optional()?;
-            if let Some((date, record)) = row.and_then(|(d, raw)| Some((d, record_of(&raw)?))) {
-                out.push(UploadOffer { key, date, record });
-            }
+            out.push(UploadOffer { key });
         }
         Ok(out)
     }

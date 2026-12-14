@@ -2,7 +2,7 @@
 //! front end writes "12 s /km off the record" from what it is given.
 
 use crate::FfiPaceGap;
-use crate::widget_snapshot::{KM_TO_MI, MAX_PACE_SECONDS, YARDS_100_IN_METRES};
+use crate::units::{KM_TO_MI, MAX_PACE_SECONDS, YARDS_100_IN_METRES};
 
 /// The pace difference between a slower and a faster speed, in metres per
 /// second. `None` for a sport whose speed does not read as a pace, and where

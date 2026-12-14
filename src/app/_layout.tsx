@@ -58,13 +58,13 @@ import {
 import {
   adoptOwnerlessRecordingBackup,
   adoptOwnerlessRecordings,
-  settleOwnerlessAdoptions,
   RecordingTitle,
   resumeHeldRecordingForAthlete,
   RecordingReturnPill,
   installRecordingSession,
   startUploadQueue,
 } from '@/features/recording';
+import { sensorSessionPort } from '@/features/sensors';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { seedSyncRange } from '@/shared/app/syncRangeSeed';
 import { queryKeys } from '@/shared/query/queryKeys';
@@ -105,7 +105,7 @@ import {
   remoteLink,
   RemoteLinkBanner,
 } from '@/features/settings';
-import { sourceFor } from '@/shared/app/source';
+import { DEMO_ATHLETE_ID, sourceFor } from '@/shared/app/source';
 import { takePostEntryRoute } from '@/shared/app/postEntryRoute';
 import { getEngine, getRouteDbPath } from '@/shared/native/engine';
 import { engineErrorTag } from '@/shared/native/engineError';
@@ -118,18 +118,12 @@ import {
   type EngineInitAttempt,
 } from '@/shared/app/engineInitRun';
 import {
-  rememberCachedAthleteId,
+  DEMO_LIBRARY_SETTING,
   rememberStoredActivityCount,
   migrateSettingsToSqlite,
   wipeLibrary,
 } from '@/shared/storage';
-import {
-  launchIdentityAction,
-  completeLaunchIdentity,
-  getCachedAthleteId,
-  getLibraryId,
-  nameLibrary,
-} from '@/features/auth';
+import { launchIdentityAction, completeLaunchIdentity, getLibraryId } from '@/features/auth';
 
 // Registers the background insight task at module scope (required by TaskManager)
 import { registerBackgroundNotificationTask } from '@/features/insights';
@@ -255,7 +249,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
          * the detector cutover all write with their credentials, so none of it
          * may run before that is settled. `completeLaunchIdentity` is the gate.
          */
-        const afterInit = (cachedAthleteId?: string) => {
+        const afterInit = () => {
           // A chain the athlete abandoned by tapping retry must not reach this
           // block: two of them ask the backfill and cutover questions twice.
           if (!run.live) return;
@@ -266,18 +260,15 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           // The bump is what lets them try again, the launch sync first.
           markEngineReady();
           reconsiderFallback();
-          // The name translations, the heatmap toggle, the athlete id the
-          // backup's cross-athlete guard reads, and the stats the date range
-          // opens from, in one call. These were five round trips through the
-          // binding before first paint, and each one a place a sync page write
-          // could hold the launch behind the engine's write lock.
-          const athleteId = useAuthStore.getState().athleteId;
+          // The name translations, the heatmap toggle and the stats the date
+          // range opens from, in one call. These were separate round trips
+          // through the binding before first paint, and each one a place a sync
+          // page write could hold the launch behind the engine's write lock.
           let stats: ReturnType<typeof launch.launchData>;
           try {
             stats = launch.launchData({
               routeWord: i18n.t('routes.routeWord'),
               sectionWord: i18n.t('routes.sectionWord'),
-              athleteId,
               heatmapEnabled: isHeatmapEnabled(),
             });
           } catch (error) {
@@ -301,14 +292,6 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           migrateSettingsToSqlite().catch(() => {});
           // Load WebDAV credentials into memory cache
           initWebdavConfig().catch(() => {});
-          if (athleteId) {
-            rememberCachedAthleteId(athleteId).catch(() => {});
-          } else if (cachedAthleteId) {
-            // Installs from before the mirror existed only have the SQLite
-            // setting. Seed the mirror so the login screen can still name
-            // whose data is on disk once the engine is down.
-            rememberCachedAthleteId(cachedAthleteId).catch(() => {});
-          }
           // AuthStore.initialise() usually runs before the engine exists, so
           // its credential push was a no-op. Repeat it now the engine is up.
           pushCredentialsToEngine();
@@ -357,28 +340,29 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         const attemptInit = async (attempt: number): Promise<EngineInitAttempt> => {
           if (openLibrary(engine, dbPath)) {
             captureQuarantineReport();
-            // An older build's unowned crash backup goes to whoever this library
-            // belongs to, read before the identity check below can wipe it.
-            await adoptOwnerlessRecordingBackup(getCachedAthleteId);
+            // An older build's unowned crash backup goes to the athlete opening
+            // this library, read before the identity check below can wipe it.
+            await adoptOwnerlessRecordingBackup(async () => {
+              const athleteId = useAuthStore.getState().athleteId;
+              return athleteId && athleteId !== DEMO_ATHLETE_ID ? athleteId : null;
+            });
             // The rides an older build kept in AsyncStorage join the library.
             await adoptOwnerlessRecordings();
             // A library another real account last synced for is kept whole.
             // Demo data left over after a force-quit is wiped and re-opened so
             // the new identity starts from a clean slate.
-            // A failed read is not an absent identity: proceeding on it would sync
-            // one athlete's credentials into a library that may be another's.
-            let cachedAthleteId: string | undefined;
+            // A failed read is not an absent marker: proceeding on it would sync
+            // one athlete's credentials into the demo fixtures.
+            let demoLibrary: boolean;
             try {
-              cachedAthleteId = settings.getSetting('__athlete_id');
+              demoLibrary = settings.getSetting(DEMO_LIBRARY_SETTING) === '1';
             } catch {
               return 'failed';
             }
             const credentialsAthleteId = useAuthStore.getState().athleteId;
-            const action = launchIdentityAction(cachedAthleteId, credentialsAthleteId);
+            const action = launchIdentityAction(demoLibrary, credentialsAthleteId);
             if (action !== 'proceed' && __DEV__) {
-              log.log(
-                `[Engine] Identity mismatch (cached=${cachedAthleteId}, credentials=${credentialsAthleteId}), ${action}`
-              );
+              log.log(`[Engine] Demo library under ${credentialsAthleteId}, ${action}`);
             }
             const settled = await completeLaunchIdentity(action, {
               // The wipe runs on a Rust thread, so the re-open has to follow it
@@ -397,9 +381,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                 if (opened) captureQuarantineReport();
                 return opened;
               },
-              // A wipe took the cached id with it, so only an identity that
-              // was already settled has one left to seed the mirror from.
-              proceed: () => afterInit(action === 'proceed' ? cachedAthleteId : undefined),
+              proceed: afterInit,
             });
             if (settled) return 'settled';
           }
@@ -501,40 +483,6 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         const next = takePostEntryRoute();
         if (next) setTimeout(() => router.push(next), 0);
       };
-      const engine = getEngine();
-      const currentAthleteId = useAuthStore.getState().athleteId;
-      // Update athlete ID for this account, only on a library whose identity
-      // was settled: an unopened one has nobody to stamp it for.
-      if (launchIdentityRef.current === 'settled' && currentAthleteId && engine) {
-        let stampedId: string | undefined;
-        try {
-          stampedId = settings.getSetting('__athlete_id');
-        } catch {
-          // An unreadable identity is not stamped over: the next launch reads it again.
-          enterApp();
-          // empty-on-error: an effect's cleanup slot, not a value any screen reads.
-          return undefined;
-        }
-        if (stampedId !== currentAthleteId) {
-          // The identity changes only once the adoptions are durably ended; a
-          // failed marker write leaves it as it was for the next launch to judge.
-          let cancelled = false;
-          settleOwnerlessAdoptions().then(
-            () => {
-              if (cancelled) return;
-              nameLibrary(currentAthleteId).catch(() => {});
-              enterApp();
-            },
-            () => {
-              if (!cancelled) enterApp();
-            }
-          );
-          return () => {
-            cancelled = true;
-          };
-        }
-        nameLibrary(currentAthleteId).catch(() => {});
-      }
       // Authenticated but on login screen - redirect to main app
       enterApp();
     }
@@ -669,7 +617,7 @@ export default function RootLayout() {
 
   // The recording session belongs to the store, not to the recording screen, so
   // leaving that screen mid-ride no longer stops the GPS.
-  useEffect(() => installRecordingSession(), []);
+  useEffect(() => installRecordingSession(sensorSessionPort), []);
 
   // The app opens in front, so the linked rooms are joined once the engine can
   // list them; later foregrounds join them from the app-state listener.

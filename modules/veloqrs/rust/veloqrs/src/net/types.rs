@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 
 pub use super::intervals::wire::{
     ACTIVITY_FIELDS, ACTIVITY_STATS_EXTRA, ActivityRecord, AthleteRecord, CensusRecord,
-    ListedActivity, ManualActivityBody, WellnessRecord, ZoneTime, activity_counts_by_year,
-    activity_list_fields, oldest_activity_date, stored_activity_fields,
+    WellnessRecord, ZoneTime, activity_counts_by_year, activity_list_fields, oldest_activity_date,
+    stored_activity_fields,
 };
 
 // ===========================================================================
@@ -706,14 +706,21 @@ mod tests {
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_stored_point_and_a_recorded_fix_share_the_range_rule_and_only_a_fix_drops_the_origin() {
+        // The same pairs as `PLACEABILITY_TABLE` in `src/__tests__/polyline.test.ts`.
         let cases = [
             ((0.0, 0.0), true, false),
-            ((f64::NAN, 0.0), false, false),
-            ((0.0, f64::INFINITY), false, false),
-            ((91.0, 0.0), false, false),
-            ((0.0, -180.5), false, false),
             ((-37.8, 144.9), true, true),
             ((90.0, 180.0), true, true),
+            ((-90.0, -180.0), true, true),
+            ((91.0, 0.0), false, false),
+            ((-91.0, 0.0), false, false),
+            ((0.0, 180.5), false, false),
+            ((0.0, -180.5), false, false),
+            ((f64::NAN, 0.0), false, false),
+            ((0.0, f64::NAN), false, false),
+            ((f64::INFINITY, 0.0), false, false),
+            ((0.0, f64::INFINITY), false, false),
+            ((0.0, f64::NEG_INFINITY), false, false),
         ];
         for ((lat, lng), storable, fix) in cases {
             assert_eq!(is_storable(lat, lng), storable, "stored ({lat}, {lng})");

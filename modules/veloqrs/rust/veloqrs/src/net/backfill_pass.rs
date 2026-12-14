@@ -2,7 +2,7 @@
 //! observable phase, the last-run record and the batched fetch. Each pass
 //! keeps its own queue, reduce and store steps.
 
-use crate::objects::observer::Announcement;
+use crate::observer::Announcement;
 use crate::persistence::attempts::now_ms;
 use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
 use crate::persistence::with_persistent_engine_for;
@@ -72,7 +72,7 @@ impl PassState {
         *self.phase.lock_recover() = (phase, resumes_at_ms);
         // The guard above is a temporary of the statement it is in, so the
         // announcement is made with the phase lock already released.
-        crate::objects::observer::notify((self.announce)(phase.to_string()));
+        crate::observer::notify((self.announce)(phase.to_string()));
     }
 
     pub(crate) fn phase(&self) -> (&'static str, Option<i64>) {
@@ -165,9 +165,10 @@ pub(crate) fn record_run(
 /// Fetch one batch, bounded to [`FETCH_CONCURRENCY`] requests in flight.
 ///
 /// Each item is a local key and what the ask needs beside it. The ask is
-/// given the id upstream knows the activity by, which `upstream` maps from the
-/// local key (a key it does not hold is its own upstream id). Results stay
-/// keyed by the local key.
+/// given the id a connected intervals.icu holder names the activity by, which
+/// `upstream` maps from the local key. A key no connected holder names is not
+/// asked, and has no result: the ride is not owed an answer while its holder
+/// is gone. Results stay keyed by the local key.
 pub(crate) async fn fetch_batch<X, T, F, Fut>(
     items: impl IntoIterator<Item = (String, X)>,
     upstream: &HashMap<String, String>,
@@ -180,15 +181,15 @@ where
     use futures::stream::{self, StreamExt};
 
     let ask = &ask;
-    stream::iter(items)
-        .map(|(key, extra)| async move {
-            let named = crate::persistence::origin::upstream_or_key(
-                &key,
-                upstream.get(&key).map(String::as_str),
-            )
-            .to_string();
-            (key, ask(named, extra).await)
+    let named: Vec<(String, String, X)> = items
+        .into_iter()
+        .filter_map(|(key, extra)| {
+            let named = upstream.get(&key)?.clone();
+            Some((key, named, extra))
         })
+        .collect();
+    stream::iter(named)
+        .map(|(key, named, extra)| async move { (key, ask(named, extra).await) })
         .buffer_unordered(FETCH_CONCURRENCY)
         .collect()
         .await

@@ -3,12 +3,12 @@
  * Expected behaviour: a mock whose file does not import the factory is refused and names it;
  * one that imports it passes.
  */
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { gitFreeEnv, initFixtureRepo } from '../__shared__/gitFixture';
+import { initFixtureRepo } from '../__shared__/gitFixture';
+import { runScript } from '../__shared__/scriptFixture';
 
 const guard = join(__dirname, '../../..', 'scripts', 'check-typed-mocks.mjs');
 
@@ -45,11 +45,7 @@ function runGuard(files: Record<string, string>) {
       writeFileSync(join(root, file), text);
     }
     initFixtureRepo(root);
-    return spawnSync('node', [guard, '--root', root], {
-      cwd: root,
-      env: gitFreeEnv(),
-      encoding: 'utf8',
-    });
+    return runScript(guard, ['--root', root], { cwd: root });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

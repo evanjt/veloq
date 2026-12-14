@@ -10,7 +10,7 @@
 import { activities, engine } from 'veloqrs';
 
 import { debug } from '@/shared/debug/debug';
-import { recordingOwnerId } from '@/shared/app/recordingOwner';
+import { connectedIntervalsAccount } from '@/features/recording/lib/recordingOwner';
 import { epochMsToStartDateLocal, startDateLocalToEpochSeconds } from '@/shared/time/startDate';
 import {
   attachEngineActivity,
@@ -104,12 +104,13 @@ export async function writeProvisionalActivity(
  */
 export async function replayProvisionalWrites(): Promise<number> {
   if (!engine.ready) return 0;
-  const owner = recordingOwnerId();
+  const account = connectedIntervalsAccount();
   const owed = (await listRecordings()).filter(
     (entry) =>
       (!entry.engineActivityId || !activities.hasActivity(entry.engineActivityId)) &&
-      (!entry.athleteId || entry.athleteId === owner) &&
-      (entry.uploadStatus !== 'uploaded' || !!entry.intervalsActivityId)
+      (!entry.athleteId || entry.athleteId === account) &&
+      (entry.uploadStatus !== 'uploaded' ||
+        (entry.uploads ?? []).some((upload) => !!upload.upstreamRef))
   );
   let written = 0;
   for (const entry of owed) {

@@ -328,8 +328,8 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
               accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
             >
-              {activity.skylineChartBytes ? (
-                <SkylineBar skylineBytes={activity.skylineChartBytes} isDark={isDark} />
+              {activity.skyline ? (
+                <SkylineBar skyline={activity.skyline} isDark={isDark} />
               ) : (
                 <Divider style={[styles.dividerLine, { backgroundColor: compactDividerColor }]} />
               )}

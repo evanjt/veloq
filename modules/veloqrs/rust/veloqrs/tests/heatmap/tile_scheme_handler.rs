@@ -112,7 +112,7 @@ fn heatmap_dir(dir: &TempDir) -> std::path::PathBuf {
 
 /// A tile as the pass draws it, from one ride across the middle of it.
 fn drawn_tile(z: u8, x: u32, y: u32) -> Vec<u8> {
-    use veloqrs::tiles::{tile_x_to_lon, tile_y_to_lat};
+    use veloqrs::heatmap::raster::{tile_x_to_lon, tile_y_to_lat};
     let lat = tile_y_to_lat(f64::from(y) + 0.5, z);
     let ride: Vec<veloqrs::GpsPoint> = (0..=20)
         .map(|i| {
@@ -120,7 +120,7 @@ fn drawn_tile(z: u8, x: u32, y: u32) -> Vec<u8> {
             veloqrs::GpsPoint::new(lat, lon)
         })
         .collect();
-    veloqrs::tiles::generate_heatmap_tile(z, x, y, &[ride]).expect("the ride draws heat")
+    veloqrs::heatmap::raster::generate_heatmap_tile(z, x, y, &[ride]).expect("the ride draws heat")
 }
 
 /// Scenario: the page asks one heatmap tile for each base map.
@@ -136,11 +136,11 @@ fn a_drawn_heatmap_tile_crosses_the_boundary_in_the_asking_base_palette() {
     let stored = drawn_tile(12, 2048, 1361);
     write_tile(&tiles, 12, 2048, 1361, &stored);
 
-    for base in veloqrs::tiles::HeatmapBase::ALL {
+    for base in veloqrs::heatmap::raster::HeatmapBase::ALL {
         let source = format!("heatmap-{}", base.name());
         assert_eq!(
             ask(Some(&source), 12, 2048, 1361),
-            veloqrs::tiles::tile_for_base(&stored, base),
+            veloqrs::heatmap::raster::tile_for_base(&stored, base),
             "{source}"
         );
     }

@@ -45,6 +45,7 @@ fn seed_strength() {
         engine.store_exercise_sets("s2", &[a_set(0, 50.0)]).unwrap();
         engine.mark_fit_outcome("s1", FitOutcome::Parsed).unwrap();
         engine.mark_fit_outcome("s2", FitOutcome::Parsed).unwrap();
+        crate::persistence::ride_sources::hold_stored_rides(&engine.db);
     })
     .unwrap();
 }

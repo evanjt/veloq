@@ -941,7 +941,7 @@ fn every_locale() -> Vec<(String, Templates)> {
                 pace_milestone: at(&["insights", "paceImproved"]),
                 seconds_value: at(&["units", "secondsValue"]),
                 strength_muscles: Some(body("strengthMuscles")),
-                muscle_names: MUSCLE_SLUGS
+                muscle_names: MUSCLES
                     .iter()
                     .map(|slug| {
                         let key = muscle_name_key(slug);
@@ -1084,7 +1084,7 @@ fn every_rung() -> Vec<(&'static str, Highlight, bool)> {
         (
             "strengthMuscles",
             Highlight::StrengthMuscles {
-                muscles: MUSCLE_SLUGS.iter().map(|s| s.to_string()).collect(),
+                muscles: MUSCLES.iter().map(|s| s.to_string()).collect(),
             },
             false,
         ),

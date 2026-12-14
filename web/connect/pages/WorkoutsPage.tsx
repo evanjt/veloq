@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 
 import { muscleName } from '../../../src/features/strength/lib/muscleNames';
 import { BodyFigure } from '../BodyFigure';
-import { refusalText } from '../link';
+import { refusalText } from '../notices';
 import { go, replaceRoute, write, type Route } from '../router';
 import type { ReadError } from '../query';
 import { usePageName } from '../shell/pageName';

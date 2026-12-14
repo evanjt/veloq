@@ -13,8 +13,8 @@
 use rusqlite::Connection;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
-use veloqrs::objects::start::FfiStartOutcome;
 use veloqrs::persistence::attempts::{Claim, JobKey, Release, attempt_backoff_ms};
+use veloqrs::persistence::start::FfiStartOutcome;
 
 use crate::migration_support::*;
 
@@ -27,7 +27,7 @@ fn engine(dir: &TempDir) -> PersistentEngine {
 // Identity
 // ---------------------------------------------------------------------------
 
-/// The seven `spawn_once` call sites, as `objects/sync.rs` writes them today.
+/// The seven `spawn_once` call sites, as `net/sync/mod.rs` writes them today.
 /// The store adopts this vocabulary rather than inventing a third, so every
 /// one of them has to come back out of `JobKey` byte for byte.
 #[test]
@@ -406,7 +406,7 @@ fn test_schema_twelve_upgrade_keeps_every_live_table() {
     let before = tables_at(&seeded);
     seeded
         .execute(
-            "INSERT INTO settings (key, value) VALUES ('__athlete_id', 'a1')",
+            "INSERT INTO settings (key, value) VALUES ('attempt-store-probe', 'a1')",
             [],
         )
         .expect("seed a row the upgrade must not touch");
@@ -434,12 +434,12 @@ fn test_schema_twelve_upgrade_keeps_every_live_table() {
         after.iter().any(|t| t == "job_attempts"),
         "the upgrade did not create the attempt store"
     );
-    let athlete: String = conn
+    let probe: String = conn
         .query_row(
-            "SELECT value FROM settings WHERE key = '__athlete_id'",
+            "SELECT value FROM settings WHERE key = 'attempt-store-probe'",
             [],
             |r| r.get(0),
         )
         .expect("the seeded row survived");
-    assert_eq!(athlete, "a1");
+    assert_eq!(probe, "a1");
 }

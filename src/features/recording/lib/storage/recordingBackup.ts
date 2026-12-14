@@ -1,4 +1,4 @@
-import { recordingOwnerId } from '@/shared/app/recordingOwner';
+import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 
@@ -350,69 +350,6 @@ export async function loadRecordingBackup(
     } catch {
       log.warn('Failed to load recording backup');
       return null;
-    }
-  });
-}
-
-/**
- * Moves every ride set aside beside `source` into the next free set-aside slots
- * beside `target`, keeping their order, so the adopting athlete is offered them
- * after the ride at the main path.
- */
-async function moveSetAsideRides(source: string, target: string, to: string): Promise<void> {
-  let next = 0;
-  for (let slot = 0; slot < MAX_SET_ASIDE; slot++) {
-    const aside = preservedPath(source, slot);
-    if (!(await FileSystem.getInfoAsync(aside)).exists) continue;
-    while (
-      next < MAX_SET_ASIDE &&
-      (await FileSystem.getInfoAsync(preservedPath(target, next))).exists
-    ) {
-      next++;
-    }
-    if (next >= MAX_SET_ASIDE) {
-      log.warn('Every set-aside slot of the adopting athlete is taken, keeping the rest');
-      return;
-    }
-    const data = safeJsonParse<Record<string, unknown> | null>(
-      await FileSystem.readAsStringAsync(aside),
-      null
-    );
-    if (data === null || typeof data !== 'object') {
-      log.warn('A set-aside ride is unreadable, keeping it where it is');
-      continue;
-    }
-    const dest = preservedPath(target, next);
-    await FileSystem.writeAsStringAsync(`${dest}.tmp`, JSON.stringify({ ...data, athleteId: to }));
-    await replaceFile(`${dest}.tmp`, dest);
-    await FileSystem.deleteAsync(aside, { idempotent: true });
-  }
-}
-
-/**
- * Moves an interrupted ride's backup from the identity that recorded it to the
- * one that adopted its library, so the resume prompt still finds it. An
- * identity that already holds a backup of its own keeps it, and the old file
- * stays where it is.
- */
-export async function adoptRecordingBackup(from: string, to: string): Promise<void> {
-  if (from === to) return;
-  const source = backupPath(from);
-  const target = backupPath(to);
-  await queueBackupOperation(source, async () => {
-    try {
-      if (!(await FileSystem.getInfoAsync(source)).exists) return;
-      if ((await FileSystem.getInfoAsync(target)).exists) return;
-      const data = JSON.parse(await FileSystem.readAsStringAsync(source));
-      await FileSystem.writeAsStringAsync(
-        `${target}.tmp`,
-        JSON.stringify({ ...data, athleteId: to })
-      );
-      await replaceFile(`${target}.tmp`, target);
-      await FileSystem.deleteAsync(source, { idempotent: true });
-      await moveSetAsideRides(source, target, to);
-    } catch (error) {
-      log.warn('Failed to move recording backup to the adopting athlete:', error);
     }
   });
 }

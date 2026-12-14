@@ -1,6 +1,7 @@
 import {
   boundsOf,
   daysOf,
+  endOfTodayWall,
   periodChanges,
   periodQuery,
   preset,
@@ -389,5 +390,12 @@ describe('connectPeriodsModel', () => {
         { name: 'Z2', a: 75, b: null },
       ]);
     });
+  });
+});
+
+describe('the last second of today as the phone stamps it', () => {
+  it('reads the local date and clock digits as UTC, at 23:59:59', () => {
+    expect(endOfTodayWall(new Date(2026, 2, 5, 7, 41, 12))).toBe(secs(2026, 2, 5, 23, 59, 59));
+    expect(endOfTodayWall(new Date(2026, 11, 31, 0, 0, 0))).toBe(secs(2026, 11, 31, 23, 59, 59));
   });
 });

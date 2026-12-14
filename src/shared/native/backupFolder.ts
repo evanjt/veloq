@@ -230,6 +230,25 @@ export async function deleteFromBookmarkedFolder(name: string): Promise<void> {
 }
 
 /**
+ * Whether the held iOS folder is in iCloud Drive. False on Android, and for a
+ * folder the system cannot open: that failure is the run's to report.
+ */
+export async function isHeldFolderInICloud(): Promise<boolean> {
+  if (Platform.OS !== 'ios' || !heldBackupFolder()) return false;
+  const result = await throughBookmark(
+    async (bookmark) => await folderModule().isFolderUbiquitous(bookmark)
+  );
+  return result.ubiquitous;
+}
+
+/** Whether the iOS folder the picker just returned is in iCloud Drive, read before it is held. */
+export async function isPickedFolderInICloud(uri: string): Promise<boolean> {
+  if (Platform.OS !== 'ios') return false;
+  const module = folderModule();
+  return (await module.isFolderUbiquitous(module.bookmarkFolder(uri))).ubiquitous;
+}
+
+/**
  * Save a file to a place the athlete picks on Android's create-document screen,
  * suggesting `name` and starting in the held backup folder when there is one.
  * Answers false when the screen was backed out of.

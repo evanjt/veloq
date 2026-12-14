@@ -156,7 +156,7 @@ fn hold_from(
 
 /// The hold on the downloads right now, if any.
 pub fn downloads_hold() -> Option<DownloadsHold> {
-    use crate::governor::{GOVERNOR, Intent};
+    use crate::net::governor::{GOVERNOR, Intent};
     let now = Utc::now();
     hold_from(
         now,
@@ -181,16 +181,23 @@ fn retry_with(hold: Option<DownloadsHold>, restart: impl FnOnce()) -> RetryNow {
 pub fn retry_downloads_now() -> RetryNow {
     retry_downloads_with(downloads_hold(), |reopened| {
         if let Some(days) = reopened {
-            crate::objects::gps_pass::request(crate::objects::gps_pass::PassRange {
+            crate::net::gps_pass::request(crate::net::gps_pass::PassRange {
                 oldest: days.oldest,
                 newest: days.newest,
                 head: Vec::new(),
             });
         }
-        crate::objects::gps_pass::budget_lifted();
-        crate::net::elevation_backfill::start_owed_work();
-        crate::net::stream_backfill::autostart_stream_backfill();
+        restart_downloads();
     })
+}
+
+/// Start every download a refusal or a pause left owed: the route pass, the
+/// elevation pass and the stream pass. Each refuses on its own terms when it
+/// has nothing owed, and the governor decides what is sent.
+fn restart_downloads() {
+    crate::net::gps_pass::budget_lifted();
+    crate::net::elevation_backfill::start_owed_work();
+    crate::net::stream_backfill::autostart_stream_backfill();
 }
 
 /// Retry now with the hold and the start supplied. A refused track or series
@@ -305,12 +312,10 @@ fn spawn_sleeper() {
 #[cfg(not(test))]
 fn resume_owed_work() {
     log::info!("[Resume] a refusal has lifted, resuming the owed work");
-    crate::objects::sync::retry_transient_failure();
-    let sync = crate::objects::sync::start_resumed_sync();
+    crate::net::sync::retry_transient_failure();
+    let sync = crate::net::sync::start_resumed_sync();
     log::info!("[Resume] sync: {sync:?}");
-    crate::objects::gps_pass::budget_lifted();
-    crate::net::elevation_backfill::start_owed_work();
-    crate::net::stream_backfill::autostart_stream_backfill();
+    restart_downloads();
     crate::net::upload_schedule::start_or_wake();
 }
 

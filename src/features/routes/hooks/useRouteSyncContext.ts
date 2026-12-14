@@ -8,7 +8,6 @@
  * - isAuthenticatedRef: Current auth state
  * - isDemoModeRef: Current demo mode state
  * - isOnlineRef: Current network state
- * - isSyncingRef: Prevents concurrent syncs
  * - syncAbortRef: Aborts in-progress sync on unmount
  */
 
@@ -19,9 +18,7 @@ import { debug } from '@/shared/debug/debug';
 
 const log = debug.create('RouteSyncContext');
 
-// Global mutex to prevent concurrent syncs across all hook instances
-// This is necessary because multiple components may call useRouteDataSync
-// (e.g., GlobalDataSync, map.tsx, routes.tsx) and they need to share sync state
+// Global mutex: one sync runs at a time, and a clear of the engine resets it from outside any hook.
 let globalIsSyncing = false;
 let globalAbortController: AbortController | null = null;
 
@@ -43,8 +40,6 @@ interface UseRouteSyncContextResult {
   isDemoModeRef: React.MutableRefObject<boolean>;
   /** Ref tracking current online status */
   isOnlineRef: React.MutableRefObject<boolean>;
-  /** Ref preventing concurrent sync operations */
-  isSyncingRef: React.MutableRefObject<boolean>;
   /** Ref holding abort controller for current sync */
   syncAbortRef: React.MutableRefObject<AbortController | null>;
   /**
@@ -58,7 +53,7 @@ interface UseRouteSyncContextResult {
    */
   canStartSync: () => boolean;
   /**
-   * Mark sync as complete (reset isSyncingRef and clear abort controller).
+   * Mark sync as complete (release the mutex and clear the abort controller).
    * Only clears the global mutex/controller when this run still owns them,
    * so a stale sync finishing after a cache clear can't stomp a newer run.
    */
@@ -82,7 +77,7 @@ interface UseRouteSyncContextResult {
  * - Cleared when sync completes
  *
  * ```tsx
- * const { isSyncingRef, createAbortController, canStartSync } = useRouteSyncContext();
+ * const { createAbortController, canStartSync } = useRouteSyncContext();
  *
  * // Before sync
  * if (!canStartSync()) return;
@@ -104,7 +99,6 @@ export function useRouteSyncContext(): UseRouteSyncContextResult {
   const isAuthenticatedRef = useRef(isAuthenticated);
   const isDemoModeRef = useRef(isDemoMode);
   const isOnlineRef = useRef(isOnline);
-  const isSyncingRef = useRef(false);
   const syncAbortRef = useRef<AbortController | null>(null);
 
   // Keep refs in sync with current values
@@ -144,7 +138,6 @@ export function useRouteSyncContext(): UseRouteSyncContextResult {
       return false;
     }
     globalIsSyncing = true;
-    isSyncingRef.current = true;
     if (__DEV__) {
       log.log(`[SyncMutex] ACQUIRED mutex, globalIsSyncing now true`);
     }
@@ -163,7 +156,6 @@ export function useRouteSyncContext(): UseRouteSyncContextResult {
       globalIsSyncing = false;
       globalAbortController = null;
     }
-    isSyncingRef.current = false;
     if (syncAbortRef.current === abortController) {
       syncAbortRef.current = null;
     }
@@ -173,7 +165,6 @@ export function useRouteSyncContext(): UseRouteSyncContextResult {
     isAuthenticatedRef,
     isDemoModeRef,
     isOnlineRef,
-    isSyncingRef,
     syncAbortRef,
     createAbortController,
     canStartSync,

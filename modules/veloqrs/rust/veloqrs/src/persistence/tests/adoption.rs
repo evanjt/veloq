@@ -7,7 +7,7 @@
 //! eFTP entry or curve marked as Veloq's remains; what intervals.icu served is
 //! never touched; a library with no intervals.icu is left as it is.
 
-use crate::fit_synthetic::{Activity, Sample, SessionTotals, Thresholds, outdoor_ride};
+use crate::fit::synthetic::{Activity, Sample, SessionTotals, Thresholds, outdoor_ride};
 use crate::net::garmin::ingest::ingest_into;
 use crate::net::garmin::wire::ListedActivity;
 use crate::persistence::PersistentEngine;
@@ -107,13 +107,21 @@ fn served(engine: &PersistentEngine, upstream: &str, garmin_id: i64) -> String {
 }
 
 fn sync_page(engine: &mut PersistentEngine, page: &[(String, String)]) {
+    engine
+        .db
+        .execute(
+            "INSERT OR IGNORE INTO library_sources (kind, enabled, added_at)
+             VALUES ('intervals', 1, 0)",
+            [],
+        )
+        .unwrap();
     let rows: Vec<(String, i64, String)> = page
         .iter()
         .map(|(id, raw)| {
             let record: crate::net::intervals::wire::ActivityRecord =
                 serde_json::from_str(raw).unwrap();
             let date =
-                crate::objects::sync::start_date_to_timestamp(record.start_date_local.as_deref())
+                crate::net::sync::start_date_to_timestamp(record.start_date_local.as_deref())
                     .unwrap();
             (id.clone(), date, raw.clone())
         })
@@ -126,6 +134,7 @@ fn sync_page(engine: &mut PersistentEngine, page: &[(String, String)]) {
     engine
         .store_synced_activity_bodies("athlete", &rows, &ids, metrics)
         .expect("page stores");
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
 }
 
 struct Figures {
@@ -462,23 +471,15 @@ fn a_ride_intervals_holds_as_a_stub_loses_veloqs_figures_and_keeps_its_own_body(
     assert!(body.get("metrics_source").is_none());
 }
 
-fn name_library(engine: &PersistentEngine, athlete: &str) {
-    engine.set_setting("__athlete_id", athlete).unwrap();
-}
-
-/// A Garmin library that intervals.icu adopted and served two of its rides,
-/// then named for the Garmin account again.
+/// A Garmin library that intervals.icu adopted and served two of its rides.
 #[test]
-fn a_library_holding_intervals_rows_scores_nothing_whatever_name_it_carries() {
+fn a_library_holding_intervals_rows_scores_nothing() {
     let (_dir, mut engine) = garmin_only_library();
-    name_library(&engine, "garmin:8841");
-    name_library(&engine, "i77");
     let page = [
         ("i501".to_owned(), served(&engine, "i501", RIDES[0])),
         ("i502".to_owned(), served(&engine, "i502", RIDES[1])),
     ];
     sync_page(&mut engine, &page);
-    name_library(&engine, "garmin:8841");
 
     assert!(
         !crate::persistence::fitness::curves_local::holds_no_server_figures(&engine.db).unwrap()
@@ -510,9 +511,8 @@ fn a_library_holding_intervals_rows_scores_nothing_whatever_name_it_carries() {
 }
 
 #[test]
-fn a_library_still_named_for_garmin_under_intervals_rows_keeps_unserved_rides_figures() {
+fn a_garmin_library_under_intervals_rows_keeps_unserved_rides_figures() {
     let (_dir, mut engine) = garmin_only_library();
-    name_library(&engine, "garmin:8841");
     let page = [("i501".to_owned(), served(&engine, "i501", RIDES[0]))];
 
     sync_page(&mut engine, &page);
@@ -522,26 +522,6 @@ fn a_library_still_named_for_garmin_under_intervals_rows_keeps_unserved_rides_fi
     assert!(
         !crate::persistence::fitness::curves_local::holds_no_server_figures(&engine.db).unwrap()
     );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn leaving_a_garmin_identity_writes_no_second_setting() {
-    let (_dir, engine) = engine();
-    name_library(&engine, "garmin:8841");
-    name_library(&engine, "i77");
-    crate::persistence::settings::set_settings_on(
-        &engine.db,
-        &[("__athlete_id".to_owned(), "garmin:8841".to_owned())],
-    )
-    .unwrap();
-    crate::persistence::settings::set_settings_on(
-        &engine.db,
-        &[("__athlete_id".to_owned(), "i77".to_owned())],
-    )
-    .unwrap();
-
-    assert_eq!(engine.get_setting("__garmin_library_id").unwrap(), None);
 }
 
 fn wellness_day(date: &str, hrv: f64) -> crate::persistence::wellness::WellnessRow {

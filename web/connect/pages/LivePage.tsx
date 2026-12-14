@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 're
 import { useTranslation } from 'react-i18next';
 
 import { Chart } from '../charts/Chart';
-import { refusalText } from '../link';
+import { refusalText } from '../notices';
 import { write } from '../router';
 import { ReadNotice } from '../shell/StatePanes';
 import { useLiveRead } from '../useLiveSession';

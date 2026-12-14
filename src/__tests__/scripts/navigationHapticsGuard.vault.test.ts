@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { runScript } from '../__shared__/scriptFixture';
 
 function runGuard(script: string, prefix: string, files: Record<string, string>) {
   const root = mkdtempSync(join(tmpdir(), prefix));
@@ -10,11 +10,8 @@ function runGuard(script: string, prefix: string, files: Record<string, string>)
     writeFileSync(join(root, rel), source);
   }
   try {
-    execFileSync('node', [script, '--root', root], { stdio: ['ignore', 'pipe', 'pipe'] });
-    return { failed: false, output: '' };
-  } catch (error) {
-    const failure = error as { stderr?: Buffer };
-    return { failed: true, output: failure.stderr?.toString() ?? '' };
+    const run = runScript(script, ['--root', root]);
+    return { failed: run.status !== 0, output: run.stderr };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

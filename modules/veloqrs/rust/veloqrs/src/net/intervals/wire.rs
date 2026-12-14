@@ -328,39 +328,6 @@ pub struct ManualActivityBody {
     pub external_id: Option<String>,
 }
 
-impl ManualActivityBody {
-    /// The request for a stored entry, posted under the recording's own id. The
-    /// start goes up as the wall clock the athlete read, the instant shifted by
-    /// the offset the device had when it was saved.
-    pub(crate) fn from_entry(
-        entry: &crate::persistence::manual_entries::StoredEntry,
-        external_id: &str,
-    ) -> Self {
-        let local = chrono::DateTime::from_timestamp_millis(
-            entry
-                .start_time
-                .saturating_add(entry.utc_offset_s.unwrap_or(0).saturating_mul(1000)),
-        )
-        .unwrap_or_default()
-        .format("%Y-%m-%dT%H:%M:%S")
-        .to_string();
-        ManualActivityBody {
-            activity_type: entry.sport.clone(),
-            name: entry.name.clone(),
-            start_date_local: local,
-            elapsed_time: entry.elapsed_s,
-            moving_time: entry.moving_s,
-            distance: entry.distance_m,
-            total_elevation_gain: entry.elevation_gain_m,
-            average_heartrate: entry.avg_heartrate_bpm,
-            description: entry.description.clone(),
-            trainer: entry.trainer,
-            commute: entry.commute,
-            external_id: Some(external_id.to_string()),
-        }
-    }
-}
-
 /// One activity as the upload's duplicate check lists it: the fields it
 /// matches a recording on, and the source the Garmin connector reads a
 /// Garmin id from.

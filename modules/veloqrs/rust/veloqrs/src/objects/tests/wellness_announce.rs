@@ -5,8 +5,8 @@
 //! refresh exactly when it changed.
 
 use super::FitnessManager;
-use crate::objects::observer::recorder::Recorder;
-use crate::objects::observer::{flush, set_observer};
+use crate::observer::recorder::Recorder;
+use crate::observer::{flush, set_observer};
 use crate::persistence::wellness::HealthPlatformDay;
 use crate::test_globals::{init_global_engine, serial_global_state};
 

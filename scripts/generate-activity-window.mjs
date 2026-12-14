@@ -6,7 +6,7 @@ import { trackedText } from './lib/indexedSources.mjs';
 
 const root = process.cwd();
 const check = process.argv.includes('--check');
-const sourcePath = 'modules/veloqrs/rust/veloqrs/src/objects/sync/steps.rs';
+const sourcePath = 'modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs';
 const source = check ? (trackedText(root, sourcePath) ?? '') : readFileSync(sourcePath, 'utf8');
 const match = source.match(/const ACTIVITY_DAYS: i64 = (\d+);/);
 if (!match) throw new Error('ACTIVITY_DAYS is missing from the Rust sync steps');

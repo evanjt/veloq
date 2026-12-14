@@ -14,22 +14,12 @@ import { render } from '@testing-library/react-native';
 import { RecordFAB } from '@/features/recording/components/RecordFAB';
 import { BottomInsetTaken, TAB_BAR_SAFE_PADDING } from '@/shared/ui/tabBarClearance';
 import { brand, colors, darkColors, recording, shadows, spacing } from '@/theme';
+import { contrastRatio } from '@/__tests__/__shared__/contrast';
 
 /** WCAG 2.2 AA for a graphical object, which is what a glyph on a fill is. */
 const AA_GRAPHIC = 3;
 /** The glyph is small and carries the whole meaning, so it is held to text. */
 const AA_TEXT = 4.5;
-
-function relativeLuminance(hex: string): number {
-  const srgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-  const [r, g, b] = srgb.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrastRatio(a: string, b: string): number {
-  const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
 
 const theme = { isDark: false };
 const session = { status: 'idle' };

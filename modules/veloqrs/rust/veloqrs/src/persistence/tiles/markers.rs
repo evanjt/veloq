@@ -83,11 +83,11 @@ pub(super) fn write_corrupt_record(base: &Path, ids: &[String]) {
 /// unreadable activity leaves behind, so the swept track coverage is not
 /// available and the box is the widest the redraw can be.
 pub(super) fn bounds_reach_tile(bounds: &Bounds, z: u8, x: u32, y: u32) -> bool {
-    let x0 = tiles::lon_to_tile_x(bounds.min_lng, z).floor();
-    let x1 = tiles::lon_to_tile_x(bounds.max_lng, z).floor();
+    let x0 = crate::heatmap::raster::lon_to_tile_x(bounds.min_lng, z).floor();
+    let x1 = crate::heatmap::raster::lon_to_tile_x(bounds.max_lng, z).floor();
     // Tile y grows southwards, so the northern edge gives the lower index.
-    let y0 = tiles::lat_to_tile_y(bounds.max_lat, z).floor();
-    let y1 = tiles::lat_to_tile_y(bounds.min_lat, z).floor();
+    let y0 = crate::heatmap::raster::lat_to_tile_y(bounds.max_lat, z).floor();
+    let y1 = crate::heatmap::raster::lat_to_tile_y(bounds.min_lat, z).floor();
     let (x, y) = (x as f64, y as f64);
     x >= x0 && x <= x1 && y >= y0 && y <= y1
 }
@@ -145,7 +145,7 @@ pub(super) fn write_marker_unlocked(base: &Path) -> Result<(), String> {
 /// The record exists only while every mark since the last complete pass was a
 /// sweep. A set already dirty with no record was marked for some other reason
 /// (a cold start, a wipe, a format change), and stays owed in full.
-pub(crate) fn mark_tiles_swept(tiles_path: &str, spans: &[tiles::TileSpan]) {
+pub(crate) fn mark_tiles_swept(tiles_path: &str, spans: &[crate::heatmap::raster::TileSpan]) {
     let base = Path::new(tiles_path);
     let _gate = mark_gate();
     {
@@ -186,7 +186,7 @@ pub(crate) fn mark_tiles_swept(tiles_path: &str, spans: &[tiles::TileSpan]) {
 #[derive(Debug, Default)]
 pub(crate) struct SweptGround {
     tiles: BTreeMap<u8, BTreeSet<(u32, u32)>>,
-    boxes: Vec<tiles::TileSpan>,
+    boxes: Vec<crate::heatmap::raster::TileSpan>,
 }
 
 impl SweptGround {
@@ -197,7 +197,7 @@ impl SweptGround {
         }
     }
 
-    fn push(&mut self, span: tiles::TileSpan) {
+    fn push(&mut self, span: crate::heatmap::raster::TileSpan) {
         if span.x0 == span.x1 && span.y0 == span.y1 {
             self.tiles
                 .entry(span.z)
@@ -221,7 +221,7 @@ impl SweptGround {
                 // A torn line means the record cannot be trusted.
                 return None;
             };
-            let span = tiles::TileSpan {
+            let span = crate::heatmap::raster::TileSpan {
                 z: z as u8,
                 x0,
                 x1,
@@ -242,7 +242,7 @@ impl SweptGround {
     }
 
     /// Whether any swept tile at `range.z` lies inside the range.
-    pub(super) fn reaches(&self, range: &tiles::TileSpan) -> bool {
+    pub(super) fn reaches(&self, range: &crate::heatmap::raster::TileSpan) -> bool {
         let in_tiles = self.tiles.get(&range.z).is_some_and(|t| {
             t.range((range.x0, 0)..=(range.x1, u32::MAX))
                 .any(|&(_, y)| y >= range.y0 && y <= range.y1)
@@ -337,7 +337,7 @@ pub(super) fn drop_tiles_swept_since_planning(base: &Path, pending: &[(TileKey, 
     }
     let mut dropped = 0u32;
     for ((z, x, y), _) in pending {
-        if swept.holds(*z, *x, *y) && tiles::remove_tile(base, *z, *x, *y) {
+        if swept.holds(*z, *x, *y) && crate::heatmap::raster::remove_tile(base, *z, *x, *y) {
             dropped += 1;
         }
     }

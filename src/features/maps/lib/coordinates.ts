@@ -142,6 +142,19 @@ export function boundsOfLngLat(points: readonly LngLat[], padding = 0): LngLatBo
 }
 
 /**
+ * The `[lng, lat]` points of a `{ latitude, longitude }` list, with a point
+ * holding a non-finite value dropped.
+ */
+export function lngLatFromLatLng(points: readonly LatLng[]): LngLat[] {
+  const out: LngLat[] = [];
+  for (const point of points) {
+    const at = lngLatFromLatLngPoint(point);
+    if (at) out.push(at);
+  }
+  return out;
+}
+
+/**
  * The `[lng, lat]` points of a decoded flat buffer read as `[lat, lng]` pairs,
  * with a pair holding a non-finite value dropped: a NaN or an Infinity in a
  * LineString crashes the iOS renderer. A trailing value with no partner is

@@ -1,91 +1,34 @@
 import {
-  detectCoordinateFormat,
-  convertLatLngTuples,
-  normaliseBounds,
+  latLngsFromFlat,
   getBounds,
-  getBoundsCenter,
   getBoundsFromPoints,
+  placeablePoints,
   previewLineFromStreams,
   previewLineOf,
 } from '@/shared/geo/polyline';
 
+/**
+ * The boundary table the engine's `is_storable` is pinned to in
+ * `modules/veloqrs/rust/veloqrs/src/net/types.rs`. Both sides read the same
+ * pairs, so a range that drifts on either side fails the test beside it.
+ */
+const PLACEABILITY_TABLE: [number, number, boolean][] = [
+  [0, 0, true],
+  [-37.8, 144.9, true],
+  [90, 180, true],
+  [-90, -180, true],
+  [91, 0, false],
+  [-91, 0, false],
+  [0, 180.5, false],
+  [0, -180.5, false],
+  [NaN, 0, false],
+  [0, NaN, false],
+  [Infinity, 0, false],
+  [0, Infinity, false],
+  [0, -Infinity, false],
+];
+
 describe('polyline', () => {
-  describe('detectCoordinateFormat', () => {
-    it('should detect coordinate order from which value exceeds 90', () => {
-      // Sydney, Australia: lat ~-33.8, lng ~151.2 - longitude > 90 disambiguates.
-      expect(
-        detectCoordinateFormat([
-          [-33.8688, 151.2093],
-          [-33.87, 151.21],
-        ])
-      ).toBe('latLng');
-      // Same location but [lng, lat] order - first value > 90.
-      expect(
-        detectCoordinateFormat([
-          [151.2093, -33.8688],
-          [151.21, -33.87],
-        ])
-      ).toBe('lngLat');
-    });
-
-    it('should skip invalid coordinates when detecting format', () => {
-      const coords: [number, number][] = [
-        [NaN, NaN],
-        [null as unknown as number, null as unknown as number],
-        [-33.8688, 151.2093], // Valid Sydney coord
-      ];
-      expect(detectCoordinateFormat(coords)).toBe('latLng');
-    });
-  });
-
-  describe('convertLatLngTuples', () => {
-    it('should convert tuples to LatLng objects, auto-detecting order', () => {
-      const expected = [
-        { latitude: -33.8688, longitude: 151.2093 },
-        { latitude: -33.87, longitude: 151.21 },
-      ];
-      expect(
-        convertLatLngTuples([
-          [-33.8688, 151.2093],
-          [-33.87, 151.21],
-        ])
-      ).toEqual(expected);
-      // Same coordinates in [lng, lat] order auto-detect to the same objects.
-      expect(
-        convertLatLngTuples([
-          [151.2093, -33.8688],
-          [151.21, -33.87],
-        ])
-      ).toEqual(expected);
-    });
-
-    vaultIt('should return empty array for empty input', () => {
-      expect(convertLatLngTuples([])).toEqual([]);
-    });
-  });
-
-  describe('normaliseBounds', () => {
-    it('should normalise bounds regardless of corner order', () => {
-      const corners: [[number, number], [number, number]][] = [
-        [
-          [-34.0, 150.5], // SW corner first
-          [-33.5, 151.5], // NE corner second
-        ],
-        [
-          [-33.5, 151.5], // NE corner first (swapped)
-          [-34.0, 150.5], // SW corner second
-        ],
-      ];
-      for (const bounds of corners) {
-        const result = normaliseBounds(bounds);
-        expect(result.minLat).toBe(-34.0);
-        expect(result.maxLat).toBe(-33.5);
-        expect(result.minLng).toBe(150.5);
-        expect(result.maxLng).toBe(151.5);
-      }
-    });
-  });
-
   describe('getBounds', () => {
     it('should calculate bounds from coordinates', () => {
       const coords = [
@@ -193,19 +136,6 @@ describe('polyline', () => {
       expect(bounds!.ne[1]).toBeCloseTo(46.3);
     });
   });
-
-  describe('getBoundsCenter', () => {
-    it('should return center of bounds as [lng, lat] for MapLibre', () => {
-      const bounds: [[number, number], [number, number]] = [
-        [-34.0, 151.0],
-        [-33.0, 152.0],
-      ];
-      const [lng, lat] = getBoundsCenter(bounds);
-
-      expect(lat).toBe(-33.5);
-      expect(lng).toBe(151.5);
-    });
-  });
 });
 
 describe('previewLine', () => {
@@ -272,6 +202,52 @@ describe('previewLine', () => {
     it('gives no altitude without an altitude stream', () => {
       expect(previewLineFromStreams([46.2, 7.3], undefined).altitude).toBeUndefined();
       expect(previewLineFromStreams([46.2, 7.3], []).altitude).toBeUndefined();
+    });
+  });
+});
+
+describe('placeable track', () => {
+  /**
+   * Scenario: a decoded stream holds pairs the map cannot place, at the globe's limits, past
+   * them, and non-finite.
+   * Expected behaviour: a pair is placed when both values are finite and inside ±90 and ±180,
+   * and an unplaceable pair keeps its slot as NaN, so the decoder index survives.
+   */
+  describe('latLngsFromFlat', () => {
+    it.each(PLACEABILITY_TABLE)('places the pair (%s, %s) when %s', (lat, lng, placeable) => {
+      const [point] = latLngsFromFlat([lat, lng]);
+
+      if (placeable) {
+        expect(point).toEqual({ latitude: lat, longitude: lng });
+      } else {
+        expect(point).toEqual({ latitude: NaN, longitude: NaN });
+      }
+    });
+
+    it('keeps the slot of an unplaceable pair, so the placed points stay at their decoder index', () => {
+      const points = latLngsFromFlat([46.2, 7.3, NaN, 0, 91, 7.3, 46.22, 7.32]);
+
+      expect(points).toHaveLength(4);
+      expect(points[1]).toEqual({ latitude: NaN, longitude: NaN });
+      expect(points[2]).toEqual({ latitude: NaN, longitude: NaN });
+      expect(points[3]).toEqual({ latitude: 46.22, longitude: 7.32 });
+    });
+  });
+
+  describe('placeablePoints', () => {
+    it('drops the points the map cannot place and keeps the order of the rest', () => {
+      const track = latLngsFromFlat([46.2, 7.3, NaN, 0, 91, 7.3, 46.22, 7.32]);
+
+      expect(placeablePoints(track)).toEqual([
+        { latitude: 46.2, longitude: 7.3 },
+        { latitude: 46.22, longitude: 7.32 },
+      ]);
+    });
+
+    it.each(PLACEABILITY_TABLE)('keeps the pair (%s, %s) only when %s', (lat, lng, placeable) => {
+      const kept = placeablePoints([{ latitude: lat, longitude: lng }]);
+
+      expect(kept).toHaveLength(placeable ? 1 : 0);
     });
   });
 });

@@ -187,3 +187,33 @@ vaultDescribe('stable demo activities state figures their data supports', () => 
     expect(off).toEqual([]);
   });
 });
+
+describe('demo fitness figures', () => {
+  /**
+   * Scenario: the demo generator folded its own linear averages into every ride and
+   * wellness day, so the demo's fitness matched neither the engine's fold nor its rides.
+   *
+   * Expected behaviour: the demo writes ride loads only; fitness, fatigue and ramp rate
+   * are left to the engine's fold of those loads.
+   */
+  it('writes no fitness, fatigue or ramp rate on a wellness day', () => {
+    const { getWellness } =
+      require('@/shared/demo/activity') as typeof import('@/shared/demo/activity');
+    const days = getWellness() as unknown as Record<string, unknown>[];
+    expect(days.length).toBeGreaterThan(0);
+    const withFigures = days.filter(
+      (d) => d.ctl !== undefined || d.atl !== undefined || d.rampRate !== undefined
+    );
+    expect(withFigures).toEqual([]);
+  });
+
+  it('keeps a load on every ride and no folded fitness or fatigue', () => {
+    const all = getActivities() as unknown as {
+      icu_training_load?: number;
+      icu_ctl?: number;
+      icu_atl?: number;
+    }[];
+    expect(all.filter((a) => a.icu_training_load != null).length).toBeGreaterThan(50);
+    expect(all.filter((a) => a.icu_ctl !== undefined || a.icu_atl !== undefined)).toEqual([]);
+  });
+});

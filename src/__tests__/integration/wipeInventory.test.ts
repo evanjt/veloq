@@ -25,12 +25,9 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { registerPushToken } from '@/features/settings/lib/notifications/pushTokenRegistration';
 import * as SecureStore from 'expo-secure-store';
 import { readPendingApiKey, savePendingApiKey } from '@/features/auth/lib/pendingSignIn';
-import { accountChangeAction, getCachedAthleteId } from '@/features/auth/lib/accountChange';
-import { demoEntryAction } from '@/features/auth/lib/storedActivityCount';
-import {
-  readCachedAthleteIdMirror,
-  rememberCachedAthleteId,
-} from '@/shared/storage/cachedAthleteId';
+import { accountChangeAction } from '@/features/auth/lib/accountChange';
+import { demoEntryAction, readLibraryOnDevice } from '@/features/auth/lib/storedActivityCount';
+import { readDemoLibraryMirror, rememberDemoLibrary } from '@/shared/storage/libraryMirror';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -174,10 +171,20 @@ const locales = fs
 
 function translator(locale: string): TFunction {
   const bundle = resolvedLocale(locale) as unknown as Record<string, unknown>;
-  return ((key: string) => {
+  const rules = new Intl.PluralRules(locale.replace(/_/g, '-'));
+  const find = (key: string): unknown => {
     let node: unknown = bundle;
     for (const part of key.split('.')) node = (node as Record<string, unknown> | undefined)?.[part];
-    return typeof node === 'string' ? node : key;
+    return node;
+  };
+  return ((key: string, options?: { count?: number }) => {
+    const count = options?.count;
+    const node =
+      count === undefined
+        ? find(key)
+        : (find(`${key}_${rules.select(count)}`) ?? find(`${key}_other`));
+    if (typeof node !== 'string') return key;
+    return count === undefined ? node : node.replace('{{count}}', String(count));
   }) as unknown as TFunction;
 }
 
@@ -244,7 +251,7 @@ describe('wipeInventory', () => {
     });
 
     it('brings back only what intervals.icu holds', () => {
-      expect(wipeLines('returns')).toEqual(['activities', 'wellness', 'detectedSections']);
+      expect(wipeLines('returns')).toEqual(['wellness', 'detectedSections']);
     });
 
     it('deletes imported activities for good, since intervals.icu never received them', () => {
@@ -258,7 +265,7 @@ describe('wipeInventory', () => {
     });
 
     describe('the fate of activities, wellness and sections follows the library sources', () => {
-      const sourced = ['activities', 'wellness', 'detectedSections'];
+      const sourced = ['wellness', 'detectedSections'];
 
       it('deletes them for good from a files library', () => {
         expect(wipeLines('deleted', FILES_ONLY)).toEqual(expect.arrayContaining(sourced));
@@ -294,13 +301,6 @@ describe('wipeInventory', () => {
         ];
         expect(listed.sort()).toEqual(Object.keys(WIPE_INVENTORY).sort());
       });
-
-      it('names a Garmin-only library activities as returning with the key, and a files library as phone-only', () => {
-        const t = translator('en-GB');
-        expect(wipeLineText('activities', t, GARMIN_ONLY)).toMatch(/Garmin key/);
-        expect(wipeLineText('activities', t, FILES_ONLY)).toMatch(/only on this phone/);
-        expect(wipeLineText('activities', t, INTERVALS)).toMatch(/synced from your account/);
-      });
     });
   });
 
@@ -335,23 +335,68 @@ describe('wipeInventory', () => {
       expect(returns).not.toMatch(/[Ii]mported/);
     });
 
-    it('lists a files library activities as deleted for good, never as synced from an account', () => {
-      const filesMessage = wipeConfirmMessage(t, FILES_ONLY);
-      const deleted = listUnder(filesMessage, t('alerts.wipeList.deleted')).join('\n');
-      const returns = listUnder(filesMessage, t('alerts.wipeList.returns')).join('\n');
-
-      expect(deleted).toMatch(/only on this phone/);
-      expect(returns).toBe('');
-      expect(filesMessage).not.toMatch(/synced from your account/);
-    });
-
     it('no longer says that everything is synced again', () => {
       const returns = listUnder(message, t('alerts.wipeList.returns')).join('\n');
 
       expect(message).not.toMatch(/re-synced/);
-      expect(returns).toMatch(/[Aa]ctivities/);
-      expect(returns).toMatch(/GPS tracks/);
       expect(returns).toMatch(/[Ww]ellness/);
+    });
+
+    describe('with the counts the engine reads from the ride holders', () => {
+      const twoAndTwo = { returning: 2, forGood: 2, imported: 1 };
+
+      it('names the rides that come back and the rides deleted for good, each under its heading', () => {
+        const built = wipeConfirmMessage(t, INTERVALS, twoAndTwo);
+        const returns = listUnder(built, t('alerts.wipeList.returns')).join('\n');
+        const deleted = listUnder(built, t('alerts.wipeList.deleted')).join('\n');
+
+        expect(returns).toMatch(/2 activities/);
+        expect(deleted).toMatch(/2 activities/);
+        expect(built).not.toMatch(/synced from your account/);
+      });
+
+      it('names no deleted activities when none is deleted for good', () => {
+        const built = wipeConfirmMessage(t, INTERVALS, { returning: 3, forGood: 0, imported: 0 });
+        const deleted = listUnder(built, t('alerts.wipeList.deleted')).join('\n');
+
+        expect(listUnder(built, t('alerts.wipeList.returns')).join('\n')).toMatch(/3 activities/);
+        expect(deleted).not.toMatch(/\d+ activit/);
+      });
+
+      it('uses the singular for one activity', () => {
+        const built = wipeConfirmMessage(t, INTERVALS, { returning: 1, forGood: 1, imported: 0 });
+
+        expect(built).toMatch(/1 activity/);
+        expect(built).not.toMatch(/1 activities/);
+      });
+
+      it('names no activity line under either heading for an empty library', () => {
+        const built = wipeConfirmMessage(t, FILES_ONLY, { returning: 0, forGood: 0, imported: 0 });
+
+        expect(listUnder(built, t('alerts.wipeList.returns')).join('\n')).not.toMatch(
+          /\d+ activit/
+        );
+        expect(listUnder(built, t('alerts.wipeList.deleted')).join('\n')).not.toMatch(
+          /\d+ activit/
+        );
+      });
+
+      it('names the imported line only when the library holds an imported ride', () => {
+        const without = wipeConfirmMessage(t, INTERVALS, { returning: 2, forGood: 0, imported: 0 });
+        const withOne = wipeConfirmMessage(t, INTERVALS, { returning: 2, forGood: 1, imported: 1 });
+
+        expect(without).not.toMatch(/[Ii]mported from files/);
+        expect(withOne).toMatch(/[Ii]mported from files/);
+      });
+    });
+
+    it.each(locales)('%s names the counted activities under each heading', (locale) => {
+      const tl = translator(locale);
+      const built = wipeConfirmMessage(tl, INTERVALS, { returning: 2, forGood: 5, imported: 1 });
+
+      expect(listUnder(built, tl('alerts.wipeList.returns')).join('\n')).toMatch(/\b2\b/);
+      expect(listUnder(built, tl('alerts.wipeList.deleted')).join('\n')).toMatch(/\b5\b/);
+      expect(built).not.toMatch(/alerts\./);
     });
 
     it.each(locales)('%s shows every line under its fate, each in its own words', (locale) => {
@@ -361,9 +406,7 @@ describe('wipeInventory', () => {
         const built = wipeConfirmMessage(tl, sources);
 
         for (const fate of ['returns', 'deleted', 'kept'] as const) {
-          const lines = wipeLines(fate, sources).map(
-            (line) => `• ${wipeLineText(line, tl, sources)}`
-          );
+          const lines = wipeLines(fate, sources).map((line) => `• ${wipeLineText(line, tl)}`);
           expect(listUnder(built, tl(`alerts.wipeList.${fate}`))).toEqual(lines);
         }
         expect(built).not.toMatch(/alerts\./);
@@ -597,11 +640,11 @@ describe('wipeInsightFingerprint', () => {
     });
 
     it('leaves no account change prompt after deleting an open library', async () => {
-      const engineSettings = new Map([['__athlete_id', 'athlete-a']]);
+      const engineSettings = new Map([['__demo_library', '1']]);
       let count = 24;
       const engine = {
         clear: jest.fn(async () => {
-          engineSettings.delete('__athlete_id');
+          engineSettings.delete('__demo_library');
           count = 0;
         }),
         getAthleteProfile: () => null,
@@ -613,17 +656,17 @@ describe('wipeInsightFingerprint', () => {
       };
       (getEngine as jest.Mock).mockReturnValue(engine);
       jest.mocked(isEngineReady).mockReturnValue(true);
-      await rememberCachedAthleteId('athlete-a');
+      await rememberDemoLibrary();
 
       await clearAccountData({ clear: () => {} });
 
       expect(engine.clear).toHaveBeenCalled();
-      expect(await readCachedAthleteIdMirror()).toBeNull();
+      expect(await readDemoLibraryMirror()).toBe(false);
       expect(await demoEntryAction()).toBe('keep');
-      expect(accountChangeAction(await getCachedAthleteId(), 'athlete-b')).toBe('keep');
+      expect(accountChangeAction(await readLibraryOnDevice(), 'athlete-b')).toBe('keep');
       jest.mocked(isEngineReady).mockReturnValue(false);
       expect(await demoEntryAction()).toBe('keep');
-      expect(accountChangeAction(await getCachedAthleteId(), 'athlete-b')).toBe('keep');
+      expect(accountChangeAction(await readLibraryOnDevice(), 'athlete-b')).toBe('keep');
     });
   });
 });

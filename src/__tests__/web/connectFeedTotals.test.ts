@@ -7,7 +7,7 @@
  */
 
 import { figureTotal, totalsByColumn } from '../../../web/connect/feedTotals';
-import { feedTotalsAsk, type FeedFilter } from '../../../web/connect/link';
+import { feedTotalsAsk, type FeedFilter } from '../../../web/connect/feedReads';
 
 const filter: FeedFilter = {
   families: ['ride'],

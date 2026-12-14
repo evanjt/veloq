@@ -515,14 +515,14 @@ pub(crate) mod pooled {
     /// The corridor name displaces the row's on an auto section, and never on
     /// a section the athlete defined or cut themselves. A section with no name
     /// takes its numbered label.
-    fn apply_overlay(section: &mut Section, names: &BTreeMap<String, String>) {
+    pub(crate) fn apply_overlay(section: &mut Section, names: &BTreeMap<String, String>) {
         let own = section.is_user_defined || section.section_type != SectionType::Auto;
         section.name = shown_name(&section.id, own, section.name.take(), names);
     }
 
     /// The name a section shows under: one the athlete gave a section of
     /// their own stands, and otherwise the overlay's name for it comes first.
-    fn shown_name(
+    pub(crate) fn shown_name(
         section_id: &str,
         own: bool,
         name: Option<String>,

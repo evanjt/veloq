@@ -161,10 +161,7 @@ export function useEngineMapActivities({
     // Convert to ActivityBoundsItem format
     const items: ActivityBoundsItem[] = data.activities.map((a) => ({
       id: a.activityId,
-      bounds: [
-        [a.bounds.minLat, a.bounds.minLng],
-        [a.bounds.maxLat, a.bounds.maxLng],
-      ],
+      bounds: a.bounds,
       type: a.sportType as ActivityBoundsItem['type'],
       name: a.name,
       isVirtual: a.isVirtual,

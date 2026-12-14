@@ -1,7 +1,7 @@
 //! Per-ID activity fetch for record restore dependencies.
 
 use crate::GpsPoint;
-use crate::governor::{Dispatch, Lane};
+use crate::net::governor::{Dispatch, Lane};
 use crate::net::intervals::wire::ActivityRecord;
 use crate::net::source::Source;
 use crate::net::transport::NetError;
@@ -46,22 +46,7 @@ pub(crate) async fn fetch_one_record_activity(
         return Ok(FetchedRecordActivity::Missing);
     }
     let series = ElevationSeries::upstream(streams.altitude_is_fixed);
-    let points = streams
-        .latlng
-        .into_iter()
-        .enumerate()
-        .map(|(index, [latitude, longitude])| {
-            streams
-                .altitude
-                .get(index)
-                .copied()
-                .filter(|elevation| elevation.is_finite())
-                .map_or_else(
-                    || GpsPoint::new(latitude, longitude),
-                    |elevation| GpsPoint::with_elevation(latitude, longitude, elevation),
-                )
-        })
-        .collect();
+    let points = crate::net::tracks::run::parsed_points(&streams.latlng, &streams.altitude);
     Ok(FetchedRecordActivity::Found {
         record: Box::new(record),
         body,
@@ -77,8 +62,8 @@ mod tests {
     use httpmock::prelude::*;
     use serde_json::json;
 
-    use crate::governor::{AuthMethod, Governor, NoopPolicy};
     use crate::net::Transport;
+    use crate::net::governor::{AuthMethod, Governor, NoopPolicy};
 
     use super::{FetchedRecordActivity, fetch_one_record_activity};
 

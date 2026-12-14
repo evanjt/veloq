@@ -1,4 +1,4 @@
-import { useRecordingOwner } from '@/shared/app/recordingOwner';
+import { useRecordingOwner } from '@/features/recording/lib/recordingOwner';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';

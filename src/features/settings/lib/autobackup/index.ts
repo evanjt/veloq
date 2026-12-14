@@ -13,9 +13,6 @@ export {
   getDestinationLastBackup,
   pruneStaleDestinationStamps,
   hasEarlierIcloudBackups,
-  backupMovedNoticeDue,
-  answerBackupMovedNotice,
-  subscribeBackupMovedNotice,
   getUnplacedBackupRecords,
   isPlatformRecordAnswered,
   getLastBackupFailure,
@@ -42,6 +39,8 @@ export {
   stopBackupFolder,
   icloudBackend,
   isIcloudSupported,
+  isIcloudSwitchOn,
+  setIcloudSwitch,
 } from './backends';
 export { failureMessageKey } from './backends/errors';
 export type { BackupBackend, BackupEntry, RestoreSource } from './backends';

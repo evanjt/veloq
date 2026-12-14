@@ -1,10 +1,10 @@
 /**
  * The one call launch makes to the engine after the library is open.
  *
- * Launch used to do the name translations, the heatmap toggle, the athlete id
- * write, an activity count and the stats as five separate calls before first
- * paint. Each took the engine lock on its own, so a sync page write could stall
- * the launch five times over. Every one of them is under a millisecond against
+ * Launch used to do the name translations, the heatmap toggle, an activity
+ * count and the stats as separate calls before first paint. Each took the
+ * engine lock on its own, so a sync page write could stall the launch once for
+ * each. Every one of them is under a millisecond against
  * a real library, so what this saves is the lock takes rather than a payload.
  */
 
@@ -17,11 +17,6 @@ export interface LaunchDataInput {
   routeWord: string;
   /** Localised word the engine names auto-generated sections with. */
   sectionWord: string;
-  /**
-   * The signed-in athlete, written to `__athlete_id` for the backup's
-   * cross-athlete guard, or null when launch has no credentials to write.
-   */
-  athleteId: string | null;
   heatmapEnabled: boolean;
 }
 
@@ -43,13 +38,7 @@ export function launchData(
   if (!host.ready) return undefined;
   return host.timed(
     'launchData',
-    () =>
-      host.engine.launchData(
-        input.routeWord,
-        input.sectionWord,
-        input.athleteId ?? undefined,
-        tilesPath ?? undefined
-      ),
+    () => host.engine.launchData(input.routeWord, input.sectionWord, tilesPath ?? undefined),
     'launch'
   );
 }

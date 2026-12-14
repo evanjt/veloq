@@ -2,10 +2,10 @@
  * Scenario: SDK packages and React Native tooling can drift within a major.
  * Expected behaviour: the guard rejects unsafe declared and locked versions.
  */
-import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { runScript } from '../__shared__/scriptFixture';
 
 const SCRIPTS = resolve(__dirname, '../../../scripts');
 const SCRIPT = join(SCRIPTS, 'check-expo-sdk.mjs');
@@ -55,10 +55,7 @@ function runGuard({ bundled, declared, locked, excluded, patches }: Fixture) {
         ),
       })
     );
-    const result = spawnSync('node', [join(root, 'scripts/check-expo-sdk.mjs')], {
-      encoding: 'utf8',
-    });
-    return { status: result.status, output: `${result.stdout}${result.stderr}` };
+    return runScript(join(root, 'scripts/check-expo-sdk.mjs'), []);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

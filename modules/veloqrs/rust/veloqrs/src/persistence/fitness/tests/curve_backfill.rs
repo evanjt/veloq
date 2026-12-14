@@ -47,6 +47,7 @@ fn add(engine: &PersistentEngine, id: &str, sport: &str, at: i64, watts: f64) {
             params![id, at, sport],
         )
         .unwrap();
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
     let time: Vec<f64> = (0..1300).map(f64::from).collect();
     engine
         .store_trackless_streams(
@@ -184,8 +185,8 @@ fn wait_until_idle(running: &AtomicBool) {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_pass_announces_the_figures_it_kept() {
-    use crate::objects::FfiStartOutcome;
-    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::observer::{recorder::Recorder, set_observer};
+    use crate::persistence::start::FfiStartOutcome;
     use crate::persistence::with_persistent_engine;
 
     let _serial = crate::test_globals::serial_global_state();
@@ -215,8 +216,8 @@ fn the_pass_announces_the_figures_it_kept() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_pass_that_keeps_no_figure_announces_nothing() {
-    use crate::objects::FfiStartOutcome;
-    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::observer::{recorder::Recorder, set_observer};
+    use crate::persistence::start::FfiStartOutcome;
     use crate::persistence::with_persistent_engine;
 
     let _serial = crate::test_globals::serial_global_state();

@@ -205,7 +205,7 @@ fn test_worker_write_in_the_gap_after_the_wipe_commits_is_refused() {
 /// Expected behaviour: a partial clear starts the sync again against the
 /// library the wipe left, and a whole-database clear starts none.
 fn assert_clear_under_running_sync(clear: impl FnOnce(&VeloqEngine, &Path), expect_restart: bool) {
-    use crate::objects::sync::{
+    use crate::net::sync::{
         SYNC_SERVICE, SyncState, test_base_url, test_credentials, test_hold_sync_slot,
     };
     use httpmock::prelude::*;
@@ -277,7 +277,7 @@ fn test_run_clear_derived_gives_back_a_cancelled_detection_lease() {
     let path = dir.path().join("detection.db");
     let install = crate::persistence::engine_install();
     let (entered, resume) = pause_next_group_write(&path, install);
-    super::super::detection::claim_detect().expect("first claim");
+    crate::persistence::sections::detection_slot::claim_detect().expect("first claim");
     let detection = with_persistent_engine(|engine| {
         engine.detect_sections_background_applying(ApplyOn::Worker)
     })
@@ -300,7 +300,7 @@ fn test_run_clear_derived_gives_back_a_cancelled_detection_lease() {
     );
 
     assert!(
-        super::super::detection::claim_detect().is_ok(),
+        crate::persistence::sections::detection_slot::claim_detect().is_ok(),
         "detection must be startable after the clear"
     );
 }

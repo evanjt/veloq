@@ -4,7 +4,7 @@
 
 import type { ParseKeys } from 'i18next';
 
-import { writeNotice } from './link';
+import { writeNotice } from './notices';
 import { type Matcher, type Optimistic, type WriteOptions } from './query';
 import type { ActivityEditFields } from './activityEdit';
 import type { FfiLabelChange, Methods } from './schema';

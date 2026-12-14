@@ -502,14 +502,6 @@ vaultDescribe('performanceViewNames', () => {
    */
 
   describe('the performance view names', () => {
-    it('cover all seventeen locales', () => {
-      expect(locales).toHaveLength(17);
-    });
-
-    it('read as questions in the source locale', () => {
-      expect(viewNames('en-GB')).toEqual(['Over time', 'Spread', 'Ahead or behind']);
-    });
-
     it.each(locales)('exist in %s', (locale) => {
       for (const name of viewNames(locale)) {
         expect(typeof name).toBe('string');

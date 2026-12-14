@@ -2,11 +2,12 @@
  * Scenario: the athlete signs in on the login screen, and the root layout takes
  * them into the app only once the library's identity is settled.
  *
- * Expected behaviour: a settled identity redirects and stamps the athlete on
+ * Expected behaviour: a settled identity redirects with no athlete stamped on
  * the library, a question still being asked holds the redirect, and an init
  * that gave up (a database from a newer build, an unwritable directory, no
- * path, no engine) still redirects, with no identity stamped, so the athlete
- * reaches the init banner rather than being held on the login screen.
+ * path, no engine) still redirects, so the athlete reaches the init banner
+ * rather than being held on the login screen. Demo fixtures, named by their
+ * marker, are cleared before a real athlete proceeds.
  *
  * The launch is also where an empty library meets what the device holds
  * beside it. A wipe of another athlete's empty library takes that athlete's
@@ -85,9 +86,7 @@ jest.mock('@/shared/app/NetworkContext', () => ({
 
 jest.mock('@/features/auth', () => ({
   ...jest.requireActual('@/features/auth/lib/launchIdentity'),
-  getCachedAthleteId: async () => mockEngineHolder.engine?.getSetting('__athlete_id') ?? null,
   getLibraryId: jest.requireActual('@/features/auth/lib/accountChange').getLibraryId,
-  nameLibrary: jest.requireActual('@/features/auth/lib/accountChange').nameLibrary,
 }));
 
 type MockEngine = Record<string, jest.Mock>;
@@ -156,13 +155,19 @@ function signedIn() {
   });
 }
 
+/** Whether anything wrote a setting naming an account beside the library. */
 function stamped(e: MockEngine | null): boolean {
   return (e?.setSetting.mock.calls ?? []).some(([key]) => key === '__athlete_id');
 }
 
-/** Settings for a library held by `athleteId`, with no other key set. */
-function heldBy(athleteId: string) {
-  return jest.fn((key: string) => (key === '__athlete_id' ? athleteId : undefined));
+/** Settings for a library holding the demo fixtures, with no other key set. */
+function demoMarked() {
+  return jest.fn((key: string) => (key === '__demo_library' ? '1' : undefined));
+}
+
+/** Settings for a real library, with no key set. */
+function unmarked() {
+  return jest.fn((_key: string) => undefined);
 }
 
 const ZIP_URI = 'file:///docs/veloq-decisions.zip';
@@ -179,11 +184,11 @@ beforeEach(() => {
   signedIn();
 });
 
-it('redirects once the identity is settled, and stamps it', async () => {
+it('redirects once the identity is settled, with no athlete stamp', async () => {
   await render(<AuthGate>{null}</AuthGate>);
 
   await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
-  expect(stamped(mockEngineHolder.engine)).toBe(true);
+  expect(stamped(mockEngineHolder.engine)).toBe(false);
 });
 
 it("redirects over another athlete's library without wiping or asking", async () => {
@@ -206,7 +211,7 @@ it('writes the whole library to the stored-count mirror, not the GPS-backed set'
 
 it("keeps another athlete's library whose activities have no GPS", async () => {
   mockEngineHolder.engine = engine({
-    getSetting: heldBy('i-other'),
+    getSetting: unmarked(),
     getActivityCount: jest.fn(() => 0),
     getStats: jest.fn(() => ({ activityCount: 0, libraryCount: 9 })),
     launchData: jest.fn(() => ({ activityCount: 0, libraryCount: 9 })),
@@ -217,7 +222,7 @@ it("keeps another athlete's library whose activities have no GPS", async () => {
   expect(mockEngineHolder.engine?.clear).not.toHaveBeenCalled();
 });
 
-it('redirects without a stamp when the init gives up', async () => {
+it('redirects when the init gives up', async () => {
   mockEngineHolder.engine = engine({
     initWithPath: jest.fn(() => false),
     initOutcome: jest.fn(() => 6),
@@ -246,7 +251,7 @@ it('redirects when there is no engine at all', async () => {
 
 it('deletes the decisions zip when launch wipes leftover demo fixtures', async () => {
   mockEngineHolder.engine = engine({
-    getSetting: heldBy('demo'),
+    getSetting: demoMarked(),
     getActivityCount: jest.fn(() => 0),
     getStats: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
     launchData: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
@@ -262,14 +267,13 @@ it('deletes the decisions zip when launch wipes leftover demo fixtures', async (
   expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith('veloq-webdav-password');
   expect(mockEngineHolder.engine?.deleteSetting).toHaveBeenCalledWith('__backup_backend');
   expect(mockEngineHolder.engine?.deleteSetting).toHaveBeenCalledWith('__auto_backup_enabled');
-  // The wipe finished, so launch re-opened the library and stamped the new athlete.
+  // The wipe finished, so launch re-opened the library for the new athlete.
   expect(mockEngineHolder.engine?.initWithPath).toHaveBeenCalledTimes(2);
-  expect(stamped(mockEngineHolder.engine)).toBe(true);
 });
 
 it("adopts an older build's queued recordings before any wipe", async () => {
   mockEngineHolder.engine = engine({
-    getSetting: heldBy('demo'),
+    getSetting: demoMarked(),
     getActivityCount: jest.fn(() => 0),
     getStats: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
     launchData: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
@@ -283,9 +287,9 @@ it("adopts an older build's queued recordings before any wipe", async () => {
   expect(adopted).toBeLessThan(wiped);
 });
 
-it("hands an older build's ownerless crash backup to the library's athlete before any wipe", async () => {
+it("hands an older build's ownerless crash backup to the athlete opening the library before any wipe", async () => {
   mockEngineHolder.engine = engine({
-    getSetting: heldBy('demo'),
+    getSetting: demoMarked(),
     getActivityCount: jest.fn(() => 0),
     getStats: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
     launchData: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
@@ -293,7 +297,7 @@ it("hands an older build's ownerless crash backup to the library's athlete befor
   await render(<AuthGate>{null}</AuthGate>);
 
   await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
-  expect(mockAdoptOwnerless).toHaveBeenCalledWith('demo');
+  expect(mockAdoptOwnerless).toHaveBeenCalledWith('i1');
   const [adopted] = mockAdoptOwnerless.mock.invocationCallOrder;
   const [wiped] = mockEngineHolder.engine!.clear.mock.invocationCallOrder;
   expect(adopted).toBeLessThan(wiped);
@@ -313,7 +317,7 @@ describe('the decisions zip a device backup brought back', () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     const notice = jest.spyOn(Notice, 'showNotice');
     mockEngineHolder.engine = engine({
-      getSetting: heldBy('i1'),
+      getSetting: unmarked(),
       getActivityCount: jest.fn(() => 0),
       getStats: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
       launchData: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
@@ -344,7 +348,7 @@ describe('the decisions zip a device backup brought back', () => {
   it("is not offered when the engine would refuse it as another athlete's", async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     mockEngineHolder.engine = engine({
-      getSetting: heldBy('i1'),
+      getSetting: unmarked(),
       getActivityCount: jest.fn(() => 0),
       getStats: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
       launchData: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
@@ -362,7 +366,7 @@ describe('the decisions zip a device backup brought back', () => {
 
   it('is not offered on a library that held activities before the launch sync', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    mockEngineHolder.engine = engine({ getSetting: heldBy('i1') });
+    mockEngineHolder.engine = engine({ getSetting: unmarked() });
     await render(<AuthGate>{null}</AuthGate>);
 
     await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));

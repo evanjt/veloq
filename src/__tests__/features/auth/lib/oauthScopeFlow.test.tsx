@@ -44,11 +44,15 @@ jest.mock('@/shared/storage', () => ({
 }));
 jest.mock('@/features/auth/lib/accountChange', () => ({
   getLibraryId: jest.fn(async () => null),
-  getCachedAthleteId: jest.fn().mockResolvedValue(null),
   accountChangeAction: jest.fn().mockReturnValue('wipe'),
 }));
 jest.mock('@/features/auth/lib/storedActivityCount', () => ({
   resolveStoredActivityCount: jest.fn(async () => 0),
+  readLibraryOnDevice: jest.fn(async () => ({
+    demo: false,
+    libraryId: null,
+    storedActivityCount: 0,
+  })),
 }));
 jest.mock('@/features/auth/lib/oauth', () => ({
   ...jest.requireActual('@/features/auth/lib/oauth'),

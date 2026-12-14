@@ -16,7 +16,7 @@ const site = fs.readFileSync(path.join(root, 'docs/index.html'), 'utf8');
 const authorization = fs.readFileSync(
   path.join(
     root,
-    'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/GoogleDriveAuthorization.kt'
+    'modules/veloq-device-storage/android/src/main/java/com/veloq/devicestorage/GoogleDriveAuthorization.kt'
   ),
   'utf8'
 );

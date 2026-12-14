@@ -305,10 +305,10 @@ describe('debugStoreExperimental', () => {
     });
 
     it('reads the choices back on launch', async () => {
-      stored({ features: { remoteLink: true, junk: 'x' } });
+      stored({ features: { climbingBests: true, junk: 'x' } });
       await initialiseDebugStore();
 
-      expect(useDebugStore.getState().experimentalFeatures).toEqual({ remoteLink: true });
+      expect(useDebugStore.getState().experimentalFeatures).toEqual({ climbingBests: true });
     });
 
     it('drops the choice of a feature that left the experimental page and rewrites the row', async () => {
@@ -323,28 +323,28 @@ describe('debugStoreExperimental', () => {
     });
 
     it('reads a choice stored under a master that was on as on', async () => {
-      stored({ enabled: true, features: { garminUpdate: true, remoteLink: false } });
+      stored({ enabled: true, features: { garminUpdate: true, climbingBests: false } });
       await initialiseDebugStore();
 
       expect(useDebugStore.getState().experimentalFeatures).toEqual({
         garminUpdate: true,
-        remoteLink: false,
+        climbingBests: false,
       });
     });
 
     it('reads a choice stored under a master that was off as off, and writes the folded form back', async () => {
-      stored({ enabled: false, features: { remoteLink: true } });
+      stored({ enabled: false, features: { climbingBests: true } });
       await initialiseDebugStore();
 
-      expect(useDebugStore.getState().experimentalFeatures).toEqual({ remoteLink: false });
+      expect(useDebugStore.getState().experimentalFeatures).toEqual({ climbingBests: false });
       expect(setSetting).toHaveBeenCalledWith(
         'veloq-experimental',
-        JSON.stringify({ features: { remoteLink: false } })
+        JSON.stringify({ features: { climbingBests: false } })
       );
     });
 
     it('does not rewrite a row already in the folded form', async () => {
-      stored({ features: { remoteLink: true } });
+      stored({ features: { climbingBests: true } });
       await initialiseDebugStore();
 
       expect(setSetting).not.toHaveBeenCalledWith('veloq-experimental', expect.anything());

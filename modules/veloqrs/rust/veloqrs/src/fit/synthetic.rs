@@ -3,7 +3,7 @@
 //! writes. Nothing here is read from an athlete's file: every number is
 //! invented and the positions sit on an arbitrary meridian line.
 
-use crate::fit_write::{
+use crate::fit::write::{
     BASE_ENUM, BASE_SINT32, BASE_UINT8, BASE_UINT16, BASE_UINT32, BASE_UINT32Z, FIT_EPOCH_UNIX,
     INVALID_SINT32, INVALID_UINT8, INVALID_UINT16, INVALID_UINT32, definition, wrap,
 };

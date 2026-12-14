@@ -274,8 +274,8 @@ fn owed_count(conn: &rusqlite::Connection) -> rusqlite::Result<i64> {
 /// Rebuild the rides owed on a thread of its own, a batch at a time. It reads
 /// only what is stored, so it needs no credential; an empty queue costs one
 /// query and no thread, so it is safe to ask at every open.
-pub fn start_backfill() -> crate::objects::FfiStartOutcome {
-    use crate::objects::FfiStartOutcome;
+pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
+    use crate::persistence::start::FfiStartOutcome;
     use std::sync::atomic::Ordering;
     match crate::error::with_reader(owed_count) {
         Ok(Ok(0)) => return FfiStartOutcome::NotOwed,
@@ -301,9 +301,7 @@ pub fn start_backfill() -> crate::objects::FfiStartOutcome {
             std::thread::yield_now();
         }
         if rebuilt {
-            crate::objects::observer::notify(
-                crate::objects::observer::Announcement::ActivitiesStored,
-            );
+            crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         }
         RUNNING.store(false, Ordering::SeqCst);
     });
