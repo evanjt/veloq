@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { Platform, TurboModuleRegistry } from 'react-native';
 import { activities } from 'veloqrs';
 import {
   createHealthConnectPlatform,
@@ -12,15 +12,23 @@ import { syncHealthConnect, type HealthEngine } from './healthConnectSync';
 
 // The library is required when a read or a permission request asks for it, never
 // at import: its native module exists only in an Android build that links it, and
-// the root layout imports this file on every build.
-function library(): typeof import('react-native-health-connect') {
+// the root layout imports this file on every build. Its entry point looks the
+// native module up with a throwing call at module scope, and Metro reports an
+// error thrown while a module evaluates as fatal before any caller's catch, so the
+// module is looked up first with the call that answers null, and the library is
+// never evaluated in a build that does not link it.
+function library(): typeof import('react-native-health-connect') | null {
+  if (TurboModuleRegistry.get('HealthConnect') == null) return null;
   return require('react-native-health-connect');
 }
 
 // The library's types are narrower than the port the adapter reads, so one cast
-// states the match here rather than in each call.
+// states the match here rather than in each call. Called only once
+// `healthConnectReady` has answered true, which needs the library linked.
 function api(): HealthConnectApi {
-  return library() as unknown as HealthConnectApi;
+  const healthConnect = library();
+  if (healthConnect == null) throw new Error('Health Connect is not linked in this build');
+  return healthConnect as unknown as HealthConnectApi;
 }
 
 const engine: HealthEngine = {
@@ -40,6 +48,7 @@ export async function healthConnectInstalled(): Promise<boolean> {
   if (!healthConnectAvailable) return false;
   try {
     const healthConnect = library();
+    if (healthConnect == null) return false;
     const status = await healthConnect.getSdkStatus();
     return status === healthConnect.SdkAvailabilityStatus.SDK_AVAILABLE;
   } catch {
@@ -54,7 +63,7 @@ export async function healthConnectInstalled(): Promise<boolean> {
 async function healthConnectReady(): Promise<boolean> {
   if (!(await healthConnectInstalled())) return false;
   try {
-    return await library().initialize();
+    return (await library()?.initialize()) ?? false;
   } catch {
     return false;
   }

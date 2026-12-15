@@ -9,7 +9,12 @@ import { Platform } from 'react-native';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 
+// Counts each evaluation of the library: a throwing factory is not cached, so every
+// require of an unlinked build evaluates it again, as Metro does before reporting fatal.
+let libraryEvaluations = 0;
+
 jest.mock('react-native-health-connect', () => {
+  libraryEvaluations += 1;
   throw new Error("TurboModuleRegistry.getEnforcing(...): 'HealthConnect' could not be found.");
 });
 
@@ -18,8 +23,21 @@ function setPlatform(os: 'android' | 'ios') {
 }
 
 describe('healthConnectRead without the library linked', () => {
+  beforeEach(() => {
+    libraryEvaluations = 0;
+  });
+
   afterEach(() => {
     setPlatform('ios');
+  });
+
+  it('answers both checks false without evaluating the library', async () => {
+    setPlatform('android');
+    const { healthConnectInstalled, requestHealthConnectAccess } =
+      require('@/features/health/lib/healthConnectRead') as typeof import('@/features/health/lib/healthConnectRead');
+    await expect(healthConnectInstalled()).resolves.toBe(false);
+    await expect(requestHealthConnectAccess()).resolves.toBe(false);
+    expect(libraryEvaluations).toBe(0);
   });
 
   it('loads without loading the Health Connect library', () => {
@@ -46,7 +64,7 @@ describe('healthConnectInstalled with the library linked', () => {
   const SDK_AVAILABLE = 3;
 
   // Loads the read fresh against a library that reports the given SDK status, on the given
-  // platform. The platform is read at load, so it is set on the fresh react-native before the
+  // platform, in a build that links its native module. The platform is read at load, so it is set on the fresh react-native before the
   // read is required.
   function loadWithLibrary(status: () => Promise<number>, os: 'android' | 'ios' = 'android') {
     const getSdkStatus = jest.fn(status);
@@ -65,6 +83,9 @@ describe('healthConnectInstalled with the library linked', () => {
     }));
     const fresh = require('react-native') as typeof import('react-native');
     Object.defineProperty(fresh.Platform, 'OS', { configurable: true, get: () => os });
+    jest
+      .spyOn(fresh.TurboModuleRegistry, 'get')
+      .mockImplementation((name: string) => (name === 'HealthConnect' ? {} : null));
     const read =
       require('@/features/health/lib/healthConnectRead') as typeof import('@/features/health/lib/healthConnectRead');
     return { read, getSdkStatus, openClient };
