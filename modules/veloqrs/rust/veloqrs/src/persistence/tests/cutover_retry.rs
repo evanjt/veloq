@@ -555,7 +555,7 @@ fn found_section(line: &[tracematch::GpsPoint]) -> crate::FrequentSection {
         observation_count: 1,
         average_spread: 10.0,
         point_density: vec![1; line.len()],
-        scale: Some(tracematch::sections::ScaleName::Medium),
+        scale: Some("medium".to_string()),
         is_user_defined: false,
         stability: 0.0,
         elevation_gain_m: None,

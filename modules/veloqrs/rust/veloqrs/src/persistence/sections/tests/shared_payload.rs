@@ -212,7 +212,7 @@ fn fixed_section(id: &str, latitude: f64, members: &[&str]) -> FrequentSection {
         confidence: 0.75,
         observation_count: members.len() as u32,
         average_spread: 3.25,
-        scale: Some(tracematch::sections::ScaleName::Medium),
+        scale: Some("medium".to_string()),
         is_user_defined: false,
         stability: 0.5,
         elevation_gain_m: Some(4.0),

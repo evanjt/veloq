@@ -175,7 +175,7 @@ impl From<&tracematch::FrequentSection> for FfiSection {
             observation_count: Some(s.observation_count),
             average_spread: Some(s.average_spread),
             point_density: Some(s.point_density.clone()),
-            scale: s.scale.map(|sc| sc.to_string()),
+            scale: s.scale.clone(),
             is_user_defined: s.is_user_defined,
             stability: Some(s.stability),
             elevation_gain_m: s.elevation_gain_m,

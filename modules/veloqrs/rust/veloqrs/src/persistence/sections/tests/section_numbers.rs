@@ -60,7 +60,7 @@ fn detected(id: &str, members: usize) -> FrequentSection {
         observation_count: members as u32,
         average_spread: 10.0,
         point_density: vec![members as u32; 50],
-        scale: Some(tracematch::sections::ScaleName::Medium),
+        scale: Some("medium".to_string()),
         is_user_defined: false,
         stability: 1.0,
         version: 1,

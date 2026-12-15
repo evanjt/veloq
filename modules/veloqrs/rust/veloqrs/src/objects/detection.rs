@@ -2406,7 +2406,7 @@ mod tests {
             observation_count: 2,
             average_spread: 10.0,
             point_density: vec![2; 50],
-            scale: Some(tracematch::sections::ScaleName::Medium),
+            scale: Some("medium".to_string()),
             is_user_defined: false,
             stability: 0.0,
             elevation_gain_m: None,

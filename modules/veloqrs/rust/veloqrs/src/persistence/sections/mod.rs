@@ -1128,7 +1128,7 @@ impl PersistentEngine {
             observation_count: observation_count.unwrap_or(0),
             average_spread: average_spread.unwrap_or(0.0),
             point_density,
-            scale: scale.and_then(|s| s.parse::<tracematch::sections::ScaleName>().ok()),
+            scale,
             is_user_defined: is_user_defined.unwrap_or(0) != 0,
             stability: stability.unwrap_or(0.0),
             elevation_gain_m,

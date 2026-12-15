@@ -2800,7 +2800,7 @@ mod tests {
             observation_count: activity_ids.len() as u32,
             average_spread: 10.0,
             point_density: vec![activity_ids.len() as u32; 50],
-            scale: Some(tracematch::sections::ScaleName::Medium),
+            scale: Some("medium".to_string()),
             is_user_defined: false,
             stability: 0.0,
             elevation_gain_m: None,

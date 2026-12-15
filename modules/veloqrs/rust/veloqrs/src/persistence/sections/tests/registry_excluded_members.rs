@@ -61,7 +61,7 @@ fn engine_with_two_members_one_excluded() -> PersistentEngine {
             observation_count: 2,
             average_spread: 10.0,
             point_density: vec![1; POINTS],
-            scale: Some(tracematch::sections::ScaleName::Medium),
+            scale: Some("medium".to_string()),
             is_user_defined: false,
             stability: 1.0,
             version: 1,

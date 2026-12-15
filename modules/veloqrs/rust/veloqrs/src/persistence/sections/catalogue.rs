@@ -676,7 +676,7 @@ impl PersistentEngine {
                 section.observation_count,
                 section.average_spread,
                 None::<String>, // point_density_json: legacy column, blob is authoritative
-                section.scale.map(|s| s.to_string()),
+                section.scale.clone(),
                 section.version,
                 if section.is_user_defined { 1 } else { 0 },
                 section.stability,

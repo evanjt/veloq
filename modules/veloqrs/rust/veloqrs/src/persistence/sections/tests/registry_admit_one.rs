@@ -62,7 +62,7 @@ pub(super) fn auto_section(
         observation_count: members.len() as u32,
         average_spread: 10.0,
         point_density: vec![1; POINTS],
-        scale: Some(tracematch::sections::ScaleName::Medium),
+        scale: Some("medium".to_string()),
         is_user_defined: false,
         stability: 1.0,
         version: 1,
