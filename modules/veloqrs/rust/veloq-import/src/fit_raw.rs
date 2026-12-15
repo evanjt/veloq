@@ -245,8 +245,9 @@ fn read_definition<'a>(
     if fields_end > end {
         return None;
     }
-    let fields: Vec<FieldDef> = data[cut..fields_end]
-        .chunks_exact(3)
+    let (field_chunks, _) = data[cut..fields_end].as_chunks::<3>();
+    let fields: Vec<FieldDef> = field_chunks
+        .iter()
         .map(|f| FieldDef {
             number: f[0],
             size: f[1],
@@ -261,8 +262,9 @@ fn read_definition<'a>(
         if dev_end > end {
             return None;
         }
-        developer_fields = data[cut + 1..dev_end]
-            .chunks_exact(3)
+        let (dev_chunks, _) = data[cut + 1..dev_end].as_chunks::<3>();
+        developer_fields = dev_chunks
+            .iter()
             .map(|f| DeveloperFieldDef {
                 number: f[0],
                 size: f[1],
