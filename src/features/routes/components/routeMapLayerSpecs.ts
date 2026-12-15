@@ -20,8 +20,7 @@ import {
   type MapSourceSpec,
   type MapSubjectSpecs,
 } from '@/features/maps';
-import { SUBJECT_CASING_WIDTH, SUBJECT_LINE_WIDTH } from '@/features/maps/lib/mapLineWidths';
-import { subjectLineLayers } from '@/features/maps/lib/subjectLineLayers';
+import { SUBJECT_CASING_WIDTH, SUBJECT_LINE_WIDTH, subjectLineLayers } from '@/features/maps/light';
 import { EFFORT_HIT_LAYER_ID } from '../lib/effortAtTap';
 import { buildScrubLayers, SCRUB_SOURCE_ID, scrubMarkerCollection } from '../lib/scrubMarker';
 

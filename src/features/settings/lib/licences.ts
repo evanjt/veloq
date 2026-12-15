@@ -1,5 +1,5 @@
 import type { ParseKeys } from 'i18next';
-import { mapDataLicenceEntries } from '@/features/maps/lib/mapSourceCredits';
+import { mapDataLicenceEntries } from '@/features/maps/light';
 import { COUNTRY_SOURCE_LICENCE } from '@/shared/format/countrySource.generated';
 
 export interface LicenseEntry {

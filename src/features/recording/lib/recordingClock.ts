@@ -49,7 +49,7 @@ export function movingMsAt(state: ClockState, now: number): number {
   return Math.max(0, end - startTime - pausedMsAt(state, end));
 }
 
-export interface LiveFigures {
+interface LiveFigures {
   /** Metres recorded by the last fix. */
   distance: number;
   /** Moving seconds on the clock, which keeps running while no fix arrives. */
@@ -124,7 +124,7 @@ export function workoutAt(state: WorkoutClockState, now: number): WorkoutView | 
   };
 }
 
-export function closePause(
+function closePause(
   intervals: PauseInterval[],
   startTime: number | null,
   pauseStart: number | null,

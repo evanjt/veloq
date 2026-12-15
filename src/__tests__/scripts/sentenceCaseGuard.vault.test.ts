@@ -48,6 +48,7 @@ describe('sentence-case label guard', () => {
     ['{{count}} Activities', 'Activities'],
     ['Local mode: No server is involved', 'No'],
     ['Auto-Pause', 'Auto-Pause'],
+    ["Rename the Route's sections", "Route's"],
   ])('fails on %s', (label, word) => {
     const result = run(withLocale({ sections: { editBounds: label } }));
     expect(result.status).toBe(1);
@@ -74,6 +75,8 @@ describe('sentence-case label guard', () => {
         h: 'Heart rate',
         i: 'Backup set-up: WebDAV login and OAuth token',
         j: 'Tap Retry to load it again.',
+        k: "Set your max HR in Veloq's threshold settings",
+        l: 'No LTHR in Garmin’s settings',
       })
     );
     expect(result.output).not.toContain('Edit bounds');

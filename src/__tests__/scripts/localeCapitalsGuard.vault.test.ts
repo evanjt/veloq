@@ -65,6 +65,10 @@ describe('the locale capitals guard', () => {
     expect(check({ ja: { kiln: { ftp: 'FTP設定: {{value}}', gps: 'GPS信号' } } }).status).toBe(0);
   });
 
+  it('passes a date pattern written in a script without case', () => {
+    expect(check({ ja: { kiln: { fired: '焼成日 YYYY-MM-DD 形式' } } }).status).toBe(0);
+  });
+
   it('passes a capital word of two letters, which is an abbreviation', () => {
     expect(check({ 'en-GB': { kiln: { pr: 'PR', set: 'Set a PR' } } }).status).toBe(0);
   });

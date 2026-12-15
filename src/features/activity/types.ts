@@ -276,10 +276,3 @@ export interface ActivityBoundsItem {
   /** Recorded in a simulated world, so its track is not where the athlete rides. */
   isVirtual?: boolean;
 }
-
-export interface ActivityMapData {
-  bounds: LatLngExtent | null;
-  latlngs: ([number, number] | null)[] | null;
-  route: unknown | null;
-  weather: unknown | null;
-}

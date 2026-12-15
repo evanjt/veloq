@@ -463,7 +463,7 @@
     "discardWaitingError": "The waiting items could not be discarded. They are still waiting.",
     "unplacedActivityPending": "Fetching the activities your backup refers to",
     "autoBackupScope": "Backs up everything intervals.icu doesn't keep: your section names, edits and settings, each day after sync.",
-    "sectionWhat": "What is backed up",
+    "sectionWhat": "Backup contents",
     "scopeMetadata": "Names, sections and settings",
     "scopeMetadataCaption": "Always backed up. Rides come back from intervals.icu after a restore.",
     "scopeMetadataCaptionLost_one": "Rides come back from intervals.icu after a restore, except {{count}} ride it does not hold.",
@@ -3278,7 +3278,7 @@
       "groupDone_one": "done once",
       "groupDone_other": "done {{count}} times",
       "groupCaption": "{{when}} · {{done}}",
-      "addSetShort": "+ Set",
+      "addSetShort": "+ set",
       "moreOnExercise": "More options for {{name}}",
       "groupWithNext": "Group with the exercise below",
       "restOff": "Rest off",
@@ -3290,7 +3290,7 @@
       "groupRestTitle": "Rest after each round",
       "superset": "Superset",
       "circuit": "Circuit",
-      "groupHeader": "{{name}} · Rest {{time}} after each round"
+      "groupHeader": "{{name}} · rest {{time}} after each round"
     }
   },
   "support": {

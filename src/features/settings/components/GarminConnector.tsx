@@ -4,7 +4,7 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { GarminKeyStatus, type GarminAccount } from 'veloqrs';
 
-import { garminAutoSwapStoppedNotice } from '@/features/activity/lib/garminSwapNotice';
+import { garminAutoSwapStoppedNotice } from '@/features/activity/light';
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';

@@ -6,7 +6,7 @@
  * rebuild, and the layer count stays fixed.
  */
 
-import { subjectLineLayers } from '@/features/maps/lib/subjectLineLayers';
+import { subjectLineLayers } from '@/features/maps/light';
 import { colourIndexExpression, type MapPalette } from '@/theme';
 import { previewAreaLayerSpec } from '@/features/routes/lib/previewAreaOutline';
 import { type MapLayerSpec, type MapSourceSpec } from '@/features/maps';

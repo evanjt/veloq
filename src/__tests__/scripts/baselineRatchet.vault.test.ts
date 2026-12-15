@@ -8,6 +8,7 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { gitFreeEnv, initFixtureRepo, runGit } from '../__shared__/gitFixture';
 import { runScript } from '../__shared__/scriptFixture';
 
 const REPO = path.resolve(__dirname, '../../..');
@@ -94,6 +95,55 @@ describe.each(CASES)('$name', ({ script, tree, file, at }) => {
   });
 });
 
+const ONE_TAKE = 'fn a() { with_engine(|e| 1); }\n';
+
+/** A checkout holding the source and its baseline, committed at two takes. */
+function checkoutAtTwoTakes() {
+  const root = treeWith({ [RUST]: TWO_TAKES, 'baseline.json': JSON.stringify({ [RUST]: 2 }) });
+  initFixtureRepo(root);
+  runGit(['commit', '-qm', 'base'], root);
+  return root;
+}
+
+function runInCheckout(root: string) {
+  return runScript(path.join(REPO, 'scripts', 'lint-engine-write-lock.mjs'), [
+    '--root',
+    root,
+    '--baseline',
+    path.join(root, 'baseline.json'),
+  ]);
+}
+
+describe('a ratchet over a checkout', () => {
+  const moveToOneTake = (root: string) => {
+    fs.writeFileSync(path.join(root, RUST), ONE_TAKE);
+    fs.writeFileSync(path.join(root, 'baseline.json'), JSON.stringify({ [RUST]: 1 }));
+  };
+
+  it('judges the source and the baseline the index holds while a change to both is unstaged', () => {
+    const root = checkoutAtTwoTakes();
+    moveToOneTake(root);
+
+    expect(runInCheckout(root).status).toBe(0);
+  });
+
+  it('passes the same change once it is staged', () => {
+    const root = checkoutAtTwoTakes();
+    moveToOneTake(root);
+    runGit(['add', '-A'], root);
+
+    expect(runInCheckout(root).status).toBe(0);
+  });
+
+  it('still refuses a staged source whose baseline the index does not carry', () => {
+    const root = checkoutAtTwoTakes();
+    moveToOneTake(root);
+    runGit(['add', RUST], root);
+
+    expect(runInCheckout(root).status).toBe(1);
+  });
+});
+
 /**
  * The shared count ratchet runs in its own process, as the ESM helper does not load under Jest.
  * The driver reads one JSON request from stdin and returns the helper's exit code.
@@ -131,6 +181,7 @@ function fileCountRun(args: {
         write: args.write ?? false,
       }),
       encoding: 'utf8',
+      env: gitFreeEnv(),
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     return { status: 0, output: stdout, baselineFile };

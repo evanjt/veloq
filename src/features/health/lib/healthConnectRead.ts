@@ -33,7 +33,7 @@ const healthConnectAvailable = Platform.OS === 'android';
 
 /**
  * Whether the phone has Health Connect on it. Reads the SDK status only and
- * never initializes the library. A phone without it installed, or too old to
+ * never initialises the library. A phone without it installed, or too old to
  * carry it, reports false, and so does a build that does not link the library.
  */
 export async function healthConnectInstalled(): Promise<boolean> {
@@ -49,7 +49,7 @@ export async function healthConnectInstalled(): Promise<boolean> {
 
 /**
  * Whether the phone has Health Connect ready to read: installed, and then
- * initialized. A phone that reports false is left alone.
+ * initialised. A phone that reports false is left alone.
  */
 async function healthConnectReady(): Promise<boolean> {
   if (!(await healthConnectInstalled())) return false;

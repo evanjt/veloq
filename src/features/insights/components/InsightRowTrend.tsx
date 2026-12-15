@@ -71,9 +71,10 @@ function downFrom(range: { top: number; bottom: number }, value: number): number
 
 /** A dated series into the strip: dates across, values between the range's top and bottom. */
 function placeSeries(points: SeriesPoint[], kind: 'timeline' | 'sparkline') {
-  if (points.length === 0) return [];
-  const firstDate = points.reduce((lowest, p) => Math.min(lowest, p.date), points[0].date);
-  const lastDate = points.reduce((highest, p) => Math.max(highest, p.date), points[0].date);
+  const first = points[0];
+  if (!first) return [];
+  const firstDate = points.reduce((lowest, p) => Math.min(lowest, p.date), first.date);
+  const lastDate = points.reduce((highest, p) => Math.max(highest, p.date), first.date);
   const dateSpan = lastDate - firstDate;
   const range = historyRange(
     kind,

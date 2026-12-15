@@ -6,7 +6,7 @@ import { spacing } from '@/theme';
 /** The columns of a set line, left to right. */
 export type StrengthSetColumnKey = 'set' | 'weight' | 'value' | 'done';
 
-export interface StrengthSetColumn {
+interface StrengthSetColumn {
   key: StrengthSetColumnKey;
   /** The heading's i18n key. */
   labelKey: ParseKeys;

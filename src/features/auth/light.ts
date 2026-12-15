@@ -1,2 +1,2 @@
 export { OAUTH } from './constants';
-export { parseScopes, scopeIncludesWrite, type ScopeLevel } from './lib/scopes';
+export { parseScopes, scopeIncludesWrite } from './lib/scopes';

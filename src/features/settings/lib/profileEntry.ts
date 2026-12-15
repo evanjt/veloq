@@ -4,7 +4,7 @@ import { FfiProfileField, FfiSourceKind, type FfiProfileFieldEntry } from 'veloq
 const DAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** What a profile field holds once the athlete leaves its editor. */
-export type ProfileEntry =
+type ProfileEntry =
   { kind: 'unchanged' } | { kind: 'clear' } | { kind: 'set'; value: string } | { kind: 'invalid' };
 
 /** The value in force for a field: the athlete's own, else the sourced one. */
@@ -80,7 +80,7 @@ export function profileSource(t: TFunction, entry: FfiProfileFieldEntry): string
 export function readDaysEntry(text: string): { fitness: number; fatigue: number } | null {
   const parts = text.trim().split(/[\s,/]+/);
   if (parts.length !== 2) return null;
-  const [fitness, fatigue] = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : NaN));
+  const [fitness = NaN, fatigue = NaN] = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : NaN));
   if (!Number.isInteger(fitness) || !Number.isInteger(fatigue)) return null;
   if (fitness < 1 || fatigue < 1) return null;
   return { fitness, fatigue };
@@ -90,7 +90,7 @@ export function readDaysEntry(text: string): { fitness: number; fatigue: number 
 export function nameInitials(name: string | null | undefined): string {
   const words = (name ?? '').split(/\s+/).filter(Boolean);
   if (words.length === 0) return '';
-  const first = Array.from(words[0])[0] ?? '';
-  const last = words.length > 1 ? (Array.from(words[words.length - 1])[0] ?? '') : '';
+  const first = Array.from(words[0] ?? '')[0] ?? '';
+  const last = words.length > 1 ? (Array.from(words[words.length - 1] ?? '')[0] ?? '') : '';
   return (first + last).toLocaleUpperCase();
 }

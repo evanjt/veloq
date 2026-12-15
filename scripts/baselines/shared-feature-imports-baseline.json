@@ -1,12 +1,11 @@
 {
-  "src/shared/app/AuthStore.ts": 17,
+  "src/shared/app/AuthStore.ts": 13,
   "src/shared/app/GlobalDataSync.tsx": 8,
   "src/shared/app/appBackground.ts": 3,
   "src/shared/app/expansionLock.ts": 1,
   "src/shared/app/fitnessEntry.ts": 1,
   "src/shared/app/launch.ts": 12,
   "src/shared/app/sheetRequest.ts": 20,
-  "src/shared/app/useAthlete.ts": 1,
   "src/shared/gallery/demoFixtures.ts": 3,
   "src/shared/gallery/featureEntries.tsx": 14,
   "src/shared/native/syncRefresh.ts": 1,

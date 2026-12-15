@@ -139,3 +139,4 @@ export { PURPOSES, writePurpose } from './lib/purposes';
 export type { ThresholdEditorInput } from './lib/thresholdEditor';
 export { LicensesScreen } from './components/LicensesScreen';
 export { useAppStorageBytes } from './hooks/useAppStorageBytes';
+export { AccountInitials } from './components/AccountInitials';

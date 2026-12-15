@@ -33,6 +33,7 @@ import {
   sectionSortFor,
   type SectionHideFlags,
   useRouteSettings,
+  useWellnessLinksShown,
 } from '@/features/routes';
 import { useTheme } from '@/shared/app';
 import { useSetOwnParams } from '@/shared/app/useSetOwnParams';
@@ -48,7 +49,6 @@ import { useTrackStage } from '@/shared/native/useSyncStatus';
 import { spacing } from '@/theme';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { useWellnessSource, wellnessSourceKind } from '@/features/wellness';
-import { useWellnessLinksShown } from '@/features/routes/hooks/useWellnessLinksShown';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 
 type TabType = 'insights' | 'strength' | 'routes' | 'sections';

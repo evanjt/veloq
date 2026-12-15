@@ -8,9 +8,9 @@
  * the flags, so a key added here cannot be forgotten by either.
  */
 
-export type SettingReload = string | 'signal' | 'onDemand';
+type SettingReload = string | 'signal' | 'onDemand';
 
-export interface SettingEntry {
+interface SettingEntry {
   key: string;
   reload: SettingReload;
   /** Needed before the engine opens, so a restore copies it back to AsyncStorage. */

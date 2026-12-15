@@ -66,6 +66,7 @@ const ACRONYMS = new Map([
   ['GHD', 'glute-ham developer, a back extension station'],
   ['RDL', 'Romanian deadlift'],
   ['KBS', "the profile's prefix for kettlebell exercises"],
+  ['YYYY', 'the year in a date pattern, written as ISO 8601 writes it'],
 ]);
 
 function flatten(value, prefix = '', out = new Map()) {

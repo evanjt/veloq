@@ -13,7 +13,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, realpathSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 
 // `cwd` does not decide which repository git reads. The pre-commit hook exports
 // GIT_DIR and GIT_INDEX_FILE, and those win, so a guard pointed at a fixture
@@ -230,6 +230,29 @@ export function trackedText(root, file) {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * A guard's baseline as the index records it, when the baseline sits in a
+ * checkout and the index holds it, else off the disk.
+ *
+ * A guard counts the sources the index holds, so it judges them against the
+ * baseline the index holds too. Read off the disk, the baseline is whatever the
+ * checkout shows: a change carried onto a new head unstaged has its new
+ * baseline on the disk and its old sources in the index, and the guard fails a
+ * change it never read. A baseline the index does not hold yet, and one outside
+ * any checkout, such as a test fixture's, is read off the disk.
+ */
+export function baselineText(file) {
+  let top;
+  try {
+    top = git(dirname(file), ['rev-parse', '--show-toplevel'], undefined).toString('utf8').trim();
+  } catch {
+    return readFileSync(file, 'utf8');
+  }
+  const rel = relative(realpathSync(top), realpathSync(file)).split(sep).join('/');
+  if (rel.startsWith('..')) return readFileSync(file, 'utf8');
+  return trackedText(top, rel) ?? readFileSync(file, 'utf8');
 }
 
 /**

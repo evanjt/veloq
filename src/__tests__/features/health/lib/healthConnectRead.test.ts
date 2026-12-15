@@ -50,7 +50,7 @@ describe('healthConnectInstalled with the library linked', () => {
   // read is required.
   function loadWithLibrary(status: () => Promise<number>, os: 'android' | 'ios' = 'android') {
     const getSdkStatus = jest.fn(status);
-    const initialize = jest.fn(async () => true);
+    const openClient = jest.fn(async () => true);
     jest.resetModules();
     jest.doMock('react-native-health-connect', () => ({
       SdkAvailabilityStatus: {
@@ -59,34 +59,36 @@ describe('healthConnectInstalled with the library linked', () => {
         SDK_AVAILABLE,
       },
       getSdkStatus,
-      initialize,
+      initialize: () => {
+        return openClient();
+      },
     }));
     const fresh = require('react-native') as typeof import('react-native');
     Object.defineProperty(fresh.Platform, 'OS', { configurable: true, get: () => os });
     const read =
       require('@/features/health/lib/healthConnectRead') as typeof import('@/features/health/lib/healthConnectRead');
-    return { read, getSdkStatus, initialize };
+    return { read, getSdkStatus, openClient };
   }
 
-  it('answers true when the SDK is available, without initializing the library', async () => {
-    const { read, getSdkStatus, initialize } = loadWithLibrary(async () => SDK_AVAILABLE);
+  it('answers true when the SDK is available, without opening its client', async () => {
+    const { read, getSdkStatus, openClient } = loadWithLibrary(async () => SDK_AVAILABLE);
     await expect(read.healthConnectInstalled()).resolves.toBe(true);
     expect(getSdkStatus).toHaveBeenCalledTimes(1);
-    expect(initialize).not.toHaveBeenCalled();
+    expect(openClient).not.toHaveBeenCalled();
   });
 
-  it('answers false when the SDK is unavailable, without initializing the library', async () => {
-    const { read, initialize } = loadWithLibrary(async () => SDK_UNAVAILABLE);
+  it('answers false when the SDK is unavailable, without opening its client', async () => {
+    const { read, openClient } = loadWithLibrary(async () => SDK_UNAVAILABLE);
     await expect(read.healthConnectInstalled()).resolves.toBe(false);
-    expect(initialize).not.toHaveBeenCalled();
+    expect(openClient).not.toHaveBeenCalled();
   });
 
-  it('answers false when the SDK needs a provider update, without initializing the library', async () => {
-    const { read, initialize } = loadWithLibrary(
+  it('answers false when the SDK needs a provider update, without opening its client', async () => {
+    const { read, openClient } = loadWithLibrary(
       async () => SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED
     );
     await expect(read.healthConnectInstalled()).resolves.toBe(false);
-    expect(initialize).not.toHaveBeenCalled();
+    expect(openClient).not.toHaveBeenCalled();
   });
 
   it('answers false when the status read throws', async () => {

@@ -14,7 +14,9 @@ import { EmptyState } from '@/shared/ui/EmptyState';
 import { Icon } from '@/shared/ui/Icon';
 import { IconButton } from '@/shared/ui/IconButton';
 import { Stack } from '@/shared/ui/Stack';
-import { Txt } from '@/shared/ui/Txt';
+import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
+import { FitText } from '@/shared/ui/FitText';
+import { Txt, textStyle } from '@/shared/ui/Txt';
 import { useGestureCallback } from '@/shared/ui/useGestureCallback';
 import { colors, darkColors, iconSize, layers, layout, spacing, typography } from '@/theme';
 
@@ -27,7 +29,7 @@ import { restClock, restOptions } from '../lib/strengthRest';
 import { StrengthSetRow } from './StrengthSetRow';
 
 /** The rest presets as menu rows, the current one checked. Off sends 0. */
-export function restEntries(
+function restEntries(
   idPrefix: string,
   current: number | undefined,
   t: TFunction,
@@ -246,7 +248,7 @@ export function StrengthExerciseCard({
             <Text numberOfLines={2} style={[styles.name, { color: palette.textPrimary }]}>
               {exercise.displayName}
             </Text>
-            <Txt dense role="label" tone="secondary" numberOfLines={1}>
+            <Txt dense role="label" tone="secondary">
               {caption}
             </Txt>
           </View>
@@ -289,9 +291,12 @@ export function StrengthExerciseCard({
           <View testID={`${id}-columns`} style={styles.columns}>
             {strengthSetColumns({ timed: exercise.timed, unit: weightUnit }).map((column) => (
               <View key={column.key} style={{ width: column.width }}>
-                <Txt dense role="label" tone="secondary" numberOfLines={1} style={styles.heading}>
+                <FitText
+                  maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+                  style={[textStyle('label', 'secondary', isDark), styles.heading]}
+                >
                   {t(column.labelKey)}
-                </Txt>
+                </FitText>
               </View>
             ))}
           </View>

@@ -177,7 +177,9 @@ export const FormZoneChart = React.memo(function FormZoneChart({
         ? chartData.find((d) => d.date === selectedDate)
         : undefined;
 
-  if (chartData.length === 0) {
+  const firstDay = chartData[0];
+  const lastDay = chartData[chartData.length - 1];
+  if (!firstDay || !lastDay) {
     return <EmptyState variant="inline" title={t('fitness.noData')} />;
   }
 
@@ -305,8 +307,8 @@ export const FormZoneChart = React.memo(function FormZoneChart({
               <ChartCrosshair style={crosshairStyle} bottomOffset={DATE_AXIS_HEIGHT} />
 
               <View style={styles.dateAxis} pointerEvents="none" testID="form-chart-date-axis">
-                <ChartLabel>{formatShortDate(chartData[0].date)}</ChartLabel>
-                <ChartLabel>{formatShortDate(chartData[chartData.length - 1].date)}</ChartLabel>
+                <ChartLabel>{formatShortDate(firstDay.date)}</ChartLabel>
+                <ChartLabel>{formatShortDate(lastDay.date)}</ChartLabel>
               </View>
             </View>
           </GestureDetector>

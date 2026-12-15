@@ -1,5 +1,5 @@
 /** What an OAuth scope grants over one category: read, or write, which implies read. */
-export type ScopeLevel = 'READ' | 'WRITE';
+type ScopeLevel = 'READ' | 'WRITE';
 
 /**
  * The one reader of an OAuth scope string such as

@@ -47,8 +47,8 @@ import {
   accountSubtitle,
   type GarminConnectorState,
   SettingsCard,
+  AccountInitials,
 } from '@/features/settings';
-import { AccountInitials } from '@/features/settings/components/AccountInitials';
 import { useLanguageStore, languageLabel } from '@/shared/app/LanguageStore';
 import { useThemePreferenceStore } from '@/shared/app/ThemeProvider';
 import { useUnitPreference } from '@/shared/app/UnitPreferenceStore';

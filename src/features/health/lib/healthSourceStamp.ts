@@ -9,7 +9,7 @@ export class HealthPermissionWithdrawn extends Error {
 }
 
 /** The reason a failed read is stamped with: the withdrawn permission, or Internal. */
-export function healthReadReason(error: unknown): FfiSyncErrorReason {
+function healthReadReason(error: unknown): FfiSyncErrorReason {
   return error instanceof HealthPermissionWithdrawn
     ? FfiSyncErrorReason.PermissionWithdrawn
     : FfiSyncErrorReason.Internal;

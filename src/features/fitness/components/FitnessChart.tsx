@@ -477,25 +477,30 @@ export const FitnessChart = React.memo(function FitnessChart({
                           </>
                         ) : null}
                         {visibleLines.fitness
-                          ? chartData.map((d, idx) =>
-                              d.holdsVeloq ? (
+                          ? chartData.map((d, idx) => {
+                              const at = points.fitness[idx];
+                              return d.holdsVeloq && at ? (
                                 <ChartDot
                                   key={d.date}
-                                  x={points.fitness[idx].x}
-                                  y={points.fitness[idx].y}
+                                  x={at.x}
+                                  y={at.y}
                                   color={chartColors.fitness}
                                 />
-                              ) : null
-                            )
+                              ) : null;
+                            })
                           : null}
-                        {markerIndices.map((idx) => (
-                          <TriangleMark
-                            key={chartData[idx].date}
-                            x={points.fitness[idx].x}
-                            y={bounds.top + MARKER_INSET}
-                            color={chartColors.ftp}
-                          />
-                        ))}
+                        {markerIndices.map((idx) => {
+                          const day = chartData[idx];
+                          const at = points.fitness[idx];
+                          return day && at ? (
+                            <TriangleMark
+                              key={day.date}
+                              x={at.x}
+                              y={bounds.top + MARKER_INSET}
+                              color={chartColors.ftp}
+                            />
+                          ) : null;
+                        })}
                         {visibleLines.fitness ? (
                           <ScrubDot at={points.fitness[scrubIndex]} color={chartColors.fitness} />
                         ) : null}

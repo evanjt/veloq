@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { FfiWeightUnit } from 'veloqrs';
 import type { LiveStrengthEdit, FfiLiveStrengthExercise, FfiLiveStrengthSet } from 'veloqrs';
@@ -10,7 +10,10 @@ import { Icon } from '@/shared/ui/Icon';
 import { IconButton } from '@/shared/ui/IconButton';
 import { markedRowStyle } from '@/shared/ui/Card';
 import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
-import { Txt } from '@/shared/ui/Txt';
+import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
+import { FitText } from '@/shared/ui/FitText';
+import { PressTarget } from '@/shared/ui/PressTarget';
+import { Txt, textStyle } from '@/shared/ui/Txt';
 import { colors, darkColors, iconSize, layout, slopToMinTapTarget, spacing, stroke } from '@/theme';
 
 import {
@@ -207,9 +210,10 @@ export function StrengthSetRow({
           closeOnSelect
         >
           {/* press-area: the set number chip, which opens the set's menu and is drawn as a chip */}
-          <Pressable
+          <PressTarget
             testID={`${id}-chip`}
             accessible={false}
+            accessibilityRole="none"
             importantForAccessibility="no"
             onPress={() => setMenuOpen(true)}
             style={styles.chipHit}
@@ -224,7 +228,7 @@ export function StrengthSetRow({
                 {set.workingNo == null ? t('strength.recorder.warmUpShort') : String(set.workingNo)}
               </Txt>
             </View>
-          </Pressable>
+          </PressTarget>
         </MenuPopup>
       </View>
 
@@ -293,27 +297,27 @@ function ValueField({
   fill: string;
   onPress: () => void;
 }) {
+  const { isDark } = useTheme();
   return (
     // press-area: an inline value cell of the set grid, which opens the value editor
-    <Pressable
+    <PressTarget
       testID={testID}
       accessible={false}
+      accessibilityRole="none"
       importantForAccessibility="no"
       {...(label === undefined ? {} : { accessibilityLabel: label })}
       hitSlop={slopToMinTapTarget(FIELD_HEIGHT)}
       onPress={onPress}
       style={[styles.field, { width, backgroundColor: fill }]}
     >
-      <Txt
-        dense
+      <FitText
         testID={`${testID}-text`}
-        role="bodyCompactBold"
-        tone={muted ? 'secondary' : 'primary'}
-        numberOfLines={1}
+        maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+        style={textStyle('bodyCompactBold', muted ? 'secondary' : 'primary', isDark)}
       >
         {text}
-      </Txt>
-    </Pressable>
+      </FitText>
+    </PressTarget>
   );
 }
 

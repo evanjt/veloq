@@ -65,6 +65,8 @@ jest.mock('@/features/settings', () =>
   require('../__shared__/moduleVariants').variants('@/features/settings', [
     () => ({
       mapsHubSubtitle: () => '',
+      AccountInitials: jest.requireActual('@/features/settings/components/AccountInitials')
+        .AccountInitials,
       accountSubtitle: jest.requireActual('@/features/settings/lib/accountSubtitle')
         .accountSubtitle,
       OfflineRow: () => null,
@@ -104,6 +106,8 @@ jest.mock('@/features/settings', () =>
     }),
     () => ({
       mapsHubSubtitle: () => '',
+      AccountInitials: jest.requireActual('@/features/settings/components/AccountInitials')
+        .AccountInitials,
       accountSubtitle: jest.requireActual('@/features/settings/lib/accountSubtitle')
         .accountSubtitle,
       OfflineRow: () => null,
@@ -138,6 +142,8 @@ jest.mock('@/features/settings', () =>
     }),
     () => ({
       mapsHubSubtitle: () => '',
+      AccountInitials: jest.requireActual('@/features/settings/components/AccountInitials')
+        .AccountInitials,
       accountSubtitle: jest.requireActual('@/features/settings/lib/accountSubtitle')
         .accountSubtitle,
       OfflineRow: () => null,

@@ -5,7 +5,7 @@
  * the two views cannot drift apart. Every source stays declared even when it is
  * empty, which keeps a toggle to a data swap rather than a layer rebuild.
  */
-import { subjectLineLayers } from '@/features/maps/lib/subjectLineLayers';
+import { subjectLineLayers } from '@/features/maps/light';
 import type { MapPalette } from '@/theme';
 import {
   boundsOfLngLat,

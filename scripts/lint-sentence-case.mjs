@@ -37,7 +37,6 @@ const PROPER_PHRASES = [
   'Veloq Connect',
   'Health Connect',
   'Apple Health',
-  "Garmin's",
   // Screens and a button the copy points at, named as the interface names them.
   'Open Devices',
   'Open in Activities',
@@ -105,7 +104,9 @@ function titleCaseWords(value) {
     const previous = words[i - 1];
     if (SENTENCE_END.test(previous) || SEPARATOR.test(previous)) continue;
     const word = words[i].replace(/^[("'‘“]+|[)"'’”,;:.!?]+$/g, '');
-    if (!TITLE_WORD.test(word) || PROPER_WORDS.has(word)) continue;
+    // A possessive is read by its stem, so a proper noun keeps its 's.
+    const stem = word.replace(/['’]s$/, '');
+    if (!TITLE_WORD.test(word) || PROPER_WORDS.has(stem)) continue;
     found.push(word);
   }
   return found;

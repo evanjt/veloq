@@ -72,7 +72,7 @@ const FATES: readonly WipeFate[] = ['returns', 'deleted', 'kept'];
  * their sections and the wellness of a library with no intervals.icu source, and
  * is deleted for good when neither is. Without `sources` it is the table's fate.
  */
-export function wipeFate(line: WipeLine, sources?: WipeSources): WipeFate {
+function wipeFate(line: WipeLine, sources?: WipeSources): WipeFate {
   if (!sources || !SOURCED.has(line)) return WIPE_INVENTORY[line];
   return sources.intervals || sources.garmin ? 'returns' : 'deleted';
 }

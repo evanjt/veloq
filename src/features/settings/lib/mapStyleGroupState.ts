@@ -5,6 +5,7 @@ type GroupColumnState<T extends string> = { mixed: true } | { mixed: false; valu
 
 function unanimous<T extends string>(values: T[]): GroupColumnState<T> {
   const first = values[0];
+  if (first === undefined) return { mixed: true };
   return values.every((v) => v === first) ? { mixed: false, value: first } : { mixed: true };
 }
 

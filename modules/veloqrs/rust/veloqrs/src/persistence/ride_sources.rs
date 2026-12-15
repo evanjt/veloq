@@ -117,8 +117,8 @@ macro_rules! served_figures_sql {
 
 /// SQL for whether the ride keyed by `$key` waits for its upload: the library
 /// has an intervals.icu source connected and an upload of the ride to it is
-/// neither confirmed nor set aside as local-only. Intervals.icu will serve
-/// its figures once the upload lands, so the phone does not score it meanwhile.
+/// neither confirmed nor set aside as local-only. Once the upload lands,
+/// intervals.icu serves its figures, so the phone does not score it meanwhile.
 macro_rules! awaits_upload_sql {
     ($key:literal) => {
         concat!(

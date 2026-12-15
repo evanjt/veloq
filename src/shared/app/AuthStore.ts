@@ -51,6 +51,19 @@ async function holdOutgoingRecording(athleteId: string | null): Promise<void> {
   await holdRecordingOnSignOut(athleteId);
 }
 
+/** The upload permission belongs to the session, so a session that ends drops it. */
+function resetUploadPermission(): void {
+  const { useUploadPermissionStore } =
+    require('@/features/recording/light') as typeof import('@/features/recording/light');
+  useUploadPermissionStore.getState().reset();
+}
+
+/** A key held for a sign-in still in flight goes with the session it was for. */
+async function clearPendingSignIn(): Promise<void> {
+  const { clearPendingApiKey } = require('@/features/auth/lib/pendingSignIn');
+  await clearPendingApiKey();
+}
+
 /**
  * An athlete signed in: stop auto-uploading every ride that is not theirs
  * before the upload schedule can send one. A forced sign-out holds the queue
@@ -474,8 +487,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       deleteCredential(secureStoreIo, ACCESS_TOKEN_STORAGE_KEY),
     ]);
 
-    const { clearPendingApiKey } = require('@/features/auth/lib/pendingSignIn');
-    await clearPendingApiKey();
+    await clearPendingSignIn();
     await forgetFilesSession();
     await mirrorLibraryCount();
 
@@ -515,8 +527,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       deleteCredential(secureStoreIo, API_KEY_ATHLETE_STORAGE_KEY),
     ]);
 
-    const { clearPendingApiKey } = require('@/features/auth/lib/pendingSignIn');
-    await clearPendingApiKey();
+    await clearPendingSignIn();
     await forgetFilesSession();
 
     set({
@@ -573,8 +584,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       deleteCredential(secureStoreIo, ACCESS_TOKEN_STORAGE_KEY),
     ]);
 
-    const { clearPendingApiKey } = require('@/features/auth/lib/pendingSignIn');
-    await clearPendingApiKey();
+    await clearPendingSignIn();
     await forgetFilesSession();
 
     set({
@@ -615,8 +625,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
     }
 
-    const { clearPendingApiKey } = require('@/features/auth/lib/pendingSignIn');
-    await clearPendingApiKey();
+    await clearPendingSignIn();
     await forgetFilesSession();
 
     set({
@@ -729,9 +738,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         deleteCredential(secureStoreIo, API_KEY_ATHLETE_STORAGE_KEY),
         deleteCredential(secureStoreIo, ACCESS_TOKEN_STORAGE_KEY),
       ]);
-      const { useUploadPermissionStore } =
-        require('@/features/recording/light') as typeof import('@/features/recording/light');
-      useUploadPermissionStore.getState().reset();
+      resetUploadPermission();
     }
     if (kind === 'garmin') {
       const { disconnectGarmin } = require('@/features/settings/lib/garmin/garminConnector');
@@ -807,9 +814,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         },
         remaining
       );
-      const { useUploadPermissionStore } =
-        require('@/features/recording/light') as typeof import('@/features/recording/light');
-      useUploadPermissionStore.getState().reset();
+      resetUploadPermission();
       set({ apiKey: null, accessToken: null, ...session });
       pushCredentialsToEngine();
       return;
@@ -824,9 +829,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       deleteCredential(secureStoreIo, ATHLETE_ID_STORAGE_KEY),
     ]);
 
-    const { useUploadPermissionStore } =
-      require('@/features/recording/light') as typeof import('@/features/recording/light');
-    useUploadPermissionStore.getState().reset();
+    resetUploadPermission();
     await mirrorLibraryCount();
 
     set({

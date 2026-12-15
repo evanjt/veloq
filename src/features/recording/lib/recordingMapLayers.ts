@@ -1,6 +1,6 @@
 import type { MapPalette } from '@/theme';
 import type { MapLayerSpec } from '@/features/maps';
-import { subjectLineLayers } from '@/features/maps/lib/subjectLineLayers';
+import { subjectLineLayers } from '@/features/maps/light';
 import { NEARBY_ROUTE_HIT_LAYER } from './nearbyRouteLines';
 import type { TurnMarkSize } from './routeTurnMarks';
 

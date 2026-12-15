@@ -32,7 +32,7 @@ import { settings } from 'veloqrs';
 export const SETTING_ICLOUD_ENABLED = '__backup_icloud_enabled';
 
 /** Whether a backup with these scopes holds the metadata record alone. */
-export function isMetadataOnly(scopes: BackupScopes): boolean {
+function isMetadataOnly(scopes: BackupScopes): boolean {
   return !scopes.activity && !scopes.wellness;
 }
 

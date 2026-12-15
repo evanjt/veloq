@@ -9,8 +9,7 @@ import {
 } from '@/shared/app/ThemeProvider';
 import { useUnitPreference, type UnitPreference } from '@/shared/app/UnitPreferenceStore';
 import { DisplaySettings, PurposeChooser, SettingsScreen } from '@/features/settings';
-import { useFormDisplay, type FormDisplay } from '@/features/settings/hooks/useFormDisplay';
-import { useComputedFigures } from '@/features/settings/hooks/useComputedFigures';
+import { useComputedFigures, useFormDisplay, type FormDisplay } from '@/features/settings/light';
 import { useAthlete } from '@/shared/app/useAthlete';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 

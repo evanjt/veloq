@@ -24,7 +24,7 @@ import { chartHeight } from '@/theme';
  * copied out of the config: the chart layer already holds the config and
  * resolves the colour itself.
  */
-export interface DataSeries {
+interface DataSeries {
   id: ChartTypeId;
   config: ChartConfig;
   rawData: ArrayLike<number>;
@@ -195,7 +195,7 @@ function laneDomain(config: ChartConfig, extent: Extent | null): [number, number
 export type EmptyPlotCause = 'noDistance' | 'noSamples' | 'noMetrics';
 
 /** Output of {@link buildChartData}. */
-export interface ChartDataResult {
+interface ChartDataResult {
   chartData: Record<string, number>[];
   seriesInfo: SeriesInfo[];
   indexMap: number[];
@@ -325,7 +325,7 @@ export function buildChartData(
 
   const points = indices.map((i) => {
     const xRaw = xSource[i] ?? NaN;
-    const point: Record<string, number> = {
+    const point: Record<string, number> & { x: number } = {
       x: xAxisMode === 'time' ? xRaw : distanceInUnit(xRaw, isMetric),
     };
     for (const { info, drawn } of drawnSeries) point[info.id] = drawn[i] ?? NaN;
@@ -345,10 +345,10 @@ export function buildChartData(
 }
 
 /** What a lane's readout says its value is: the activity's average, or a sample. */
-export type LaneReadoutMark = 'average' | null;
+type LaneReadoutMark = 'average' | null;
 
 /** The value a lane's title carries, in the athlete's units. */
-export interface LaneReadout {
+interface LaneReadout {
   /** Null while a scrub reads a sample. */
   mark: LaneReadoutMark;
   /** Formatted and isolated, so a sign stays with its digits in either direction. */
@@ -399,7 +399,7 @@ function firstAtOrAfter(seconds: ArrayLike<number>, second: number): number {
   let hi = seconds.length - 1;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (seconds[mid] < second) lo = mid + 1;
+    if ((seconds[mid] ?? Infinity) < second) lo = mid + 1;
     else hi = mid;
   }
   return lo;
@@ -408,7 +408,7 @@ function firstAtOrAfter(seconds: ArrayLike<number>, second: number): number {
 /** The last sample at or before `second`, or the first sample when it is before the start. */
 function lastAtOrBefore(seconds: ArrayLike<number>, second: number): number {
   const at = firstAtOrAfter(seconds, second);
-  if (seconds[at] <= second) return at;
+  if ((seconds[at] ?? Infinity) <= second) return at;
   return Math.max(0, at - 1);
 }
 
@@ -475,11 +475,11 @@ export function computeIntervalBands(
     let startX: number;
     let endX: number;
     if (xAxisMode === 'time') {
-      startX = xSource[startIdx];
-      endX = xSource[endIdx];
+      startX = xSource[startIdx] ?? NaN;
+      endX = xSource[endIdx] ?? NaN;
     } else {
-      startX = distanceInUnit(xSource[startIdx], isMetric);
-      endX = distanceInUnit(xSource[endIdx], isMetric);
+      startX = distanceInUnit(xSource[startIdx] ?? NaN, isMetric);
+      endX = distanceInUnit(xSource[endIdx] ?? NaN, isMetric);
     }
 
     const isWork = interval.kind === FfiIntervalKind.Work;

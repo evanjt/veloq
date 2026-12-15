@@ -10,6 +10,8 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 
+import { baselineText } from './indexedSources.mjs';
+
 /** The baseline is the count map itself. */
 const FLAT_SHAPE = {
   read: (stored) => stored,
@@ -81,7 +83,7 @@ export function fileCountRatchet({
     return 0;
   }
 
-  const baseline = shape.read(JSON.parse(readFileSync(baselineFile, 'utf8')));
+  const baseline = shape.read(JSON.parse(baselineText(baselineFile)));
   const over = [];
   const under = [];
   for (const [file, n] of Object.entries(sorted)) {

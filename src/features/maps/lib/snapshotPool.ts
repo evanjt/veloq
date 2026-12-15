@@ -129,7 +129,7 @@ const STALENESS_TIMEOUT_MS = 15000;
 type Cancel = () => void;
 
 /** What the pool asks of the WebViews it does not hold. */
-export interface SnapshotPoolHost {
+interface SnapshotPoolHost {
   inject: (workerId: number, script: string) => void;
   /** Reload the worker's page in the view it has. */
   reload: (workerId: number) => void;
@@ -137,7 +137,7 @@ export interface SnapshotPoolHost {
   viewsChanged: () => void;
 }
 
-export interface SnapshotPoolOptions {
+interface SnapshotPoolOptions {
   now: () => number;
   /** Runs `run` once after `ms`, and returns what cancels it. */
   schedule: (run: () => void, ms: number) => Cancel;
@@ -147,10 +147,10 @@ export interface SnapshotPoolOptions {
 }
 
 /** What a worker page posts back, as the bridge parsed it. */
-export type SnapshotPageMessage = Record<string, unknown>;
+type SnapshotPageMessage = Record<string, unknown>;
 
 /** One worker's view, as the host mounts it. */
-export interface SnapshotPoolView {
+interface SnapshotPoolView {
   id: number;
   /** Moves when the page comes back in a new view. */
   key: string;
@@ -683,19 +683,20 @@ export function createSnapshotPool({
       // reached and the watchdog stays armed over work that is done.
       let drained = 0;
       let index = queue.findIndex(ready);
+      let next = queue[index];
       while (
-        index !== -1 &&
+        next &&
         // An upgrade is queued knowing a stand-in is already cached, so the
         // cached check would drain it the moment it reached the front.
-        !queue[index].upgrade &&
-        !queue[index].backgroundUpgrade &&
-        isCached(queue[index])
+        !next.upgrade &&
+        !next.backgroundUpgrade &&
+        isCached(next)
       ) {
         queue.splice(index, 1);
         drained++;
         index = queue.findIndex(ready);
+        next = queue[index];
       }
-      const next = index === -1 ? undefined : queue[index];
       // Chosen for the request at the front rather than taken in pool order,
       // so a render that could reuse the style a worker already holds goes to
       // that worker. Nothing is held back for a match: with none free that
@@ -714,7 +715,8 @@ export function createSnapshotPool({
         updateWatchdog();
       }
       if (!next) break;
-      assign(worker, queue.splice(index, 1)[0]);
+      queue.splice(index, 1);
+      assign(worker, next);
     }
     armRetryWake();
     armRecycle();

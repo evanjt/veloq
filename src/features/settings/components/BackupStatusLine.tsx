@@ -71,10 +71,7 @@ const WELLNESS_SOURCE_NAMES: Record<string, string> = {
  * The wellness days no source could give back, which the engine reads while
  * the backup holds no wellness. Null when the engine names none.
  */
-export function wellnessUnprotectedText(
-  t: TFunction,
-  status: BackupStatus | undefined
-): string | null {
+function wellnessUnprotectedText(t: TFunction, status: BackupStatus | undefined): string | null {
   const held = status?.wellnessUnprotected ?? [];
   if (held.length === 0) return null;
   const sources = held

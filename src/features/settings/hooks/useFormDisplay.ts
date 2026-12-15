@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getSetting, setSetting } from '@/shared/storage';
 import { queryClient } from '@/shared/query/QueryProvider';
 import { formDisplayChanged } from '@/features/wellness';
-import { scheduleWidgetSnapshot } from '@/features/home/lib/widgetBridge';
+import { scheduleWidgetSnapshot } from '@/features/home/light';
 
 /** The engine setting that decides how form reads; the engine resolves `auto` against the profile. */
 const FORM_DISPLAY_KEY = 'veloq-form-display';

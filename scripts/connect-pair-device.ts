@@ -193,7 +193,7 @@ async function main(): Promise<void> {
   for (let tries = 0; tries < 100 && !endpoint; tries++) {
     await pause(100);
     try {
-      endpoint = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0];
+      endpoint = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0] ?? '';
     } catch {
       // The browser has not written its port yet.
     }

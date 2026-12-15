@@ -105,8 +105,10 @@ const TS_EXEMPT = [
   'default: { initialize:',
   'initialize: jest.fn()',
   'initialize: () => {',
-  // react-native-health-connect's own call that opens its client.
+  // react-native-health-connect's own call that opens its client, by the
+  // module's name or through the loader that requires it lazily.
   'healthconnect.initialize()',
+  'library().initialize()',
   // The name uniffi-bindgen generates for the contract check, quoted in a comment.
   'uniffiensureinitialized',
   // expo-notifications' handler result type.
@@ -123,6 +125,7 @@ const TS_EXEMPT = [
   'posix.normalize',
   "normalize, resolve, sep } from 'node:path'",
   'normalize(join(',
+  'normalize(url.pathname)',
   // intervals.icu's webhook event type.
   'activity_analyzed',
   // The phase token TypeScript keys on, single quoted as it is in TypeScript.

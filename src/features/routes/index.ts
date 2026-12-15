@@ -134,3 +134,4 @@ export {
   useRouteSettings,
 } from './stores/RouteSettingsStore';
 export type { SectionDeltaLine } from './lib/deltaLayout';
+export { useWellnessLinksShown } from './hooks/useWellnessLinksShown';

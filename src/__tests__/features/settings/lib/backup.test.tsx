@@ -833,6 +833,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
       'src/features/settings/lib/autobackup/autoBackup.ts',
       'modules/veloqrs/src/EngineClient.ts',
       `${RUST}/persistence/record_backup.rs`,
+      `${RUST}/persistence/record_backup/file.rs`,
     ],
     holds: 'the athlete id and every decision; a stale worker cannot publish after the wipe',
     wiped: { files: ['file:///docs/veloq-decisions.zip', 'file:///docs/veloq-decisions.sealed'] },
@@ -843,6 +844,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
       'veloq-record-* beside a record destination: the zip before its rename, a conversion copy',
     writers: [
       `${RUST}/persistence/record_backup.rs`,
+      `${RUST}/persistence/record_backup/file.rs`,
       `${RUST}/persistence/library/export.rs`,
       'src/shared/storage/platformRecord.ts',
     ],

@@ -26,7 +26,7 @@ export function groupSectionEncounters(encounters: SectionEncounter[]): SectionE
     if (existing) {
       existing.encounters.push(encounter);
       existing.hasBothDirections = existing.encounters.some(
-        (e) => e.direction !== existing.encounters[0].direction
+        (e) => e.direction !== existing.encounters[0]?.direction
       );
       continue;
     }

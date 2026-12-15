@@ -12,7 +12,7 @@ import type { TFunction } from 'i18next';
 import { FfiSourceKind, FfiSyncErrorReason, type FfiSourceFailure } from 'veloqrs';
 
 /** The line each reason names. Written out so the key type checks. */
-export const SYNC_ERROR_REASON_KEY = {
+const SYNC_ERROR_REASON_KEY = {
   [FfiSyncErrorReason.Unauthorized]: 'emptyState.syncError.reason.unauthorized',
   [FfiSyncErrorReason.RateLimited]: 'emptyState.syncError.reason.rateLimited',
   [FfiSyncErrorReason.Server]: 'emptyState.syncError.reason.server',

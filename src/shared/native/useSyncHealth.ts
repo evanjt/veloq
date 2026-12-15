@@ -52,7 +52,7 @@ function sameState(a: FfiLibraryState | null, b: FfiLibraryState | null): boolea
     a.resumesAtMs === b.resumesAtMs &&
     a.resumesKind === b.resumesKind &&
     a.failed.length === b.failed.length &&
-    a.failed.every((f, i) => f.kind === b.failed[i].kind && f.reason === b.failed[i].reason)
+    a.failed.every((f, i) => f.kind === b.failed[i]?.kind && f.reason === b.failed[i]?.reason)
   );
 }
 

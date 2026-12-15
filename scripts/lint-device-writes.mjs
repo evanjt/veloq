@@ -19,7 +19,12 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, posix, relative, resolve } from 'node:path';
 
-import { diskSources, indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
+import {
+  baselineText,
+  diskSources,
+  indexedSources,
+  refuseEmptyListing,
+} from './lib/indexedSources.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
 
 const flagValue = (name, fallback) => {
@@ -278,7 +283,7 @@ if (WRITE) {
   process.exit(0);
 }
 
-const baseline = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
+const baseline = JSON.parse(baselineText(BASELINE_FILE));
 const moved = [];
 for (const file of new Set([...Object.keys(counts), ...Object.keys(baseline)])) {
   const now = counts[file] ?? 0;
