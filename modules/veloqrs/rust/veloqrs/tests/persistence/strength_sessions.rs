@@ -533,7 +533,7 @@ fn finishing_a_live_session_kept_on_the_device_is_not_queued_for_upload() {
 
 #[test]
 fn finishing_a_live_session_with_no_done_set_changes_nothing() {
-    use veloqrs::persistence::strength_live::{LiveEdit, StartFrom};
+    use veloqrs::persistence::strength_live::StartFrom;
     use veloqrs::strength::recording::StrengthFinish;
     let dir = TempDir::new().unwrap();
     let engine = open(&dir);

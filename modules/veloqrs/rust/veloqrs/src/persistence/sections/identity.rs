@@ -2617,13 +2617,8 @@ impl PersistentEngine {
     /// foreign key now (correctly) refuses to persist, aborting the whole
     /// detection apply. Ground is untouched: only the gone activity leaves;
     /// the section's geometry and other members stay.
-    pub(crate) fn section_identity_purge_activity(&mut self, activity_id: &str) {
-        if self.section_identity_purge_activity_in_memory(activity_id) {
-            self.section_identity_persist();
-        }
-    }
-
-    /// Update the registry and section tier without writing rows.
+    /// Writes no rows.
+    #[cfg(test)]
     pub(crate) fn section_identity_purge_activity_in_memory(&mut self, activity_id: &str) -> bool {
         purge_activity_from_tiers(&mut self.identity, &mut self.sections, activity_id)
     }

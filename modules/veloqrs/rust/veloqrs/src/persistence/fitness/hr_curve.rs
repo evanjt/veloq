@@ -130,7 +130,7 @@ fn hold_across_cadence(clock: &[f64], per_second: &mut [f64]) {
         .collect();
     let mut steps: Vec<usize> = seconds
         .windows(2)
-        .filter_map(|pair| Some(pair[1]?.checked_sub(pair[0]?)?))
+        .filter_map(|pair| pair[1]?.checked_sub(pair[0]?))
         .filter(|step| *step > 0)
         .collect();
     if steps.is_empty() {

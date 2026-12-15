@@ -99,7 +99,7 @@ fn intervals_key(activity_id: &str) -> UploadKey {
 #[test]
 fn a_ride_owed_to_a_second_target_keeps_its_recording_and_that_queue_only() {
     let (_dir, e) = engine();
-    let mut sent = recording("r1", Some("local-r1"), "uploaded");
+    let sent = recording("r1", Some("local-r1"), "uploaded");
     let sent = sent.landed("i42", true);
     e.insert_recording(&sent).unwrap();
     let elsewhere = UploadKey::new("local-r1", ELSEWHERE, ATHLETE);
@@ -365,7 +365,7 @@ fn a_merged_provisional_row_takes_its_upload_to_the_surviving_key() {
          VALUES ('i42', 'intervals', '', 'i42', 0);",
     )
     .unwrap();
-    let mut sent = recording("r1", Some("local-r1"), "uploaded");
+    let sent = recording("r1", Some("local-r1"), "uploaded");
     let sent = sent.landed("i42", false);
     e.insert_recording(&sent).unwrap();
 

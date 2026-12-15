@@ -101,7 +101,13 @@ fn shape(tokens: &RawFit<'_>) -> Shape {
                     if d.global != 0 || shape.manufacturer.is_some() {
                         continue;
                     }
-                    for (def, bytes) in d.fields.iter().zip(&m.fields) {
+                    let mut rest = m.body;
+                    for def in &d.fields {
+                        let Some((bytes, tail)) = rest.split_at_checked(usize::from(def.size))
+                        else {
+                            break;
+                        };
+                        rest = tail;
                         if def.number == 1 && bytes.len() == 2 {
                             let pair = [bytes[0], bytes[1]];
                             shape.manufacturer = Some(if d.big_endian {

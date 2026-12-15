@@ -724,9 +724,11 @@ pub fn compose(
         ctx,
         as_percent,
         clock,
-        fitness,
-        fatigue,
-        form,
+        LoadSeries {
+            fitness,
+            fatigue,
+            form,
+        },
         latest.as_ref(),
         w,
     );
@@ -1965,16 +1967,27 @@ fn sport_stats(a: &crate::FfiActivityMetrics, ctx: &FfiWidgetContext) -> Vec<Spo
     stats
 }
 
+/// The daily fitness, fatigue and form series, oldest first.
+#[derive(Clone, Copy)]
+struct LoadSeries<'a> {
+    fitness: &'a [i32],
+    fatigue: &'a [i32],
+    form: &'a [i32],
+}
+
 fn compose_impact(
     ctx: &FfiWidgetContext,
     as_percent: bool,
     clock: Clock,
-    fitness: &[i32],
-    fatigue: &[i32],
-    form: &[i32],
+    series: LoadSeries<'_>,
     latest: Option<&Latest>,
     w: Option<&WidgetWellnessSummary>,
 ) -> Option<Impact> {
+    let LoadSeries {
+        fitness,
+        fatigue,
+        form,
+    } = series;
     let latest = latest?;
     if form.len() < 2 || fitness.len() < 2 || fatigue.len() < 2 {
         return None;

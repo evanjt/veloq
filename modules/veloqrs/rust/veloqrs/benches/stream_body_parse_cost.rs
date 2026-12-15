@@ -144,7 +144,7 @@ fn body(samples: usize, precision: Precision) -> Vec<StreamDto> {
 }
 
 fn gap_or(rng: &mut Rng, value: f64) -> Option<f64> {
-    if rng.next_u64() % 500 == 0 {
+    if rng.next_u64().is_multiple_of(500) {
         None
     } else {
         Some(value)

@@ -8,6 +8,9 @@ use rusqlite::Connection;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
 
+/// One `ride_holders` row: activity, kind, upstream ref, first seen, account, gone at, connected.
+type HolderRow = (String, String, String, i64, String, Option<i64>, i64);
+
 #[test]
 fn an_upgraded_library_keeps_every_ride_and_backfills_one_source_each() {
     let _serial_state = super::serial_state();
@@ -200,7 +203,7 @@ fn an_upgraded_library_keeps_every_holder_under_its_source_account() {
         rides_before,
         "no ride is lost"
     );
-    let holders_after: Vec<(String, String, String, i64, String, Option<i64>, i64)> = conn
+    let holders_after: Vec<HolderRow> = conn
         .prepare(
             "SELECT activity_id, kind, upstream_ref, first_seen, account_ref, gone_at, connected
              FROM ride_holders ORDER BY kind, upstream_ref",
@@ -220,7 +223,7 @@ fn an_upgraded_library_keeps_every_holder_under_its_source_account() {
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
-    let expected: Vec<(String, String, String, i64, String, Option<i64>, i64)> = holders_before
+    let expected: Vec<HolderRow> = holders_before
         .into_iter()
         .map(|(activity_id, kind, upstream_ref, first_seen)| {
             let account = match kind.as_str() {

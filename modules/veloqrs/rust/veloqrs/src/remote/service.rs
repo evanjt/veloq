@@ -2249,7 +2249,7 @@ mod tests {
         assert_eq!(answered["result"]["ok"], true, "{answered}");
 
         let left: Vec<String> = devices_of().into_iter().map(|device| device.id).collect();
-        assert_eq!(left, [staying_id.clone()]);
+        assert_eq!(left, std::slice::from_ref(&staying_id));
         assert!(!left.contains(&leaving_id));
         assert!(linked(staying));
         assert!(!linked(leaving));

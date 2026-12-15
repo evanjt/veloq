@@ -838,7 +838,7 @@ impl PersistentEngine {
             super::ride_sources::link_intervals(
                 &self.db,
                 id,
-                &intervals_id,
+                intervals_id,
                 crate::clock::Clock::now().now_seconds,
             )?;
         }

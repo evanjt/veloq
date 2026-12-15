@@ -500,6 +500,14 @@ pub(crate) fn merged_lifts(rows: &[FitExerciseSet]) -> (Vec<SessionExercise>, Ve
     settle_groups(exercises, groups)
 }
 
+/// How one set field is read, planned, compared and validated by `flow_down`.
+struct FlowField<T> {
+    value_of: fn(&mut SessionSet) -> &mut Option<T>,
+    plan_of: fn(&mut SessionSet) -> &mut Option<T>,
+    same: fn(&Option<T>, &Option<T>) -> bool,
+    valid: fn(&T) -> bool,
+}
+
 impl StrengthSession {
     fn exercise_mut(&mut self, exercise: u32) -> Result<&mut SessionExercise, LiveError> {
         self.exercises
@@ -583,11 +591,14 @@ impl StrengthSession {
         exercise: u32,
         set: u32,
         value: Option<T>,
-        value_of: fn(&mut SessionSet) -> &mut Option<T>,
-        plan_of: fn(&mut SessionSet) -> &mut Option<T>,
-        same: fn(&Option<T>, &Option<T>) -> bool,
-        valid: fn(&T) -> bool,
+        field: FlowField<T>,
     ) -> Result<Vec<u32>, LiveError> {
+        let FlowField {
+            value_of,
+            plan_of,
+            same,
+            valid,
+        } = field;
         self.check_set(exercise, set)?;
         if value.as_ref().is_some_and(|value| !valid(value)) {
             return Err(LiveError::InvalidValue);
@@ -633,10 +644,12 @@ impl StrengthSession {
             exercise,
             set,
             value,
-            |s| &mut s.reps,
-            |s| &mut s.planned_reps,
-            same_reps,
-            Self::recordable_reps,
+            FlowField {
+                value_of: |s| &mut s.reps,
+                plan_of: |s| &mut s.planned_reps,
+                same: same_reps,
+                valid: Self::recordable_reps,
+            },
         )
     }
 
@@ -652,10 +665,12 @@ impl StrengthSession {
             exercise,
             set,
             value,
-            |s| &mut s.weight_kg,
-            |s| &mut s.planned_weight_kg,
-            same_measure,
-            Self::recordable_measure,
+            FlowField {
+                value_of: |s| &mut s.weight_kg,
+                plan_of: |s| &mut s.planned_weight_kg,
+                same: same_measure,
+                valid: Self::recordable_measure,
+            },
         )
     }
 
@@ -671,10 +686,12 @@ impl StrengthSession {
             exercise,
             set,
             value,
-            |s| &mut s.duration_secs,
-            |s| &mut s.planned_duration_secs,
-            same_measure,
-            Self::recordable_measure,
+            FlowField {
+                value_of: |s| &mut s.duration_secs,
+                plan_of: |s| &mut s.planned_duration_secs,
+                same: same_measure,
+                valid: Self::recordable_measure,
+            },
         )
     }
 
