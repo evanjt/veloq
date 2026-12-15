@@ -2219,28 +2219,19 @@ fn insights_engine(
     engine
 }
 
+/// A library signed in to another athlete holds no census of that athlete's
+/// windows, so no comparison reads as complete. A library with no remote
+/// source is judged from the rides it holds instead, which is not this case.
 #[test]
 fn test_insights_need_the_current_athletes_census() {
     let _serial = crate::test_globals::serial_global_state();
     let dir = tempfile::TempDir::new().expect("directory");
     let engine = coverage_engine(dir.path().join("insights.db").to_str().unwrap(), None);
     let p = coverage_params();
-    for athlete in [None, Some("another-athlete")] {
-        match athlete {
-            Some(athlete) => engine.sign_in_for_test(athlete).expect("athlete"),
-            None => {
-                crate::persistence::library::sources::remove(
-                    &engine.db,
-                    crate::persistence::library::sources::FfiSourceKind::Intervals,
-                    2,
-                )
-                .expect("removed");
-            }
-        }
-        let data = pooled_insights_data(&engine, &p);
-        assert!(data.week_over_week.is_none());
-        assert!(data.week_against_chronic.is_none());
-    }
+    engine.sign_in_for_test("another-athlete").expect("athlete");
+    let data = pooled_insights_data(&engine, &p);
+    assert!(data.week_over_week.is_none());
+    assert!(data.week_against_chronic.is_none());
 }
 
 // Each missing row leaves plausible nonzero totals behind, so only the

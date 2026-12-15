@@ -20,15 +20,15 @@ use veloqrs::persistence::FfiRecordingEntry;
 const RECORDING_ID: &str = "1757200000000-abc123";
 const MANUAL_ID: &str = "1757500000000-man001";
 
-/// Every migration but the last, which is the schema as the release before this
-/// one wrote it.
+/// Every migration before the one that adds the kind column: the schema a
+/// release wrote before it.
 fn migrations_before_the_kind() -> Migrations<'static> {
-    let mut set: Vec<M<'static>> = PersistentEngine::migration_scripts()
-        .into_iter()
-        .map(M::up)
-        .collect();
-    set.pop();
-    Migrations::new(set)
+    let scripts = PersistentEngine::migration_scripts();
+    let kind = scripts
+        .iter()
+        .position(|sql| sql.contains("ALTER TABLE recordings ADD COLUMN kind"))
+        .expect("a migration adds the kind column");
+    Migrations::new(scripts[..kind].iter().copied().map(M::up).collect())
 }
 
 fn manual_entry(id: &str) -> FfiRecordingEntry {

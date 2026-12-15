@@ -19,15 +19,15 @@ use veloqrs::persistence::FfiRecordingEntry;
 const RECORDING_ID: &str = "1757200000000-abc123";
 const ATHLETE: &str = "i296629";
 
-/// Every migration up to and including the recordings table and its reconcile
-/// flag: the schema as the last release wrote it, before the athlete column.
+/// Every migration before the one that adds the athlete column: the schema a
+/// release wrote before it.
 fn migrations_before_the_stamp() -> Migrations<'static> {
-    let mut set: Vec<M<'static>> = veloqrs::PersistentEngine::migration_scripts()
-        .into_iter()
-        .map(M::up)
-        .collect();
-    set.pop();
-    Migrations::new(set)
+    let scripts = veloqrs::PersistentEngine::migration_scripts();
+    let stamp = scripts
+        .iter()
+        .position(|sql| sql.contains("ALTER TABLE recordings ADD COLUMN athlete_id"))
+        .expect("a migration adds the athlete column");
+    Migrations::new(scripts[..stamp].iter().copied().map(M::up).collect())
 }
 
 fn entry(id: &str) -> FfiRecordingEntry {

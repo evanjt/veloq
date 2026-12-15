@@ -614,8 +614,14 @@ fn quarantine_keeps_recordings_and_route_names() {
     let conn = rusqlite::Connection::open(&db_path).unwrap();
     conn.execute(
         "INSERT INTO recordings (id, fit_path, activity_type, name, start_time,
-         duration_seconds, distance_meters, created_at, upload_status)
-         VALUES ('offline', 'offline.fit', 'Ride', 'Morning', 1, 60, 1000, 1, 'pending')",
+         duration_seconds, distance_meters, created_at)
+         VALUES ('offline', 'offline.fit', 'Ride', 'Morning', 1, 60, 1000, 1)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO ride_uploads (activity_id, target, state)
+         VALUES ('local-recording-offline', 'intervals', 'pending')",
         [],
     )
     .unwrap();
@@ -639,7 +645,7 @@ fn quarantine_keeps_recordings_and_route_names() {
     assert!(persistent_engine_init(db_str.clone()));
     let report = take_quarantine_report().expect("quarantine report");
     let fresh = rusqlite::Connection::open(&db_path).unwrap();
-    for table in ["recordings", "route_names"] {
+    for table in ["recordings", "ride_uploads", "route_names"] {
         let count: i64 = fresh
             .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
                 row.get(0)

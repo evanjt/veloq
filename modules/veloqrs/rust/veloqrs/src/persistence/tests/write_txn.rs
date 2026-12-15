@@ -199,11 +199,12 @@ fn settling_a_copy_inside_an_outer_write_rolls_back_with_it() {
     engine
         .db
         .execute(
-            "INSERT INTO activities (id, intervals_id, sport_type, min_lat, max_lat, min_lng, max_lng)
-             VALUES ('claimer', 'srv-1', 'Ride', 0, 0, 0, 0)",
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+             VALUES ('claimer', 'Ride', 0, 0, 0, 0)",
             [],
         )
         .unwrap();
+    crate::persistence::ride_sources::link_intervals(&engine.db, "claimer", "srv-1", 0).unwrap();
     engine
         .db
         .execute(

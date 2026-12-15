@@ -25,8 +25,8 @@ fn a_synced_upload_that_disappears_can_retry_without_another_local_copy() {
     conn.execute(
         "INSERT INTO recordings (
             id, fit_path, activity_type, name, start_time, duration_seconds, distance_meters,
-            created_at, upload_status, intervals_activity_id, engine_activity_id, engine_reconciled
-        ) VALUES ('r1', 'ride.fit', 'Ride', 'Ride', 1, 20, 100, 1, 'uploaded', 'i-old', 'local-recording', 1)",
+            created_at, engine_activity_id
+        ) VALUES ('r1', 'ride.fit', 'Ride', 'Ride', 1, 20, 100, 1, 'local-recording')",
         [],
     )
     .unwrap();
@@ -148,8 +148,14 @@ fn a_kept_provisional_duplicate_leaves_the_recording_unreconciled() {
     conn.execute(
         "INSERT INTO recordings (
             id, fit_path, activity_type, name, start_time, duration_seconds, distance_meters,
-            created_at, upload_status, intervals_activity_id, engine_activity_id, engine_reconciled
-        ) VALUES ('r1', 'ride.fit', 'Ride', 'Ride', 1, 20, 100, 1, 'uploaded', 'i-9', 'prov', 0)",
+            created_at, engine_activity_id
+        ) VALUES ('r1', 'ride.fit', 'Ride', 'Ride', 1, 20, 100, 1, 'prov')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO ride_uploads (activity_id, target, state, upstream_ref, linked)
+         VALUES ('prov', 'intervals', 'uploaded', 'i-9', 0)",
         [],
     )
     .unwrap();

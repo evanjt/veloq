@@ -9,7 +9,9 @@ use tempfile::TempDir;
 use tracematch::GpsPoint;
 use veloqrs::observer::{EngineObserver, set_observer};
 use veloqrs::persistence::cutover::CutoverOutcome;
-use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
+use veloqrs::persistence::persistent_engine_ffi::{
+    persistent_engine_init, persistent_engine_init_without_owed_work,
+};
 use veloqrs::persistence::sections::{DETECTION_PHASE_CUTOVER_OWED, DETECTOR_METHOD};
 use veloqrs::persistence::with_persistent_engine;
 use veloqrs::sections::CreateSectionParams;
@@ -735,7 +737,9 @@ fn a_resumed_run_reuses_its_archive_snapshot() {
         )
         .expect("force in-flight");
     }
-    assert!(persistent_engine_init(path.to_str().unwrap().to_string()));
+    assert!(persistent_engine_init_without_owed_work(
+        path.to_str().unwrap().to_string()
+    ));
     veloqrs::persistence::cutover::run_cutover().expect("resumed run");
 
     assert_eq!(
@@ -1594,7 +1598,9 @@ fn seed_strict_038_engine(path: &std::path::Path) {
             .expect("write the 0.3.8 blob");
     })
     .unwrap();
-    assert!(persistent_engine_init(path.to_str().unwrap().to_string()));
+    assert!(persistent_engine_init_without_owed_work(
+        path.to_str().unwrap().to_string()
+    ));
 }
 
 /// Scenario: an install upgrading from 0.3.8 carries the sliders that screen

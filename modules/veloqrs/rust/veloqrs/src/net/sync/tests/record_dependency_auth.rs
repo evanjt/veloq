@@ -1,7 +1,8 @@
 use super::*;
 use httpmock::prelude::*;
 
-/// Owe `ids` to the global library, as a restore whose pins name them does.
+/// Owe `ids` to the global library, as a restore whose pins name them does. Only a
+/// library signed in to intervals.icu owes a fetch, so the caller signs in first.
 pub(super) fn owe(ids: &[&str]) {
     let entries: Vec<_> = ids
         .iter()
@@ -36,11 +37,11 @@ fn a_401_ends_the_record_dependency_fetch_and_parks_only_when_confirmed() {
     let _serial = crate::test_globals::serial_global_state();
     for (status, expected) in [(401, SyncState::AuthExpired), (200, SyncState::Idle)] {
         let _engine = crate::test_globals::init_global_engine("record-dependencies.db");
+        crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("1").unwrap()).unwrap();
         owe(&["old-1", "old-2", "old-3"]);
         let server = MockServer::start();
         let _base = test_base_url(server.base_url());
         set_credentials_from_native("api_key", "key", "1").expect("credential");
-        crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("1").unwrap()).unwrap();
         let asked: Vec<_> = ["old-1", "old-2", "old-3"]
             .iter()
             .map(|id| {
@@ -108,11 +109,11 @@ fn wait_for_a_hit(mock: &httpmock::Mock<'_>) {
 fn a_sign_out_ends_the_record_dependency_fetch() {
     let _serial = crate::test_globals::serial_global_state();
     let _engine = crate::test_globals::init_global_engine("record-dependencies-out.db");
+    crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("1").unwrap()).unwrap();
     owe(&["old-1", "old-2", "old-3"]);
     let server = MockServer::start();
     let _base = test_base_url(server.base_url());
     set_credentials_from_native("api_key", "key", "1").expect("credential");
-    crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("1").unwrap()).unwrap();
     let first = server.mock(|when, then| {
         when.method(GET).path("/activity/old-1");
         then.status(200)

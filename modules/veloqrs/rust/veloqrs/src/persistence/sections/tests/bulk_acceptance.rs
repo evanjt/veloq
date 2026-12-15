@@ -115,6 +115,8 @@ fn accepting_the_same_id_twice_in_one_call_is_refused() {
 #[test]
 fn clearing_derived_data_writes_the_registry_once_without_the_removed_rides() {
     let (mut engine, _) = engine_holding(3);
+    // A clear lets go only of rides a connected source sends again whole.
+    engine.sign_in_for_test("i1").unwrap();
     let rides: Vec<String> = (0..3).map(|k| format!("ride-{k}")).collect();
     let writes_before = super::super::identity::registry_writes();
 

@@ -560,15 +560,10 @@ fn a_packed_intervals_ride_joins_the_health_session_row_that_is_the_same_ride() 
         )
         .unwrap();
     assert_eq!(owner, "src-health-1");
-    let intervals_id: Option<String> = target
-        .db
-        .query_row(
-            "SELECT intervals_id FROM activity_bodies WHERE activity_id = 'src-health-1'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(intervals_id.as_deref(), Some("i100"));
+    assert_eq!(
+        crate::persistence::ride_sources::intervals_ref_of(&target.db, "src-health-1").as_deref(),
+        Some("i100")
+    );
 }
 
 #[test]

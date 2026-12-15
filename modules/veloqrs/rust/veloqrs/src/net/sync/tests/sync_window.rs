@@ -364,6 +364,7 @@ fn test_failed_metrics_write_rolls_back_body_and_leaves_summary_owed() {
 fn test_changed_summary_invalidates_stored_interval_body() {
     let _guard = crate::test_globals::serial_global_state();
     let _tmp = crate::test_globals::init_global_engine("changed-interval-body.db");
+    crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("i1").unwrap()).unwrap();
     let day = "2025-06-03";
     let mut entry = crate::net::types::ActivityCensusEntry {
         id: "a1".into(),
@@ -576,6 +577,7 @@ fn test_launch_plans_old_changed_rows_without_old_never_fetched_rows() {
 fn test_old_changed_head_prefetch_keeps_never_fetched_body_outside_library() {
     let _guard = crate::test_globals::serial_global_state();
     let _tmp = crate::test_globals::init_global_engine("old-changed-head.db");
+    crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("i1").unwrap()).unwrap();
     let today = chrono::Local::now().date_naive();
     let oldest = (today - chrono::Duration::days(366)).to_string();
     let newest = (today - chrono::Duration::days(365)).to_string();
@@ -595,6 +597,12 @@ fn test_old_changed_head_prefetch_keeps_never_fetched_body_outside_library() {
     })
     .collect();
     crate::persistence::with_persistent_engine(|engine| {
+        // The athlete holds the default window, so the stored rides before it
+        // do not widen the span the census owes.
+        let held = today - chrono::Duration::days(ACTIVITY_DAYS);
+        engine
+            .record_activity_window("i1", &held.to_string())
+            .unwrap();
         engine.record_activity_census("i1", &entries).unwrap();
         engine
             .store_synced_activity_bodies(

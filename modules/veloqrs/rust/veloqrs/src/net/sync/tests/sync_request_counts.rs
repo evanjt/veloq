@@ -354,7 +354,10 @@ fn rides_holding_file_tracks() {
     );
 }
 
+/// Run the first sync of an athlete who has signed in, which connects the
+/// intervals.icu source the stored rides are held under.
 fn run_first_sync(server: &MockServer) {
+    crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("i1").unwrap()).unwrap();
     let svc = SyncService::new();
     svc.set_credentials(AuthKind::ApiKey, "secret".into(), "i1".into());
     assert!(svc.try_begin());

@@ -121,6 +121,7 @@ fn only_a_recorded_outcome_leaves_the_retry_queue() {
 
     strength_metrics(
         &mut engine,
+        &db,
         &[
             ("settled_with_sets", "WeightTraining"),
             ("settled_empty", "WeightTraining"),
@@ -157,7 +158,9 @@ fn only_a_recorded_outcome_leaves_the_retry_queue() {
     );
 }
 
-fn strength_metrics(engine: &mut PersistentEngine, ids: &[(&str, &str)]) {
+/// Store `ids` as activities intervals.icu sends, which is where the FIT
+/// download fetches them from.
+fn strength_metrics(engine: &mut PersistentEngine, db: &std::path::Path, ids: &[(&str, &str)]) {
     let metrics = ids
         .iter()
         .enumerate()
@@ -179,6 +182,21 @@ fn strength_metrics(engine: &mut PersistentEngine, ids: &[(&str, &str)]) {
         })
         .collect();
     engine.set_activity_metrics(metrics).expect("metrics");
+    let conn = rusqlite::Connection::open(db).expect("open the library");
+    conn.execute(
+        "INSERT INTO library_sources (kind, enabled, added_at) VALUES ('intervals', 1, 0)
+             ON CONFLICT(kind) DO UPDATE SET enabled = 1, removed_at = NULL",
+        [],
+    )
+    .expect("connect intervals.icu");
+    for (id, _) in ids {
+        conn.execute(
+            "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+             VALUES (?1, 'intervals', ?1, 0)",
+            [id],
+        )
+        .expect("held by intervals.icu");
+    }
 }
 
 #[test]
@@ -209,6 +227,7 @@ fn every_unsettled_strength_activity_is_owed_and_no_ride_is() {
 
     strength_metrics(
         &mut engine,
+        &db,
         &[
             ("lifted_a", "WeightTraining"),
             ("rode", "Ride"),

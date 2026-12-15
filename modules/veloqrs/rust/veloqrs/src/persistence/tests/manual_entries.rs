@@ -199,8 +199,8 @@ fn restore_into_empty(source: &PersistentEngine, dir: &tempfile::TempDir) -> Per
     target
         .db
         .execute(
-            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, intervals_id)
-             VALUES ('local-recording-m1', 'Rowing', 1, 1, 1, 1, NULL)",
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+             VALUES ('local-recording-m1', 'Rowing', 1, 1, 1, 1)",
             [],
         )
         .unwrap();
@@ -254,8 +254,8 @@ fn a_backup_carrying_only_the_body_restores_to_the_same_row() {
     target
         .db
         .execute(
-            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, intervals_id)
-             VALUES ('local-recording-m1', 'Rowing', 1, 1, 1, 1, NULL)",
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+             VALUES ('local-recording-m1', 'Rowing', 1, 1, 1, 1)",
             [],
         )
         .unwrap();

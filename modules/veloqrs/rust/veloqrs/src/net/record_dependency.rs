@@ -214,7 +214,7 @@ mod tests {
     use crate::net::Transport;
     use crate::net::governor::{AuthMethod, Governor, NoopPolicy};
     use crate::net::record_dependency_fetch::fetch_one_record_activity;
-    use crate::persistence::{PersistentEngine, codec};
+    use crate::persistence::PersistentEngine;
 
     use super::store_record_dependency;
 
@@ -223,6 +223,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut engine =
             PersistentEngine::new(dir.path().join("record.db").to_str().unwrap()).unwrap();
+        engine.sign_in_for_test("i1").unwrap();
         let points: Vec<GpsPoint> = (0..80)
             .map(|i| GpsPoint::new(46.2 + f64::from(i) * 0.00009, 7.36 + f64::from(i) * 0.00011))
             .collect();
@@ -262,15 +263,11 @@ mod tests {
         store_record_dependency(&mut engine, fetched).unwrap();
         let placed = engine.retry_record_restore().unwrap();
         assert_eq!(placed.placed, 1);
-        let blob: Vec<u8> = engine
-            .db
-            .query_row(
-                "SELECT blob FROM section_geometry WHERE section_id='local-id' AND version=7",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(blob, codec::encode_polyline(&points[10..40]));
+        // An exact version is stored as its range of the fetched ride, so the
+        // line reads back as that range of the stored track.
+        let line = engine.section_geometry_polyline("local-id", 7).unwrap();
+        let track = engine.get_gps_track("old-ride").unwrap();
+        assert_eq!(line, track[10..40]);
     }
 
     fn owed_pin(activity_id: &str) -> serde_json::Value {
@@ -285,6 +282,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut engine =
             PersistentEngine::new(dir.path().join("half.db").to_str().unwrap()).unwrap();
+        engine.sign_in_for_test("i1").unwrap();
         let points: Vec<GpsPoint> = (0..80)
             .map(|i| GpsPoint::new(46.2 + f64::from(i) * 0.00009, 7.36 + f64::from(i) * 0.00011))
             .collect();
@@ -646,6 +644,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut engine =
             PersistentEngine::new(dir.path().join("missing.db").to_str().unwrap()).unwrap();
+        engine.sign_in_for_test("i1").unwrap();
         let payload = json!({"version": 1, "entries": [{
             "table": "section_pins",
             "values": {"section_id": "foreign-id", "version": 7},

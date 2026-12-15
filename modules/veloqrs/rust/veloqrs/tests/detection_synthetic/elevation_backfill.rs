@@ -154,6 +154,10 @@ fn seeded_engine(ids: &[&str]) -> (TempDir, std::path::PathBuf) {
         }
     })
     .expect("engine");
+    // Rides an athlete synced from intervals.icu, which stays connected.
+    crate::fixture_support::hold_synced_rows_for_intervals(
+        &rusqlite::Connection::open(&path).expect("open"),
+    );
     (dir, path)
 }
 
@@ -893,6 +897,9 @@ fn seeded_older_build_engine_dated(
         [],
     )
     .expect("strip the detector marker");
+    // The older build synced these rides from intervals.icu, which the upgrade
+    // keeps connected from the athlete it stored.
+    crate::fixture_support::hold_synced_rows_for_intervals(&db);
 
     assert!(
         with_persistent_engine(|e| e.get_sections().len()).expect("engine") > 0,

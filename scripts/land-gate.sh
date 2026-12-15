@@ -15,9 +15,9 @@
 # Usage: scripts/land-gate.sh [--canary] [--list-lanes [BASE]]
 #   (none)         the gate lanes: types, the commit guards, and cargo check when Rust changed
 #   --canary       the whole-suite lanes: `tsc -b`, the core Jest suites once in each CI zone, the
-#                  engine lib and migration tests, `cargo audit`, the bitwise goldens when the
-#                  tracematch pin moved since the last pin the canary judged, and the commit
-#                  guards with `cargo fmt --check`. The zones are ZONES in
+#                  engine tests of every binary but the synthetic ones, `cargo audit`, the bitwise
+#                  goldens when the tracematch pin moved since the last pin the canary judged, and
+#                  the commit guards with `cargo fmt --check`. The zones are ZONES in
 #                  scripts/ci-required.mjs. The first zone also runs the tooling project. Each
 #                  failing lane prints `--- gate: <lane> failed`. Each lane's wall and CPU seconds
 #                  are printed as a table with the verdict on config/suite-budget.json, which
@@ -224,10 +224,15 @@ jest_zone() {
   shift
   step "the core Jest suites in $zone" "$jest_bound" env "TZ=$zone" "$LANE_ENV" scripts/land-jest.sh "$@"
 }
+# Every engine test binary but the synthetic ones, which CI runs, then the migration tests with the
+# synthetic fixtures. The lane runs inside `lane_time`, where errexit is off, so each run's status is
+# kept by hand: a failing run fails the lane whatever the runs after it do.
 rust_tests() {
-  cd modules/veloqrs/rust
-  "$LANE_ENV" cargo nextest run -p veloqrs --lib
-  "$LANE_ENV" cargo nextest run -p veloqrs --features synthetic --test migration
+  cd modules/veloqrs/rust || return 1
+  rt_status=0
+  "$LANE_ENV" cargo nextest run -p veloqrs --no-fail-fast -E 'not binary_id(veloqrs::migration)' || rt_status=1
+  "$LANE_ENV" cargo nextest run -p veloqrs --features synthetic --test migration || rt_status=1
+  return "$rt_status"
 }
 goldens() { "$LANE_ENV" scripts/canary-goldens.sh; }
 # The commit guards are what the pre-commit hook runs, and a landing commits with no hook, so the

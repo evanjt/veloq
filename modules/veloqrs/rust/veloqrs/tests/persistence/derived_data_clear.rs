@@ -259,7 +259,6 @@ fn a_clear_leaves_the_record_tables_alone() {
         "section_pins",
         "section_history",
         "section_intents",
-        "identity_state",
         "route_names",
     ] {
         assert_eq!(
@@ -268,6 +267,16 @@ fn a_clear_leaves_the_record_tables_alone() {
             "{table} is the athlete's and was touched"
         );
     }
+    // The clear writes the section registry again without the rides it
+    // removed, beside the identity rows it leaves as they were.
+    assert_eq!(
+        count(
+            &db,
+            "SELECT COUNT(*) FROM identity_state WHERE key = 'registry' AND blob = x'00'"
+        ),
+        1,
+        "identity_state is the athlete's and was touched"
+    );
     assert!(
         engine
             .section_ids_a_mint_must_avoid()
@@ -1185,6 +1194,11 @@ mod through_the_redetect {
         let path = dir.path().join("redetect_before_refill.db");
         let mut engine = open(&path);
         add_corpus(&mut engine, &corpus(), false);
+        // Synced from intervals.icu, so the clear may let go of what it sends
+        // again.
+        crate::fixture_support::hold_synced_rows_for_intervals(
+            &Connection::open(&path).expect("raw open"),
+        );
         detect(&mut engine);
         let section = engine
             .get_sections_by_type(None)
@@ -1193,11 +1207,26 @@ mod through_the_redetect {
             .max_by_key(|s| s.activity_ids.len())
             .expect("an auto section from 30 overlapping tracks");
         let sid = section.id.clone();
+        // A ride any section's line is cut from stays through a clear, so the
+        // member is one that represents none.
+        let representatives: std::collections::HashSet<String> = Connection::open(&path)
+            .expect("raw open")
+            .prepare(
+                "SELECT representative_activity_id FROM sections
+                  WHERE representative_activity_id IS NOT NULL
+                 UNION SELECT rep_activity_id FROM section_geometry
+                  WHERE rep_activity_id IS NOT NULL",
+            )
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
         let member = section
             .activity_ids
             .iter()
-            .find(|id| section.representative_activity_id.as_ref() != Some(*id))
-            .expect("a member that is not the representative")
+            .find(|id| !representatives.contains(*id))
+            .expect("a member that represents no section")
             .clone();
         engine.exclude_activity_from_section(&sid, &member).unwrap();
 
@@ -1418,6 +1447,12 @@ fn a_clear_keeps_a_linked_file_and_recording_with_their_tracks() {
         [],
     )
     .expect("link the recording");
+    db.execute(
+        "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+         VALUES ('local-ride', 'phone', 'local-ride', 0)",
+        [],
+    )
+    .expect("the phone holds what it recorded");
     db.execute(
         "INSERT INTO ride_originals (activity_id, source, format, raw_len, sha256, body, kept_at)
          VALUES ('src-file-0a1b2c3d4e5f6071', 'file', 'fit', 0, x'00', x'00', 0)",

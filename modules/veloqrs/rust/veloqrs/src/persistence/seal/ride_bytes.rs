@@ -1164,7 +1164,8 @@ fn write_ride(conn: &Connection, ride: &PackedRide) -> Result<(), RowsError> {
         restore_source(conn, key, s)?;
     }
     // A pack from before sources travelled names the link on the track row or
-    // the body only. A link the sources carried is already held.
+    // the body only. A link the sources carried is already held, with its
+    // departure, which linking again would undo.
     let named = ride
         .activity
         .as_ref()
@@ -1172,7 +1173,8 @@ fn write_ride(conn: &Connection, ride: &PackedRide) -> Result<(), RowsError> {
         .or_else(|| {
             let body = ride.body.as_ref()?;
             Some((body.intervals_id.as_deref()?, body.updated_at))
-        });
+        })
+        .filter(|_| !sources_carry_intervals(ride));
     if let Some((id, seen)) = named {
         crate::persistence::ride_sources::link_intervals(conn, key, id, seen.unwrap_or(0))?;
     }
@@ -1180,6 +1182,12 @@ fn write_ride(conn: &Connection, ride: &PackedRide) -> Result<(), RowsError> {
         write_table(conn, key, table)?;
     }
     Ok(())
+}
+
+/// Whether the packed ride carries its intervals.icu holder among its sources,
+/// so the id on its track row or body names nothing the sources do not.
+fn sources_carry_intervals(ride: &PackedRide) -> bool {
+    ride.sources.iter().any(|s| s.kind == INTERVALS)
 }
 
 /// Write a packed source as a holder of `key`, under the account it was packed
@@ -1225,7 +1233,7 @@ fn join_ride(conn: &Connection, ride: &PackedRide, target: &str) -> Result<(), R
     for s in &ride.sources {
         restore_source(conn, target, s)?;
     }
-    if let Some(id) = packed_intervals_id(ride) {
+    if let Some(id) = packed_intervals_id(ride).filter(|_| !sources_carry_intervals(ride)) {
         let account = ride_sources::account_for(conn, INTERVALS)?;
         ride_sources::record(conn, target, INTERVALS, &account, id, 0)?;
     }

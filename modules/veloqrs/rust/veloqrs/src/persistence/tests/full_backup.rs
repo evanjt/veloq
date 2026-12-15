@@ -261,6 +261,22 @@ fn library(path: &Path) -> PersistentEngine {
     engine
 }
 
+/// What a library with no account restores differently, beyond [`ALLOWED`].
+const ALLOWED_WITHOUT_ACCOUNT: &[Allowed] = &[
+    (
+        "wellness",
+        "updated_at",
+        "a library with no account works its fitness series out again from its rides once a \
+         restore has placed them, so each day is stamped when the restore ran",
+    ),
+    (
+        "wellness_computed",
+        "updated_at",
+        "a library with no account works its fitness series out again from its rides once a \
+         restore has placed them, so each day is stamped when the restore ran",
+    ),
+];
+
 /// A library that never signed in: rides imported from files, a recording, and what the athlete set on them.
 fn library_without_account(path: &Path) -> PersistentEngine {
     let mut engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
@@ -290,6 +306,11 @@ fn library_without_account(path: &Path) -> PersistentEngine {
     .unwrap();
     handset(&mut engine, path);
     derive(&mut engine);
+    // The figures a library with no account works out for itself from its
+    // rides, as its metrics pass and its day settle leave them.
+    let now = chrono::Utc::now().timestamp();
+    super::fitness::curves_local::refresh(&engine.db, now).unwrap();
+    super::fitness::fitness_series::refresh(&engine.db, &super::wellness::today_iso()).unwrap();
     engine
 }
 
@@ -1302,8 +1323,6 @@ pub(super) fn shown_numbers(db: &Connection) -> BTreeSet<(String, i64)> {
 /// line goes when its behaviour is fixed, and the test fails until it does.
 pub(super) type Allowed = (&'static str, &'static str, &'static str);
 
-pub(super) const NOT_CARRIED: &str = "a library-wide mirror table travels in no sealed object, and the \
-    import reads no table file of an open export";
 pub(super) const STORED_HERE: &str = "when this device stored the row: a pack carries none, and no \
     reader orders or dates by it";
 pub(super) const DETECTED_HERE: &str = "when and how this library's own detect ran, which a restored \
@@ -1377,9 +1396,6 @@ const ALLOWED: &[Allowed] = &[
     ),
     ("ride_original_extras", "source", EXTRA_KEPT),
     ("ride_original_extras", "kept_at", EXTRA_KEPT),
-    ("calendar_event_bodies", ROWS, NOT_CARRIED),
-    ("curve_bodies", ROWS, NOT_CARRIED),
-    ("pace_history", ROWS, NOT_CARRIED),
     (
         "stream_bodies",
         ROWS,
@@ -1417,13 +1433,6 @@ const ALLOWED: &[Allowed] = &[
     ("remote_spent", ROWS, HANDSET),
     ("link_wakes", ROWS, HANDSET),
     (
-        "activity_curves",
-        "points",
-        "a health ride's heart-rate curve is written at store time, and the owed-figures \
-         pass that rebuilds it on the restored library gives other points from the same \
-         stored streams",
-    ),
-    (
         "recordings",
         ROWS,
         "a recording is placed onto the ride stored from it, and this library's manual \
@@ -1431,27 +1440,11 @@ const ALLOWED: &[Allowed] = &[
     ),
     ("recordings", "fit_path", RECORDING_FILE),
     ("recordings", "created_at", RECORDING_CREATED),
-    ("recordings", "engine_reconciled", RECORDING_RECONCILED),
     (
         "ride_uploads",
         ROWS,
         "a recording's upload is written when the recording is placed, and travels on it",
     ),
-    ("route_groups", ROWS, PHONE_ROUTE),
-    ("route_groups", "activity_ids", PHONE_ROUTE),
-    ("route_groups", "activity_ids_blob", PHONE_ROUTE),
-    ("route_groups", "bounds_max_lat", PHONE_ROUTE),
-    ("route_groups", "bounds_max_lng", PHONE_ROUTE),
-    ("route_groups", "bounds_min_lat", PHONE_ROUTE),
-    ("route_groups", "bounds_min_lng", PHONE_ROUTE),
-    ("route_groups", "representative_id", PHONE_ROUTE),
-    ("route_numbers", ROWS, PHONE_ROUTE),
-    ("route_numbers", "number", PHONE_ROUTE),
-    ("route_line_layer", "generation", PHONE_ROUTE),
-    ("activity_matches", ROWS, PHONE_ROUTE),
-    ("section_activities", "coverage", PHONE_ROUTE),
-    ("sections", "rank_score", PHONE_ROUTE),
-    ("sections", "sport_rank_score", PHONE_ROUTE),
 ];
 
 const RECORDING_FILE: &str = "the file names this handset's documents directory, so a restore \
@@ -1459,11 +1452,6 @@ const RECORDING_FILE: &str = "the file names this handset's documents directory,
     files are compared";
 const RECORDING_CREATED: &str = "a restored recording takes its start time as its created_at, \
     not the time it was saved";
-const PHONE_ROUTE: &str = "a phone ride with a track forms its own route in the library, and the \
-    restore forms none for it, so the routes and their numbers and bounds, the activity matches, \
-    the section coverage and the ranks that count the ride come back different";
-const RECORDING_RECONCILED: &str = "the placement of a restored recording writes it as reconciled \
-    whatever the record carried, so an owed upload's engine row is not reconciled once it lands";
 
 const EXTRA_KEPT: &str = "a file held beside the original travels as its bytes alone, so its \
     source and the time it was kept are the restore's own";
@@ -1716,6 +1704,7 @@ fn a_library_without_an_account_restored_on_a_fresh_engine_gives_back_every_row(
     );
     let allowed: BTreeSet<Difference> = ALLOWED
         .iter()
+        .chain(ALLOWED_WITHOUT_ACCOUNT)
         .map(|(table, column, _)| Difference {
             table: (*table).to_string(),
             column: (*column).to_string(),
@@ -1806,6 +1795,21 @@ fn a_full_backup_restored_on_a_fresh_engine_gives_back_every_table() {
     }
 }
 
+/// Keep the means of every lap of `activity_id`, as the upgrade keeps them for
+/// a ride an earlier build pruned the series of.
+fn keep_means_of_laps(db: &Connection, activity_id: &str) {
+    db.execute(
+        "INSERT OR REPLACE INTO kept_lap_means
+            (activity_id, direction, start_index, end_index, avg_hr, avg_power)
+         SELECT activity_id, direction, start_index, end_index, MAX(avg_hr), MAX(avg_power)
+         FROM section_activities
+         WHERE activity_id = ?1 AND (avg_hr IS NOT NULL OR avg_power IS NOT NULL)
+         GROUP BY activity_id, direction, start_index, end_index",
+        [activity_id],
+    )
+    .unwrap();
+}
+
 /// The per-ride curve figures and the laps' heart rate and power, by what
 /// names them on any library: the ride, and for a lap its direction and
 /// range, not the section the detect numbered it under.
@@ -1848,8 +1852,9 @@ fn ride_figures(db: &Connection) -> (BTreeSet<String>, BTreeSet<String>) {
     (curves, laps)
 }
 
-/// Scenario: the rides of 2024 are summarised and their streams are then
-/// dropped. They back up and restore.
+/// Scenario: the rides of 2024 are summarised and an earlier build pruned
+/// their streams, keeping each lap's means as the upgrade does for such a
+/// ride. They back up and restore.
 ///
 /// Expected behaviour: the restored library holds those rides' curve figures
 /// and their laps' heart rate and power, which no stream can work out again.
@@ -1867,6 +1872,7 @@ fn figures_kept_before_the_streams_went_come_back_after_a_restore() {
     );
 
     for id in ROAD_RIDES {
+        keep_means_of_laps(&source.db, id);
         source.drop_activity_streams(id).unwrap();
         assert!(source.stored_stream_kinds(id).unwrap().is_empty());
     }
@@ -1927,6 +1933,12 @@ const ALLOWED_FROM_RELEASED: &[Allowed] = &[
         "polyline_blob",
         "the line is written again by this build's codec, whose bytes differ and whose points \
          are the same",
+    ),
+    (
+        "section_forced_matches",
+        ROWS,
+        "the released library's forced match names a section it does not hold, so the match has \
+         no line to be placed by and the backup leaves it out",
     ),
 ];
 

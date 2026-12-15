@@ -177,6 +177,7 @@ fn a_derived_table_holding_an_athlete_decision_says_so() {
         names,
         vec![
             "activity_matches",
+            "route_groups",
             "recordings",
             "section_activities",
             "sections"

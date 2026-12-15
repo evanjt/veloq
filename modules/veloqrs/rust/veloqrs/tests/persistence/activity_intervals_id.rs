@@ -225,10 +225,20 @@ fn an_answer_for_a_row_that_is_gone_writes_nothing() {
 }
 
 fn insert_uploaded_recording(conn: &Connection) {
-    conn.execute("INSERT INTO recordings (
+    conn.execute(
+        "INSERT INTO recordings (
         id, fit_path, activity_type, name, start_time, duration_seconds, distance_meters,
-        created_at, upload_status, intervals_activity_id, engine_activity_id
-    ) VALUES ('r1', 'ride.fit', 'Ride', 'Ride', 1, 20, 100, 1, 'uploaded', 'i4242', 'local-recording')", []).unwrap();
+        created_at, engine_activity_id
+    ) VALUES ('r1', 'ride.fit', 'Ride', 'Ride', 1, 20, 100, 1, 'local-recording')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO ride_uploads (activity_id, target, state, upstream_ref, linked)
+         VALUES ('local-recording', 'intervals', 'uploaded', 'i4242', 0)",
+        [],
+    )
+    .unwrap();
 }
 
 fn upload_race() -> (TempDir, PersistentEngine, Connection) {
@@ -421,6 +431,10 @@ mod trackless_provisional {
                 },
             )
             .expect("trackless provisional row");
+        // The athlete syncs with intervals.icu, which holds what it names.
+        crate::fixture_support::hold_synced_rows_for_intervals(
+            &Connection::open(dir.path().join("routes.db")).unwrap(),
+        );
         (dir, engine)
     }
 
@@ -501,9 +515,8 @@ mod trackless_provisional {
         let conn = Connection::open(dir.path().join("routes.db")).unwrap();
         conn.execute(
             "INSERT INTO recordings (id, fit_path, activity_type, name, start_time, \
-             duration_seconds, distance_meters, created_at, upload_status, \
-             intervals_activity_id, engine_activity_id) \
-             VALUES ('r1', '', 'WeightTraining', 'Gym', 1, 3600, 0, 1, 'uploaded', 'i123', ?1)",
+             duration_seconds, distance_meters, created_at, engine_activity_id) \
+             VALUES ('r1', '', 'WeightTraining', 'Gym', 1, 3600, 0, 1, ?1)",
             params![LOCAL],
         )
         .unwrap();
@@ -539,9 +552,8 @@ mod trackless_provisional {
         let conn = Connection::open(dir.path().join("routes.db")).unwrap();
         conn.execute(
             "INSERT INTO recordings (id, fit_path, activity_type, name, start_time, \
-             duration_seconds, distance_meters, created_at, upload_status, \
-             intervals_activity_id, engine_activity_id) \
-             VALUES ('r1', '', 'WeightTraining', 'Gym', 1, 3600, 0, 1, 'uploaded', 'i123', ?1)",
+             duration_seconds, distance_meters, created_at, engine_activity_id) \
+             VALUES ('r1', '', 'WeightTraining', 'Gym', 1, 3600, 0, 1, ?1)",
             params![LOCAL],
         )
         .unwrap();

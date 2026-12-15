@@ -7,7 +7,7 @@
 
 use super::{
     FILE, Holder, INTERVALS, PHONE, account_for, depart, garmin_id_of, holders_of, holds,
-    named_upstream, record, refills_whole_ride,
+    link_intervals, named_upstream, record, refills_whole_ride,
 };
 use crate::persistence::PersistentEngine;
 use crate::persistence::library_sources::{self, FfiSourceKind};
@@ -199,11 +199,12 @@ fn a_synced_link_is_held_under_the_intervals_account() {
     let db = &engine.db;
     library_sources::add(db, FfiSourceKind::Intervals, None, Some("a1"), 10).unwrap();
     db.execute(
-        "INSERT INTO activities (id, intervals_id, sport_type, min_lat, max_lat, min_lng, max_lng)
-         VALUES ('local-up', 'i601', 'Ride', 0, 0, 0, 0)",
+        "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
+         VALUES ('local-up', 'Ride', 0, 0, 0, 0)",
         [],
     )
     .unwrap();
+    assert!(link_intervals(db, "local-up", "i601", 20).unwrap());
 
     assert_eq!(
         connected(db, "local-up")

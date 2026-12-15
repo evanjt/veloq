@@ -758,16 +758,17 @@ fn the_efficiency_trend_is_taken_in_the_latest_direction() {
     assert!(trend.points.iter().all(|p| p.pace_secs_per_km == 200.0));
 }
 
-/// Scenario: five weekly efforts at a constant 150 bpm over one 1 km
-/// section, run at 340, 330, 320, 310 and 300 seconds per km.
+/// Scenario: eight weekly efforts over one 1 km section, all at 300 seconds,
+/// their heart rate one beat lower each week, read from the stored laps.
+/// Eight is the fewest a direction is called from.
 ///
-/// Expected behaviour: the trend is improving and `hr_change_bpm` is the
-/// ratio's movement restated at the mean pace, while every point still
-/// carries the unchanged heart rate. The figure is modelled, not measured.
+/// Expected behaviour: the trend is improving by the seven beats the fit
+/// gives over the window, while every point carries its measured heart rate.
+/// The same laps with the heart rate rising read as worsening.
 #[test]
-fn constant_heart_rate_with_faster_pace_moves_the_modelled_change_only() {
+fn a_falling_heart_rate_at_one_pace_reads_from_the_laps_as_improving() {
     let engine = engine_with(
-        (0..5)
+        (0..8)
             .map(|i| ActivityMetrics {
                 date: 1_700_000_000 + i as i64 * 7 * 86_400,
                 ..metric(&format!("e{i}"), "Run", None)
@@ -788,7 +789,8 @@ fn constant_heart_rate_with_faster_pace_moves_the_modelled_change_only() {
             [],
         )
         .unwrap();
-    for (i, lap_time) in [340.0, 330.0, 320.0, 310.0, 300.0].iter().enumerate() {
+    let measured: Vec<f64> = (0..8).map(|i| 150.0 - f64::from(i)).collect();
+    for (i, avg_hr) in measured.iter().enumerate() {
         let id = format!("e{i}");
         engine
             .db
@@ -804,34 +806,32 @@ fn constant_heart_rate_with_faster_pace_moves_the_modelled_change_only() {
                 "INSERT INTO section_activities (section_id, activity_id, direction,
                     start_index, end_index, distance_meters, lap_time, lap_pace,
                     avg_hr, coverage)
-                 VALUES ('s1', ?1, 'same', 0, 10, 1000.0, ?2, 1000.0 / ?2, 150.0, 1.0)",
-                rusqlite::params![id, lap_time],
+                 VALUES ('s1', ?1, 'same', 0, 10, 1000.0, 300.0, 1000.0 / 300.0, ?2, 1.0)",
+                rusqlite::params![id, avg_hr],
             )
             .unwrap();
     }
 
     let trend =
         super::pooled::section_efficiency_trend(&engine.db, "s1", "Run", "Hill", 1000.0, i64::MIN)
-            .expect("five efforts make a trend");
+            .expect("eight efforts make a trend");
 
-    assert!(trend.points.iter().all(|p| p.avg_hr == 150.0));
+    let read: Vec<f64> = trend.points.iter().map(|p| p.avg_hr).collect();
+    assert_eq!(read, measured);
     assert_eq!(trend.direction, crate::EfficiencyDirection::Improving);
     assert!(
-        (trend.hr_change_bpm - -18.75).abs() < 0.01,
-        "hr_change_bpm {} is slope * days / mean pace",
+        (trend.hr_change_bpm - -7.0).abs() < 0.01,
+        "hr_change_bpm {} is the fitted slope over the window",
         trend.hr_change_bpm
     );
 
     engine
         .db
-        .execute(
-            "UPDATE section_activities SET lap_time = 640.0 - lap_time",
-            [],
-        )
+        .execute("UPDATE section_activities SET avg_hr = 293.0 - avg_hr", [])
         .unwrap();
     let worsening =
         super::pooled::section_efficiency_trend(&engine.db, "s1", "Run", "Hill", 1000.0, i64::MIN)
-            .expect("five efforts make a trend");
+            .expect("eight efforts make a trend");
     assert_eq!(worsening.direction, crate::EfficiencyDirection::Worsening);
 }
 

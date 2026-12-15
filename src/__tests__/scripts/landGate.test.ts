@@ -440,6 +440,62 @@ describe('canary guards lane', () => {
 });
 
 /**
+ * Scenario: the canary's engine lane ran the library tests and then the migration tests inside one
+ * timed function with errexit off, so only the migration run's status counted, and the other test
+ * binaries never ran at all.
+ * Expected behaviour: a failing engine test fails the canary with `--- gate: rust-tests failed`
+ * however the migration run ends, and the lane runs every test binary, not the library alone.
+ */
+describe('canary engine test lane', () => {
+  function fixtureWithCargo(): { root: string; calls: string } {
+    const { root } = fixture();
+    const calls = join(root, 'cargo-calls.txt');
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    cpSync(join(ROOT, 'scripts/gate-lane-time.sh'), join(root, 'scripts/gate-lane-time.sh'));
+    write(root, 'scripts/gate-lane-summary.mjs', '');
+    write(root, 'scripts/run-guards.mjs', '');
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+    mkdirSync(join(root, 'modules/veloqrs/rust'), { recursive: true });
+    // A cargo whose migration run passes and whose every other test run fails, as a head with one
+    // failing engine test and a sound migration set does.
+    write(
+      root,
+      'bin/cargo',
+      `#!/bin/sh\necho "$*" >> ${calls}\ncase " $* " in *" --test migration "*) exit 0 ;; *" nextest "*) exit 1 ;; esac\nexit 0\n`
+    );
+    chmodSync(join(root, 'bin/cargo'), 0o755);
+    return { root, calls };
+  }
+
+  function canary(root: string) {
+    return spawnSync('sh', ['scripts/land-gate.sh', '--canary'], {
+      cwd: root,
+      env: { ...gitFreeEnv(), PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}` },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+  }
+
+  it('fails the canary when an engine test fails and the migration tests pass', () => {
+    const { root } = fixtureWithCargo();
+    const result = canary(root);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}${result.stderr}`).toContain('--- gate: rust-tests failed');
+  });
+
+  it('runs every engine test binary, not the library alone', () => {
+    const { root, calls } = fixtureWithCargo();
+    canary(root);
+    const runs = readFileSync(calls, 'utf8')
+      .trim()
+      .split('\n')
+      .filter((line) => line.startsWith('nextest run -p veloqrs'));
+    expect(runs.some((line) => !/ --lib\b| --test /.test(line))).toBe(true);
+  });
+});
+
+/**
  * Scenario: a tracematch pin move that lands through the lander is judged by neither bitwise golden,
  * since only the hand landing runs them.
  * Expected behaviour: the canary lists a `goldens` lane that runs both goldens when the pin differs

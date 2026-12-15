@@ -793,12 +793,7 @@ fn a_census_removal_keeps_a_ride_whose_versions_could_not_be_stored() {
         1,
     )
     .unwrap();
-    engine
-        .db
-        .execute(
-            "UPDATE activities SET intervals_id = 'i1' WHERE id = 'a1'",
-            [],
-        )
+    crate::persistence::ride_sources::link_intervals(&engine.db, "a1", "i1", 0)
         .expect("a synced ride");
     engine
         .db

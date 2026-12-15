@@ -141,10 +141,14 @@ fn pass(tracks: &BTreeMap<String, Vec<GpsPoint>>, answer: &BTreeSet<String>) {
 /// left with the cutover still owed. Returns the rides' tracks.
 fn seed(path: &Path) -> BTreeMap<String, Vec<GpsPoint>> {
     let conn = Connection::open(path).expect("open fixture database");
-    // Demo rides are never owed an elevation fetch, so the fixture's ids are
-    // renamed to the shape an upstream ride has.
-    conn.execute_batch(&FIXTURE.replace("demo-", "ride-"))
-        .expect("replay fixture");
+    // Demo rides are never owed an elevation fetch, so the fixture becomes the
+    // library of an intervals.icu athlete: its ids take the shape an upstream
+    // ride has, and the upgrade holds each for the athlete's account.
+    let fixture = FIXTURE.replace("demo-", "i").replace(
+        "'__athlete_id','demo'",
+        &format!("'__athlete_id','{ATHLETE}'"),
+    );
+    conn.execute_batch(&fixture).expect("replay fixture");
     drop(conn);
     open(path);
     let ids = ride_ids(path);
