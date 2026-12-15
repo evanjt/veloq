@@ -446,8 +446,9 @@ impl PersistentEngine {
     ///
     /// Scoped by the holder, and each scope is a library wiped if it is
     /// dropped. Only a ride with a live, connected intervals.icu holder under
-    /// the signed-in account is read, so a ride the server never named, a ride
-    /// held under another account and a demo row (which has no holder) are out.
+    /// the signed-in account is read, so a ride the server never named and a
+    /// ride held under another account are out. A demo row is out by its key,
+    /// since the ingest gives it a holder named by that key.
     /// A row dated after `newest` is one the census could not have named. And
     /// the comparison is against the id the holder carries, never against the
     /// key, or a row the device minted would read as deleted the moment it was

@@ -17,8 +17,8 @@ fn push_open_preserves_foreground_lease_upload_and_indicator_version() {
     let conn = Connection::open(path).unwrap();
     conn.execute(
         "INSERT INTO recordings (id, fit_path, activity_type, name, start_time, \
-         duration_seconds, distance_meters, created_at, upload_status) \
-         VALUES ('r1', 'ride.fit', 'Ride', 'Ride', 1, 20, 100, 1, 'uploading')",
+         duration_seconds, distance_meters, created_at) \
+         VALUES ('r1', 'ride.fit', 'Ride', 'Ride', 1, 20, 100, 1)",
         [],
     )
     .unwrap();

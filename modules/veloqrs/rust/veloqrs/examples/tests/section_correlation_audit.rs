@@ -44,7 +44,7 @@ fn a_well_formed_panel_has_no_violations() {
     let panel = panel(vec![
         FfiCorrelation::Mover {
             r: 0.6,
-            n: 10,
+            n: FLOOR,
             low: 0.1,
             high: 0.9,
         },

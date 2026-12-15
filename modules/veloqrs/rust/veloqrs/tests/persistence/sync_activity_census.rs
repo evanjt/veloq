@@ -33,6 +33,7 @@ fn engine_with(dir: &TempDir, ids: &[&str]) -> PersistentEngine {
             .add_activity((*id).to_string(), track(i as f64 * 0.0001), "Ride".into())
             .expect("store");
     }
+    crate::fixture_support::hold_synced_rows_for_intervals(&conn(dir));
     engine
 }
 
@@ -476,6 +477,25 @@ fn store_trackless(dir: &TempDir, id: &str, sport: &str, date: &str) {
         params![id, date],
     )
     .expect("store body");
+    hold_trackless_for_intervals(dir);
+}
+
+/// Hold every trackless row a sync would have stored for intervals.icu, as the
+/// page write does through the ride door. A key the device minted, imported or
+/// seeded for the demo was never named by the server and gets no holder.
+fn hold_trackless_for_intervals(dir: &TempDir) {
+    conn(dir)
+        .execute(
+            "INSERT OR IGNORE INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+             SELECT k.id, 'intervals', k.id, 0
+             FROM (SELECT activity_id AS id FROM activity_metrics
+                   UNION SELECT activity_id FROM activity_bodies) k
+             WHERE k.id NOT LIKE 'local-%' AND k.id NOT LIKE 'src-%' AND k.id NOT LIKE 'demo-%'
+               AND NOT EXISTS (SELECT 1 FROM ride_sources s
+                               WHERE s.activity_id = k.id AND s.kind = 'intervals')",
+            [],
+        )
+        .expect("hold the trackless rows for intervals.icu");
 }
 
 fn keyed_rows(dir: &TempDir, id: &str) -> i64 {
@@ -561,6 +581,7 @@ fn a_trackless_body_with_no_metrics_is_a_candidate() {
             [],
         )
         .expect("store body");
+    hold_trackless_for_intervals(&dir);
 
     let removed = engine.reconcile_against_census(&census(&["kept"]), "9999-12-31");
 
