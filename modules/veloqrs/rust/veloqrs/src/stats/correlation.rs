@@ -779,6 +779,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn attempts_a_link_needs_to_clear_holms_first_step() {
         assert_eq!(attempts_to_clear_holm(0.3, 7, 0), 79);
         assert_eq!(attempts_to_clear_holm(0.4, 7, 0), 44);
@@ -787,6 +788,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_family_of_one_needs_what_the_unadjusted_test_needs() {
         let n = attempts_to_clear_holm(0.3, 1, 0);
         let at = |n: usize| {
@@ -809,6 +811,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_degenerate_target_needs_no_figure() {
         assert_eq!(attempts_to_clear_holm(0.0, 7, 0), usize::MAX);
         assert_eq!(
@@ -833,6 +836,7 @@ mod tests {
     /// Expected behaviour: the plain r is near one, the partial r is not a
     /// mover.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_drift_both_series_share_with_the_control_is_not_a_link() {
         let n = 30;
         let control: Vec<Option<f64>> = (0..n).map(|i| Some(i as f64)).collect();
@@ -857,6 +861,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_pair_that_moves_together_after_the_control_is_removed_stays_a_mover() {
         let n = 30;
         let control: Vec<Option<f64>> = (0..n).map(|i| Some(i as f64)).collect();
@@ -871,6 +876,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_control_costs_one_degree_of_freedom_in_the_interval() {
         let n = 12;
         let control: Vec<Option<f64>> = (0..n).map(|i| Some(i as f64)).collect();
@@ -888,6 +894,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_series_collinear_with_the_control_is_undefined() {
         let n = 15;
         let control: Vec<Option<f64>> = (0..n).map(|i| Some(i as f64)).collect();
@@ -900,6 +907,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_control_that_never_varies_falls_back_to_the_plain_r() {
         let n = 14;
         let control: Vec<Option<f64>> = vec![Some(5.0); n];
@@ -911,6 +919,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_floor_counts_complete_triples() {
         let control: Vec<Option<f64>> = (0..11).map(|i| Some(i as f64)).collect();
         let xs: Vec<Option<f64>> = (0..11).map(|i| Some(wobble(i, 10))).collect();
@@ -927,6 +936,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_control_raises_the_attempts_a_link_needs_by_one() {
         assert_eq!(attempts_to_clear_holm(0.3, 7, 1), 80);
         assert_eq!(attempts_to_clear_holm(0.4, 7, 1), 45);

@@ -525,10 +525,25 @@ pub(crate) mod pooled {
     use rusqlite::{Connection, Result};
 
     use super::{FfiPlannedEvent, SportSettings, planned_event};
+    use crate::persistence::library::capabilities::FfiDataKind;
+
+    /// Whether the stored plan is offered. A library whose calendar source was
+    /// removed keeps its events so connecting the source again shows them
+    /// without a fetch, but no source updates them while it is removed, so
+    /// they are not offered.
+    fn offers_stored_plan(conn: &Connection) -> Result<bool> {
+        Ok(!crate::persistence::library_sources::supplier_removed(
+            conn,
+            FfiDataKind::Calendar,
+        )?)
+    }
 
     /// The first and last local day a stored event falls on, `None` when no
-    /// event is stored.
+    /// event is stored or the stored plan is not offered.
     pub(crate) fn stored_span(conn: &Connection) -> Result<Option<(String, String)>> {
+        if !offers_stored_plan(conn)? {
+            return Ok(None);
+        }
         let (oldest, newest): (Option<i64>, Option<i64>) = conn.query_row(
             "SELECT MIN(date), MAX(date) FROM calendar_event_bodies",
             [],
@@ -543,12 +558,16 @@ pub(crate) mod pooled {
     }
 
     /// The calendar events stored over an inclusive window, oldest first. A
-    /// body that does not parse, or has no id or day, is skipped.
+    /// body that does not parse, or has no id or day, is skipped. None while
+    /// the stored plan is not offered.
     pub(crate) fn planned_events(
         conn: &Connection,
         oldest_ts: i64,
         newest_ts: i64,
     ) -> Result<Vec<FfiPlannedEvent>> {
+        if !offers_stored_plan(conn)? {
+            return Ok(Vec::new());
+        }
         let bodies =
             crate::persistence::bodies::pooled::calendar_event_bodies(conn, oldest_ts, newest_ts)?;
         let settings = SportSettings::read(conn);
@@ -582,6 +601,7 @@ mod tests {
 
     use super::*;
     use crate::persistence::PersistentEngine;
+    use crate::persistence::library_sources::{self, FfiSourceKind, FfiSourceScheme};
 
     const DAY: i64 = 1_767_312_000;
 
@@ -1144,6 +1164,78 @@ mod tests {
             .unwrap()
             .id,
             42.0
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn planned_events_read_empty_once_the_intervals_source_is_removed() {
+        let (_dir, mut engine, reader) = engine_and_reader();
+        store(&mut engine, &day_events());
+        library_sources::add(
+            &engine.db,
+            FfiSourceKind::Intervals,
+            Some(FfiSourceScheme::ApiKey),
+            Some("i4242"),
+            DAY,
+        )
+        .unwrap();
+        library_sources::remove_source(&engine.db, FfiSourceKind::Intervals, DAY + 60).unwrap();
+
+        assert!(
+            pooled::planned_events(&reader, DAY, DAY + 86_399)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn planned_events_return_once_the_removed_intervals_source_is_connected_again() {
+        let (_dir, mut engine, reader) = engine_and_reader();
+        store(&mut engine, &day_events());
+        library_sources::add(
+            &engine.db,
+            FfiSourceKind::Intervals,
+            Some(FfiSourceScheme::ApiKey),
+            Some("i4242"),
+            DAY,
+        )
+        .unwrap();
+        library_sources::remove_source(&engine.db, FfiSourceKind::Intervals, DAY + 60).unwrap();
+        library_sources::add(
+            &engine.db,
+            FfiSourceKind::Intervals,
+            Some(FfiSourceScheme::ApiKey),
+            Some("i4242"),
+            DAY + 120,
+        )
+        .unwrap();
+
+        let events = pooled::planned_events(&reader, DAY, DAY + 86_399).unwrap();
+        assert_eq!(events.len(), 3);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn planned_events_read_empty_beside_a_files_library_once_the_intervals_source_is_removed() {
+        let (_dir, mut engine, reader) = engine_and_reader();
+        store(&mut engine, &day_events());
+        library_sources::add(&engine.db, FfiSourceKind::Files, None, None, DAY).unwrap();
+        library_sources::add(
+            &engine.db,
+            FfiSourceKind::Intervals,
+            Some(FfiSourceScheme::ApiKey),
+            Some("i4242"),
+            DAY,
+        )
+        .unwrap();
+        library_sources::remove_source(&engine.db, FfiSourceKind::Intervals, DAY + 60).unwrap();
+
+        assert!(
+            pooled::planned_events(&reader, DAY, DAY + 86_399)
+                .unwrap()
+                .is_empty()
         );
     }
 

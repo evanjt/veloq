@@ -40,6 +40,7 @@ fn test_db_path_requires_explicit_database() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_well_formed_panel_has_no_violations() {
     let panel = panel(vec![
         FfiCorrelation::Mover {

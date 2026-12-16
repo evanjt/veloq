@@ -14,7 +14,6 @@
     "evidence_cache_dirty_clusters": "cache state read by tests",
     "exercises_usually_next": "called only from tests, benches or examples",
     "export_privacy_preview": "called only from tests, benches or examples",
-    "export_strength_workout_fit": "writes a saved workout as a FIT workout file; no app caller until the workout file is offered for download",
     "find_superseded_auto_sections": "called only from tests, benches or examples",
     "for_each_track": "called only from tests, benches or examples",
     "get_activities_needing_time_streams": "called only from tests, benches or examples",

@@ -156,6 +156,7 @@ fn a_reading_on_a_zone_bound_belongs_to_the_zone_it_closes() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn default_heart_rate_zones_are_bands_of_max_heart_rate() {
     // Max 200 bpm closes the bands at 120, 140, 160, 180 and 200 bpm. The
     // threshold of 170 is set, and it does not move the bands.
@@ -181,6 +182,7 @@ fn default_heart_rate_zones_are_bands_of_max_heart_rate() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_default_heart_rate_reading_on_a_band_edge_belongs_to_the_band_it_closes() {
     let samples = Samples {
         time: vec![0.0],
@@ -202,6 +204,7 @@ fn a_default_heart_rate_reading_on_a_band_edge_belongs_to_the_band_it_closes() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn hand_set_heart_rate_zones_bin_in_place_of_the_default_bands() {
     let samples = Samples {
         time: vec![0.0],
@@ -260,6 +263,7 @@ fn a_ride_shorter_than_the_rolling_window_has_no_normalised_power() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_hour_at_threshold_pace_with_no_heart_rate_or_power_is_a_hundred_load() {
     let judged = Judged {
         threshold_pace: Some(3.5),

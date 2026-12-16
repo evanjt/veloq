@@ -30,7 +30,7 @@ impl Relay for ToEngine {
     fn exchange(&mut self, _room: &str, offer: &str, _wait: Duration) -> Result<String, Error> {
         accept_offer_with(offer, Arc::new(EngineGate), || {
             let cert = certificate().map_err(Refusal::Engine)?;
-            Ok((cert, IpAddr::from([127, 0, 0, 1]), None))
+            Ok((cert, vec![IpAddr::from([127, 0, 0, 1])], None))
         })
         .map_err(|refusal| Error::Setup(format!("{refusal:?}")))
     }
@@ -129,7 +129,7 @@ fn a_client_paired_for_import_sends_two_rides_resumes_a_dropped_send_and_exports
     );
     set_in_front(true);
     let settings = Settings {
-        bind: IpAddr::from([127, 0, 0, 1]),
+        addresses: || vec![IpAddr::from([127, 0, 0, 1])],
         stun: None,
         wait: WAIT,
         name: "Transfer test".into(),
@@ -272,7 +272,7 @@ fn paired_client_holding(
     );
     set_in_front(true);
     let settings = Settings {
-        bind: IpAddr::from([127, 0, 0, 1]),
+        addresses: || vec![IpAddr::from([127, 0, 0, 1])],
         stun: None,
         wait: WAIT,
         name: "Transfer test".into(),
@@ -516,7 +516,7 @@ fn a_client_pairs_by_a_typed_code_and_reads() {
     );
     set_in_front(true);
     let settings = Settings {
-        bind: IpAddr::from([127, 0, 0, 1]),
+        addresses: || vec![IpAddr::from([127, 0, 0, 1])],
         stun: None,
         wait: WAIT,
         name: "Code test".into(),
@@ -549,6 +549,7 @@ fn a_client_pairs_by_a_typed_code_and_reads() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_client_pairing_by_code_holds_the_import_right_it_asked() {
     let _serial = crate::test_globals::serial_global_state();
     let dir = tempfile::TempDir::new().unwrap();
@@ -560,7 +561,7 @@ fn a_client_pairing_by_code_holds_the_import_right_it_asked() {
     );
     set_in_front(true);
     let settings = Settings {
-        bind: IpAddr::from([127, 0, 0, 1]),
+        addresses: || vec![IpAddr::from([127, 0, 0, 1])],
         stun: None,
         wait: WAIT,
         name: "Code test".into(),
@@ -774,6 +775,7 @@ impl Connector for NeverConnects {
 /// Expected behaviour: it is refused naming `veloq call`, before the command
 /// connects.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_get_command_refuses_a_write_before_anything_is_sent() {
     let refused = veloq_cli::commands::get(
         &mut Driver::new(NeverConnects, quick()),
@@ -831,6 +833,7 @@ fn renamed_by_call(
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_call_command_writes_when_the_right_is_held() {
     let (answer, name) = renamed_by_call(&["edit"], &["read", "edit"]);
     assert_eq!(
@@ -841,6 +844,7 @@ fn the_call_command_writes_when_the_right_is_held() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_call_command_names_the_missing_right_and_where_to_grant_it() {
     let (answer, name) = renamed_by_call(&["import"], &["read", "import"]);
     let refused = answer.expect_err("edit is not held");

@@ -10,6 +10,8 @@
 //! Clients in other languages repeat the derivations and check them against
 //! `examples/link/vectors.json`, which the engine writes from this crate.
 
+#[cfg(feature = "sockets")]
+pub mod addresses;
 pub mod digest;
 pub mod discovery;
 pub mod endpoints;
@@ -27,6 +29,8 @@ pub mod client;
 pub mod driver;
 #[cfg(feature = "relay")]
 pub mod relay;
+#[cfg(feature = "sockets")]
+pub mod sockets;
 #[cfg(feature = "client")]
 pub mod transfer;
 

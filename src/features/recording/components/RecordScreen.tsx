@@ -179,7 +179,8 @@ function RecordScreenContent() {
   // Today's planned workouts. The stored day is read in the initialiser above,
   // so the first paint has it; this asks Rust to refresh the day. The refresh
   // stores a `calendar` body and announces that alone, and a full sync rewrites
-  // the calendar and settles on `activities`, so both re-read.
+  // the calendar and settles on `activities`, so both re-read. A source connected
+  // or removed announces `settings`, which changes whether the stored plan is offered.
   useEffect(() => {
     const today = formatLocalDate(new Date());
     const engine = getEngine();
@@ -190,10 +191,12 @@ function RecordScreenContent() {
       reread();
     });
     const offActivities = engine.subscribe('activities', reread);
+    const offSettings = engine.subscribe('settings', reread);
     refreshPlannedWorkouts(today, today);
     return () => {
       offCalendar();
       offActivities();
+      offSettings();
     };
   }, []);
 

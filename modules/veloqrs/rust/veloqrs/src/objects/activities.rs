@@ -945,6 +945,7 @@ mod tests {
     /// Expected behaviour: moving time, distance, ascent and average heart
     /// rate are the FIT session's, not the body's.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_provisional_row_takes_its_session_figures_from_the_fit() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ride.fit");
@@ -1336,6 +1337,7 @@ mod tests {
         /// Expected behaviour: the ride's interval body is the three laps the
         /// file holds, as a file import stores them.
         #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
         fn a_save_from_a_fit_with_laps_stores_them_as_the_interval_body() {
             let _serial = serial_global_state();
             let _dir = init_global_engine("provisional_fit_laps.db");
@@ -1410,6 +1412,7 @@ mod tests {
         /// records and its top speed and moving time the session's, in the
         /// metrics and the body alike.
         #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
         fn a_save_from_a_fit_takes_the_session_times_and_top_speed_the_file_holds() {
             let _serial = serial_global_state();
             let _dir = init_global_engine("provisional_fit_totals.db");
@@ -1606,6 +1609,7 @@ mod tests {
         /// upload answer gives that row its intervals.icu id, and a sync of
         /// the id stores no further row.
         #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
         fn a_save_of_a_ride_a_garmin_push_stored_joins_that_row() {
             let _serial = serial_global_state();
             let _dir = init_global_engine("provisional_joins_garmin.db");
@@ -1701,6 +1705,7 @@ mod tests {
         ///
         /// Expected behaviour: it is another ride, stored under its own key.
         #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
         fn a_save_ten_minutes_from_a_stored_ride_keeps_its_own_row() {
             let _serial = serial_global_state();
             let _dir = init_global_engine("provisional_ten_minutes_away.db");

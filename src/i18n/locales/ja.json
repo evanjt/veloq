@@ -946,7 +946,10 @@
     "saveToDevice": "端末に保存",
     "shareFailedTitle": "共有できませんでした",
     "shareFailed": "共有メニューを開けませんでした。もう一度お試しください。",
-    "shareUnavailable": "このデバイスではファイルを共有できません。"
+    "shareUnavailable": "このデバイスではファイルを共有できません。",
+    "json": "JSONをエクスポート",
+    "csv": "CSVをエクスポート",
+    "strengthError": "筋力トレーニングのエクスポートに失敗しました。"
   },
   "feed": {
     "remote": {
@@ -3125,7 +3128,14 @@
       "clear": "器具を消去",
       "clearTitle": "器具を消去しますか？",
       "clearMessage": "バー、プレート、固定ウェイトがすべて削除されます。",
-      "notSaved": "保存できませんでした。各プレートの重量と、同じ種類の固定ウェイトの重量は1回だけ登録してください。"
+      "notSaved": "保存できませんでした。各プレートの重量と、同じ種類の固定ウェイトの重量は1回だけ登録してください。",
+      "share": "器具の設定を共有",
+      "import": "器具の設定を読み込む",
+      "importTitle": "現在の器具の設定をこの内容に置き換えますか？",
+      "importConfirm": "置き換える",
+      "importEmpty": "ファイルに器具が含まれていません。",
+      "importFailed": "器具の設定を読み込めませんでした",
+      "importUnreadable": "ファイルを読み取れませんでした。"
     },
     "bestSet": "ベストセット",
     "bestVolume": "最高ボリューム",
@@ -3271,6 +3281,10 @@
       "savedWorkouts": "保存したワークアウトを開始",
       "removedWorkouts": "削除したワークアウト",
       "restoreWorkout": "復元",
+      "shareWorkout": "{{name}}を共有",
+      "shareWorkoutFit": "ワークアウトファイル（FIT）",
+      "shareWorkoutJson": "JSON",
+      "shareRefused": "このワークアウトをファイルに書き出せませんでした。セットが1つ以上必要で、すべての重量がファイルに収まる必要があります。",
       "noHistory": "記録または同期したセッションがここに表示され、そこから開始できます。",
       "workoutSummary": "{{exercises}}種目、{{sets}}セット",
       "startFrom": "{{name}}から開始",
@@ -4982,6 +4996,11 @@
         "palette": "設定: {{name}} ({{place}})",
         "on": "オン",
         "off": "オフ"
+      },
+      "equipment": {
+        "importFile": "ファイルから読み込む",
+        "invalidCount": "個数は整数で入力してください。",
+        "leaveUnsaved": "器具の変更を保存せずに移動しますか？"
       }
     },
     "compare": {
@@ -5475,7 +5494,10 @@
       "exerciseCount_other": "{{count}}種目",
       "setCount_one": "{{count}}セット",
       "setCount_other": "{{count}}セット",
-      "bodyHint": "図から筋肉を選ぶ"
+      "bodyHint": "図から筋肉を選ぶ",
+      "downloadFit": "FIT をダウンロード",
+      "downloadJson": "JSON をダウンロード",
+      "import": "読み込む"
     },
     "live": {
       "heading": "ライブセッション",
@@ -5582,7 +5604,40 @@
       "openAdded_other": "追加された{{count}}件のライドを開く",
       "noRoom": "このインポートに必要な空き容量がスマートフォンにありません（空き{{free}} MB）。スマートフォンの容量を空けてから、もう一度送信してください。",
       "walked_one": "ここまでに{{count}}ファイルを読み取り済み",
-      "walked_other": "ここまでに{{count}}ファイルを読み取り済み"
+      "walked_other": "ここまでに{{count}}ファイルを読み取り済み",
+      "strengthApart": "筋トレファイルは単独で読み込みます。1つだけ選んでください。",
+      "strength": {
+        "title": "筋トレセッション",
+        "as": "読み込み方法",
+        "asWorkout": "保存ワークアウト",
+        "asFinished": "実施済みセッション",
+        "workoutDetail": "開始の元になるワークアウトです。アップロードはしません。",
+        "uploads": "intervals.icu にアップロードされます。",
+        "keptNoSource": "アップロード先がないため、スマートフォンに残ります。",
+        "keptNoScope": "Veloq にアップロード権限がないため、スマートフォンに残ります。",
+        "keptAutoOff": "自動アップロードがオフのため、スマートフォンに残ります。",
+        "start": "開始日時",
+        "minutes": "時間（分）",
+        "saved": "ワークアウトとして保存しました。",
+        "imported": "実施済みセッションとして読み込みました。",
+        "open": "開く",
+        "close": "閉じる",
+        "alreadyHeld": "このセッションはすでにライブラリにあります。",
+        "missingStart": "セッションの開始日時を入力してください。",
+        "missingLength": "セッションの時間を入力してください。",
+        "futureStart": "開始日時が未来です。",
+        "tooLarge": "筋トレファイルは 128 KB までです。",
+        "unreadable": "ファイルを読み込めませんでした。",
+        "unknownFormat": "スマートフォンが対応していない形式です。",
+        "newerVersion": "新しいバージョンの Veloq で作成されたファイルです。スマートフォンの Veloq を更新してください。",
+        "missingColumn": "{{row}} 行目に {{column}} がありません。",
+        "outOfRange": "{{row}} 行目の {{column}} が範囲外です。",
+        "unknownExercise": "{{row}} 行目の種目が不明です。",
+        "noSets": "ファイルにセットがありません。",
+        "unmatched": "「{{name}}」に一致する種目がありません。スマートフォンで読み込んで種目を選んでください。",
+        "multiWeek": "複数週のプログラムは1つのワークアウトとして読み込めません。",
+        "planNotDone": "プランには実施した内容がないため、実施済みセッションにはできません。"
+      }
     },
     "export": {
       "title": "ライブラリをエクスポート",
@@ -7811,7 +7866,7 @@
     "healthBackupAccept": "許可",
     "add": "{{name}} を追加",
     "wellnessTitle": "Apple ヘルスケアのウェルネス",
-    "wellnessDescription": "安静時心拍数、HRV、睡眠をウェルネスの日に読み込みます。",
+    "wellnessDescription": "安静時心拍数、HRV、睡眠、体重をウェルネスの日に読み込みます。",
     "wellnessOrder": {
       "title": "ウェルネスの順序",
       "rule": "同じ日に2つのコネクターが同じ値を返した場合、上にあるほうが優先されます。",

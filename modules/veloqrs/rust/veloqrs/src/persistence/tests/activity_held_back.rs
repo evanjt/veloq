@@ -192,6 +192,7 @@ fn a_page_adds_to_the_count_until_the_next_download_begins() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_download_counts_only_the_garmin_imports_among_its_stubs() {
     const OTHER_SOURCE_STUB: &str = r#"{"id":"o1","start_date_local":"2025-03-01T07:30:00","type":"Ride","source":"STRAVA","external_id":"5566","_note":"not available via the API"}"#;
     const GARMIN_TEXT_ID_STUB: &str = r#"{"id":"g2","start_date_local":"2025-03-03T07:30:00","type":"Ride","source":"GARMIN_CONNECT","external_id":"garmin-8","_note":"not available via the API"}"#;

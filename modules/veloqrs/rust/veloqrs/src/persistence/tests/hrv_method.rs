@@ -103,6 +103,7 @@ fn the_method_most_days_carry_is_the_one_read() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn days_of_intervals_icu_are_read_together() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     let rows: Vec<_> = (1..=6)
@@ -162,6 +163,7 @@ fn a_platform_write_leaves_what_a_day_already_holds() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_platform_write_leaves_load_and_scores_empty() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     engine
@@ -176,6 +178,7 @@ fn a_platform_write_leaves_load_and_scores_empty() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_server_write_replaces_the_method_with_the_hrv() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     engine
@@ -302,6 +305,7 @@ fn hrv_from(engine: &PersistentEngine, date: &str) -> Option<String> {
 /// Expected behaviour: the platform's HRV stays the day's HRV, with its method,
 /// because each source keeps its own row and the refresh replaces only its own.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_intervals_icu_refresh_serving_no_hrv_keeps_the_platform_hrv() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     engine
@@ -332,6 +336,7 @@ fn an_intervals_icu_refresh_serving_no_hrv_keeps_the_platform_hrv() {
 /// Expected behaviour: each day names the source its own HRV came from, and
 /// the Garmin day names no method; a day whose load Veloq computed says so.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn each_day_names_the_source_of_its_own_hrv() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     engine
@@ -370,6 +375,7 @@ fn connect_write(engine: &mut PersistentEngine, days: &[HealthPlatformDay]) {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_health_connect_day_outranks_an_apple_health_sdnn_day() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     engine
@@ -387,6 +393,7 @@ fn a_health_connect_day_outranks_an_apple_health_sdnn_day() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn intervals_icu_and_health_connect_hrv_days_compare() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     engine

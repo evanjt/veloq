@@ -980,9 +980,11 @@ fn the_write_table_is_exactly_these_methods() {
             "settings.setThreshold",
             "settings.setZones",
             "strength.saveWorkout",
+            "strength.importSession",
             "strength.renameWorkout",
             "strength.deleteWorkout",
             "strength.restoreWorkout",
+            "strength.setEquipment",
             "strength.liveEdit",
             "strength.correctSets",
             "strength.revertSets",
@@ -1154,13 +1156,18 @@ fn sample_params(method: &str) -> &'static str {
         "strength.groups" => r#"{"nowWallSeconds":1737050000}"#,
         "strength.workouts" | "strength.exercises" => "{}",
         "strength.workout" => r#"{"id":"saved-1"}"#,
+        "export.strengthWorkout" => r#"{"id":"saved-1","form":"json"}"#,
         "strength.saveWorkout" => {
             r#"{"name":"Push","exercises":[{"category":7,"sets":[{"reps":8,"weight":20.0}]}],"groups":[]}"#
         }
         "strength.renameWorkout" => r#"{"id":"saved-1","name":"Pull"}"#,
         "strength.deleteWorkout" => r#"{"id":"saved-1"}"#,
         "strength.restoreWorkout" => r#"{"id":"saved-1","name":"Push","createdAt":1737050000.0}"#,
+        "strength.equipment" => "{}",
+        "strength.setEquipment" => r#"{"bars":[],"plates":[],"fixed":[]}"#,
         "strength.live" => "{}",
+        "strength.readSession" => r#"{"text":"","fileName":"a.csv"}"#,
+        "strength.importSession" => r#"{"text":"","fileName":"a.csv","as":"workout"}"#,
         "strength.liveEdit" => r#"{"edit":{"kind":"begin"}}"#,
         "strength.correctSets" => {
             r#"{"activityId":"watch-1","setOrders":[0],"category":28,"name":3}"#
@@ -1217,11 +1224,11 @@ fn hello_names_the_protocol_the_app_and_every_method() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn hello_carries_the_phones_name_only_when_it_has_one() {
     let named =
-        serde_json::to_value(hello_answer("  Pixel 8 ", PROTOCOL_VERSION, None)).expect("json");
+        serde_json::to_value(hello_answer("  Pixel 8 ", PROTOCOL_VERSION, &[])).expect("json");
     assert_eq!(named["device"], "Pixel 8");
     for blank in ["", "   "] {
         let unnamed =
-            serde_json::to_value(hello_answer(blank, PROTOCOL_VERSION, None)).expect("json");
+            serde_json::to_value(hello_answer(blank, PROTOCOL_VERSION, &[])).expect("json");
         assert!(unnamed.get("device").is_none(), "{unnamed}");
     }
 }
@@ -1232,13 +1239,21 @@ fn hello_names_the_direct_listener_only_while_one_is_open() {
     let open = serde_json::to_value(hello_answer(
         "",
         PROTOCOL_VERSION,
-        Some("192.0.2.7:29171".parse().unwrap()),
+        &[
+            "192.0.2.7:29171".parse().unwrap(),
+            "203.0.113.4:29171".parse().unwrap(),
+        ],
     ))
     .expect("json");
     assert_eq!(open["direct"]["address"], "192.0.2.7");
     assert_eq!(open["direct"]["port"], 29171);
-    let closed = serde_json::to_value(hello_answer("", PROTOCOL_VERSION, None)).expect("json");
+    assert_eq!(
+        open["directOthers"],
+        json!([{ "address": "203.0.113.4", "port": 29171 }])
+    );
+    let closed = serde_json::to_value(hello_answer("", PROTOCOL_VERSION, &[])).expect("json");
     assert!(closed.get("direct").is_none(), "{closed}");
+    assert_eq!(closed["directOthers"], json!([]));
 }
 
 #[test]
@@ -1308,6 +1323,7 @@ fn a_hello_from_a_page_below_the_range_is_refused_with_the_range() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_hello_whose_range_meets_this_builds_is_not_refused() {
     for params in [
         r#"{"protocol":2,"page":"p"}"#,
@@ -1406,6 +1422,13 @@ fn every_listed_method_answers_a_well_formed_ask() {
         ..Caller::default()
     };
     let cut = create_a_section(&mut engine, 5, 30);
+    engine
+        .save_strength_draft(None, "Seed", Vec::new(), Vec::new(), 1)
+        .expect("a saved workout for the download ask");
+    saved_id(
+        &mut engine,
+        r#"{"id":"saved-1","name":"Seed","exercises":[{"category":7,"sets":[{"reps":8}]}],"groups":[]}"#,
+    );
     let mut sections = engine_with_a_route_and_a_section();
     add_a_second_section(&engine);
     add_a_second_section(&sections);
@@ -1534,6 +1557,29 @@ fn the_page_schema_input_is_the_rendered_table() {
         kept == rendered,
         "web/connect/methods.json is out of date with METHODS; it should read:\n{rendered}"
     );
+}
+
+/// The command lists and calls methods from its own built-in copy of the table,
+/// so a row or a right that differs is one a computer cannot reach.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_command_line_holds_every_method_and_the_right_it_needs() {
+    let held: Vec<(&str, &str, bool)> = veloq_cli::methods::METHODS
+        .iter()
+        .map(|method| (method.name.as_str(), method.scope.as_str(), method.write))
+        .collect();
+    let answered: Vec<(&str, &str, bool)> = METHODS
+        .iter()
+        .map(|method| (method.name, method.scope.word(), method.is_write()))
+        .collect();
+    assert_eq!(held, answered);
+    for method in METHODS {
+        assert!(
+            veloq_cli::methods::find(method.name).is_some(),
+            "{}",
+            method.name
+        );
+    }
 }
 
 /// The published reference quotes each method's doc string, so a row without
@@ -2611,6 +2657,7 @@ fn engine_with_recordings() -> PersistentEngine {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_recordings_list_is_every_recording_whichever_account_is_signed_in() {
     let engine = engine_with_recordings();
     for (id, athlete) in [(23, Some("iB")), (24, None)] {
@@ -2631,6 +2678,7 @@ fn the_recordings_list_is_every_recording_whichever_account_is_signed_in() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_recording_stamped_for_another_account_is_answered() {
     let engine = engine_with_recordings();
     let got = reply_as(
@@ -4299,6 +4347,7 @@ fn the_browser_is_told_an_activity_with_no_rows_has_no_fit_file() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_browser_is_sent_the_strength_files_the_phone_shares() {
     use crate::persistence::export::strength;
 
@@ -4340,6 +4389,41 @@ fn the_browser_is_sent_the_strength_files_the_phone_shares() {
         assert_eq!(none["result"]["outcome"], "noSets", "{none}");
         assert!(none["result"].get("file").is_none());
     }
+}
+
+#[test]
+fn a_saved_workout_downloads_in_each_form_and_an_unknown_one_is_refused() {
+    use base64::Engine as _;
+
+    let mut engine = linked_strength_engine();
+    let id = saved_id(&mut engine, PUSH_WORKOUT);
+    let json = crate::persistence::export::strength::strength_workout_json(&engine.db, &id)
+        .expect("the phone's file");
+    let fit = engine.export_strength_workout_fit(&id).expect("the fit");
+    let ask = |id: &str, form: &str| {
+        reply(
+            &engine,
+            &format!(
+                r#"{{"id":1,"method":"export.strengthWorkout","params":{{"id":"{id}","form":"{form}"}}}}"#
+            ),
+        )
+    };
+    for (form, name, content) in [
+        ("json", json.filename.as_str(), json.content.as_bytes()),
+        ("fit", "Push.fit", fit.as_slice()),
+    ] {
+        let got = ask(&id, form);
+        assert_eq!(got["result"]["filename"], name, "{got}");
+        let sent = base64::engine::general_purpose::STANDARD
+            .decode(got["result"]["content"].as_str().expect("content"))
+            .expect("base64");
+        assert_eq!(sent, content, "{form}");
+
+        let unknown = ask("absent", form);
+        assert!(unknown.get("error").is_some(), "{unknown}");
+    }
+    let other = ask(&id, "csv");
+    assert!(other.get("error").is_some(), "{other}");
 }
 
 /// The GPX text with its export stamp line left out, which carries the time the file was made.
@@ -5107,6 +5191,7 @@ fn unaccepting_a_section_hands_it_back_to_detection_and_can_be_accepted_again() 
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn unaccepting_a_section_that_is_not_there_is_refused_and_changes_nothing() {
     let mut engine = engine_for_edits();
     send(&mut engine, "section.accept", r#"{"id":"s1"}"#);
@@ -5835,6 +5920,79 @@ fn saving_with_an_id_replaces_that_workout_and_keeps_one_row() {
     assert_eq!(listed["workouts"][0]["setCount"], 1);
 }
 
+const SETUP: &str = r#"{"bars":[{"kind":"dumbbellHandle","weight":6.0,"count":2},{"kind":"barbell","weight":20.0,"count":1}],"plates":[{"weight":5.0,"count":8},{"weight":1.25,"count":4}],"fixed":[{"kind":"kettlebell","weight":16.0,"count":1}]}"#;
+
+fn set_equipment(engine: &mut PersistentEngine, ask: &str) -> Value {
+    written(engine, &write_request("strength.setEquipment", ask))
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn an_equipment_setup_written_is_the_one_read_back() {
+    let mut engine = linked_strength_engine();
+    let empty = result_of(&engine, "strength.equipment", "{}");
+    assert_eq!(empty["weightSymbol"], "kg");
+    assert_eq!(empty["setup"], Value::Null);
+
+    assert_eq!(set_equipment(&mut engine, SETUP)["result"]["ok"], true);
+    assert_eq!(
+        result_of(&engine, "strength.equipment", "{}")["setup"],
+        serde_json::from_str::<Value>(SETUP).unwrap()
+    );
+
+    let zero = set_equipment(
+        &mut engine,
+        r#"{"bars":[],"plates":[{"weight":2.5,"count":0}],"fixed":[]}"#,
+    );
+    let why = zero["error"].as_str().unwrap();
+    assert!(why.contains("plates[0].count"), "{why}");
+    assert_eq!(
+        result_of(&engine, "strength.equipment", "{}")["setup"],
+        serde_json::from_str::<Value>(SETUP).unwrap()
+    );
+
+    let cleared = set_equipment(&mut engine, r#"{"bars":[],"plates":[],"fixed":[]}"#);
+    assert_eq!(cleared["result"]["ok"], true);
+    assert_eq!(
+        result_of(&engine, "strength.equipment", "{}")["setup"],
+        Value::Null
+    );
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn an_equipment_document_is_taken_as_the_phone_wrote_it() {
+    let mut engine = linked_strength_engine();
+    set_equipment(&mut engine, SETUP);
+    let document = crate::persistence::export::strength::equipment_setup_json(&engine.db).unwrap();
+    set_equipment(&mut engine, r#"{"bars":[],"plates":[],"fixed":[]}"#);
+
+    let ask = json!({ "document": document }).to_string();
+    assert_eq!(set_equipment(&mut engine, &ask)["result"]["ok"], true);
+    assert_eq!(
+        result_of(&engine, "strength.equipment", "{}")["setup"],
+        serde_json::from_str::<Value>(SETUP).unwrap()
+    );
+
+    let bad = json!({ "document": "{}" }).to_string();
+    let why = set_equipment(&mut engine, &bad)["error"].to_string();
+    assert!(why.contains("format"), "{why}");
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_pound_athlete_reads_the_pounds_entered() {
+    let mut engine = linked_strength_engine();
+    engine
+        .set_setting("veloq-unit-preference", "imperial")
+        .unwrap();
+    let ask = r#"{"bars":[{"kind":"barbell","weight":45.0,"count":1}],"plates":[{"weight":1.25,"count":2}],"fixed":[]}"#;
+    assert_eq!(set_equipment(&mut engine, ask)["result"]["ok"], true);
+    let read = result_of(&engine, "strength.equipment", "{}");
+    assert_eq!(read["weightSymbol"], "lb");
+    assert_eq!(read["setup"], serde_json::from_str::<Value>(ask).unwrap());
+}
+
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_save_is_refused_for_an_empty_name_or_an_id_that_is_not_a_saved_workout() {
@@ -6410,6 +6568,7 @@ fn a_custom_section_is_cut_from_the_range_of_a_ride() {
 /// Expected behaviour: once the write is announced the new section carries
 /// both scores, as a cut on the phone does.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_section_cut_from_the_page_is_ranked_once_announced() {
     let _serial = crate::test_globals::serial_global_state();
     let _tmp = crate::test_globals::seeded_global_engine();
@@ -7538,6 +7697,7 @@ fn export_begin_maps_its_form_to_the_one_writer() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn export_begin_carries_the_sport_and_key_lists_and_refuses_what_it_cannot_take() {
     let (_, none) = export_options(json!({"form": "decrypted"})).unwrap();
     assert_eq!(none, RideNarrowing::default());
@@ -8257,6 +8417,7 @@ const NEVER_KEPT: &[&str] = &[
     "import.status",
     "import.preview",
     "import.check",
+    "strength.readSession",
     "sync.changes",
 ];
 
@@ -8408,6 +8569,10 @@ fn engine_with_every_domain() -> PersistentEngine {
     engine
         .save_strength_draft(None, "Seed", Vec::new(), Vec::new(), 1)
         .expect("a saved workout");
+    saved_id(
+        &mut engine,
+        r#"{"id":"saved-1","name":"Seed","exercises":[{"category":7,"sets":[{"reps":8,"weight":20.0}]}],"groups":[]}"#,
+    );
     let day = 1_767_312_000i64;
     engine
         .replace_calendar_events(
@@ -8902,6 +9067,7 @@ fn setting_an_edit_is_read_back_by_the_detail_and_the_feed_and_moves_the_activit
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_edit_the_engine_refuses_passes_its_text_through_and_changes_nothing() {
     let mut engine = engine_for_edits();
     let got = send(
@@ -9057,4 +9223,145 @@ fn the_label_totals_answer_the_label_totals_read_for_the_same_filter() {
         crate::persistence::activities::pooled::feed_label_totals(&engine.db, &query).unwrap();
     assert_eq!(got, serde_json::to_value(read).unwrap());
     assert_eq!(got["labels"][0]["label"], "gravel");
+}
+
+const SESSION_DOCUMENT: &str = r#"{"format":"veloq.strengthSession","version":1,"date":"2026-01-05T06:00:00Z","exercises":[{"exercise":{"fitCategory":28,"fitName":0},"sets":[{"type":"working","reps":8,"weight":40.0,"unit":"kg","durationSeconds":30,"startedAt":"2026-01-05T06:00:00Z"}]}]}"#;
+
+/// A library on disk, which a finished import writes its file beside.
+fn library_on_disk(scope: &[&str]) -> (tempfile::TempDir, PersistentEngine) {
+    let dir = tempfile::TempDir::new().expect("a directory");
+    let path = dir.path().join("routes.db");
+    let engine = PersistentEngine::new(path.to_str().expect("a path")).expect("engine");
+    crate::persistence::linked_devices::add_with_scope(
+        &engine.db,
+        "Laptop",
+        BROWSER,
+        None,
+        crate::remote::service::now(),
+        "computer",
+        crate::remote::scope::Scopes::parse(scope.iter().copied()).expect("scope words"),
+    )
+    .expect("link with a scope");
+    (dir, engine)
+}
+
+fn session_ask(extra: Value) -> String {
+    let mut ask = json!({ "text": SESSION_DOCUMENT, "fileName": "monday.json" });
+    ask.as_object_mut()
+        .expect("an object")
+        .extend(extra.as_object().expect("an object").clone());
+    ask.to_string()
+}
+
+fn rows_of(engine: &PersistentEngine, table: &str) -> i64 {
+    engine
+        .db
+        .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .expect("a count")
+}
+
+/// Saved workouts, finished sessions and recordings.
+fn strength_rows(engine: &PersistentEngine) -> (i64, i64, i64) {
+    (
+        rows_of(engine, "strength_sessions WHERE kind = 'saved'"),
+        rows_of(engine, "strength_sessions WHERE kind = 'finished'"),
+        rows_of(engine, "recordings"),
+    )
+}
+
+fn import_session(engine: &mut PersistentEngine, extra: Value) -> Value {
+    written(
+        engine,
+        &write_request("strength.importSession", &session_ask(extra)),
+    )
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn reading_a_session_document_answers_its_preview_and_stores_nothing() {
+    let (_dir, engine) = library_on_disk(&["read", "import"]);
+    let got = result_of(&engine, "strength.readSession", &session_ask(json!({})));
+    assert_eq!(got["outcome"], "read");
+    assert_eq!(got["preview"]["setCount"], 1);
+    assert_eq!(got["needsStart"], false);
+    assert_eq!(got["needsLength"], false);
+    // Nobody is signed in, so a finished session would stay on the phone.
+    assert_eq!(got["keptReason"], "sourceCannotUpload");
+    assert_eq!(strength_rows(&engine), (0, 0, 0));
+
+    let refused = result_of(
+        &engine,
+        "strength.readSession",
+        r#"{"text":"nothing here","fileName":"a.csv"}"#,
+    );
+    assert_eq!(refused["outcome"], "refused");
+    assert_eq!(refused["refusal"]["kind"], "missingColumn");
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_session_imported_as_a_workout_adds_a_saved_workout_and_no_recording() {
+    let (_dir, mut engine) = library_on_disk(&["read", "import"]);
+    let got = import_session(&mut engine, json!({ "as": "workout", "name": "Monday" }));
+    assert_eq!(got["result"]["outcome"], "saved", "{got}");
+    assert!(got["result"]["workoutId"].is_string());
+    assert_eq!(strength_rows(&engine), (1, 0, 0));
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_session_imported_as_finished_adds_one_recording() {
+    let (_dir, mut engine) = library_on_disk(&["read", "import"]);
+    let got = import_session(&mut engine, json!({ "as": "finished", "name": "Monday" }));
+    assert_eq!(got["result"]["outcome"], "imported", "{got}");
+    assert_eq!(got["result"]["keptReason"], "sourceCannotUpload");
+    assert_eq!(strength_rows(&engine), (0, 1, 1));
+
+    let again = import_session(&mut engine, json!({ "as": "finished" }));
+    assert_eq!(again["result"]["outcome"], "alreadyHeld", "{again}");
+    assert_eq!(again["result"]["activityId"], got["result"]["activityId"]);
+    assert_eq!(strength_rows(&engine), (0, 1, 1));
+    assert_eq!(writes_logged(&engine), 1);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_session_import_without_a_known_as_or_over_the_size_is_refused_by_name() {
+    let (_dir, mut engine) = library_on_disk(&["read", "import"]);
+    for extra in [json!({}), json!({ "as": "upload" })] {
+        let got = import_session(&mut engine, extra);
+        assert_eq!(got["error"], "as is not workout or finished", "{got}");
+    }
+    let big = json!({
+        "text": " ".repeat(STRENGTH_DOCUMENT_MAX_BYTES + 1),
+        "fileName": "big.json",
+        "as": "workout",
+    })
+    .to_string();
+    let too_big = format!("the document is over {STRENGTH_DOCUMENT_MAX_BYTES} bytes");
+    let got = written(&mut engine, &write_request("strength.importSession", &big));
+    assert_eq!(got["error"], too_big.as_str());
+    let got = reply(
+        &engine,
+        &format!(r#"{{"id":1,"method":"strength.readSession","params":{big}}}"#),
+    );
+    assert_eq!(got["error"], too_big.as_str());
+    assert_eq!(strength_rows(&engine), (0, 0, 0));
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_browser_without_the_import_scope_is_refused_both_session_methods() {
+    let (_dir, mut engine) = library_on_disk(&["read", "edit"]);
+    let refusal = "not permitted: this device has no import scope";
+    let got = import_session(&mut engine, json!({ "as": "workout" }));
+    assert_eq!(got["error"], refusal);
+    let held = crate::remote::scope::Scopes::parse(["read", "edit"]);
+    assert_eq!(
+        crate::remote::scope::refusal(held, "strength.readSession").as_deref(),
+        Some(refusal)
+    );
+    assert_eq!(strength_rows(&engine), (0, 0, 0));
 }

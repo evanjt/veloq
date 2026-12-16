@@ -846,6 +846,19 @@ describe('recordEntryScreen', () => {
       expect(screen.getByTestId('record-event-77')).toBeTruthy();
     });
 
+    it('drops the stored workout when a source is removed and the engine stops offering it', async () => {
+      mockEvents = [planned];
+      await render(<RecordScreen />);
+      expect(screen.getByTestId('record-event-77')).toBeTruthy();
+
+      mockEvents = [];
+      await act(() => {
+        for (const listener of mockListeners.settings ?? []) listener();
+      });
+
+      expect(screen.queryByTestId('record-event-77')).toBeNull();
+    });
+
     vaultIt('clips the GPS warning line to the radius of the tint it wraps', async () => {
       (Location.getForegroundPermissionsAsync as jest.Mock).mockResolvedValueOnce({
         status: 'denied',

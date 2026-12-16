@@ -100,6 +100,12 @@ export function heldBackupFolderName(): string | null {
   return settings.getSetting(SETTING_FOLDER_NAME) || null;
 }
 
+/** The last part of a folder's address, which names a folder the picker gave no name. */
+function endOfAddress(uri: string): string {
+  const parts = decodeURIComponent(uri).split(/[/:]/).filter(Boolean);
+  return parts[parts.length - 1] ?? uri;
+}
+
 /**
  * Hold a picked folder. On iOS `uri` is the picker's URL and a bookmark of it is
  * made now, while the picker's grant is held: that grant ends with the process,
@@ -109,7 +115,9 @@ export function heldBackupFolderName(): string | null {
 export function holdBackupFolder(uri: string, name: string): boolean {
   const reference = Platform.OS === 'ios' ? folderModule().bookmarkFolder(uri) : uri;
   const previous = heldBackupFolder();
-  if (!writeSettingsNow({ [SETTING_FOLDER]: reference, [SETTING_FOLDER_NAME]: name })) return false;
+  const shown = name || endOfAddress(uri);
+  if (!writeSettingsNow({ [SETTING_FOLDER]: reference, [SETTING_FOLDER_NAME]: shown }))
+    return false;
   settings.deleteSetting(SETTING_FOLDER_OFF);
   if (previous && previous !== reference) releaseFolderGrant(previous);
   return true;

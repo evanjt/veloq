@@ -1,4 +1,6 @@
 import React from 'react';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 import { render, within, fireEvent, act, waitFor } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 import {
@@ -11,6 +13,7 @@ import {
 } from 'veloqrs';
 import RecordingSettingsScreen from '@/app/recording-settings';
 import StrengthEquipmentScreen from '@/app/strength-equipment';
+import { shareFile } from '@/shared/native/shareFile';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
 import { KM_TO_MI, M_TO_FT } from '@/shared/format/format';
 import { useAuthStore } from '@/shared/app/AuthStore';
@@ -35,6 +38,12 @@ jest.mock('veloqrs', () =>
     () => require('../__shared__/veloqrsStub'),
   ])
 );
+
+jest.mock('expo-document-picker', () => ({
+  ...jest.requireActual('expo-document-picker'),
+  getDocumentAsync: jest.fn(),
+}));
+jest.mock('@/shared/native/shareFile', () => ({ shareFile: jest.fn(async () => {}) }));
 
 jest.mock('react-i18next', () =>
   require('../__shared__/moduleVariants').variants('react-i18next', [
@@ -114,6 +123,7 @@ jest.mock('@/features/recording', () =>
         { getState: () => ({ setAutoUpload: jest.fn() }) }
       ),
       UploadPermissionNotice: () => null,
+      ...jest.requireActual('@/features/recording/lib/strengthRest'),
       fieldsForMode: () => [],
       latestSportInMode: () => 'running',
       MAX_DATA_FIELDS: 6,
@@ -545,6 +555,27 @@ describe('recordingUploadStrengthSummary', () => {
 
   beforeEach(() => mockSettings.clear());
 
+  describe('rest between sets', () => {
+    const chosen = (screen: Awaited<ReturnType<typeof render>>, secs: number) =>
+      screen.getByTestId(`settings-set-rest-${secs}`).props.accessibilityState.selected;
+
+    vaultIt('is off when the setting is absent', async () => {
+      const screen = await render(<RecordingSettingsScreen />);
+      await screen.findByTestId('settings-set-rest-0');
+      expect(chosen(screen, 0)).toBe(true);
+      expect(chosen(screen, 90)).toBe(false);
+    });
+
+    it('stores the rest chosen, and zero when turned off again', async () => {
+      const screen = await render(<RecordingSettingsScreen />);
+      fireEvent.press(await screen.findByTestId('settings-set-rest-90'));
+      await waitFor(() => expect(mockSettings.get('veloq-strength-set-rest')).toBe('90'));
+      expect(chosen(screen, 90)).toBe(true);
+      fireEvent.press(screen.getByTestId('settings-set-rest-0'));
+      await waitFor(() => expect(mockSettings.get('veloq-strength-set-rest')).toBe('0'));
+    });
+  });
+
   describe('strength summary switch', () => {
     it('is on when the setting is absent', async () => {
       const screen = await render(<RecordingSettingsScreen />);
@@ -698,5 +729,67 @@ describe('strengthEquipment', () => {
     await fireEvent.press(view.getByTestId('equipment-plate-0-remove'));
     await fireEvent.press(view.getByTestId('equipment-save'));
     expect(settings.replaceEquipmentSetup).toHaveBeenCalledWith(EMPTY);
+  });
+
+  const pickFile = (content: string) => {
+    jest.mocked(DocumentPicker.getDocumentAsync).mockResolvedValue({
+      canceled: false,
+      assets: [{ uri: 'file:///picked/kit.json', name: 'kit.json', lastModified: 0 }],
+    });
+    jest.mocked(FileSystem.readAsStringAsync).mockResolvedValue(content);
+  };
+
+  it('shows the engine refusal for a malformed file and keeps the setup', async () => {
+    stored = { ...EMPTY, plates: [{ weightKg: 5, count: 8 }] };
+    pickFile('{');
+    jest.mocked(settings.parseEquipmentSetupJson).mockImplementation(() => {
+      throw Object.assign(new Error('VeloqError.Refused'), {
+        tag: 'Refused',
+        inner: { msg: 'document: unexpected end' },
+      });
+    });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const view = await render(<StrengthEquipmentScreen />);
+
+    await fireEvent.press(view.getByTestId('equipment-import'));
+
+    await waitFor(() => expect(alert).toHaveBeenCalled());
+    expect(alert.mock.calls[0]![1]).toContain('document: unexpected end');
+    expect(settings.replaceEquipmentSetup).not.toHaveBeenCalled();
+    expect(view.getByTestId('equipment-plate-0-weight-value')).toBeTruthy();
+    alert.mockRestore();
+  });
+
+  it('shows what an imported file holds and replaces the setup only on confirm', async () => {
+    const read = { ...EMPTY, plates: [{ weightKg: 2.5, count: 4 }] };
+    pickFile('the file');
+    jest.mocked(settings.parseEquipmentSetupJson).mockReturnValue(read);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const view = await render(<StrengthEquipmentScreen />);
+
+    await fireEvent.press(view.getByTestId('equipment-import'));
+
+    await waitFor(() => expect(alert).toHaveBeenCalled());
+    expect(settings.parseEquipmentSetupJson).toHaveBeenCalledWith('the file');
+    expect(alert.mock.calls[0]![1]).toMatch(/2\.50? kg × 4/);
+    expect(settings.replaceEquipmentSetup).not.toHaveBeenCalled();
+    await act(async () => {
+      alert.mock.calls[0]![2]!.find((b) => b.style !== 'cancel')!.onPress!();
+    });
+    expect(settings.replaceEquipmentSetup).toHaveBeenCalledWith(read);
+    expect(view.getByTestId('equipment-plate-0-weight-value')).toBeTruthy();
+    alert.mockRestore();
+  });
+
+  it('shares the stored setup as the JSON the engine writes', async () => {
+    stored = { ...EMPTY, plates: [{ weightKg: 5, count: 8 }] };
+    jest.mocked(settings.equipmentSetupJson).mockReturnValue('setup body');
+    const view = await render(<StrengthEquipmentScreen />);
+
+    await fireEvent.press(view.getByTestId('equipment-share'));
+
+    expect(shareFile).toHaveBeenCalledWith(
+      expect.objectContaining({ content: 'setup body', kind: 'json' })
+    );
   });
 });

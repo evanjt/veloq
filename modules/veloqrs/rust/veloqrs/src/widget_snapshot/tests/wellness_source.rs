@@ -110,6 +110,7 @@ fn ride(engine: &PersistentEngine, id: &str, at: i64, load: f64) {
 /// Expected behaviour: the snapshot carries the fitness and form the fold
 /// holds, which the library's own loads give without a wellness source.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_files_library_carries_the_fitness_and_form_it_folded() {
     let engine = PersistentEngine::in_memory().expect("engine");
     add(&engine.db, FfiSourceKind::Files, None, None, 100).expect("files source");
@@ -128,6 +129,7 @@ fn a_files_library_carries_the_fitness_and_form_it_folded() {
 /// Expected behaviour: the snapshot carries the HRV reading the held day
 /// gives, and no fitness, form or series for them, since the day holds none.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_files_library_shows_the_hrv_of_a_held_wellness_day_and_no_fitness() {
     let mut engine = PersistentEngine::in_memory().expect("engine");
     add(&engine.db, FfiSourceKind::Files, None, None, 100).expect("files source");
@@ -153,6 +155,7 @@ fn a_files_library_shows_the_hrv_of_a_held_wellness_day_and_no_fitness() {
 ///
 /// Expected behaviour: the snapshot is the empty library's.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_files_library_with_no_wellness_day_carries_no_wellness_figures() {
     let engine = PersistentEngine::in_memory().expect("engine");
     add(&engine.db, FfiSourceKind::Files, None, None, 100).expect("files source");

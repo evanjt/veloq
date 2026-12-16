@@ -946,7 +946,10 @@
     "saveToDevice": "Gem på enheden",
     "shareFailedTitle": "Ikke delt",
     "shareFailed": "Delingsmenuen kunne ikke åbnes. Prøv igen.",
-    "shareUnavailable": "Denne enhed kan ikke dele filer."
+    "shareUnavailable": "Denne enhed kan ikke dele filer.",
+    "json": "Eksporter JSON",
+    "csv": "Eksporter CSV",
+    "strengthError": "Kunne ikke eksportere styrketræningen."
   },
   "feed": {
     "remote": {
@@ -3125,7 +3128,14 @@
       "clear": "Ryd udstyr",
       "clearTitle": "Ryd udstyr?",
       "clearMessage": "Alle stænger, vægtskiver og faste vægte fjernes.",
-      "notSaved": "Ikke gemt. Angiv hver skivevægt, og hver fast vægt af samme slags, kun én gang."
+      "notSaved": "Ikke gemt. Angiv hver skivevægt, og hver fast vægt af samme slags, kun én gang.",
+      "share": "Del opsætning",
+      "import": "Importer opsætning",
+      "importTitle": "Erstat din opsætning med denne?",
+      "importConfirm": "Erstat",
+      "importEmpty": "Filen indeholder intet udstyr.",
+      "importFailed": "Opsætningen blev ikke importeret",
+      "importUnreadable": "Filen kunne ikke læses."
     },
     "bestSet": "Bedste sæt",
     "bestVolume": "Bedste volumen",
@@ -3271,6 +3281,10 @@
       "savedWorkouts": "Start en gemt træning",
       "removedWorkouts": "Slettede træninger",
       "restoreWorkout": "Gendan",
+      "shareWorkout": "Del {{name}}",
+      "shareWorkoutFit": "Træningsfil (FIT)",
+      "shareWorkoutJson": "JSON",
+      "shareRefused": "Træningen kunne ikke gemmes som fil. Den skal have mindst ét sæt, og alle vægte skal kunne være i filen.",
       "noHistory": "Sessioner, du optager eller synkroniserer, tilbydes her som udgangspunkt.",
       "workoutSummary": "{{exercises}} øvelser, {{sets}} sæt",
       "startFrom": "Start fra {{name}}",
@@ -4982,6 +4996,11 @@
         "palette": "Indstilling: {{name}} ({{place}})",
         "on": "Til",
         "off": "Fra"
+      },
+      "equipment": {
+        "importFile": "Importér fra fil",
+        "invalidCount": "Angiv antallet som et helt tal.",
+        "leaveUnsaved": "Vil du forlade siden uden at gemme ændringerne af udstyret?"
       }
     },
     "compare": {
@@ -5475,7 +5494,10 @@
       "exerciseCount_other": "{{count}} øvelser",
       "setCount_one": "{{count}} sæt",
       "setCount_other": "{{count}} sæt",
-      "bodyHint": "Vælg en muskel på figuren"
+      "bodyHint": "Vælg en muskel på figuren",
+      "downloadFit": "Download FIT",
+      "downloadJson": "Download JSON",
+      "import": "Importér"
     },
     "live": {
       "heading": "Live-session",
@@ -5582,7 +5604,40 @@
       "openAdded_other": "Åbn de {{count}} tilføjede ture",
       "noRoom": "Der er ikke plads på telefonen til denne import: {{free}} MB ledig. Frigør plads på telefonen, og send den igen.",
       "walked_one": "{{count}} fil læst indtil nu",
-      "walked_other": "{{count}} filer læst indtil nu"
+      "walked_other": "{{count}} filer læst indtil nu",
+      "strengthApart": "En styrkefil importeres for sig selv. Vælg den alene.",
+      "strength": {
+        "title": "Styrkepas",
+        "as": "Importér som",
+        "asWorkout": "Gemt træning",
+        "asFinished": "Gennemført pas",
+        "workoutDetail": "En træning at starte fra. Intet uploades.",
+        "uploads": "Det uploades til intervals.icu.",
+        "keptNoSource": "Det bliver på telefonen: der er ikke noget sted at uploade det til.",
+        "keptNoScope": "Det bliver på telefonen: Veloq har ikke tilladelse til at uploade.",
+        "keptAutoOff": "Det bliver på telefonen: automatisk upload er slået fra.",
+        "start": "Start",
+        "minutes": "Varighed i minutter",
+        "saved": "Gemt som træning.",
+        "imported": "Importeret som gennemført pas.",
+        "open": "Åbn",
+        "close": "Luk",
+        "alreadyHeld": "Biblioteket har allerede dette pas.",
+        "missingStart": "Angiv passets start.",
+        "missingLength": "Angiv passets varighed.",
+        "futureStart": "Starten ligger i fremtiden.",
+        "tooLarge": "En styrkefil må højst være 128 KB.",
+        "unreadable": "Filen kunne ikke læses.",
+        "unknownFormat": "Telefonen kan ikke læse dette format.",
+        "newerVersion": "Filen er skrevet af en nyere version af Veloq. Opdatér Veloq på telefonen.",
+        "missingColumn": "Række {{row}} mangler {{column}}.",
+        "outOfRange": "Række {{row}}: {{column}} er uden for området.",
+        "unknownExercise": "Række {{row}} nævner en ukendt øvelse.",
+        "noSets": "Filen indeholder ingen sæt.",
+        "unmatched": "Ingen øvelse matcher “{{name}}”. Importér filen på telefonen for at vælge en.",
+        "multiWeek": "Et program over flere uger kan ikke importeres som én træning.",
+        "planNotDone": "En plan indeholder intet gennemført, så den er ikke et gennemført pas."
+      }
     },
     "export": {
       "title": "Eksportér bibliotek",
@@ -7811,7 +7866,7 @@
     "healthBackupAccept": "Tillad",
     "add": "Tilføj {{name}}",
     "wellnessTitle": "Velvære fra Apple Health",
-    "wellnessDescription": "Læser hvilepuls, HRV og søvn ind i dine velværedage.",
+    "wellnessDescription": "Læser hvilepuls, HRV, søvn og kropsvægt ind i dine velværedage.",
     "wellnessOrder": {
       "title": "Rækkefølge for wellness",
       "rule": "Hvis to forbindelser giver den samme værdi for en dag, vinder den øverste.",

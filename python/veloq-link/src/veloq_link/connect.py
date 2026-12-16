@@ -47,7 +47,9 @@ async def connect(
 
     `by` is how the first call pairs: "qr" prints a code to scan, "code" prints a
     twelve-character code to type in Veloq, Linked devices. Later calls ignore it.
-    `scope` is the rights the pairing asks for: `read` always, `import` to send rides.
+    `scope` is the rights the pairing asks for: `read` always, `edit` to change the
+    library, `import` to send rides and `delete` to remove from it. The athlete may
+    grant less than asked.
 
     `address` is the phone's direct listener as `ADDR:PORT` or `[ADDR]:PORT`, the
     one Veloq shows under Linked devices. A first QR pairing goes there with no

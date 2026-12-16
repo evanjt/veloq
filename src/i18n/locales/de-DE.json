@@ -946,7 +946,10 @@
     "saveToDevice": "Auf dem Gerät speichern",
     "shareFailedTitle": "Nicht geteilt",
     "shareFailed": "Das Teilen-Menü konnte nicht geöffnet werden. Versuche es erneut.",
-    "shareUnavailable": "Dieses Gerät kann keine Dateien teilen."
+    "shareUnavailable": "Dieses Gerät kann keine Dateien teilen.",
+    "json": "JSON exportieren",
+    "csv": "CSV exportieren",
+    "strengthError": "Die Krafteinheit konnte nicht exportiert werden."
   },
   "feed": {
     "remote": {
@@ -3125,7 +3128,14 @@
       "clear": "Ausrüstung löschen",
       "clearTitle": "Ausrüstung löschen?",
       "clearMessage": "Alle Stangen, Scheiben und festen Gewichte werden entfernt.",
-      "notSaved": "Nicht gespeichert. Jedes Scheibengewicht und jedes feste Gewicht einer Art darf nur einmal vorkommen."
+      "notSaved": "Nicht gespeichert. Jedes Scheibengewicht und jedes feste Gewicht einer Art darf nur einmal vorkommen.",
+      "share": "Ausrüstung teilen",
+      "import": "Ausrüstung importieren",
+      "importTitle": "Deine Ausrüstung hiermit ersetzen?",
+      "importConfirm": "Ersetzen",
+      "importEmpty": "Die Datei enthält keine Ausrüstung.",
+      "importFailed": "Ausrüstung nicht importiert",
+      "importUnreadable": "Die Datei konnte nicht gelesen werden."
     },
     "bestSet": "Bester Satz",
     "bestVolume": "Bestes Volumen",
@@ -3271,6 +3281,10 @@
       "savedWorkouts": "Gespeichertes Training starten",
       "removedWorkouts": "Entfernte Trainings",
       "restoreWorkout": "Wiederherstellen",
+      "shareWorkout": "{{name}} teilen",
+      "shareWorkoutFit": "Trainingsdatei (FIT)",
+      "shareWorkoutJson": "JSON",
+      "shareRefused": "Dieses Training konnte nicht als Datei gespeichert werden. Es braucht mindestens einen Satz, und jedes Gewicht muss in die Datei passen.",
       "noHistory": "Einheiten, die du aufzeichnest oder synchronisierst, werden hier als Startpunkt angeboten.",
       "workoutSummary": "{{exercises}} Übungen, {{sets}} Sätze",
       "startFrom": "Starten ab {{name}}",
@@ -4982,6 +4996,11 @@
         "palette": "Einstellung: {{name}} ({{place}})",
         "on": "Ein",
         "off": "Aus"
+      },
+      "equipment": {
+        "importFile": "Aus Datei importieren",
+        "invalidCount": "Gib die Anzahl als ganze Zahl ein.",
+        "leaveUnsaved": "Seite verlassen, ohne die Änderungen an der Ausrüstung zu speichern?"
       }
     },
     "compare": {
@@ -5475,7 +5494,10 @@
       "exerciseCount_other": "{{count}} Übungen",
       "setCount_one": "{{count}} Satz",
       "setCount_other": "{{count}} Sätze",
-      "bodyHint": "Wähle einen Muskel auf der Figur"
+      "bodyHint": "Wähle einen Muskel auf der Figur",
+      "downloadFit": "FIT herunterladen",
+      "downloadJson": "JSON herunterladen",
+      "import": "Importieren"
     },
     "live": {
       "heading": "Live-Einheit",
@@ -5582,7 +5604,40 @@
       "openAdded_other": "Die {{count}} hinzugefügten Fahrten öffnen",
       "noRoom": "Auf dem Handy ist für diesen Import kein Platz: {{free}} MB frei. Schaffe Platz auf dem Handy und sende ihn dann erneut.",
       "walked_one": "{{count}} Datei bisher gelesen",
-      "walked_other": "{{count}} Dateien bisher gelesen"
+      "walked_other": "{{count}} Dateien bisher gelesen",
+      "strengthApart": "Eine Kraftdatei wird einzeln importiert. Wähle sie allein aus.",
+      "strength": {
+        "title": "Krafteinheit",
+        "as": "Importieren als",
+        "asWorkout": "Gespeichertes Workout",
+        "asFinished": "Absolvierte Einheit",
+        "workoutDetail": "Ein Workout als Vorlage. Nichts wird hochgeladen.",
+        "uploads": "Sie wird zu intervals.icu hochgeladen.",
+        "keptNoSource": "Sie bleibt auf dem Telefon: Es gibt kein Ziel zum Hochladen.",
+        "keptNoScope": "Sie bleibt auf dem Telefon: Veloq darf nicht hochladen.",
+        "keptAutoOff": "Sie bleibt auf dem Telefon: Automatisches Hochladen ist aus.",
+        "start": "Start",
+        "minutes": "Dauer in Minuten",
+        "saved": "Als Workout gespeichert.",
+        "imported": "Als absolvierte Einheit importiert.",
+        "open": "Öffnen",
+        "close": "Schließen",
+        "alreadyHeld": "Die Bibliothek enthält diese Einheit bereits.",
+        "missingStart": "Gib den Start der Einheit an.",
+        "missingLength": "Gib die Dauer der Einheit an.",
+        "futureStart": "Der Start liegt in der Zukunft.",
+        "tooLarge": "Eine Kraftdatei darf höchstens 128 KB groß sein.",
+        "unreadable": "Die Datei konnte nicht gelesen werden.",
+        "unknownFormat": "Dieses Format liest das Telefon nicht.",
+        "newerVersion": "Die Datei stammt aus einer neueren Version von Veloq. Aktualisiere Veloq auf dem Telefon.",
+        "missingColumn": "In Zeile {{row}} fehlt {{column}}.",
+        "outOfRange": "Zeile {{row}}: {{column}} liegt außerhalb des Bereichs.",
+        "unknownExercise": "Zeile {{row}} nennt eine unbekannte Übung.",
+        "noSets": "Die Datei enthält keine Sätze.",
+        "unmatched": "Keine Übung passt zu „{{name}}“. Importiere die Datei auf dem Telefon, um eine zu wählen.",
+        "multiWeek": "Ein Programm über mehrere Wochen kann nicht als ein Workout importiert werden.",
+        "planNotDone": "Ein Plan enthält nichts Absolviertes und ist daher keine absolvierte Einheit."
+      }
     },
     "export": {
       "title": "Bibliothek exportieren",
@@ -7811,7 +7866,7 @@
     "healthBackupAccept": "Erlauben",
     "add": "{{name}} hinzufügen",
     "wellnessTitle": "Wellness aus Apple Health",
-    "wellnessDescription": "Liest Ruhepuls, HRV und Schlaf in deine Wellness-Tage ein.",
+    "wellnessDescription": "Liest Ruhepuls, HRV, Schlaf und Körpergewicht in deine Wellness-Tage ein.",
     "wellnessOrder": {
       "title": "Wellness-Reihenfolge",
       "rule": "Liefern zwei Anbieter für einen Tag denselben Wert, gewinnt der weiter oben.",

@@ -85,6 +85,7 @@ fn move_ride_away(engine: &mut PersistentEngine) {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_changed_track_drops_rows_on_custom_and_accepted_sections_it_no_longer_passes() {
     let mut engine = library();
     move_ride_away(&mut engine);

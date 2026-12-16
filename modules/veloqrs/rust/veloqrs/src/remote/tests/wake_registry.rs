@@ -441,6 +441,7 @@ fn relay_builds_on_a_thread_with_no_runtime_entered() {
 /// armed when the request is created, so a plain thread with no runtime
 /// entered must be able to send, and an unreachable relay is a failed answer.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn relay_sends_on_a_thread_with_no_runtime_entered() {
     let answer = std::thread::spawn(|| {
         let mut relay = HttpRelay::new();

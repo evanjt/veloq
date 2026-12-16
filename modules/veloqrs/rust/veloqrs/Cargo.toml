@@ -42,8 +42,9 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(veloq_unseal)"] }
 tracematch = { path = "../tracematch" }
 
 # What the phone and every link client derive and read alike: the pairing proof,
-# the room, the reply frames, STUN, and the SHA-256 and HMAC they rest on.
-veloq-link = { path = "../veloq-link" }
+# the room, the reply frames, STUN, the addresses and sockets a connection is
+# made over, and the SHA-256 and HMAC they rest on.
+veloq-link = { path = "../veloq-link", features = ["sockets"] }
 
 # The collection walk, the FIT, GPX and TCX readers, the FIT peek and the file
 # digest, which a computer runs too and which open no database.

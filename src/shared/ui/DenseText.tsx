@@ -17,6 +17,14 @@
 export const DENSE_TEXT_SCALE = 1.3;
 
 /**
+ * The smallest a fit-to-width heading on a dense surface shrinks to, as a
+ * `minimumFontScale`. Past the cap the heading is drawn at `DENSE_TEXT_SCALE`
+ * times its size, so this is the ratio that brings it back to its size at the
+ * default text scale. A heading never shrinks below that size to fit a column.
+ */
+export const DENSE_HEADING_MIN_FONT_SCALE = 1 / DENSE_TEXT_SCALE;
+
+/**
  * A box on a dense surface sized from the text it holds: `ems` of the role's
  * font size, at the cap. A fixed column read off a literal fits the default
  * text size only, and clips the moment the system size goes up.

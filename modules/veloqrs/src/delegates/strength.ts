@@ -23,6 +23,8 @@ import type {
   FfiStrengthScreenData,
   FfiStrengthStartData,
   FfiStrengthSummary,
+  StrengthFile,
+  StrengthFitFile,
 } from '../generated/veloqrs';
 
 const EMPTY_SESSION: FfiExerciseSession = {
@@ -38,6 +40,28 @@ const EMPTY_SESSION: FfiExerciseSession = {
 export function getExerciseSets(host: DelegateHost, activityId: string): FfiExerciseSession {
   if (!host.ready) return EMPTY_SESSION;
   return host.timed('getExerciseSets', () => host.engine.strength().getExerciseSets(activityId));
+}
+
+/**
+ * An activity's strength session as the JSON file the engine writes, null when it holds no set or
+ * the engine is not open.
+ */
+export function sessionJson(host: DelegateHost, activityId: string): StrengthFile | null {
+  if (!host.ready) return null;
+  return (
+    host.timed('strengthSessionJson', () =>
+      host.engine.strength().strengthSessionJson(activityId)
+    ) ?? null
+  );
+}
+
+/** The same session as CSV, one row a set. */
+export function sessionCsv(host: DelegateHost, activityId: string): StrengthFile | null {
+  if (!host.ready) return null;
+  return (
+    host.timed('strengthSessionCsv', () => host.engine.strength().strengthSessionCsv(activityId)) ??
+    null
+  );
 }
 
 /**
@@ -225,6 +249,21 @@ export function getStrengthStartData(host: DelegateHost, now: number): FfiStreng
 export function recoverStrengthWorkout(host: DelegateHost, id: string): void {
   if (!host.ready) return;
   host.timed('recoverStrengthWorkout', () => host.engine.strength().recoverStrengthWorkout(id));
+}
+
+/**
+ * A saved workout as a JSON workout template to share, or null while the engine is closed. The
+ * engine refuses a workout it cannot write, and the refusal throws.
+ */
+export function strengthWorkoutJson(host: DelegateHost, id: string): StrengthFile | null {
+  if (!host.ready) return null;
+  return host.timed('strengthWorkoutJson', () => host.engine.strength().strengthWorkoutJson(id));
+}
+
+/** A saved workout as a FIT workout file to share, read as `strengthWorkoutJson` is. */
+export function strengthWorkoutFit(host: DelegateHost, id: string): StrengthFitFile | null {
+  if (!host.ready) return null;
+  return host.timed('strengthWorkoutFit', () => host.engine.strength().strengthWorkoutFit(id));
 }
 
 /** The strength session being recorded, or null when none is or the engine is closed. */

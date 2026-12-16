@@ -262,13 +262,6 @@ const GUARDS = [
       'a connect export labelled from a retired per-page key set, or a locale missing one of the file-kind labels, so one action reads differently in two places',
   },
   {
-    name: 'check:connect-root-scale',
-    kind: 'correctness',
-    cmd: node('check-connect-root-scale.mjs'),
-    catches:
-      'a pixel length in the connect page root font size or the web scale tokens, so browser zoom, the browser font setting and the text size choice stop reaching the page',
-  },
-  {
     name: 'check:connect-write-policy',
     kind: 'correctness',
     cmd: node('check-connect-write-policy.mjs'),
@@ -765,25 +758,11 @@ const GUARDS = [
       'a Rust test asserting a wall-clock bound, which fails the per-push lane when the machine is busy rather than when the code regresses',
   },
   {
-    name: 'lint:write-transactions',
-    kind: 'correctness',
-    cmd: node('lint-write-transactions.mjs'),
-    catches:
-      'a persistence write opening its own transaction with unchecked_transaction, transaction or a raw BEGIN, which fails with "cannot start a transaction within a transaction" when a batch already holds one open',
-  },
-  {
     name: 'lint:rust-test-serial',
     kind: 'correctness',
     cmd: node('lint-rust-test-serial.mjs'),
     catches:
       'a Rust test reading the global engine install without the serial lock, which is refused only in filtered or loaded runs when a parallel test moves the install',
-  },
-  {
-    name: 'lint:test-contrast-copies',
-    kind: 'style',
-    cmd: node('lint-test-contrast-copies.mjs'),
-    catches:
-      'a suite defining its own contrastRatio, which skips the alpha and opacity compositing of the shared helper, so a translucent ink passes the suite and fails on screen',
   },
   {
     name: 'lint:test-temp-dirs',
@@ -871,7 +850,7 @@ const GUARDS = [
     kind: 'correctness',
     cmd: node('lint-source-rules.mjs'),
     catches:
-      'a source rule broken, each failing rule printed under its own name with what it catches: translations joined or counted by hand, a wait drawn without motion or a second spinner, a hand-rolled header, a text colour that dims or drops its dark counterpart, a screen with two owners of one fact, a shared import cycle, a missing accessibility role, a geocoder, or a locale key nobody reads, a connect page new tab, icon-only button, role="alert", duplicate screen title or retired term, a filter chip drawn from the kit button, or a Maestro flow bare openLink. Reads the union of their paths once and parses each file once',
+      'a source rule broken, each failing rule printed under its own name with what it catches: translations joined or counted by hand, a wait drawn without motion or a second spinner, a hand-rolled header, a text colour that dims or drops its dark counterpart, a screen with two owners of one fact, a shared import cycle, a missing accessibility role, a geocoder, or a locale key nobody reads, a connect page new tab, icon-only button, role="alert", duplicate screen title or retired term, a filter chip drawn from the kit button, a Maestro flow bare openLink, a persistence write opening its own transaction, a suite with its own contrastRatio, a pixel length in the connect root scale, a handset script spelling the application id, or a non-screen module under src/app. Reads the union of their paths once and parses each file once',
   },
   {
     name: 'lint:prose',
@@ -978,13 +957,6 @@ const GUARDS = [
       "a chart, plot or sparkline given a numeric height, or a chart height constant set to a number, outside the chartHeight family, so plot sizes drift per file instead of following the chart's job",
   },
   {
-    name: 'lint:route-default-exports',
-    kind: 'correctness',
-    cmd: node('lint-route-default-exports.mjs'),
-    catches:
-      'a non-screen module under src/app registering as a route, so its link throws in a release build',
-  },
-  {
     name: 'lint:tsconfig-paths',
     kind: 'correctness',
     cmd: node('lint-tsconfig-paths.mjs'),
@@ -997,13 +969,6 @@ const GUARDS = [
     cmd: node('lint-generated-name-aliases.mjs'),
     catches:
       'a generated engine export renamed on its way out of the veloqrs barrel, so one export has two names and every stub mirrors one',
-  },
-  {
-    name: 'lint:handset-app-id',
-    kind: 'style',
-    cmd: node('lint-handset-app-id.mjs'),
-    catches:
-      'a handset script spelling the application id, so a run against another build variant drives or pulls from the wrong package',
   },
   {
     name: 'lint:retired-names',

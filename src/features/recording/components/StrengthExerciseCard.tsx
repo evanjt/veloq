@@ -10,9 +10,9 @@ import { Button } from '@/shared/ui/Button';
 import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Icon } from '@/shared/ui/Icon';
-import { IconButton } from '@/shared/ui/IconButton';
+import { COMPACT_ICON_BUTTON_GAP, IconButton } from '@/shared/ui/IconButton';
 import { Stack } from '@/shared/ui/Stack';
-import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
+import { DENSE_HEADING_MIN_FONT_SCALE, DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { FitText } from '@/shared/ui/FitText';
 import { Txt, textStyle } from '@/shared/ui/Txt';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
@@ -196,32 +196,34 @@ export function StrengthExerciseCard({
             {caption}
           </Txt>
         </View>
-        <Button
-          testID={`${id}-add-set`}
-          size="sm"
-          variant="ghost"
-          label={t('strength.recorder.addSetShort')}
-          onPress={() => edit({ kind: 'AddSet', exercise: index })}
-        />
-        <MenuPopup
-          title={t('strength.recorder.moreOnExercise', { name: exercise.displayName })}
-          entries={menu}
-          visible={menuOpen}
-          onDismiss={() => setMenuOpen(false)}
-          closeOnSelect
-        >
-          <IconButton
-            testID={`${id}-menu`}
-            compact
+        <View style={styles.actions}>
+          <Button
+            testID={`${id}-add-set`}
+            size="sm"
             variant="ghost"
-            accessibilityLabel={t('strength.recorder.moreOnExercise', {
-              name: exercise.displayName,
-            })}
-            onPress={() => setMenuOpen(true)}
+            label={t('strength.recorder.addSetShort')}
+            onPress={() => edit({ kind: 'AddSet', exercise: index })}
+          />
+          <MenuPopup
+            title={t('strength.recorder.moreOnExercise', { name: exercise.displayName })}
+            entries={menu}
+            visible={menuOpen}
+            onDismiss={() => setMenuOpen(false)}
+            closeOnSelect
           >
-            <Icon name="dots-vertical" size={iconSize.md} color={palette.textSecondary} />
-          </IconButton>
-        </MenuPopup>
+            <IconButton
+              testID={`${id}-menu`}
+              compact
+              variant="ghost"
+              accessibilityLabel={t('strength.recorder.moreOnExercise', {
+                name: exercise.displayName,
+              })}
+              onPress={() => setMenuOpen(true)}
+            >
+              <Icon name="dots-vertical" size={iconSize.md} color={palette.textSecondary} />
+            </IconButton>
+          </MenuPopup>
+        </View>
       </Stack>
 
       {exercise.sets.length === 0 ? (
@@ -233,6 +235,7 @@ export function StrengthExerciseCard({
             <View key={column.key} style={{ width: column.width }}>
               <FitText
                 maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+                minimumFontScale={DENSE_HEADING_MIN_FONT_SCALE}
                 style={[textStyle('label', 'secondary', isDark), styles.heading]}
               >
                 {t(column.labelKey)}
@@ -270,5 +273,6 @@ const styles = StyleSheet.create({
   name: { ...typography.bodyCompactBold },
   section: { gap: spacing.xs },
   header: { alignItems: 'center', minHeight: layout.minTapTarget },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: COMPACT_ICON_BUTTON_GAP },
   groupHeader: { minHeight: GROUP_HEADER_HEIGHT, justifyContent: 'center' },
 });

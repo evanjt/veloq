@@ -169,6 +169,19 @@ fn seed(path: &Path) -> BTreeMap<String, Vec<GpsPoint>> {
     .expect("engine")
 }
 
+/// The holder a sync records for `recorded-1`, so the elevation pass asks for
+/// it and settles it.
+fn hold_recorded_ride(path: &Path) {
+    Connection::open(path)
+        .expect("open")
+        .execute(
+            "INSERT INTO ride_sources (activity_id, kind, account_ref, upstream_ref, first_seen)
+             VALUES ('recorded-1', 'intervals', ?1, 'recorded-1', 0)",
+            [ATHLETE],
+        )
+        .expect("hold the recorded ride");
+}
+
 fn auto_ids(path: &Path) -> Vec<String> {
     let conn = Connection::open(path).expect("open");
     let mut stmt = conn
@@ -415,6 +428,7 @@ fn staged_upgrade(detect_before_second: bool, detect_after_second: bool) {
             .expect("store");
         e.update_activity_metadata("recorded-1", Some(NEWEST + DAY), Some("ride"), None, None)
             .expect("metadata");
+        hold_recorded_ride(&path);
         let handle = e.detect_sections_background();
         let (main, cache) = handle.recv_with_cache();
         let (sections, _) = main.expect("detect");
@@ -488,6 +502,7 @@ fn staged_upgrade(detect_before_second: bool, detect_after_second: bool) {
             .expect("store");
         e.update_activity_metadata("recorded-1", Some(NEWEST + DAY), Some("ride"), None, None)
             .expect("metadata");
+        hold_recorded_ride(&cold_path);
     })
     .expect("engine");
     let cold_all: BTreeSet<String> = cold_tracks.keys().cloned().collect();

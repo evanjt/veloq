@@ -8,6 +8,7 @@
 import React from 'react';
 import { AccessibilityInfo, AppState, PixelRatio, ScrollView, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import type { ReactTestInstance } from 'react-test-renderer';
 import {
   FfiFocusPhase,
   type FfiFocusState,
@@ -73,10 +74,19 @@ jest.mock('react-i18next', () => ({
 
 const mockConfirm = jest.fn();
 const mockChoose = jest.fn();
+const mockInform = jest.fn();
 jest.mock('@/shared/ui/dialog', () => ({
   ...jest.requireActual('@/shared/ui/dialog'),
   confirmAction: (options: unknown) => mockConfirm(options),
   chooseAction: (options: unknown) => mockChoose(options),
+  inform: (options: unknown) => mockInform(options),
+}));
+
+const mockShareFile = jest.fn();
+const mockShareFileBytes = jest.fn();
+jest.mock('@/shared/native/shareFile', () => ({
+  shareFile: (params: unknown) => mockShareFile(params),
+  shareFileBytes: (params: unknown) => mockShareFileBytes(params),
 }));
 
 jest.mock('@/shared/ui/ContextMenu', () => {
@@ -362,6 +372,32 @@ function renderRecorder() {
   return render(<StrengthRecorder activityType="WeightTraining" />);
 }
 
+// The nearest host carrying a press's hit slop, read off the rendered tree.
+function pressHost(node: ReactTestInstance): ReactTestInstance {
+  let current: ReactTestInstance | null = node;
+  while (current && current.props.hitSlop === undefined) current = current.parent;
+  if (!current) throw new Error('no pressable host');
+  return current;
+}
+
+// The nearest view holding both presses: the row whose gap separates their drawn edges.
+function sharedRow(a: ReactTestInstance, b: ReactTestInstance): ReactTestInstance {
+  const ancestors = new Set<ReactTestInstance>();
+  for (let n: ReactTestInstance | null = a; n; n = n.parent) ancestors.add(n);
+  for (let n: ReactTestInstance | null = b; n; n = n.parent) {
+    if (ancestors.has(n) && typeof n.type === 'string') return n;
+  }
+  throw new Error('no shared row');
+}
+
+// Side by side, two hit areas meet only if the row's gap is at least the slop each lends the other.
+function expectHitAreasApart(a: ReactTestInstance, b: ReactTestInstance) {
+  const left = pressHost(a);
+  const right = pressHost(b);
+  const gap = Number(StyleSheet.flatten(sharedRow(left, right).props.style)?.gap ?? 0);
+  expect(gap).toBeGreaterThanOrEqual(left.props.hitSlop.right + right.props.hitSlop.left);
+}
+
 describe('the start screen', () => {
   it('opens the past-session form from its own action, without starting a session', () => {
     renderRecorder();
@@ -431,6 +467,53 @@ describe('the start screen', () => {
       { kind: 'Workout', id: 'saved-1' },
       expect.any(Number)
     );
+  });
+
+  it.each([
+    [
+      'fit',
+      'strength-start-workout-share-fit',
+      'strengthWorkoutFit',
+      { filename: 'Push_day.fit', bytes: new ArrayBuffer(3) },
+    ],
+    [
+      'json',
+      'strength-start-workout-share-json',
+      'strengthWorkoutJson',
+      { filename: 'Push_day.json', content: '{}' },
+    ],
+  ])('shares a saved workout as %s without starting it', async (kind, entry, method, file) => {
+    strength[method]!.mockReturnValue(file);
+    renderRecorder();
+
+    fireEvent.press(screen.getByTestId('strength-start-workout-share-0'));
+    await act(async () => fireEvent.press(screen.getByTestId(entry)));
+
+    expect(strength[method]).toHaveBeenCalledWith('saved-1');
+    const sent = kind === 'fit' ? mockShareFileBytes : mockShareFile;
+    const { filename, ...body } = file;
+    expect(sent).toHaveBeenCalledWith(expect.objectContaining({ ...body, name: filename, kind }));
+    expect(strength.startLiveStrengthSession).not.toHaveBeenCalled();
+    expect(mockInform).not.toHaveBeenCalled();
+  });
+
+  it('says in words that the engine would not write the file, and shares nothing', async () => {
+    strength.strengthWorkoutFit!.mockImplementation(() => {
+      throw Object.assign(new Error('VeloqError.Refused'), {
+        tag: 'Refused',
+        inner: { msg: 'the workout has no set' },
+      });
+    });
+    renderRecorder();
+
+    fireEvent.press(screen.getByTestId('strength-start-workout-share-0'));
+    await act(async () => fireEvent.press(screen.getByTestId('strength-start-workout-share-fit')));
+
+    expect(mockInform).toHaveBeenCalledWith({
+      title: 'export.shareFailedTitle',
+      message: 'strength.recorder.shareRefused',
+    });
+    expect(mockShareFileBytes).not.toHaveBeenCalled();
   });
 
   it('lists a removed workout and restores it once, then shows it among the saved ones', () => {
@@ -959,6 +1042,24 @@ describe('the session screen', () => {
     expect(editsSent()).toEqual([{ kind: 'AddSet', exercise: 0 }]);
   });
 
+  vaultIt('keeps the header menu hit area clear of Finish', () => {
+    renderRecorder();
+
+    expectHitAreasApart(
+      screen.getByTestId('strength-header-menu'),
+      screen.getByTestId('strength-finish')
+    );
+  });
+
+  vaultIt("keeps a lift's add-set hit area clear of its menu", () => {
+    renderRecorder();
+
+    expectHitAreasApart(
+      screen.getByTestId('strength-exercise-0-add-set'),
+      screen.getByTestId('strength-exercise-0-menu')
+    );
+  });
+
   it('plans the rest of a group once, from the group header presets', () => {
     const grouped = session(
       [
@@ -1249,6 +1350,21 @@ describe('the session screen', () => {
       expect(clearance.findByType(ScrollView).props).toMatchObject(formKeyboardProps);
     }
   );
+
+  vaultIt('keeps each column heading at least its default size when the text is doubled', () => {
+    renderRecorder();
+
+    for (const key of [
+      'strength.recorder.columnSet',
+      'strength.recorder.columnWeightKg',
+      'strength.recorder.setFieldReps',
+      'strength.recorder.columnDone',
+    ]) {
+      for (const heading of screen.getAllByText(key)) {
+        expect(heading.props.maxFontSizeMultiplier * heading.props.minimumFontScale).toBeCloseTo(1);
+      }
+    }
+  });
 });
 
 describe('the now bar', () => {

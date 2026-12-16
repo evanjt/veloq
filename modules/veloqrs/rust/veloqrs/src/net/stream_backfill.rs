@@ -2180,6 +2180,7 @@ mod tests {
     /// Expected behaviour: the answer parses, `heartrate` is stored, and `hrv`
     /// reads back from its stored form as exactly the samples that arrived.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_list_valued_series_is_stored_beside_the_scalar_ones() {
         let body = body(&[
             ("latlng", &latlng(4)),
@@ -2216,6 +2217,7 @@ mod tests {
     ///
     /// Expected behaviour: that series is left out and the others are stored.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_series_of_an_unknown_shape_does_not_cost_the_others() {
         let body = body(&[
             ("latlng", &latlng(3)),

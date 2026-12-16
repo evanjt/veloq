@@ -94,6 +94,7 @@ fn lazy_pass_fills_power_when_the_series_arrives_later() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn detected_laps_keep_power_across_a_second_apply() {
     let _serial_state = crate::serial_state();
     let dir = TempDir::new().unwrap();

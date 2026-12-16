@@ -456,6 +456,15 @@ pub(super) const CHANGES: &[Method] = &[
         run: Run::Write(strength_save_workout),
     },
     Method {
+        name: "strength.importSession",
+        doc: "Imports a strength session document, JSON or CSV, as `as` says: `workout` saves a workout to start from, `finished` records training already done, uploaded or kept as the phone's own recordings are. Without a known `as` it is refused, as is a document over 128 KiB.",
+        params: "FfiLinkStrengthImportAsk",
+        result: "FfiLinkStrengthImported",
+        read: None,
+        scope: Scope::Import,
+        run: Run::Write(strength_import_session),
+    },
+    Method {
         name: "strength.renameWorkout",
         doc: "Renames a saved strength workout.",
         params: "FfiLinkWorkoutRenameAsk",
@@ -481,6 +490,15 @@ pub(super) const CHANGES: &[Method] = &[
         read: None,
         scope: Scope::Edit,
         run: Run::Write(strength_restore_workout),
+    },
+    Method {
+        name: "strength.setEquipment",
+        doc: "Replaces the athlete's whole equipment setup, from lists in their weight unit or from a shared setup document; an empty one clears it. A weight or count that is not positive, or a size listed twice, is refused by name and changes nothing.",
+        params: "FfiLinkSetEquipmentAsk",
+        result: "FfiLinkWriteDone",
+        read: None,
+        scope: Scope::Edit,
+        run: Run::Write(strength_set_equipment),
     },
     Method {
         name: "strength.liveEdit",

@@ -36,6 +36,7 @@ fn ground_of(track: &[GpsPoint], config: &crate::heatmap::raster::HeatmapConfig)
 /// Expected behaviour: the load is refused whole, so no read mark is taken
 /// on the library, and it reads again once the engine resumes.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_track_load_is_refused_while_suspended() {
     use crate::persistence::suspension::{
         entered_background, prepare_for_suspension, resume_after_suspension,

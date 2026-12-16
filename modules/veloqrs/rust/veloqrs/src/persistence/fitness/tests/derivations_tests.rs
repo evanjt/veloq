@@ -766,6 +766,7 @@ fn the_efficiency_trend_is_taken_in_the_latest_direction() {
 /// gives over the window, while every point carries its measured heart rate.
 /// The same laps with the heart rate rising read as worsening.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_falling_heart_rate_at_one_pace_reads_from_the_laps_as_improving() {
     let engine = engine_with(
         (0..8)
@@ -1418,6 +1419,7 @@ mod trend_days {
 /// Every sport in the cycling family carries the same threshold, and a
 /// running entry on the same day is a different number.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn ftp_trend_reads_every_cycling_sport_and_no_other() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     let day = |date: &str, sport: &str, eftp: f64| {

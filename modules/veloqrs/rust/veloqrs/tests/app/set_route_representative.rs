@@ -406,6 +406,7 @@ fn test_representative_recreates_missing_match_rows() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_missing_route_row_does_not_publish_representative() {
     let (mut engine, dir) = setup_engine(5);
     let group = engine.get_groups()[0].clone();

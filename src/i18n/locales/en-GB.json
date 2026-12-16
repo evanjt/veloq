@@ -946,7 +946,10 @@
     "saveToDevice": "Save to device",
     "shareFailedTitle": "Not shared",
     "shareFailed": "The share sheet could not open. Try again.",
-    "shareUnavailable": "This device has no way to share files."
+    "shareUnavailable": "This device has no way to share files.",
+    "json": "Export JSON",
+    "csv": "Export CSV",
+    "strengthError": "Failed to export the strength session."
   },
   "feed": {
     "remote": {
@@ -3125,7 +3128,14 @@
       "clear": "Clear setup",
       "clearTitle": "Clear setup?",
       "clearMessage": "Every bar, plate and fixed weight is removed.",
-      "notSaved": "Not saved. List each plate weight, and each fixed weight of one kind, only once."
+      "notSaved": "Not saved. List each plate weight, and each fixed weight of one kind, only once.",
+      "share": "Share setup",
+      "import": "Import setup",
+      "importTitle": "Replace your setup with this?",
+      "importConfirm": "Replace",
+      "importEmpty": "The file holds no equipment.",
+      "importFailed": "Setup not imported",
+      "importUnreadable": "The file could not be read."
     },
     "bestSet": "Best set",
     "bestVolume": "Best volume",
@@ -3271,6 +3281,10 @@
       "savedWorkouts": "Start a saved workout",
       "removedWorkouts": "Removed workouts",
       "restoreWorkout": "Restore",
+      "shareWorkout": "Share {{name}}",
+      "shareWorkoutFit": "Workout file (FIT)",
+      "shareWorkoutJson": "JSON",
+      "shareRefused": "This workout could not be written as a file. It needs at least one set, and every weight must fit the file.",
       "noHistory": "Sessions you record or sync will be offered here to start from.",
       "workoutSummary": "{{exercises}} exercises, {{sets}} sets",
       "startFrom": "Start from {{name}}",
@@ -4982,6 +4996,11 @@
         "palette": "Setting: {{name}} ({{place}})",
         "on": "On",
         "off": "Off"
+      },
+      "equipment": {
+        "importFile": "Import from file",
+        "invalidCount": "Enter the count as a whole number.",
+        "leaveUnsaved": "Leave without saving the equipment changes?"
       }
     },
     "compare": {
@@ -5475,7 +5494,10 @@
       "exerciseCount_other": "{{count}} exercises",
       "setCount_one": "{{count}} set",
       "setCount_other": "{{count}} sets",
-      "bodyHint": "Choose a muscle on the figure"
+      "bodyHint": "Choose a muscle on the figure",
+      "downloadFit": "Download FIT",
+      "downloadJson": "Download JSON",
+      "import": "Import"
     },
     "live": {
       "heading": "Live session",
@@ -5582,7 +5604,40 @@
       "openAdded_other": "Open the {{count}} activities added",
       "noRoom": "There is no room on the phone for this import: {{free}} MB free. Free some space on the phone, then send it again.",
       "walked_one": "{{count}} file read so far",
-      "walked_other": "{{count}} files read so far"
+      "walked_other": "{{count}} files read so far",
+      "strengthApart": "A strength file is imported on its own. Choose it alone.",
+      "strength": {
+        "title": "Strength session",
+        "as": "Import as",
+        "asWorkout": "Saved workout",
+        "asFinished": "Finished session",
+        "workoutDetail": "A workout to start from. Nothing is uploaded.",
+        "uploads": "It will be uploaded to intervals.icu.",
+        "keptNoSource": "It stays on the phone: there is nowhere to upload it.",
+        "keptNoScope": "It stays on the phone: Veloq has no permission to upload.",
+        "keptAutoOff": "It stays on the phone: automatic upload is off.",
+        "start": "Start",
+        "minutes": "Length in minutes",
+        "saved": "Saved as a workout.",
+        "imported": "Imported as a finished session.",
+        "open": "Open",
+        "close": "Close",
+        "alreadyHeld": "The library already holds this session.",
+        "missingStart": "Give the start of the session.",
+        "missingLength": "Give the length of the session.",
+        "futureStart": "The start is in the future.",
+        "tooLarge": "A strength file can be at most 128 KB.",
+        "unreadable": "The file could not be read.",
+        "unknownFormat": "This is not a format the phone reads.",
+        "newerVersion": "The file was written by a newer version of Veloq. Update Veloq on the phone.",
+        "missingColumn": "Row {{row}} has no {{column}}.",
+        "outOfRange": "Row {{row}}: {{column}} is out of range.",
+        "unknownExercise": "The exercise in row {{row}} is unknown.",
+        "noSets": "The file holds no sets.",
+        "unmatched": "No exercise matches “{{name}}”. Import this file on the phone to choose one.",
+        "multiWeek": "A program of several weeks cannot be imported as one workout.",
+        "planNotDone": "A plan holds nothing that was done, so it is not a finished session."
+      }
     },
     "export": {
       "title": "Export library",
@@ -7811,7 +7866,7 @@
     "healthBackupAccept": "Allow",
     "add": "Add {{name}}",
     "wellnessTitle": "Wellness from Apple Health",
-    "wellnessDescription": "Reads resting heart rate, HRV and sleep into your wellness days.",
+    "wellnessDescription": "Reads resting heart rate, HRV, sleep and body weight into your wellness days.",
     "wellnessOrder": {
       "title": "Wellness order",
       "rule": "Where two connectors give the same figure for a day, the one nearer the top wins.",

@@ -37,15 +37,11 @@ fn engine_with(ids: &[&str]) -> (TempDir, PersistentEngine) {
 }
 
 #[test]
-fn an_activity_from_the_server_records_the_id_it_arrived_as() {
-    let (_dir, engine) = engine_with(&["i12345"]);
+fn a_ride_stored_with_no_source_has_no_server_id() {
+    let (_dir, engine) = engine_with(&["xq-1"]);
 
-    assert_eq!(engine.intervals_id("i12345").as_deref(), Some("i12345"));
-    assert_eq!(
-        engine.activity_id_for_intervals_id("i12345").as_deref(),
-        Some("i12345"),
-        "the server's id resolves back to the row that claims it"
-    );
+    assert_eq!(engine.intervals_id("xq-1"), None);
+    assert_eq!(engine.activity_id_for_intervals_id("xq-1"), None);
 }
 
 #[test]
@@ -261,6 +257,7 @@ fn upload_race() -> (TempDir, PersistentEngine, Connection) {
         conn.execute("INSERT INTO activity_streams (activity_id, kind, data, sample_count) VALUES (?1, 'power', X'00', 1)", [id]).unwrap();
     }
     insert_uploaded_recording(&conn);
+    crate::fixture_support::hold_synced_rows_for_intervals(&conn);
     (dir, engine, conn)
 }
 

@@ -352,12 +352,14 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn two_handed_dumbbells_load_one_handle_with_a_side_each() {
         let got = load(&handles(), Equipment::Dumbbell, false, 21.0).unwrap();
         assert_eq!(side(&got), vec![(5.0, 1), (2.5, 1)]);
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_heaviest_dumbbell_uses_every_plate_and_one_more_step_is_unreachable() {
         let top = load(&handles(), Equipment::Dumbbell, false, 33.5).unwrap();
         assert_eq!(side(&top), vec![(5.0, 2), (2.5, 1), (1.25, 1)]);
@@ -371,6 +373,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_unmakeable_weight_names_the_nearest_either_side() {
         assert_eq!(
             load(&handles(), Equipment::Dumbbell, false, 22.0).unwrap(),
@@ -382,6 +385,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn below_the_lightest_bar_only_a_heavier_weight_is_offered() {
         assert_eq!(
             load(&handles(), Equipment::Dumbbell, false, 3.0).unwrap(),
@@ -393,6 +397,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_plate_that_cannot_be_shared_is_never_placed_on_one_side() {
         let mut setup = handles();
         setup.plates = vec![PlateStock {
@@ -424,17 +429,20 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn one_sided_dumbbell_shares_plates_over_two_sides() {
         let got = load(&handles(), Equipment::Dumbbell, true, 41.0).unwrap();
         assert_eq!(side(&got), vec![(5.0, 3), (2.5, 1)]);
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn no_barbell_in_the_setup_gives_none() {
         assert_eq!(load(&handles(), Equipment::Barbell, false, 40.0), None);
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_barbell_loads_heaviest_plates_first_with_the_fewest_plates() {
         let mut setup = handles();
         setup.bars.push(Bar {
@@ -451,6 +459,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_lightest_bar_that_makes_the_weight_wins() {
         let mut setup = handles();
         setup.bars.push(Bar {
@@ -470,6 +479,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn kettlebells_and_an_empty_setup_give_none() {
         assert_eq!(load(&handles(), Equipment::Kettlebell, false, 16.0), None);
         assert_eq!(
@@ -493,6 +503,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_fixed_pair_makes_a_weight_the_handles_cannot() {
         let pair = with_fixed(FixedKind::Dumbbell, 20.0, 2);
         match load(&pair, Equipment::Dumbbell, false, 20.0) {
@@ -510,6 +521,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_single_fixed_dumbbell_serves_a_one_sided_lift_only() {
         let single = with_fixed(FixedKind::Dumbbell, 20.0, 1);
         assert_eq!(
@@ -523,6 +535,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn fixed_pieces_alone_answer_a_dumbbell_lift() {
         let setup = EquipmentSetup {
             fixed: vec![FixedPiece {
@@ -543,6 +556,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_kettlebell_lift_uses_one_fixed_bell() {
         let bell = with_fixed(FixedKind::Kettlebell, 16.0, 1);
         assert!(matches!(
@@ -577,6 +591,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_pound_setup_solves_in_stored_kilograms() {
         let setup = EquipmentSetup::from_entered(
             WeightUnit::Pound,

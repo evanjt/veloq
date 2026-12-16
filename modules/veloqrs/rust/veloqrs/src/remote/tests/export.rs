@@ -237,6 +237,7 @@ fn forgetting_a_device_stops_its_build_and_deletes_the_partial_file() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_failed_build_reports_failed_with_its_reason_and_leaves_no_file() {
     let root = TempDir::new().unwrap();
     let spools = Mutex::new(Spools::default());

@@ -657,6 +657,8 @@ pub struct FfiFeedCard {
     /// Whether the activity recorded an `altitude` stream, which makes a zero
     /// climb a measurement rather than a missing one.
     pub has_altitude: bool,
+    /// The source the ride is named by, as the ride screen names it.
+    pub source: crate::persistence::library_sources::FfiSourceKind,
     /// The fault the last sync met readying this activity, which the card
     /// marks with a retry. None when its last readying was clean.
     pub sync_failure: Option<crate::persistence::activity_sync_failures::ActivitySyncFailure>,

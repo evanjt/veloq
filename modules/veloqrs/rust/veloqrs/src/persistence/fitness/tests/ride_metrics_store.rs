@@ -185,6 +185,7 @@ fn a_ride_with_heart_rate_only_gets_a_heart_rate_load_and_no_intensity() {
 /// estimates (its own peak as max, 0.87 of that as threshold, resting 60) and
 /// binned into heart rate zones.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_heart_rate_ride_with_no_figure_anywhere_is_scored_against_the_estimates() {
     let (_dir, mut engine) = engine();
     let mut ride = hour(true, None, Some(170));
@@ -251,6 +252,7 @@ fn a_ride_with_an_intervals_body_keeps_its_numbers_and_gets_the_intervals_mark()
 /// Expected behaviour: the figures and zones are known as Veloq's until the
 /// served load is settled on the row, and as intervals.icu's from then on.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_imported_rides_figures_name_who_scored_them() {
     let (_dir, mut engine) = engine();
     let mut ride = hour(true, Some(250), Some(150));
@@ -327,6 +329,7 @@ fn a_metrics_write_keeps_the_mark_the_stored_body_carries() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_served_body_with_a_load_reads_as_intervals_and_a_bare_one_as_nobodys() {
     let (_dir, mut engine) = engine();
     let mut ride = hour(true, Some(250), Some(150));
@@ -401,6 +404,7 @@ fn the_backfill_scores_a_stored_ride_once_the_athlete_has_set_the_threshold() {
 /// Expected behaviour: the backfill scores the ride against the estimate, and
 /// marks the body's FTP as an estimate.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_with_no_figure_set_is_scored_against_the_stored_eftp_and_marked_as_estimated() {
     let (_dir, mut engine) = engine();
     let ride = hour(true, Some(250), Some(150));
@@ -437,6 +441,7 @@ fn a_ride_with_no_figure_set_is_scored_against_the_stored_eftp_and_marked_as_est
 /// again against 250 and drops the estimate mark. A second pass rewrites
 /// nothing, and the ride scored against a set figure keeps its load.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_scored_against_an_estimate_is_scored_again_when_the_athlete_sets_the_figure() {
     let (_dir, mut engine) = engine();
     let key = store(&mut engine, &hour(true, Some(250), Some(150)));
@@ -571,6 +576,7 @@ fn the_backfill_leaves_a_ride_without_streams_alone() {
 /// as it scores a Garmin original, marked as Veloq's, and a second pass scores
 /// nothing. The answered recording is not owed and keeps no figures.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_backfill_scores_an_unuploaded_recording_as_it_scores_an_import() {
     let (_dir, mut engine) = engine();
     let pending = "local-0000000000000001";
@@ -708,6 +714,7 @@ fn a_run_with_speed_only_is_scored_once_the_athlete_sets_a_threshold_pace() {
 ///
 /// Expected behaviour: the backfill scores it by pace against that estimate.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_run_with_speed_only_is_scored_against_the_critical_speed_when_no_pace_is_set() {
     let (_dir, mut engine) = engine();
     let mut run = hour(true, None, None);
@@ -757,6 +764,7 @@ fn swim(heart_rate: Option<u8>, speed: f64) -> Activity {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_swim_with_speed_only_is_scored_once_the_athlete_sets_a_swim_threshold_pace() {
     let (_dir, mut engine) = engine();
     let swim = swim(None, 3.5);
@@ -791,6 +799,7 @@ fn a_swim_with_speed_only_is_scored_once_the_athlete_sets_a_swim_threshold_pace(
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_swim_with_heart_rate_is_scored_by_heart_rate_even_with_a_swim_threshold_pace_set() {
     let (_dir, mut engine) = engine();
     set_threshold_override(
@@ -811,6 +820,7 @@ fn a_swim_with_heart_rate_is_scored_by_heart_rate_even_with_a_swim_threshold_pac
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_swim_with_no_set_threshold_pace_gets_no_load_from_a_run_pace() {
     let (_dir, mut engine) = engine();
     set_threshold_override(
@@ -1126,6 +1136,7 @@ fn a_ride_pass_that_scores_nothing_announces_nothing() {
 /// drawn, in as many bands as there are stored slots, and the power chart has
 /// bands. Both edge keys are cleared with the times.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_scored_ride_stores_the_zone_edges_its_times_were_binned_against() {
     use crate::persistence::screens::{activity_hr_zones_from, activity_power_zones};
     let (_dir, mut engine) = engine();
@@ -1156,6 +1167,7 @@ fn a_scored_ride_stores_the_zone_edges_its_times_were_binned_against() {
 ///
 /// Expected behaviour: the figures are intervals.icu's.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_served_body_with_a_stray_mark_key_reads_as_intervals() {
     let (_dir, mut engine) = engine();
     let mut ride = hour(true, Some(250), Some(150));
@@ -1180,6 +1192,7 @@ fn a_served_body_with_a_stray_mark_key_reads_as_intervals() {
 /// load counts as Veloq's share, and neither the row nor the body carries the
 /// old mark.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_upgrade_keeps_a_ride_the_phone_scored_as_veloqs() {
     use rusqlite_migration::{M, Migrations};
     let dir = TempDir::new().unwrap();

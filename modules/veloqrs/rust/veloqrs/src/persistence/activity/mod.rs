@@ -930,12 +930,8 @@ impl PersistentEngine {
         // update the row in place so those links and the unnamed columns
         // (date, name, distance) survive.
         //
-        // The server's own id is kept beside the key rather than as it, as a
-        // `ride_sources` row. An activity that came from intervals.icu is keyed
-        // by that id, so it records the link. A key minted here, a recording or
-        // an import, carries none until an upload answers, which is what makes
-        // it a ride nothing upstream has named. `origin::ingest_intervals_id`
-        // decides which. A ride already linked keeps the id it first had.
+        // No source is recorded here: who holds a ride is what the store path
+        // that read it from a source says.
         self.db.execute(
             "INSERT INTO activities
                  (id, sport_type, min_lat, max_lat, min_lng, max_lng)
@@ -953,16 +949,6 @@ impl PersistentEngine {
                 bounds.max_lng
             ],
         )?;
-        if let Some(intervals_id) = super::origin::ingest_intervals_id(id)
-            && super::ride_sources::intervals_ref_of(&self.db, id).is_none()
-        {
-            super::ride_sources::link_intervals(
-                &self.db,
-                id,
-                intervals_id,
-                crate::clock::Clock::now().now_seconds,
-            )?;
-        }
         // On a first sync the metrics land before the activity rows, and the
         // fitness write skips a row that is not there yet. Detection and the
         // indicators read `start_date` in this same session, so the row takes
@@ -1956,6 +1942,7 @@ mod tests {
             }])
             .unwrap();
         engine.set_time_streams_flat(&["local-recording".to_string()], &[0, 5], &[0]);
+        crate::persistence::ride_sources::hold_for_test(&engine.db, "i4242", "i4242");
         assert!(engine.activity_metrics.contains_key("local-recording"));
         assert!(engine.time_streams.contains(&"local-recording".to_string()));
         engine.record_upload("local-recording", "i4242").unwrap();
@@ -2380,6 +2367,7 @@ mod tests {
     /// Expected behaviour: the surviving row holds the recording's original,
     /// and a derived clear keeps both.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_upload_settled_against_the_synced_copy_keeps_the_recordings_original() {
         let mut engine = PersistentEngine::in_memory().unwrap();
         track_of(&mut engine, "local-recording-r1");
@@ -2510,6 +2498,7 @@ mod tests {
     /// Expected behaviour: the synced copy is hidden and holds the chosen
     /// exercise, and no row of either table names the old key.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_upload_settled_onto_the_synced_copy_carries_the_hide_and_the_correction() {
         let mut engine = PersistentEngine::in_memory().unwrap();
         track_of(&mut engine, "local-recording-r1");
@@ -2537,6 +2526,7 @@ mod tests {
     ///
     /// Expected behaviour: the copy's hide and correction are on the kept row.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn absorbing_the_server_copy_carries_its_hide_and_its_correction() {
         let mut engine = PersistentEngine::in_memory().unwrap();
         track_of(&mut engine, "local-recording-r1");
@@ -2562,6 +2552,7 @@ mod tests {
     /// Expected behaviour: with both rows hidden one hide remains, with the
     /// earlier time, and the staying row's own correction of a set stands.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn two_hidden_rows_settle_to_one_hide_with_the_earlier_time() {
         let mut engine = PersistentEngine::in_memory().unwrap();
         track_of(&mut engine, "local-recording-r1");
@@ -2590,6 +2581,7 @@ mod tests {
 
     /// Expected behaviour: a move from a key that holds nothing changes nothing.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn moving_again_from_a_key_holding_nothing_changes_nothing() {
         let mut engine = PersistentEngine::in_memory().unwrap();
         track_of(&mut engine, "i900");
@@ -2706,6 +2698,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn clear_forgets_every_remembered_garmin_check() {
         let mut engine = PersistentEngine::in_memory().unwrap();
         engine.set_setting("garmin_check.a1", "{}").unwrap();

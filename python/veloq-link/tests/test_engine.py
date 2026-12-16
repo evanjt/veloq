@@ -14,8 +14,10 @@ The engine is `link_test_engine`, an example of the engine crate, named by
 
 import asyncio
 import hashlib
+import json
 import os
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -23,6 +25,16 @@ import pytest
 
 ENGINE = os.environ.get("VELOQ_TEST_ENGINE")
 REQUIRED = os.environ.get("VELOQ_REQUIRE_ENGINE") == "1"
+
+TABLE = json.loads((Path(__file__).resolve().parents[3] / "web/connect/methods.json").read_text())
+RIGHTS = list(dict.fromkeys(method["scope"] for method in TABLE["methods"]))
+# One method needing each right, with params an empty library answers.
+NEEDING = {
+    "read": ("feed.page", {"limit": 1}),
+    "edit": ("section.acceptAll", {}),
+    "import": ("import.stop", {}),
+    "delete": ("labels.remove", {"label": "Unused"}),
+}
 
 
 def needs(reason):
@@ -158,6 +170,48 @@ def test_a_script_pairs_reads_imports_once_and_exports_across_the_phone_leaving(
     assert len(fits) == 6, fits
 
 
+SERIES = ["time", "heartrate", "watts", "latlng", "altitude", "distance", "cadence"]
+
+
+def test_gathered_reads_are_outstanding_together_and_a_quick_one_overtakes_a_slow_one(
+    engine, tmp_path
+):
+    from veloq_link import connect
+
+    async def script():
+        async with await connect(
+            by="qr",
+            address=engine.address,
+            scope=("read", "import"),
+            show=lambda kind, text: engine.invite(text),
+        ) as phone:
+            rides = tmp_path / "rides"
+            rides.mkdir()
+            engine.command(f"ride {rides / 'long.fit'} 1773471600 200000")
+            await phone.import_files(rides)
+            ride = (await phone.feed.page(limit=1))["cards"][0]["id"]
+
+            answered = []
+
+            async def read(name, call):
+                await call
+                answered.append(name)
+
+            slow = asyncio.create_task(read("slow", phone.activity.streams(id=ride, types=SERIES)))
+            await asyncio.sleep(0.05)
+            quick = asyncio.create_task(read("quick", phone.feed.page(limit=1)))
+            await asyncio.gather(slow, quick)
+
+            # More than the link takes at once: the rest wait here, none is
+            # turned away by the phone as busy.
+            pages = await asyncio.gather(*(phone.feed.page(limit=1) for _ in range(40)))
+        return answered, pages
+
+    answered, pages = asyncio.run(script())
+    assert answered == ["quick", "slow"]
+    assert [page["cards"][0]["id"] for page in pages] == [pages[0]["cards"][0]["id"]] * 40
+
+
 def test_a_kept_pairing_reconnects_with_no_code_shown(engine):
     from veloq_link import connect
 
@@ -205,3 +259,106 @@ def test_a_dead_kept_address_ahead_of_the_live_one_still_connects_with_no_relay(
         pytest.fail(f"a live kept address behind a dead one was not reached: {error}")
     assert page["cards"] == []
     assert kept[0] == engine.address
+
+
+def test_each_right_the_table_names_has_a_method_to_ask():
+    assert sorted(NEEDING) == sorted(RIGHTS)
+    scopes = {method["name"]: method["scope"] for method in TABLE["methods"]}
+    assert {right: scopes[name] for right, (name, _) in NEEDING.items()} == {
+        right: right for right in NEEDING
+    }
+
+
+@pytest.mark.parametrize("right", RIGHTS)
+def test_a_script_is_granted_each_right_and_answered_a_method_needing_it(engine, right):
+    from veloq_link import connect
+
+    name, params = NEEDING[right]
+
+    async def script():
+        async with await connect(
+            address=engine.address,
+            scope=("read", right),
+            show=lambda kind, text: engine.invite(text),
+        ) as phone:
+            return await phone.call(name, params)
+
+    assert asyncio.run(script()) is not None
+
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+SOURCE = Path(__file__).resolve().parents[1] / "src"
+
+
+def run_example(name: str, *args) -> subprocess.CompletedProcess:
+    """One example as its own process, the way a person runs it: it reconnects from the
+    kept pairing and asks for no code."""
+    environment = dict(os.environ, VELOQ_LINK_DIRECT_ONLY="1")
+    environment["PYTHONPATH"] = os.pathsep.join(
+        part for part in (str(SOURCE), os.environ.get("PYTHONPATH")) if part
+    )
+    return subprocess.run(
+        [sys.executable, str(EXAMPLES / name), *map(str, args)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=environment,
+    )
+
+
+def assert_ran_to_its_end(result: subprocess.CompletedProcess) -> None:
+    assert result.returncode == 0, result.stderr
+    assert "Traceback" not in result.stderr, result.stderr
+    assert "Scan this" not in result.stderr and "Enter this code" not in result.stderr, (
+        "a kept pairing showed a code"
+    )
+
+
+def library_of_rides(engine: Engine, tmp_path: Path, count: int = 6) -> Path:
+    """Pair the engine as a first run does, then import a folder of rides through the
+    import example, so the reads that follow have a library to read."""
+    from veloq_link import connect
+
+    async def pair():
+        async with await connect(
+            by="qr",
+            address=engine.address,
+            scope=("read", "import"),
+            show=lambda kind, text: engine.invite(text),
+        ) as phone:
+            await phone.feed.page(limit=1)
+
+    asyncio.run(pair())
+    rides = tmp_path / "rides"
+    rides_in(engine, rides, count)
+    assert_ran_to_its_end(run_example("import_folder.py", rides))
+    return rides
+
+
+@pytest.mark.parametrize(
+    "example", ["connect_and_list.py", "training_summary.py", "dashboard.py"]
+)
+def test_a_read_example_runs_to_its_end_against_the_engine(engine, tmp_path, example):
+    library_of_rides(engine, tmp_path)
+    assert_ran_to_its_end(run_example(example))
+
+
+def test_the_import_example_sends_a_folder_once_and_finds_it_held_the_second_time(
+    engine, tmp_path
+):
+    rides = library_of_rides(engine, tmp_path)
+    again = run_example("import_folder.py", rides)
+    assert_ran_to_its_end(again)
+    assert "6 files: 0 sent, 6 already held" in again.stdout, again.stdout
+
+
+def test_the_export_example_leaves_a_zip_of_rides_that_imports_again(engine, tmp_path):
+    library_of_rides(engine, tmp_path)
+    archive = tmp_path / "library.zip"
+    assert_ran_to_its_end(run_example("export_library.py", archive))
+    with zipfile.ZipFile(archive) as zipped:
+        fits = [name for name in zipped.namelist() if name.endswith(".fit")]
+    assert len(fits) == 6, fits
+    again = run_example("import_folder.py", archive)
+    assert_ran_to_its_end(again)
+    assert "6 files: 0 sent, 6 already held" in again.stdout, again.stdout

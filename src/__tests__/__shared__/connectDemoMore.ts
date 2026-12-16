@@ -1715,6 +1715,11 @@ const WORKOUTS = [
   { id: 'workout-3', name: 'Pull day', picks: [STRENGTH[5], STRENGTH[3], STRENGTH[6]] },
 ] as const;
 
+const workoutFile = (id: string): Result<'export.strengthWorkout'> => ({
+  filename: `${id}.fit`,
+  content: 'RklU',
+});
+
 function workoutAnswer(id: string): Result<'strength.workout'> {
   const hit = WORKOUTS.find((w) => w.id === id) ?? WORKOUTS[0];
   return {
@@ -2377,6 +2382,7 @@ export function keyedResults(): Record<string, Rows<unknown>> {
       STRENGTH.map((spec) => [String(spec.category), exerciseDetail(spec)])
     ),
     'strength.workout': Object.fromEntries(WORKOUTS.map((w) => [w.id, workoutAnswer(w.id)])),
+    'export.strengthWorkout': Object.fromEntries(WORKOUTS.map((w) => [w.id, workoutFile(w.id)])),
     'recordings.get': Object.fromEntries(RECORDINGS.map((r) => [r.id, { recording: r }])),
   };
 }
@@ -2549,7 +2555,39 @@ export function moreResults(
       })),
     },
     'strength.workout': workoutAnswer(WORKOUTS[0].id),
+    'strength.equipment': {
+      weightSymbol: 'kg',
+      setup: {
+        bars: [
+          { kind: 'dumbbellHandle', weight: 2, count: 2 },
+          { kind: 'barbell', weight: 20, count: 1 },
+        ],
+        plates: [
+          { weight: 5, count: 8 },
+          { weight: 1.25, count: 4 },
+        ],
+        fixed: [{ kind: 'kettlebell', weight: 16, count: 1 }],
+      },
+    },
+    'export.strengthWorkout': workoutFile(WORKOUTS[0].id),
     'strength.live': strengthLive(),
+    'strength.readSession': {
+      outcome: 'read',
+      preview: {
+        start: null,
+        sport: null,
+        exerciseCount: 1,
+        setCount: 3,
+        exerciseNames: ['Bench press'],
+        unmatched: [],
+        leftOutSetCount: 0,
+        isPlan: false,
+      },
+      refusal: null,
+      needsStart: true,
+      needsLength: true,
+      keptReason: null,
+    },
     'recordings.list': { recordings: RECORDINGS },
     'recordings.get': { recording: RECORDINGS[0] ?? null },
     'geo.track': first('geo.track'),
@@ -2789,9 +2827,17 @@ export function moreResults(
     'garmin.disconnect': { status: 'off', account: null, pull: null },
     'garmin.state': { status: 'off', account: null, pull: null },
     'strength.saveWorkout': { id: 'workout-4' },
+    'strength.importSession': {
+      outcome: 'saved',
+      workoutId: 'workout-4',
+      activityId: null,
+      keptReason: null,
+      refusal: null,
+    },
     'strength.renameWorkout': done,
     'strength.deleteWorkout': done,
     'strength.restoreWorkout': done,
+    'strength.setEquipment': done,
     'strength.liveEdit': {
       session: liveSession(),
       focus: liveFocus(),

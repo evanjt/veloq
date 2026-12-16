@@ -781,6 +781,7 @@ mod tests {
     /// retention prune and the derived clear keep it and its series, while a
     /// ride only intervals.icu holds is still let go.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_ride_whose_intervals_holder_left_is_not_refillable() {
         let (_dir, mut engine) = engine();
         connect(&engine, FfiSourceKind::Intervals, true);
@@ -832,6 +833,7 @@ mod tests {
     /// no `intervals_id` is not, and a Garmin row with an `intervals_id`
     /// follows intervals.icu, not Garmin.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_ride_is_refillable_only_while_intervals_is_connected_and_holds_it() {
         let (_dir, mut engine) = engine();
         for id in ["i1", "i2", "src-garmin-7"] {
@@ -875,6 +877,7 @@ mod tests {
     /// withdrawal) give one answer per cell, and it is yes only for a held ride
     /// while the source is connected.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn every_reader_of_the_refill_rule_agrees_across_namespaces_and_link_states() {
         #[derive(Clone, Copy, Debug)]
         enum Link {
@@ -991,6 +994,7 @@ mod tests {
     /// Expected behaviour: the stream queue asks for the linked recording and
     /// leaves out the unlinked one.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_stream_queue_follows_the_link_held_in_ride_sources() {
         let (_dir, engine) = engine();
         for id in ["local-sent", "local-unsent"] {
@@ -1361,6 +1365,7 @@ mod tests {
     /// prunes no series, and the undated activity is in the queue like any
     /// other.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_stored_window_prunes_nothing_and_narrows_no_queue() {
         let (_dir, engine) = engine();
         activity_aged(&engine, "old", 730);

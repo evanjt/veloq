@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use pyo3::create_exception;
@@ -18,7 +18,7 @@ use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
 use serde_json::{Value, json};
 use veloq_import::scan::{pack, scan};
-use veloq_link::client::{Connection, Error, Hello, local_address};
+use veloq_link::client::{Asks, Connection, Error, Hello, offered_addresses};
 use veloq_link::driver::{Away, Driver, Options, Progress};
 use veloq_link::endpoints::Endpoints;
 use veloq_link::request::{MIN_PROTOCOL_VERSION, PROTOCOL_VERSION};
@@ -108,9 +108,21 @@ impl Callbacks {
     }
 }
 
+/// Where one ask's result goes: its JSON text, or why there is none.
+type Waiting = mpsc::Sender<Result<String, String>>;
+
+/// One call to `ask` not yet taken by the thread that drives the link.
+struct Call {
+    method: String,
+    params: Value,
+    reply: Waiting,
+}
+
 struct Opened {
     link: Reconnect<WsRelay>,
     hello: Hello,
+    /// The asks on the open connection, and those waiting for a place on it.
+    asks: Asks<Waiting>,
 }
 
 /// What the athlete or the environment chose for how to reach the phone.
@@ -144,16 +156,16 @@ fn settings(reach: &Reach, kept: &[SocketAddr]) -> Result<Settings, String> {
     let loopback = on_this_computer(reach.address, kept);
     // A phone on this computer answers on loopback, where no STUN server is
     // needed or reachable.
-    let (bind, stun) = if loopback {
-        (IpAddr::from([127, 0, 0, 1]), None)
+    let (addresses, stun): (fn() -> Vec<IpAddr>, _) = if loopback {
+        (|| vec![IpAddr::from([127, 0, 0, 1])], None)
     } else {
         (
-            local_address(),
+            offered_addresses,
             Stun::resolve_named(endpoints.stun_server(), false),
         )
     };
     Ok(Settings {
-        bind,
+        addresses,
         stun,
         wait: WAIT,
         name: reach.name.clone(),
@@ -171,6 +183,9 @@ fn settings(reach: &Reach, kept: &[SocketAddr]) -> Result<Settings, String> {
 #[pyclass(module = "veloq_link._native")]
 struct Link {
     inner: Arc<Mutex<Option<Opened>>>,
+    /// Calls queued here, not on `inner`, so that a new ask is never held
+    /// behind the one the link is being driven for.
+    calls: Arc<Mutex<Vec<Call>>>,
 }
 
 /// How long the idle service holds the link for one turn.
@@ -182,22 +197,84 @@ fn keeps<T>(answer: &Result<T, Error>) -> bool {
     !matches!(answer, Err(Error::Lost(_) | Error::TimedOut))
 }
 
-/// Answer the phone for as long as `inner` is alive, so an open link that no
-/// one is asking on is not ended by the phone's timeout. A connection that
-/// ends meanwhile is dropped, and the next ask opens a new one.
-fn serve_idle(inner: &std::sync::Weak<Mutex<Option<Opened>>>) {
+/// Tell every one of `waiting` that `error` ended its ask.
+fn fail(waiting: Vec<Waiting>, error: &Error) {
+    for reply in waiting {
+        let _ = reply.send(Err(error.to_string()));
+    }
+}
+
+/// Move the queued calls onto the link's asks, in the order they were made.
+fn take_calls(calls: &Mutex<Vec<Call>>, asks: &mut Asks<Waiting>) {
+    if let Ok(mut calls) = calls.lock() {
+        for call in calls.drain(..) {
+            asks.push(call.reply, call.method, call.params);
+        }
+    }
+}
+
+/// Send what the link has room for and hand out what the phone answered,
+/// waiting no longer than one slice. A lost connection is opened again for the
+/// asks not yet sent on it.
+fn drive(opened: &mut Opened) {
+    let mut open = match connection(opened) {
+        Ok(open) => open,
+        Err(error) => return fail(opened.asks.drop_all(), &error),
+    };
+    let outcome = open
+        .turn(&mut opened.asks, SERVE_SLICE)
+        .and_then(|answered| {
+            for (reply, answer) in answered {
+                let answer = answer
+                    .map(|value| value.to_string())
+                    .map_err(|e| Error::Remote(e).to_string());
+                let _ = reply.send(answer);
+            }
+            match opened.asks.oldest_sent() {
+                Some(sent) if sent.elapsed() >= WAIT => Err(Error::TimedOut),
+                _ => Ok(()),
+            }
+        });
+    if keeps(&outcome) {
+        opened.link.open = Some(open);
+    }
+    let Err(error) = outcome else {
+        return;
+    };
+    let mut ended = opened.asks.drop_sent();
+    // With nothing in flight to blame, or a connection still good, the queued
+    // asks would meet the same error again.
+    if ended.is_empty() || keeps::<()>(&Err(error.clone())) {
+        ended.extend(opened.asks.drop_all());
+    }
+    fail(ended, &error);
+}
+
+/// Drive the link while asks are queued or outstanding, and otherwise answer
+/// the phone, for as long as `inner` is alive, so an open link that no one is
+/// asking on is not ended by the phone's timeout. A connection that ends
+/// meanwhile is dropped, and the next ask opens a new one.
+fn serve(inner: &std::sync::Weak<Mutex<Option<Opened>>>, calls: &Mutex<Vec<Call>>) {
     while let Some(inner) = inner.upgrade() {
         let served = match inner.lock() {
             Ok(mut guard) => match guard.as_mut() {
-                Some(opened) => match opened.link.open.as_mut() {
-                    Some(open) => {
-                        if open.serve(SERVE_SLICE).is_err() {
-                            opened.link.open = None;
-                        }
+                Some(opened) => {
+                    take_calls(calls, &mut opened.asks);
+                    if !opened.asks.is_empty() {
+                        drive(opened);
                         true
+                    } else {
+                        match opened.link.open.as_mut() {
+                            Some(open) => {
+                                if open.serve(SERVE_SLICE).is_err() {
+                                    opened.link.open = None;
+                                }
+                                true
+                            }
+                            None => false,
+                        }
                     }
-                    None => false,
-                },
+                }
                 None => false,
             },
             Err(_) => return,
@@ -220,6 +297,14 @@ impl Link {
             .map_err(|_| failed("an earlier call on this link panicked"))?;
         let opened = inner.as_mut().ok_or_else(|| failed("the link is closed"))?;
         Ok(step(opened))
+    }
+}
+
+/// Finish the asks already taken before a transfer has the link to itself,
+/// since a transfer may open another connection, which cannot answer them.
+fn settle(opened: &mut Opened) {
+    while !opened.asks.is_empty() {
+        drive(opened);
     }
 }
 
@@ -250,21 +335,29 @@ impl Link {
     }
 
     /// Ask one method with `params`, JSON text, and answer the phone's result
-    /// as JSON text. A lost connection is opened again on the next ask.
+    /// as JSON text. Calls from several threads are outstanding together, up to
+    /// the link's limit. A lost connection is opened again on the next ask.
     fn ask(&self, py: Python<'_>, method: String, params: String) -> PyResult<String> {
         let params: Value = serde_json::from_str(&params).map_err(failed)?;
-        py.detach(|| {
-            self.with(|opened| {
-                let mut open = connection(opened)?;
-                let answer = open.ask(&method, &params, WAIT);
-                if keeps(&answer) {
-                    opened.link.open = Some(open);
+        let (reply, answer) = mpsc::channel();
+        self.calls
+            .lock()
+            .map_err(|_| failed("an earlier call on this link panicked"))?
+            .push(Call {
+                method,
+                params,
+                reply,
+            });
+        let inner = &self.inner;
+        py.detach(move || {
+            loop {
+                match answer.recv_timeout(SERVE_SLICE) {
+                    Ok(answer) => return answer.map_err(failed),
+                    Err(mpsc::RecvTimeoutError::Timeout) if !inner.is_poisoned() => {}
+                    Err(_) => return Err(failed("an earlier call on this link panicked")),
                 }
-                answer
-            })
-        })?
-        .map(|answer| answer.to_string())
-        .map_err(failed)
+            }
+        })
     }
 
     /// Scan `paths` here, send the phone only the rides it does not hold, show
@@ -285,7 +378,10 @@ impl Link {
             raised: None,
         };
         let outcome = py.detach(|| {
-            self.with(|opened| import_paths(opened, &paths, &confirm, &mut callbacks, options))
+            self.with(|opened| {
+                settle(opened);
+                import_paths(opened, &paths, &confirm, &mut callbacks, options)
+            })
         })?;
         callbacks.finish(outcome).map(|summary| summary.to_string())
     }
@@ -310,6 +406,7 @@ impl Link {
         };
         let outcome = py.detach(|| {
             self.with(|opened| {
+                settle(opened);
                 let mut out = std::fs::File::create(&path)
                     .map(std::io::BufWriter::new)
                     .map_err(|e| Error::File(e.to_string()))?;
@@ -336,9 +433,14 @@ impl Link {
         self.with(|opened| opened.link.open.is_some())
     }
 
-    /// Close the connection. A later call reconnects.
+    /// Close the connection, ending the asks still waiting on it. A later call
+    /// reconnects.
     fn close(&self) -> PyResult<()> {
-        self.with(|opened| opened.link.open = None)
+        self.with(|opened| {
+            opened.link.open = None;
+            take_calls(&self.calls, &mut opened.asks);
+            fail(opened.asks.drop_all(), &Error::Lost(None));
+        })
     }
 }
 
@@ -486,6 +588,7 @@ fn open(
                         open: Some(connection),
                     },
                     hello,
+                    asks: Asks::default(),
                 })
             }
             None => {
@@ -514,6 +617,7 @@ fn open(
                         open: Some(connection),
                     },
                     hello,
+                    asks: Asks::default(),
                 })
             }
         }
@@ -523,8 +627,10 @@ fn open(
     }
     let inner = Arc::new(Mutex::new(Some(opened.map_err(failed)?)));
     let weak = Arc::downgrade(&inner);
-    std::thread::spawn(move || serve_idle(&weak));
-    Ok(Link { inner })
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let queued = Arc::clone(&calls);
+    std::thread::spawn(move || serve(&weak, &queued));
+    Ok(Link { inner, calls })
 }
 
 fn now() -> i64 {

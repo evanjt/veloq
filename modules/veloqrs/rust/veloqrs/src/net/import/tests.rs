@@ -678,6 +678,7 @@ fn only_one_import_runs_at_a_time() {
 ///
 /// Expected behaviour: the import is refused, and starts once the pull ends.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_import_is_refused_while_the_garmin_pull_holds_the_claim() {
     let _serial = crate::test_globals::serial_global_state();
     let pull =

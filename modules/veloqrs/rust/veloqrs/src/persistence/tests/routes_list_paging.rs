@@ -662,6 +662,7 @@ fn a_list_in_the_other_direction_is_walked_not_read_through_the_index() {
 /// wall-clock now it is given, so it drops that section, as the insights read
 /// does.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_recent_record_filter_measures_its_window_from_the_wall_clock_now() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let now_wall = chrono::Utc::now().timestamp() + 10 * 3_600;

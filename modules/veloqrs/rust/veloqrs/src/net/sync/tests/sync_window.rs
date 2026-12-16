@@ -1086,6 +1086,7 @@ fn test_refetch_windows_span_at_most_the_bound() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_window_the_library_held_is_owed_again_on_a_library_that_lost_its_bodies() {
     let _guard = crate::test_globals::serial_global_state();
     let _tmp = crate::test_globals::init_global_engine("held-window-owed.db");

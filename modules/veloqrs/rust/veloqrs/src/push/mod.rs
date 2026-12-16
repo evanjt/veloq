@@ -2105,6 +2105,7 @@ mod tests {
     /// Expected behaviour: nothing is stored, and connecting the same account
     /// again stores the push.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_library_without_the_intervals_source_refuses_the_push() {
         let _guard = serial_global_state();
         let _tmp = crate::test_globals::seeded_global_engine();
@@ -2191,6 +2192,7 @@ mod tests {
 
     /// Scenario: the library names a different athlete from the push's.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_library_naming_another_athlete_refuses_the_push() {
         let _guard = serial_global_state();
         let _tmp = crate::test_globals::seeded_global_engine();

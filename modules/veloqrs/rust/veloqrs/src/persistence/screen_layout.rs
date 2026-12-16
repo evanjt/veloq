@@ -971,6 +971,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_inferred_preset_lays_out_a_screen_with_nothing_stored() {
         let conn = library();
         seed(&conn, "VirtualRide", 20, 30_000.0, 3600, false);

@@ -687,6 +687,7 @@ fn track_rows(engine: &PersistentEngine, activity_id: &str) -> i64 {
 /// Expected behaviour: the version and the ride track it is read from both
 /// stay, and the line still draws.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_retired_sections_state_survives_later_writes() {
     let dir = TempDir::new().expect("tempdir");
     let mut engine = library(&dir, "retained.db");

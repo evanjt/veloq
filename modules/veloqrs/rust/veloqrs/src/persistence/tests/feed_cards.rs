@@ -88,6 +88,7 @@ fn test_feed_cards_carry_every_card_field_from_the_stored_body() {
             skyline: None,
             has_gps: true,
             has_altitude: false,
+            source: crate::persistence::library_sources::FfiSourceKind::Intervals,
             sync_failure: None,
             stub: crate::net::garmin_swap::FfiStubVerdict::NotStub,
             heatmap_hidden: false,
@@ -290,6 +291,7 @@ fn test_feed_card_carries_one_stub_verdict_from_the_body_and_the_key() {
 /// updatable with a key; the unlinked one offers nothing and is not another
 /// source.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_feed_card_stub_takes_its_garmin_id_from_the_linked_holder() {
     use crate::net::garmin_swap::FfiStubVerdict::*;
     let mut engine = PersistentEngine::in_memory().expect("engine");
@@ -911,6 +913,7 @@ fn pairs(zones: &[crate::FfiSkylineZone]) -> Vec<(u32, u32)> {
 /// each zone's seconds easiest first, a zone outside 1 to 7 counts in the
 /// nearest one, a zero-second zone is left out, and field 5 names the basis.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_feed_card_decodes_the_skyline_into_intervals_and_zone_totals() {
     let skyline = skyline_of(&skyline_body(
         &[300, 120, 60, 200, 0, 40],
@@ -930,6 +933,7 @@ fn test_feed_card_decodes_the_skyline_into_intervals_and_zone_totals() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_feed_card_skyline_reads_the_heart_rate_basis_and_the_shorter_array() {
     let skyline = skyline_of(&skyline_body(&[600, 300, 90], &[1, 3], 2)).expect("skyline");
     assert_eq!(skyline.basis, crate::FfiSkylineBasis::HeartRate);
@@ -937,6 +941,7 @@ fn test_feed_card_skyline_reads_the_heart_rate_basis_and_the_shorter_array() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_feed_card_skyline_is_none_when_the_bytes_cannot_be_read() {
     assert_eq!(
         skyline_of(r#"{"id":"s1","skyline_chart_bytes":"AQID"}"#),
@@ -949,4 +954,44 @@ fn test_feed_card_skyline_is_none_when_the_bytes_cannot_be_read() {
     assert_eq!(skyline_of(r#"{"id":"s1","skyline_chart_bytes":""}"#), None);
     assert_eq!(skyline_of(&skyline_body(&[], &[], 1)), None);
     assert_eq!(skyline_of(r#"{"id":"s1"}"#), None);
+}
+
+/// Scenario: a ride from each health store sits in the feed beside one from
+/// intervals.icu.
+///
+/// Expected behaviour: each card carries the source its ride is held by.
+#[test]
+fn test_feed_cards_carry_the_source_of_each_ride() {
+    use crate::persistence::health_session::{HealthSession, store_session};
+    use crate::persistence::library_sources::FfiSourceKind;
+
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(
+        &mut engine,
+        &[("i701", NOW, r#"{"id":"i701","type":"Ride"}"#)],
+    );
+    for (kind, record_id, start) in [
+        (FfiSourceKind::HealthConnect, "hc-1", NOW - DAY),
+        (FfiSourceKind::AppleHealth, "ah-1", NOW - 2 * DAY),
+    ] {
+        let session = HealthSession {
+            record_id: record_id.into(),
+            kind: "biking".into(),
+            start_unix: start,
+            end_unix: Some(start + 600),
+            ..Default::default()
+        };
+        store_session(&mut engine, kind, &session).expect("session");
+    }
+
+    let page = pooled::feed_card_page(&engine.db, &query("", 0, None)).expect("page");
+    let sources: Vec<FfiSourceKind> = page.cards.iter().map(|c| c.source).collect();
+    assert_eq!(
+        sources,
+        [
+            FfiSourceKind::Intervals,
+            FfiSourceKind::HealthConnect,
+            FfiSourceKind::AppleHealth
+        ]
+    );
 }

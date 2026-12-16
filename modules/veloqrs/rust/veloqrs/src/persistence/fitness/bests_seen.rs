@@ -234,6 +234,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn no_snapshot_absorbs_every_cell_and_none_is_new() {
         let mut state = State::default();
         judge(

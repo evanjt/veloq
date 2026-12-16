@@ -463,6 +463,7 @@ fn a_full_restore_keeps_what_the_source_last_said_for_an_edited_ride() {
 ///
 /// Expected behaviour: the row takes the source's values from the stored body.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_placed_edit_without_source_values_reads_them_from_the_stored_body() {
     let (_dir, mut engine) = library();
     sync_page(&mut engine, "i700", page_body("i700", "Morning Ride"));

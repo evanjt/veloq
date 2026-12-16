@@ -513,6 +513,10 @@ export const WRITE_POLICY: Record<string, WritePolicy> = {
     safe: 'undo',
     reason: 'a list of zone edges is one value the athlete can set back',
   },
+  'strength.importSession': {
+    safe: 'confirm',
+    reason: 'the athlete reads what the file holds, chooses what it becomes and confirms',
+  },
   'strength.saveWorkout': {
     safe: 'undo',
     reason: 'a saved workout is edited or deleted with its own undo',
@@ -524,6 +528,7 @@ export const WRITE_POLICY: Record<string, WritePolicy> = {
       'the undo is rebuilt in the browser and ends with the notice, so the dialog names the workout',
   },
   'strength.restoreWorkout': { safe: 'undo', reason: 'strength.deleteWorkout removes it again' },
+  'strength.setEquipment': { safe: 'undo', reason: 'the setup held before is sent back' },
   'strength.liveEdit': {
     safe: 'undo',
     reason: 'the session in progress is edited again from its own screen',

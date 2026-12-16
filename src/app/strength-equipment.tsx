@@ -1,11 +1,16 @@
-import React, { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { StyleSheet, View, type ViewInstance } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { FfiBarKind, FfiFixedKind, settings, type FfiEquipmentSetup } from 'veloqrs';
 
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { useDiscardGuard } from '@/shared/app/useDiscardGuard';
+import { engineErrorMessage, engineErrorTag } from '@/shared/native/engineError';
+import { shareFile } from '@/shared/native/shareFile';
+import { isPickerCopy } from '@/shared/storage/cacheFiles';
 import {
   EmptyState,
   Row,
@@ -15,7 +20,8 @@ import {
   Stack,
   TextField,
 } from '@/shared/ui';
-import { confirmAction } from '@/shared/ui/dialog';
+import { confirmAction, inform } from '@/shared/ui/dialog';
+import { informShareFailed } from '@/shared/ui/shareFailure';
 import { Button, ToggleButtonRow } from '@/shared/ui/Button';
 import { StepperControl, stepValue, type StepperScale } from '@/shared/ui/Stepper';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
@@ -80,6 +86,7 @@ function StrengthEquipmentScreenContent() {
   const [draft, setDraft] = useState<FfiEquipmentSetup | null>(null);
   const [typed, setTyped] = useState<{ field: string; text: string } | null>(null);
   const [notSaved, setNotSaved] = useState(false);
+  const shareAnchor = useRef<ViewInstance>(null);
 
   useDiscardGuard(draft !== null);
 
@@ -239,6 +246,76 @@ function StrengthEquipmentScreenContent() {
   const labelOf = (options: { value: string; label: string }[], kind: number) =>
     options.find((o) => o.value === String(kind))?.label ?? '';
 
+  const share = async () => {
+    try {
+      await shareFile({
+        content: settings.equipmentSetupJson(),
+        name: 'veloq-equipment',
+        kind: 'json',
+        anchor: shareAnchor,
+      });
+    } catch (e) {
+      console.warn('[StrengthEquipment] The setup was not shared:', e);
+      informShareFailed(e, t);
+    }
+  };
+
+  /** The pieces a setup holds, a line each, in the athlete's unit. */
+  const describe = (read: FfiEquipmentSetup) => {
+    const line = (name: string, piece: Piece) =>
+      `${name}: ${formatDecimalTrimmed(piece.weightKg * perKg, 2)} ${unit} × ${piece.count}`;
+    return [
+      ...read.bars.map((bar) => line(labelOf(barKinds, bar.kind), bar)),
+      ...read.plates.map((plate) => line(t('strength.equipment.plate'), plate)),
+      ...read.fixed.map((piece) => line(labelOf(fixedKinds, piece.kind), piece)),
+    ].join('\n');
+  };
+
+  /** Read a chosen setup file through the engine, and replace the setup once confirmed. */
+  const importFile = async () => {
+    let pickedCopy: string | null = null;
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        // Some file providers type a JSON file as plain text or bytes.
+        type: ['application/json', 'text/plain', 'application/octet-stream'],
+        copyToCacheDirectory: true,
+      });
+      const asset = result.canceled ? undefined : result.assets[0];
+      if (!asset) return;
+      if (isPickerCopy(asset.uri)) pickedCopy = asset.uri;
+      const read = settings.parseEquipmentSetupJson(await FileSystem.readAsStringAsync(asset.uri));
+      confirmAction({
+        title: t('strength.equipment.importTitle'),
+        message: describe(read) || t('strength.equipment.importEmpty'),
+        confirmLabel: t('strength.equipment.importConfirm'),
+        cancelLabel: t('common.cancel'),
+        destructive: sizeOf(stored) > 0,
+        onConfirm: () => replace(read),
+      });
+    } catch (e) {
+      console.warn('[StrengthEquipment] The file was not read:', e);
+      inform({
+        title: t('strength.equipment.importFailed'),
+        message: engineErrorTag(e)
+          ? engineErrorMessage(e)
+          : t('strength.equipment.importUnreadable'),
+      });
+    } finally {
+      if (pickedCopy) {
+        await FileSystem.deleteAsync(pickedCopy, { idempotent: true }).catch(() => {});
+      }
+    }
+  };
+
+  const importButton = (
+    <Button
+      testID="equipment-import"
+      variant="secondary"
+      label={t('strength.equipment.import')}
+      onPress={importFile}
+    />
+  );
+
   const kindRow = (
     testID: string,
     options: { value: string; label: string }[],
@@ -290,6 +367,15 @@ function StrengthEquipmentScreenContent() {
   );
 
   const editing = draft !== null || sizeOf(stored) > 0;
+  const notSavedLine = notSaved ? (
+    <Text
+      testID="equipment-not-saved"
+      accessibilityRole="alert"
+      style={[styles.hint, { color: palette.errorText }]}
+    >
+      {t('strength.equipment.notSaved')}
+    </Text>
+  ) : null;
 
   return (
     <ScreenSafeAreaView testID="strength-equipment-screen">
@@ -297,14 +383,20 @@ function StrengthEquipmentScreenContent() {
         {readState !== 'ready' ? (
           <EngineReadPlaceholder state={readState} />
         ) : !editing ? (
-          <EmptyState
-            icon="dumbbell"
-            title={t('strength.equipment.emptyTitle')}
-            description={t('strength.equipment.emptyHint')}
-            actionLabel={t('strength.equipment.add')}
-            actionTestID="equipment-add"
-            onAction={() => change(stored)}
-          />
+          <>
+            <EmptyState
+              icon="dumbbell"
+              title={t('strength.equipment.emptyTitle')}
+              description={t('strength.equipment.emptyHint')}
+              actionLabel={t('strength.equipment.add')}
+              actionTestID="equipment-add"
+              onAction={() => change(stored)}
+            />
+            <View style={styles.actions}>
+              {notSavedLine}
+              {importButton}
+            </View>
+          </>
         ) : (
           <>
             {group(
@@ -348,15 +440,7 @@ function StrengthEquipmentScreenContent() {
               ))
             )}
             <View style={styles.actions}>
-              {notSaved ? (
-                <Text
-                  testID="equipment-not-saved"
-                  accessibilityRole="alert"
-                  style={[styles.hint, { color: palette.errorText }]}
-                >
-                  {t('strength.equipment.notSaved')}
-                </Text>
-              ) : null}
+              {notSavedLine}
               {draft !== null ? (
                 <Button
                   testID="equipment-save"
@@ -365,6 +449,16 @@ function StrengthEquipmentScreenContent() {
                   onPress={() => replace(draft)}
                 />
               ) : null}
+              {draft === null && sizeOf(stored) > 0 ? (
+                <Button
+                  ref={shareAnchor}
+                  testID="equipment-share"
+                  variant="secondary"
+                  label={t('strength.equipment.share')}
+                  onPress={share}
+                />
+              ) : null}
+              {importButton}
               {sizeOf(stored) > 0 ? (
                 <Button
                   testID="equipment-clear"

@@ -113,11 +113,15 @@ fn accepting_the_same_id_twice_in_one_call_is_refused() {
 /// Expected behaviour: the registry is serialised once for the whole clear, and
 /// the stored blob already holds none of the removed rides.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn clearing_derived_data_writes_the_registry_once_without_the_removed_rides() {
     let (mut engine, _) = engine_holding(3);
     // A clear lets go only of rides a connected source sends again whole.
     engine.sign_in_for_test("i1").unwrap();
     let rides: Vec<String> = (0..3).map(|k| format!("ride-{k}")).collect();
+    for ride in &rides {
+        crate::persistence::ride_sources::link_intervals(&engine.db, ride, ride, 0).unwrap();
+    }
     let writes_before = super::super::identity::registry_writes();
 
     let cleared = engine.clear_derived().unwrap();

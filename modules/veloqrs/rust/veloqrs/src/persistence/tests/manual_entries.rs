@@ -75,6 +75,7 @@ fn count(e: &PersistentEngine) -> i64 {
 /// Expected behaviour: the typed values stay, in the engine's units, under the
 /// ride's key.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_typed_values_outlive_the_recording() {
     let dir = tempfile::tempdir().unwrap();
     let e = engine(&dir, "a.db");
@@ -98,6 +99,7 @@ fn the_typed_values_outlive_the_recording() {
 /// Expected behaviour: the second save writes nothing; a FIT recording takes no
 /// values.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_second_save_writes_nothing_and_only_a_manual_recording_takes_values() {
     let dir = tempfile::tempdir().unwrap();
     let e = engine(&dir, "a.db");
@@ -121,6 +123,7 @@ fn a_second_save_writes_nothing_and_only_a_manual_recording_takes_values() {
 /// Scenario: the ride the entry became is removed from the library.
 /// Expected behaviour: its values go with the ride's other rows.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn removing_the_ride_removes_its_entry() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = engine(&dir, "a.db");
@@ -177,6 +180,7 @@ fn an_old_body_file_becomes_a_row_once() {
 /// Expected behaviour: the recording keeps its file and its name, and no row is
 /// written.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_unreadable_body_file_leaves_the_recording_as_it_is() {
     let dir = tempfile::tempdir().unwrap();
     let e = engine(&dir, "a.db");

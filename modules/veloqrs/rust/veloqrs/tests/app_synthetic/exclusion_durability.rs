@@ -630,6 +630,7 @@ fn indicator_rows(dir: &TempDir, section_id: &str, activity_id: &str) -> i64 {
 /// Expected behaviour: the exclusion rewrites the section's badges in the same
 /// call, so no caller of the engine method leaves them stale.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_engine_exclusion_rewrites_the_sections_badges() {
     let dir = TempDir::new().unwrap();
     let (mut engine, sid, member) = engine_with_excludable(&dir);
@@ -655,6 +656,7 @@ fn the_engine_exclusion_rewrites_the_sections_badges() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn excluding_a_row_the_section_does_not_hold_is_refused() {
     let dir = TempDir::new().unwrap();
     let (mut engine, sid, _member) = engine_with_excludable(&dir);

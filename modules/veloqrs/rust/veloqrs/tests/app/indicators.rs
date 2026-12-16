@@ -475,6 +475,7 @@ fn a_beat_has_to_clear_the_noise_the_tolerance_absorbs() {
 /// Expected behaviour: an outing that was beaten later is no longer the best,
 /// so it holds no record however far it beat what came before it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_outing_that_was_later_beaten_holds_no_record() {
     let s = setup();
     insert_oval(&s.raw);

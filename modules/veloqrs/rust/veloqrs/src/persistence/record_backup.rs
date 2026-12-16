@@ -916,8 +916,8 @@ fn setting(db: &Connection, key: &str) -> Result<Option<String>, String> {
     .map_err(|e| e.to_string())
 }
 
-/// The upload id of every key minted here that the entries name, a recording
-/// or an import. A key never uploaded has none and is left out.
+/// The intervals.icu id of every ride the entries name, read from its holder.
+/// A ride with no such holder, and a key that is its own id, is left out.
 fn upstream_ids(
     db: &Connection,
     entries: &[RecordRow],
@@ -926,9 +926,7 @@ fn upstream_ids(
     for row in entries {
         let mut value = serde_json::to_value(row).map_err(|e| e.to_string())?;
         super::record_restore::for_each_activity_key(&mut value, &mut |key| {
-            if super::origin::origin_of(key).minted_here() {
-                keys.insert(key.clone());
-            }
+            keys.insert(key.clone());
         });
     }
     let mut upstream = BTreeMap::new();
@@ -936,7 +934,9 @@ fn upstream_ids(
         return Ok(upstream);
     }
     for key in keys {
-        if let Some(id) = super::ride_sources::intervals_ref_of(db, &key) {
+        if let Some(id) = super::ride_sources::intervals_ref_of(db, &key)
+            && id != key
+        {
             upstream.insert(key, id);
         }
     }
@@ -1079,6 +1079,22 @@ pub(crate) fn collect_activity_payload(db: &Connection) -> Result<RecordPayload,
         }
     }
     Ok(payload)
+}
+
+/// The Garmin source row of the library, which an activity object carries
+/// beside its athlete_id. The athlete's intervals.icu account travels as the
+/// athlete_id; the Garmin account has no other place in the object, and a
+/// restore judges the object by every account its rows name, as it judges a
+/// record.
+pub(crate) fn garmin_source_rows(db: &Connection) -> Result<Vec<RecordRow>, String> {
+    rows(
+        db,
+        "library_sources",
+        &format!(
+            "kind = '{}'",
+            super::library::sources::FfiSourceKind::Garmin.as_str()
+        ),
+    )
 }
 
 /// The scope an owed row belongs to, read from the declaration: a table that
@@ -1273,6 +1289,7 @@ mod tests {
     /// and none of the cursors, which name this install's place in the
     /// phone's health store.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_health_read_cursors_stay_on_the_device() {
         let from = crate::persistence::PersistentEngine::in_memory().unwrap();
         for key in HEALTH_READ_CURSORS {
@@ -1298,6 +1315,7 @@ mod tests {
     /// Expected behaviour: the cursors are not placed, so the new install reads
     /// the health store from its own start, and the wellness choice is placed.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_restore_places_no_health_read_cursor() {
         let from = crate::persistence::PersistentEngine::in_memory().unwrap();
         let mut payload = collect_record_payload(&from.db).unwrap();
@@ -1333,6 +1351,7 @@ mod tests {
     /// Expected behaviour: the check names a file this device kept, so no
     /// record carries it.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_remembered_garmin_check_stays_on_the_device() {
         assert!(!super::is_record_setting("garmin_check.a1"));
     }
@@ -1395,6 +1414,7 @@ mod tests {
     /// Expected behaviour: the restored sources are connected and each needs
     /// access on this phone, and no record carries that state.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn restored_health_sources_need_access_and_the_state_is_not_backed_up() {
         use crate::persistence::library_sources::{self, FfiSourceKind};
         let from = crate::persistence::PersistentEngine::in_memory().unwrap();
@@ -1939,6 +1959,7 @@ mod tests {
     /// names them as left out, the whole one holds them, and both keep the
     /// radius.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn test_no_record_scope_carries_the_export_home_only_the_marker() {
         use crate::persistence::settings_keys::{
             EXPORT_HOME_LAT, EXPORT_HOME_LNG, EXPORT_PRIVACY_RADIUS_M,
@@ -2655,6 +2676,7 @@ mod tests {
     /// with their accounts, its start and its sport, and not by the device
     /// serial of its file.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_ride_the_record_names_carries_its_holders_start_and_sport() {
         // Longer than any clock value in the record, so finding its digits
         // means the serial itself is there.
@@ -2712,11 +2734,48 @@ mod tests {
         );
     }
 
+    /// Scenario: a recording uploaded to intervals.icu and a ride under a key
+    /// another source minted, both linked, are named by a record row.
+    ///
+    /// Expected behaviour: `upstream_ids` carries each link as its holder
+    /// names it, and nothing for a key that is its own id.
+    #[test]
+    fn upstream_ids_carry_each_link_the_holder_names() {
+        let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
+        for (key, upstream) in [("local-x", "i903"), ("xq-1", "i905"), ("i9", "i9")] {
+            stored_ride(
+                &engine,
+                key,
+                1_773_480_000,
+                &[(SourceKind::Intervals, "a", upstream)],
+            );
+            engine
+                .db
+                .execute(
+                    "INSERT INTO activity_labels (activity_id, label, label_key, added_at)
+                     VALUES (?1, 'Commute', 'commute', 1)",
+                    [key],
+                )
+                .unwrap();
+        }
+
+        let payload = collect_record_payload(&engine.db).unwrap();
+
+        assert_eq!(
+            payload.upstream_ids.into_iter().collect::<Vec<_>>(),
+            vec![
+                ("local-x".to_string(), "i903".to_string()),
+                ("xq-1".to_string(), "i905".to_string()),
+            ]
+        );
+    }
+
     /// Scenario: rides named only inside a ledger row's details and as a
     /// route's member.
     ///
     /// Expected behaviour: each has an entry, a section id has none.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_ride_named_only_in_ledger_details_or_a_route_member_has_an_entry() {
         let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
         stored_ride(
@@ -2776,6 +2835,7 @@ mod tests {
     /// Garmin ride's its Garmin id; a holder the source stopped serving still
     /// travels.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_phone_recording_and_a_garmin_original_name_their_holders() {
         let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
         stored_ride(
@@ -2838,6 +2898,7 @@ mod tests {
     /// Expected behaviour: the old record parses with no entries and the
     /// field is left out of what the writer emits when empty.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_record_without_rides_parses_and_writes_none() {
         let old = serde_json::json!({"version": 1, "entries": []});
         let parsed: super::RecordPayload = serde_json::from_value(old).unwrap();

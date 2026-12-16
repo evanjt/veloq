@@ -6,35 +6,12 @@
  * accepts default exports, `+`-prefixed convention files and non-code files.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { fixture, removeFixtures, runRule } from '../__shared__/sourceRulesFixture';
 
-import { initFixtureRepo } from '../__shared__/gitFixture';
-import { runScript } from '../__shared__/scriptFixture';
-
-const SCRIPT = join(__dirname, '../../../scripts/lint-route-default-exports.mjs');
-
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) rmSync(root, { recursive: true, force: true });
-});
-
-function fixture(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), 'route-exports-'));
-  roots.push(root);
-  for (const [path, contents] of Object.entries(files)) {
-    const full = join(root, path);
-    mkdirSync(join(full, '..'), { recursive: true });
-    writeFileSync(full, contents);
-  }
-  initFixtureRepo(root);
-  return root;
-}
+afterAll(removeFixtures);
 
 function runGuard(root: string): { status: number; output: string } {
-  return runScript(SCRIPT, ['--root', root]);
+  return runRule('route-default-exports', root);
 }
 
 const SCREEN = 'export default function Screen() { return null; }\n';

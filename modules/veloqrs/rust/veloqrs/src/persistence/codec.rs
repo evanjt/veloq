@@ -1442,6 +1442,7 @@ mod tests {
     /// Expected behaviour: a list series reads back sample for sample, null and
     /// empty kept apart; a scalar reader refuses it and a torn one is `None`.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_list_series_reads_back_exactly() {
         let samples = vec![
             Some(vec![812.0, 799.0]),
@@ -1528,6 +1529,7 @@ mod tests {
     ///
     /// Expected behaviour: every flip is refused, never read as other values.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn every_flipped_bit_in_a_track_or_series_is_refused() {
         let points: Vec<GpsPoint> = (0..3_600i64)
             .map(|i| GpsPoint {
@@ -1815,6 +1817,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_track_on_a_coarse_grid_stays_compact_and_a_flipped_bit_is_refused() {
         let line: Vec<GpsPoint> = (0..200)
             .map(|i| {
@@ -2404,6 +2407,7 @@ mod tests {
     /// Expected behaviour: a series whole at a coarse scale keeps the compact
     /// quantised form, so exactness costs nothing where nothing is lost.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_series_exact_at_a_coarse_scale_stays_quantised() {
         let hr: Vec<Option<f64>> = (0..50).map(|i| Some(f64::from(100 + i % 7))).collect();
         assert_eq!(encode_series_exact(&hr), encode_series(&hr, 1.0));

@@ -137,6 +137,7 @@ mod kept_ids {
                 .add_activity((*id).to_string(), track, "Ride".to_string())
                 .unwrap();
         }
+        crate::persistence::ride_sources::hold_stored_rides(&engine.db);
         detect(engine);
     }
 
@@ -242,6 +243,7 @@ mod kept_ids {
     /// The restoring library's own build gives the ids out the other way
     /// round, so a restore that kept nothing would show.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_other_arrival_order_mints_other_ids() {
         let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::tempdir().unwrap();
@@ -268,6 +270,7 @@ mod kept_ids {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_restore_before_the_rides_sync_again_keeps_every_id() {
         let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::tempdir().unwrap();
@@ -283,6 +286,7 @@ mod kept_ids {
     /// open replays every ride from the registry the download began on,
     /// which predates every kept id.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_restore_before_the_rides_download_keeps_every_id() {
         let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::tempdir().unwrap();

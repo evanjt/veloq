@@ -240,6 +240,8 @@ describe('shareFileKinds', () => {
 
   vaultIt.each<[ShareKind, string]>([
     ['gpx', 'application/gpx+xml'],
+    ['json', 'application/json'],
+    ['csv', 'text/csv'],
     ['zip', 'application/zip'],
     ['geojson', 'application/geo+json'],
     ['fit', 'application/vnd.ant.fit'],

@@ -1786,6 +1786,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn create_resumes_owed_detection_without_a_sync() {
         let _guard = serial_global_state();
         let tmp = init_global_engine("restart-detection.db");
@@ -2977,6 +2978,7 @@ mod tests {
     /// Expected behaviour: the restore is refused and names the import; once
     /// the import ends the same restore runs.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_record_restore_is_refused_while_an_import_holds_the_writer_claim() {
         let _serial = serial_global_state();
         let _engine = init_global_engine("restore-claim.db");

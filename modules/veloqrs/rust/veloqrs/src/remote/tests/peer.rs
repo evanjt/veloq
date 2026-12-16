@@ -8,6 +8,7 @@ use crate::poison::Recover;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, AtomicUsize};
 
+use str0m::Candidate;
 use str0m::change::SdpPendingOffer;
 
 const ASK: &str = r#"{"id":1,"method":"feed.page","protocol":3}"#;
@@ -316,7 +317,7 @@ fn binary_data_from_a_pinned_browser_reaches_the_gate_whole_and_in_order() {
     let (mut browser, offer) = Browser::new();
     let gate = TestGate::pinning(Some(&browser.fingerprint));
     let (answer, peer) =
-        accept(&offer, certificate(), loopback(), gate.clone(), None).expect("accepted");
+        accept(&offer, certificate(), &[loopback()], gate.clone(), None).expect("accepted");
     browser.take_answer(&answer);
     let first = vec![1u8; 16 * 1024 + 10];
     let second = vec![2u8; 700];
@@ -342,7 +343,7 @@ fn a_pinned_browser_gets_an_answer_over_the_channel() {
     let (mut browser, offer) = Browser::new();
     let gate = TestGate::pinning(Some(&browser.fingerprint));
     let (answer, peer) =
-        accept(&offer, certificate(), loopback(), gate.clone(), None).expect("accepted");
+        accept(&offer, certificate(), &[loopback()], gate.clone(), None).expect("accepted");
     browser.take_answer(&answer);
 
     let (opened, replies) = browser.run(ASK, Duration::from_secs(10));
@@ -399,7 +400,7 @@ fn stop_returns_on_a_connection_whose_poll_is_an_hour() {
     let (answer, peer) = accept_polling(
         &offer,
         certificate(),
-        loopback(),
+        &[loopback()],
         gate.clone(),
         None,
         Duration::from_secs(3600),
@@ -423,7 +424,8 @@ fn stop_returns_on_a_connection_whose_poll_is_an_hour() {
 fn a_request_with_no_protocol_gets_a_text_reply_and_a_current_one_gets_frames() {
     let (mut browser, offer) = Browser::new();
     let gate = TestGate::pinning(Some(&browser.fingerprint));
-    let (answer, peer) = accept(&offer, certificate(), loopback(), gate, None).expect("accepted");
+    let (answer, peer) =
+        accept(&offer, certificate(), &[loopback()], gate, None).expect("accepted");
     browser.take_answer(&answer);
 
     let (opened, frames) = browser.run_asks(
@@ -446,7 +448,7 @@ fn an_ask_in_a_version_outside_the_window_is_refused_as_text_and_never_run() {
     let (mut browser, offer) = Browser::new();
     let gate = TestGate::pinning(Some(&browser.fingerprint));
     let (answer, peer) =
-        accept(&offer, certificate(), loopback(), gate.clone(), None).expect("accepted");
+        accept(&offer, certificate(), &[loopback()], gate.clone(), None).expect("accepted");
     browser.take_answer(&answer);
 
     let refused = r#"{"id":3,"method":"feed.page","protocol":9}"#;
@@ -534,7 +536,8 @@ fn result_of(reply: &str) -> String {
 fn a_reply_larger_than_the_send_buffer_arrives_whole() {
     let (mut browser, offer) = Browser::new();
     let gate = TestGate::pinning(Some(&browser.fingerprint));
-    let (answer, peer) = accept(&offer, certificate(), loopback(), gate, None).expect("accepted");
+    let (answer, peer) =
+        accept(&offer, certificate(), &[loopback()], gate, None).expect("accepted");
     browser.take_answer(&answer);
 
     let size = 300 * 1024;
@@ -553,7 +556,8 @@ fn a_reply_larger_than_the_send_buffer_arrives_whole() {
 fn sixteen_large_replies_sent_back_to_back_all_arrive() {
     let (mut browser, offer) = Browser::new();
     let gate = TestGate::pinning(Some(&browser.fingerprint));
-    let (answer, peer) = accept(&offer, certificate(), loopback(), gate, None).expect("accepted");
+    let (answer, peer) =
+        accept(&offer, certificate(), &[loopback()], gate, None).expect("accepted");
     browser.take_answer(&answer);
 
     let asks: Vec<String> = (1..=16).map(|id| blob(id, 16 * 1024, "noise")).collect();
@@ -571,7 +575,8 @@ fn sixteen_large_replies_sent_back_to_back_all_arrive() {
 fn a_one_megabyte_reply_travels_gzipped_in_fewer_bytes_than_it_measures() {
     let (mut browser, offer) = Browser::new();
     let gate = TestGate::pinning(Some(&browser.fingerprint));
-    let (answer, peer) = accept(&offer, certificate(), loopback(), gate, None).expect("accepted");
+    let (answer, peer) =
+        accept(&offer, certificate(), &[loopback()], gate, None).expect("accepted");
     browser.take_answer(&answer);
 
     let (_opened, messages) = browser.run_asks(
@@ -594,7 +599,7 @@ fn a_one_megabyte_reply_travels_gzipped_in_fewer_bytes_than_it_measures() {
 fn an_unpinned_browser_is_refused_before_any_answer() {
     let (_browser, offer) = Browser::new();
     let gate = TestGate::pinning(Some("sha-256 00:11"));
-    let refused = accept(&offer, certificate(), loopback(), gate.clone(), None);
+    let refused = accept(&offer, certificate(), &[loopback()], gate.clone(), None);
     assert_eq!(refused.err(), Some(Refusal::NotPinned));
     assert_eq!(gate.connected.load(Ordering::SeqCst), 0);
 }
@@ -613,7 +618,7 @@ fn a_device_removed_while_it_connects_gets_no_byte() {
         frames: Mutex::new(Vec::new()),
     });
     let (answer, peer) =
-        accept(&offer, certificate(), loopback(), gate.clone(), None).expect("accepted");
+        accept(&offer, certificate(), &[loopback()], gate.clone(), None).expect("accepted");
     browser.take_answer(&answer);
 
     let (_opened, replies) = browser.run(ASK, Duration::from_millis(700));
@@ -629,7 +634,7 @@ fn a_device_removed_while_it_connects_gets_no_byte() {
 fn a_malformed_offer_is_refused() {
     let gate = TestGate::pinning(None);
     assert!(matches!(
-        accept("not json", certificate(), loopback(), gate, None),
+        accept("not json", certificate(), &[loopback()], gate, None),
         Err(Refusal::Malformed(_))
     ));
 }
@@ -673,7 +678,7 @@ fn linked() -> (
     let (mut browser, offer) = Browser::new();
     let gate = TestGate::pinning(Some(&browser.fingerprint));
     let (answer, peer) =
-        accept(&offer, certificate(), loopback(), gate.clone(), None).expect("accepted");
+        accept(&offer, certificate(), &[loopback()], gate.clone(), None).expect("accepted");
     browser.take_answer(&answer);
     (browser, gate, peer, held)
 }
@@ -979,6 +984,7 @@ fn a_cancelled_ask_already_running_sends_no_frame() {
 /// Scenario: a cancel names an id nothing is waiting on. Expected behaviour:
 /// it is ignored and the connection goes on answering.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_cancel_for_an_unknown_ask_changes_nothing() {
     let (mut browser, _gate, peer, _held) = linked();
 
@@ -1017,7 +1023,7 @@ fn a_new_stamp_sends_one_changed_event_and_an_unchanged_one_sends_none() {
     let (mut browser, offer) = Browser::new();
     let gate = TestGate::pinning(Some(&browser.fingerprint));
     let (answer, peer) =
-        accept(&offer, certificate(), loopback(), gate.clone(), None).expect("accepted");
+        accept(&offer, certificate(), &[loopback()], gate.clone(), None).expect("accepted");
     browser.take_answer(&answer);
 
     let (_opened, quiet) = browser.run_asks(&[], 1, Duration::from_secs(3));
@@ -1061,7 +1067,7 @@ fn a_stopped_peer_says_why_before_it_hangs_up() {
         let (mut browser, offer) = Browser::new();
         let gate = TestGate::pinning(Some(&browser.fingerprint));
         let (answer, peer) =
-            accept(&offer, certificate(), loopback(), gate.clone(), None).expect("accepted");
+            accept(&offer, certificate(), &[loopback()], gate.clone(), None).expect("accepted");
         browser.take_answer(&answer);
         let (opened, replies) = browser.run(ASK, Duration::from_secs(10));
         assert!(opened);
@@ -1094,7 +1100,7 @@ fn a_stop_does_not_wait_for_a_browser_that_never_reads_the_farewell() {
     let (mut browser, offer) = Browser::new();
     let gate = TestGate::pinning(Some(&browser.fingerprint));
     let (answer, peer) =
-        accept(&offer, certificate(), loopback(), gate.clone(), None).expect("accepted");
+        accept(&offer, certificate(), &[loopback()], gate.clone(), None).expect("accepted");
     browser.take_answer(&answer);
     let (opened, _) = browser.run(ASK, Duration::from_secs(10));
     assert!(opened);
@@ -1110,7 +1116,8 @@ fn a_stop_does_not_wait_for_a_browser_that_never_reads_the_farewell() {
 fn a_stop_before_any_channel_opens_ends_without_a_farewell() {
     let (mut browser, offer) = Browser::new();
     let gate = TestGate::pinning(Some(&browser.fingerprint));
-    let (answer, peer) = accept(&offer, certificate(), loopback(), gate, None).expect("accepted");
+    let (answer, peer) =
+        accept(&offer, certificate(), &[loopback()], gate, None).expect("accepted");
     browser.take_answer(&answer);
     peer.stop(DisconnectReason::Removed);
 }
@@ -1124,7 +1131,7 @@ fn an_offer_that_never_connects_ends_at_the_setup_deadline() {
     let (_answer, peer) = accept_polling(
         &offer,
         certificate(),
-        loopback(),
+        &[loopback()],
         gate,
         None,
         Duration::from_secs(3600),

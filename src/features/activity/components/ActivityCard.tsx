@@ -33,6 +33,7 @@ import type { PreviewTrack } from '@/features/home';
 import { ActivityCardContextMenu } from './ActivityCardContextMenu';
 import { ActivitySyncFailureChip } from './ActivitySyncFailure';
 import { ActivityStubAction } from './ActivityStubAction';
+import { useCardSourceName } from './ActivityProvenance';
 import { useRetryActivitySync } from '../hooks/useRetryActivitySync';
 import { SkylineBar } from './SkylineBar';
 import { cardPrimaryStats, cardStatOrder } from '../lib/cardPrimaryStats';
@@ -150,6 +151,7 @@ export const ActivityCard = React.memo(
 
     const handlePress = useCallback(() => openActivity(), [openActivity]);
     const { retry: retrySync, retrying: retryingSync } = useRetryActivitySync(activity.id);
+    const sourceName = useCardSourceName(activity.source);
     const syncFailed = !!activity.syncFailure;
 
     const handleLongPress = useCallback(() => {
@@ -351,6 +353,9 @@ export const ActivityCard = React.memo(
     }
 
     const stats = cardPrimaryStats(activity, isMetric);
+    const dateLine = [formatRelativeDateTime(activity.startDateLocal), sourceName]
+      .filter(Boolean)
+      .join(' · ');
     const statOrder = cardStatOrder(statLayout);
     // The card speaks its own stats, so the labels here are never read.
     const primaryStatEntries = statOrder.map((name) => {
@@ -377,7 +382,10 @@ export const ActivityCard = React.memo(
             onLongPress={onHold}
             delayLongPress={DELIBERATE_HOLD_MS}
             accessibilityRole="button"
-            accessibilityLabel={activityCardA11yLabel({ activity, isMetric, statOrder }, t)}
+            accessibilityLabel={activityCardA11yLabel(
+              { activity, isMetric, statOrder, sourceName },
+              t
+            )}
             {...cardActions}
             ripple="over"
           >
@@ -404,7 +412,7 @@ export const ActivityCard = React.memo(
                       />
                     </Stack>
                     <FitText style={[styles.compactDateSubtitle, { color: compactMutedColor }]}>
-                      {formatRelativeDateTime(activity.startDateLocal)}
+                      {dateLine}
                     </FitText>
                     {syncFailureChip}
                   </View>
@@ -452,6 +460,7 @@ export const ActivityCard = React.memo(
         sectionCounts,
         routeHighlight,
         statOrder,
+        sourceName,
       },
       t
     );
@@ -514,7 +523,7 @@ export const ActivityCard = React.memo(
                 },
               ]}
             >
-              {formatRelativeDateTime(activity.startDateLocal)}
+              {dateLine}
             </FitText>
             {syncFailureChip}
           </View>

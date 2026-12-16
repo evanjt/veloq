@@ -725,6 +725,7 @@ fn a_section_shows_only_the_asked_sports_laps_and_is_offered_by_them() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_section_with_no_lap_in_the_asked_family_is_left_out() {
     let mut engine = PersistentEngine::in_memory().expect("engine");
     add_section(&mut engine, "climb", 300.0, &[(80.0, 1_695_000_000)]);

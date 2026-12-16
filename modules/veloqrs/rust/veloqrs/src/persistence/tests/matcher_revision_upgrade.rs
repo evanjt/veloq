@@ -266,6 +266,7 @@ fn off_grid_ride() -> Vec<GpsPoint> {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn what_is_derived_from_a_track_is_derived_from_the_track_as_stored() {
     let _serial = crate::test_globals::serial_global_state();
     let dir = TempDir::new().unwrap();

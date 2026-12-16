@@ -7,7 +7,6 @@
 
 use crate::poison::Recover;
 use std::collections::VecDeque;
-use std::io::ErrorKind;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
@@ -18,13 +17,14 @@ use std::time::{Duration, Instant};
 use super::asks::{Conn, Pool, Reply};
 use super::protocol::Answer;
 use super::protocol::{self, Incoming};
-use super::stun::{self, Stun};
+use super::stun::Stun;
 use super::{DisconnectReason, Route};
 use str0m::change::{SdpAnswer, SdpOffer};
 use str0m::channel::ChannelId;
 use str0m::config::DtlsCert;
 use str0m::net::{Protocol, Receive};
-use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig};
+use str0m::{Event, IceConnectionState, Input, Output, Rtc, RtcConfig};
+use veloq_link::sockets::{Arrival, Sockets};
 
 /// The longest the loop sleeps when str0m asks for no earlier wake. `Peer::stop`
 /// ends a read at once with a datagram, so this only bounds a stuck timer.
@@ -199,8 +199,11 @@ impl Outbox {
 
 /// What one datagram read gave.
 pub(super) enum Received {
-    /// A datagram of this many bytes, now in the buffer, from this address.
-    Packet(usize, SocketAddr),
+    /// A datagram, now in the buffer, from `source` to the phone's `local`.
+    Packet {
+        source: SocketAddr,
+        local: SocketAddr,
+    },
     /// Nothing arrived within the wait.
     Idle,
     /// Nothing more will arrive.
@@ -208,40 +211,36 @@ pub(super) enum Received {
 }
 
 /// Where a connection's datagrams come from and go. A relayed connection owns
-/// a socket of its own; a direct one reads what the listener routes to it and
-/// sends through the listener's socket.
+/// a socket on each address it offered; a direct one reads what the listener
+/// routes to it and sends through the listener's socket.
 pub(super) trait Transport: Send + 'static {
-    /// The address datagrams to this connection arrive at.
-    fn local(&self) -> Option<SocketAddr>;
-    /// Send one datagram.
-    fn send(&self, contents: &[u8], to: SocketAddr);
+    /// The address datagrams to this connection arrive at, the first of them
+    /// when there are several.
+    fn local(&self) -> SocketAddr;
+    /// Send one datagram from the phone's address `from`.
+    fn send(&self, contents: &[u8], from: SocketAddr, to: SocketAddr);
     /// Wait up to `wait` for a datagram, leaving it in `buf`.
-    fn receive(&self, buf: &mut Vec<u8>, wait: Duration) -> Received;
+    fn receive(&mut self, buf: &mut Vec<u8>, wait: Duration) -> Received;
 }
 
-impl Transport for UdpSocket {
-    fn local(&self) -> Option<SocketAddr> {
-        self.local_addr().ok()
+impl Transport for Sockets {
+    fn local(&self) -> SocketAddr {
+        self.first()
     }
 
-    fn send(&self, contents: &[u8], to: SocketAddr) {
-        let _ = self.send_to(contents, to);
+    fn send(&self, contents: &[u8], from: SocketAddr, to: SocketAddr) {
+        Sockets::send(self, contents, from, to);
     }
 
-    fn receive(&self, buf: &mut Vec<u8>, wait: Duration) -> Received {
-        if self.set_read_timeout(Some(wait)).is_err() {
-            return Received::Ended;
-        }
+    fn receive(&mut self, buf: &mut Vec<u8>, wait: Duration) -> Received {
         buf.resize(2000, 0);
-        match self.recv_from(buf) {
-            Ok((n, source)) => {
-                buf.truncate(n);
-                Received::Packet(n, source)
+        match Sockets::receive(self, buf, wait) {
+            Arrival::Packet { len, source, local } => {
+                buf.truncate(len);
+                Received::Packet { source, local }
             }
-            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                Received::Idle
-            }
-            Err(_) => Received::Ended,
+            Arrival::Idle => Received::Idle,
+            Arrival::Ended => Received::Ended,
         }
     }
 }
@@ -420,25 +419,25 @@ pub fn check_pinned(offer: &str, gate: &dyn Gate) -> Result<SdpOffer, Refusal> {
 }
 
 /// Answer a browser's offer and serve the connection on its own thread, on a
-/// socket bound to `bind`. Returns the answer as the JSON a browser sets as
+/// socket at each of `addresses`, all of which the answer names. Returns the answer as the JSON a browser sets as
 /// its remote description. With `stun`, the phone first learns its public
-/// address from that server and offers it beside the local one; a server that
-/// does not answer leaves the local address alone.
+/// address from that server and offers it beside the local ones; a server that
+/// does not answer leaves the local addresses alone.
 pub fn accept(
     offer: &str,
     cert: DtlsCert,
-    bind: IpAddr,
+    addresses: &[IpAddr],
     gate: Arc<dyn Gate>,
     stun: Option<Stun>,
 ) -> Result<(String, Peer), Refusal> {
-    accept_polling(offer, cert, bind, gate, stun, STOP_POLL, SETUP_LIMIT)
+    accept_polling(offer, cert, addresses, gate, stun, STOP_POLL, SETUP_LIMIT)
 }
 
 /// `accept` with the longest idle sleep the loop takes given.
 fn accept_polling(
     offer: &str,
     cert: DtlsCert,
-    bind: IpAddr,
+    addresses: &[IpAddr],
     gate: Arc<dyn Gate>,
     stun: Option<Stun>,
     poll: Duration,
@@ -446,21 +445,10 @@ fn accept_polling(
 ) -> Result<(String, Peer), Refusal> {
     let offer = check_pinned(offer, gate.as_ref())?;
 
-    let socket = UdpSocket::bind(SocketAddr::new(bind, 0))
-        .map_err(|error| Refusal::Network(error.to_string()))?;
-    let local = socket
-        .local_addr()
-        .map_err(|error| Refusal::Network(error.to_string()))?;
+    let sockets =
+        Sockets::open(addresses, stun).map_err(|error| Refusal::Network(error.to_string()))?;
     let mut rtc = RtcConfig::new().set_dtls_cert(cert).build(Instant::now());
-    let candidate =
-        Candidate::host(local, "udp").map_err(|error| Refusal::Network(error.to_string()))?;
-    rtc.add_local_candidate(candidate);
-    if let Some(stun) = stun
-        && let Some(public) = stun::mapped_address(&socket, stun)
-        && let Ok(reflexive) = Candidate::server_reflexive(public, local, "udp")
-    {
-        rtc.add_local_candidate(reflexive);
-    }
+    sockets.offer_in(&mut rtc).map_err(Refusal::Network)?;
     let answer: SdpAnswer = rtc
         .sdp_api()
         .accept_offer(offer)
@@ -468,7 +456,7 @@ fn accept_polling(
     let answer =
         serde_json::to_string(&answer).map_err(|error| Refusal::Malformed(error.to_string()))?;
 
-    let wake = Wake::Socket(wake_address(local));
+    let wake = Wake::Socket(wake_address(sockets.first()));
     let terms = Terms {
         gate,
         stun_server: stun.map(|s| s.server),
@@ -478,7 +466,7 @@ fn accept_polling(
         own: None,
         route: Route::Relay,
     };
-    let served = spawn(rtc, socket, wake, terms)?;
+    let served = spawn(rtc, sockets, wake, terms)?;
     Ok((answer, served))
 }
 
@@ -587,7 +575,7 @@ impl Admitted {
 #[allow(clippy::too_many_arguments)]
 fn serve<T: Transport>(
     mut rtc: Rtc,
-    transport: T,
+    mut transport: T,
     gate: Arc<dyn Gate>,
     pool: &Pool,
     fingerprint: &str,
@@ -608,9 +596,7 @@ fn serve<T: Transport>(
     let mut looked = Instant::now();
     let mut buf = vec![0u8; 2000];
     let mut last_source = first;
-    let Some(local) = transport.local() else {
-        return;
-    };
+    let mut local = transport.local();
     while rtc.is_alive() && !stop.load(Ordering::Relaxed) {
         if admitted.is_some() {
             up.store(true, Ordering::Relaxed);
@@ -633,7 +619,7 @@ fn serve<T: Transport>(
                 }
             }
             Ok(Output::Transmit(out)) => {
-                transport.send(&out.contents, out.destination);
+                transport.send(&out.contents, out.source, out.destination);
                 continue;
             }
             Ok(Output::Event(event)) => {
@@ -690,14 +676,18 @@ fn serve<T: Transport>(
             continue;
         }
         let input = match transport.receive(&mut buf, wait) {
-            Received::Packet(n, source) => {
-                if n == 0 || Some(source) == stun_server {
+            Received::Packet {
+                source,
+                local: arrived_at,
+            } => {
+                if buf.is_empty() || Some(source) == stun_server {
                     continue;
                 }
                 let Ok(contents) = buf.as_slice().try_into() else {
                     continue;
                 };
                 last_source = Some(source);
+                local = arrived_at;
                 Input::Receive(
                     Instant::now(),
                     Receive {
@@ -755,7 +745,7 @@ fn say_farewell(
         }
         match rtc.poll_output() {
             Ok(Output::Transmit(out)) => {
-                transport.send(&out.contents, out.destination);
+                transport.send(&out.contents, out.source, out.destination);
             }
             Ok(Output::Event(_)) => {}
             Ok(Output::Timeout(_)) if !outbox.is_empty() => {

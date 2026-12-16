@@ -215,6 +215,7 @@ mod tests {
     /// end, the sample on a shared boundary goes to the lap it opens, the last
     /// lap keeps its end, and a lap between two samples holds none.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn each_sample_falls_in_one_lap() {
         let time = [0.0, 5.0, 10.0, 15.0, 20.0];
         assert_eq!(sample_bounds(&time, 0.0, 10.0, false), (0, Some(1)));

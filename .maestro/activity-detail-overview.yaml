@@ -1,7 +1,8 @@
 # Activity Detail Overview
 # Scrolls the whole activity detail screen, checks the map, the chart scrub
 # gesture, the zones row and the interval table, then opens the sections tab
-# and checks its encounter cards render.
+# and checks its encounter cards render. It also renames the activity with the
+# keyboard up and checks the card keeps its stop.
 # One card per section, with a row per direction inside it.
 
 appId: ${APP_ID}
@@ -26,6 +27,96 @@ tags:
     visible:
       id: "activity-detail-screen"
     timeout: 30000
+
+# Renaming the activity with the keyboard up leaves the card where it was. The
+# editor is a sheet over the card, and the keyboard belongs to the editor, so
+# the card under it stays at Half, Done acts on its first press, the handle
+# still drags the card down to the map, and back lowers a raised card before it
+# leaves. Android only: it draws the handle that names the card's stop.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "map-sheet-handle"
+            text: ".*Half"
+          timeout: 20000
+
+      # Type a name and press Done without closing the keyboard first.
+      - tapOn:
+          id: "activity-overflow-menu"
+      - tapOn: "Edit details"
+      - extendedWaitUntil:
+          visible:
+            id: "activity-edit-name"
+          timeout: 15000
+      - tapOn:
+          id: "activity-edit-name"
+      - inputText: " again"
+      - scrollUntilVisible:
+          element:
+            id: "activity-edit-save"
+          direction: DOWN
+          timeout: 15000
+      - tapOn:
+          id: "activity-edit-save"
+          retryTapIfNoChange: false
+      - extendedWaitUntil:
+          notVisible:
+            id: "activity-edit-sheet"
+          timeout: 10000
+
+      # The card rests where it was, and its handle leads to the map.
+      - assertVisible:
+          id: "map-sheet-handle"
+          text: ".*Half"
+      - swipe:
+          from:
+            id: "map-sheet-handle"
+          direction: DOWN
+          duration: 400
+      - extendedWaitUntil:
+          visible:
+            id: "map-sheet-handle"
+            text: ".*Peek"
+          timeout: 10000
+      - assertVisible:
+          id: "activity-map-layers"
+
+      # A card raised over the whole map comes down on back, with the screen kept.
+      - swipe:
+          from:
+            id: "map-sheet-handle"
+          direction: UP
+          duration: 400
+      - extendedWaitUntil:
+          visible:
+            id: "map-sheet-handle"
+            text: ".*Full"
+          timeout: 10000
+      - back
+      - extendedWaitUntil:
+          visible:
+            id: "map-sheet-handle"
+            text: ".*Half"
+          timeout: 10000
+
+      # Leave the demo library with the name it came with.
+      - tapOn:
+          id: "activity-overflow-menu"
+      - tapOn: "Edit details"
+      - scrollUntilVisible:
+          element:
+            id: "activity-edit-restore"
+          direction: DOWN
+          timeout: 15000
+      - tapOn:
+          id: "activity-edit-restore"
+      - extendedWaitUntil:
+          notVisible:
+            id: "activity-edit-sheet"
+          timeout: 10000
 
 # Verify map is rendered (terrain preview ready indicates map loaded)
 - extendedWaitUntil:

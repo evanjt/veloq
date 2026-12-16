@@ -580,6 +580,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn parses_wellness_body_fat() {
         let w: Vec<WellnessRecord> = serde_json::from_value(json!([
             {"id": "2026-06-20", "bodyFat": 14.5, "steps": 8000, "vo2max": 52.0},

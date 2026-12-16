@@ -111,21 +111,13 @@ impl PersistentEngine {
     ) -> SqlResult<bool> {
         let row = [(activity_id.to_owned(), date, raw.to_owned())];
         self.store_bodies_with_metrics_and(&row, true, |db| {
-            // A row keyed by an intervals.icu id is that activity's holder, as
-            // the sync's store notes it, so the Garmin link can find it.
-            if crate::persistence::origin::origin_of(activity_id)
-                == crate::persistence::origin::ActivityOrigin::Intervals
-            {
-                let account = super::super::ride_sources::account_for(
-                    db,
-                    crate::persistence::SourceKind::Intervals,
-                )?;
-                super::super::ride_sources::record(
+            // The body came from intervals.icu under the census row's id, so the
+            // ride is linked by it, as the sync's page store links one.
+            if !census.id.is_empty() {
+                super::super::ride_sources::link_intervals(
                     db,
                     activity_id,
-                    crate::persistence::SourceKind::Intervals,
-                    &account,
-                    activity_id,
+                    &census.id,
                     chrono::Utc::now().timestamp(),
                 )?;
             }

@@ -967,7 +967,10 @@
     "saveToDevice": "Salva sul dispositivo",
     "shareFailedTitle": "Non condiviso",
     "shareFailed": "Impossibile aprire il menu di condivisione. Riprova.",
-    "shareUnavailable": "Questo dispositivo non può condividere file."
+    "shareUnavailable": "Questo dispositivo non può condividere file.",
+    "json": "Esporta JSON",
+    "csv": "Esporta CSV",
+    "strengthError": "Impossibile esportare la sessione di forza."
   },
   "feed": {
     "remote": {
@@ -3206,7 +3209,14 @@
       "clear": "Cancella attrezzatura",
       "clearTitle": "Cancellare l'attrezzatura?",
       "clearMessage": "Tutti i bilancieri, i dischi e i pesi fissi vengono rimossi.",
-      "notSaved": "Non salvata. Indica ogni peso dei dischi, e ogni peso fisso dello stesso tipo, una sola volta."
+      "notSaved": "Non salvata. Indica ogni peso dei dischi, e ogni peso fisso dello stesso tipo, una sola volta.",
+      "share": "Condividi attrezzatura",
+      "import": "Importa attrezzatura",
+      "importTitle": "Sostituire la tua attrezzatura con questa?",
+      "importConfirm": "Sostituisci",
+      "importEmpty": "Il file non contiene attrezzatura.",
+      "importFailed": "Attrezzatura non importata",
+      "importUnreadable": "Impossibile leggere il file."
     },
     "bestSet": "Serie migliore",
     "bestVolume": "Volume migliore",
@@ -3355,6 +3365,10 @@
       "savedWorkouts": "Inizia un allenamento salvato",
       "removedWorkouts": "Allenamenti eliminati",
       "restoreWorkout": "Ripristina",
+      "shareWorkout": "Condividi {{name}}",
+      "shareWorkoutFit": "File di allenamento (FIT)",
+      "shareWorkoutJson": "JSON",
+      "shareRefused": "Non è stato possibile creare il file di questo allenamento. Serve almeno una serie e ogni peso deve rientrare nel file.",
       "noHistory": "Qui vengono proposte le sessioni che registri o sincronizzi, da cui partire.",
       "workoutSummary": "{{exercises}} esercizi, {{sets}} serie",
       "startFrom": "Parti da {{name}}",
@@ -5089,6 +5103,11 @@
         "palette": "Impostazione: {{name}} ({{place}})",
         "on": "Attivo",
         "off": "Disattivo"
+      },
+      "equipment": {
+        "importFile": "Importa da file",
+        "invalidCount": "Inserisci la quantità come numero intero.",
+        "leaveUnsaved": "Uscire senza salvare le modifiche all’attrezzatura?"
       }
     },
     "compare": {
@@ -5595,7 +5614,10 @@
       "setCount_one": "{{count}} serie",
       "setCount_many": "{{count}} serie",
       "setCount_other": "{{count}} serie",
-      "bodyHint": "Scegli un muscolo sulla figura"
+      "bodyHint": "Scegli un muscolo sulla figura",
+      "downloadFit": "Scarica FIT",
+      "downloadJson": "Scarica JSON",
+      "import": "Importa"
     },
     "live": {
       "heading": "Sessione in diretta",
@@ -5702,7 +5724,40 @@
       "openAdded_other": "Apri le {{count}} uscite aggiunte",
       "noRoom": "Sul telefono non c'è spazio per questa importazione: {{free}} MB liberi. Libera spazio sul telefono, poi inviala di nuovo.",
       "walked_one": "{{count}} file letto finora",
-      "walked_other": "{{count}} file letti finora"
+      "walked_other": "{{count}} file letti finora",
+      "strengthApart": "Un file di forza si importa da solo. Sceglilo da solo.",
+      "strength": {
+        "title": "Sessione di forza",
+        "as": "Importa come",
+        "asWorkout": "Allenamento salvato",
+        "asFinished": "Sessione completata",
+        "workoutDetail": "Un allenamento da cui partire. Non viene caricato nulla.",
+        "uploads": "Verrà caricata su intervals.icu.",
+        "keptNoSource": "Resta sul telefono: non c’è dove caricarla.",
+        "keptNoScope": "Resta sul telefono: Veloq non ha il permesso di caricare.",
+        "keptAutoOff": "Resta sul telefono: il caricamento automatico è disattivato.",
+        "start": "Inizio",
+        "minutes": "Durata in minuti",
+        "saved": "Salvato come allenamento.",
+        "imported": "Importata come sessione completata.",
+        "open": "Apri",
+        "close": "Chiudi",
+        "alreadyHeld": "La libreria contiene già questa sessione.",
+        "missingStart": "Indica l’inizio della sessione.",
+        "missingLength": "Indica la durata della sessione.",
+        "futureStart": "L’inizio è nel futuro.",
+        "tooLarge": "Un file di forza può essere al massimo di 128 KB.",
+        "unreadable": "Impossibile leggere il file.",
+        "unknownFormat": "Il telefono non legge questo formato.",
+        "newerVersion": "Il file è stato scritto da una versione più recente di Veloq. Aggiorna Veloq sul telefono.",
+        "missingColumn": "Alla riga {{row}} manca {{column}}.",
+        "outOfRange": "Riga {{row}}: {{column}} è fuori intervallo.",
+        "unknownExercise": "La riga {{row}} nomina un esercizio sconosciuto.",
+        "noSets": "Il file non contiene serie.",
+        "unmatched": "Nessun esercizio corrisponde a “{{name}}”. Importa il file sul telefono per sceglierne uno.",
+        "multiWeek": "Un programma di più settimane non si può importare come un solo allenamento.",
+        "planNotDone": "Un piano non contiene nulla di svolto, quindi non è una sessione completata."
+      }
     },
     "export": {
       "title": "Esporta la libreria",
@@ -7933,7 +7988,7 @@
     "healthBackupAccept": "Consenti",
     "add": "Aggiungi {{name}}",
     "wellnessTitle": "Benessere da Apple Salute",
-    "wellnessDescription": "Legge frequenza cardiaca a riposo, HRV e sonno nei tuoi giorni di benessere.",
+    "wellnessDescription": "Legge frequenza cardiaca a riposo, HRV, sonno e peso corporeo nei tuoi giorni di benessere.",
     "wellnessOrder": {
       "title": "Ordine del benessere",
       "rule": "Se due connettori danno lo stesso valore per un giorno, vince quello più in alto.",

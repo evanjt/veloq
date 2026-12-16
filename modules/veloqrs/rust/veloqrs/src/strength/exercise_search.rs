@@ -354,6 +354,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_name_matches_one_label_whatever_its_case_plurals_order_and_spelling() {
         assert_eq!(matched("Press Bench BARBELL", None), (0, 1));
         assert_eq!(matched("barbell bench presses", None), (0, 1));
@@ -363,6 +364,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_label_held_by_several_pairs_takes_the_movement_one_or_stays_unmatched() {
         assert_eq!(matched("Plank", None), (19, 43));
         assert_eq!(matched("Planks", Some(Equipment::Bodyweight)), (19, 43));
@@ -371,6 +373,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_name_no_label_equals_is_answered_with_the_nearest_and_never_guessed() {
         assert!(!suggested("EZ-Bar Skullcrusher").is_empty());
         assert!(!suggested("Smith Machine Incline Press").is_empty());

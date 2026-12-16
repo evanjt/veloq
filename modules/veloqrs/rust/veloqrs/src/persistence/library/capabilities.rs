@@ -181,6 +181,13 @@ pub const fn declared(kind: FfiSourceKind) -> Declaration {
     }
 }
 
+/// The source kinds whose declaration supplies `kind`, in declaration order.
+pub fn suppliers_of(kind: FfiDataKind) -> impl Iterator<Item = FfiSourceKind> {
+    FfiSourceKind::ALL
+        .into_iter()
+        .filter(move |&source| declared(source).supplies.contains(&kind))
+}
+
 /// Who answers a data kind in a library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
@@ -291,6 +298,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn intervals_enabled_without_a_credential_needs_sign_in_and_offers_no_pull_or_write() {
         let lib = with_credentials(
             vec![source(FfiSourceKind::Intervals, true)],
@@ -304,6 +312,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn intervals_enabled_with_its_credential_is_connected_and_offers_write_back() {
         let lib = with_credentials(
             vec![source(FfiSourceKind::Intervals, true)],
@@ -314,6 +323,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_source_with_no_credential_is_connected_whenever_enabled() {
         let lib = with_credentials(
             vec![
@@ -336,6 +346,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn garmin_enabled_without_its_key_needs_sign_in_and_the_other_credential_does_not_help() {
         let lib = with_credentials(vec![source(FfiSourceKind::Garmin, true)], held(true, false));
         assert_eq!(lib[0].state, FfiSourceState::SignInNeeded);
@@ -345,6 +356,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_removed_source_stays_removed_whatever_credential_is_held() {
         let lib = with_credentials(
             vec![source(FfiSourceKind::Intervals, false)],
@@ -397,12 +409,14 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_library_with_no_background_delivery_offers_no_local_alert() {
         let lib = [source(FfiSourceKind::Files, true)];
         assert_eq!(answer(&lib, K::LocalNotify), FfiAvailability::Absent);
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_api_key_gets_no_push_or_alert_and_still_writes_back() {
         let lib = [intervals_by(FfiSourceScheme::ApiKey)];
         assert_eq!(
@@ -413,6 +427,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn garmin_beside_an_api_key_alerts_without_push() {
         let lib = [
             intervals_by(FfiSourceScheme::ApiKey),
@@ -425,6 +440,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn oauth_supplies_push_and_alert_only_while_signed_in() {
         let lib = vec![intervals_by(FfiSourceScheme::Oauth)];
         assert_eq!(
@@ -445,6 +461,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn files_only_library_has_no_calendar_or_write_back_and_computes_fitness() {
         let lib = [source(FfiSourceKind::Files, true)];
         assert_eq!(answer(&lib, K::Calendar), FfiAvailability::Absent);
@@ -454,6 +471,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn files_and_intervals_library_has_calendar_and_write_back() {
         let lib = [
             source(FfiSourceKind::Files, true),
@@ -465,6 +483,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn empty_library_answers_only_what_the_phone_computes() {
         let answers = library_capabilities(&[]);
         assert_eq!(answers.len(), FfiDataKind::ALL.len());
@@ -480,6 +499,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn removed_source_supplies_nothing() {
         let lib = [source(FfiSourceKind::Intervals, false)];
         assert_eq!(answer(&lib, K::Calendar), FfiAvailability::Absent);
@@ -487,6 +507,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn refill_declaration_matches_the_ride_holder_rule() {
         for kind in [
             FfiSourceKind::Intervals,

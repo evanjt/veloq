@@ -21,7 +21,9 @@ use crate::fit::write::FILE_TYPE_WORKOUT;
 use crate::persistence::PersistentEngine;
 use crate::persistence::library::export::csv_cell;
 use crate::persistence::strength::{equipment, pooled, sessions};
-use crate::persistence::strength_saved::{SavedError, known_exercise, saved_workout_of};
+use crate::persistence::strength_saved::{
+    SavedError, known_exercise, saved_workout_fit_of, saved_workout_of,
+};
 use crate::persistence::strength_sessions::{SessionExercise, SessionGroup, SessionSet};
 use crate::strength::catalogue::{self, Equipment};
 use crate::strength::exercise_search::{NameMatch, match_name};
@@ -41,6 +43,13 @@ const VERSION: u64 = 1;
 pub struct StrengthFile {
     pub filename: String,
     pub content: String,
+}
+
+/// A FIT workout file ready to share: the name to save it under and its bytes.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct StrengthFitFile {
+    pub filename: String,
+    pub bytes: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -645,6 +654,25 @@ pub(crate) fn strength_workout_json(
     })
 }
 
+/// A saved workout as a FIT workout file, named after the workout. An id that is not a saved
+/// workout, a workout with no set and a weight the file cannot hold are refused.
+pub(crate) fn strength_workout_fit(
+    conn: &Connection,
+    workout_id: &str,
+) -> Result<StrengthFitFile, VeloqError> {
+    let (name, bytes) = saved_workout_fit_of(conn, workout_id).map_err(|error| match error {
+        SavedError::Sql(message) => VeloqError::database(message),
+        other => refused("workout", &other.to_string()),
+    })?;
+    Ok(StrengthFitFile {
+        filename: format!(
+            "{}.fit",
+            gpx_file_stem(name.as_deref().unwrap_or(workout_id))
+        ),
+        bytes,
+    })
+}
+
 #[derive(Serialize)]
 struct SetupJson<'a> {
     format: &'static str,
@@ -783,16 +811,20 @@ pub enum StrengthDocumentRefusal {
 }
 
 /// An exercise offered for a name that matched none.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[uniffi(name = "FfiStrengthExerciseHit")]
 pub struct StrengthExerciseHit {
+    /// Unit: identifier.
     pub category: u16,
+    /// Unit: identifier.
     pub name: u16,
     pub label: String,
 }
 
 /// A log's exercise name the athlete has to choose an exercise for, with the nearest ones.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[uniffi(name = "FfiStrengthUnmatchedName")]
 pub struct StrengthUnmatchedName {
     pub name: String,
@@ -809,13 +841,17 @@ pub struct StrengthNameChoice {
 }
 
 /// What a document holds, shown before it is imported.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[uniffi(name = "FfiStrengthDocumentPreview")]
 pub struct StrengthDocumentPreview {
-    /// Epoch seconds, where the document carries a start.
+    /// The start, where the document carries one.
+    /// Unit: epoch_second.
     pub start: Option<f64>,
     pub sport: Option<String>,
+    /// Unit: count.
     pub exercise_count: u32,
+    /// Unit: count.
     pub set_count: u32,
     /// The exercises in the document's order, an unmatched one under the file's name for it.
     pub exercise_names: Vec<String>,
@@ -824,6 +860,7 @@ pub struct StrengthDocumentPreview {
     /// Sets that carried something that is not kept: a distance, an effort, a tempo, a
     /// percentage, a note, a target on a log, or a rest unlike the exercise's in a plan. A
     /// workout file's step that reads as no set and no rest is counted here too.
+    /// Unit: count.
     pub left_out_set_count: u32,
     /// A planned workout, which is saved as a workout and never as a finished session.
     pub is_plan: bool,
@@ -1852,6 +1889,7 @@ mod tests {
                           duration_secs,start_time,primary_muscles,secondary_muscles,side\r\n";
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_session_is_one_csv_row_a_set_in_the_order_it_happened() {
         let engine = engine_with_session();
         let file = strength_session_csv(&engine.db, "lift-1").unwrap().unwrap();
@@ -1867,6 +1905,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_label_holding_a_comma_or_a_quote_stays_one_field() {
         let engine = engine_with_session();
         let mut session = read_document(&engine.db, "lift-1").unwrap().unwrap();
@@ -1879,6 +1918,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_json_document_groups_the_same_sets_by_exercise() {
         let engine = engine_with_session();
         let file = strength_session_json(&engine.db, "lift-1")
@@ -1922,6 +1962,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_file_session_is_grouped_by_exercise_across_a_circuit() {
         let engine = PersistentEngine::in_memory().unwrap();
         let set = |order, category, set_type, start| crate::fit::FitExerciseSet {
@@ -1959,6 +2000,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_activity_with_no_sets_has_no_file() {
         let engine = engine_with_session();
         assert!(
@@ -1993,6 +2035,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_equipment_setup_is_read_back_from_the_document_it_wrote() {
         let engine = PersistentEngine::in_memory().unwrap();
         strength_equipment::replace(&engine.db, &setup()).unwrap();
@@ -2005,6 +2048,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_malformed_setup_is_refused_by_the_field_at_fault() {
         let good = |key: &str, value: Value| {
             let mut doc = json!({
@@ -2258,6 +2302,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_import_adds_one_saved_workout_of_planned_sets_and_no_recording() {
         let engine = PersistentEngine::in_memory().unwrap();
         let live = engine
@@ -2304,6 +2349,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_import_keeps_supersets_and_a_refused_one_stores_nothing() {
         let engine = PersistentEngine::in_memory().unwrap();
         let mut doc: Value = serde_json::from_str(&written().0).unwrap();
@@ -2363,6 +2409,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_log_written_elsewhere_reads_in_kilograms_with_its_groups_and_rests() {
         let text = outside_log().to_string();
         let parsed = read_strength_document(text.as_bytes(), "Tuesday.json").unwrap();
@@ -2380,6 +2427,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_unmatched_name_is_offered_hits_and_imports_only_once_chosen() {
         let engine = PersistentEngine::in_memory().unwrap();
         let mut log = outside_log();
@@ -2434,6 +2482,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_log_weight_with_no_unit_is_refused_by_its_row() {
         let mut log = outside_log();
         log["exercises"][1]["sets"][1]["unit"] = json!(null);
@@ -2527,6 +2576,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_saved_workout_is_written_as_a_template_and_reads_back_the_same() {
         let engine = PersistentEngine::in_memory().unwrap();
         let id = saved_plan(&engine);
@@ -2619,6 +2669,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_template_written_elsewhere_plans_the_lower_reps_and_counts_what_is_left_out() {
         let engine = PersistentEngine::in_memory().unwrap();
         let text = outside_template().to_string();
@@ -2654,6 +2705,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_unmatched_name_in_a_template_imports_only_once_chosen() {
         let engine = PersistentEngine::in_memory().unwrap();
         let mut template = outside_template();
@@ -2681,6 +2733,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_plan_is_no_finished_session_and_a_log_is() {
         let engine = PersistentEngine::in_memory().unwrap();
         let written = strength_workout_json(&engine.db, &saved_plan(&engine)).unwrap();
@@ -2693,10 +2746,20 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_workout_file_is_read_and_imported_as_a_saved_workout_and_a_cut_one_stores_nothing() {
         let engine = PersistentEngine::in_memory().unwrap();
         let id = saved_plan(&engine);
         let file = engine.export_strength_workout_fit(&id).unwrap();
+        let shared = strength_workout_fit(&engine.db, &id).unwrap();
+        assert_eq!(
+            shared.filename,
+            format!("{}.fit", gpx_file_stem("Upper day"))
+        );
+        assert!(matches!(
+            strength_workout_fit(&engine.db, "absent"),
+            Err(VeloqError::Refused { .. })
+        ));
         let held = count(&engine, "strength_sessions");
 
         for cut in [file.len() - 1, file.len() / 2, 20] {
@@ -2730,6 +2793,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_program_of_weeks_is_refused_as_one() {
         let program = json!({"name": "Two days", "weeks": [{"workouts": [outside_template()]}]});
         assert_eq!(

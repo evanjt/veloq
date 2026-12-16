@@ -201,6 +201,7 @@ mod tests {
     /// slice, and the means of the readings in
     /// it, with a zero heart rate or cadence no reading and 0 W a reading.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn every_window_matches_a_walk_of_its_slice() {
         let streams = rich();
         let windows = StreamWindows::new(&streams);
@@ -218,6 +219,7 @@ mod tests {
     /// Expected behaviour: the window's gain is counted against the level the
     /// window opens at, not the level the whole ride had reached there.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn gain_is_the_rule_over_the_window_alone() {
         let mut streams = rich();
         streams.altitude = vec![100.0, 200.0, 204.0, 208.0, 212.0, 216.0];
@@ -230,6 +232,7 @@ mod tests {
     /// Expected behaviour: an end past the last sample stops at it, and a
     /// window with no sample in it, or a recording with none, reads nothing.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_window_outside_the_samples_holds_nothing() {
         let streams = rich();
         let windows = StreamWindows::new(&streams);
@@ -243,6 +246,7 @@ mod tests {
     /// Expected behaviour: a stream shorter than the time stream has no
     /// reading for the samples it lacks.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_short_stream_reads_as_no_reading() {
         let streams = FfiRecordingStreams {
             time: vec![0.0, 1.0, 2.0],

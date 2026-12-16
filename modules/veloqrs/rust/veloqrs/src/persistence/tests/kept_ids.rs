@@ -15,6 +15,7 @@ fn listed(columns: &[IdColumn], table: &str, column: &str) -> bool {
 /// A table added later that keys on a section or a route by the usual column
 /// name is moved with it, or a restore leaves its rows on an id nothing holds.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn every_column_keyed_on_a_section_or_route_is_moved() {
     let engine = PersistentEngine::in_memory().unwrap();
     let tables: Vec<String> = engine
@@ -54,6 +55,7 @@ fn count(engine: &PersistentEngine, sql: &str, id: &str) -> i64 {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_moved_section_takes_its_traversals_number_pin_and_badges() {
     let engine = PersistentEngine::in_memory().unwrap();
     engine

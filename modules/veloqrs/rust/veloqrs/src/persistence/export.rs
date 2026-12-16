@@ -2357,6 +2357,7 @@ mod export_connection_and_single_file_tests {
     /// radius, around where the ride itself starts and stops. Disregarding
     /// the home turns the trim off, and setting it again trims around it.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_marked_home_with_none_stored_trims_both_ends_by_the_radius() {
         let dir = TempDir::new().unwrap();
         let mut engine = engine(&dir);

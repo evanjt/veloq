@@ -149,11 +149,29 @@ pub enum Command {
         #[arg(long)]
         no_open: bool,
     },
-    /// Run a relay of your own.
-    Relay {
-        #[arg(long, default_value = "0.0.0.0:8787", value_name = "ADDR:PORT")]
-        listen: String,
-    },
+    /// Run a relay that a phone and a computer meet through, when they cannot reach each other
+    /// directly. The flags are `veloq relay --help`.
+    Relay,
+}
+
+/// The address `veloq relay` listens on when it is given none: every network address of this
+/// computer, on the port the relay is known by.
+pub const RELAY_LISTEN: &str = "0.0.0.0:8787";
+
+/// The arguments of `veloq relay`. Parsed on their own, so its help lists the flags the relay
+/// reads and none of the phone's.
+#[derive(Debug, Parser)]
+#[command(
+    name = "veloq relay",
+    about = "Run a relay that a phone and a computer meet through."
+)]
+pub struct RelayCli {
+    /// Print one JSON object a line, for scripts.
+    #[arg(long)]
+    pub json: bool,
+    /// The address and port to listen on. 0.0.0.0 takes every network address of this computer.
+    #[arg(long, default_value = RELAY_LISTEN, value_name = "ADDR:PORT")]
+    pub listen: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -218,6 +236,35 @@ mod tests {
         assert!(watch);
         assert_eq!(settle, 2);
         assert!(Cli::try_parse_from(["veloq", "import", "--settle", "3", "dir"]).is_err());
+    }
+
+    #[test]
+    fn pairing_can_ask_every_right_a_method_needs_and_no_other() {
+        use clap::CommandFactory;
+        let pair = Cli::command();
+        let scope = pair
+            .find_subcommand("pair")
+            .and_then(|pair| pair.get_arguments().find(|arg| arg.get_id() == "scope"))
+            .expect("pair takes a scope");
+        let mut asked: Vec<String> = scope
+            .get_possible_values()
+            .iter()
+            .map(|value| value.get_name().to_owned())
+            .collect();
+        asked.sort_unstable();
+        let mut needed: Vec<String> = crate::methods::METHODS
+            .iter()
+            .map(|method| method.scope.clone())
+            .collect();
+        needed.sort_unstable();
+        needed.dedup();
+        assert_eq!(asked, needed);
+        for right in &needed {
+            assert!(
+                Cli::try_parse_from(["veloq", "pair", "--scope", right]).is_ok(),
+                "{right}"
+            );
+        }
     }
 
     #[test]

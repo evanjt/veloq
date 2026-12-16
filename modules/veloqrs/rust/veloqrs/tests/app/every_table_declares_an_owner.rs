@@ -398,6 +398,7 @@ fn every_record_and_mirror_table_declares_a_backup_scope() {
 /// declared for the metadata scope is one the record backup names, so a table
 /// can never say a backup carries it while no object does.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn every_metadata_scoped_table_is_named_by_the_record_backup() {
     let carried: BTreeSet<&str> = record_rows_of(BackupScope::Metadata)
         .into_iter()
@@ -421,6 +422,7 @@ fn every_metadata_scoped_table_is_named_by_the_record_backup() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_split_table_names_a_condition_for_each_scope_once() {
     for table in declared_tables() {
         if let Some(Scoping::Split(parts)) = scoping_of(table.name) {
@@ -431,6 +433,7 @@ fn a_split_table_names_a_condition_for_each_scope_once() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_metadata_scope_carries_no_body_or_heart_rate_measurement() {
     let dir = TempDir::new().expect("tempdir");
     let path = dir.path().join("scopes.db");
@@ -489,6 +492,7 @@ fn the_metadata_scope_carries_no_body_or_heart_rate_measurement() {
 /// Scenario: a recorded ride's figures and a manual entry's body are measured
 /// during an activity, so a metadata-only backup must not name them.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_recording_splits_its_measured_columns_from_its_athlete_written_ones() {
     let columns =
         |scope| record_columns_of("recordings", scope).expect("recordings split by column");

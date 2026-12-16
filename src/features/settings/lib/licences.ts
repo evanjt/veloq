@@ -301,6 +301,12 @@ export const LICENSE_DATA: LicenseSection[] = [
         description: 'WebRTC for the link to a browser.',
       },
       {
+        name: 'if-addrs',
+        license: 'MIT OR BSD-3-Clause',
+        repository: 'https://github.com/messense/if-addrs',
+      },
+      { name: 'mio', license: 'MIT', repository: 'https://github.com/tokio-rs/mio' },
+      {
         name: 'hmac',
         license: 'MIT OR Apache-2.0',
         repository: 'https://github.com/RustCrypto/MACs',

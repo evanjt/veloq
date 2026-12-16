@@ -240,6 +240,7 @@ function LoginScreenContent() {
               onPress={() => handleFilesEntry('/import-collection')}
               disabled={isLoading || isApiKeyLoading}
               icon="file-import-outline"
+              style={styles.importButton}
             />
             <Button
               testID="login-link-browser-button"

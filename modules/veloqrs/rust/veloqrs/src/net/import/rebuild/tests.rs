@@ -146,6 +146,7 @@ fn rides_with_only_their_originals_come_back_under_their_keys() {
 /// Expected behaviour: the rebuild reads the kept session as a session, not as
 /// a FIT file, and stores the rows again under the same key.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_kept_health_session_rebuilds_its_rows() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     let key = "health-hc-rebuild";

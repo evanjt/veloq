@@ -18,9 +18,7 @@ import { formatLocalDate } from '@/shared/time/localDay';
 import { unitSystemNow } from './format';
 import { ReadNotice } from './shell/StatePanes';
 import {
-  SOURCE_KEYS,
   listedFigures,
-  type ListedSource,
   THRESHOLD_FIELDS,
   thresholdText,
   ZONE_SOURCE_KEYS,
@@ -34,6 +32,7 @@ import {
   type ZoneKind,
   type ZoneSource,
 } from './thresholdSettings';
+import { SOURCE_KEYS, type ListedSource } from './figureSources';
 import { Alert, Button, Skeleton, TextField, WriteReason } from './ui';
 import { ThresholdTimeline, type NowCell } from './ThresholdTimeline';
 import { useQueries, useRead } from './useRead';

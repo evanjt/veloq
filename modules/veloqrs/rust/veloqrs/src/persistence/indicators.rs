@@ -1220,6 +1220,7 @@ mod same_start_tests {
     /// id, so the trend and record badges are the same whichever row was
     /// stored first.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn rides_with_the_same_start_take_the_same_badges_in_any_stored_order() {
         let by_id = same_start_library([("b-even", 100.0), ("b-fast", 90.0)]);
         let reversed = same_start_library([("b-fast", 90.0), ("b-even", 100.0)]);

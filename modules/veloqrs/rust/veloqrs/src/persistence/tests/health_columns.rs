@@ -102,6 +102,7 @@ fn a_session_with_every_series_comes_back_as_its_text() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_session_with_one_series_and_an_empty_series_comes_back() {
     round_trip(&HealthSession {
         record_id: "r".into(),
@@ -113,6 +114,7 @@ fn a_session_with_one_series_and_an_empty_series_comes_back() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_single_reading_in_every_series_comes_back() {
     let mut s = full_session();
     s.route.truncate(1);
@@ -126,6 +128,7 @@ fn a_single_reading_in_every_series_comes_back() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn times_that_go_backwards_and_negative_values_come_back() {
     let mut s = full_session();
     s.heart_rate = vec![
@@ -163,6 +166,7 @@ fn doubles_that_decimals_cannot_hold_come_back_bit_for_bit() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_decimal_column_is_smaller_than_the_planes_of_the_same_values() {
     let mut whole = Vec::new();
     let values: Vec<f64> = (0..400).map(|i| 100.0 + (i % 50) as f64 * 0.5).collect();
@@ -172,6 +176,7 @@ fn a_decimal_column_is_smaller_than_the_planes_of_the_same_values() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_text_that_is_not_in_canonical_key_order_still_encodes_and_rebuilds_canonically() {
     let text = canonical_text(&full_session()).unwrap();
     let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -190,6 +195,7 @@ fn a_text_that_is_not_in_canonical_key_order_still_encodes_and_rebuilds_canonica
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn text_that_is_not_a_session_does_not_encode() {
     assert!(encode("not json").is_none());
     assert!(encode("[1,2]").is_none());
@@ -224,6 +230,7 @@ fn stored_containers_decode_to_their_texts() {
 /// Writes the golden containers from the sessions above:
 /// `HEALTH_COLUMNS_WRITE=1 cargo test health_columns::tests::write_goldens`.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn write_goldens() {
     if std::env::var_os("HEALTH_COLUMNS_WRITE").is_none() {
         return;

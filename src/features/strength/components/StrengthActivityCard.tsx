@@ -12,6 +12,7 @@ import {
   activityEnergyAndWeatherLabels,
   activitySecondaryStatLabels,
   SECONDARY_ROW_SLOP,
+  useCardSourceName,
 } from '@/features/activity';
 import { SportIcon } from '@/shared/activity/SportIcon';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
@@ -86,6 +87,7 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
   // Past the dense cap the text outgrows the fixed panel, so the name, the
   // diagram and the stats stack in flow and the panel grows with them.
   const largeText = useLargeText();
+  const sourceName = useCardSourceName(activity.source);
   const averageHeartRate = activity.avgHr;
   const averagePower = activity.avgPower;
 
@@ -221,6 +223,7 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
               accessibilityLabel={composeAccessibilityLabel(
                 activity.name,
                 formatRelativeDateTime(activity.startDateLocal),
+                sourceName,
                 `${t('strength.durationLabel')}: ${spokenDuration(activity.movingTime)}`,
                 `${t('activityDetail.exercises')}: ${strengthData.exerciseCount}`,
                 `${t('strength.setsLabel')}: ${strengthData.setCount}`,
@@ -270,7 +273,9 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
                       },
                     ]}
                   >
-                    {formatRelativeDateTime(activity.startDateLocal)}
+                    {[formatRelativeDateTime(activity.startDateLocal), sourceName]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </Txt>
                 </View>
               </Stack>

@@ -148,6 +148,7 @@ fn a_day_with_no_row_is_inserted_and_the_folded_series_still_fills_it() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn garmins_figures_stay_out_of_the_body_veloqs_eftp_sits_in() {
     let (_dir, mut engine) = engine();
     crate::persistence::wellness_store::write_computed_days(
@@ -309,6 +310,7 @@ fn non_finite_figures_and_an_empty_batch_write_nothing() {
 /// Expected behaviour: the day shows Garmin's HRV, which names no method, and
 /// never the platform's SDNN under Garmin's figure.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn garmin_over_an_sdnn_day_never_resolves_sdnn() {
     let (_dir, mut engine) = engine();
     engine

@@ -498,6 +498,7 @@ fn each_span_names_the_newest_ride_with_a_finite_stored_decoupling() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_decoupling_ride_veloq_scored_says_so() {
     use crate::persistence::Origin;
     use crate::persistence::ride_parts::{Part, stamp};

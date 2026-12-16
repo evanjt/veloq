@@ -1083,6 +1083,14 @@ describe('autoBackupInFlight', () => {
         expect(mockNative.releaseFolderGrant).not.toHaveBeenCalled();
       });
 
+      it('names a picked folder whose picker gives no name by the end of its address', async () => {
+        const root = 'content://com.example.documents/tree/primary%3AOutings%2FArchive';
+        mockPick.mockResolvedValue({ uri: root, name: '' });
+
+        expect(await pickBackupFolder()).toBe('Archive');
+        expect(getBackupFolderName()).toBe('Archive');
+      });
+
       it('releases the grant on the folder it replaces', async () => {
         const other = 'content://com.example.documents/tree/primary%3AOther';
         mockPick.mockResolvedValue({ uri: other, name: 'Other' });

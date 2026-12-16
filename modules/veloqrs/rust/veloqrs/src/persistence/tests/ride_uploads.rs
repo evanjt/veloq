@@ -97,6 +97,7 @@ fn intervals_key(activity_id: &str) -> UploadKey {
 /// intervals.icu's; once the second target confirms it too, the recording may
 /// go, and both rows stay as the record of where the ride went.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_owed_to_a_second_target_keeps_its_recording_and_that_queue_only() {
     let (_dir, e) = engine();
     let sent = recording("r1", Some("local-r1"), "uploaded");
@@ -162,6 +163,7 @@ fn a_ride_owed_to_a_second_target_keeps_its_recording_and_that_queue_only() {
 /// Expected behaviour: the ride's holder is written under the athlete's
 /// account, the row takes the id and the upload is linked, in the one write.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_landing_writes_the_holder_and_the_link_with_the_state() {
     let (_dir, e) = engine();
     stored_ride(&e, "local-r1");
@@ -219,6 +221,7 @@ fn a_landing_whose_holder_fails_writes_neither() {
 /// Expected behaviour: the repeat is applied as the one upload it is and
 /// writes no second holder; another id is refused and changes nothing.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_second_landing_with_the_same_id_writes_no_second_holder() {
     let (_dir, e) = engine();
     stored_ride(&e, "local-r1");
@@ -367,6 +370,7 @@ fn every_move_leaves_only_from_the_states_its_table_names() {
 /// Expected behaviour: the provisional row merges into the synced one, and the
 /// upload follows the ride to the key that survives, linked there.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_merged_provisional_row_takes_its_upload_to_the_surviving_key() {
     let (_dir, mut e) = engine();
     e.db.execute_batch(

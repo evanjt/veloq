@@ -1,6 +1,6 @@
 //! Every queue that asks upstream about an activity, and the census that
-//! removes one upstream no longer names, decides from the key and the stored
-//! upstream id whether the row is upstream at all. They answer differently on
+//! removes one upstream no longer names, decides from the ride's holders
+//! whether the row is upstream at all. They answer differently on
 //! purpose for some classes of row, and those answers are pinned here so a
 //! change to who owns the rule cannot move one of them.
 //!
@@ -136,14 +136,11 @@ fn stored_intervals_id(dir: &TempDir, id: &str) -> Option<String> {
 }
 
 #[test]
-fn the_ingest_records_an_upstream_id_only_for_a_key_upstream_can_have_minted() {
+fn only_a_ride_a_source_named_has_an_upstream_id() {
     let (dir, _engine) = library();
 
     assert_eq!(stored_intervals_id(&dir, "i1").as_deref(), Some("i1"));
-    assert_eq!(
-        stored_intervals_id(&dir, "demo-x").as_deref(),
-        Some("demo-x")
-    );
+    assert_eq!(stored_intervals_id(&dir, "demo-x"), None);
     assert_eq!(stored_intervals_id(&dir, "local-a"), None);
     assert_eq!(stored_intervals_id(&dir, "local-d").as_deref(), Some("i40"));
     assert_eq!(stored_intervals_id(&dir, "src-file-a"), None);
@@ -171,14 +168,12 @@ fn the_census_compares_only_rows_upstream_has_named() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_interval_body_queue_asks_for_every_named_row_and_the_demo_ones() {
+fn the_interval_body_queue_asks_for_every_named_row() {
     let (_dir, engine) = library();
 
     assert_eq!(
         sorted(engine.activities_missing_interval_bodies().expect("queue")),
-        names(&[
-            "demo-x", "i1", "i2", "local-b", "local-c", "local-d", "local-r"
-        ])
+        names(&["i1", "i2", "local-b", "local-c", "local-d", "local-r"])
     );
 }
 
@@ -236,7 +231,7 @@ fn the_time_stream_queue_leaves_out_unnamed_keys() {
 
     assert_eq!(
         sorted(engine.get_activities_needing_time_streams()),
-        names(&["demo-x", "i1", "local-b", "local-d", "local-r"])
+        names(&["i1", "local-b", "local-d", "local-r"])
     );
 }
 

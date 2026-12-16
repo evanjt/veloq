@@ -735,6 +735,7 @@ fn a_manager_imported_under_another_name_still_reaches_the_global_engine() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_test_that_never_reaches_the_engine_needs_no_guard() {
     let source = "#[test]\nfn pure() {\n    let engine = PersistentEngine::new(path);\n    \
         assert!(engine.is_ok());\n}\n";

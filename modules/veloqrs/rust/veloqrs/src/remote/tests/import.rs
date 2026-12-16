@@ -272,6 +272,7 @@ fn a_frame_from_another_browser_for_the_first_ones_import_is_dropped() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_scanned_import_is_confirmed_only_by_the_browser_that_sent_it() {
     let root = TempDir::new().unwrap();
     let data = bytes(2 * MAX_PAYLOAD);

@@ -2,6 +2,8 @@ use super::*;
 
 mod detection;
 pub(in crate::remote::protocol) use detection::*;
+mod strength_import;
+pub(in crate::remote::protocol) use strength_import::*;
 
 pub(in crate::remote) fn method(name: &str) -> Option<&'static Method> {
     METHODS.iter().find(|method| method.name == name)
@@ -243,23 +245,16 @@ pub(super) fn sync_changes(conn: &Connection, ask: Value) -> Result<Value, Strin
     })
 }
 
-/// Where the phone's direct listener is open, while it is.
-pub(super) static DIRECT_ADDRESS: std::sync::Mutex<Option<std::net::SocketAddr>> =
-    std::sync::Mutex::new(None);
+/// Every address the phone's direct listener is open at, while it is.
+static DIRECT_ADDRESSES: std::sync::Mutex<Vec<std::net::SocketAddr>> =
+    std::sync::Mutex::new(Vec::new());
 
-/// Set where the hello says the direct listener is open, or nothing when it is
-/// closed.
-pub fn set_direct_address(address: Option<std::net::SocketAddr>) {
-    *DIRECT_ADDRESS
+/// Set where the hello says the direct listener is open, the address that
+/// routes to the internet first, or nothing when it is closed.
+pub fn set_direct_addresses(addresses: Vec<std::net::SocketAddr>) {
+    *DIRECT_ADDRESSES
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = address;
-}
-
-/// Where the direct listener is open, while it is.
-pub fn direct_address() -> Option<std::net::SocketAddr> {
-    *DIRECT_ADDRESS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = addresses;
 }
 
 /// The name the phone gives itself in its hello.
@@ -281,15 +276,20 @@ pub(super) fn hello(_conn: &Connection, ask: Value) -> Result<Value, String> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
-    to_result(&hello_answer(&name, protocol, direct_address()))
+    let direct = DIRECT_ADDRESSES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    to_result(&hello_answer(&name, protocol, &direct))
 }
 
 /// The hello answer for a phone called `name` speaking `protocol`, which
-/// carries no name when it is blank and no direct address when `direct` is none.
+/// carries no name when it is blank and no direct address when `direct` is
+/// empty.
 pub(crate) fn hello_answer(
     name: &str,
     protocol: u32,
-    direct: Option<std::net::SocketAddr>,
+    direct: &[std::net::SocketAddr],
 ) -> FfiLinkHelloAnswer {
     let name = name.trim();
     FfiLinkHelloAnswer {
@@ -302,7 +302,8 @@ pub(crate) fn hello_answer(
             .map(|method| method.name.to_owned())
             .collect(),
         device: (!name.is_empty()).then(|| name.to_owned()),
-        direct: direct.map(FfiLinkDirect::from),
+        direct: direct.first().copied().map(FfiLinkDirect::from),
+        direct_others: direct.iter().skip(1).copied().map(Into::into).collect(),
     }
 }
 
@@ -424,6 +425,25 @@ pub(super) fn export_strength_csv(conn: &Connection, ask: Value) -> Result<Value
     strength_file(crate::persistence::export::strength::strength_session_csv(
         conn, &ask.id,
     )?)
+}
+
+/// A saved workout as the file the engine writes in the asked form.
+pub(super) fn export_strength_workout(conn: &Connection, ask: Value) -> Result<Value, String> {
+    use crate::persistence::export::strength;
+
+    let ask: FfiLinkWorkoutFileAsk = params(ask)?;
+    let (filename, content) = match ask.form.as_str() {
+        "json" => {
+            let file = strength::strength_workout_json(conn, &ask.id).map_err(|e| e.to_string())?;
+            (file.filename, file.content.into_bytes())
+        }
+        "fit" => {
+            let file = strength::strength_workout_fit(conn, &ask.id).map_err(|e| e.to_string())?;
+            (file.filename, file.bytes)
+        }
+        other => return Err(format!("unknown workout form: {other}")),
+    };
+    to_result(&FfiLinkWorkoutFile { filename, content })
 }
 
 fn strength_file(
@@ -2086,6 +2106,87 @@ pub(super) fn session_parts(
         })
         .collect();
     (exercises, groups)
+}
+
+pub(super) fn strength_equipment(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let _: FfiLinkNoAsk = params(ask)?;
+    let unit = athlete_unit(conn)?;
+    let stored =
+        crate::persistence::strength_equipment::read(conn).map_err(|error| error.to_string())?;
+    let setup = (stored != Default::default()).then(|| FfiLinkEquipment {
+        bars: stored
+            .bars
+            .iter()
+            .map(|bar| FfiLinkBar {
+                kind: bar.kind,
+                weight: entered_weight(bar.weight_kg, unit),
+                count: bar.count,
+            })
+            .collect(),
+        plates: stored
+            .plates
+            .iter()
+            .map(|plate| FfiLinkPlate {
+                weight: entered_weight(plate.weight_kg, unit),
+                count: plate.count,
+            })
+            .collect(),
+        fixed: stored
+            .fixed
+            .iter()
+            .map(|piece| FfiLinkFixedPiece {
+                kind: piece.kind,
+                weight: entered_weight(piece.weight_kg, unit),
+                count: piece.count,
+            })
+            .collect(),
+    });
+    to_result(&FfiLinkEquipmentAnswer {
+        weight_symbol: unit.symbol().to_string(),
+        setup,
+    })
+}
+
+pub(super) fn strength_set_equipment(
+    engine: &mut crate::persistence::PersistentEngine,
+    ask: Value,
+) -> Result<Written, String> {
+    let ask: FfiLinkSetEquipmentAsk = params(ask)?;
+    let setup = match &ask.document {
+        Some(document) => {
+            crate::persistence::export::strength::parse_equipment_setup_json(document)
+                .map_err(|error| error.to_string())?
+        }
+        None => {
+            let bars: Vec<_> = ask
+                .bars
+                .iter()
+                .map(|b| (b.kind, b.weight, b.count))
+                .collect();
+            let plates: Vec<_> = ask.plates.iter().map(|p| (p.weight, p.count)).collect();
+            let fixed: Vec<_> = ask
+                .fixed
+                .iter()
+                .map(|f| (f.kind, f.weight, f.count))
+                .collect();
+            EquipmentSetup::from_entered(athlete_unit(&engine.db)?, &bars, &plates, &fixed)
+        }
+    };
+    if let Some((at, why)) = crate::persistence::strength_equipment::refusal(&setup) {
+        return Err(format!("{at}: {why}"));
+    }
+    crate::persistence::strength_equipment::replace(&engine.db, &setup)
+        .map_err(|error| error.to_string())?;
+    done(
+        "strength",
+        "equipment".to_string(),
+        format!(
+            "Set the equipment setup: {} bars, {} plate sizes, {} fixed weights",
+            setup.bars.len(),
+            setup.plates.len(),
+            setup.fixed.len()
+        ),
+    )
 }
 
 pub(super) fn strength_restore_workout(
@@ -3854,6 +3955,12 @@ pub fn answer_write(
         _ => Err(format!("unknown method: {}", request.method)),
     };
     match done {
+        Ok(written) if written.moved == NOTHING_MOVED => Answered {
+            reply: reply(request.id, Ok(written.result)),
+            moved: None,
+            starts_backfill: false,
+            ranks: false,
+        },
         Ok(written) => {
             let logged = crate::persistence::linked_devices::record_write(
                 &engine.db,

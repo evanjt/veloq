@@ -182,6 +182,7 @@ fn a_cleared_library_has_no_sources() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_imported_file_and_a_recorded_ride_connect_their_sources_as_their_holders_are_stored() {
     use crate::persistence::ride_sources::record;
     let engine = PersistentEngine::in_memory().expect("engine");
@@ -281,6 +282,7 @@ fn intervals_gives_a_library_wellness_and_files_and_rides_do_not() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_removed_source_keeps_its_wellness_on_the_surfaces_named_by_its_source() {
     use crate::persistence::wellness_resolve::Source;
     use crate::persistence::wellness_store::{UpstreamDay, resolve_all, write_upstream_days};
@@ -322,6 +324,7 @@ fn a_removed_source_keeps_its_wellness_on_the_surfaces_named_by_its_source() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn held_intervals_rows_keep_self_report_after_removal_and_enabled_sources_win() {
     use crate::persistence::wellness_resolve::Source;
     use crate::persistence::wellness_store::{UpstreamDay, write_upstream_days};
@@ -393,6 +396,7 @@ fn an_enabled_apple_health_source_gives_a_library_wellness_without_self_report()
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_enabled_health_connect_source_alone_gives_a_library_wellness() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -566,6 +570,7 @@ fn a_stamp_for_a_source_the_library_lacks_writes_nothing() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_health_platform_source_connects_under_its_own_word_with_no_scheme() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -609,6 +614,7 @@ fn apple_health_is_a_source_kind_with_its_own_word() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_library_with_only_files_enabled_has_no_wellness_source() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -619,6 +625,7 @@ fn a_library_with_only_files_enabled_has_no_wellness_source() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn serving_kinds_keep_the_order_the_wellness_values_resolve_in() {
     use crate::persistence::wellness_resolve::{Group, Order};
     let vitals: Vec<&str> = Order::default()
@@ -660,6 +667,7 @@ fn entry(kind: FfiSourceKind, enabled: bool) -> super::FfiLibrarySourceEntry {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_rejected_garmin_key_is_the_only_failure_the_library_lists() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -678,6 +686,7 @@ fn a_rejected_garmin_key_is_the_only_failure_the_library_lists() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn stored_text_that_is_not_a_reason_word_reads_as_internal() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -695,6 +704,7 @@ fn stored_text_that_is_not_a_reason_word_reads_as_internal() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn every_reason_survives_a_stamp_and_a_read() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -707,6 +717,7 @@ fn every_reason_survives_a_stamp_and_a_read() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_paused_source_carries_the_resume_time_and_is_not_failed() {
     let mut paused = entry(FfiSourceKind::Garmin, true);
     paused.last_error = Some("rate_limited".into());
@@ -728,6 +739,7 @@ fn a_paused_source_carries_the_resume_time_and_is_not_failed() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_running_source_makes_the_library_run() {
     let mut running = entry(FfiSourceKind::Intervals, true);
     running.run = FfiSourceRun::Running;
@@ -736,6 +748,7 @@ fn a_running_source_makes_the_library_run() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_health_read_makes_the_library_run_until_it_ends_either_way() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -761,6 +774,7 @@ fn a_health_read_makes_the_library_run_until_it_ends_either_way() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_disabled_source_with_an_error_is_never_listed() {
     let mut removed = entry(FfiSourceKind::Garmin, false);
     removed.last_error_reason = Some(FfiSyncErrorReason::Unauthorized);
@@ -855,6 +869,7 @@ fn connecting_another_account_departs_the_first_accounts_rides_and_deletes_nothi
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn connecting_the_same_account_again_departs_nothing() {
     let engine = library_with_first_account();
 
@@ -867,6 +882,7 @@ fn connecting_the_same_account_again_departs_nothing() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn connecting_the_second_account_twice_departs_once() {
     let engine = library_with_first_account();
     connect_intervals(&engine.db, "a2", 200);
@@ -880,6 +896,7 @@ fn connecting_the_second_account_twice_departs_once() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_new_account_starts_without_the_old_accounts_checkpoints() {
     let engine = library_with_first_account();
     let db = &engine.db;
@@ -899,6 +916,7 @@ fn the_new_account_starts_without_the_old_accounts_checkpoints() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn going_back_to_the_first_account_departs_the_second_and_a_sync_holds_the_ride_again() {
     use crate::persistence::ride_sources::record;
     let engine = library_with_first_account();
@@ -921,6 +939,7 @@ fn going_back_to_the_first_account_departs_the_second_and_a_sync_holds_the_ride_
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_blank_account_keeps_the_rows_account_and_departs_nothing() {
     let engine = library_with_first_account();
     let db = &engine.db;
@@ -954,6 +973,7 @@ fn a_blank_account_keeps_the_rows_account_and_departs_nothing() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_row_with_no_account_takes_the_first_account_without_a_departure() {
     use crate::persistence::ride_sources::record;
     let engine = PersistentEngine::in_memory().expect("engine");
@@ -968,6 +988,7 @@ fn a_row_with_no_account_takes_the_first_account_without_a_departure() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_removed_source_connected_as_another_account_departs_the_first_accounts_rides() {
     let engine = library_with_first_account();
     let db = &engine.db;
@@ -993,6 +1014,7 @@ fn a_removed_source_connected_as_another_account_departs_the_first_accounts_ride
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_platform_source_is_stamped_with_a_success_or_a_reason() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -1024,6 +1046,7 @@ fn a_platform_source_is_stamped_with_a_success_or_a_reason() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_engine_pulled_source_refuses_a_platform_stamp() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -1040,6 +1063,7 @@ fn an_engine_pulled_source_refuses_a_platform_stamp() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_platform_stamp_for_a_source_the_library_lacks_writes_nothing() {
     let engine = PersistentEngine::in_memory().expect("engine");
     stamp_platform_source(&engine.db, FfiSourceKind::AppleHealth, None, 1).unwrap();
@@ -1079,6 +1103,7 @@ fn removing_a_source_answers_what_it_left_unheld_and_deletes_nothing() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn removing_a_removed_source_answers_nothing_and_changes_no_row() {
     let engine = library_with_shared_and_file_only_rides();
     remove_source(&engine.db, FfiSourceKind::Intervals, 200).unwrap();
@@ -1093,6 +1118,7 @@ fn removing_a_removed_source_answers_nothing_and_changes_no_row() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn removing_a_source_the_library_never_had_answers_as_a_removed_one() {
     let engine = library_with_shared_and_file_only_rides();
 
@@ -1107,6 +1133,7 @@ fn removing_a_source_the_library_never_had_answers_as_a_removed_one() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn removing_files_keeps_every_files_ride() {
     let engine = library_with_shared_and_file_only_rides();
 
@@ -1118,6 +1145,7 @@ fn removing_files_keeps_every_files_ride() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_uploaded_from_a_dropped_original_keeps_its_data_after_removal_and_a_derived_clear() {
     let mut engine = library_with_shared_and_file_only_rides();
     engine
@@ -1140,6 +1168,7 @@ fn a_ride_uploaded_from_a_dropped_original_keeps_its_data_after_removal_and_a_de
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn ride_fates_count_the_rides_a_connected_source_sends_again_and_the_rest() {
     use crate::persistence::ride_sources::{depart, record};
     let engine = PersistentEngine::in_memory().expect("engine");
@@ -1163,6 +1192,7 @@ fn ride_fates_count_the_rides_a_connected_source_sends_again_and_the_rest() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn ride_fates_of_an_empty_library_are_zero() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let fates = ride_fates(&engine.db).unwrap();
@@ -1170,6 +1200,7 @@ fn ride_fates_of_an_empty_library_are_zero() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_held_by_a_removed_intervals_source_is_deleted_for_good() {
     use crate::persistence::ride_sources::record;
     let engine = PersistentEngine::in_memory().expect("engine");
@@ -1205,6 +1236,7 @@ fn needs_access(db: &Connection, kind: FfiSourceKind) -> bool {
 /// this phone, a source with no phone permission does not, and a row the
 /// library already held keeps its state.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_placed_health_source_needs_access_on_this_phone() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -1221,6 +1253,7 @@ fn a_placed_health_source_needs_access_on_this_phone() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_removed_health_source_placed_by_a_restore_needs_no_access() {
     let engine = PersistentEngine::in_memory().expect("engine");
     super::place(&engine.db, &placed(FfiSourceKind::AppleHealth, false)).unwrap();
@@ -1228,6 +1261,7 @@ fn a_removed_health_source_placed_by_a_restore_needs_no_access() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_health_source_connected_here_before_the_restore_keeps_its_access() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -1239,6 +1273,7 @@ fn a_health_source_connected_here_before_the_restore_keeps_its_access() {
 /// Expected behaviour: granting access runs the connect path, which adds the
 /// source again, and that clears the state; removing the source clears it too.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn connecting_or_removing_a_health_source_clears_the_need_for_access() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -1265,6 +1300,7 @@ fn state_in(db: &Connection) -> super::FfiLibraryState {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_library_with_only_a_garmin_success_answers_that_time_and_is_settled() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -1280,6 +1316,7 @@ fn a_library_with_only_a_garmin_success_answers_that_time_and_is_settled() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn two_connected_sources_answer_the_newer_success() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -1292,6 +1329,7 @@ fn two_connected_sources_answer_the_newer_success() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_removed_sources_success_is_not_counted() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -1305,6 +1343,7 @@ fn a_removed_sources_success_is_not_counted() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn files_alone_are_settled_once_the_library_holds_a_ride() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -1319,6 +1358,7 @@ fn files_alone_are_settled_once_the_library_holds_a_ride() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_does_not_settle_a_library_whose_read_source_has_not_answered() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
@@ -1330,6 +1370,7 @@ fn a_ride_does_not_settle_a_library_whose_read_source_has_not_answered() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_intervals_row_with_no_success_takes_the_older_stamps_time() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;

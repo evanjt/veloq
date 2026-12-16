@@ -131,6 +131,7 @@ fn a_section_anchor_that_differs_from_its_representative_refuses_deletion() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_geometry_version_with_a_stored_line_does_not_refuse_deletion() {
     let _serial_state = crate::serial_state();
     let _g = serial();

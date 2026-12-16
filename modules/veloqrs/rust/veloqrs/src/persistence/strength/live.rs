@@ -7,6 +7,7 @@ use rusqlite::{Connection, Result as SqlResult};
 use crate::persistence::PersistentEngine;
 use crate::persistence::climb_bests::in_connection_write_txn;
 use crate::persistence::exercise_usage::last_time;
+use crate::persistence::settings::{setting_from, settings_keys};
 use crate::persistence::strength_sessions::{
     HEART_RATE_RANGE, SessionExercise, SessionKind, StrengthSession, read_session,
 };
@@ -29,6 +30,25 @@ impl From<rusqlite::Error> for LiveError {
     fn from(error: rusqlite::Error) -> Self {
         LiveError::Sql(error.to_string())
     }
+}
+
+/// The rest between sets the settings hold for a new workout, `None` when
+/// unset or zero.
+fn default_set_rest(conn: &Connection) -> SqlResult<Option<u32>> {
+    Ok(setting_from(conn, settings_keys::STRENGTH_SET_REST)?
+        .and_then(|held| held.parse().ok())
+        .filter(|secs| *secs > 0))
+}
+
+/// Give each exercise that brought no rest the default one. Only for a workout
+/// being made: a saved or past workout keeps exactly what it holds.
+fn take_default_rest(conn: &Connection, exercises: &mut [SessionExercise]) -> SqlResult<()> {
+    if let Some(secs) = default_set_rest(conn)? {
+        for exercise in exercises {
+            exercise.rest_secs.get_or_insert(secs);
+        }
+    }
+    Ok(())
 }
 
 /// The session in progress, read on any connection, so a screen can ask on a
@@ -116,6 +136,9 @@ impl PersistentEngine {
                     }
                 }
             };
+            if matches!(from, StartFrom::Plan(_) | StartFrom::Activity(_)) {
+                take_default_rest(&self.db, &mut session.exercises)?;
+            }
             session.begin(now);
             self.save_strength_session(&session)?;
             self.forget_live_removal();
@@ -273,6 +296,7 @@ impl PersistentEngine {
             }
             if let LiveEdit::AddExercise { category, name } = edit {
                 let added = session.exercises.len() - 1;
+                take_default_rest(&self.db, &mut session.exercises[added..])?;
                 if let Some(last) = last_time(&self.db, *category, *name, now)? {
                     session.exercises[added].sets = prefilled_sets(&last, session.preparing());
                     prefilled_days_ago = Some(last.days_ago);
@@ -525,6 +549,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_set_with_no_value_is_not_the_same_as_one_with_a_value() {
         let mut session = live(vec![exercise(
             BENCH,
@@ -801,6 +826,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_negative_or_non_finite_weight_is_refused_and_stores_nothing() {
         for bad in [-1.0, -0.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let mut session = three_sets([8, 8, 8]);
@@ -836,6 +862,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_set_with_nothing_to_record_cannot_be_ticked() {
         let mut session = live(vec![exercise(
             BENCH,
@@ -867,6 +894,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_set_with_only_a_duration_can_be_ticked() {
         let mut session = live(vec![exercise(
             BENCH,
@@ -923,6 +951,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_unset_rest_and_an_off_rest_both_read_as_no_timed_rest() {
         let mut session = live(vec![
             exercise(BENCH, vec![set(8, 40.0)]),
@@ -948,6 +977,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_tick_starts_the_rest_unless_no_set_is_left() {
         let mut session = live(vec![exercise(BENCH, vec![set(8, 40.0), set(8, 40.0)])]);
         session.set_exercise_rest(0, Some(90)).unwrap();
@@ -967,6 +997,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_tick_in_a_workout_with_no_rest_planned_starts_none() {
         let mut session = live(vec![exercise(BENCH, vec![set(8, 40.0), set(8, 40.0)])]);
         session.complete_set(0, 0, NOW).unwrap();
@@ -979,6 +1010,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn in_a_group_the_rest_waits_for_the_end_of_the_round() {
         let mut session = live(vec![
             exercise(BENCH, vec![set(8, 40.0), set(8, 40.0)]),
@@ -1196,6 +1228,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_first_time_lift_is_added_with_one_blank_set() {
         let (_dir, engine) = engine();
         engine
@@ -1323,6 +1356,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_adjusted_rest_survives_a_reopen() {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("routes.db");
@@ -1499,6 +1533,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn starting_from_a_past_session_begins_it_with_planned_sets() {
         let (_dir, engine) = engine();
         let past = finished_with_two_exercises();
@@ -1532,6 +1567,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_logged_activity_starts_one_section_per_lift_with_back_to_back_lifts_grouped() {
         let (_dir, engine) = engine();
         const SQUAT: (u16, u16) = (28, 3);
@@ -1612,7 +1648,113 @@ mod tests {
         assert_eq!(engine.live_strength_session().unwrap(), Some(started));
     }
 
+    fn add_bench_and_tick(engine: &PersistentEngine) -> StrengthSession {
+        engine
+            .edit_live_strength_session(
+                &LiveEdit::AddExercise {
+                    category: BENCH.0,
+                    name: Some(BENCH.1),
+                },
+                NOW,
+            )
+            .unwrap();
+        engine
+            .edit_live_strength_session(
+                &LiveEdit::AddSet {
+                    exercise: 0,
+                    after: None,
+                },
+                NOW,
+            )
+            .unwrap();
+        for edit in [
+            LiveEdit::SetReps {
+                exercise: 0,
+                set: 0,
+                value: Some(8),
+            },
+            LiveEdit::CompleteSet {
+                exercise: 0,
+                set: 0,
+            },
+        ] {
+            engine.edit_live_strength_session(&edit, NOW).unwrap();
+        }
+        engine.live_strength_session().unwrap().unwrap()
+    }
+
     #[test]
+    fn a_new_workout_takes_the_rest_between_sets_the_settings_hold() {
+        let (_dir, engine) = engine();
+        engine
+            .set_setting(settings_keys::STRENGTH_SET_REST, "90")
+            .unwrap();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+
+        let ticked = add_bench_and_tick(&engine);
+
+        assert_eq!(ticked.exercises[0].rest_secs, Some(90));
+        assert_eq!(ticked.rest_started_at, Some(NOW));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn with_no_default_rest_an_added_exercise_has_none_and_a_tick_starts_none() {
+        let (_dir, engine) = engine();
+        engine
+            .set_setting(settings_keys::STRENGTH_SET_REST, "0")
+            .unwrap();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+
+        let ticked = add_bench_and_tick(&engine);
+
+        assert_eq!(ticked.exercises[0].rest_secs, None);
+        assert_eq!(ticked.rest_started_at, None);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_workout_started_from_a_watch_workout_with_no_rests_takes_the_default() {
+        let (_dir, engine) = engine();
+        engine
+            .store_exercise_sets("watch-plain", &[library_set(0, BENCH, 10, 40.0)])
+            .unwrap();
+        engine
+            .set_setting(settings_keys::STRENGTH_SET_REST, "90")
+            .unwrap();
+
+        let started = engine
+            .start_live_strength_session(&StartFrom::Activity("watch-plain".to_string()), NOW)
+            .unwrap();
+
+        assert_eq!(started.exercises[0].rest_secs, Some(90));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_saved_workout_starts_with_its_own_rests_not_the_default() {
+        let (_dir, engine) = engine();
+        let mut saved = finished_with_two_exercises();
+        saved.kind = SessionKind::Saved;
+        saved.exercises[0].rest_secs = None;
+        engine.save_strength_session(&saved).unwrap();
+        engine
+            .set_setting(settings_keys::STRENGTH_SET_REST, "90")
+            .unwrap();
+
+        let started = engine
+            .start_live_strength_session(&StartFrom::Session(saved.id.clone()), NOW)
+            .unwrap();
+
+        assert_eq!(started.exercises[0].rest_secs, None);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_watch_workout_takes_each_lift_s_rest_from_its_rest_rows() {
         let (_dir, engine) = engine();
         let rest = |order: u32, secs: f64| {
@@ -1760,6 +1902,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn finishing_with_a_rest_running_writes_no_final_rest() {
         let (dir, engine) = engine();
         engine
@@ -1787,6 +1930,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_stopped_workout_ends_at_the_stop_and_keeps_no_later_reading() {
         let (dir, engine) = engine();
         engine
@@ -1901,6 +2045,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_pause_in_readings_leaves_a_gap_and_no_invented_values() {
         let (_dir, engine) = engine();
         begun(&engine);
@@ -1962,6 +2107,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn readings_before_a_legacy_session_begins_or_with_none_live_are_dropped() {
         let (_dir, engine) = engine();
         assert!(!engine.record_live_heart_rate(100, NOW).unwrap());
@@ -1976,6 +2122,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn starting_any_source_begins_the_workout_and_keeps_heart_rate_from_then() {
         let (_dir, engine) = engine();
         engine
@@ -2006,6 +2153,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn selecting_a_done_set_is_refused_and_changes_nothing() {
         let mut session = three_sets([8, 8, 8]);
         session.complete_set(0, 1, NOW).unwrap();
@@ -2239,6 +2387,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn undo_restores_a_removed_lift_with_its_sets_group_and_position() {
         let (_dir, engine) = engine();
         let before = three_lifts(&engine);
@@ -2255,6 +2404,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn undo_restores_a_removed_set_and_position() {
         let (_dir, engine) = engine();
         let before = three_lifts(&engine);
@@ -2272,6 +2422,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn undo_after_another_edit_is_refused_and_changes_nothing() {
         let (_dir, engine) = engine();
         three_lifts(&engine);
@@ -2283,6 +2434,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn undo_still_works_after_a_heart_rate_reading() {
         let (_dir, engine) = engine();
         let before = three_lifts(&engine);

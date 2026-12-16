@@ -853,6 +853,9 @@ pub(crate) fn feed_card_page_with_key(
             .unwrap_or_default(),
         ) {
             Some(mut card) => {
+                card.source = crate::persistence::ride_sources::label_of(
+                    &crate::persistence::ride_sources::holders_of(conn, &key).unwrap_or_default(),
+                );
                 card.sync_failure =
                     crate::persistence::activity_sync_failures::of(conn, &key).unwrap_or_default();
                 card.heatmap_hidden = crate::persistence::tiles::is_heatmap_hidden(conn, &key);

@@ -71,6 +71,7 @@ fn engine_with_both() -> PersistentEngine {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn moving_garmin_above_intervals_re_resolves_the_days_and_back() {
     let engine = engine_with_both();
     assert_eq!(shown(&engine)[0].1, Some(60.0));
@@ -99,6 +100,7 @@ fn moving_garmin_above_intervals_re_resolves_the_days_and_back() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_listed_connectors_are_the_established_ones_in_the_athletes_order() {
     let engine = engine_with_both();
     let held = connectors(&engine.db).unwrap();
@@ -135,6 +137,7 @@ fn the_listed_connectors_are_the_established_ones_in_the_athletes_order() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn exclusive_resolves_from_one_connector_and_switching_back_restores_the_days() {
     let engine = engine_with_both();
     let before = shown(&engine);
@@ -160,6 +163,7 @@ fn exclusive_resolves_from_one_connector_and_switching_back_restores_the_days() 
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_exclusive_connector_that_is_not_connected_is_not_kept() {
     let engine = engine_with_both();
     set_connectors(
@@ -204,6 +208,7 @@ fn restored_onto_seeded_intervals(
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_order_survives_a_restore_onto_a_library_with_the_intervals_source_seeded() {
     let (from, to) = restored_onto_seeded_intervals(None);
     assert_eq!(connectors(&to.db).unwrap(), connectors(&from.db).unwrap());
@@ -215,6 +220,7 @@ fn the_order_survives_a_restore_onto_a_library_with_the_intervals_source_seeded(
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_exclusive_choice_survives_a_restore_onto_a_seeded_library() {
     let (from, to) = restored_onto_seeded_intervals(Some(FfiSourceKind::Garmin));
     assert_eq!(
@@ -226,6 +232,7 @@ fn the_exclusive_choice_survives_a_restore_onto_a_seeded_library() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_record_carries_both_settings() {
     for key in [ORDER_KEY, EXCLUSIVE_KEY] {
         assert!(

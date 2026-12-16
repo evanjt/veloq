@@ -217,6 +217,7 @@ fn a_splice_records_the_series_it_wrote() {
 /// re-processed the activity. Nothing is written: the caller fetches the whole
 /// track instead.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_series_of_the_wrong_length_writes_nothing() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("engine.db");

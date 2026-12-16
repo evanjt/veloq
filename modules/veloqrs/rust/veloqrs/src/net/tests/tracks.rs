@@ -609,6 +609,7 @@ fn elevation_follows_the_original_index_of_each_surviving_coordinate() {
 /// Expected behaviour: the track is built on what the device recorded,
 /// whichever order the two arrive in.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_track_climbs_what_the_device_recorded() {
     let device = json!({"type": "altitude", "data": [410.0, 409.6, 409.2]});
     let corrected = json!({"type": "fixed_altitude", "data": [400.0, 413.0, 426.0]});

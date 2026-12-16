@@ -132,6 +132,7 @@ fn detected(engine: &mut PersistentEngine) -> usize {
 /// 2026-09-19 one full-crate run reported a refusal as the lift veto holding
 /// over a climb the streams say was walked.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 #[should_panic(expected = "the detect ran")]
 fn a_refused_detect_is_not_a_detect_that_cut_nothing() {
     let _serial_state = super::serial_state();

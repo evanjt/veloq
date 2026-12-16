@@ -140,7 +140,8 @@ fn dial(
     secret: &[u8],
     wait: Duration,
 ) -> Result<Connection, Error> {
-    let (mut connection, offer) = Connection::offer(identity, "127.0.0.1".parse().unwrap(), None)?;
+    let (mut connection, offer) =
+        Connection::offer(identity, &["127.0.0.1".parse().unwrap()], None)?;
     let credentials = direct_credentials(secret, &identity.fingerprint(), phone);
     let description = direct_description(&credentials, phone, address);
     connection.accept_answer(&answer_for(&offer, &description), Some(phone))?;
@@ -235,7 +236,7 @@ fn the_right_secret_with_another_certificate_opens_no_channel_and_asks_nothing()
     // The impostor knows the secret and the linked client's fingerprint, so it
     // derives that link's credentials, and presents a certificate of its own.
     let (mut connection, offer) =
-        Connection::offer(&impostor, "127.0.0.1".parse().unwrap(), None).unwrap();
+        Connection::offer(&impostor, &["127.0.0.1".parse().unwrap()], None).unwrap();
     let credentials = direct_credentials(&SECRET, &client.fingerprint(), &phone.fingerprint);
     let description = direct_description(&credentials, &phone.fingerprint, listener.address());
     connection
@@ -533,8 +534,8 @@ mod engine {
     use serde_json::{Value, json};
     use veloq_link::request::hello_params;
 
-    fn loopback() -> Result<IpAddr, String> {
-        Ok("127.0.0.1".parse().unwrap())
+    fn loopback() -> Result<Vec<IpAddr>, String> {
+        Ok(vec!["127.0.0.1".parse().unwrap()])
     }
 
     /// A fresh library with the clients linked under the shared secret, and the
@@ -776,7 +777,7 @@ mod engine {
             "an unchanged address keeps the connection"
         );
 
-        let moved = direct_listen_on(true, || Ok("127.0.0.2".parse().unwrap()))
+        let moved = direct_listen_on(true, || Ok(vec!["127.0.0.2".parse().unwrap()]))
             .expect("opens at the new address");
 
         assert_eq!(moved.ip(), "127.0.0.2".parse::<IpAddr>().unwrap());
@@ -787,6 +788,49 @@ mod engine {
             Some(Error::Lost(Some(Farewell::Disconnected)))
         );
         direct_listen_on(false, loopback);
+    }
+
+    /// Scenario: the phone is on a VPN beside its network, and the VPN goes down
+    /// while a client is connected on the network.
+    /// Expected behaviour: a client reaches the phone at either address, on the
+    /// one port announced, and losing the VPN leaves the other connection up.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_listener_answers_at_every_address_and_losing_one_keeps_the_others() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let client = Identity::generate().unwrap();
+        let (phone, _) = library(&dir, &[&client]);
+        let (network, vpn): (IpAddr, IpAddr) = ([127, 0, 0, 1].into(), [127, 0, 0, 2].into());
+
+        let first = direct_listen_on(true, || Ok(vec![network, vpn])).expect("opens");
+        assert_eq!(first.ip(), network);
+        let over_vpn = SocketAddr::new(vpn, first.port());
+        let mut by_network = Connection::direct(&client, &SECRET, &phone, first).unwrap();
+        by_network.open(WAIT).unwrap();
+        let mut by_vpn = Connection::direct(&client, &SECRET, &phone, over_vpn).unwrap();
+        by_vpn.open(WAIT).unwrap();
+        assert!(feed(&mut by_network) && feed(&mut by_vpn));
+        let hello = by_network.hello("test", "1", WAIT).unwrap();
+        assert_eq!(hello.direct, Some(first));
+        assert_eq!(hello.direct_others, [over_vpn]);
+
+        assert_eq!(direct_listen_on(true, || Ok(vec![network])), Some(first));
+        assert!(feed(&mut by_network), "the network's connection stays up");
+        assert_eq!(
+            feed_error(&mut by_vpn),
+            Some(Error::Lost(Some(Farewell::Disconnected)))
+        );
+        UdpSocket::bind(over_vpn).expect("the port on the lost address is free");
+
+        assert_eq!(
+            direct_listen_on(true, || Ok(vec![vpn, network])),
+            Some(over_vpn),
+            "the address named first is the one that routes to the internet"
+        );
+        assert!(feed(&mut by_network));
+        direct_listen_on(false, loopback);
+        assert_eq!(direct_address(), None);
     }
 
     #[test]
@@ -800,11 +844,17 @@ mod engine {
         let mut by_direct = dial(&direct, &phone, address, &SECRET, WAIT).unwrap();
 
         let (mut by_relay, offer) =
-            Connection::offer(&relayed, "127.0.0.1".parse().unwrap(), None).unwrap();
+            Connection::offer(&relayed, &["127.0.0.1".parse().unwrap()], None).unwrap();
         let answer = crate::remote::service::accept_offer_with(
             &offer,
             Arc::new(crate::remote::service::EngineGate),
-            || Ok((certificate().unwrap(), "127.0.0.1".parse().unwrap(), None)),
+            || {
+                Ok((
+                    certificate().unwrap(),
+                    vec!["127.0.0.1".parse().unwrap()],
+                    None,
+                ))
+            },
         )
         .expect("the offer is answered");
         by_relay.accept_answer(&answer, Some(&phone)).unwrap();
@@ -843,6 +893,7 @@ mod engine {
     /// Expected behaviour: the phone counts the device once, and stops counting
     /// it as soon as it has closed, well inside the silence timeout.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_client_that_closes_is_no_longer_counted_without_the_timeout() {
         let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::TempDir::new().unwrap();
@@ -910,9 +961,7 @@ mod engine {
         let secret = scanned(&client);
         let address = direct_listen_on(true, loopback).expect("the listener opens");
 
-        let mut connection =
-            Connection::direct_pairing(&client, &secret, address, "127.0.0.1".parse().unwrap())
-                .unwrap();
+        let mut connection = Connection::direct_pairing(&client, &secret, address).unwrap();
         connection
             .open(WAIT)
             .expect("the listener admits the scanned invitation");
@@ -966,7 +1015,7 @@ mod engine {
         let secret = invitation.secret;
 
         let (mut connection, offer) =
-            Connection::offer(&client, "127.0.0.1".parse().unwrap(), None).unwrap();
+            Connection::offer(&client, &["127.0.0.1".parse().unwrap()], None).unwrap();
         let credentials = pairing_credentials(&secret, &client.fingerprint());
         let description = direct_description(&credentials, &presented, address);
         connection
@@ -1012,9 +1061,7 @@ mod engine {
         let never = veloq_link::client::invite(&unscanned, now(), &["read"]).unwrap();
 
         for (client, secret) in [(&cancelled, secret), (&unscanned, never.secret)] {
-            let mut connection =
-                Connection::direct_pairing(client, &secret, address, "127.0.0.1".parse().unwrap())
-                    .unwrap();
+            let mut connection = Connection::direct_pairing(client, &secret, address).unwrap();
             assert!(connection.open(Duration::from_millis(300)).is_err());
         }
         assert!(crate::remote::service::connected_clients().is_empty());

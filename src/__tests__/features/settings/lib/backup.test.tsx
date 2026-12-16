@@ -1166,6 +1166,13 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: [],
+    where: 'the default rest between sets',
+    writers: ['src/app/recording-settings.tsx'],
+    holds: 'the seconds of rest a new workout takes between sets',
+    kept: 'a preference of the device, no athlete data',
+  },
+  {
+    confirm: [],
     where: 'apple_health.anchor',
     writers: ['src/features/health/lib/appleHealthAnchor.ts'],
     holds: 'the anchor of the last stored Apple Health page',

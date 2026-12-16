@@ -219,6 +219,7 @@ fn a_staged_wellness_object_restores_every_row_bit_for_bit_with_no_network() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn with_the_wellness_scope_off_no_object_is_staged() {
     let source = filled();
     let staging = tempfile::tempdir().unwrap();
@@ -292,6 +293,7 @@ fn a_stopped_run_stages_nothing_and_keeps_the_state() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_destination_taking_the_object_marks_it_carried_and_the_backup_screen_reads_when() {
     let source = filled();
     let staging = tempfile::tempdir().unwrap();

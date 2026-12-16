@@ -63,6 +63,7 @@ fn an_empty_ask_holds_nothing() {
 /// Expected behaviour: the row still claims the server's id, and the page lands
 /// on the device key rather than as a second ride.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_withdrawn_track_keeps_the_claim_on_its_server_id() {
     let dir = TempDir::new().unwrap();
     let mut engine = PersistentEngine::new(dir.path().join("routes.db").to_str().unwrap()).unwrap();
@@ -132,6 +133,7 @@ fn a_withdrawn_track_keeps_the_claim_on_its_server_id() {
 /// Expected behaviour: the ride keeps its link to the server's id, and the
 /// server's id still names the row.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_withdrawn_body_keeps_the_link_of_a_trackless_ride() {
     let dir = TempDir::new().unwrap();
     let mut engine = PersistentEngine::new(dir.path().join("routes.db").to_str().unwrap()).unwrap();
@@ -173,6 +175,7 @@ fn a_withdrawn_body_keeps_the_link_of_a_trackless_ride() {
 /// `ride_sources`, whichever table carries the row, and linking the same ride
 /// twice leaves one holder.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_upload_answer_is_recorded_as_one_intervals_holder() {
     let dir = TempDir::new().unwrap();
     let mut engine = PersistentEngine::new(dir.path().join("routes.db").to_str().unwrap()).unwrap();

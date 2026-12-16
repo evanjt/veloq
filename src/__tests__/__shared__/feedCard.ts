@@ -1,4 +1,4 @@
-import { FfiStubVerdict } from 'veloqrs';
+import { FfiSourceKind, FfiStubVerdict } from 'veloqrs';
 import type { FeedCard } from '@/types';
 
 /**
@@ -16,6 +16,7 @@ export function feedCard(overrides: Partial<FeedCard> & Pick<FeedCard, 'id'>): F
     heatmapHidden: false,
     labels: [],
     computedHere: false,
+    source: FfiSourceKind.Intervals,
     ...overrides,
   };
 }

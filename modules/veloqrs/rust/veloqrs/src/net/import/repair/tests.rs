@@ -827,6 +827,7 @@ impl crate::net::garmin::redownload::OriginalSource for Serves {
 /// Expected behaviour: the pass asks the source, the file is stored again and
 /// reads byte for byte, and the ride is not marked lost.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_damaged_garmin_original_no_pack_holds_is_downloaded_again() {
     let (_dir, mut engine) = engine();
     let key = file_ride(&mut engine, 0);

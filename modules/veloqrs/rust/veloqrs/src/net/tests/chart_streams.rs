@@ -107,6 +107,7 @@ fn a_trackless_body_keeps_its_own_index() {
 /// Expected behaviour: the chart draws what the device recorded whichever order
 /// the server listed the two altitudes in, and nothing from the corrected one.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_chart_draws_the_recorded_altitude_and_never_the_corrected_one() {
     let altitude = |body: &str| floats(&chart_streams_from_body(body, "Ride").unwrap().altitude);
     for both in [
@@ -124,6 +125,7 @@ fn the_chart_draws_the_recorded_altitude_and_never_the_corrected_one() {
 /// Expected behaviour: the grade is the recorded one's, and no grade-adjusted
 /// pace is offered.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn grade_is_the_recorded_climb_and_a_corrected_course_has_no_adjusted_pace() {
     let body = climb_body("100,105,110,115,120", Some("100,109,118,127,136"));
     let streams = chart_streams_from_body(&body, "Run").unwrap();

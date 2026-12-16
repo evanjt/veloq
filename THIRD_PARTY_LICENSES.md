@@ -422,6 +422,8 @@ This register lists every direct app and engine dependency. The in-app Third-par
 | thiserror | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror |
 | fitparser | MIT | https://github.com/stadelmanma/fitparse-rs |
 | str0m | MIT OR Apache-2.0 | https://github.com/algesten/str0m |
+| if-addrs | MIT OR BSD-3-Clause | https://github.com/messense/if-addrs |
+| mio | MIT | https://github.com/tokio-rs/mio |
 | hmac | MIT OR Apache-2.0 | https://github.com/RustCrypto/MACs |
 | sha2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
 | argon2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/password-hashes |
@@ -465,8 +467,10 @@ The released binaries (`veloq-cli`, `veloq-unseal`, the `veloq-python` wheel) an
 | geo | MIT OR Apache-2.0 | https://github.com/georust/geo |
 | getrandom | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
 | hmac | MIT OR Apache-2.0 | https://github.com/RustCrypto/MACs |
+| if-addrs | MIT OR BSD-3-Clause | https://github.com/messense/if-addrs |
 | log | MIT OR Apache-2.0 | https://github.com/rust-lang/log |
 | mdns-sd | Apache-2.0 OR MIT | https://github.com/keepsimple1/mdns-sd |
+| mio | MIT | https://github.com/tokio-rs/mio |
 | notify | CC0-1.0 | https://github.com/notify-rs/notify |
 | pyo3 | MIT OR Apache-2.0 | https://github.com/pyo3/pyo3 |
 | qrcode | MIT OR Apache-2.0 | https://github.com/kennytm/qrcode-rust |

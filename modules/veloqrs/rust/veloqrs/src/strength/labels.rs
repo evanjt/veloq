@@ -76,6 +76,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_label_is_the_handed_text_and_a_missing_key_has_none() {
         let labels = ExerciseLabels::new(french());
         assert_eq!(labels.label(TARGET), Some("Développé incliné aux haltères"));

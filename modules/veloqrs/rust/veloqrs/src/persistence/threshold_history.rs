@@ -533,6 +533,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_empty_library_answers_not_fetched_lanes_and_no_readings() {
         let history = read(&open(), Some("2026-02-01"), Some("2026-02-28"));
 

@@ -21,6 +21,8 @@ export type Draft = {
   name: string;
   exercises: DraftExercise[];
   groups: DraftGroup[];
+  /** The rest between sets chosen for the workout while it has no exercise to hold it. */
+  restSecs?: number | null;
 };
 
 /** What the athlete has typed and pressed in the picker. */
@@ -91,18 +93,50 @@ export const clearedBody = (picker: PickerState): PickerState => ({
   muscle: null,
 });
 
+/** The rest an exercise is followed by: its group's when the group holds one, its own otherwise. */
+const restOf = (draft: Draft, exercise: DraftExercise): number | null =>
+  draft.groups.find((group) => group.groupNo === exercise.groupNo)?.restSecs ?? exercise.restSecs;
+
+/**
+ * The rest between sets the whole workout holds, null for none or when its exercises differ. A new
+ * workout with no exercise yet holds what was chosen, the phone's default until then.
+ */
+export function workoutRest(draft: Draft, defaultRest: number | null): number | null {
+  const [first, ...others] = draft.exercises;
+  if (!first) {
+    if (draft.restSecs !== undefined) return draft.restSecs;
+    return draft.id === null ? defaultRest : null;
+  }
+  const rest = restOf(draft, first);
+  return others.every((exercise) => restOf(draft, exercise) === rest) ? rest : null;
+}
+
+/** The draft with one rest between sets on every exercise and group; null removes it. */
+export function withWorkoutRest(draft: Draft, secs: number | null): Draft {
+  return {
+    ...draft,
+    restSecs: secs,
+    exercises: draft.exercises.map((exercise) => ({ ...exercise, restSecs: secs })),
+    groups: draft.groups.map((group) => ({ ...group, restSecs: secs })),
+  };
+}
+
 /** The draft with the exercise at the end, carrying the sets the engine gave it, or one blank set. */
 export function withExercise(
   draft: Draft,
   category: number,
   name: number | null,
-  sets: DraftSet[]
+  sets: DraftSet[],
+  defaultRest: number | null = null
 ): Draft {
+  // A workout whose exercises differ has no rest to pass on, so a new one falls back to the default.
+  const shared = workoutRest(draft, defaultRest);
+  const mixed = shared === null && draft.exercises.some((held) => restOf(draft, held) !== null);
   const exercise: DraftExercise = {
     category,
     name,
     groupNo: null,
-    restSecs: null,
+    restSecs: mixed && draft.id === null ? defaultRest : shared,
     sets: sets.length > 0 ? sets : [{ ...BLANK_SET }],
   };
   return { ...draft, exercises: [...draft.exercises, exercise] };
@@ -532,8 +566,17 @@ export function restoreAsk(
 }
 
 /** A new draft that starts from a recent group's exercises and the sets the engine read for them. */
-export function fromGroup(group: Methods['strength.groups']['result']['groups'][number]): Draft {
-  return { ...blankDraft(), exercises: group.exercises.map((exercise) => ({ ...exercise })) };
+export function fromGroup(
+  group: Methods['strength.groups']['result']['groups'][number],
+  defaultRest: number | null = null
+): Draft {
+  return {
+    ...blankDraft(),
+    exercises: group.exercises.map((exercise) => ({
+      ...exercise,
+      restSecs: exercise.restSecs ?? defaultRest,
+    })),
+  };
 }
 
 /** What a draft still lacks before it can be saved: a name, an exercise. */

@@ -1026,6 +1026,7 @@ mod tests {
     /// Expected behaviour: it names the computed series and sets
     /// `includeDefaults=true`; the narrow track ask does not.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_library_ask_includes_every_held_series() {
         let server = MockServer::start();
         let wide = server.mock(|when, then| {

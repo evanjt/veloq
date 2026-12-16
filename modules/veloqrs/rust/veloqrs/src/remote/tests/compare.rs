@@ -130,6 +130,7 @@ fn two_stored_rides_of_different_length_share_one_grid() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_activity_with_no_streams_is_a_run_of_nan() {
     let engine = PersistentEngine::in_memory().unwrap();
     ride(&engine, "held", 11, 100.0);

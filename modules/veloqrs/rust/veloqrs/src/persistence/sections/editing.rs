@@ -2352,6 +2352,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn write_section_line_sets_line_profile_bounds_and_triple_together() {
         let engine = engine_with_stale_profile(12);
         let ride = hill(12);

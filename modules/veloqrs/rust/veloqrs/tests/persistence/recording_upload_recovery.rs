@@ -37,6 +37,8 @@ fn a_synced_upload_that_disappears_can_retry_without_another_local_copy() {
     )
     .unwrap();
 
+    crate::fixture_support::hold_synced_rows_for_intervals(&conn);
+
     assert!(engine.record_upload("local-recording", "i-old").unwrap());
     let canonical = engine
         .get_recording("r1")

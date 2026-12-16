@@ -333,6 +333,28 @@ fn the_weeks_grain_keeps_planned_events_without_their_steps() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_removed_intervals_source_leaves_the_calendar_page_no_planned_event() {
+    let mut engine = library(0);
+    plan(&mut engine, &[workout(7010, "2026-01-14", 3_600, 55, None)]);
+    let before = read(&engine, &ask(FIRST, LAST, FfiCalendarGrain::Days));
+    assert_eq!(before.days.iter().map(|d| d.events.len()).sum::<usize>(), 1);
+    assert!(before.planned_window.is_some());
+
+    crate::persistence::library_sources::remove_source(
+        &engine.db,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
+        200,
+    )
+    .unwrap();
+    let after = read(&engine, &ask(FIRST, LAST, FfiCalendarGrain::Days));
+
+    assert!(after.days.iter().all(|d| d.events.is_empty()));
+    assert!(after.weeks.iter().all(|w| w.planned_duration == 0.0));
+    assert!(after.planned_window.is_none());
+}
+
+#[test]
 fn a_planned_workout_and_the_activity_that_answered_it_name_each_other() {
     let mut engine = library(0);
     plan(

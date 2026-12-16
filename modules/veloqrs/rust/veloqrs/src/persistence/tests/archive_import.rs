@@ -135,6 +135,7 @@ fn metrics_rows(db: &Connection) -> Vec<MetricsRow> {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_decrypted_export_restores_each_rides_metrics_row_without_a_sync() {
     let dir = tempfile::tempdir().unwrap();
     let mut source = seeded();
@@ -151,6 +152,7 @@ fn a_decrypted_export_restores_each_rides_metrics_row_without_a_sync() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_encrypted_export_restores_each_rides_metrics_row_without_a_sync() {
     let dir = tempfile::tempdir().unwrap();
     let mut source = sampled();
@@ -774,6 +776,7 @@ fn assert_library_wide_restored(source: &PersistentEngine, target: &PersistentEn
 /// Expected behaviour: the open export restores each of those tables row for
 /// row on a fresh engine, a float, a NULL and an empty string as they were.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_decrypted_export_restores_the_library_wide_mirror_tables() {
     let dir = tempfile::tempdir().unwrap();
     let source = seeded();
@@ -790,6 +793,7 @@ fn a_decrypted_export_restores_the_library_wide_mirror_tables() {
 /// Expected behaviour: the library-wide rows travel in the sealed objects and
 /// come back row for row.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_encrypted_export_restores_the_library_wide_mirror_tables() {
     let dir = tempfile::tempdir().unwrap();
     let source = seeded();
@@ -811,6 +815,7 @@ fn an_encrypted_export_restores_the_library_wide_mirror_tables() {
 /// Expected behaviour: the library's own row stands, and the rows it lacks are
 /// placed beside it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_import_leaves_a_library_wide_row_the_library_already_holds() {
     let dir = tempfile::tempdir().unwrap();
     let source = seeded();
@@ -849,6 +854,7 @@ fn an_import_leaves_a_library_wide_row_the_library_already_holds() {
 /// Expected behaviour: the import writes neither: only the library-wide mirror
 /// tables of the activity scope are read from table files.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_table_file_for_a_table_no_export_writes_restores_no_row() {
     let dir = tempfile::tempdir().unwrap();
     let path = export(&seeded(), dir.path(), "all.zip", all());

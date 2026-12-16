@@ -428,6 +428,7 @@ fn a_first_version_invitation_is_a_browser_asking_what_a_browser_had() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_second_or_third_version_invitation_may_ask_delete() {
     for version in [2, 3] {
         let invitation = invitation_with(&format!(
@@ -477,6 +478,7 @@ fn a_second_version_invitation_that_names_no_scope_asks_to_read() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_invitation_asking_what_no_client_may_hold_is_refused() {
     for fields in [
         r#","v":2,"scope":["edit","admin"]"#,

@@ -45,6 +45,7 @@ pub const SETTING_KEYS: &[&str] = &[
     "veloq-layout-route",
     "veloq-layout-feed-card",
     "veloq-layout-insights",
+    "veloq-strength-set-rest",
 ];
 
 /// A setting a linked browser may write: the one key, and every value the
@@ -280,6 +281,11 @@ pub struct FfiLinkHelloAnswer {
     /// the listener is closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub direct: Option<FfiLinkDirect>,
+    /// The other addresses the listener is open at, such as the phone's
+    /// address on a VPN. Empty when it has one address or is closed, and left
+    /// out by an app older than this field.
+    #[serde(default)]
+    pub direct_others: Vec<FfiLinkDirect>,
 }
 
 /// Where a phone's direct listener answers connectivity checks.
@@ -759,6 +765,106 @@ pub struct FfiLinkStrengthFile {
     /// The file to save, set when the outcome is `ready`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<crate::persistence::export::strength::StrengthFile>,
+}
+
+/// The most bytes of a strength session document the link takes. One request
+/// travels as one message, so the text has to fit it with its escaping.
+pub const STRENGTH_DOCUMENT_MAX_BYTES: usize = 128 * 1024;
+
+/// What `strength.readSession` is asked: a session document, JSON or CSV.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkStrengthDocumentAsk {
+    pub text: String,
+    pub file_name: String,
+}
+
+/// What `strength.importSession` is asked. `as` is `workout`, a saved workout
+/// to start from, or `finished`, training already done; any other value, or
+/// none, is refused. `start` and `lengthSecs` are read only for a document that
+/// holds none.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkStrengthImportAsk {
+    pub text: String,
+    pub file_name: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub r#as: Option<String>,
+    /// Unit: epoch_second.
+    #[serde(default)]
+    pub start: Option<f64>,
+    /// Unit: second.
+    #[serde(default)]
+    pub length_secs: Option<u32>,
+}
+
+/// Why a document was not read.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkStrengthRefusal {
+    /// The reason, such as `unreadable`, `missingColumn` or `unmatchedExercise`.
+    pub kind: String,
+    /// The column at fault, where the reason names one.
+    pub column: Option<String>,
+    /// The row at fault, where the reason names one.
+    /// Unit: index.
+    pub row: Option<u32>,
+    /// The exercise name that matched none.
+    pub name: Option<String>,
+}
+
+/// What `strength.readSession` answers. Nothing is stored.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkStrengthRead {
+    /// `read`, or `refused` with `refusal` set.
+    pub outcome: String,
+    pub preview: Option<crate::persistence::export::strength::StrengthDocumentPreview>,
+    pub refusal: Option<FfiLinkStrengthRefusal>,
+    /// A finished import needs a start to be given.
+    pub needs_start: bool,
+    /// A finished import needs a length to be given.
+    pub needs_length: bool,
+    /// Why a finished session would stay on the phone, `sourceCannotUpload`,
+    /// `noUploadScope` or `autoUploadOff`; none when it would be uploaded.
+    pub kept_reason: Option<String>,
+}
+
+/// What `strength.importSession` answers. Only `saved` and `imported` store anything.
+#[derive(Debug, Clone, Default, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkStrengthImported {
+    /// `saved`, `imported`, `refused`, `noSets`, `alreadyHeld`, `missingStart`,
+    /// `missingLength` or `futureStart`.
+    pub outcome: String,
+    /// The saved workout made, when the outcome is `saved`.
+    pub workout_id: Option<String>,
+    /// The activity made when `imported`, or the one that holds the session
+    /// when `alreadyHeld`.
+    pub activity_id: Option<String>,
+    /// Why an imported session stays on the phone; none when it is queued for upload.
+    pub kept_reason: Option<String>,
+    pub refusal: Option<FfiLinkStrengthRefusal>,
+}
+
+/// The saved workout to write and the form to write it in.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkWorkoutFileAsk {
+    pub id: String,
+    /// `json` or `fit`.
+    pub form: String,
+}
+
+/// A saved workout as a file.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkWorkoutFile {
+    pub filename: String,
+    #[serde(with = "crate::remote::bytes")]
+    pub content: Vec<u8>,
 }
 
 /// One activity's GPX file, with the export privacy trim applied.
@@ -1823,6 +1929,74 @@ pub struct FfiLinkSaveWorkoutAsk {
     pub exercises: Vec<FfiLinkDraftExercise>,
     #[serde(default)]
     pub groups: Vec<FfiLinkDraftGroup>,
+}
+
+/// A bar the athlete owns, `count` of them.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkBar {
+    pub kind: crate::strength::loading::BarKind,
+    /// In the athlete's weight unit, which the answer that carries the bar names.
+    /// Unit: varies.
+    pub weight: f64,
+    /// Unit: count.
+    pub count: u32,
+}
+
+/// Plates of one size, `count` in total across every side.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkPlate {
+    /// In the athlete's weight unit.
+    /// Unit: varies.
+    pub weight: f64,
+    /// Unit: count.
+    pub count: u32,
+}
+
+/// Fixed-weight dumbbells or kettlebells, `count` single pieces.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkFixedPiece {
+    pub kind: crate::strength::loading::FixedKind,
+    /// In the athlete's weight unit.
+    /// Unit: varies.
+    pub weight: f64,
+    /// Unit: count.
+    pub count: u32,
+}
+
+/// The bars, plates and fixed-weight pieces the athlete owns.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkEquipment {
+    pub bars: Vec<FfiLinkBar>,
+    pub plates: Vec<FfiLinkPlate>,
+    pub fixed: Vec<FfiLinkFixedPiece>,
+}
+
+/// What `strength.equipment` answers: `None` when no setup is stored.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkEquipmentAnswer {
+    /// The athlete's weight unit as a symbol, `kg` or `lb`, which the setup's weights are in.
+    pub weight_symbol: String,
+    pub setup: Option<FfiLinkEquipment>,
+}
+
+/// What `strength.setEquipment` is asked: the whole setup, weights in the athlete's unit, or the
+/// shared setup document, which holds kilograms. A document replaces the lists.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkSetEquipmentAsk {
+    #[serde(default)]
+    pub bars: Vec<FfiLinkBar>,
+    #[serde(default)]
+    pub plates: Vec<FfiLinkPlate>,
+    #[serde(default)]
+    pub fixed: Vec<FfiLinkFixedPiece>,
+    #[serde(default)]
+    pub document: Option<String>,
 }
 
 /// What `strength.restoreWorkout` is asked: a deleted workout as it was read
@@ -2939,6 +3113,11 @@ pub(super) enum Run {
     },
 }
 
+/// The `moved` of a write that stored nothing, which is neither logged nor announced.
+pub(super) const NOTHING_MOVED: &str = "";
+/// The `moved` of a write that made a finished recording.
+pub(super) const RECORDING_STORED: &str = "recording";
+
 /// What a write did, for the answer, the log and the announcement.
 pub(super) struct Written {
     pub(super) result: Value,
@@ -2973,7 +3152,15 @@ impl Answered {
         if self.ranks {
             crate::persistence::sections::rank_off_lock(crate::persistence::engine_install());
         }
-        if let Some(kind) = self.moved {
+        let mut moved = self.moved;
+        if moved == Some(RECORDING_STORED) {
+            // The feed, the recordings list and the upload queue all hold it now.
+            crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
+            crate::observer::notify(crate::observer::Announcement::RecordingsChanged);
+            crate::net::upload_schedule::start_or_wake();
+            moved = Some("activities");
+        }
+        if let Some(kind) = moved {
             crate::observer::notify(crate::observer::Announcement::RemoteWrote(kind.to_owned()));
         }
         if self.starts_backfill {

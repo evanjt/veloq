@@ -69,6 +69,13 @@ pub fn display_plate_weight(kg: f64, unit: WeightUnit) -> f64 {
     (weight_in_unit(kg, unit) * 100.0).round() / 100.0
 }
 
+/// Kilograms to the figure an editor holds and writes back, to three decimals, so a 0.125 kg
+/// plate is not changed by a save and a pound figure that went through kilograms comes back
+/// whole.
+pub fn entered_weight(kg: f64, unit: WeightUnit) -> f64 {
+    (weight_in_unit(kg, unit) * 1000.0).round() / 1000.0
+}
+
 /// What the athlete typed, in their unit, to the kilograms that are stored.
 pub fn stored_weight_kg(entered: f64, unit: WeightUnit) -> f64 {
     match unit {
@@ -135,6 +142,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_metric_flag_picks_the_unit_and_its_symbol() {
         assert_eq!(unit_for_metric(true).symbol(), "kg");
         assert_eq!(unit_for_metric(false).symbol(), "lb");

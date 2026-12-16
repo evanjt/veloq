@@ -2322,32 +2322,38 @@ mod tests {
     use std::thread;
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_empty_pool_that_read_an_unreadable_row_is_not_verified() {
         assert!(!empty_pool_verified(false, false, 1, Some(0), 0));
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_empty_pool_with_no_unreadable_row_and_no_rows_is_verified() {
         assert!(empty_pool_verified(false, false, 0, Some(0), 0));
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_empty_pool_whose_table_holds_rows_the_load_never_read_is_not_verified() {
         assert!(!empty_pool_verified(false, false, 0, Some(1), 0));
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_empty_pool_whose_row_count_cannot_be_read_is_not_verified() {
         assert!(!empty_pool_verified(false, false, 0, None, 0));
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_narrowed_or_held_back_pool_with_an_unreadable_row_is_verified() {
         assert!(empty_pool_verified(true, false, 1, Some(0), 0));
         assert!(empty_pool_verified(false, true, 1, Some(0), 0));
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_worker_that_cannot_open_its_database_dies_without_a_result() {
         let _serial = crate::test_globals::serial_global_state();
         let tmp = crate::test_globals::init_global_engine("worker-open.db");

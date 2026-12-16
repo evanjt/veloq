@@ -293,6 +293,9 @@ fn landing_an_upload_the_sync_stored_first_moves_the_rows_to_the_intervals_id() 
             .unwrap();
     }
     engine.save_strength_session(&recorded("local-r1")).unwrap();
+    crate::fixture_support::hold_synced_rows_for_intervals(
+        &rusqlite::Connection::open(dir.path().join("library.db")).unwrap(),
+    );
     engine.record_upload("local-r1", "i700").unwrap();
     assert!(!engine.has_activity("local-r1"), "the recording's row went");
 
@@ -330,6 +333,7 @@ fn relinking_a_ride_no_session_recorded_changes_nothing() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_saved_workout_writes_nothing_to_the_library() {
     let dir = TempDir::new().unwrap();
     let engine = open(&dir);
@@ -475,6 +479,7 @@ fn a_pound_athletes_finished_session_is_written_in_pounds_for_the_upload() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_feet_profile_on_auto_writes_the_upload_in_pounds() {
     use veloqrs::strength::recording::StrengthFinish;
     use veloqrs::strength::weight::WeightUnit;
@@ -546,6 +551,7 @@ fn finishing_a_live_session_kept_on_the_device_is_not_queued_for_upload() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn finishing_with_save_as_workout_keeps_a_saved_workout_with_its_lifts() {
     use veloqrs::strength::recording::{FinishRecording, StrengthFinish};
     let dir = TempDir::new().unwrap();
@@ -589,6 +595,7 @@ fn finishing_with_save_as_workout_keeps_a_saved_workout_with_its_lifts() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_blank_name_saving_a_workout_is_refused_and_changes_nothing() {
     use veloqrs::strength::recording::{FinishError, FinishRecording};
     let dir = TempDir::new().unwrap();

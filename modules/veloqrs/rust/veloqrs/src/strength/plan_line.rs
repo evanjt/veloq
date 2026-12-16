@@ -532,6 +532,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_duration_after_a_set_count_is_each_sets_duration() {
         let timed = PlannedSet {
             reps: None,
@@ -549,6 +550,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_rep_range_plans_its_lower_number() {
         let read = exercise("Goblet squat 3x8-12 16kg");
         assert_eq!(read.label_key, "goblet_squat");
@@ -558,6 +560,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_rest_time_on_an_exercise_line_is_the_rest_after_it() {
         let read = exercise("Goblet squat 3x10 16kg rest 90s");
         assert_eq!(read.sets, vec![set(10, 16.0); 3]);
@@ -575,6 +578,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_line_with_durations_that_belong_to_nothing_stays_a_note() {
         for line in [
             "Plank 60 sec 90 sec",

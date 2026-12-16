@@ -60,6 +60,7 @@ fn arriving<'a>(
 /// Expected behaviour: a Garmin original at the start of a row that already
 /// holds another Garmin id is a ride of its own.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_row_holding_another_garmin_id_is_not_matched_by_a_garmin_arrival() {
     let engine = engine();
     row(&engine, "src-file-aa", START, GARMIN, "111");
@@ -174,6 +175,7 @@ fn a_declared_reference_decides_before_the_identity() {
 /// ride and are written back with the stored words; the unknown one is left
 /// out and the rest of the backup still reads.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_backed_up_reference_reads_older_source_words_and_leaves_out_an_unknown_one() {
     let engine = engine();
     row(&engine, "ride-a", START, FILE, "c0ffee");

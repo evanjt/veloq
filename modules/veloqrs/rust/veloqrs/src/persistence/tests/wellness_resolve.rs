@@ -21,6 +21,7 @@ fn row(source: Source) -> SourceDay {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_null_intervals_hrv_falls_to_the_next_source() {
     let mut intervals = row(Source::INTERVALS);
     intervals.resting_hr = Some(48.0);
@@ -47,6 +48,7 @@ fn load_is_never_mixed_across_sources() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn health_connect_rmssd_wins_over_apple_health_sdnn() {
     let mut apple = row(Source::APPLE_HEALTH);
     apple.hrv = Some(40.0);
@@ -60,6 +62,7 @@ fn health_connect_rmssd_wins_over_apple_health_sdnn() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn sleep_seconds_and_score_come_from_one_source() {
     let mut garmin = row(Source::GARMIN);
     garmin.sleep_secs = Some(25_000);
@@ -73,6 +76,7 @@ fn sleep_seconds_and_score_come_from_one_source() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_computed_row_alone_gives_load_from_veloq() {
     let mut computed = row(Source::Veloq);
     computed.ctl = Some(55.0);
@@ -85,11 +89,13 @@ fn a_computed_row_alone_gives_load_from_veloq() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn no_rows_resolve_to_nothing() {
     assert!(resolve_day(&day(vec![]), &Order::default()).is_none());
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn updated_at_is_the_newest_of_the_rows_used() {
     let mut intervals = row(Source::INTERVALS);
     intervals.ctl = Some(60.0);
@@ -116,6 +122,7 @@ fn a_day_only_empty_rows_hold_is_as_new_as_the_newest_of_them() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_custom_order_changes_which_source_wins() {
     let mut garmin = row(Source::GARMIN);
     garmin.resting_hr = Some(50.0);
@@ -128,6 +135,7 @@ fn a_custom_order_changes_which_source_wins() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn self_report_comes_from_intervals_only() {
     let mut garmin = row(Source::GARMIN);
     garmin.soreness = Some(3);
@@ -137,6 +145,7 @@ fn self_report_comes_from_intervals_only() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn weight_falls_to_files_last() {
     let mut files = row(Source::FILES);
     files.weight = Some(70.0);
@@ -150,6 +159,7 @@ fn weight_falls_to_files_last() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn veloq_eftp_joins_the_intervals_body_when_intervals_serves_none() {
     let mut intervals = row(Source::INTERVALS);
     intervals.raw = Some(r#"{"steps":9000}"#.to_string());
@@ -165,6 +175,7 @@ fn veloq_eftp_joins_the_intervals_body_when_intervals_serves_none() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_served_cycling_eftp_keeps_the_body_and_wins() {
     let mut intervals = row(Source::INTERVALS);
     intervals.raw = Some(r#"{"sportInfo":[{"type":"Ride","eftp":240.0}]}"#.to_string());
@@ -188,6 +199,7 @@ fn hrv_and_resting_hr_day() -> DaySources {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_connector_order_decides_each_figure_both_sources_serve() {
     let day = hrv_and_resting_hr_day();
     let garmin_first = Order::from_connectors(&[Source::GARMIN, Source::INTERVALS], None);
@@ -203,6 +215,7 @@ fn the_connector_order_decides_each_figure_both_sources_serve() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_default_connector_order_resolves_as_the_default_precedence() {
     let day = hrv_and_resting_hr_day();
     let by_default = resolve_day(&day, &Order::default()).unwrap();
@@ -212,6 +225,7 @@ fn the_default_connector_order_resolves_as_the_default_precedence() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn veloq_stays_last_whatever_the_order() {
     let mut intervals = row(Source::INTERVALS);
     intervals.ctl = Some(60.0);
@@ -226,6 +240,7 @@ fn veloq_stays_last_whatever_the_order() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_connector_missing_from_the_order_is_tried_after_the_listed_ones() {
     let order = Order::from_connectors(&[Source::APPLE_HEALTH], None);
     assert_eq!(
@@ -240,6 +255,7 @@ fn a_connector_missing_from_the_order_is_tried_after_the_listed_ones() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn exclusive_takes_wellness_from_that_connector_only() {
     let mut garmin_only_steps = row(Source::GARMIN);
     garmin_only_steps.steps = Some(8000.0);
@@ -269,6 +285,7 @@ fn exclusive_takes_wellness_from_that_connector_only() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn exclusive_keeps_veloqs_own_figures() {
     let mut computed = row(Source::Veloq);
     computed.ctl = Some(55.0);

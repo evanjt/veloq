@@ -401,18 +401,8 @@ export const OWNED_ELSEWHERE: Record<string, string> = {
   'SyncManager.pullGarminNow':
     'a Garmin-only start that the start of every source replaced, to be removed with its binding',
 
-  // The strength documents' writers and the setup document's reader. The
-  // phone's share and import actions that call them are not built yet.
-  'SettingsManager.equipmentSetupJson':
-    'the equipment setup document, whose caller (the setup share action) is not built yet',
-  'SettingsManager.parseEquipmentSetupJson':
-    'the equipment document reader, whose caller (the setup import action) is not built yet',
-  'StrengthManager.strengthSessionJson':
-    'the session JSON document, whose caller (the export sheet row) is not built yet',
-  'StrengthManager.strengthSessionCsv':
-    'the session CSV document, whose caller (the export sheet row) is not built yet',
-  'StrengthManager.strengthWorkoutJson':
-    'the workout template document, whose caller (the workout share action) is not built yet',
+  // The strength import documents. The phone's actions that call them are not
+  // built yet.
   'StrengthManager.readStrengthDocument':
     'the strength file preview, whose caller (the phone import sheet) is not built yet',
   'StrengthManager.importStrengthWorkout':

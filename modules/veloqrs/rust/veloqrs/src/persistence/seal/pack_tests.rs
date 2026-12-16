@@ -263,6 +263,7 @@ fn the_writer_refuses_a_pack_of_no_rides() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_writer_refuses_rides_the_reader_could_not_place() {
     let sealing = keyfile();
     let bytes: &[u8] = b"x";

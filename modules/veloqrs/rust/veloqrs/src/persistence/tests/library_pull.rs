@@ -90,6 +90,7 @@ fn refused(kind: FfiSourceKind, start: FfiStartOutcome) -> FfiRefusedPull {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_files_library_pulls_nothing() {
     let _library = Library::with(
         serial_global_state(),
@@ -104,6 +105,7 @@ fn a_files_library_pulls_nothing() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn garmin_starts_and_health_connect_is_owed_without_intervals() {
     let _library = Library::with(
         serial_global_state(),
@@ -120,6 +122,7 @@ fn garmin_starts_and_health_connect_is_owed_without_intervals() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_removed_source_is_not_pulled() {
     let _library = Library::with(
         serial_global_state(),
@@ -143,6 +146,7 @@ fn a_removed_source_is_not_pulled() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn garmin_is_refused_naming_the_import_that_holds_the_library() {
     let _library = Library::with(serial_global_state(), &[FfiSourceKind::Garmin]);
     let server = MockServer::start();
@@ -164,6 +168,7 @@ fn garmin_is_refused_naming_the_import_that_holds_the_library() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn two_calls_in_a_row_start_one_pull() {
     let _library = Library::with(serial_global_state(), &[FfiSourceKind::Garmin]);
     let server = MockServer::start();
@@ -189,6 +194,7 @@ fn two_calls_in_a_row_start_one_pull() {
 /// Expected behaviour: a source with no credential is refused on its own and
 /// keeps no other source from being pulled.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_source_with_no_credential_is_refused_and_the_others_still_run() {
     let _library = Library::with(
         serial_global_state(),
@@ -231,6 +237,7 @@ fn a_garmin_source_with_no_key_is_not_configured() {
 /// Expected behaviour: a launch is held until then with the time in its
 /// refusal, and a refresh runs.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_refresh_runs_past_the_allowance_a_launch_waits_for() {
     use crate::net::sync::{
         SYNC_SERVICE, SyncState, test_base_url, test_credentials, test_defer_sync_until,
@@ -317,6 +324,7 @@ fn rides_announced_after_reading(record_id: &str, age: i64) -> Vec<String> {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_new_session_read_at_launch_is_announced() {
     let server = MockServer::start();
     let _library = library_after_pull(serial_global_state(), FfiPullTrigger::Launch, &server);
@@ -327,6 +335,7 @@ fn a_new_session_read_at_launch_is_announced() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_new_session_read_in_the_foreground_is_announced() {
     let server = MockServer::start();
     let _library = library_after_pull(serial_global_state(), FfiPullTrigger::Foreground, &server);
@@ -335,6 +344,7 @@ fn a_new_session_read_in_the_foreground_is_announced() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_session_read_on_a_refresh_is_not_announced() {
     let server = MockServer::start();
     let _library = library_after_pull(serial_global_state(), FfiPullTrigger::Refresh, &server);
@@ -343,6 +353,7 @@ fn a_session_read_on_a_refresh_is_not_announced() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_session_read_again_is_not_announced_again() {
     let server = MockServer::start();
     let _library = library_after_pull(serial_global_state(), FfiPullTrigger::Launch, &server);

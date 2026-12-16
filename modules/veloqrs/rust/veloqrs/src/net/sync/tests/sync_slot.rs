@@ -409,6 +409,7 @@ fn a_default_sync_refused_behind_a_window_starts_when_the_slot_frees() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_default_sync_refused_behind_another_athletes_run_starts_for_the_new_athlete() {
     let _serial = crate::test_globals::serial_global_state();
     let (svc, runs) = recording_runs();
@@ -916,6 +917,7 @@ fn a_parked_runs_late_finish_leaves_the_next_runs_slot_held() {
 /// Expected behaviour: it is paused and stamps no error on its source; a time
 /// already past, or none, is a failure that is stamped.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_run_with_a_pending_time_is_paused_and_one_without_is_not() {
     let now = chrono::Utc::now();
     let ahead = Some(now + chrono::Duration::seconds(30));

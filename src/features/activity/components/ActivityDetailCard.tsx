@@ -354,8 +354,16 @@ export function ActivityDetailCard({
 
   const hasTrack = detail?.hasGpsTrack ?? coordinates.length > 0;
   const hasSamples = detail?.hasSamples ?? (streams?.time?.length ?? 0) > 0;
-  const exportAvailability = activityExportAvailability({ hasTrack, hasSamples });
-  const canExport = exportAvailability.gpx.available || exportAvailability.fit.available;
+  const exportAvailability = activityExportAvailability({
+    hasTrack,
+    hasSamples,
+    hasSets: hasExercises,
+  });
+  const canExport =
+    exportAvailability.gpx.available ||
+    exportAvailability.fit.available ||
+    exportAvailability.json ||
+    exportAvailability.csv;
   const handleExport = useCallback(
     () =>
       openExportSheet({
@@ -363,8 +371,9 @@ export function ActivityDetailCard({
         id,
         hasTrack,
         hasSamples,
+        hasSets: hasExercises,
       }),
-    [id, hasTrack, hasSamples]
+    [id, hasTrack, hasSamples, hasExercises]
   );
 
   const openOnIntervals = useOpenOnIntervals(detail?.intervalsId);

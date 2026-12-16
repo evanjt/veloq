@@ -33,7 +33,8 @@ use super::table_rows::library_rows;
 use super::{Dek, Kind, Randomness, Sealing, open_with_dek};
 use crate::persistence::export::held_read;
 use crate::persistence::record_backup::{
-    RecordPayload, collect_activity_payload, read_record_archive, record_zip_bytes,
+    RecordPayload, collect_activity_payload, garmin_source_rows, read_record_archive,
+    record_zip_bytes,
 };
 use crate::persistence::suspension;
 use crate::remote::digest::Sha256Stream;
@@ -51,7 +52,11 @@ pub const ACTIVITY_STATE_KEY: &str = "__activity_object";
 pub(crate) fn activity_rows(conn: &Connection) -> Result<Option<RecordPayload>, String> {
     let mut payload = collect_activity_payload(conn)?;
     payload.library_rows = library_rows(conn)?;
-    Ok((!payload.entries.is_empty() || !payload.library_rows.is_empty()).then_some(payload))
+    if payload.entries.is_empty() && payload.library_rows.is_empty() {
+        return Ok(None);
+    }
+    payload.entries.extend(garmin_source_rows(conn)?);
+    Ok(Some(payload))
 }
 
 /// Seal the activity rows.

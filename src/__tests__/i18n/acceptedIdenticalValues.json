@@ -1,5 +1,7 @@
 {
   "da": {
+    "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
+    "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "settings.formDisplay": "The Danish word for training form is spelled the same.",
     "settings.formDisplayAuto": "Abbreviation of the Danish label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
@@ -280,6 +282,8 @@
     "experimental.beta": "The Danish word for a pre-release, spelled as in English."
   },
   "de-CH": {
+    "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
+    "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "settings.formDisplay": "The German word for training form is spelled the same.",
     "settings.formDisplayAuto": "Abbreviation of the German label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
@@ -507,6 +511,8 @@
     "experimental.beta": "The German word for a pre-release, spelled as in English."
   },
   "de-DE": {
+    "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
+    "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "settings.formDisplay": "The German word for training form is spelled the same.",
     "settings.formDisplayAuto": "Abbreviation of the German label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
@@ -761,6 +767,8 @@
     "experimental.beta": "The German word for a pre-release, spelled as in English."
   },
   "es-419": {
+    "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
+    "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "settings.formDisplayAuto": "Abbreviation of the Spanish label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
@@ -910,6 +918,8 @@
     "experimental.beta": "The Spanish word for a pre-release, spelled as in English."
   },
   "es-ES": {
+    "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
+    "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "settings.formDisplayAuto": "Abbreviation of the Spanish label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
@@ -1064,6 +1074,8 @@
     "experimental.beta": "The Spanish word for a pre-release, spelled as in English."
   },
   "es": {
+    "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
+    "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "settings.formDisplayAuto": "Abbreviation of the Spanish label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
@@ -1210,6 +1222,8 @@
     "experimental.beta": "The Spanish word for a pre-release, spelled as in English."
   },
   "fr": {
+    "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
+    "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
     "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
     "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
@@ -1525,6 +1539,8 @@
     "strength.recorder.heartRateBpm": "Placeholder and unit symbol only."
   },
   "it": {
+    "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
+    "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
     "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
     "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
@@ -1771,6 +1787,8 @@
     "experimental.beta": "The Italian word for a pre-release, spelled as in English."
   },
   "ja": {
+    "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
+    "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
     "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
     "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
@@ -1865,6 +1883,8 @@
     "strength.recorder.heartRateBpm": "Placeholder and unit symbol only."
   },
   "nl": {
+    "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
+    "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "strength.nowBar.sets_one": "Dutch uses the word set, with the same plural.",
     "strength.nowBar.sets_other": "Dutch uses the word set, with the same plural.",
     "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
@@ -2330,6 +2350,8 @@
     "strength.equipment.dumbbell": "Dutch word or phrase with the same spelling."
   },
   "pl": {
+    "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
+    "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "settings.formDisplayAuto": "Abbreviation of the Polish label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
@@ -2506,6 +2528,8 @@
     "experimental.beta": "The Polish word for a pre-release, spelled as in English."
   },
   "pt-BR": {
+    "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
+    "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
     "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
     "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
@@ -2690,6 +2714,8 @@
     "experimental.beta": "The Portuguese word for a pre-release, spelled as in English."
   },
   "pt": {
+    "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
+    "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
     "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
     "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
@@ -2873,6 +2899,8 @@
     "experimental.beta": "The Portuguese word for a pre-release, spelled as in English."
   },
   "zh-Hans": {
+    "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
+    "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
     "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate.",
     "backgroundJobs.progressPercent": "Numeric percentage template.",

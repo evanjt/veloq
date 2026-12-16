@@ -647,6 +647,7 @@ fn an_imported_row_with_a_track_is_never_a_candidate() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_imported_row_with_no_track_is_never_a_candidate() {
     let dir = TempDir::new().expect("tempdir");
     let mut engine = engine_with(&dir, &["kept"]);

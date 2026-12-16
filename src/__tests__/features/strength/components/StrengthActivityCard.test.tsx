@@ -88,6 +88,8 @@ jest.mock('@/features/activity', () =>
           </>
         ),
         SkylineBar: () => null,
+        useCardSourceName: jest.requireActual('@/features/activity/components/ActivityProvenance')
+          .useCardSourceName,
       };
     },
     () => jest.requireActual('@/features/activity'),
@@ -95,6 +97,8 @@ jest.mock('@/features/activity', () =>
       ...jest.requireActual('@/features/activity/lib/activityCardA11yLabel'),
       ActivityCardContextMenu: ({ children }: { children: React.ReactNode }) => children,
       SkylineBar: () => null,
+      useCardSourceName: jest.requireActual('@/features/activity/components/ActivityProvenance')
+        .useCardSourceName,
       activitySecondaryStatLabels: jest.requireActual(
         '@/features/activity/lib/activityCardA11yLabel'
       ).activitySecondaryStatLabels,
@@ -103,11 +107,15 @@ jest.mock('@/features/activity', () =>
       ...jest.requireActual('@/features/activity/lib/activityCardA11yLabel'),
       ActivityCardContextMenu: ({ children }: { children: React.ReactNode }) => children,
       SkylineBar: () => null,
+      useCardSourceName: jest.requireActual('@/features/activity/components/ActivityProvenance')
+        .useCardSourceName,
     }),
     () => ({
       ...jest.requireActual('@/features/activity/lib/activityCardA11yLabel'),
       ActivityCardContextMenu: ({ children }: { children: React.ReactNode }) => <>{children}</>,
       SkylineBar: () => null,
+      useCardSourceName: jest.requireActual('@/features/activity/components/ActivityProvenance')
+        .useCardSourceName,
     }),
   ])
 );

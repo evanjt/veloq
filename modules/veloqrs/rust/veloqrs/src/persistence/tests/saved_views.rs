@@ -86,6 +86,7 @@ fn the_hundred_and_first_view_is_refused_but_a_replacement_is_not() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_rename_onto_a_taken_name_is_refused_and_onto_its_own_is_not() {
     let engine = PersistentEngine::in_memory().unwrap();
     let a = save(&engine.db, "Alpha", "#/a", 1).unwrap().view;
@@ -175,6 +176,7 @@ fn removing_a_view_closes_the_gap_and_the_last_removal_empties_the_list() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_view_written_inside_an_open_write_transaction_is_undone_with_it() {
     let engine = PersistentEngine::in_memory().unwrap();
     save(&engine.db, "Kept", "#/routes/1", 100).unwrap();
@@ -190,6 +192,7 @@ fn a_view_written_inside_an_open_write_transaction_is_undone_with_it() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn views_written_inside_an_open_write_transaction_commit_with_it() {
     let engine = PersistentEngine::in_memory().unwrap();
     save(&engine.db, "First", "#/routes/1", 100).unwrap();

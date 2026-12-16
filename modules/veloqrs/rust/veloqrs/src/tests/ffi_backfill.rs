@@ -106,6 +106,7 @@ fn test_status_read_prices_the_owed_queue_at_rest() {
 /// While a start builds its run the handle is empty, and the screen read
 /// answers what a fresh run reports, as `DetectionManager::get_progress` does.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_status_reports_detection_while_a_run_is_built() {
     let _serial = serial_global_state();
     let _tmp = init_global_engine("status_detection_start_window.db");

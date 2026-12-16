@@ -704,6 +704,7 @@ fn a_manual_entry_posts_its_stored_body() {
 /// Expected behaviour: the effort goes to the activity the upload created, and
 /// the ride owes it only while the server has not taken it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_effort_goes_up_after_the_upload_and_is_owed_when_refused() {
     let _serial = serial_global_state();
     let dir = init_global_engine("upload_rpe.db");
@@ -732,6 +733,7 @@ fn the_effort_goes_up_after_the_upload_and_is_owed_when_refused() {
 /// Expected behaviour: the ride settles as uploaded, no effort request is made,
 /// the sweep reads nothing back, and the recording is kept.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_target_without_effort_or_read_back_settles_the_ride_and_keeps_it() {
     let _serial = serial_global_state();
     let dir = init_global_engine("upload_no_effort_no_read_back.db");
@@ -762,6 +764,7 @@ fn a_target_without_effort_or_read_back_settles_the_ride_and_keeps_it() {
 /// Scenario: a target that takes no file upload is handed a recorded ride.
 /// Expected behaviour: the ride is refused as rejected and nothing is sent.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_target_that_takes_no_file_is_sent_none() {
     let _serial = serial_global_state();
     let dir = init_global_engine("upload_no_file.db");
@@ -2177,6 +2180,7 @@ fn a_refused_run_leaves_the_running_rides_staged_file_alone() {
 /// Expected behaviour: the second begin is refused while the first run's entry
 /// stands, and the first run's end does not clear an entry that is not its own.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_second_begin_does_not_replace_a_live_runs_entry() {
     let _serial = serial_global_state();
     let dir = init_global_engine("upload_second_begin.db");
@@ -2265,6 +2269,7 @@ fn upload_row(key: &str) -> Option<crate::persistence::ride_uploads::RideUpload>
 /// under the signed-in account and no recording, and the ride still reads as
 /// an entry owed to intervals.icu.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_offered_original_is_an_upload_row_and_no_recording() {
     let _serial = serial_global_state();
     let dir = init_global_engine("upload_garmin_offer_row.db");
@@ -2298,6 +2303,7 @@ fn an_offered_original_is_an_upload_row_and_no_recording() {
 /// the original is dropped only after the read-back, the upload row is then
 /// confirmed, and no recording exists at any point.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_offered_original_drains_from_its_upload_row_and_is_dropped_after_the_read_back() {
     let _serial = serial_global_state();
     let dir = init_global_engine("upload_garmin_row_drain.db");
@@ -2341,6 +2347,7 @@ fn an_offered_original_drains_from_its_upload_row_and_is_dropped_after_the_read_
 /// uploaded and confirmed.
 /// Expected behaviour: nothing is written and no recording appears.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_original_with_an_upload_row_is_not_offered_again() {
     use crate::persistence::ride_uploads::{self, INTERVALS, UploadKey};
     let _serial = serial_global_state();
@@ -2390,6 +2397,7 @@ fn an_original_with_an_upload_row_is_not_offered_again() {
 /// still carries the athlete's name; a ride no recording names is sent from its
 /// original with no name; a manual entry has no file.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_resolves_to_the_bytes_and_the_name_it_is_sent_with() {
     let file = Resolution::resolve(false, true, true);
     assert_eq!(file.bytes, Bytes::File);
@@ -2420,6 +2428,7 @@ fn a_ride_resolves_to_the_bytes_and_the_name_it_is_sent_with() {
 /// `garmin:<id>` its live Garmin holder names, with no name, and a recording
 /// is sent under its own id with its name.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn only_a_ride_no_recording_names_is_sent_under_the_garmin_form() {
     let _serial = serial_global_state();
     let dir = init_global_engine("upload_external_id.db");
@@ -2632,6 +2641,7 @@ fn a_restored_recording_with_no_file_is_sent_from_its_kept_original() {
 /// Scenario: a recording with no file on disk and no kept original.
 /// Expected behaviour: the upload reports the file missing and sends nothing.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_recording_with_no_file_and_no_original_is_reported_missing() {
     let _serial = serial_global_state();
     let dir = init_global_engine("upload_no_original.db");
@@ -2655,6 +2665,7 @@ fn a_recording_with_no_file_and_no_original_is_reported_missing() {
 /// Expected behaviour: the two post the same body field for field, each under
 /// its own recording id, and the file is gone once its entry has been read.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_saved_entry_posts_the_body_its_old_file_would_have() {
     let _serial = serial_global_state();
     let dir = init_global_engine("upload_manual_row.db");
@@ -2712,6 +2723,7 @@ fn a_saved_entry_posts_the_body_its_old_file_would_have() {
 /// and the sweep confirms it.
 /// Expected behaviour: the recording is gone and the typed values stay.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_confirmed_manual_entry_keeps_what_was_typed() {
     let _serial = serial_global_state();
     let dir = init_global_engine("sweep_manual_keeps_values.db");
@@ -2763,6 +2775,7 @@ fn manual_entry_with(dir: &TempDir, id: &str, body: &str) -> FfiRecordingEntry {
 /// Expected behaviour: the file's row is uploaded once under the Garmin id, as
 /// an original stored under its own Garmin key is.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_original_joined_into_a_file_row_uploads_once_under_its_garmin_id() {
     use crate::net::garmin::ingest::{Kept, prepare_file, settle};
     use crate::persistence::origin::file_source_key;

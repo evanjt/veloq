@@ -2,7 +2,7 @@
 //! admits, and the connections it is serving.
 
 use crate::poison::Recover;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -35,12 +35,12 @@ static STALE_CLOSED: AtomicBool = AtomicBool::new(false);
 /// otherwise, so a build with no app around it behaves as before.
 static IN_FRONT: AtomicBool = AtomicBool::new(true);
 
-/// The direct listener while one is open, with the address it was opened for,
-/// so a changed address is told from an unchanged one.
-static DIRECT: Mutex<Option<(Listener, IpAddr)>> = Mutex::new(None);
+/// The direct listeners while they are open, one on each of the phone's usable
+/// addresses, the one that routes to the internet first.
+static DIRECT: Mutex<Vec<Listener>> = Mutex::new(Vec::new());
 
 /// Held for the whole of a [`direct_listen`] call, so two calls do not open
-/// two listeners. [`disconnect`] and [`set_in_front`] never take it.
+/// two sets of listeners. [`disconnect`] and [`set_in_front`] never take it.
 static DIRECT_CALLS: Mutex<()> = Mutex::new(());
 
 /// The one pairing in progress, from a scan until the next scan or a cancel.
@@ -97,18 +97,14 @@ pub(crate) fn certificate() -> Result<DtlsCert, String> {
         .ok_or_else(|| "the kept certificate does not read back".into())
 }
 
-/// The address a browser on the same network reaches this phone at: the one
-/// the system would send from towards the wider network. Nothing is sent.
-fn local_address() -> Result<IpAddr, String> {
-    let probe = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).map_err(|error| error.to_string())?;
-    probe
-        .connect((Ipv4Addr::new(192, 0, 2, 1), 9))
-        .map_err(|error| error.to_string())?;
-    let address = probe.local_addr().map_err(|error| error.to_string())?.ip();
-    if address.is_unspecified() {
+/// Every address a client may reach this phone at, the one the system sends
+/// from towards the internet first. Nothing is sent.
+fn local_addresses() -> Result<Vec<IpAddr>, String> {
+    let usable = veloq_link::addresses::usable_addresses();
+    if usable.is_empty() {
         return Err("no network address".into());
     }
-    Ok(address)
+    Ok(usable)
 }
 
 /// The reply to a write made while the app is not in front. The page matches
@@ -573,24 +569,23 @@ pub fn confirm_pairing_granting(accept: bool, granted: &[String]) -> Result<bool
 }
 
 fn confirm(accept: bool, granted: Option<Scopes>) -> Result<bool, String> {
-    let (decision, browser, secret, endpoints) = {
-        let mut pairing = PAIRING.lock_recover();
-        let Some(pairing) = pairing.as_mut() else {
-            return Ok(false);
-        };
-        let browser = pairing.invitation.browser.clone();
-        let secret = pairing.invitation.secret;
-        let endpoints = invitation_endpoints(&pairing.invitation);
-        let decision = match granted {
-            Some(granted) => pairing.confirm_granting(accept, granted),
-            None => pairing.confirm(accept),
-        };
-        (decision, browser, secret, endpoints)
+    let up = connections();
+    // Held until the link is stored: a client polling the status is told
+    // `confirmed` only when its next request will be answered.
+    let mut open = PAIRING.lock_recover();
+    let Some(pairing) = open.as_mut() else {
+        return Ok(false);
+    };
+    let browser = pairing.invitation.browser.clone();
+    let secret = pairing.invitation.secret;
+    let endpoints = invitation_endpoints(&pairing.invitation);
+    let decision = match granted {
+        Some(granted) => pairing.confirm_granting(accept, granted),
+        None => pairing.confirm(accept),
     };
     match decision {
         Some(linked) => {
             let now = now();
-            let up = connections();
             let stored = settings_conn::with_settings_conn(|conn| {
                 linked_devices::pair(
                     conn,
@@ -608,14 +603,20 @@ fn confirm(accept: bool, granted: Option<Scopes>) -> Result<bool, String> {
             })
             .ok_or_else(|| "engine not initialised".to_owned())
             .and_then(|paired| paired.map_err(|error| error.to_string()));
-            if stored.is_ok() {
+            let kept = if stored.is_ok() {
                 settings_conn::with_settings_conn(|conn| {
                     link_endpoints::set_of_link(conn, &linked.fingerprint, &endpoints)
                 })
-                .ok_or_else(|| "engine not initialised".to_owned())?
-                .map_err(|error| error.to_string())?;
+                .ok_or_else(|| "engine not initialised".to_owned())
+                .and_then(|set| set.map_err(|error| error.to_string()))
+            } else {
+                Ok(())
+            };
+            if kept.is_ok() {
+                *open = None;
             }
-            close_pairing_for(&linked.fingerprint);
+            drop(open);
+            kept?;
             // The certificate a renewal replaced is no longer pinned: whatever
             // it still held on the phone goes with it.
             if let Some(replaced) = stored?.replaced {
@@ -626,6 +627,7 @@ fn confirm(accept: bool, granted: Option<Scopes>) -> Result<bool, String> {
             Ok(true)
         }
         None => {
+            drop(open);
             if !accept {
                 disconnect(Some(&browser), DisconnectReason::Declined);
             }
@@ -762,12 +764,12 @@ pub fn accept_offer(offer: &str) -> Result<String, Refusal> {
         super::import::sweep_stale();
         super::export::sweep_stale();
         let cert = certificate().map_err(Refusal::Engine)?;
-        let address = local_address().map_err(Refusal::Network)?;
+        let addresses = local_addresses().map_err(Refusal::Network)?;
         let stun = super::stun::Stun::resolve_named(
             offered_endpoints(offer).stun_server(),
-            address.is_ipv6(),
+            addresses.iter().all(IpAddr::is_ipv6),
         );
-        Ok((cert, address, stun))
+        Ok((cert, addresses, stun))
     })
     .inspect_err(|refusal| {
         if matches!(refusal, Refusal::NotPinned) {
@@ -886,15 +888,15 @@ fn offered_endpoints(offer: &str) -> Endpoints {
 pub(crate) fn accept_offer_with<G: Gate>(
     offer: &str,
     gate: Arc<G>,
-    prepare: impl FnOnce() -> Result<(DtlsCert, IpAddr, Option<super::stun::Stun>), Refusal>,
+    prepare: impl FnOnce() -> Result<(DtlsCert, Vec<IpAddr>, Option<super::stun::Stun>), Refusal>,
 ) -> Result<String, Refusal> {
     peer::check_pinned(offer, gate.as_ref())?;
     let fingerprint = serde_json::from_str::<serde_json::Value>(offer)
         .ok()
         .and_then(|value| value.get("sdp")?.as_str().map(peer::offered_fingerprint))
         .flatten();
-    let (cert, address, stun) = prepare()?;
-    let (answer, served) = peer::accept(offer, cert, address, gate, stun)?;
+    let (cert, addresses, stun) = prepare()?;
+    let (answer, served) = peer::accept(offer, cert, &addresses, gate, stun)?;
     let replaced: Vec<Peer> = {
         let mut peers = PEERS.lock_recover();
         peers.retain(|(_, peer)| !peer.is_finished());
@@ -1084,14 +1086,15 @@ impl DirectLinks for EngineLinks {
     }
 }
 
-/// Open or close the direct listener. Open binds one UDP socket to this
-/// phone's address, and returns what it bound. It opens only while the app is
-/// in front, and a call that finds it open at the same address changes
-/// nothing, so the app may call it on every poll. A changed address closes the
-/// listener, ending the connections it carried, and binds the new one. Closed
-/// ends the connections it carried and returns nothing.
+/// Open or close the direct listeners. Open binds one UDP socket to each of
+/// this phone's usable addresses, and returns the one on the address that
+/// routes to the internet. They open only while the app is in front, and a
+/// call that finds them open at the same addresses changes nothing, so the app
+/// may call it on every poll. An address the phone no longer has closes its
+/// listener, ending the connections that one carried, and a new address opens
+/// one. Closed ends every connection they carried and returns nothing.
 pub fn direct_listen(open: bool) -> Option<SocketAddr> {
-    direct_listen_on(open, local_address)
+    direct_listen_on(open, local_addresses)
 }
 
 /// The setting that switches the direct listener, and the value that turns it
@@ -1122,59 +1125,91 @@ fn direct_wanted() -> bool {
     !links.live().is_empty()
 }
 
-/// [`direct_listen`] with the address to bind given.
+/// [`direct_listen`] with the addresses to bind given.
 pub fn direct_listen_on(
     open: bool,
-    address: impl FnOnce() -> Result<IpAddr, String>,
+    addresses: impl FnOnce() -> Result<Vec<IpAddr>, String>,
 ) -> Option<SocketAddr> {
     let _calls = DIRECT_CALLS.lock_recover();
     let in_front = IN_FRONT.load(Ordering::Acquire);
     let wanted = if open && in_front && direct_wanted() {
-        address().ok()
+        addresses().unwrap_or_default()
     } else {
-        None
+        Vec::new()
     };
-    let held = DIRECT
-        .lock_recover()
-        .as_ref()
-        .map(|(listener, ip)| (listener.address(), *ip));
-    if let (Some(ip), Some((at, opened_for))) = (wanted, held)
-        && ip == opened_for
-    {
-        return Some(at);
+    if wanted.is_empty() {
+        close_direct(if !open {
+            DisconnectReason::SwitchedOff
+        } else if !in_front {
+            DisconnectReason::Background
+        } else if !direct_wanted() {
+            DisconnectReason::SwitchedOff
+        } else {
+            DisconnectReason::Disconnected
+        });
+        return None;
     }
-    close_direct(if !open {
-        DisconnectReason::SwitchedOff
-    } else if !in_front {
-        DisconnectReason::Background
-    } else if !direct_wanted() {
-        DisconnectReason::SwitchedOff
-    } else {
-        DisconnectReason::Disconnected
-    });
-    let ip = wanted?;
-    let cert = certificate().ok()?;
-    let links = Arc::new(EngineLinks {
-        phone: pairing::fingerprint_of(&cert.certificate),
-    });
-    let listener = Listener::open(ip, cert, Arc::new(EngineGate), links, peer::SETUP_LIMIT).ok()?;
-    let bound = listener.address();
-    *DIRECT.lock_recover() = Some((listener, ip));
-    super::protocol::set_direct_address(Some(bound));
+    let (gone, kept): (Vec<_>, Vec<_>) = {
+        let mut held = DIRECT.lock_recover();
+        let gone = held
+            .extract_if(.., |listener| !wanted.contains(&listener.address().ip()))
+            .collect();
+        (gone, held.iter().map(Listener::address).collect())
+    };
+    for listener in gone {
+        listener.close(DisconnectReason::Disconnected);
+    }
+    let missing: Vec<IpAddr> = wanted
+        .iter()
+        .filter(|ip| !kept.iter().any(|at| at.ip() == **ip))
+        .copied()
+        .collect();
+    if !missing.is_empty()
+        && let Ok(cert) = certificate()
+    {
+        open_listeners(&missing, kept.first().map(SocketAddr::port), &cert);
+    }
+    let bound = {
+        let mut held = DIRECT.lock_recover();
+        held.sort_by_key(|listener| wanted.iter().position(|ip| *ip == listener.address().ip()));
+        held.iter().map(Listener::address).collect::<Vec<_>>()
+    };
+    let first = bound.first().copied();
+    super::protocol::set_direct_addresses(bound);
     if !IN_FRONT.load(Ordering::Acquire) {
-        // The app left the foreground while the socket was being opened.
+        // The app left the foreground while the sockets were being opened.
         close_direct(DisconnectReason::Background);
         return None;
     }
-    Some(bound)
+    first
 }
 
-/// Where the direct listener is open, while it is.
+/// Open a listener on each of `missing` that can be bound, on the port
+/// `beside` when it is free there, else the one the first of them takes.
+fn open_listeners(missing: &[IpAddr], mut beside: Option<u16>, cert: &DtlsCert) {
+    let links = Arc::new(EngineLinks {
+        phone: pairing::fingerprint_of(&cert.certificate),
+    });
+    for ip in missing {
+        let Ok(listener) = Listener::open(
+            *ip,
+            beside,
+            cert.clone(),
+            Arc::new(EngineGate),
+            links.clone(),
+            peer::SETUP_LIMIT,
+        ) else {
+            continue;
+        };
+        beside = beside.or(Some(listener.address().port()));
+        DIRECT.lock_recover().push(listener);
+    }
+}
+
+/// Where the direct listener is open, while it is: the address that routes to
+/// the internet when the phone has several.
 pub fn direct_address() -> Option<SocketAddr> {
-    DIRECT
-        .lock_recover()
-        .as_ref()
-        .map(|(listener, _)| listener.address())
+    DIRECT.lock_recover().first().map(Listener::address)
 }
 
 /// What the phone announces on the local network while the direct listener is
@@ -1189,12 +1224,12 @@ pub fn direct_announcement() -> Option<veloq_link::discovery::Announcement> {
     ))
 }
 
-/// Close the direct listener, if one is open, telling every client it carried
-/// `reason`. The port is free when this returns.
+/// Close every direct listener, telling every client they carried `reason`.
+/// The ports are free when this returns.
 fn close_direct(reason: DisconnectReason) {
-    let held = DIRECT.lock_recover().take();
-    super::protocol::set_direct_address(None);
-    if let Some((listener, _)) = held {
+    let held = std::mem::take(&mut *DIRECT.lock_recover());
+    super::protocol::set_direct_addresses(Vec::new());
+    for listener in held {
         listener.close(reason);
     }
 }
@@ -1220,11 +1255,11 @@ pub fn disconnect(fingerprint: Option<&str>, reason: DisconnectReason) {
         close_direct(reason);
         return;
     }
-    let direct = DIRECT
+    let direct: Vec<Peer> = DIRECT
         .lock_recover()
-        .as_ref()
-        .map(|(listener, _)| listener.take(fingerprint))
-        .unwrap_or_default();
+        .iter()
+        .flat_map(|listener| listener.take(fingerprint))
+        .collect();
     for peer in direct {
         peer.stop(reason);
     }
@@ -1362,6 +1397,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_connection_the_page_ends_out_of_front_reads_as_the_window_ending() {
         assert_eq!(recorded_end(None, false), "window_closed");
         assert_eq!(recorded_end(None, true), "closed");
@@ -2195,6 +2231,62 @@ mod tests {
         )
     }
 
+    /// Scenario: the athlete accepts while the library's writer is busy, and
+    /// the client polls the status before the link is stored.
+    /// Expected behaviour: it is not told `confirmed` until a hello would be
+    /// answered.
+    #[test]
+    fn a_client_is_told_confirmed_only_once_its_link_is_stored() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("confirm.db").to_str().unwrap().to_string();
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path
+            )
+        );
+        let browser = "sha-256 CC:DD";
+        begin_pairing(&pairing_qr(browser, 61)).expect("a pairing opens");
+        let proof = pairing::proof(&[61; 32], pairing::Role::Browser, browser, "local");
+        let prove = serde_json::json!({
+            "id": 1,
+            "method": "pair.prove",
+            "params": { "proof": pairing::encode_secret(&proof), "name": "Laptop" },
+        });
+        let proved = EngineGate.answer(browser, "local", &prove.to_string());
+        assert!(proved.contains("phoneProof"), "{proved}");
+
+        let (writing, held) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let writer = std::thread::spawn(move || {
+            settings_conn::with_settings_conn(|_| {
+                writing.send(()).unwrap();
+                let _ = released.recv();
+            })
+        });
+        held.recv().unwrap();
+        let athlete = std::thread::spawn(|| confirm_pairing(true));
+        // Long enough for the answer to be taken and to meet the busy writer.
+        std::thread::sleep(Duration::from_millis(200));
+        let (told, heard) = std::sync::mpsc::channel();
+        let client = std::thread::spawn(move || {
+            let status = status_of(browser, "local");
+            told.send((status, linked(browser))).unwrap();
+        });
+        let early = heard.recv_timeout(Duration::from_millis(200)).ok();
+
+        release.send(()).unwrap();
+        writer.join().unwrap();
+        assert_eq!(athlete.join().unwrap(), Ok(true));
+        let (status, stored) = early.unwrap_or_else(|| heard.recv().unwrap());
+        client.join().unwrap();
+        assert!(
+            !status.contains("confirmed") || stored,
+            "told before the link was stored: {status}"
+        );
+        assert!(status_of(browser, "local").contains("confirmed"));
+    }
+
     #[test]
     fn a_client_narrowed_at_pairing_is_refused_what_the_athlete_left_off() {
         let _serial = crate::test_globals::serial_global_state();
@@ -2263,6 +2355,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_linked_browser_unlinks_itself_and_leaves_the_others() {
         let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::TempDir::new().unwrap();
@@ -2361,6 +2454,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_read_only_device_is_refused_the_garmin_key_writes_but_may_ask_the_state() {
         let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::TempDir::new().unwrap();
@@ -2588,6 +2682,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_device_narrowed_mid_import_loses_its_spool_and_cannot_write_to_it() {
         let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::TempDir::new().unwrap();

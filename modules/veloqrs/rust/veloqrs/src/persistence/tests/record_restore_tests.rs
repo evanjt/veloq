@@ -18,6 +18,7 @@ fn ride() -> Vec<GpsPoint> {
 /// A record an earlier build wrote carries a remembered Garmin check, which
 /// names a file another phone kept, so the restore places none.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_restore_places_no_remembered_garmin_check() {
     let dir = TempDir::new().unwrap();
     let mut engine =
@@ -152,6 +153,7 @@ fn test_restore_forced_match_waits_for_its_ride_then_cuts_and_records_it() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_restore_forced_match_of_a_hand_cut_section_lands_on_it_not_on_a_detected_section_over_it() {
     let dir = TempDir::new().unwrap();
     let mut engine =
@@ -566,6 +568,7 @@ fn test_restore_pin_builds_durable_section_without_detection() {
 /// Expected behaviour: each version comes back marked as the library held it,
 /// and a version from a record that does not say is kept as a milestone.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_restored_versions_keep_the_milestone_mark_the_library_held() {
     let dir = TempDir::new().unwrap();
     let mut engine =
@@ -1395,6 +1398,7 @@ fn test_hand_cut_on_an_imported_ride_waits_for_the_ride_and_keeps_its_range() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_hand_cut_on_an_imported_ride_that_never_arrives_lands_by_its_line_once_settled() {
     let dir = TempDir::new().unwrap();
     let mut engine =
@@ -1515,6 +1519,7 @@ fn test_the_hidden_heatmap_activities_survive_a_backup_and_restore() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_restore_keeps_the_dates_the_record_holds() {
     let _serial = crate::test_globals::serial_global_state();
     const HIDDEN_AT: i64 = 1_765_584_000;
@@ -1737,6 +1742,7 @@ fn archived_state_payload(dir: &TempDir) -> serde_json::Value {
     source
         .add_activity("ride-1".to_string(), ride(), "Ride".to_string())
         .unwrap();
+    crate::persistence::ride_sources::hold_for_test(&source.db, "ride-1", "ride-1");
     let track = source.get_gps_track("ride-1").unwrap();
     let version = crate::persistence::sections::history::record_archived_geometry_on(
         &source.db,
@@ -2724,6 +2730,7 @@ fn test_restore_of_a_record_that_left_nothing_out_asks_for_no_home() {
 /// Expected behaviour: neither places coordinates. Both leave the marker with
 /// the radius and say the home has to be set again, so every restore asks.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_restore_reads_a_carried_home_as_the_marker_only() {
     for entries in [
         json!([
@@ -3373,6 +3380,7 @@ fn hold_ride_under(engine: &PersistentEngine, account: &str) {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_restore_into_a_library_with_no_intervals_source_names_no_account() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     engine.restore_record_json(&record_naming("i1")).unwrap();
@@ -3399,6 +3407,7 @@ fn test_restore_into_a_library_with_no_intervals_source_names_no_account() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_restore_accepts_an_account_the_library_held_before_it_moved() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     hold_ride_under(&engine, "i1");
@@ -3430,6 +3439,7 @@ fn test_restore_refuses_an_account_the_library_never_held() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_a_backup_from_a_library_whose_intervals_source_is_removed_names_its_account() {
     let engine = PersistentEngine::in_memory().unwrap();
     engine.sign_in_for_test("i1").unwrap();
@@ -3550,6 +3560,7 @@ fn session_rows(db: &rusqlite::Connection) -> Vec<String> {
 /// Expected behaviour: the record holds the saved workout and the FTP, and no
 /// recorded session, no heart rate reading and no weight.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_automatic_record_holds_the_metadata_and_no_recorded_session_or_body_figure() {
     use crate::persistence::record_backup::{RecordScope, collect_record_payload_for};
     let dir = TempDir::new().unwrap();
@@ -3728,6 +3739,7 @@ fn a_pack_runs_activity_object_restores_the_library_wide_mirror_rows() {
 ///
 /// Expected behaviour: every row comes back from the record alone.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_record_holding_the_recorded_sessions_still_restores_them() {
     let dir = TempDir::new().unwrap();
     let source = strength_library(&dir);
@@ -3847,6 +3859,7 @@ fn with_rides(engine: &PersistentEngine) {
 /// notes and carries no measured column; the activity object carries them, and
 /// the two restored on a fresh engine give back every column.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_recordings_measured_columns_travel_in_the_activity_object_and_come_back() {
     use crate::persistence::record_backup::{
         RecordScope, collect_activity_payload, collect_record_payload, collect_record_payload_for,
@@ -3895,6 +3908,7 @@ fn a_recordings_measured_columns_travel_in_the_activity_object_and_come_back() {
 /// Expected behaviour: the pending rows take the figures and the recordings
 /// place with them.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_pending_recording_takes_its_measured_columns_from_the_activity_object() {
     use crate::persistence::record_backup::{
         RecordScope, collect_activity_payload, collect_record_payload, collect_record_payload_for,
@@ -3949,6 +3963,7 @@ fn history_with_holders(ride_key: &str, holders: &[(&str, &str, &str)]) -> Strin
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_a_ride_held_under_another_account_is_not_owed() {
     let dir = TempDir::new().unwrap();
     let mut engine =
@@ -3966,6 +3981,7 @@ fn test_a_ride_held_under_another_account_is_not_owed() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_a_file_ride_held_by_the_connected_account_is_owed_as_its_holder() {
     let dir = TempDir::new().unwrap();
     let mut engine =
@@ -3990,6 +4006,7 @@ fn test_a_file_ride_held_by_the_connected_account_is_owed_as_its_holder() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_a_ride_whose_intervals_holder_is_gone_is_not_owed() {
     let dir = TempDir::new().unwrap();
     let mut engine =
@@ -4010,6 +4027,7 @@ fn test_a_ride_whose_intervals_holder_is_gone_is_not_owed() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_a_garmin_original_waits_for_the_backfill_only_while_garmin_is_connected() {
     let dir = TempDir::new().unwrap();
     let mut engine =
@@ -4037,6 +4055,7 @@ fn test_a_garmin_original_waits_for_the_backfill_only_while_garmin_is_connected(
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_no_intervals_source_owes_no_ride() {
     let dir = TempDir::new().unwrap();
     let mut engine =
@@ -4083,6 +4102,7 @@ fn units_of(engine: &PersistentEngine) -> Option<String> {
 /// Expected behaviour: another Garmin account's backup is refused before
 /// anything is written.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_restore_refuses_another_garmin_account() {
     let dir = TempDir::new().unwrap();
     let mut engine = library_of(&dir, None, Some("g1"));
@@ -4097,6 +4117,7 @@ fn test_restore_refuses_another_garmin_account() {
 /// Scenario: the athlete changed their intervals.icu account and kept their
 /// Garmin account.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_restore_takes_a_backup_sharing_the_garmin_account() {
     let dir = TempDir::new().unwrap();
     let mut engine = library_of(&dir, Some("a2"), Some("g1"));
@@ -4104,6 +4125,44 @@ fn test_restore_takes_a_backup_sharing_the_garmin_account() {
         .restore_record_json(&record_of(Some("a1"), Some("g1")))
         .unwrap();
     assert_eq!(units_of(&engine).as_deref(), Some("imperial"));
+}
+
+/// Scenario: a library signed in as intervals.icu `a1` and Garmin `g1` packs
+/// its activity object, and that object is restored into a library signed in
+/// as `a2` and the same Garmin account `g1`.
+///
+/// Expected behaviour: the object is taken, because the Garmin account it
+/// names is the library's own.
+#[test]
+fn test_activity_object_takes_a_backup_sharing_the_garmin_account() {
+    use crate::persistence::seal::activity::activity_rows;
+    let written = TempDir::new().unwrap();
+    let source = measured_recordings(&written);
+    connect_source(&source, "intervals", "a1");
+    connect_source(&source, "garmin", "g1");
+    let activity = activity_rows(&source.db).unwrap().unwrap();
+    let dir = TempDir::new().unwrap();
+    let mut engine = library_of(&dir, Some("a2"), Some("g1"));
+    engine.restore_activity_payload(activity).unwrap();
+}
+
+/// Scenario: the same activity object, restored into a library signed in as
+/// another Garmin account.
+///
+/// Expected behaviour: the object is refused whole, as a record of another
+/// athlete is.
+#[test]
+fn test_activity_object_refuses_another_garmin_account() {
+    use crate::persistence::seal::activity::activity_rows;
+    let written = TempDir::new().unwrap();
+    let source = measured_recordings(&written);
+    connect_source(&source, "intervals", "a1");
+    connect_source(&source, "garmin", "g1");
+    let activity = activity_rows(&source.db).unwrap().unwrap();
+    let dir = TempDir::new().unwrap();
+    let mut engine = library_of(&dir, None, Some("g2"));
+    let error = engine.restore_activity_payload(activity).unwrap_err();
+    assert_eq!(error, "Record belongs to another athlete");
 }
 
 /// Expected behaviour: accounts of different kinds do not conflict, and a

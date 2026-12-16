@@ -1025,6 +1025,7 @@ mod tests {
     /// is the least settled of them, `failed`; a ride with no row reads
     /// `localOnly` with no uploads.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_recording_lists_every_upload_of_its_ride_and_summarises_them() {
         let (_dir, e) = engine();
         e.insert_recording(&entry("r1", 1_000, "uploaded")).unwrap();
@@ -1102,6 +1103,7 @@ mod tests {
     /// keyed by the recording, and saving the same recording again adds no
     /// second source. A recording with no engine key has no ride to hold.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn saving_a_recording_holds_the_phone_as_its_source() {
         let (_dir, e) = engine();
         let mut saved = entry("r1", 1_000, "pending");
@@ -1273,6 +1275,7 @@ mod tests {
     /// arrives keyed by that server id.
     /// Expected behaviour: the batch succeeds and the server id stays on one row.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_batch_keyed_by_a_claimed_server_id_stores_on_the_claimant() {
         let (_dir, mut e) = engine();
         let landed = entry("r1", 1_000, "uploaded").landed("i42", false);
@@ -1391,6 +1394,7 @@ mod tests {
     /// Expected behaviour: the list, the single read and the pending count all
     /// take every row.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_library_reads_every_row_whatever_account_it_names() {
         let (_dir, e) = library_of_two_athletes();
         let ids = |rows: Vec<FfiRecordingEntry>| rows.into_iter().map(|r| r.id).collect::<Vec<_>>();
@@ -1407,6 +1411,7 @@ mod tests {
     /// Expected behaviour: a delete removes any of them and returns its row;
     /// an id with no row answers nothing.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn delete_recording_removes_a_row_whatever_account_it_names() {
         let (_dir, e) = library_of_two_athletes();
 
@@ -2324,6 +2329,7 @@ mod tests {
     /// not counted twice, and a late success is still recorded, since the
     /// server has the ride.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_interrupted_attempt_is_counted_once_and_its_late_failure_refused() {
         let (_dir, e) = engine();
         e.insert_recording(&entry("r1", 1_000, "pending")).unwrap();

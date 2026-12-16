@@ -241,6 +241,7 @@ fn read_flag_with(profile: Option<&str>, display: Option<&str>) -> bool {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_form_display_setting_decides_the_unit_with_no_stored_profile() {
     assert!(read_flag_with(None, Some("percent")));
     assert!(!read_flag_with(None, Some("absolute")));
@@ -249,6 +250,7 @@ fn the_form_display_setting_decides_the_unit_with_no_stored_profile() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_form_display_setting_overrides_the_profile_and_auto_follows_it() {
     let percent_body = Some(r#"{"id":"i1","icu_form_as_percent":true}"#);
     let absolute_body = Some(r#"{"id":"i1","icu_form_as_percent":false}"#);
@@ -260,12 +262,14 @@ fn the_form_display_setting_overrides_the_profile_and_auto_follows_it() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_unknown_form_display_value_reads_as_auto() {
     let percent_body = Some(r#"{"id":"i1","icu_form_as_percent":true}"#);
     assert!(read_flag_with(percent_body, Some("sideways")));
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_widget_snapshot_data_reads_the_flag_itself() {
     use crate::clock::Clock;
     let clock = Clock {

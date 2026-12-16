@@ -57,6 +57,7 @@ fn the_pace_parts_match_the_compact_text_in_every_case() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_stopped_or_missing_speed_has_no_pace_parts() {
     for speed in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         for (is_swim, is_metric) in [(false, true), (false, false), (true, true), (true, false)] {

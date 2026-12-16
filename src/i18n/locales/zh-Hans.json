@@ -946,7 +946,10 @@
     "saveToDevice": "保存到设备",
     "shareFailedTitle": "未分享",
     "shareFailed": "无法打开分享菜单。请重试。",
-    "shareUnavailable": "此设备无法分享文件。"
+    "shareUnavailable": "此设备无法分享文件。",
+    "json": "导出 JSON",
+    "csv": "导出 CSV",
+    "strengthError": "导出力量训练失败。"
   },
   "feed": {
     "remote": {
@@ -3125,7 +3128,14 @@
       "clear": "清除器材设置",
       "clearTitle": "清除器材设置？",
       "clearMessage": "将移除所有杠铃杆、杠铃片和固定重量。",
-      "notSaved": "未保存。每种杠铃片重量，以及同一类固定重量，只能列出一次。"
+      "notSaved": "未保存。每种杠铃片重量，以及同一类固定重量，只能列出一次。",
+      "share": "分享器材设置",
+      "import": "导入器材设置",
+      "importTitle": "用此内容替换你的器材设置？",
+      "importConfirm": "替换",
+      "importEmpty": "文件中没有器材。",
+      "importFailed": "器材设置未导入",
+      "importUnreadable": "无法读取该文件。"
     },
     "bestSet": "最佳组",
     "bestVolume": "最大训练量",
@@ -3271,6 +3281,10 @@
       "savedWorkouts": "开始已保存的训练",
       "removedWorkouts": "已删除的训练",
       "restoreWorkout": "恢复",
+      "shareWorkout": "分享{{name}}",
+      "shareWorkoutFit": "训练文件（FIT）",
+      "shareWorkoutJson": "JSON",
+      "shareRefused": "无法将此训练写入文件。训练至少需要一组，且每个重量都必须在文件可记录的范围内。",
       "noHistory": "你记录或同步的训练会显示在这里，供你作为起点使用。",
       "workoutSummary": "{{exercises}} 个动作，{{sets}} 组",
       "startFrom": "从{{name}}开始",
@@ -4982,6 +4996,11 @@
         "palette": "设置：{{name}}（{{place}}）",
         "on": "开",
         "off": "关"
+      },
+      "equipment": {
+        "importFile": "从文件导入",
+        "invalidCount": "请以整数输入数量。",
+        "leaveUnsaved": "不保存器材更改就离开吗？"
       }
     },
     "compare": {
@@ -5475,7 +5494,10 @@
       "exerciseCount_other": "{{count}} 个动作",
       "setCount_one": "{{count}} 组",
       "setCount_other": "{{count}} 组",
-      "bodyHint": "在人体图上选择肌肉"
+      "bodyHint": "在人体图上选择肌肉",
+      "downloadFit": "下载 FIT",
+      "downloadJson": "下载 JSON",
+      "import": "导入"
     },
     "live": {
       "heading": "实时训练",
@@ -5582,7 +5604,40 @@
       "openAdded_other": "打开新增的{{count}}次骑行",
       "noRoom": "手机上没有足够空间进行此次导入：剩余 {{free}} MB。请先在手机上腾出空间，然后重新发送。",
       "walked_one": "目前已读取{{count}}个文件",
-      "walked_other": "目前已读取{{count}}个文件"
+      "walked_other": "目前已读取{{count}}个文件",
+      "strengthApart": "力量训练文件需单独导入。请只选择该文件。",
+      "strength": {
+        "title": "力量训练",
+        "as": "导入为",
+        "asWorkout": "已保存的训练计划",
+        "asFinished": "已完成的训练",
+        "workoutDetail": "可从中开始的训练，不会上传任何内容。",
+        "uploads": "将上传到 intervals.icu。",
+        "keptNoSource": "保留在手机上：没有可上传的位置。",
+        "keptNoScope": "保留在手机上：Veloq 没有上传权限。",
+        "keptAutoOff": "保留在手机上：自动上传已关闭。",
+        "start": "开始时间",
+        "minutes": "时长（分钟）",
+        "saved": "已保存为训练计划。",
+        "imported": "已作为完成的训练导入。",
+        "open": "打开",
+        "close": "关闭",
+        "alreadyHeld": "资料库中已有这次训练。",
+        "missingStart": "请填写训练开始时间。",
+        "missingLength": "请填写训练时长。",
+        "futureStart": "开始时间在未来。",
+        "tooLarge": "力量训练文件最大为 128 KB。",
+        "unreadable": "无法读取该文件。",
+        "unknownFormat": "手机无法读取此格式。",
+        "newerVersion": "该文件由更新版本的 Veloq 生成。请更新手机上的 Veloq。",
+        "missingColumn": "第 {{row}} 行缺少 {{column}}。",
+        "outOfRange": "第 {{row}} 行：{{column}} 超出范围。",
+        "unknownExercise": "第 {{row}} 行的动作无法识别。",
+        "noSets": "文件中没有任何组。",
+        "unmatched": "没有与“{{name}}”匹配的动作。请在手机上导入此文件并选择动作。",
+        "multiWeek": "多周计划无法作为单个训练导入。",
+        "planNotDone": "计划中没有已完成的内容，因此不能作为完成的训练。"
+      }
     },
     "export": {
       "title": "导出资料库",
@@ -7811,7 +7866,7 @@
     "healthBackupAccept": "允许",
     "add": "添加 {{name}}",
     "wellnessTitle": "来自“健康”的身心状态",
-    "wellnessDescription": "将静息心率、HRV 和睡眠读入你的身心状态日。",
+    "wellnessDescription": "将静息心率、HRV、睡眠和体重读入你的身心状态日。",
     "wellnessOrder": {
       "title": "健康数据顺序",
       "rule": "当两个连接器对同一天给出相同数值时，排在上面的优先。",

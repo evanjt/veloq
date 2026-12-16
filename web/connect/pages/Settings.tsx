@@ -11,10 +11,12 @@ import { usePageActionsRegistered } from '../paletteActions';
 import { useSingleKeyShortcuts } from '../shortcuts';
 import { useCollapsedChoice } from '../shell/Sidebar';
 import { DetectionPane } from '../DetectionPane';
+import { EquipmentPane } from '../EquipmentPane';
 import { ThresholdsPane } from '../ThresholdsPane';
 import { DevicesPane } from '../DevicesPane';
 import {
   DETECTION_SCREEN,
+  EQUIPMENT_SCREEN,
   PREFERENCE_SCREENS,
   LINK_SCREEN,
   KEPT_LABELS,
@@ -565,6 +567,16 @@ function SettingsBody({
           {t(shown.title)}
         </h2>
         <LinkPane session={transfer.session} />
+      </>
+    );
+  }
+  if (shown.kind === 'readable' && screen === EQUIPMENT_SCREEN) {
+    return (
+      <>
+        <h2 id="settings-title" className="panel-title">
+          {t(shown.title)}
+        </h2>
+        <EquipmentPane route={transfer.route} />
       </>
     );
   }

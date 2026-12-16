@@ -5,19 +5,25 @@ type ExportFormatAvailability =
 interface ActivityExportAvailability {
   gpx: ExportFormatAvailability;
   fit: ExportFormatAvailability;
+  json: boolean;
+  csv: boolean;
 }
 
 /**
  * The formats an activity's export sheet offers. GPX is a track, so it needs one. FIT is written
  * from the timed samples, which an indoor session holds without a track, and a track is timed
  * rows too. The engine's `hasSamples` also counts strength sets, which FIT holds with no samples.
+ * JSON and CSV are the documents of a strength session, offered only when the engine answers sets
+ * for it.
  */
 export function activityExportAvailability({
   hasTrack,
   hasSamples,
+  hasSets,
 }: {
   hasTrack: boolean;
   hasSamples: boolean;
+  hasSets: boolean;
 }): ActivityExportAvailability {
   return {
     gpx: hasTrack ? { available: true } : { available: false, reason: 'export.noTrack' },
@@ -25,5 +31,7 @@ export function activityExportAvailability({
       hasTrack || hasSamples
         ? { available: true }
         : { available: false, reason: 'export.noSamples' },
+    json: hasSets,
+    csv: hasSets,
   };
 }

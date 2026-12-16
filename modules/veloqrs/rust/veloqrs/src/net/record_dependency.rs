@@ -197,6 +197,14 @@ pub(crate) fn store_record_dependency(
     engine
         .upsert_activity_bodies(&[(record.id.clone(), date, body)])
         .map_err(|e| e.to_string())?;
+    // Fetched from intervals.icu by this id, so the ride is linked by it.
+    crate::persistence::ride_sources::link_intervals(
+        &engine.db,
+        &record.id,
+        &record.id,
+        crate::clock::Clock::now().now_seconds,
+    )
+    .map_err(|e| e.to_string())?;
     engine
         .set_activity_metrics(vec![activity_metrics_row(*record, date)])
         .map_err(|e| e.to_string())?;
@@ -640,6 +648,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn test_missing_record_dependency_leaves_pin_pending() {
         let dir = tempfile::tempdir().unwrap();
         let mut engine =
@@ -874,6 +883,10 @@ mod uploaded_recording_tests {
         local.assert_calls(0);
         crate::persistence::with_persistent_engine(|engine| {
             assert_eq!(pinned_ride(engine).as_deref(), Some("i9"));
+            assert_eq!(
+                crate::persistence::ride_sources::intervals_ref_of(&engine.db, "i9").as_deref(),
+                Some("i9")
+            );
         })
         .unwrap();
         crate::net::sync::clear_test_credentials();

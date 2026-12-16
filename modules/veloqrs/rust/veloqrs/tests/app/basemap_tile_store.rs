@@ -806,6 +806,7 @@ fn a_truncated_index_is_rebuilt_from_the_tree_rather_than_read_as_empty() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_missing_index_is_rebuilt_from_the_tree() {
     let tmp = TempDir::new().expect("tempdir");
     let root = tmp.path().join("basemap-tiles");

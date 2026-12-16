@@ -18,6 +18,15 @@ const TRACK_SUFFIXES = ['.gpx', '.tcx'];
  */
 export const LONE_TRACKS_METHOD = 'import.preview';
 
+/** The method a phone lists once it imports a strength session document. */
+export const STRENGTH_METHOD = 'strength.importSession';
+
+/** A strength session document: taken alone, never bundled with activity files. */
+const STRENGTH_SUFFIXES = ['.json', '.csv'];
+
+/** The most bytes of a strength document the phone takes; the engine refuses more. */
+export const STRENGTH_DOCUMENT_MAX_BYTES = 128 * 1024;
+
 const endsWithOne = (name: string, suffixes: readonly string[]) => {
   const lower = name.toLowerCase();
   return suffixes.some((suffix) => lower.endsWith(suffix));
@@ -28,6 +37,12 @@ export const isReadableName = (name: string) => endsWithOne(name, READABLE_SUFFI
 
 /** The `accept` list of the file picker. */
 export const READABLE_ACCEPT = READABLE_SUFFIXES.join(',');
+
+/** Whether a file of this name may be a strength session document. */
+export const isStrengthName = (name: string) => endsWithOne(name, STRENGTH_SUFFIXES);
+
+/** The `accept` list of a picker that also takes a strength document. */
+export const READABLE_AND_STRENGTH_ACCEPT = [...READABLE_SUFFIXES, ...STRENGTH_SUFFIXES].join(',');
 
 /** Whether `entries` are one GPX or TCX file, which goes to the phone as it is. */
 export const isLoneTrack = (entries: readonly DroppedEntry[]) => {

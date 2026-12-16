@@ -1111,6 +1111,33 @@
     },
     {
       "clock": [],
+      "doc": "The bars, plates and fixed-weight pieces the athlete owns, in their weight unit, or none when no setup is stored.",
+      "hold": "held",
+      "item": null,
+      "name": "strength.equipment",
+      "params": "FfiLinkNoAsk",
+      "reads": [
+        "strength",
+        "settings"
+      ],
+      "result": "FfiLinkEquipmentAnswer",
+      "scope": "read",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "What a strength session document, JSON or CSV, holds, and whether a finished session made from it would be uploaded or kept on the phone. Nothing is stored. A document over 128 KiB is refused.",
+      "hold": "live",
+      "item": null,
+      "name": "strength.readSession",
+      "params": "FfiLinkStrengthDocumentAsk",
+      "reads": [],
+      "result": "FfiLinkStrengthRead",
+      "scope": "import",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "The strength session being recorded and what the focus view shows of it, both none when no session is live.",
       "hold": "live",
       "item": null,
@@ -1279,6 +1306,24 @@
         "strength"
       ],
       "result": "FfiLinkStrengthFile",
+      "scope": "read",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "One saved strength workout as a file and its name, as a JSON workout template or a FIT workout file, as `form` asks.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "strength"
+      },
+      "name": "export.strengthWorkout",
+      "params": "FfiLinkWorkoutFileAsk",
+      "reads": [
+        "strength",
+        "settings"
+      ],
+      "result": "FfiLinkWorkoutFile",
       "scope": "read",
       "write": false
     },
@@ -2317,6 +2362,18 @@
     },
     {
       "clock": [],
+      "doc": "Imports a strength session document, JSON or CSV, as `as` says: `workout` saves a workout to start from, `finished` records training already done, uploaded or kept as the phone's own recordings are. Without a known `as` it is refused, as is a document over 128 KiB.",
+      "hold": null,
+      "item": null,
+      "name": "strength.importSession",
+      "params": "FfiLinkStrengthImportAsk",
+      "reads": [],
+      "result": "FfiLinkStrengthImported",
+      "scope": "import",
+      "write": true
+    },
+    {
+      "clock": [],
       "doc": "Renames a saved strength workout.",
       "hold": null,
       "item": null,
@@ -2346,6 +2403,18 @@
       "item": null,
       "name": "strength.restoreWorkout",
       "params": "FfiLinkRestoreWorkoutAsk",
+      "reads": [],
+      "result": "FfiLinkWriteDone",
+      "scope": "edit",
+      "write": true
+    },
+    {
+      "clock": [],
+      "doc": "Replaces the athlete's whole equipment setup, from lists in their weight unit or from a shared setup document; an empty one clears it. A weight or count that is not positive, or a size listed twice, is refused by name and changes nothing.",
+      "hold": null,
+      "item": null,
+      "name": "strength.setEquipment",
+      "params": "FfiLinkSetEquipmentAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
       "scope": "edit",

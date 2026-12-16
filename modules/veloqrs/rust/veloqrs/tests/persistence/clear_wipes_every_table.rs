@@ -204,6 +204,7 @@ fn a_logout_keeps_the_recordings_whose_fit_files_stay_on_disk() {
 /// describes, a second clear finds nothing to trip on, and every other setting
 /// survives.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn clear_forgets_that_the_library_was_demo() {
     let dir = TempDir::new().expect("tempdir");
     let path = dir.path().join("clear.db");

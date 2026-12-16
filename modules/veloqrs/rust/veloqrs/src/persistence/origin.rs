@@ -1,13 +1,13 @@
-//! Where an activity came from, and which id upstream knows it by.
+//! What an activity's key alone can say: who minted it, and whether it is
+//! sample data.
 //!
-//! `activities.id` holds keys from four namespaces, and the key alone says
-//! which: intervals.icu's own ids, keys the device minted for a recording,
-//! keys the seeded demo corpora use, and keys reserved for activities read
-//! from a file. Every rule that turns a key into an upstream id, or decides
-//! whether a row may be asked for or compared against the census, starts
-//! here. The SQL predicates that cannot call these functions name the one
-//! they encode, and spell the prefixes as `'local-%'` and `'src-%'` or bind
-//! the constants below.
+//! `activities.id` holds keys from several namespaces: keys the device minted
+//! for a recording, keys the seeded demo corpora use, keys reserved for
+//! activities read from a file, and keys this library did not mint. Which
+//! sources hold a ride is `ride_sources`' answer and never read from the key.
+//! The SQL predicates that cannot call these functions name the one they
+//! encode, and spell the prefixes as `'local-%'` and `'src-%'` or bind the
+//! constants below.
 
 /// The prefix every device-minted activity key carries. intervals.icu ids are
 /// `i` and digits and the seeded corpora use `demo-`, so this namespace is
@@ -134,25 +134,17 @@ pub fn garmin_import_id_or_linked(
 /// Which namespace an activity key belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActivityOrigin {
-    /// A key intervals.icu minted, which is its own upstream id.
-    Intervals,
+    /// A key this library did not mint, such as intervals.icu's own ids. Who
+    /// holds the ride is `ride_sources`' answer.
+    External,
     /// A key the device minted for a recording. Upstream knows it only by
     /// the id an upload recorded.
     Device,
-    /// A key a seeded demo corpus uses. It is stored as its own upstream id,
-    /// though no upstream holds it.
+    /// A key a seeded demo corpus uses: sample data, which no upstream holds.
     Demo,
     /// A key reserved for an activity read from a file. Like a device key,
     /// upstream knows it only by the id an upload recorded.
     Source,
-}
-
-impl ActivityOrigin {
-    /// Whether upstream can know the activity only through an upload's id,
-    /// since this library minted the key.
-    pub fn minted_here(self) -> bool {
-        matches!(self, Self::Device | Self::Source)
-    }
 }
 
 /// The namespace of `key`. Demo is checked first, so a demo key is never
@@ -165,22 +157,15 @@ pub fn origin_of(key: &str) -> ActivityOrigin {
     } else if key.starts_with(SOURCE_KEY_PREFIX) {
         ActivityOrigin::Source
     } else {
-        ActivityOrigin::Intervals
+        ActivityOrigin::External
     }
 }
 
-/// Whether intervals.icu can know an activity by this key. A device-minted
-/// key, a seeded demo key and an imported key name nothing upstream, so
-/// asking for any of them spends a request to learn nothing.
+/// Whether an upstream may know a ride the library does not store by this
+/// key: one this library did not mint that is not sample data. It does not say
+/// that any source holds a stored ride, which is `ride_sources`' answer.
 pub fn names_upstream_activity(activity_id: &str) -> bool {
-    origin_of(activity_id) == ActivityOrigin::Intervals
-}
-
-/// The `intervals_id` the ingest writes beside a newly stored key. A key
-/// minted here has none until an upload answers; every other key, demo
-/// included, is recorded as its own id.
-pub fn ingest_intervals_id(key: &str) -> Option<&str> {
-    (!origin_of(key).minted_here()).then_some(key)
+    origin_of(activity_id) == ActivityOrigin::External
 }
 
 /// The rides the library holds that intervals.icu does not: a file imported
@@ -215,43 +200,19 @@ mod tests {
         assert_eq!(garmin_id_of_source_key(&key), None);
     }
 
-    struct Case {
-        key: &'static str,
-        origin: ActivityOrigin,
-        ingest: Option<&'static str>,
-    }
-
-    const CASES: [Case; 4] = [
-        Case {
-            key: "i123",
-            origin: ActivityOrigin::Intervals,
-            ingest: Some("i123"),
-        },
-        Case {
-            key: "local-ab",
-            origin: ActivityOrigin::Device,
-            ingest: None,
-        },
-        Case {
-            key: "demo-x",
-            origin: ActivityOrigin::Demo,
-            ingest: Some("demo-x"),
-        },
-        Case {
-            key: "src-file-a",
-            origin: ActivityOrigin::Source,
-            ingest: None,
-        },
-    ];
-
-    /// Expected behaviour: a key outside the device and file namespaces is its
-    /// own upstream id when it is ingested, and a key this library minted has
-    /// none until an upload names it.
+    /// Expected behaviour: each namespace is read from the prefix alone, and
+    /// any other key is one this library did not mint.
     #[test]
-    fn a_key_is_its_own_upstream_id_unless_this_library_minted_it() {
-        for case in &CASES {
-            assert_eq!(origin_of(case.key), case.origin, "{}", case.key);
-            assert_eq!(ingest_intervals_id(case.key), case.ingest, "{}", case.key);
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_key_says_only_who_minted_it() {
+        for (key, origin) in [
+            ("i123", ActivityOrigin::External),
+            ("xq-1", ActivityOrigin::External),
+            ("local-ab", ActivityOrigin::Device),
+            ("demo-x", ActivityOrigin::Demo),
+            ("src-file-a", ActivityOrigin::Source),
+        ] {
+            assert_eq!(origin_of(key), origin, "{key}");
         }
     }
 
@@ -267,7 +228,6 @@ mod tests {
         assert_eq!(key, "src-garmin-18342901776");
         assert_eq!(origin_of(&key), ActivityOrigin::Source);
         assert!(!names_upstream_activity(&key));
-        assert_eq!(ingest_intervals_id(&key), None);
     }
 
     #[test]

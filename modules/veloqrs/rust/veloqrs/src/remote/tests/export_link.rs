@@ -203,7 +203,7 @@ fn read(browser: &mut Browser, id: u64, export_id: &str, offset: u64, length: u6
 
 fn connect(gate: &Arc<ExportGate>, offer: &str, browser: &mut Browser) -> Peer {
     let (answer, peer) =
-        accept(offer, certificate(), loopback(), gate.clone(), None).expect("accepted");
+        accept(offer, certificate(), &[loopback()], gate.clone(), None).expect("accepted");
     browser.take_answer(&answer);
     peer
 }

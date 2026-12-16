@@ -29341,6 +29341,65 @@ const FfiConverterTypeFfiLinkAnnouncement = (() => {
 })();
 
 /**
+ * A bar the athlete owns, `count` of them.
+ */
+export type FfiLinkBar = {
+  kind: FfiBarKind;
+  /**
+   * In the athlete's weight unit, which the answer that carries the bar names.
+   * Unit: varies.
+   */
+  weight: number;
+  /**
+   * Unit: count.
+   */
+  count: number;
+};
+
+/**
+ * Generated factory for {@link FfiLinkBar} record objects.
+ */
+export const FfiLinkBar = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiLinkBar, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiLinkBar>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkBar = (() => {
+  type TypeName = FfiLinkBar;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        kind: FfiConverterTypeFfiBarKind.readFromCursor(c),
+        weight: FfiConverterFloat64.readFromCursor(c),
+        count: FfiConverterUInt32.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterTypeFfiBarKind.writeIntoCursor(value.kind, c);
+      FfiConverterFloat64.writeIntoCursor(value.weight, c);
+      FfiConverterUInt32.writeIntoCursor(value.count, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterTypeFfiBarKind.allocationSize(value.kind) +
+        FfiConverterFloat64.allocationSize(value.weight) +
+        FfiConverterUInt32.allocationSize(value.count)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * What `fitness.bestEfforts` is asked: a window in days, where 0 is all time,
  * ending at `end_ts` or today.
  */
@@ -33289,6 +33348,225 @@ const FfiConverterTypeFfiLinkEndpoints = (() => {
 })();
 
 /**
+ * Plates of one size, `count` in total across every side.
+ */
+export type FfiLinkPlate = {
+  /**
+   * In the athlete's weight unit.
+   * Unit: varies.
+   */
+  weight: number;
+  /**
+   * Unit: count.
+   */
+  count: number;
+};
+
+/**
+ * Generated factory for {@link FfiLinkPlate} record objects.
+ */
+export const FfiLinkPlate = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiLinkPlate, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiLinkPlate>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkPlate = (() => {
+  type TypeName = FfiLinkPlate;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        weight: FfiConverterFloat64.readFromCursor(c),
+        count: FfiConverterUInt32.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterFloat64.writeIntoCursor(value.weight, c);
+      FfiConverterUInt32.writeIntoCursor(value.count, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterFloat64.allocationSize(value.weight) +
+        FfiConverterUInt32.allocationSize(value.count)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * Fixed-weight dumbbells or kettlebells, `count` single pieces.
+ */
+export type FfiLinkFixedPiece = {
+  kind: FfiFixedKind;
+  /**
+   * In the athlete's weight unit.
+   * Unit: varies.
+   */
+  weight: number;
+  /**
+   * Unit: count.
+   */
+  count: number;
+};
+
+/**
+ * Generated factory for {@link FfiLinkFixedPiece} record objects.
+ */
+export const FfiLinkFixedPiece = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiLinkFixedPiece, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiLinkFixedPiece>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkFixedPiece = (() => {
+  type TypeName = FfiLinkFixedPiece;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        kind: FfiConverterTypeFfiFixedKind.readFromCursor(c),
+        weight: FfiConverterFloat64.readFromCursor(c),
+        count: FfiConverterUInt32.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterTypeFfiFixedKind.writeIntoCursor(value.kind, c);
+      FfiConverterFloat64.writeIntoCursor(value.weight, c);
+      FfiConverterUInt32.writeIntoCursor(value.count, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterTypeFfiFixedKind.allocationSize(value.kind) +
+        FfiConverterFloat64.allocationSize(value.weight) +
+        FfiConverterUInt32.allocationSize(value.count)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * The bars, plates and fixed-weight pieces the athlete owns.
+ */
+export type FfiLinkEquipment = {
+  bars: Array<FfiLinkBar>;
+  plates: Array<FfiLinkPlate>;
+  fixed: Array<FfiLinkFixedPiece>;
+};
+
+/**
+ * Generated factory for {@link FfiLinkEquipment} record objects.
+ */
+export const FfiLinkEquipment = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiLinkEquipment, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiLinkEquipment>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkEquipment = (() => {
+  type TypeName = FfiLinkEquipment;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        bars: FfiConverterSequenceTypeFfiLinkBar.readFromCursor(c),
+        plates: FfiConverterSequenceTypeFfiLinkPlate.readFromCursor(c),
+        fixed: FfiConverterSequenceTypeFfiLinkFixedPiece.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterSequenceTypeFfiLinkBar.writeIntoCursor(value.bars, c);
+      FfiConverterSequenceTypeFfiLinkPlate.writeIntoCursor(value.plates, c);
+      FfiConverterSequenceTypeFfiLinkFixedPiece.writeIntoCursor(value.fixed, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterSequenceTypeFfiLinkBar.allocationSize(value.bars) +
+        FfiConverterSequenceTypeFfiLinkPlate.allocationSize(value.plates) +
+        FfiConverterSequenceTypeFfiLinkFixedPiece.allocationSize(value.fixed)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What `strength.equipment` answers: `None` when no setup is stored.
+ */
+export type FfiLinkEquipmentAnswer = {
+  /**
+   * The athlete's weight unit as a symbol, `kg` or `lb`, which the setup's weights are in.
+   */
+  weightSymbol: string;
+  setup?: FfiLinkEquipment;
+};
+
+/**
+ * Generated factory for {@link FfiLinkEquipmentAnswer} record objects.
+ */
+export const FfiLinkEquipmentAnswer = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiLinkEquipmentAnswer,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () =>
+      Object.freeze(defaults()) as Partial<FfiLinkEquipmentAnswer>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkEquipmentAnswer = (() => {
+  type TypeName = FfiLinkEquipmentAnswer;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        weightSymbol: FfiConverterString.readFromCursor(c),
+        setup: FfiConverterOptionalTypeFfiLinkEquipment.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.weightSymbol, c);
+      FfiConverterOptionalTypeFfiLinkEquipment.writeIntoCursor(value.setup, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.weightSymbol) +
+        FfiConverterOptionalTypeFfiLinkEquipment.allocationSize(value.setup)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * What the exclude and include methods are asked: the section or route and
  * the activity.
  */
@@ -36977,6 +37255,12 @@ export type FfiLinkHelloAnswer = {
    * the listener is closed.
    */
   direct?: FfiLinkDirect;
+  /**
+   * The other addresses the listener is open at, such as the phone's
+   * address on a VPN. Empty when it has one address or is closed, and left
+   * out by an app older than this field.
+   */
+  directOthers: Array<FfiLinkDirect>;
 };
 
 /**
@@ -37008,6 +37292,7 @@ const FfiConverterTypeFfiLinkHelloAnswer = (() => {
         methods: FfiConverterSequenceString.readFromCursor(c),
         device: FfiConverterOptionalString.readFromCursor(c),
         direct: FfiConverterOptionalTypeFfiLinkDirect.readFromCursor(c),
+        directOthers: FfiConverterSequenceTypeFfiLinkDirect.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -37018,6 +37303,10 @@ const FfiConverterTypeFfiLinkHelloAnswer = (() => {
       FfiConverterSequenceString.writeIntoCursor(value.methods, c);
       FfiConverterOptionalString.writeIntoCursor(value.device, c);
       FfiConverterOptionalTypeFfiLinkDirect.writeIntoCursor(value.direct, c);
+      FfiConverterSequenceTypeFfiLinkDirect.writeIntoCursor(
+        value.directOthers,
+        c,
+      );
     }
     allocationSize(value: TypeName): number {
       return (
@@ -37027,7 +37316,8 @@ const FfiConverterTypeFfiLinkHelloAnswer = (() => {
         FfiConverterString.allocationSize(value.app) +
         FfiConverterSequenceString.allocationSize(value.methods) +
         FfiConverterOptionalString.allocationSize(value.device) +
-        FfiConverterOptionalTypeFfiLinkDirect.allocationSize(value.direct)
+        FfiConverterOptionalTypeFfiLinkDirect.allocationSize(value.direct) +
+        FfiConverterSequenceTypeFfiLinkDirect.allocationSize(value.directOthers)
       );
     }
   }
@@ -45212,6 +45502,65 @@ const FfiConverterTypeFfiLinkSeriesAsk = (() => {
 })();
 
 /**
+ * What `strength.setEquipment` is asked: the whole setup, weights in the athlete's unit, or the
+ * shared setup document, which holds kilograms. A document replaces the lists.
+ */
+export type FfiLinkSetEquipmentAsk = {
+  bars: Array<FfiLinkBar>;
+  plates: Array<FfiLinkPlate>;
+  fixed: Array<FfiLinkFixedPiece>;
+  document?: string;
+};
+
+/**
+ * Generated factory for {@link FfiLinkSetEquipmentAsk} record objects.
+ */
+export const FfiLinkSetEquipmentAsk = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiLinkSetEquipmentAsk,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () =>
+      Object.freeze(defaults()) as Partial<FfiLinkSetEquipmentAsk>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkSetEquipmentAsk = (() => {
+  type TypeName = FfiLinkSetEquipmentAsk;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        bars: FfiConverterSequenceTypeFfiLinkBar.readFromCursor(c),
+        plates: FfiConverterSequenceTypeFfiLinkPlate.readFromCursor(c),
+        fixed: FfiConverterSequenceTypeFfiLinkFixedPiece.readFromCursor(c),
+        document: FfiConverterOptionalString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterSequenceTypeFfiLinkBar.writeIntoCursor(value.bars, c);
+      FfiConverterSequenceTypeFfiLinkPlate.writeIntoCursor(value.plates, c);
+      FfiConverterSequenceTypeFfiLinkFixedPiece.writeIntoCursor(value.fixed, c);
+      FfiConverterOptionalString.writeIntoCursor(value.document, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterSequenceTypeFfiLinkBar.allocationSize(value.bars) +
+        FfiConverterSequenceTypeFfiLinkPlate.allocationSize(value.plates) +
+        FfiConverterSequenceTypeFfiLinkFixedPiece.allocationSize(value.fixed) +
+        FfiConverterOptionalString.allocationSize(value.document)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * What `settings.set` is asked: a setting from [`WRITABLE_SETTINGS`] and one
  * of the values it offers.
  */
@@ -45564,6 +45913,56 @@ const FfiConverterTypeFfiLinkStrengthAsk = (() => {
 })();
 
 /**
+ * What `strength.readSession` is asked: a session document, JSON or CSV.
+ */
+export type FfiLinkStrengthDocumentAsk = {
+  text: string;
+  fileName: string;
+};
+
+/**
+ * Generated factory for {@link FfiLinkStrengthDocumentAsk} record objects.
+ */
+export const FfiLinkStrengthDocumentAsk = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiLinkStrengthDocumentAsk,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () =>
+      Object.freeze(defaults()) as Partial<FfiLinkStrengthDocumentAsk>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkStrengthDocumentAsk = (() => {
+  type TypeName = FfiLinkStrengthDocumentAsk;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        text: FfiConverterString.readFromCursor(c),
+        fileName: FfiConverterString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.text, c);
+      FfiConverterString.writeIntoCursor(value.fileName, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.text) +
+        FfiConverterString.allocationSize(value.fileName)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * A strength document ready to share: the name to save it under and its text.
  */
 export type StrengthFile = {
@@ -45799,6 +46198,543 @@ const FfiConverterTypeFfiLinkStrengthGroups = (() => {
         FfiConverterSequenceTypeFfiLinkStrengthGroup.allocationSize(
           value.groups,
         )
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What `strength.importSession` is asked. `as` is `workout`, a saved workout
+ * to start from, or `finished`, training already done; any other value, or
+ * none, is refused. `start` and `lengthSecs` are read only for a document that
+ * holds none.
+ */
+export type FfiLinkStrengthImportAsk = {
+  text: string;
+  fileName: string;
+  name?: string;
+  as?: string;
+  /**
+   * Unit: epoch_second.
+   */
+  start?: number;
+  /**
+   * Unit: second.
+   */
+  lengthSecs?: number;
+};
+
+/**
+ * Generated factory for {@link FfiLinkStrengthImportAsk} record objects.
+ */
+export const FfiLinkStrengthImportAsk = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiLinkStrengthImportAsk,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () =>
+      Object.freeze(defaults()) as Partial<FfiLinkStrengthImportAsk>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkStrengthImportAsk = (() => {
+  type TypeName = FfiLinkStrengthImportAsk;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        text: FfiConverterString.readFromCursor(c),
+        fileName: FfiConverterString.readFromCursor(c),
+        name: FfiConverterOptionalString.readFromCursor(c),
+        as: FfiConverterOptionalString.readFromCursor(c),
+        start: FfiConverterOptionalFloat64.readFromCursor(c),
+        lengthSecs: FfiConverterOptionalUInt32.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.text, c);
+      FfiConverterString.writeIntoCursor(value.fileName, c);
+      FfiConverterOptionalString.writeIntoCursor(value.name, c);
+      FfiConverterOptionalString.writeIntoCursor(value.as, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.start, c);
+      FfiConverterOptionalUInt32.writeIntoCursor(value.lengthSecs, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.text) +
+        FfiConverterString.allocationSize(value.fileName) +
+        FfiConverterOptionalString.allocationSize(value.name) +
+        FfiConverterOptionalString.allocationSize(value.as) +
+        FfiConverterOptionalFloat64.allocationSize(value.start) +
+        FfiConverterOptionalUInt32.allocationSize(value.lengthSecs)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * Why a document was not read.
+ */
+export type FfiLinkStrengthRefusal = {
+  /**
+   * The reason, such as `unreadable`, `missingColumn` or `unmatchedExercise`.
+   */
+  kind: string;
+  /**
+   * The column at fault, where the reason names one.
+   */
+  column?: string;
+  /**
+   * The row at fault, where the reason names one.
+   * Unit: index.
+   */
+  row?: number;
+  /**
+   * The exercise name that matched none.
+   */
+  name?: string;
+};
+
+/**
+ * Generated factory for {@link FfiLinkStrengthRefusal} record objects.
+ */
+export const FfiLinkStrengthRefusal = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiLinkStrengthRefusal,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () =>
+      Object.freeze(defaults()) as Partial<FfiLinkStrengthRefusal>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkStrengthRefusal = (() => {
+  type TypeName = FfiLinkStrengthRefusal;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        kind: FfiConverterString.readFromCursor(c),
+        column: FfiConverterOptionalString.readFromCursor(c),
+        row: FfiConverterOptionalUInt32.readFromCursor(c),
+        name: FfiConverterOptionalString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.kind, c);
+      FfiConverterOptionalString.writeIntoCursor(value.column, c);
+      FfiConverterOptionalUInt32.writeIntoCursor(value.row, c);
+      FfiConverterOptionalString.writeIntoCursor(value.name, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.kind) +
+        FfiConverterOptionalString.allocationSize(value.column) +
+        FfiConverterOptionalUInt32.allocationSize(value.row) +
+        FfiConverterOptionalString.allocationSize(value.name)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What `strength.importSession` answers. Only `saved` and `imported` store anything.
+ */
+export type FfiLinkStrengthImported = {
+  /**
+   * `saved`, `imported`, `refused`, `noSets`, `alreadyHeld`, `missingStart`,
+   * `missingLength` or `futureStart`.
+   */
+  outcome: string;
+  /**
+   * The saved workout made, when the outcome is `saved`.
+   */
+  workoutId?: string;
+  /**
+   * The activity made when `imported`, or the one that holds the session
+   * when `alreadyHeld`.
+   */
+  activityId?: string;
+  /**
+   * Why an imported session stays on the phone; none when it is queued for upload.
+   */
+  keptReason?: string;
+  refusal?: FfiLinkStrengthRefusal;
+};
+
+/**
+ * Generated factory for {@link FfiLinkStrengthImported} record objects.
+ */
+export const FfiLinkStrengthImported = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiLinkStrengthImported,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () =>
+      Object.freeze(defaults()) as Partial<FfiLinkStrengthImported>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkStrengthImported = (() => {
+  type TypeName = FfiLinkStrengthImported;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        outcome: FfiConverterString.readFromCursor(c),
+        workoutId: FfiConverterOptionalString.readFromCursor(c),
+        activityId: FfiConverterOptionalString.readFromCursor(c),
+        keptReason: FfiConverterOptionalString.readFromCursor(c),
+        refusal:
+          FfiConverterOptionalTypeFfiLinkStrengthRefusal.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.outcome, c);
+      FfiConverterOptionalString.writeIntoCursor(value.workoutId, c);
+      FfiConverterOptionalString.writeIntoCursor(value.activityId, c);
+      FfiConverterOptionalString.writeIntoCursor(value.keptReason, c);
+      FfiConverterOptionalTypeFfiLinkStrengthRefusal.writeIntoCursor(
+        value.refusal,
+        c,
+      );
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.outcome) +
+        FfiConverterOptionalString.allocationSize(value.workoutId) +
+        FfiConverterOptionalString.allocationSize(value.activityId) +
+        FfiConverterOptionalString.allocationSize(value.keptReason) +
+        FfiConverterOptionalTypeFfiLinkStrengthRefusal.allocationSize(
+          value.refusal,
+        )
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * An exercise offered for a name that matched none.
+ */
+export type FfiStrengthExerciseHit = {
+  /**
+   * Unit: identifier.
+   */
+  category: number;
+  /**
+   * Unit: identifier.
+   */
+  name: number;
+  label: string;
+};
+
+/**
+ * Generated factory for {@link FfiStrengthExerciseHit} record objects.
+ */
+export const FfiStrengthExerciseHit = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiStrengthExerciseHit,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () =>
+      Object.freeze(defaults()) as Partial<FfiStrengthExerciseHit>,
+  });
+})();
+
+const FfiConverterTypeFfiStrengthExerciseHit = (() => {
+  type TypeName = FfiStrengthExerciseHit;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        category: FfiConverterUInt16.readFromCursor(c),
+        name: FfiConverterUInt16.readFromCursor(c),
+        label: FfiConverterString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterUInt16.writeIntoCursor(value.category, c);
+      FfiConverterUInt16.writeIntoCursor(value.name, c);
+      FfiConverterString.writeIntoCursor(value.label, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterUInt16.allocationSize(value.category) +
+        FfiConverterUInt16.allocationSize(value.name) +
+        FfiConverterString.allocationSize(value.label)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * A log's exercise name the athlete has to choose an exercise for, with the nearest ones.
+ */
+export type FfiStrengthUnmatchedName = {
+  name: string;
+  hits: Array<FfiStrengthExerciseHit>;
+};
+
+/**
+ * Generated factory for {@link FfiStrengthUnmatchedName} record objects.
+ */
+export const FfiStrengthUnmatchedName = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiStrengthUnmatchedName,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () =>
+      Object.freeze(defaults()) as Partial<FfiStrengthUnmatchedName>,
+  });
+})();
+
+const FfiConverterTypeFfiStrengthUnmatchedName = (() => {
+  type TypeName = FfiStrengthUnmatchedName;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        name: FfiConverterString.readFromCursor(c),
+        hits: FfiConverterSequenceTypeFfiStrengthExerciseHit.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.name, c);
+      FfiConverterSequenceTypeFfiStrengthExerciseHit.writeIntoCursor(
+        value.hits,
+        c,
+      );
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.name) +
+        FfiConverterSequenceTypeFfiStrengthExerciseHit.allocationSize(
+          value.hits,
+        )
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What a document holds, shown before it is imported.
+ */
+export type FfiStrengthDocumentPreview = {
+  /**
+   * The start, where the document carries one.
+   * Unit: epoch_second.
+   */
+  start?: number;
+  sport?: string;
+  /**
+   * Unit: count.
+   */
+  exerciseCount: number;
+  /**
+   * Unit: count.
+   */
+  setCount: number;
+  /**
+   * The exercises in the document's order, an unmatched one under the file's name for it.
+   */
+  exerciseNames: Array<string>;
+  /**
+   * The names to choose an exercise for before the import, each once.
+   */
+  unmatched: Array<FfiStrengthUnmatchedName>;
+  /**
+   * Sets that carried something that is not kept: a distance, an effort, a tempo, a
+   * percentage, a note, a target on a log, or a rest unlike the exercise's in a plan. A
+   * workout file's step that reads as no set and no rest is counted here too.
+   * Unit: count.
+   */
+  leftOutSetCount: number;
+  /**
+   * A planned workout, which is saved as a workout and never as a finished session.
+   */
+  isPlan: boolean;
+};
+
+/**
+ * Generated factory for {@link FfiStrengthDocumentPreview} record objects.
+ */
+export const FfiStrengthDocumentPreview = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiStrengthDocumentPreview,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () =>
+      Object.freeze(defaults()) as Partial<FfiStrengthDocumentPreview>,
+  });
+})();
+
+const FfiConverterTypeFfiStrengthDocumentPreview = (() => {
+  type TypeName = FfiStrengthDocumentPreview;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        start: FfiConverterOptionalFloat64.readFromCursor(c),
+        sport: FfiConverterOptionalString.readFromCursor(c),
+        exerciseCount: FfiConverterUInt32.readFromCursor(c),
+        setCount: FfiConverterUInt32.readFromCursor(c),
+        exerciseNames: FfiConverterSequenceString.readFromCursor(c),
+        unmatched:
+          FfiConverterSequenceTypeFfiStrengthUnmatchedName.readFromCursor(c),
+        leftOutSetCount: FfiConverterUInt32.readFromCursor(c),
+        isPlan: FfiConverterBool.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterOptionalFloat64.writeIntoCursor(value.start, c);
+      FfiConverterOptionalString.writeIntoCursor(value.sport, c);
+      FfiConverterUInt32.writeIntoCursor(value.exerciseCount, c);
+      FfiConverterUInt32.writeIntoCursor(value.setCount, c);
+      FfiConverterSequenceString.writeIntoCursor(value.exerciseNames, c);
+      FfiConverterSequenceTypeFfiStrengthUnmatchedName.writeIntoCursor(
+        value.unmatched,
+        c,
+      );
+      FfiConverterUInt32.writeIntoCursor(value.leftOutSetCount, c);
+      FfiConverterBool.writeIntoCursor(value.isPlan, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterOptionalFloat64.allocationSize(value.start) +
+        FfiConverterOptionalString.allocationSize(value.sport) +
+        FfiConverterUInt32.allocationSize(value.exerciseCount) +
+        FfiConverterUInt32.allocationSize(value.setCount) +
+        FfiConverterSequenceString.allocationSize(value.exerciseNames) +
+        FfiConverterSequenceTypeFfiStrengthUnmatchedName.allocationSize(
+          value.unmatched,
+        ) +
+        FfiConverterUInt32.allocationSize(value.leftOutSetCount) +
+        FfiConverterBool.allocationSize(value.isPlan)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What `strength.readSession` answers. Nothing is stored.
+ */
+export type FfiLinkStrengthRead = {
+  /**
+   * `read`, or `refused` with `refusal` set.
+   */
+  outcome: string;
+  preview?: FfiStrengthDocumentPreview;
+  refusal?: FfiLinkStrengthRefusal;
+  /**
+   * A finished import needs a start to be given.
+   */
+  needsStart: boolean;
+  /**
+   * A finished import needs a length to be given.
+   */
+  needsLength: boolean;
+  /**
+   * Why a finished session would stay on the phone, `sourceCannotUpload`,
+   * `noUploadScope` or `autoUploadOff`; none when it would be uploaded.
+   */
+  keptReason?: string;
+};
+
+/**
+ * Generated factory for {@link FfiLinkStrengthRead} record objects.
+ */
+export const FfiLinkStrengthRead = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiLinkStrengthRead, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiLinkStrengthRead>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkStrengthRead = (() => {
+  type TypeName = FfiLinkStrengthRead;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        outcome: FfiConverterString.readFromCursor(c),
+        preview:
+          FfiConverterOptionalTypeFfiStrengthDocumentPreview.readFromCursor(c),
+        refusal:
+          FfiConverterOptionalTypeFfiLinkStrengthRefusal.readFromCursor(c),
+        needsStart: FfiConverterBool.readFromCursor(c),
+        needsLength: FfiConverterBool.readFromCursor(c),
+        keptReason: FfiConverterOptionalString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.outcome, c);
+      FfiConverterOptionalTypeFfiStrengthDocumentPreview.writeIntoCursor(
+        value.preview,
+        c,
+      );
+      FfiConverterOptionalTypeFfiLinkStrengthRefusal.writeIntoCursor(
+        value.refusal,
+        c,
+      );
+      FfiConverterBool.writeIntoCursor(value.needsStart, c);
+      FfiConverterBool.writeIntoCursor(value.needsLength, c);
+      FfiConverterOptionalString.writeIntoCursor(value.keptReason, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.outcome) +
+        FfiConverterOptionalTypeFfiStrengthDocumentPreview.allocationSize(
+          value.preview,
+        ) +
+        FfiConverterOptionalTypeFfiLinkStrengthRefusal.allocationSize(
+          value.refusal,
+        ) +
+        FfiConverterBool.allocationSize(value.needsStart) +
+        FfiConverterBool.allocationSize(value.needsLength) +
+        FfiConverterOptionalString.allocationSize(value.keptReason)
       );
     }
   }
@@ -47215,6 +48151,106 @@ const FfiConverterTypeFfiLinkWorkoutAsk = (() => {
     }
     allocationSize(value: TypeName): number {
       return FfiConverterString.allocationSize(value.id);
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * A saved workout as a file.
+ */
+export type FfiLinkWorkoutFile = {
+  filename: string;
+  content: ArrayBuffer;
+};
+
+/**
+ * Generated factory for {@link FfiLinkWorkoutFile} record objects.
+ */
+export const FfiLinkWorkoutFile = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiLinkWorkoutFile, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiLinkWorkoutFile>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkWorkoutFile = (() => {
+  type TypeName = FfiLinkWorkoutFile;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        filename: FfiConverterString.readFromCursor(c),
+        content: FfiConverterArrayBuffer.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.filename, c);
+      FfiConverterArrayBuffer.writeIntoCursor(value.content, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.filename) +
+        FfiConverterArrayBuffer.allocationSize(value.content)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * The saved workout to write and the form to write it in.
+ */
+export type FfiLinkWorkoutFileAsk = {
+  id: string;
+  /**
+   * `json` or `fit`.
+   */
+  form: string;
+};
+
+/**
+ * Generated factory for {@link FfiLinkWorkoutFileAsk} record objects.
+ */
+export const FfiLinkWorkoutFileAsk = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiLinkWorkoutFileAsk,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiLinkWorkoutFileAsk>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkWorkoutFileAsk = (() => {
+  type TypeName = FfiLinkWorkoutFileAsk;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        id: FfiConverterString.readFromCursor(c),
+        form: FfiConverterString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.id, c);
+      FfiConverterString.writeIntoCursor(value.form, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.id) +
+        FfiConverterString.allocationSize(value.form)
+      );
     }
   }
   return new FFIConverter();
@@ -58135,212 +59171,6 @@ const FfiConverterTypeFfiStoredCurve = (() => {
 })();
 
 /**
- * An exercise offered for a name that matched none.
- */
-export type FfiStrengthExerciseHit = {
-  category: number;
-  name: number;
-  label: string;
-};
-
-/**
- * Generated factory for {@link FfiStrengthExerciseHit} record objects.
- */
-export const FfiStrengthExerciseHit = (() => {
-  const defaults = () => ({});
-  const create = (() => {
-    return uniffiCreateRecord<
-      FfiStrengthExerciseHit,
-      ReturnType<typeof defaults>
-    >(defaults);
-  })();
-  return Object.freeze({
-    create,
-    new: create,
-    defaults: () =>
-      Object.freeze(defaults()) as Partial<FfiStrengthExerciseHit>,
-  });
-})();
-
-const FfiConverterTypeFfiStrengthExerciseHit = (() => {
-  type TypeName = FfiStrengthExerciseHit;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      return {
-        category: FfiConverterUInt16.readFromCursor(c),
-        name: FfiConverterUInt16.readFromCursor(c),
-        label: FfiConverterString.readFromCursor(c),
-      };
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      FfiConverterUInt16.writeIntoCursor(value.category, c);
-      FfiConverterUInt16.writeIntoCursor(value.name, c);
-      FfiConverterString.writeIntoCursor(value.label, c);
-    }
-    allocationSize(value: TypeName): number {
-      return (
-        FfiConverterUInt16.allocationSize(value.category) +
-        FfiConverterUInt16.allocationSize(value.name) +
-        FfiConverterString.allocationSize(value.label)
-      );
-    }
-  }
-  return new FFIConverter();
-})();
-
-/**
- * A log's exercise name the athlete has to choose an exercise for, with the nearest ones.
- */
-export type FfiStrengthUnmatchedName = {
-  name: string;
-  hits: Array<FfiStrengthExerciseHit>;
-};
-
-/**
- * Generated factory for {@link FfiStrengthUnmatchedName} record objects.
- */
-export const FfiStrengthUnmatchedName = (() => {
-  const defaults = () => ({});
-  const create = (() => {
-    return uniffiCreateRecord<
-      FfiStrengthUnmatchedName,
-      ReturnType<typeof defaults>
-    >(defaults);
-  })();
-  return Object.freeze({
-    create,
-    new: create,
-    defaults: () =>
-      Object.freeze(defaults()) as Partial<FfiStrengthUnmatchedName>,
-  });
-})();
-
-const FfiConverterTypeFfiStrengthUnmatchedName = (() => {
-  type TypeName = FfiStrengthUnmatchedName;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      return {
-        name: FfiConverterString.readFromCursor(c),
-        hits: FfiConverterSequenceTypeFfiStrengthExerciseHit.readFromCursor(c),
-      };
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      FfiConverterString.writeIntoCursor(value.name, c);
-      FfiConverterSequenceTypeFfiStrengthExerciseHit.writeIntoCursor(
-        value.hits,
-        c,
-      );
-    }
-    allocationSize(value: TypeName): number {
-      return (
-        FfiConverterString.allocationSize(value.name) +
-        FfiConverterSequenceTypeFfiStrengthExerciseHit.allocationSize(
-          value.hits,
-        )
-      );
-    }
-  }
-  return new FFIConverter();
-})();
-
-/**
- * What a document holds, shown before it is imported.
- */
-export type FfiStrengthDocumentPreview = {
-  /**
-   * Epoch seconds, where the document carries a start.
-   */
-  start?: number;
-  sport?: string;
-  exerciseCount: number;
-  setCount: number;
-  /**
-   * The exercises in the document's order, an unmatched one under the file's name for it.
-   */
-  exerciseNames: Array<string>;
-  /**
-   * The names to choose an exercise for before the import, each once.
-   */
-  unmatched: Array<FfiStrengthUnmatchedName>;
-  /**
-   * Sets that carried something that is not kept: a distance, an effort, a tempo, a
-   * percentage, a note, a target on a log, or a rest unlike the exercise's in a plan. A
-   * workout file's step that reads as no set and no rest is counted here too.
-   */
-  leftOutSetCount: number;
-  /**
-   * A planned workout, which is saved as a workout and never as a finished session.
-   */
-  isPlan: boolean;
-};
-
-/**
- * Generated factory for {@link FfiStrengthDocumentPreview} record objects.
- */
-export const FfiStrengthDocumentPreview = (() => {
-  const defaults = () => ({});
-  const create = (() => {
-    return uniffiCreateRecord<
-      FfiStrengthDocumentPreview,
-      ReturnType<typeof defaults>
-    >(defaults);
-  })();
-  return Object.freeze({
-    create,
-    new: create,
-    defaults: () =>
-      Object.freeze(defaults()) as Partial<FfiStrengthDocumentPreview>,
-  });
-})();
-
-const FfiConverterTypeFfiStrengthDocumentPreview = (() => {
-  type TypeName = FfiStrengthDocumentPreview;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      return {
-        start: FfiConverterOptionalFloat64.readFromCursor(c),
-        sport: FfiConverterOptionalString.readFromCursor(c),
-        exerciseCount: FfiConverterUInt32.readFromCursor(c),
-        setCount: FfiConverterUInt32.readFromCursor(c),
-        exerciseNames: FfiConverterSequenceString.readFromCursor(c),
-        unmatched:
-          FfiConverterSequenceTypeFfiStrengthUnmatchedName.readFromCursor(c),
-        leftOutSetCount: FfiConverterUInt32.readFromCursor(c),
-        isPlan: FfiConverterBool.readFromCursor(c),
-      };
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      FfiConverterOptionalFloat64.writeIntoCursor(value.start, c);
-      FfiConverterOptionalString.writeIntoCursor(value.sport, c);
-      FfiConverterUInt32.writeIntoCursor(value.exerciseCount, c);
-      FfiConverterUInt32.writeIntoCursor(value.setCount, c);
-      FfiConverterSequenceString.writeIntoCursor(value.exerciseNames, c);
-      FfiConverterSequenceTypeFfiStrengthUnmatchedName.writeIntoCursor(
-        value.unmatched,
-        c,
-      );
-      FfiConverterUInt32.writeIntoCursor(value.leftOutSetCount, c);
-      FfiConverterBool.writeIntoCursor(value.isPlan, c);
-    }
-    allocationSize(value: TypeName): number {
-      return (
-        FfiConverterOptionalFloat64.allocationSize(value.start) +
-        FfiConverterOptionalString.allocationSize(value.sport) +
-        FfiConverterUInt32.allocationSize(value.exerciseCount) +
-        FfiConverterUInt32.allocationSize(value.setCount) +
-        FfiConverterSequenceString.allocationSize(value.exerciseNames) +
-        FfiConverterSequenceTypeFfiStrengthUnmatchedName.allocationSize(
-          value.unmatched,
-        ) +
-        FfiConverterUInt32.allocationSize(value.leftOutSetCount) +
-        FfiConverterBool.allocationSize(value.isPlan)
-      );
-    }
-  }
-  return new FFIConverter();
-})();
-
-/**
  * The exercise the athlete chose for a log's unmatched name.
  */
 export type FfiStrengthNameChoice = {
@@ -61773,6 +62603,54 @@ const FfiConverterTypeSourceTileCounts = (() => {
         FfiConverterFloat64.allocationSize(value.hits) +
         FfiConverterFloat64.allocationSize(value.misses) +
         FfiConverterFloat64.allocationSize(value.fetches)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * A FIT workout file ready to share: the name to save it under and its bytes.
+ */
+export type StrengthFitFile = {
+  filename: string;
+  bytes: ArrayBuffer;
+};
+
+/**
+ * Generated factory for {@link StrengthFitFile} record objects.
+ */
+export const StrengthFitFile = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<StrengthFitFile, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<StrengthFitFile>,
+  });
+})();
+
+const FfiConverterTypeStrengthFitFile = (() => {
+  type TypeName = StrengthFitFile;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        filename: FfiConverterString.readFromCursor(c),
+        bytes: FfiConverterArrayBuffer.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.filename, c);
+      FfiConverterArrayBuffer.writeIntoCursor(value.bytes, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.filename) +
+        FfiConverterArrayBuffer.allocationSize(value.bytes)
       );
     }
   }
@@ -71891,7 +72769,8 @@ export interface RemoteManagerLike {
    */
   connectedClients(): Array<FfiConnectedClient>;
   /**
-   * Where the direct listener is open now, none when it is closed.
+   * Where the direct listener is open now, none when it is closed: the
+   * address that routes to the internet when the phone has several.
    */
   directAddress(): FfiLinkDirect | undefined;
   /**
@@ -71902,12 +72781,12 @@ export interface RemoteManagerLike {
   directAnnouncement(): FfiLinkAnnouncement | undefined;
   /**
    * Open or close the direct listener a linked client connects to with no
-   * offer and no relay. Open binds one UDP socket to the phone's own
-   * address and returns what it bound; it opens only while the app is in
-   * front, and a call that finds it open at the same address changes
-   * nothing, so the app may call it on every poll. Closed ends the
-   * connections the listener carried. Off the JS thread because closing
-   * waits for each connection's farewell.
+   * offer and no relay. Open binds one UDP socket to each usable address of
+   * the phone and returns the one that routes to the internet; it opens only
+   * while the app is in front, and a call that finds it open at the same
+   * addresses changes nothing, so the app may call it on every poll. Closed
+   * ends the connections the listener carried. Off the JS thread because
+   * closing waits for each connection's farewell.
    */
   directListen(
     open: boolean,
@@ -72209,7 +73088,8 @@ export class RemoteManager
   }
 
   /**
-   * Where the direct listener is open now, none when it is closed.
+   * Where the direct listener is open now, none when it is closed: the
+   * address that routes to the internet when the phone has several.
    */
   directAddress(): FfiLinkDirect | undefined {
     const __rb: Uint8Array = uniffiCaller.rustCall(
@@ -72252,12 +73132,12 @@ export class RemoteManager
 
   /**
    * Open or close the direct listener a linked client connects to with no
-   * offer and no relay. Open binds one UDP socket to the phone's own
-   * address and returns what it bound; it opens only while the app is in
-   * front, and a call that finds it open at the same address changes
-   * nothing, so the app may call it on every poll. Closed ends the
-   * connections the listener carried. Off the JS thread because closing
-   * waits for each connection's farewell.
+   * offer and no relay. Open binds one UDP socket to each usable address of
+   * the phone and returns the one that routes to the internet; it opens only
+   * while the app is in front, and a call that finds it open at the same
+   * addresses changes nothing, so the app may call it on every poll. Closed
+   * ends the connections the listener carried. Off the JS thread because
+   * closing waits for each connection's farewell.
    */
   async directListen(
     open: boolean,
@@ -77718,6 +78598,11 @@ export interface StrengthManagerLike {
    */
   strengthSessionJson(activityId: string) /*throws*/ : StrengthFile | undefined;
   /**
+   * A saved workout as a FIT workout file to share. An id that is not a saved workout, a
+   * workout with no set and a weight the file cannot hold are refused.
+   */
+  strengthWorkoutFit(workoutId: string) /*throws*/ : StrengthFitFile;
+  /**
    * A saved workout as a JSON workout template file to share. An id that is not a saved
    * workout, and a workout with no set, are refused.
    */
@@ -78551,6 +79436,31 @@ export class StrengthManager
     );
     try {
       return FfiConverterOptionalTypeStrengthFile.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
+   * A saved workout as a FIT workout file to share. An id that is not a saved workout, a
+   * workout with no set and a weight the file cannot hold are refused.
+   */
+  strengthWorkoutFit(workoutId: string): StrengthFitFile /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_strengthmanager_strength_workout_fit(
+          uniffiTypeStrengthManagerObjectFactory.clonePointer(this),
+          FfiConverterString.lower(workoutId, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterTypeStrengthFitFile.lift(__rb);
     } finally {
       nativeModule().rustbuffer_free(__rb);
     }
@@ -83864,6 +84774,26 @@ const FfiConverterSequenceTypeFfiLinkDraftSet = new FfiConverterArray(
   FfiConverterTypeFfiLinkDraftSet,
 );
 
+// FfiConverter for Array<FfiLinkBar>
+const FfiConverterSequenceTypeFfiLinkBar = new FfiConverterArray(
+  FfiConverterTypeFfiLinkBar,
+);
+
+// FfiConverter for Array<FfiLinkPlate>
+const FfiConverterSequenceTypeFfiLinkPlate = new FfiConverterArray(
+  FfiConverterTypeFfiLinkPlate,
+);
+
+// FfiConverter for Array<FfiLinkFixedPiece>
+const FfiConverterSequenceTypeFfiLinkFixedPiece = new FfiConverterArray(
+  FfiConverterTypeFfiLinkFixedPiece,
+);
+
+// FfiConverter for FfiLinkEquipment | undefined
+const FfiConverterOptionalTypeFfiLinkEquipment = new FfiConverterOptional(
+  FfiConverterTypeFfiLinkEquipment,
+);
+
 // FfiConverter for Array<FfiLinkSessionSet>
 const FfiConverterSequenceTypeFfiLinkSessionSet = new FfiConverterArray(
   FfiConverterTypeFfiLinkSessionSet,
@@ -83936,6 +84866,11 @@ const FfiConverterOptionalTypeFfiLinkClient = new FfiConverterOptional(
 
 // FfiConverter for FfiLinkDirect | undefined
 const FfiConverterOptionalTypeFfiLinkDirect = new FfiConverterOptional(
+  FfiConverterTypeFfiLinkDirect,
+);
+
+// FfiConverter for Array<FfiLinkDirect>
+const FfiConverterSequenceTypeFfiLinkDirect = new FfiConverterArray(
   FfiConverterTypeFfiLinkDirect,
 );
 
@@ -84182,6 +85117,25 @@ const FfiConverterOptionalTypeStrengthFile = new FfiConverterOptional(
 const FfiConverterSequenceTypeFfiLinkStrengthGroup = new FfiConverterArray(
   FfiConverterTypeFfiLinkStrengthGroup,
 );
+
+// FfiConverter for FfiLinkStrengthRefusal | undefined
+const FfiConverterOptionalTypeFfiLinkStrengthRefusal = new FfiConverterOptional(
+  FfiConverterTypeFfiLinkStrengthRefusal,
+);
+
+// FfiConverter for Array<FfiStrengthExerciseHit>
+const FfiConverterSequenceTypeFfiStrengthExerciseHit = new FfiConverterArray(
+  FfiConverterTypeFfiStrengthExerciseHit,
+);
+
+// FfiConverter for Array<FfiStrengthUnmatchedName>
+const FfiConverterSequenceTypeFfiStrengthUnmatchedName = new FfiConverterArray(
+  FfiConverterTypeFfiStrengthUnmatchedName,
+);
+
+// FfiConverter for FfiStrengthDocumentPreview | undefined
+const FfiConverterOptionalTypeFfiStrengthDocumentPreview =
+  new FfiConverterOptional(FfiConverterTypeFfiStrengthDocumentPreview);
 
 // FfiConverter for Array<FfiLinkMuscleVolume>
 const FfiConverterSequenceTypeFfiLinkMuscleVolume = new FfiConverterArray(
@@ -84545,16 +85499,6 @@ const FfiConverterSequenceBoolean = new FfiConverterArray(FfiConverterBool);
 // FfiConverter for FfiWellnessSparklines | undefined
 const FfiConverterOptionalTypeFfiWellnessSparklines = new FfiConverterOptional(
   FfiConverterTypeFfiWellnessSparklines,
-);
-
-// FfiConverter for Array<FfiStrengthExerciseHit>
-const FfiConverterSequenceTypeFfiStrengthExerciseHit = new FfiConverterArray(
-  FfiConverterTypeFfiStrengthExerciseHit,
-);
-
-// FfiConverter for Array<FfiStrengthUnmatchedName>
-const FfiConverterSequenceTypeFfiStrengthUnmatchedName = new FfiConverterArray(
-  FfiConverterTypeFfiStrengthUnmatchedName,
 );
 
 // FfiConverter for Array<FfiMuscleExercises>
@@ -86275,7 +87219,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_remotemanager_direct_address() !==
-    18745
+    38975
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_remotemanager_direct_address",
@@ -86291,7 +87235,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_remotemanager_direct_listen() !==
-    46460
+    25444
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_remotemanager_direct_listen",
@@ -87618,6 +88562,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_strengthmanager_strength_workout_fit() !==
+    30379
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_strengthmanager_strength_workout_fit",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_strengthmanager_strength_workout_json() !==
     45198
   ) {
@@ -88648,6 +89600,7 @@ export default Object.freeze({
     FfiConverterTypeFfiLinkActivityRecord,
     FfiConverterTypeFfiLinkActivitySections,
     FfiConverterTypeFfiLinkAnnouncement,
+    FfiConverterTypeFfiLinkBar,
     FfiConverterTypeFfiLinkBestEffortsAsk,
     FfiConverterTypeFfiLinkBestSet,
     FfiConverterTypeFfiLinkBoundsEdit,
@@ -88698,6 +89651,8 @@ export default Object.freeze({
     FfiConverterTypeFfiLinkDraftGroup,
     FfiConverterTypeFfiLinkDraftSet,
     FfiConverterTypeFfiLinkEndpoints,
+    FfiConverterTypeFfiLinkEquipment,
+    FfiConverterTypeFfiLinkEquipmentAnswer,
     FfiConverterTypeFfiLinkExcludeAsk,
     FfiConverterTypeFfiLinkExerciseAsk,
     FfiConverterTypeFfiLinkExerciseDetail,
@@ -88724,6 +89679,7 @@ export default Object.freeze({
     FfiConverterTypeFfiLinkFeedTotalsAsk,
     FfiConverterTypeFfiLinkFitFile,
     FfiConverterTypeFfiLinkFitnessScreenAsk,
+    FfiConverterTypeFfiLinkFixedPiece,
     FfiConverterTypeFfiLinkGarminAnswer,
     FfiConverterTypeFfiLinkGarminKeyAsk,
     FfiConverterTypeFfiLinkGeoGroupAsk,
@@ -88799,6 +89755,7 @@ export default Object.freeze({
     FfiConverterTypeFfiLinkPickerAsk,
     FfiConverterTypeFfiLinkPlannedEvents,
     FfiConverterTypeFfiLinkPlannedEventsAsk,
+    FfiConverterTypeFfiLinkPlate,
     FfiConverterTypeFfiLinkPowerCurve,
     FfiConverterTypeFfiLinkPowerCurveAsk,
     FfiConverterTypeFfiLinkPreferences,
@@ -88840,6 +89797,7 @@ export default Object.freeze({
     FfiConverterTypeFfiLinkSeriesAsk,
     FfiConverterTypeFfiLinkSeriesLap,
     FfiConverterTypeFfiLinkSessionSet,
+    FfiConverterTypeFfiLinkSetEquipmentAsk,
     FfiConverterTypeFfiLinkSettingSetAsk,
     FfiConverterTypeFfiLinkSettingValue,
     FfiConverterTypeFfiLinkSettingsAnswer,
@@ -88848,9 +89806,14 @@ export default Object.freeze({
     FfiConverterTypeFfiLinkSportMapPreference,
     FfiConverterTypeFfiLinkStreamsAsk,
     FfiConverterTypeFfiLinkStrengthAsk,
+    FfiConverterTypeFfiLinkStrengthDocumentAsk,
     FfiConverterTypeFfiLinkStrengthFile,
     FfiConverterTypeFfiLinkStrengthGroup,
     FfiConverterTypeFfiLinkStrengthGroups,
+    FfiConverterTypeFfiLinkStrengthImportAsk,
+    FfiConverterTypeFfiLinkStrengthImported,
+    FfiConverterTypeFfiLinkStrengthRead,
+    FfiConverterTypeFfiLinkStrengthRefusal,
     FfiConverterTypeFfiLinkStrengthScreen,
     FfiConverterTypeFfiLinkStrengthSummary,
     FfiConverterTypeFfiLinkStrictness,
@@ -88871,6 +89834,8 @@ export default Object.freeze({
     FfiConverterTypeFfiLinkWorkout,
     FfiConverterTypeFfiLinkWorkoutAnswer,
     FfiConverterTypeFfiLinkWorkoutAsk,
+    FfiConverterTypeFfiLinkWorkoutFile,
+    FfiConverterTypeFfiLinkWorkoutFileAsk,
     FfiConverterTypeFfiLinkWorkoutRenameAsk,
     FfiConverterTypeFfiLinkWorkoutRow,
     FfiConverterTypeFfiLinkWorkoutSaved,
@@ -89216,6 +90181,7 @@ export default Object.freeze({
     FfiConverterTypeSourceTileCounts,
     FfiConverterTypeStreamBackfillProgress,
     FfiConverterTypeStrengthFile,
+    FfiConverterTypeStrengthFitFile,
     FfiConverterTypeStrengthManager,
     FfiConverterTypeSuggestedHome,
     FfiConverterTypeSummaryPrefs,

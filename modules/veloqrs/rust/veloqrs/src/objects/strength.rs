@@ -377,6 +377,17 @@ impl StrengthManager {
         })?
     }
 
+    /// A saved workout as a FIT workout file to share. An id that is not a saved workout, a
+    /// workout with no set and a weight the file cannot hold are refused.
+    fn strength_workout_fit(
+        &self,
+        workout_id: String,
+    ) -> Result<crate::persistence::export::strength::StrengthFitFile, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::export::strength::strength_workout_fit(conn, &workout_id)
+        })?
+    }
+
     /// What a strength session or workout file (JSON, CSV or a FIT workout) holds. Nothing is stored. A file that
     /// cannot be imported answers with why, and the row at fault.
     fn read_strength_document(

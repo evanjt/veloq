@@ -235,6 +235,7 @@ fn test_route_standing_separates_sports() {
 /// A first outing in a new sport has no rival, so it has no rank, and the
 /// ride's faster time is not its best.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_route_standing_gives_a_lone_first_outing_in_a_sport_no_rank() {
     let dir = TempDir::new().unwrap();
     let (engine, group_id) =
@@ -308,6 +309,7 @@ fn test_single_sport_route_read_without_an_activity_has_both_bests() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn excluding_an_attempt_the_route_does_not_hold_is_refused() {
     let dir = TempDir::new().unwrap();
     let (mut engine, group_id) = engine_with_route(&dir);

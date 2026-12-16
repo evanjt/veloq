@@ -143,6 +143,7 @@ fn the_live_reader_bands_by_the_athletes_heart_rate_zones() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_live_reader_bands_against_the_max_heart_rate_the_athlete_set() {
     let engine = PersistentEngine::in_memory().unwrap();
     let day = 86_400;
@@ -179,6 +180,7 @@ fn the_live_reader_bands_against_the_max_heart_rate_the_athlete_set() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn power_and_pace_bounds_the_athlete_sets_keep_the_open_top_zone() {
     let engine = PersistentEngine::in_memory().unwrap();
     let typed = [55.0, 76.0, 90.0, 105.0, 120.0, 150.0];

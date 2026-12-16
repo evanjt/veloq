@@ -751,6 +751,7 @@ fn a_garmin_original_of_a_synced_ride_is_still_stored() {
             [outdoor_ride().start_unix + 7_200],
         )
         .unwrap();
+    crate::persistence::ride_sources::hold_for_test(&engine.db, "i9", "i9");
 
     let ingested = ingest_into(
         &mut engine,

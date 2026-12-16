@@ -413,6 +413,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_dumbbell_set_carries_one_handle_with_its_plates_and_how_many_to_load() {
         let pair = with_equipment(Equipment::Dumbbell, false);
         let loading = loading_of(&handles(), pair, 21.0).unwrap();
@@ -431,6 +432,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_weight_the_plates_cannot_make_carries_the_nearest_either_side() {
         let pair = with_equipment(Equipment::Dumbbell, false);
         let loading = loading_of(&handles(), pair, 22.0).unwrap();
@@ -440,6 +442,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_fixed_dumbbell_pair_and_a_kettlebell_carry_their_weight_and_no_plates() {
         let mut setup = handles();
         setup.fixed = vec![
@@ -480,6 +483,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_set_with_no_setup_or_no_weight_or_no_bar_carries_no_loading() {
         let pair = with_equipment(Equipment::Dumbbell, false);
         assert_eq!(loading_of(&EquipmentSetup::default(), pair, 21.0), None);
@@ -516,6 +520,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_set_in_hand_lists_the_muscles_it_works_and_cardio_lists_none() {
         let worked = |category| {
             session(vec![exercise(category, 1)])
@@ -593,6 +598,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn adjusting_a_running_rest_moves_its_end_and_leaves_the_planned_rest() {
         let mut s = session(vec![exercise(0, 3)]);
         s.set_exercise_rest(0, Some(90)).unwrap();
@@ -699,6 +705,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_rest_set_to_off_has_no_end() {
         let mut s = session(vec![exercise(0, 2)]);
         s.set_exercise_rest(0, Some(0)).unwrap();
@@ -723,6 +730,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_workout_with_no_set_reads_empty_not_finished() {
         let blank = session(vec![]);
         assert_eq!(

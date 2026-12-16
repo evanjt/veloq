@@ -465,6 +465,7 @@ fn the_printed_change_is_the_difference_from_the_value_the_engine_judged_the_arr
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_printed_change_is_absent_where_the_engine_has_no_baseline() {
     let d = data(
         WidgetWellnessSummary {

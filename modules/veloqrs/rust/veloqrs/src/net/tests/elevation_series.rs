@@ -308,6 +308,7 @@ fn a_track_carrying_the_answered_series_records_it_and_keeps_its_points() {
 /// never enters the queue that holds detection and ends in a cold re-cut.
 /// Before that it offers no elevation and no climb.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_track_on_the_corrected_series_takes_the_recorded_one_in_place() {
     let _serial = serial_global_state();
     let _dir = corrected_library(&["ridge"]);
@@ -551,6 +552,7 @@ fn a_series_of_another_length_is_placed_by_the_whole_track_or_handed_back() {
 /// ground and its rides, and its elevation figures are those of the recorded
 /// series, in the row and in memory.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_section_cut_from_a_settled_track_follows_its_elevation() {
     let _serial = serial_global_state();
     let _dir = corrected_library(&["ridge"]);

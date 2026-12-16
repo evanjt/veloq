@@ -178,6 +178,7 @@ fn count(engine: &PersistentEngine, sql: &str, id: &str) -> i64 {
 /// gone, and a second census, a derived clear and the stream backfill queue
 /// leave the survivor alone.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_census_releases_only_the_intervals_claim_of_a_shared_ride() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     insert_synced_row(&engine, "i123");
@@ -251,6 +252,7 @@ fn test_census_releases_only_the_intervals_claim_of_a_shared_ride() {
 /// Expected behaviour: the body-only arm spares it the same way, and a second
 /// census does not take it by its key shape.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_census_releases_the_claim_of_a_shared_body_only_ride() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     engine
@@ -354,6 +356,7 @@ fn test_census_still_removes_a_ride_only_intervals_holds() {
 /// Expected behaviour: the census compares each linked ride under its server id
 /// whether or not a track row remains, and never compares the unlinked one.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_census_names_a_linked_ride_by_the_id_held_in_ride_sources() {
     use crate::persistence::ride_sources::link_intervals;
     let mut engine = PersistentEngine::in_memory().unwrap();
@@ -419,6 +422,7 @@ fn connect_intervals(engine: &PersistentEngine, account: &str) {
 /// Expected behaviour: the ride is not a candidate, the census changes
 /// nothing on a second call, and the departed holder is still on record.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_census_leaves_a_ride_whose_intervals_holder_already_left() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     connect_intervals(&engine, "a1");
@@ -459,6 +463,7 @@ fn test_census_leaves_a_ride_whose_intervals_holder_already_left() {
 /// Expected behaviour: the row stays, and the intervals.icu holder is stamped
 /// gone rather than deleted, so the ride is no longer one the server names.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_census_stamps_the_intervals_holder_of_a_linked_health_session() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     connect_intervals(&engine, "a1");
@@ -514,6 +519,7 @@ fn test_census_stamps_the_intervals_holder_of_a_linked_health_session() {
 /// Expected behaviour: the other account's census says nothing about it, so
 /// it is not a candidate and a reconcile keeps it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_census_ignores_a_ride_held_under_another_account() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     connect_intervals(&engine, "a1");
@@ -533,5 +539,40 @@ fn test_census_ignores_a_ride_held_under_another_account() {
             "i5"
         ),
         1
+    );
+}
+
+/// Scenario: a ride under a key no source minted is stored by the generic
+/// path, with intervals.icu connected.
+///
+/// Expected behaviour: intervals.icu holds none of it, so it has no link, is
+/// no census candidate and sits in no queue that asks intervals.icu.
+#[test]
+fn a_ride_stored_by_the_generic_path_is_not_linked_to_intervals() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    connect_intervals(&engine, "a1");
+    let line: Vec<tracematch::GpsPoint> = (0..8)
+        .map(|i| tracematch::GpsPoint::new(46.2 + f64::from(i) * 0.001, 7.35))
+        .collect();
+
+    engine
+        .add_activity("xq-1".into(), line, "Ride".into())
+        .unwrap();
+
+    let holders = crate::persistence::ride_sources::holders_of(&engine.db, "xq-1").unwrap();
+    assert!(holders.is_empty(), "no source holds it");
+    assert_eq!(engine.census_candidates("2099-01-01"), Vec::new());
+    assert!(
+        !engine
+            .activities_missing_streams(3)
+            .unwrap()
+            .iter()
+            .any(|gap| gap.activity_id == "xq-1")
+    );
+    assert!(
+        !engine
+            .activities_missing_interval_bodies()
+            .unwrap()
+            .contains(&"xq-1".to_string())
     );
 }

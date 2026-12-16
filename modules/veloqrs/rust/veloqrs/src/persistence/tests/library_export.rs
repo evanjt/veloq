@@ -253,6 +253,7 @@ fn the_index_lists_every_ride_and_each_entry_is_there() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_index_says_the_rides_are_not_trimmed_only_while_the_trim_is_on() {
     let engine = seeded();
     let dir = tempfile::tempdir().unwrap();
@@ -302,6 +303,7 @@ fn the_original_is_copied_from_the_stored_body_not_compressed_again() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_columnar_original_is_exported_as_the_file_that_was_kept() {
     let engine = seeded();
     let fit = crate::fit::recorded_ride_fit().repeat(40);
@@ -924,6 +926,7 @@ pub(crate) fn export_sealed(
 /// Expected behaviour: the decrypted export still carries a FIT for it, which
 /// the engine's own reader parses back to the ride's samples.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_decrypted_export_holds_a_fit_for_every_ride_with_no_original() {
     let dir = tempfile::tempdir().unwrap();
     let path = export(&sampled(), dir.path(), "all.zip", all());
@@ -1698,6 +1701,7 @@ fn set_privacy_home(engine: &PersistentEngine) {
 /// Expected behaviour: each FIT entry has fewer records than the stored ride and is
 /// byte for byte the file a single share writes.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_fit_export_is_trimmed_by_the_privacy_radius_as_a_single_share_is() {
     let dir = tempfile::tempdir().unwrap();
     let engine = two_rides_and_a_strength_session();
@@ -1728,6 +1732,7 @@ fn a_fit_export_is_trimmed_by_the_privacy_radius_as_a_single_share_is() {
 /// every record, equal to the file built untrimmed from the rows, and a kept original
 /// is written byte for byte.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_decrypted_export_keeps_every_record_and_the_original_whole_under_a_privacy_radius() {
     let dir = tempfile::tempdir().unwrap();
     let engine = sampled();

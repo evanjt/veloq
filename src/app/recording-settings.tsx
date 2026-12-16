@@ -28,6 +28,8 @@ import {
   formatAutoPauseDelay,
   latestSportInMode,
   MAX_DATA_FIELDS,
+  restClock,
+  restOptions,
   UploadPermissionNotice,
   useRecordingPreferences,
   type GpsAccuracyMode,
@@ -70,6 +72,9 @@ const SPORT_THRESHOLDS: {
 /** The engine builds a strength upload's description from this row, and leaves the summary out only for "0". */
 const STRENGTH_SUMMARY_KEY = 'veloq-strength-summary';
 
+/** The rest between sets, in seconds, a new workout takes; zero is none. */
+const STRENGTH_SET_REST_KEY = 'veloq-strength-set-rest';
+
 function RecordingSettingsScreenContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -93,11 +98,15 @@ function RecordingSettingsScreenContent() {
   const hasEquipment =
     !!equipment && equipment.bars.length + equipment.plates.length + equipment.fixed.length > 0;
   const [strengthSummary, setStrengthSummary] = useState(true);
+  const [setRest, setSetRest] = useState(0);
 
   useEffect(() => {
     let live = true;
     void getSetting(STRENGTH_SUMMARY_KEY).then((stored) => {
       if (live) setStrengthSummary(stored !== '0');
+    });
+    void getSetting(STRENGTH_SET_REST_KEY).then((stored) => {
+      if (live) setSetRest(Number(stored) || 0);
     });
     return () => {
       live = false;
@@ -136,6 +145,17 @@ function RecordingSettingsScreenContent() {
       () => setStrengthSummary(!value)
     );
   }, []);
+
+  const handleSelectSetRest = useCallback(
+    (secs: number) => {
+      void showWhileStoring(
+        () => setSetRest(secs),
+        () => setSetting(STRENGTH_SET_REST_KEY, String(secs)),
+        () => setSetRest(setRest)
+      );
+    },
+    [setRest]
+  );
 
   const formatAccuracy = useCallback(
     (metres: number) => formatElevation(metres, isMetric),
@@ -337,6 +357,21 @@ function RecordingSettingsScreenContent() {
             subtitle={t(hasEquipment ? 'strength.equipment.on' : 'strength.equipment.off')}
             onPress={() => navigateTo('/strength-equipment')}
           />
+          <RowDivider inset="none" />
+          <Text style={[styles.rowLabel, { color: textPrimary }]}>
+            {t('strength.restBetweenSets')}
+          </Text>
+          <View style={[styles.gpsModeRow, styles.setRestRow]}>
+            {restOptions(setRest).map((secs) => (
+              <ToggleButton
+                key={secs}
+                testID={`settings-set-rest-${secs}`}
+                label={secs === 0 ? t('strength.recorder.restOff') : restClock(secs)}
+                selected={setRest === secs}
+                onPress={() => handleSelectSetRest(secs)}
+              />
+            ))}
+          </View>
         </SettingsCard>
 
         {canUpload ? (
@@ -392,6 +427,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   gpsModeChip: { flex: 1 },
+  setRestRow: { flexWrap: 'wrap' },
   thresholdTitle: { marginTop: spacing.md },
 });
 

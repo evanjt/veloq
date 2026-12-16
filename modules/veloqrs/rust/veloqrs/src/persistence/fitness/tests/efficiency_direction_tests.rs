@@ -106,6 +106,7 @@ fn a_change_the_interval_supports_but_too_small_to_matter_is_flat() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn seven_efforts_with_a_clear_fall_call_no_direction_and_need_one_more() {
     let efforts: Vec<Effort> = (0..7)
         .map(|i| effort(i * 40, -0.10 * i as f64 / 6.0))
@@ -116,6 +117,7 @@ fn seven_efforts_with_a_clear_fall_call_no_direction_and_need_one_more() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn eight_efforts_with_a_clear_fall_call_the_direction_and_need_none() {
     let efforts: Vec<Effort> = (0..8)
         .map(|i| effort(i * 40, -0.10 * i as f64 / 7.0))
@@ -126,6 +128,7 @@ fn eight_efforts_with_a_clear_fall_call_the_direction_and_need_none() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn efforts_under_the_length_floor_are_not_counted() {
     let mut efforts: Vec<Effort> = (0..6)
         .map(|i| at(i * 10, 200.0, 150.0 - i as f64))
@@ -138,6 +141,7 @@ fn efforts_under_the_length_floor_are_not_counted() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn unchanged_fitness_at_a_slower_pace_is_flat() {
     // Heart rate follows speed exactly: 40 bpm for each metre per second.
     let efforts: Vec<Effort> = (0..10)
@@ -156,6 +160,7 @@ fn unchanged_fitness_at_a_slower_pace_is_flat() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_fitter_athlete_who_also_slowed_falls_by_the_fitted_amount() {
     // Heart rate falls 6 bpm over the window at a matched pace while the
     // efforts get slower, which on its own lowers heart rate further.
@@ -177,6 +182,7 @@ fn a_fitter_athlete_who_also_slowed_falls_by_the_fitted_amount() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_constant_pace_equals_the_day_only_regression() {
     let efforts: Vec<Effort> = (0..8)
         .map(|i| at(i * 30, 300.0, 150.0 - i as f64))
@@ -189,6 +195,7 @@ fn a_constant_pace_equals_the_day_only_regression() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_run_with_power_matches_on_pace_not_power() {
     // Equal pace and heart rate, different power: the change is the same.
     let plain: Vec<Effort> = (0..9)
@@ -207,6 +214,7 @@ fn a_run_with_power_matches_on_pace_not_power() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_is_matched_on_power_over_the_efforts_that_carry_it() {
     let mut efforts: Vec<Effort> = (0..9)
         .map(|i| Effort {

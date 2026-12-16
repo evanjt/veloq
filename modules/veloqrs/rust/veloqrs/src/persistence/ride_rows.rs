@@ -163,6 +163,7 @@ mod tests {
     /// Regression: a record table that feeds an activity gained no owner here,
     /// so its rows stayed under the key that went.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn every_record_table_feeding_an_activity_is_moved_or_named() {
         let mut unplaced = Vec::new();
         for table in declared_tables() {

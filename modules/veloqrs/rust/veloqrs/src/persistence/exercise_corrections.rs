@@ -576,6 +576,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_set_the_session_lacks_refuses_the_whole_call() {
         let (_dir, engine) = engine();
         watch_session(&engine, "a", NOW - DAY);
@@ -682,6 +683,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn reading_the_file_again_keeps_the_time_the_athlete_corrected_it() {
         let (_dir, engine) = engine();
         watch_session(&engine, "a", NOW - DAY);

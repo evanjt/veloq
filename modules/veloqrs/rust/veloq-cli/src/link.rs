@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use veloq_link::client::{Connection, Error, Hello, local_address};
+use veloq_link::client::{Connection, Error, Hello, offered_addresses};
 use veloq_link::driver::Connector;
 use veloq_link::endpoints::Endpoints;
 use veloq_link::stun::Stun;
@@ -75,7 +75,7 @@ impl Reach {
             .or_else(|_| std::env::var("COMPUTERNAME"))
             .unwrap_or_else(|_| "a computer".into());
         let settings = Settings {
-            bind: local_address(),
+            addresses: offered_addresses,
             stun: Stun::resolve_named(endpoints.stun_server(), false),
             wait: ASK_WAIT,
             name: format!("veloq on {host}"),

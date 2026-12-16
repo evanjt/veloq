@@ -812,6 +812,8 @@ export const streamBackfill = {
 export const settings = {
   getEquipmentSetup: jest.fn(() => ({ bars: [], plates: [], fixed: [] })),
   replaceEquipmentSetup: jest.fn(),
+  equipmentSetupJson: jest.fn(),
+  parseEquipmentSetupJson: jest.fn(),
   setNameTranslations: jest.fn(),
   setAthleteProfile: jest.fn(),
   getAthleteProfile: jest.fn(),
@@ -927,11 +929,15 @@ export const recordings = {
 
 export const strength = {
   getExerciseSets: jest.fn(),
+  sessionJson: jest.fn(),
+  sessionCsv: jest.fn(),
   correctExerciseSets: jest.fn(),
   revertExerciseCorrections: jest.fn(),
   getExerciseDetailData: jest.fn(),
   getExercisePickerData: jest.fn(),
   getStrengthStartData: jest.fn(),
+  strengthWorkoutFit: jest.fn(),
+  strengthWorkoutJson: jest.fn(),
   recoverStrengthWorkout: jest.fn(),
   getLiveStrengthSession: jest.fn(),
   getLiveFocusState: jest.fn(),

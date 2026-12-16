@@ -10,7 +10,7 @@
 import type { ParseKeys } from 'i18next';
 
 import type { AthleteProfile, FfiThresholdSource } from './schema';
-import { SOURCE_KEYS, type ListedSource } from './thresholdSettings';
+import { SOURCE_KEYS, type ListedSource } from './figureSources';
 
 /** A settings section the page lists on the left. */
 export type SettingsRow = { screen: string; title: ParseKeys };
@@ -35,6 +35,9 @@ export const DETECTION_SCREEN = 'detection-settings';
 
 /** The screen whose table sets each sport's thresholds and shows the zones. */
 export const THRESHOLDS_SCREEN = 'thresholds-settings';
+
+/** The screen whose pane edits the athlete's bars, plates and fixed weights. */
+export const EQUIPMENT_SCREEN = 'strength-equipment';
 
 /** The screen whose pane sets how the page reaches the phone: directly on this network, or only so. */
 export const LINK_SCREEN = 'link-settings';
@@ -181,6 +184,7 @@ export function matchCounts(rows: readonly SettingRow[]): Record<string, number>
 export const SETTINGS_SECTIONS: readonly [SettingsRow, ...SettingsRow[]] = [
   { screen: THIS_BROWSER_SCREEN, title: 'connectPage.settings.rows.thisBrowser' },
   { screen: THRESHOLDS_SCREEN, title: 'connectPage.settings.rows.thresholds' },
+  { screen: EQUIPMENT_SCREEN, title: 'strength.equipment.title' },
   { screen: DISPLAY_SCREEN, title: 'connectPage.settings.rows.display' },
   { screen: 'map-settings', title: 'connectPage.settings.rows.maps' },
   { screen: 'summary-card-settings', title: 'connectPage.settings.rows.summaryCard' },
@@ -229,6 +233,7 @@ function noteOf(screen: string): ParseKeys | null {
   if (
     screen === DETECTION_SCREEN ||
     screen === THRESHOLDS_SCREEN ||
+    screen === EQUIPMENT_SCREEN ||
     screen === LINK_SCREEN ||
     screen === THIS_BROWSER_SCREEN
   ) {
@@ -458,6 +463,7 @@ export const readsScreen = (screen: string) =>
   isPreferenceScreen(screen) ||
   screen === DETECTION_SCREEN ||
   screen === THRESHOLDS_SCREEN ||
+  screen === EQUIPMENT_SCREEN ||
   screen === LINK_SCREEN ||
   screen === THIS_BROWSER_SCREEN ||
   STATUS_SCREENS.has(screen);

@@ -911,7 +911,10 @@
     "saveToDevice": "Auf dem Gerät speichern",
     "shareFailedTitle": "Nicht geteilt",
     "shareFailed": "Das Teilen-Menü konnte nicht geöffnet werden. Versuche es erneut.",
-    "shareUnavailable": "Dieses Gerät kann keine Dateien teilen."
+    "shareUnavailable": "Dieses Gerät kann keine Dateien teilen.",
+    "json": "JSON exportiere",
+    "csv": "CSV exportiere",
+    "strengthError": "D Chrafteinheit exportiere hät nöd klappet."
   },
   "feed": {
     "remote": {
@@ -4149,6 +4152,11 @@
         "palette": "Istellig: {{name}} ({{place}})",
         "on": "Aa",
         "off": "Ab"
+      },
+      "equipment": {
+        "importFile": "Aus Datei importieren",
+        "invalidCount": "Gib die Anzahl als ganze Zahl ein.",
+        "leaveUnsaved": "Seite verlassen, ohne die Änderungen an der Ausrüstung zu speichern?"
       }
     },
     "compare": {
@@ -4581,7 +4589,10 @@
       "exerciseCount_other": "{{count}} Üebige",
       "setCount_one": "{{count}} Satz",
       "setCount_other": "{{count}} Sätz",
-      "bodyHint": "Wähl en Muskel uf de Figur"
+      "bodyHint": "Wähl en Muskel uf de Figur",
+      "downloadFit": "FIT abelade",
+      "downloadJson": "JSON abelade",
+      "import": "Importieren"
     },
     "live": {
       "heading": "Live-Iiheit",
@@ -4630,7 +4641,40 @@
       "stored": "Gspeicheret",
       "alreadyStored": "Scho i dr Bibliothek",
       "failedCount": "Fehlgschlage",
-      "refusedType": "Nur .zip-, .gz-, .fit-, .gpx- und .tcx-Dateien können importiert werden."
+      "refusedType": "Nur .zip-, .gz-, .fit-, .gpx- und .tcx-Dateien können importiert werden.",
+      "strengthApart": "Eine Kraftdatei wird einzeln importiert. Wähle sie allein aus.",
+      "strength": {
+        "title": "Krafteinheit",
+        "as": "Importieren als",
+        "asWorkout": "Gespeichertes Workout",
+        "asFinished": "Absolvierte Einheit",
+        "workoutDetail": "Ein Workout als Vorlage. Nichts wird hochgeladen.",
+        "uploads": "Sie wird zu intervals.icu hochgeladen.",
+        "keptNoSource": "Sie bleibt auf dem Telefon: Es gibt kein Ziel zum Hochladen.",
+        "keptNoScope": "Sie bleibt auf dem Telefon: Veloq darf nicht hochladen.",
+        "keptAutoOff": "Sie bleibt auf dem Telefon: Automatisches Hochladen ist aus.",
+        "start": "Start",
+        "minutes": "Dauer in Minuten",
+        "saved": "Als Workout gespeichert.",
+        "imported": "Als absolvierte Einheit importiert.",
+        "open": "Öffnen",
+        "close": "Schliessen",
+        "alreadyHeld": "Die Bibliothek enthält diese Einheit bereits.",
+        "missingStart": "Gib den Start der Einheit an.",
+        "missingLength": "Gib die Dauer der Einheit an.",
+        "futureStart": "Der Start liegt in der Zukunft.",
+        "tooLarge": "Eine Kraftdatei darf höchstens 128 KB gross sein.",
+        "unreadable": "Die Datei konnte nicht gelesen werden.",
+        "unknownFormat": "Dieses Format liest das Telefon nicht.",
+        "newerVersion": "Die Datei stammt aus einer neueren Version von Veloq. Aktualisiere Veloq auf dem Telefon.",
+        "missingColumn": "In Zeile {{row}} fehlt {{column}}.",
+        "outOfRange": "Zeile {{row}}: {{column}} liegt ausserhalb des Bereichs.",
+        "unknownExercise": "Zeile {{row}} nennt eine unbekannte Übung.",
+        "noSets": "Die Datei enthält keine Sätze.",
+        "unmatched": "Keine Übung passt zu „{{name}}“. Importiere die Datei auf dem Telefon, um eine zu wählen.",
+        "multiWeek": "Ein Programm über mehrere Wochen kann nicht als ein Workout importiert werden.",
+        "planNotDone": "Ein Plan enthält nichts Absolviertes und ist daher keine absolvierte Einheit."
+      }
     },
     "export": {
       "title": "Bibliothek exportieren",

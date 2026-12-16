@@ -20,7 +20,12 @@ import {
   sendSize,
   type DroppedEntry,
 } from '../../../web/connect/importFiles';
-import { EMPTY_QUEUE, importQueue, setImportQueue } from '../../../web/connect/importQueue';
+import {
+  EMPTY_QUEUE,
+  importQueue,
+  queueFiles,
+  setImportQueue,
+} from '../../../web/connect/importQueue';
 import { carriesFiles, dragCounts, takePageDrop } from '../../../web/connect/shell/PageDrop';
 import { createWithKit as create } from '../__shared__/connectKit';
 
@@ -369,5 +374,41 @@ describe('the import pane with a folder', () => {
       upload: { name: 'a.fit', size: 1, done: 1, phase: 'finished', job: null, error: null },
     });
     expect(root.root.findAllByProps({ id: 'import-cancel' })).toHaveLength(0);
+  });
+});
+
+describe('a strength document in the queue', () => {
+  const entry = (name: string) => ({ path: name, file: named(name) });
+
+  it('takes a CSV or JSON file alone', () => {
+    for (const name of ['monday.csv', 'monday.json']) {
+      setImportQueue(EMPTY_QUEUE);
+      queueFiles([entry(name)]);
+      expect(importQueue()).toMatchObject({ document: { path: name }, apart: false, entries: [] });
+    }
+  });
+
+  it('turns it away beside a recording, and keeps the recording', () => {
+    queueFiles([entry('monday.csv'), entry('a.fit')]);
+    expect(importQueue()).toMatchObject({ document: null, apart: true });
+    expect(importQueue().entries.map((queued) => queued.path)).toEqual(['a.fit']);
+  });
+
+  it('says in words to import it on its own', async () => {
+    queueFiles([entry('monday.csv'), entry('a.fit')]);
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(
+        <ImportPane
+          upload={null}
+          notice={null}
+          importArchive={jest.fn()}
+          stopImport={jest.fn()}
+          confirmImport={jest.fn()}
+          takesStrength
+        />
+      );
+    });
+    expect(JSON.stringify(root.toJSON())).toContain('connectPage.import.strengthApart');
   });
 });

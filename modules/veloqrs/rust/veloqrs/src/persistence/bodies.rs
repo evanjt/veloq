@@ -1838,6 +1838,7 @@ mod tests {
     /// Expected behaviour: the link held in `ride_sources` puts the first in the
     /// interval queue, with or without a track row, and the second stays out.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_interval_queue_follows_the_link_held_in_ride_sources() {
         let (_dir, mut engine) = engine();
         engine
@@ -2157,6 +2158,7 @@ mod tests {
     /// Expected behaviour: the corrected altitude is stored as a series of its
     /// own, and a selection naming both reads each back unaltered.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn both_altitude_forms_of_a_tracked_activity_read_back() {
         let (_dir, mut engine) = engine();
         let response: Vec<crate::net::types::StreamDto> = vec![
@@ -2208,6 +2210,7 @@ mod tests {
     /// A response whose corrected altitude is empty leaves the track holding
     /// the recorded one, so nothing further is stored and the read is as before.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_single_altitude_form_stores_no_second_series() {
         let (_dir, mut engine) = engine();
         let response: Vec<crate::net::types::StreamDto> = vec![

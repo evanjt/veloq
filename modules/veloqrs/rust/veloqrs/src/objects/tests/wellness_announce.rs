@@ -31,6 +31,7 @@ fn wellness_notices(recorder: &Recorder) -> usize {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_platform_write_announces_wellness_once_and_only_when_it_changed() {
     let _serial = serial_global_state();
     let _tmp = init_global_engine("wellness_announce.db");

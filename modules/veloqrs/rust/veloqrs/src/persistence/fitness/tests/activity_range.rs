@@ -152,6 +152,7 @@ fn key_of_nothing() -> String {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_with_no_power_stream_gives_no_power_figure() {
     let (_dir, engine, key) = stored(false);
     let half = range(&engine, &key, 60, 119).expect("figures");

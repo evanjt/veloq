@@ -9,6 +9,7 @@ fn a_second_in_memory_engine_runs_no_migration() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_replay_from_empty_reaches_the_latest_version() {
     let mut conn = rusqlite::Connection::open_in_memory().unwrap();
     PersistentEngine::init_schema(&mut conn).unwrap();

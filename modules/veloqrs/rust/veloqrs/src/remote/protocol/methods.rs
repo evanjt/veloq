@@ -820,6 +820,24 @@ const READS: &[Method] = &[
         run: Run::Read(strength_workout),
     },
     Method {
+        name: "strength.equipment",
+        doc: "The bars, plates and fixed-weight pieces the athlete owns, in their weight unit, or none when no setup is stored.",
+        params: "FfiLinkNoAsk",
+        result: "FfiLinkEquipmentAnswer",
+        read: Some(Reading::held(&[Domain::Strength, Domain::Settings])),
+        scope: Scope::Read,
+        run: Run::Read(strength_equipment),
+    },
+    Method {
+        name: "strength.readSession",
+        doc: "What a strength session document, JSON or CSV, holds, and whether a finished session made from it would be uploaded or kept on the phone. Nothing is stored. A document over 128 KiB is refused.",
+        params: "FfiLinkStrengthDocumentAsk",
+        result: "FfiLinkStrengthRead",
+        read: Some(Reading::LIVE),
+        scope: Scope::Import,
+        run: Run::Read(strength_read_session),
+    },
+    Method {
         name: "strength.live",
         doc: "The strength session being recorded and what the focus view shows of it, both none when no session is live.",
         params: "FfiLinkNoAsk",
@@ -933,6 +951,17 @@ const READS: &[Method] = &[
         ),
         scope: Scope::Read,
         run: Run::Read(export_strength_csv),
+    },
+    Method {
+        name: "export.strengthWorkout",
+        doc: "One saved strength workout as a file and its name, as a JSON workout template or a FIT workout file, as `form` asks.",
+        params: "FfiLinkWorkoutFileAsk",
+        result: "FfiLinkWorkoutFile",
+        read: Some(
+            Reading::held(&[Domain::Strength, Domain::Settings]).item(Domain::Strength, "id"),
+        ),
+        scope: Scope::Read,
+        run: Run::Read(export_strength_workout),
     },
     Method {
         name: "export.routeGpx",

@@ -365,6 +365,7 @@ fn engine_with_uploaded_twin(
     engine
         .add_activity("i9".to_string(), synced_track, "Ride".into())
         .expect("store the server's copy");
+    crate::fixture_support::hold_synced_rows_for_intervals(&conn(dir));
     assert_eq!(engine.intervals_id(&provisional), None, "still provisional");
 
     let polyline = track(0.0)[10..=40].to_vec();

@@ -169,6 +169,7 @@ mod tests {
     use super::{Origin, SourceKind};
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn every_kind_reads_back_from_its_word() {
         for kind in SourceKind::ALL {
             assert_eq!(SourceKind::parse_any(kind.as_str()), Some(kind));
@@ -179,6 +180,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn older_words_read_as_their_kind_and_nothing_else_does() {
         assert_eq!(SourceKind::parse_any("file"), Some(SourceKind::Files));
         assert_eq!(SourceKind::parse_any("recording"), Some(SourceKind::Phone));

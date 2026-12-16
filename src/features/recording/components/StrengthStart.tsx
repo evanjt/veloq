@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { ScrollView, StyleSheet, View, type ViewInstance } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { ExtendedBodyPart } from 'react-native-body-highlighter';
@@ -8,18 +8,26 @@ import {
   strength,
   type StrengthStart as StrengthStartKind,
   type FfiStrengthStartGroup,
+  type FfiStrengthStartData,
 } from 'veloqrs';
 
 import { useAthlete, useTheme } from '@/shared/app';
 import { StrengthCardBodies } from '@/features/strength';
 import { BODY_BOX } from '@/features/strength/light';
+import { engineErrorTag } from '@/shared/native/engineError';
+import { shareFile, shareFileBytes } from '@/shared/native/shareFile';
 import { Button } from '@/shared/ui/Button';
 import { Card } from '@/shared/ui/Card';
+import { MenuPopup } from '@/shared/ui/ContextMenu';
+import { inform } from '@/shared/ui/dialog';
+import { Icon } from '@/shared/ui/Icon';
+import { IconButton } from '@/shared/ui/IconButton';
 import { Row } from '@/shared/ui/Row';
 import { RowGroup } from '@/shared/ui/RowGroup';
 import { SectionTitle } from '@/shared/ui/SectionTitle';
+import { informShareFailed } from '@/shared/ui/shareFailure';
 import { useBottomClearance } from '@/shared/ui/tabBarClearance';
-import { colors, darkColors, sizes, spacing, typography } from '@/theme';
+import { colors, darkColors, iconSize, sizes, spacing, typography } from '@/theme';
 
 /** The front and back figures share one square thumbnail, so a row is 72 dp with its padding. */
 const THUMBNAIL = sizes.iconTileLg;
@@ -111,6 +119,81 @@ function GroupCard({
         <Text style={[styles.caption, { color: palette.textSecondary }]}>{caption}</Text>
       </View>
     </Row>
+  );
+}
+
+/** The saved workout row's menu, sharing the file the engine writes for it. */
+function WorkoutShare({
+  workout,
+  index,
+}: {
+  workout: FfiStrengthStartData['workouts'][number];
+  index: number;
+}) {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<ViewInstance>(null);
+  const title = t('strength.recorder.shareWorkout', { name: workout.name });
+
+  const share = async (kind: 'fit' | 'json') => {
+    try {
+      if (kind === 'fit') {
+        const file = strength.strengthWorkoutFit(workout.id);
+        if (file) await shareFileBytes({ bytes: file.bytes, name: file.filename, kind, anchor });
+      } else {
+        const file = strength.strengthWorkoutJson(workout.id);
+        if (file) await shareFile({ content: file.content, name: file.filename, kind, anchor });
+      }
+    } catch (error) {
+      if (engineErrorTag(error)) {
+        inform({
+          title: t('export.shareFailedTitle'),
+          message: t('strength.recorder.shareRefused'),
+        });
+      } else {
+        informShareFailed(error, t);
+      }
+    }
+  };
+
+  return (
+    <View ref={anchor} collapsable={false}>
+      <MenuPopup
+        title={title}
+        visible={open}
+        closeOnSelect
+        onDismiss={() => setOpen(false)}
+        entries={[
+          {
+            key: 'fit',
+            label: t('strength.recorder.shareWorkoutFit'),
+            testID: 'strength-start-workout-share-fit',
+            onPress: () => void share('fit'),
+          },
+          {
+            key: 'json',
+            label: t('strength.recorder.shareWorkoutJson'),
+            testID: 'strength-start-workout-share-json',
+            onPress: () => void share('json'),
+          },
+        ]}
+      >
+        <IconButton
+          testID={`strength-start-workout-share-${index}`}
+          accessibilityLabel={title}
+          compact
+          variant="ghost"
+          onPress={() => setOpen(true)}
+        >
+          <Icon
+            name="dots-vertical"
+            size={iconSize.md}
+            color={isDark ? darkColors.textSecondary : colors.textSecondary}
+          />
+        </IconButton>
+      </MenuPopup>
+    </View>
   );
 }
 
@@ -209,6 +292,7 @@ export function StrengthStart({ start, refused, plan, onLogPast }: StrengthStart
                   behaviour="act"
                   accessibilityLabel={t('strength.recorder.startFrom', { name: workout.name })}
                   onPress={() => start({ kind: 'Workout', id: workout.id })}
+                  accessory={<WorkoutShare workout={workout} index={index} />}
                 >
                   <View style={styles.cardText}>
                     <Text style={[styles.names, { color: palette.textPrimary }]}>

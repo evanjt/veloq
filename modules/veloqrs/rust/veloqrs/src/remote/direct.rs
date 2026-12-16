@@ -1,6 +1,6 @@
 //! The listener a linked client connects to with no offer.
 //!
-//! One UDP socket, bound to the phone's own address, answers connectivity
+//! One UDP socket, bound to one of the phone's own addresses, answers connectivity
 //! checks as an ICE-lite agent under credentials both ends derive from the
 //! pairing secret. A check names the link it is for in its username fragment,
 //! so the fragment selects the link, and the link's pinned certificate is the
@@ -106,20 +106,23 @@ struct Queued {
 }
 
 impl Transport for Queued {
-    fn local(&self) -> Option<SocketAddr> {
-        Some(self.local)
+    fn local(&self) -> SocketAddr {
+        self.local
     }
 
-    fn send(&self, contents: &[u8], to: SocketAddr) {
+    fn send(&self, contents: &[u8], _from: SocketAddr, to: SocketAddr) {
         let _ = self.socket.send_to(contents, to);
     }
 
-    fn receive(&self, buf: &mut Vec<u8>, wait: Duration) -> Received {
+    fn receive(&mut self, buf: &mut Vec<u8>, wait: Duration) -> Received {
         match self.packets.recv_timeout(wait) {
             Ok((datagram, source)) => {
                 buf.clear();
                 buf.extend_from_slice(&datagram);
-                Received::Packet(buf.len(), source)
+                Received::Packet {
+                    source,
+                    local: self.local,
+                }
             }
             Err(RecvTimeoutError::Timeout) => Received::Idle,
             Err(RecvTimeoutError::Disconnected) => Received::Ended,
@@ -297,15 +300,19 @@ pub struct Listener {
 
 impl Listener {
     /// Bind a socket to `ip` on [`DIRECT_PORT`], or the next free port, and
-    /// listen on it. `setup` is how long a connection may take to be admitted.
+    /// listen on it. A listener `beside` one already open tries that one's port
+    /// first, since the phone announces one port for all its addresses. `setup`
+    /// is how long a connection may take to be admitted.
     pub fn open(
         ip: IpAddr,
+        beside: Option<u16>,
         cert: DtlsCert,
         gate: Arc<dyn Gate>,
         links: Arc<dyn DirectLinks>,
         setup: Duration,
     ) -> std::io::Result<Self> {
-        Self::open_on_ports(ip, scanned_ports(), cert, gate, links, setup)
+        let ports = beside.into_iter().chain(scanned_ports());
+        Self::open_on_ports(ip, ports, cert, gate, links, setup)
     }
 
     /// Bind a socket to `ip` on the first of `ports` that is free, and listen

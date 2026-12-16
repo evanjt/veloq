@@ -8,6 +8,15 @@ The package is the Rust link library (`modules/veloqrs/rust/veloq-link`) compile
 module, so pairing, the protocol, the local scan and transfers that outlast the phone
 leaving the front are the same code the command line and the engine's tests use.
 
+## Install
+
+The package is not published yet, so build the wheel from this directory and install the
+file it writes:
+
+    pip install maturin
+    maturin build --release --out dist
+    pip install dist/veloq_link-*.whl
+
 ```python
 import asyncio
 import veloq_link
@@ -26,6 +35,25 @@ async def main():
 
 asyncio.run(main())
 ```
+
+## Examples
+
+`examples/` holds five scripts. Each is a whole program that runs on its own, and names
+its dependencies and the rights it asks at the top. Run them from this directory, or
+give the path to them from anywhere:
+
+| Script | What it does | Rights | Command |
+|--------|--------------|--------|---------|
+| `connect_and_list.py` | Pairs, then lists the newest activities | `read` | `python3 examples/connect_and_list.py --count 10` |
+| `training_summary.py` | Prints the fitness screen's figures for this week, this month, three and six months | `read` | `python3 examples/training_summary.py` |
+| `dashboard.py` | A small terminal view: newest activities, this week, hours a week by sport | `read` | `python3 examples/dashboard.py` |
+| `import_folder.py` | Imports a folder of rides, or a zip of them | `read`, `import` | `python3 examples/import_folder.py ~/rides` |
+| `export_library.py` | Writes a span of the library to a zip of FIT files | `read` | `python3 examples/export_library.py library.zip --since 1700000000` |
+
+Every example shows the phone's figures and computes none of them. The first run of any
+of them pairs and prints a QR code to scan in Veloq, Linked devices. `connect_and_list.py
+--code` prints a typed code instead. Later runs reconnect from the kept pairing and show
+nothing.
 
 ## Staying connected
 
@@ -79,7 +107,8 @@ Every call releases the interpreter while it waits on the phone.
 
 `src/veloq_link/methods.json` is a copy of `web/connect/methods.json`, refreshed by
 `node scripts/regenerate-link-files.mjs`. The engine test pairs, reads, imports and
-exports against the engine itself: build it with
+exports against the engine itself, and runs each script in `examples/` as its own
+process against it: build it with
 `cargo build -p veloqrs --example link_test_engine` in `modules/veloqrs/rust` and set
 `VELOQ_TEST_ENGINE` to the binary. Without it that test is skipped; CI sets
 `VELOQ_REQUIRE_ENGINE=1`, which fails it instead.

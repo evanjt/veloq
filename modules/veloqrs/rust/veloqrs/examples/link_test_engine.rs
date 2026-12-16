@@ -34,8 +34,8 @@ use veloqrs::remote::service::{
     set_in_front,
 };
 
-fn loopback() -> Result<IpAddr, String> {
-    Ok(IpAddr::from([127, 0, 0, 1]))
+fn loopback() -> Result<Vec<IpAddr>, String> {
+    Ok(vec![IpAddr::from([127, 0, 0, 1])])
 }
 
 /// The port the listener asks for first. The listener binds it, or the next

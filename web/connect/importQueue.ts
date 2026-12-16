@@ -1,39 +1,62 @@
 // The files waiting in the import centre before Start: one queue for the page, which the import
 // pane and a drop anywhere on the page both add to, so files dropped on another page are waiting
 // when the import section opens. Adding keeps only the names the phone reads and remembers which
-// names were turned away, for the pane to say so. Pure functions over a small store, so a test
+// names were turned away, for the pane to say so. A strength session document is held apart, alone:
+// one that arrives with anything else is left out, and the queue says it wants it on its own. Pure functions over a small store, so a test
 // drives it without a browser.
 
 import { useSyncExternalStore } from 'react';
 
-import { isReadableName, type DroppedEntry } from './importFiles';
+import { isReadableName, isStrengthName, type DroppedEntry } from './importFiles';
 
 export type ImportQueue = {
   entries: readonly DroppedEntry[];
   /** The names the last addition held that the phone does not read. */
   refused: readonly string[];
+  /** The one strength document waiting, while nothing else is queued. */
+  document: DroppedEntry | null;
+  /** A strength document was left out for arriving with other files. */
+  apart: boolean;
 };
 
-export const EMPTY_QUEUE: ImportQueue = { entries: [], refused: [] };
+export const EMPTY_QUEUE: ImportQueue = {
+  entries: [],
+  refused: [],
+  document: null,
+  apart: false,
+};
 
 const sameEntry = (a: DroppedEntry, b: DroppedEntry) =>
   a.path === b.path && a.file.size === b.file.size;
 
-/** `queue` with the readable `dropped` added after it, a file already queued added once. */
+/**
+ * `queue` with the readable `dropped` added after it, a file already queued added once. A strength
+ * document is a loose file; a `.json` or `.csv` inside a folder is one of the folder's other files.
+ */
 function queueAdded(queue: ImportQueue, dropped: readonly DroppedEntry[]): ImportQueue {
   const entries = [...queue.entries];
   const refused: string[] = [];
+  const documents: DroppedEntry[] = [];
   for (const entry of dropped) {
-    if (!isReadableName(entry.file.name)) refused.push(entry.file.name);
+    if (isStrengthName(entry.file.name) && !entry.path.includes('/')) documents.push(entry);
+    else if (!isReadableName(entry.file.name)) refused.push(entry.file.name);
     else if (!entries.some((held) => sameEntry(held, entry))) entries.push(entry);
   }
-  return { entries, refused };
+  const [first] = documents;
+  if (first) {
+    const alone = documents.length === 1 && entries.length === 0 && refused.length === 0;
+    return { entries, refused, document: alone ? first : null, apart: !alone };
+  }
+  const crowded = queue.document !== null && entries.length > 0;
+  return { entries, refused, document: crowded ? null : queue.document, apart: crowded };
 }
 
 /** `queue` without the entry under `path`. */
 export const queueRemoved = (queue: ImportQueue, path: string): ImportQueue => ({
   entries: queue.entries.filter((entry) => entry.path !== path),
   refused: [],
+  document: queue.document,
+  apart: false,
 });
 
 let current: ImportQueue = EMPTY_QUEUE;

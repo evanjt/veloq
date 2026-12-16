@@ -663,6 +663,7 @@ fn a_section_retired_after_levelling_scans_only_its_own_line() {
 /// Expected behaviour: the retired map shows the corridor's name, as every
 /// other screen does.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_auto_section_shows_its_corridor_name_on_the_current_map() {
     let dir = TempDir::new().expect("tempdir");
     let engine = library(&dir, "corridor_name.db");

@@ -10,7 +10,7 @@
 
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { render } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 
 import { NavRow } from '@/shared/ui/NavRow';
@@ -119,6 +119,30 @@ describe('NavRow at the default size', () => {
    * Expected behaviour: side by side, the value may shrink inside the row, so it truncates within
    * the row and the chevron stays on it.
    */
+  it('holds the title to no minimum once the title and value are measured to fit', () => {
+    mockDimensions.mockReturnValue({ width: 360, height: 800, scale: 3, fontScale: 1 });
+    render(
+      <NavRow
+        icon="cog"
+        title="Display"
+        subtitle="Light, Metric"
+        onPress={jest.fn()}
+        testID="nav"
+      />
+    );
+    const laid = (node: ReactTestInstance, width: number) =>
+      fireEvent(node, 'layout', { nativeEvent: { layout: { width } } });
+    const probeText = (text: string) =>
+      screen.getAllByText(text, { includeHiddenElements: true }).at(-1) as ReactTestInstance;
+
+    laid(hostParent(probeText('Display')) as ReactTestInstance, 360);
+    laid(probeText('Display'), 90);
+    laid(probeText('Light, Metric'), 170);
+
+    const title = screen.getAllByText('Display', { includeHiddenElements: true })[0];
+    expect(StyleSheet.flatten(title?.props.style).minWidth).toBeUndefined();
+  });
+
   vaultIt('lets a value that does not fit shrink inside the row', () => {
     mockDimensions.mockReturnValue({ width: 360, height: 800, scale: 3, fontScale: 1 });
     const value = 'Light, Metric, English (Australia)';

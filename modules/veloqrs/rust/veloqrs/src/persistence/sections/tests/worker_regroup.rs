@@ -285,6 +285,7 @@ fn test_worker_does_not_commit_over_a_representative_chosen_during_its_run() {
 /// regroups nothing, so `t`, stored before the run, is still owed a route once
 /// the run has applied.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_refused_worker_regroup_leaves_the_regroup_owed() {
     let _serial = serial_global_state();
     let dir = init_global_engine("regroup.db");

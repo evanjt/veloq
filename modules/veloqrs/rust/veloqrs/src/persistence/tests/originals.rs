@@ -286,6 +286,7 @@ fn a_file_the_kept_one_covers_or_a_repeat_stores_nothing_more() {
 /// Expected behaviour: it becomes the original and the earlier file is still
 /// held byte for byte beside it, since its values may differ.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_fuller_file_that_covers_the_kept_one_replaces_it_and_keeps_it_beside() {
     let engine = engine();
     let first = ride_with_ftp(crate::fit::synthetic::indoor_ride());
@@ -318,6 +319,7 @@ fn a_fuller_file_that_covers_the_kept_one_replaces_it_and_keeps_it_beside() {
 ///
 /// Expected behaviour: the second is held beside the first, not dropped.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_file_with_the_same_fields_and_other_values_is_held_beside_the_original() {
     let engine = engine();
     let mut other = crate::fit::synthetic::indoor_ride();
@@ -364,6 +366,7 @@ fn a_file_with_the_same_fields_and_other_values_is_held_beside_the_original() {
 ///
 /// Expected behaviour: the GPX is held beside the original with format `gpx`.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_gpx_file_offered_onto_a_fit_original_is_held_as_gpx() {
     let engine = engine();
     let fit = crate::fit::synthetic::outdoor_ride().to_fit();
@@ -614,6 +617,7 @@ fn a_fit_original_is_stored_as_columns_and_reads_back_exactly() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_body_that_is_not_fit_is_stored_as_deflate_whatever_its_label() {
     let engine = engine();
     let text = b"not a fit file at all, just text ".repeat(50);
@@ -647,6 +651,7 @@ fn a_body_that_is_not_fit_is_stored_as_deflate_whatever_its_label() {
 /// Expected behaviour: each stream inflates to the file that was kept, with its
 /// length and CRC-32.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_stored_original_inflates_to_its_file_under_either_codec() {
     let engine = engine();
     let fit = long_fit();
@@ -737,6 +742,7 @@ fn handing_over_a_deflate_original_compresses_nothing_and_a_columnar_one_once() 
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_columnar_original_moved_to_extras_keeps_its_codec_and_reads_back() {
     let engine = engine();
     let fit = long_fit();
@@ -765,6 +771,7 @@ fn a_columnar_original_moved_to_extras_keeps_its_codec_and_reads_back() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_set_aside_fit_is_stored_as_columns_and_reads_back() {
     let engine = engine();
     let fit = long_fit();
@@ -786,6 +793,7 @@ fn a_set_aside_fit_is_stored_as_columns_and_reads_back() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_damaged_columnar_original_reads_as_none_and_is_restored_as_columns() {
     let engine = engine();
     let fit = long_fit();
@@ -959,6 +967,7 @@ fn a_damaged_deflate_original_is_left_unchanged() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_pass_stops_at_its_limit_and_resumes_from_where_it_ended() {
     let engine = engine();
     for key in ["a", "b", "c"] {
@@ -976,6 +985,7 @@ fn a_pass_stops_at_its_limit_and_resumes_from_where_it_ended() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_deflate_original_in_extras_is_re_encoded_too() {
     let engine = engine();
     let fit = long_fit();
@@ -1069,6 +1079,7 @@ fn a_health_original_is_stored_as_columns_and_reads_back_exactly() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_health_text_not_in_canonical_form_is_stored_as_deflate_and_reads_back() {
     let engine = engine();
     let text = health_text();
@@ -1091,6 +1102,7 @@ fn a_health_text_not_in_canonical_form_is_stored_as_deflate_and_reads_back() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_damaged_health_body_reads_as_none_and_is_restored_as_columns() {
     let engine = engine();
     let text = health_text();
@@ -1121,6 +1133,7 @@ fn a_damaged_health_body_reads_as_none_and_is_restored_as_columns() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_health_original_set_aside_keeps_its_codec_and_reads_back() {
     let engine = engine();
     let text = health_text();

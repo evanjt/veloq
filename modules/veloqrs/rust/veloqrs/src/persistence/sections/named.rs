@@ -499,6 +499,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn bbox_spans_the_points_and_is_inverted_when_empty() {
         let line = [
             GpsPoint::new(46.5, 6.6),

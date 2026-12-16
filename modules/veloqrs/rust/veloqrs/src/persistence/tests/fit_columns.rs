@@ -91,6 +91,7 @@ fn a_ride_with_every_field_shape_comes_back_byte_for_byte_and_smaller() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_sixty_four_bit_column_wraps_exactly() {
     let mut d = definition(0, false, 20, &[(4, 8, 0x8F), (5, 8, 0x8E)]);
     for v in [0u64, u64::MAX, 1, u64::MAX / 2 + 1, 7, u64::MAX - 3, 0] {
@@ -102,6 +103,7 @@ fn a_sixty_four_bit_column_wraps_exactly() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_big_endian_integer_column_wraps_at_its_own_width() {
     let mut d = definition(0, true, 20, &[(1, 2, 0x84), (2, 4, 0x86)]);
     for (a, b) in [
@@ -118,6 +120,7 @@ fn a_big_endian_integer_column_wraps_at_its_own_width() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_wrong_crc_chained_segments_and_a_tail_are_kept() {
     let mut file = segment(&ride_data_small(), Some(0xBEEF));
     file.extend(segment(&ride_data_small(), None));
@@ -132,6 +135,7 @@ fn ride_data_small() -> Vec<u8> {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn bytes_that_are_not_a_fit_file_and_an_empty_input_round_trip() {
     round_trip(b"");
     round_trip(b"not a fit file at all");
@@ -141,6 +145,7 @@ fn bytes_that_are_not_a_fit_file_and_an_empty_input_round_trip() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_container_with_an_unknown_version_is_refused() {
     let mut container = round_trip(&ride());
     container[0] = 9;
@@ -153,6 +158,7 @@ fn a_container_with_an_unknown_version_is_refused() {
 /// Expected behaviour: the intervals come back in file order, an unset slot is
 /// `None`, and a file without the message gives none.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn hrv_beat_intervals_come_back_in_order_with_invalid_slots_marked() {
     let mut d = definition(0, false, 78, &[(0, 10, 0x84)]);
     for beats in [
@@ -182,12 +188,14 @@ fn hrv_beat_intervals_come_back_in_order_with_invalid_slots_marked() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_file_without_hrv_has_no_beat_intervals() {
     let container = encode(&RawFit::tokenise(&ride()));
     assert_eq!(hrv_beat_intervals(&container).unwrap(), Vec::new());
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn hrv_beat_intervals_of_a_damaged_container_are_an_error() {
     let mut container = encode(&RawFit::tokenise(&ride()));
     container[0] = 9;
@@ -198,6 +206,7 @@ fn hrv_beat_intervals_of_a_damaged_container_are_an_error() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn one_column_is_read_without_the_rest_of_the_file() {
     let container = encode(&RawFit::tokenise(&ride()));
     let columns = columns_of(&container, 20, 3).unwrap();

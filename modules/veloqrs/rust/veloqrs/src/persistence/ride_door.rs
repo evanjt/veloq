@@ -25,7 +25,7 @@
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 use serde::{Deserialize, Serialize};
 
-use super::origin::{ActivityOrigin, garmin_id_named, garmin_source_key, origin_of};
+use super::origin::{garmin_id_named, garmin_source_key};
 use super::ride_identity::{Existing, RideIdentity, existing_ride_for};
 use super::ride_sources::garmin_id_of;
 use super::source_kind::SourceKind;
@@ -104,17 +104,7 @@ fn holder_of(conn: &Connection, kind: SourceKind, upstream_ref: &str) -> SqlResu
             .query_row(params![garmin_source_key(id)], |row| row.get(0))
             .optional();
     }
-    if kind != SourceKind::Intervals {
-        return Ok(None);
-    }
-    // A key intervals.icu minted is its own id, held whether or not a
-    // holder row names it.
-    if origin_of(upstream_ref) != ActivityOrigin::Intervals {
-        return Ok(None);
-    }
-    conn.prepare_cached("SELECT activity_id FROM activity_bodies WHERE activity_id = ?1")?
-        .query_row(params![upstream_ref], |row| row.get(0))
-        .optional()
+    Ok(None)
 }
 
 /// The Garmin id the stored body of `key` names, from its `source` and
@@ -133,20 +123,14 @@ fn garmin_id_in_body(conn: &Connection, key: &str) -> SqlResult<Option<i64>> {
     Ok(named)
 }
 
-/// Whether the row `key` holds any reference of the source `kind`. For
-/// intervals.icu that includes a key it minted.
+/// Whether the row `key` holds any reference of the source `kind`.
 ///
 /// # Errors
 ///
 /// A read of the library that failed.
 pub fn held_by(conn: &Connection, key: &str, kind: SourceKind) -> SqlResult<bool> {
-    let in_sources = conn
-        .prepare_cached("SELECT 1 FROM ride_sources WHERE activity_id = ?1 AND kind = ?2")?
-        .exists(params![key, kind])?;
-    Ok(
-        in_sources
-            || (kind == SourceKind::Intervals && origin_of(key) == ActivityOrigin::Intervals),
-    )
+    conn.prepare_cached("SELECT 1 FROM ride_sources WHERE activity_id = ?1 AND kind = ?2")?
+        .exists(params![key, kind])
 }
 
 /// Whether the row `key` already holds a reference of the exclusive `kind`
@@ -170,9 +154,6 @@ fn holds_another(
     if kind == SourceKind::Garmin {
         return Ok(garmin_id_of(conn, key).is_some_and(differs)
             || garmin_id_in_body(conn, key)?.is_some_and(differs));
-    }
-    if kind == SourceKind::Intervals {
-        return Ok(origin_of(key) == ActivityOrigin::Intervals && key != upstream_ref);
     }
     Ok(false)
 }

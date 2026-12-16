@@ -827,6 +827,9 @@ fn a_clear_keeps_an_original_only_an_imported_file_supplied() {
         .expect("seed extra original");
     }
 
+    crate::fixture_support::hold_synced_rows_for_intervals(
+        &Connection::open(&path).expect("raw open"),
+    );
     engine.clear_derived().expect("clear");
     drop(engine);
 
@@ -1375,6 +1378,9 @@ fn a_clear_leaves_the_heatmap_matching_the_metrics_it_kept() {
     let db = Connection::open(&path).expect("raw open");
     assert_eq!(heatmap(&db).len(), 2, "the seed fills two days");
 
+    crate::fixture_support::hold_synced_rows_for_intervals(
+        &Connection::open(&path).expect("raw open"),
+    );
     engine.clear_derived().expect("clear");
 
     assert_eq!(heatmap(&db), vec![("2024-01-01".into(), 2, 3_500, 1)]);
@@ -1483,6 +1489,9 @@ fn a_clear_keeps_a_linked_file_and_recording_with_their_tracks() {
     )
     .expect("seed original");
 
+    crate::fixture_support::hold_synced_rows_for_intervals(
+        &Connection::open(&path).expect("raw open"),
+    );
     engine.clear_derived().expect("clear");
     drop(engine);
 

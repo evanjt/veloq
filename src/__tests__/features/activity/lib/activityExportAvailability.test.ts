@@ -9,29 +9,55 @@ import { activityExportAvailability } from '@/features/activity/lib/activityExpo
 
 describe('activityExportAvailability', () => {
   it('offers both formats for a ride with a track', () => {
-    expect(activityExportAvailability({ hasTrack: true, hasSamples: true })).toEqual({
+    expect(
+      activityExportAvailability({ hasTrack: true, hasSamples: true, hasSets: false })
+    ).toEqual({
       gpx: { available: true },
       fit: { available: true },
+      json: false,
+      csv: false,
     });
   });
 
   it('offers FIT without a track and names the track as what GPX lacks', () => {
-    expect(activityExportAvailability({ hasTrack: false, hasSamples: true })).toEqual({
+    expect(
+      activityExportAvailability({ hasTrack: false, hasSamples: true, hasSets: false })
+    ).toEqual({
       gpx: { available: false, reason: 'export.noTrack' },
       fit: { available: true },
+      json: false,
+      csv: false,
     });
   });
 
   it('offers neither without samples and says so for both', () => {
-    expect(activityExportAvailability({ hasTrack: false, hasSamples: false })).toEqual({
+    expect(
+      activityExportAvailability({ hasTrack: false, hasSamples: false, hasSets: false })
+    ).toEqual({
       gpx: { available: false, reason: 'export.noTrack' },
       fit: { available: false, reason: 'export.noSamples' },
+      json: false,
+      csv: false,
     });
   });
 
   it('counts a track as samples, since a track is timed rows', () => {
-    expect(activityExportAvailability({ hasTrack: true, hasSamples: false }).fit).toEqual({
+    expect(
+      activityExportAvailability({ hasTrack: true, hasSamples: false, hasSets: false }).fit
+    ).toEqual({
       available: true,
     });
+  });
+
+  it('offers JSON and CSV for a session with strength sets, track or not', () => {
+    expect(
+      activityExportAvailability({ hasTrack: false, hasSamples: false, hasSets: true })
+    ).toMatchObject({ json: true, csv: true });
+  });
+
+  it('offers neither JSON nor CSV without strength sets', () => {
+    expect(
+      activityExportAvailability({ hasTrack: true, hasSamples: true, hasSets: false })
+    ).toMatchObject({ json: false, csv: false });
   });
 });

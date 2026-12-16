@@ -151,12 +151,12 @@ impl RemoteManager {
     }
 
     /// Open or close the direct listener a linked client connects to with no
-    /// offer and no relay. Open binds one UDP socket to the phone's own
-    /// address and returns what it bound; it opens only while the app is in
-    /// front, and a call that finds it open at the same address changes
-    /// nothing, so the app may call it on every poll. Closed ends the
-    /// connections the listener carried. Off the JS thread because closing
-    /// waits for each connection's farewell.
+    /// offer and no relay. Open binds one UDP socket to each usable address of
+    /// the phone and returns the one that routes to the internet; it opens only
+    /// while the app is in front, and a call that finds it open at the same
+    /// addresses changes nothing, so the app may call it on every poll. Closed
+    /// ends the connections the listener carried. Off the JS thread because
+    /// closing waits for each connection's farewell.
     async fn direct_listen(&self, open: bool) -> Option<crate::remote::protocol::FfiLinkDirect> {
         crate::runtime::ASYNC_RUNTIME
             .spawn_blocking(move || crate::remote::service::direct_listen(open))
@@ -166,7 +166,8 @@ impl RemoteManager {
             .map(Into::into)
     }
 
-    /// Where the direct listener is open now, none when it is closed.
+    /// Where the direct listener is open now, none when it is closed: the
+    /// address that routes to the internet when the phone has several.
     fn direct_address(&self) -> Option<crate::remote::protocol::FfiLinkDirect> {
         crate::remote::service::direct_address().map(Into::into)
     }

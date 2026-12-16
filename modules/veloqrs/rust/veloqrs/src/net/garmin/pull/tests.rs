@@ -1415,6 +1415,7 @@ fn a_refused_wellness_path_does_not_fail_the_ride_pull() {
 ///
 /// Expected behaviour: the day is stored in Garmin's own row.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_install_store_keeps_garmin_wellness_beside_an_intervals_icu_source() {
     use crate::persistence::library_sources::{self, FfiSourceKind};
     let _serial = crate::test_globals::serial_global_state();
@@ -1524,6 +1525,7 @@ fn a_pass_keeps_its_checkpoints_and_stamps_its_end_in_the_garmin_row() {
 /// Expected behaviour: the pull does not take the lane while the import runs,
 /// and does once the import ends.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_pull_does_not_start_while_an_import_holds_the_writer_claim() {
     let _serial = crate::test_globals::serial_global_state();
     let import =

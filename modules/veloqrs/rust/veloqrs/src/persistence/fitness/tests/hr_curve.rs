@@ -334,6 +334,7 @@ fn a_garmin_only_library_is_walked_for_heart_rate_but_not_for_power() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn readings_ten_seconds_apart_are_unbroken_and_a_longer_gap_is_not() {
     let time = |seconds: Vec<f64>| stream("time", seconds.into_iter().map(Some).collect());
     let steady = time((0..60).map(|i| f64::from(i) * 10.0).collect());

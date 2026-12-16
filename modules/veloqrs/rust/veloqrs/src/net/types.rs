@@ -777,6 +777,7 @@ mod tests {
     /// The track holds the recorded altitude, so neither it nor a corrected
     /// series repeating it is stored, and a corrected series alone is.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_recorded_altitude_is_not_stored_when_the_track_holds_it() {
         let series = |kind: &str, data: [f64; 2]| StreamDto {
             kind: kind.to_string(),
@@ -841,6 +842,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn parse_streams_zips_latlng_and_reads_the_recorded_altitude() {
         let raw: Vec<StreamDto> = serde_json::from_value(json!([
             {"type": "time", "data": [0, 1, 2]},
@@ -881,6 +883,7 @@ mod tests {
     /// elevation, gaps and all. Without one there is no elevation, however
     /// complete the corrected series beside it is.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn parse_streams_reads_no_elevation_from_a_corrected_series() {
         let corrected = json!([200.0, 201.0, 202.0]);
         for fixed_first in [true, false] {

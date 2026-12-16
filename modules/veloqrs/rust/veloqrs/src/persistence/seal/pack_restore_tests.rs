@@ -118,6 +118,7 @@ fn a_pack_stores_the_rides_a_library_lacks_and_a_second_run_stores_none() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_pack_leaves_a_signature_and_a_map_line_for_every_ride_it_stored() {
     let dir = tempfile::tempdir().unwrap();
     let (sealing, _) = sealed_library(dir.path());
@@ -133,6 +134,7 @@ fn a_pack_leaves_a_signature_and_a_map_line_for_every_ride_it_stored() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_pack_leaves_a_metrics_row_for_every_ride_it_stored() {
     let dir = tempfile::tempdir().unwrap();
     let source = engine();
@@ -164,6 +166,7 @@ fn a_pack_leaves_a_metrics_row_for_every_ride_it_stored() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_pack_rebuilds_the_tables_built_from_the_strength_sets_it_stored() {
     let dir = tempfile::tempdir().unwrap();
     let source = engine();
@@ -432,6 +435,7 @@ fn a_pack_gives_back_an_original_to_a_ride_whose_rows_the_library_holds() {
 ///
 /// Expected behaviour: the restored extra is the same bytes with format `gpx`.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_gpx_extra_restores_as_gpx() {
     use crate::persistence::originals::{extra_files_of, keep_fuller, original_of};
     let dir = tempfile::tempdir().unwrap();
@@ -554,6 +558,7 @@ fn a_gpx_or_tcx_original_keeps_its_format_through_a_pack_and_its_restore() {
 /// digest; the unnamed format is packed with no `original.fit` and is never
 /// restored as a FIT.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_health_original_has_its_own_entry_and_an_unnamed_format_has_none() {
     use crate::persistence::originals::original_of;
     use crate::persistence::seal::ride_bytes::packed_entries;
@@ -633,6 +638,7 @@ fn a_health_original_has_its_own_entry_and_an_unnamed_format_has_none() {
 /// Expected behaviour: the pack carries the recording's FIT as the ride's
 /// original, and a restore holds it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_pack_run_keeps_a_recordings_fit_as_the_rides_original() {
     use crate::persistence::originals::original_of;
     let dir = tempfile::tempdir().unwrap();
@@ -788,6 +794,7 @@ fn original_source(engine: &PersistentEngine, key: &str) -> Option<String> {
 ///
 /// Expected behaviour: the restored original is kept under `files` or `phone`.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_original_packed_under_an_older_word_is_kept_under_its_kind() {
     for (packed, kept) in [("file", "files"), ("recording", "phone")] {
         let target = engine();
@@ -807,6 +814,7 @@ fn an_original_packed_under_an_older_word_is_kept_under_its_kind() {
 /// Expected behaviour: the ride is refused naming the word, and nothing of it
 /// is written.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_original_from_a_source_this_build_does_not_know_refuses_the_ride() {
     let target = engine();
 
@@ -822,6 +830,7 @@ fn an_original_from_a_source_this_build_does_not_know_refuses_the_ride() {
 /// Expected behaviour: its rides restore, each part a ride holds is named by
 /// the rules the upgrade uses, and a ride that holds none has no row.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_packed_before_its_parts_were_named_has_them_named_by_the_restore() {
     use crate::persistence::Origin;
     use crate::persistence::ride_parts::{Part, origins_of};

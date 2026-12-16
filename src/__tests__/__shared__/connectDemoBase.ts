@@ -374,6 +374,7 @@ export function card(a: DemoActivity): Result<'feed.page'>['cards'][number] {
     deviceName: null,
     figuresOrigin: 'intervals',
     computedHere: false,
+    source: 'intervals',
   };
 }
 

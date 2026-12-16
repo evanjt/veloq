@@ -12,7 +12,6 @@
  */
 
 import {
-  SOURCE_KEYS,
   THRESHOLD_FIELDS,
   thresholdUndo,
   thresholdText,
@@ -22,6 +21,7 @@ import {
   zonesWrite,
   type Figure,
 } from '../../../web/connect/thresholdSettings';
+import { SOURCE_KEYS } from '../../../web/connect/figureSources';
 
 const TODAY = '2026-03-14';
 const FILE_FTP: Figure = { field: 'ftp', value: 240, source: 'file', effectiveFrom: null };

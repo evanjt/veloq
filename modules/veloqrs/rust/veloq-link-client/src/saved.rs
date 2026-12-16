@@ -50,10 +50,14 @@ impl Saved {
         }))
     }
 
-    /// Keep the address a hello names. True when the pairing changed and is
-    /// worth writing again.
+    /// Keep every address a hello names ahead of those kept before, in its
+    /// order. True when the pairing changed and is worth writing again.
     pub fn keep(&mut self, hello: &Hello) -> bool {
-        hello.direct.is_some_and(|address| self.remember(address))
+        let before = self.phone_addresses.clone();
+        for address in hello.direct_others.iter().rev().chain(&hello.direct) {
+            self.remember(*address);
+        }
+        self.phone_addresses != before
     }
 
     /// Put `address` first among the kept ones, dropping the oldest past

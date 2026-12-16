@@ -18,6 +18,7 @@ import { dayText, megabytes } from './format';
 import {
   BundleTooLarge,
   READABLE_ACCEPT,
+  READABLE_AND_STRENGTH_ACCEPT,
   importableFrom,
   isLoneTrack,
   pickedEntries,
@@ -51,6 +52,7 @@ import {
 } from './importResult';
 import { useSportName } from './names';
 import { write } from './router';
+import { StrengthImport } from './StrengthImport';
 import type { ImportPreview, Upload } from './session';
 import { uploadTextKey } from './trayRows';
 import { Badge, Button, FilePicker, SegmentedControl, type BadgeTone } from './ui';
@@ -102,13 +104,17 @@ const OUTCOME_TONE = {
 } as const satisfies Record<ImportOutcome, BadgeTone>;
 
 /** Why the queue cannot be sent as it stands, or null when it can. */
-type Refusal = 'refusedType' | 'loneTrack' | 'tooLarge';
+type Refusal = 'refusedType' | 'loneTrack' | 'tooLarge' | 'strengthApart';
 
 const REFUSAL_KEY = {
   refusedType: 'connectPage.import.refusedType',
   loneTrack: 'connectPage.import.loneTrack',
   tooLarge: 'connectPage.import.tooLarge',
+  strengthApart: 'connectPage.import.strengthApart',
 } as const satisfies Record<Refusal, ParseKeys>;
+
+/** Held by the module, so the panel's clearing on leave keeps one identity. */
+const clearQueue = () => setImportQueue(EMPTY_QUEUE);
 
 const KIND_ROWS: readonly (readonly [ParseKeys, ParseKeys])[] = [
   ['connectPage.import.kindFiles', 'connectPage.import.kindFilesDetail'],
@@ -124,6 +130,7 @@ export function ImportPane({
   stopImport,
   confirmImport,
   takesLoneTracks = true,
+  takesStrength = false,
   canImport = null,
 }: {
   upload: Upload | null;
@@ -133,6 +140,8 @@ export function ImportPane({
   confirmImport: () => void;
   /** Whether the phone reads a lone GPX or TCX file; one that does not reads them in an archive. */
   takesLoneTracks?: boolean;
+  /** Whether the phone imports a strength document; one that does not refuses it by type. */
+  takesStrength?: boolean;
   /** Whether this browser holds the import right, or null until the phone has said. */
   canImport?: boolean | null;
 }) {
@@ -146,9 +155,12 @@ export function ImportPane({
     failedRead ??
     (!takesLoneTracks && isLoneTrack(queue.entries)
       ? 'loneTrack'
-      : queue.refused.length > 0
-        ? 'refusedType'
-        : null);
+      : takesStrength && queue.apart
+        ? 'strengthApart'
+        : queue.refused.length > 0 || (!takesStrength && (queue.apart || queue.document !== null))
+          ? 'refusedType'
+          : null);
+  const accept = takesStrength ? READABLE_AND_STRENGTH_ACCEPT : READABLE_ACCEPT;
   const add = (entries: DroppedEntry[]) => {
     setFailedRead(null);
     queueFiles(entries);
@@ -217,7 +229,7 @@ export function ImportPane({
         id="import-file"
         label={t('connectPage.import.choose')}
         variant="primary"
-        accept={READABLE_ACCEPT}
+        accept={accept}
         multiple
         onPickMany={(files) => add(pickedEntries(files))}
       />
@@ -237,6 +249,13 @@ export function ImportPane({
         <p id="import-notice" className="notice" role="status">
           {t(notice)}
         </p>
+      ) : null}
+      {takesStrength && queue.document ? (
+        <StrengthImport
+          key={`${queue.document.path}:${queue.document.file.size}`}
+          entry={queue.document}
+          onClose={clearQueue}
+        />
       ) : null}
       {queue.entries.length > 0 ? (
         <QueueList

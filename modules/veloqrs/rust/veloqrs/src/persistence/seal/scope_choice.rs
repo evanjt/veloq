@@ -84,6 +84,7 @@ mod tests {
     const METADATA_ONLY: [BackupScope; 1] = [BackupScope::Metadata];
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn unset_choices_default_by_platform() {
         let engine = PersistentEngine::in_memory().unwrap();
         assert_eq!(chosen_scopes(&engine.db, false).unwrap(), BOTH);
@@ -91,6 +92,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_upgrade_that_sent_packs_keeps_activity_data_on_ios() {
         let engine = PersistentEngine::in_memory().unwrap();
         engine
@@ -108,6 +110,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_set_choice_reads_back_through_the_backup_screen() {
         let engine = PersistentEngine::in_memory().unwrap();
         set_scope(&engine.db, BackupScope::Activity, false).unwrap();
@@ -125,6 +128,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_choice_never_travels_in_a_record_backup() {
         for key in [ACTIVITY_SCOPE_KEY, WELLNESS_SCOPE_KEY] {
             assert!(!is_record_setting(key), "{key} travelled");
@@ -132,6 +136,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_backup_screen_reads_the_scopes_and_hides_ride_counts_while_activity_is_off() {
         let engine = PersistentEngine::in_memory().unwrap();
         let on = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();

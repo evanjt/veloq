@@ -43,4 +43,6 @@ export type ExportSheetInput =
       hasTrack: boolean;
       /** The activity holds timed samples, which FIT is written from. */
       hasSamples: boolean;
+      /** The engine holds strength sets for the activity, which JSON and CSV are written from. */
+      hasSets: boolean;
     };

@@ -93,6 +93,7 @@ fn flat_series(paces: [f64; 8]) -> Vec<(f64, f64)> {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn slowing_down_at_the_same_heart_rate_is_no_change() {
     let dir = TempDir::new().expect("tempdir");
     let mut engine = engine_with_efforts(
@@ -135,6 +136,7 @@ fn a_falling_heart_rate_at_the_same_pace_is_an_improvement() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn speeding_up_at_the_same_heart_rate_is_no_change() {
     let dir = TempDir::new().expect("tempdir");
     let mut engine = engine_with_efforts(

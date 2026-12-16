@@ -31,6 +31,8 @@ export function useTodayWorkout() {
   const queryKey = queryKeys.calendar.events(today);
 
   useEngineChannel(BODY_STORED_CHANNEL, queryKey, 'calendar');
+  // A source connected or removed changes whether the stored plan is offered.
+  useEngineChannel('settings', queryKey);
 
   const query = useQuery<FfiPlannedEvent[]>({
     queryKey,

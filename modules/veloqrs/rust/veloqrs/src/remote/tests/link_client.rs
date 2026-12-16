@@ -12,7 +12,7 @@ use crate::remote::pairing::{Invitation, Pairing, Stage};
 use crate::remote::protocol::answer;
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use veloq_link::client::Error;
+use veloq_link::client::{Connection, Error};
 use veloq_link::endpoints::Endpoints;
 use veloq_link::pairing::{direct_credentials, room_for};
 use veloq_link::request::Farewell;
@@ -212,7 +212,7 @@ impl Relay for InProcess {
         let (answer, peer) = accept(
             offer,
             self.certificate.clone(),
-            loopback(),
+            &[loopback()],
             self.phone.clone(),
             None,
         )
@@ -233,7 +233,7 @@ fn in_process(phone: &Arc<Phone>) -> InProcess {
 
 fn settings() -> Settings {
     Settings {
-        bind: loopback(),
+        addresses: || vec![loopback()],
         stun: None,
         wait: Duration::from_secs(10),
         name: "Example client".into(),
@@ -321,6 +321,7 @@ fn a_client_keeping_a_read_sends_have_and_reads_same_until_it_moves() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_paired_client_reconnects_in_the_room_its_secret_names_with_no_invitation() {
     let (phone, mut relay, saved) = paired();
     let invitation_room = relay.rooms[0].clone();
@@ -424,6 +425,182 @@ fn a_fresh_client_given_the_listeners_address_pairs_with_the_relay_down_and_read
     listener.close(DisconnectReason::Disconnected);
 }
 
+/// The address of a path to `phone` that delivers every datagram `carries`
+/// takes `one_way` after it was sent, in both directions. Each client address
+/// keeps a socket of its own towards the phone, as a translating router does.
+fn path_to(phone: SocketAddr, one_way: Duration, carries: fn(&[u8]) -> bool) -> SocketAddr {
+    use std::net::UdpSocket;
+    type Late = (std::time::Instant, Vec<u8>, Arc<UdpSocket>, SocketAddr);
+    let front = Arc::new(UdpSocket::bind((loopback(), 0)).unwrap());
+    let address = front.local_addr().unwrap();
+    let (send, late) = std::sync::mpsc::channel::<Late>();
+    std::thread::spawn(move || {
+        for (due, datagram, from, to) in late {
+            std::thread::sleep(due.saturating_duration_since(std::time::Instant::now()));
+            let _ = from.send_to(&datagram, to);
+        }
+    });
+    std::thread::spawn(move || {
+        let mut behind: std::collections::HashMap<SocketAddr, Arc<UdpSocket>> =
+            std::collections::HashMap::new();
+        let mut buffer = vec![0u8; 2000];
+        while let Ok((n, client)) = front.recv_from(&mut buffer) {
+            let towards = behind.entry(client).or_insert_with(|| {
+                let socket = Arc::new(UdpSocket::bind((loopback(), 0)).unwrap());
+                let (back, front, send) = (socket.clone(), front.clone(), send.clone());
+                std::thread::spawn(move || {
+                    let mut buffer = vec![0u8; 2000];
+                    while let Ok((n, _)) = back.recv_from(&mut buffer) {
+                        if carries(&buffer[..n]) {
+                            let due = std::time::Instant::now() + one_way;
+                            let _ = send.send((due, buffer[..n].to_vec(), front.clone(), client));
+                        }
+                    }
+                });
+                socket
+            });
+            if carries(&buffer[..n]) {
+                let due = std::time::Instant::now() + one_way;
+                let _ = send.send((due, buffer[..n].to_vec(), towards.clone(), phone));
+            }
+        }
+    });
+    address
+}
+
+/// Scenario: the path to the phone's listener takes 330 ms each way, so setting
+/// up the channel takes longer than an attempt waits for a phone that is silent.
+/// Expected behaviour: the attempt goes on while the phone is heard from, and
+/// the first pairing completes over it and reads.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_direct_pairing_completes_over_a_path_that_delays_every_packet() {
+    let phone = Phone::new();
+    let listener = Listener::open_on_ports(
+        loopback(),
+        [0],
+        certificate(),
+        phone.clone(),
+        phone.clone(),
+        Duration::from_secs(15),
+    )
+    .expect("the listener binds");
+    let mut down = Down { calls: 0 };
+    let slow = Settings {
+        phone_address: Some(path_to(
+            listener.address(),
+            Duration::from_millis(330),
+            |_| true,
+        )),
+        ..settings()
+    };
+
+    let (_, mut connection, _) = pair(&mut down, &slow, now_utc(), |qr| phone.scan(qr))
+        .expect("the client pairs over the slow path");
+
+    let feed: Value = serde_json::from_str(FEED).unwrap();
+    let page = connection
+        .ask("feed.page", &feed, Duration::from_secs(10))
+        .unwrap();
+    assert_eq!(page["cards"].as_array().unwrap().len(), 2);
+    listener.close(DisconnectReason::Disconnected);
+}
+
+/// Scenario: the phone answers connectivity checks at its address and nothing
+/// after them arrives, and then a phone that answers nothing at all.
+/// Expected behaviour: the first ends at its limit saying no path opened, the
+/// second as silence after the quiet wait, however far off its limit is.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn an_attempt_the_phone_answered_ends_as_no_path_and_a_silent_one_as_silence() {
+    let phone = Phone::new();
+    let listener = Listener::open_on_ports(
+        loopback(),
+        [0],
+        certificate(),
+        phone.clone(),
+        phone.clone(),
+        Duration::from_secs(15),
+    )
+    .expect("the listener binds");
+    let identity = veloq_link::client::Identity::generate().unwrap();
+    let invitation = veloq_link::client::invite(&identity, now_utc(), &["read"]).unwrap();
+    phone.scan(&invitation.text);
+    let quiet = Duration::from_millis(600);
+    let ended = |address, limit| {
+        Connection::direct_pairing(&identity, &invitation.secret, address)
+            .unwrap()
+            .open_while_heard(quiet, limit)
+    };
+
+    let checks_only = path_to(listener.address(), Duration::ZERO, |datagram| {
+        datagram.first().is_some_and(|byte| *byte < 4)
+    });
+    assert_eq!(
+        ended(checks_only, Duration::from_millis(1_500)),
+        Err(Error::NoPath)
+    );
+
+    let silent = std::net::UdpSocket::bind((loopback(), 0)).unwrap();
+    assert_eq!(
+        ended(silent.local_addr().unwrap(), Duration::from_secs(3_600)),
+        Err(Error::TimedOut)
+    );
+    listener.close(DisconnectReason::Disconnected);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_pairing_no_phone_joins_says_so() {
+    let mut down = Down { calls: 0 };
+    let failure = pair(&mut down, &settings(), now_utc(), |_| {})
+        .err()
+        .expect("no phone joined");
+    assert_eq!(failure, Error::NeverJoined);
+}
+
+/// Scenario: a computer and a phone that each hold two addresses, as with a VPN
+/// up beside the network.
+/// Expected behaviour: the offer names both of the computer's and the answer
+/// both of the phone's, and the connection opens.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn an_offer_and_its_answer_name_both_addresses_of_each_machine() {
+    let (phone, mut relay, saved) = paired();
+    relay
+        .peers
+        .drain(..)
+        .for_each(|p| p.stop(DisconnectReason::Disconnected));
+    let both: [IpAddr; 2] = [[127, 0, 0, 1].into(), [127, 0, 0, 2].into()];
+    let named = |text: &str| {
+        let message: Value = serde_json::from_str(text).unwrap();
+        let mut hosts: Vec<IpAddr> = message["sdp"]
+            .as_str()
+            .unwrap()
+            .lines()
+            .filter(|line| line.starts_with("a=candidate:") && line.contains("typ host"))
+            .map(|line| line.split(' ').nth(4).unwrap().parse().unwrap())
+            .collect();
+        hosts.sort();
+        hosts.dedup();
+        hosts
+    };
+
+    let (mut connection, offer) = Connection::offer(&saved.identity, &both, None).unwrap();
+    let (answer, peer) =
+        accept(&offer, relay.certificate.clone(), &both, phone, None).expect("the phone answers");
+
+    assert_eq!(named(&offer), both);
+    assert_eq!(named(&answer), both);
+    connection
+        .accept_answer(&answer, Some(&saved.phone))
+        .unwrap();
+    connection
+        .open(Duration::from_secs(10))
+        .expect("a path opens");
+    peer.stop(DisconnectReason::Disconnected);
+}
+
 /// Scenario: a never-paired client is set to connect directly only and has no
 /// address for the phone.
 /// Expected behaviour: the pairing fails at once, saying an address is needed,
@@ -494,12 +671,18 @@ fn the_address_a_hello_names_is_kept_in_the_pairing() {
     assert!(saved.keep(&named));
     assert_eq!(saved.phone_addresses, [other, address]);
     assert!(!saved.keep(&named));
+    let vpn: SocketAddr = "203.0.113.4:29171".parse().unwrap();
+    named.direct_others = vec![vpn];
+    assert!(saved.keep(&named));
+    assert_eq!(saved.phone_addresses, [other, vpn, address]);
+    assert!(!saved.keep(&named), "the same hello again changes nothing");
+    named.direct_others.clear();
     named.direct = None;
     assert!(
         !saved.keep(&named),
         "a hello naming none keeps what was kept"
     );
-    assert_eq!(saved.phone_addresses, [other, address]);
+    assert_eq!(saved.phone_addresses, [other, vpn, address]);
 }
 
 #[test]
@@ -545,6 +728,80 @@ fn the_configured_phone_address_overrides_the_kept_one() {
 
     assert!(hello.methods.iter().any(|name| name == "feed.page"));
     assert_eq!(down.calls, 0);
+    listener.close(DisconnectReason::Disconnected);
+}
+
+/// Scenario: the client's offered addresses are a network address this computer
+/// does not hold, and the phone's listener is on loopback. The address is first
+/// given, then only kept in the pairing.
+/// Expected behaviour: a direct attempt binds the address that routes to loopback,
+/// so the phone answers with no relay call in either case.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_loopback_listener_answers_when_the_offered_address_is_not_held() {
+    let (phone, mut relay, mut saved) = paired();
+    relay
+        .peers
+        .drain(..)
+        .for_each(|p| p.stop(DisconnectReason::Disconnected));
+    let listener = listener_for(&phone, &relay, &saved);
+    let mut down = Down { calls: 0 };
+
+    let given = Settings {
+        addresses: || vec!["192.0.2.1".parse().unwrap()],
+        phone_address: Some(listener.address()),
+        ..settings()
+    };
+    let (_, hello) = reconnect(&mut down, &given, &saved).expect("the given address answers");
+    assert!(hello.methods.iter().any(|name| name == "feed.page"));
+
+    saved.phone_addresses = vec![listener.address()];
+    let kept = Settings {
+        addresses: || vec!["192.0.2.1".parse().unwrap()],
+        ..settings()
+    };
+    let (_, hello) = reconnect(&mut down, &kept, &saved).expect("the kept address answers");
+    assert!(hello.methods.iter().any(|name| name == "feed.page"));
+
+    assert_eq!(down.calls, 0);
+    listener.close(DisconnectReason::Disconnected);
+}
+
+/// Scenario: a never-paired client's offered addresses are a network address this
+/// computer does not hold, and it is given the phone's loopback listener.
+/// Expected behaviour: the pairing completes over the listener with no relay
+/// call, and the phone pins the client.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_fresh_client_pairs_over_a_loopback_listener_when_the_offered_address_is_not_held() {
+    let phone = Phone::new();
+    let certificate = certificate();
+    let listener = Listener::open_on_ports(
+        loopback(),
+        [0],
+        certificate.clone(),
+        phone.clone(),
+        phone.clone(),
+        Duration::from_secs(15),
+    )
+    .expect("the listener binds");
+    let mut down = Down { calls: 0 };
+    let direct = Settings {
+        addresses: || vec!["192.0.2.1".parse().unwrap()],
+        phone_address: Some(listener.address()),
+        ..settings()
+    };
+
+    let (saved, connection, hello) = pair(&mut down, &direct, now_utc(), |qr| phone.scan(qr))
+        .expect("the client pairs over the listener");
+
+    assert_eq!(down.calls, 0);
+    assert!(hello.methods.iter().any(|name| name == "feed.page"));
+    assert_eq!(
+        phone.pinned.lock().unwrap().as_slice(),
+        [saved.identity.fingerprint()]
+    );
+    drop(connection);
     listener.close(DisconnectReason::Disconnected);
 }
 
@@ -614,7 +871,7 @@ fn a_phone_found_by_browse_under_another_fingerprint_is_never_dialled() {
     .err()
     .expect("only the relay is left, and it is down");
 
-    assert_eq!(failure, Error::TimedOut);
+    assert_eq!(failure, Error::NeverJoined);
     assert_eq!(down.calls, 1);
     let mut buffer = [0_u8; 64];
     let heard = stranger.recv_from(&mut buffer).err().map(|e| e.kind());
@@ -744,7 +1001,7 @@ fn phone_at_invited_relay(phone: &Arc<Phone>, qr: &str) -> std::thread::JoinHand
             let (answer, peer) = accept(
                 text.as_str(),
                 certificate(),
-                loopback(),
+                &[loopback()],
                 phone.clone(),
                 None,
             )

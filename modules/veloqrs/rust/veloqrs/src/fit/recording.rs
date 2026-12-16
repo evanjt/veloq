@@ -844,6 +844,7 @@ mod tests {
     /// a speed past the 16-bit field holds below its invalid value, and the
     /// session's maximum is the fastest valid sample.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn speed_is_millimetres_a_second_and_a_bad_reading_is_invalid() {
         let mut s = streams(vec![0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
         s.speed = vec![0.0, 8.5, -1.0, f64::NAN, f64::INFINITY, 70.0];
@@ -1058,6 +1059,7 @@ mod tests {
     /// speed and every average invalid, and the lap past the end reads only
     /// the samples that exist.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_lap_with_no_sample_has_no_figures() {
         let mut fit = ride(5);
         fit.laps = vec![

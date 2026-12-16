@@ -153,7 +153,8 @@
     "unableToDisplayChart": "Can't show this chart"
   },
   "export": {
-    "error": "Couldn't export the GPX file."
+    "error": "Couldn't export the GPX file.",
+    "strengthError": "Couldn't export the strength session."
   },
   "feed": {
     "failedToLoad": "Couldn't load your activities",

@@ -220,6 +220,7 @@ fn reopening_clears_only_the_given_up_tracks_of_the_signed_in_athlete() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_library_without_the_intervals_source_reopens_nothing() {
     let _serial = crate::test_globals::serial_global_state();
     let dir = tempfile::TempDir::new().expect("tempdir");

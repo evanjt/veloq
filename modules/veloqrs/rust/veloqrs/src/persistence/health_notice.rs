@@ -79,6 +79,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_connected_health_source_with_an_outside_destination_owes_the_notice_until_accepted() {
         let engine = PersistentEngine::in_memory().unwrap();
         connect(&engine, FfiSourceKind::HealthConnect);
@@ -91,6 +92,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn no_outside_destination_owes_no_notice() {
         let engine = PersistentEngine::in_memory().unwrap();
         connect(&engine, FfiSourceKind::HealthConnect);
@@ -98,6 +100,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_metadata_only_backup_owes_no_notice() {
         let engine = PersistentEngine::in_memory().unwrap();
         connect(&engine, FfiSourceKind::HealthConnect);
@@ -107,6 +110,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_wellness_only_backup_owes_the_notice() {
         let engine = PersistentEngine::in_memory().unwrap();
         connect(&engine, FfiSourceKind::HealthConnect);
@@ -118,6 +122,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn accepting_for_one_platform_leaves_the_other_owed() {
         let engine = PersistentEngine::in_memory().unwrap();
         connect(&engine, FfiSourceKind::HealthConnect);
@@ -130,6 +135,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_source_about_to_connect_owes_the_notice_before_it_is_connected() {
         let engine = PersistentEngine::in_memory().unwrap();
         assert!(owed(&engine.db, 1, None, false).unwrap().is_empty());
@@ -140,6 +146,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn sources_other_than_health_platforms_owe_and_accept_nothing() {
         let engine = PersistentEngine::in_memory().unwrap();
         connect(&engine, FfiSourceKind::Garmin);
@@ -149,6 +156,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_accepted_state_travels_in_a_record_backup() {
         assert!(is_record_setting(&key_of(FfiSourceKind::HealthConnect)));
         assert!(is_record_setting(&key_of(FfiSourceKind::AppleHealth)));

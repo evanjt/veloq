@@ -480,11 +480,10 @@ pub fn held_by_another(conn: &Connection, activity_id: &str, kind: SourceKind) -
 /// knows, so the server not naming it says nothing. The date is the row's
 /// start, or its body's or metrics', and a ride with none is a candidate. The
 /// comparison is against the holder's id, never the key. Sample data under the
-/// seeded `demo-` keys is out whatever holder it carries: the ingest records a
-/// demo key as its own id, and no census names one, so comparing it would
-/// delete it. A ride uploaded in demo mode holds a `demo-` id upstream for the
-/// same reason, so that id is out as well, whatever key the ride is stored
-/// under.
+/// seeded `demo-` keys is out whatever holder it carries: no census names one,
+/// so comparing it would delete it. A ride uploaded in demo mode holds a
+/// `demo-` id upstream, which no census names either, so that id is out as
+/// well, whatever key the ride is stored under.
 pub(crate) const CENSUS_CANDIDATES_SQL: &str = "
     SELECT rh.activity_id, rh.upstream_ref FROM ride_holders rh
     LEFT JOIN activities a ON a.id = rh.activity_id

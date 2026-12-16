@@ -40,6 +40,8 @@ const SHARE_KINDS = {
   zip: { mimeType: 'application/zip', extension: 'zip' },
   geojson: { mimeType: 'application/geo+json', extension: 'geojson' },
   fit: { mimeType: 'application/vnd.ant.fit', extension: 'fit' },
+  json: { mimeType: 'application/json', extension: 'json' },
+  csv: { mimeType: 'text/csv', extension: 'csv' },
   text: { mimeType: 'text/plain', extension: 'txt' },
 } as const;
 

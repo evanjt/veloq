@@ -42,6 +42,10 @@ const ENGINE_ONLY_KEYS = new Map([
     "Engine-read choice to show Veloq's own fitness figures, new with the engine-owned setting, so no stored value predates it",
   ],
   [
+    'veloq-strength-set-rest',
+    'Engine-read default rest between sets, new with the engine-owned setting, so no stored value predates it',
+  ],
+  [
     'veloq-strength-summary',
     'Engine-read upload preference: a strength upload keeps its summary unless this is "0"',
   ],

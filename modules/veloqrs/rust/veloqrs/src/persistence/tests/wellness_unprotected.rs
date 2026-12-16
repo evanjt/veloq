@@ -42,6 +42,7 @@ fn count(found: &[crate::FfiWellnessUnprotected], source: &str) -> u32 {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn each_source_names_the_days_beyond_its_reach() {
     let engine = seeded();
     let found = wellness_unprotected(&engine.db, today()).unwrap();
@@ -54,6 +55,7 @@ fn each_source_names_the_days_beyond_its_reach() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_day_exactly_at_the_reach_is_protected_and_an_empty_row_is_not_counted() {
     let engine = PersistentEngine::in_memory().unwrap();
     hold(&engine, Source::HEALTH_CONNECT, 30, true);
@@ -74,6 +76,7 @@ fn a_day_exactly_at_the_reach_is_protected_and_an_empty_row_is_not_counted() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_screen_omits_the_read_once_wellness_is_on_and_an_object_is_written() {
     let engine = seeded();
     let screen = crate::persistence::screens::backup_screen_data;

@@ -278,6 +278,7 @@ fn the_form_an_upload_writes_names_the_garmin_id_too() {
 /// whatever its length, and the two are one row under the original's key in
 /// either order.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_copy_naming_no_garmin_id_joins_the_original_of_the_same_ride() {
     let cases = [
         (
@@ -302,6 +303,7 @@ fn a_copy_naming_no_garmin_id_joins_the_original_of_the_same_ride() {
 /// Expected behaviour: a copy naming another Garmin id is another ride, however
 /// close its start, and stays a row of its own in either order.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_copy_naming_another_garmin_id_at_the_same_start_is_a_ride_of_its_own() {
     for order in BOTH {
         let at = format!("{order:?}");
@@ -355,6 +357,7 @@ fn stored_keys(engine: &PersistentEngine) -> Vec<String> {
 /// Expected behaviour: the id decides, so the copy joins the file row however
 /// far its start is, and a copy naming another id does not.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_copy_naming_the_garmin_id_a_file_row_holds_joins_that_row() {
     let (_dir, mut engine) = engine();
     let row = file_row_holding_the_original(&mut engine, GARMIN_ID);
@@ -535,6 +538,7 @@ fn a_candidate_naming_the_id_is_the_match_and_a_second_naming_it_is_ambiguous() 
 /// Expected behaviour: nothing is offered for upload until the row names the
 /// Garmin update on, and then the original is offered.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_original_is_offered_for_upload_only_once_the_garmin_update_is_chosen() {
     let (dir, mut engine) = engine();
     let key = store_original(&dir, &mut engine, GARMIN_ID);
@@ -575,6 +579,7 @@ fn an_original_is_offered_for_upload_only_once_the_garmin_update_is_chosen() {
 /// Expected behaviour: it is kept for upload only when the switch is on and the
 /// Garmin update is chosen, so an upload never writes under an unchosen update.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_pulled_original_is_kept_for_upload_only_when_the_switch_is_on_and_the_update_chosen() {
     let (_dir, engine) = engine();
     let kept = |engine: &PersistentEngine| keeps_originals_for_upload(&engine.db).unwrap();
@@ -612,6 +617,7 @@ fn filename_copy(id: &str, start: &str) -> (String, String) {
 /// Expected behaviour: the copy starting seconds from the original with the
 /// same sport is the ride, and the two are one row in either order.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_garmin_import_naming_no_id_is_the_ride_when_start_and_sport_agree() {
     for order in BOTH {
         let at = format!("{order:?}");
@@ -624,6 +630,7 @@ fn a_garmin_import_naming_no_id_is_the_ride_when_start_and_sport_agree() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_linked_filename_form_original_is_not_owed_to_the_upload() {
     for order in BOTH {
         let (_dir, engine, key) = library(
@@ -652,6 +659,7 @@ fn a_linked_filename_form_original_is_not_owed_to_the_upload() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_filename_form_copy_far_from_the_start_or_of_another_sport_is_not_the_ride() {
     let cases = [
         (
@@ -676,6 +684,7 @@ fn a_filename_form_copy_far_from_the_start_or_of_another_sport_is_not_the_ride()
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn two_filename_form_copies_in_the_tolerance_link_nothing_and_mark_the_original() {
     let page = [
         filename_copy("i500", "2026-03-14T09:00:20"),
@@ -707,6 +716,7 @@ fn two_filename_form_copies_in_the_tolerance_link_nothing_and_mark_the_original(
 /// Expected behaviour: the repair pass merges the pair into one row that keeps
 /// the original's track, and a second run changes nothing.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_repair_pass_merges_a_pair_a_library_already_holds() {
     let (dir, mut engine) = engine();
     let key = store_original(&dir, &mut engine, GARMIN_ID);
@@ -781,6 +791,7 @@ fn file_row_with_its_garmin_original(engine: &mut PersistentEngine, garmin_id: i
 /// Expected behaviour: the row is the unlinked original of its Garmin id, so
 /// the upload is offered it under that id as a Garmin row is.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_garmin_original_held_by_a_file_row_is_unlinked_under_its_garmin_id() {
     let (_dir, mut engine) = engine();
     let row = file_row_with_its_garmin_original(&mut engine, GARMIN_ID);

@@ -36,6 +36,7 @@ export {
   generatedActivityName,
   useActivityNameGeneration,
 } from './hooks/useActivityNameGeneration';
+export { restClock, restOptions } from './lib/strengthRest';
 export { useActivitySummary } from './hooks/useActivitySummary';
 export type { ActivitySummary } from './hooks/useActivitySummary';
 export { useAlwaysLocationPrompt } from './hooks/useAlwaysLocationPrompt';

@@ -262,6 +262,8 @@ fn filling_names_the_unnamed_parts_and_keeps_the_named_ones() {
     engine.db.execute("DELETE FROM ride_parts", []).unwrap();
     stamp(&engine.db, SERVED, Part::Track, Origin::FILES, 7).unwrap();
 
+    crate::persistence::ride_sources::hold_for_test(&engine.db, SERVED, SERVED);
+
     fill_missing(&engine.db).unwrap();
     let filled = parts(&engine, SERVED);
     assert_eq!(

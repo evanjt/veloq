@@ -81,6 +81,7 @@ fn codec_of(conn: &Connection, key: &str) -> String {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_file_past_the_ceiling_is_kept_as_deflate_and_reads_back() {
     let (_dir, conn) = open();
     let file = chain(MAX_COLUMNS_INPUT_BYTES + 1);
@@ -98,6 +99,7 @@ fn a_file_past_the_ceiling_is_kept_as_deflate_and_reads_back() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_file_under_the_ceiling_is_kept_as_columns() {
     let (_dir, conn) = open();
     let file = chain(1 << 20);

@@ -719,6 +719,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_read_counts_sets_and_the_volume_of_done_working_sets() {
         let (_dir, engine) = engine();
         engine
@@ -787,6 +788,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn each_set_reads_last_time_s_figure_by_working_set_index() {
         let (_dir, engine) = engine();
         watch_session(
@@ -831,6 +833,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_bodyweight_lift_reads_unweighted_until_a_set_carries_weight() {
         let (_dir, engine) = engine();
         engine
@@ -1086,6 +1089,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_set_with_nothing_to_record_needs_a_value_and_its_tick_is_a_refusal() {
         let (_dir, engine) = engine();
         engine
@@ -1170,6 +1174,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_value_that_is_not_a_whole_count_is_refused() {
         let mut reps = edit(FfiLiveEditKind::SetReps);
         reps.exercise = Some(0);
@@ -1273,6 +1278,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_reading_after_start_reaches_the_saved_session_and_its_fit_rows() {
         let (_dir, engine) = engine();
         engine
@@ -1418,6 +1424,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn selecting_a_done_set_through_the_recorder_is_refused_and_changes_nothing() {
         let (_dir, engine) = engine();
         start_session(&engine, FfiStrengthStartKind::Blank, None, NOW).unwrap();

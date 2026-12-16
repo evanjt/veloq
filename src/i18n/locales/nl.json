@@ -946,7 +946,10 @@
     "saveToDevice": "Opslaan op apparaat",
     "shareFailedTitle": "Niet gedeeld",
     "shareFailed": "Het deelmenu kon niet worden geopend. Probeer het opnieuw.",
-    "shareUnavailable": "Dit apparaat kan geen bestanden delen."
+    "shareUnavailable": "Dit apparaat kan geen bestanden delen.",
+    "json": "JSON exporteren",
+    "csv": "CSV exporteren",
+    "strengthError": "Krachttraining exporteren mislukt."
   },
   "feed": {
     "remote": {
@@ -3125,7 +3128,14 @@
       "clear": "Materiaal wissen",
       "clearTitle": "Materiaal wissen?",
       "clearMessage": "Alle stangen, schijven en vaste gewichten worden verwijderd.",
-      "notSaved": "Niet opgeslagen. Vermeld elk schijfgewicht, en elk vast gewicht van één soort, maar één keer."
+      "notSaved": "Niet opgeslagen. Vermeld elk schijfgewicht, en elk vast gewicht van één soort, maar één keer.",
+      "share": "Materiaal delen",
+      "import": "Materiaal importeren",
+      "importTitle": "Je materiaal hierdoor vervangen?",
+      "importConfirm": "Vervangen",
+      "importEmpty": "Het bestand bevat geen materiaal.",
+      "importFailed": "Materiaal niet geïmporteerd",
+      "importUnreadable": "Het bestand kon niet worden gelezen."
     },
     "bestSet": "Beste set",
     "bestVolume": "Beste volume",
@@ -3271,6 +3281,10 @@
       "savedWorkouts": "Start een opgeslagen training",
       "removedWorkouts": "Verwijderde trainingen",
       "restoreWorkout": "Herstellen",
+      "shareWorkout": "{{name}} delen",
+      "shareWorkoutFit": "Trainingsbestand (FIT)",
+      "shareWorkoutJson": "JSON",
+      "shareRefused": "Deze training kon niet als bestand worden opgeslagen. Er is minstens één set nodig en elk gewicht moet in het bestand passen.",
       "noHistory": "Sessies die je opneemt of synchroniseert, worden hier aangeboden om mee te beginnen.",
       "workoutSummary": "{{exercises}} oefeningen, {{sets}} sets",
       "startFrom": "Starten vanuit {{name}}",
@@ -4982,6 +4996,11 @@
         "palette": "Instelling: {{name}} ({{place}})",
         "on": "Aan",
         "off": "Uit"
+      },
+      "equipment": {
+        "importFile": "Uit bestand importeren",
+        "invalidCount": "Voer het aantal in als een geheel getal.",
+        "leaveUnsaved": "Pagina verlaten zonder de wijzigingen in de uitrusting op te slaan?"
       }
     },
     "compare": {
@@ -5475,7 +5494,10 @@
       "exerciseCount_other": "{{count}} oefeningen",
       "setCount_one": "{{count}} set",
       "setCount_other": "{{count}} sets",
-      "bodyHint": "Kies een spier op de figuur"
+      "bodyHint": "Kies een spier op de figuur",
+      "downloadFit": "FIT downloaden",
+      "downloadJson": "JSON downloaden",
+      "import": "Importeren"
     },
     "live": {
       "heading": "Live-sessie",
@@ -5582,7 +5604,40 @@
       "openAdded_other": "De {{count}} toegevoegde ritten openen",
       "noRoom": "Er is geen ruimte op de telefoon voor deze import: {{free}} MB vrij. Maak ruimte vrij op de telefoon en verstuur hem opnieuw.",
       "walked_one": "{{count}} bestand tot nu toe gelezen",
-      "walked_other": "{{count}} bestanden tot nu toe gelezen"
+      "walked_other": "{{count}} bestanden tot nu toe gelezen",
+      "strengthApart": "Een krachtbestand wordt apart geïmporteerd. Kies het alleen.",
+      "strength": {
+        "title": "Krachtsessie",
+        "as": "Importeren als",
+        "asWorkout": "Opgeslagen training",
+        "asFinished": "Voltooide sessie",
+        "workoutDetail": "Een training om mee te beginnen. Er wordt niets geüpload.",
+        "uploads": "Ze wordt geüpload naar intervals.icu.",
+        "keptNoSource": "Ze blijft op de telefoon: er is geen plek om te uploaden.",
+        "keptNoScope": "Ze blijft op de telefoon: Veloq heeft geen toestemming om te uploaden.",
+        "keptAutoOff": "Ze blijft op de telefoon: automatisch uploaden staat uit.",
+        "start": "Start",
+        "minutes": "Duur in minuten",
+        "saved": "Opgeslagen als training.",
+        "imported": "Geïmporteerd als voltooide sessie.",
+        "open": "Openen",
+        "close": "Sluiten",
+        "alreadyHeld": "De bibliotheek bevat deze sessie al.",
+        "missingStart": "Geef de start van de sessie op.",
+        "missingLength": "Geef de duur van de sessie op.",
+        "futureStart": "De start ligt in de toekomst.",
+        "tooLarge": "Een krachtbestand mag hoogstens 128 KB zijn.",
+        "unreadable": "Het bestand kon niet worden gelezen.",
+        "unknownFormat": "De telefoon leest dit formaat niet.",
+        "newerVersion": "Het bestand is geschreven door een nieuwere versie van Veloq. Werk Veloq op de telefoon bij.",
+        "missingColumn": "Rij {{row}} heeft geen {{column}}.",
+        "outOfRange": "Rij {{row}}: {{column}} valt buiten het bereik.",
+        "unknownExercise": "Rij {{row}} noemt een onbekende oefening.",
+        "noSets": "Het bestand bevat geen sets.",
+        "unmatched": "Geen oefening komt overeen met “{{name}}”. Importeer het bestand op de telefoon om er een te kiezen.",
+        "multiWeek": "Een programma van meerdere weken kan niet als één training worden geïmporteerd.",
+        "planNotDone": "Een plan bevat niets dat gedaan is, dus is het geen voltooide sessie."
+      }
     },
     "export": {
       "title": "Bibliotheek exporteren",
@@ -7811,7 +7866,7 @@
     "healthBackupAccept": "Toestaan",
     "add": "{{name}} toevoegen",
     "wellnessTitle": "Welzijn uit Apple Gezondheid",
-    "wellnessDescription": "Leest rusthartslag, HRV en slaap in je welzijnsdagen in.",
+    "wellnessDescription": "Leest rusthartslag, HRV, slaap en lichaamsgewicht in je welzijnsdagen in.",
     "wellnessOrder": {
       "title": "Volgorde van wellness",
       "rule": "Geven twee connectoren voor een dag dezelfde waarde, dan wint de bovenste.",

@@ -66,6 +66,7 @@ pub(crate) fn feed_card(
         has_weather: body.has_weather.unwrap_or(false),
         average_weather_temp: body.average_weather_temp,
         skyline: body.skyline_chart_bytes.as_deref().and_then(decode_skyline),
+        source: crate::persistence::library_sources::FfiSourceKind::Intervals,
         sync_failure: None,
         stub,
         heatmap_hidden: false,

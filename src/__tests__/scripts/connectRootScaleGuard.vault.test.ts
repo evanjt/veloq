@@ -5,18 +5,9 @@
  * the text size multiplier, a larger choice under 1 and a pixel length in the tokens.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { fixture, removeFixtures, runRule } from '../__shared__/sourceRulesFixture';
 
-import { runScript, type ScriptResult } from '../__shared__/scriptFixture';
-
-const SCRIPT = join(__dirname, '../../../scripts/check-connect-root-scale.mjs');
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) rmSync(root, { recursive: true, force: true });
-});
+afterAll(removeFixtures);
 
 const GOOD_CSS = [
   'html {',
@@ -29,16 +20,15 @@ const GOOD_CSS = [
 const GOOD_TOKENS =
   ':root {\n  --web-size-control: 1.875rem;\n  --web-type-body-size: 0.875rem;\n}\n';
 
-function runGuard(css: string, tokens: string): ScriptResult {
-  const root = mkdtempSync(join(tmpdir(), 'root-scale-'));
-  roots.push(root);
-  mkdirSync(join(root, 'web/connect'), { recursive: true });
-  writeFileSync(join(root, 'web/connect/connect.css'), css);
-  writeFileSync(join(root, 'web/connect/tokens.generated.css'), tokens);
-  return runScript(SCRIPT, ['--root', root]);
+function runGuard(css: string, tokens: string) {
+  const root = fixture({
+    'web/connect/connect.css': css,
+    'web/connect/tokens.generated.css': tokens,
+  });
+  return runRule('connect-root-scale', root);
 }
 
-describe('check-connect-root-scale', () => {
+describe('connect-root-scale', () => {
   it('passes a fluid rem root with the multiplier and rem tokens', () => {
     expect(runGuard(GOOD_CSS, GOOD_TOKENS).status).toBe(0);
   });

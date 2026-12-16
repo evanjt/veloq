@@ -92,6 +92,47 @@ describe('a calendar window the engine stores', () => {
       client.clear();
     }
   });
+
+  it('re-reads the planned workout when a source is removed or connected', async () => {
+    const listeners = new Map<string, (payload?: unknown) => void>();
+    let oldest = 0;
+    let events: FfiPlannedEvent[] = [];
+    mockedGetEngine.mockReturnValue({
+      getPlannedEvents: (start: number) => {
+        oldest = start;
+        return events;
+      },
+      syncCalendarEvents: jest.fn(),
+      getBodiesStored: () => 0,
+      subscribe: (event: string, listener: (payload?: unknown) => void) => {
+        listeners.set(event, listener);
+        return () => listeners.delete(event);
+      },
+    } as never);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    let unmount: (() => void) | undefined;
+    try {
+      const rendered = await renderHook(() => useTodayWorkout(), { wrapper });
+      unmount = rendered.unmount;
+      const { result } = rendered;
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+      const today = new Date(oldest * 1000).toISOString().slice(0, 10);
+      events = [plannedEvent({ id: 1, name: 'Intervals', day: today })];
+      await act(() => listeners.get('settings')?.());
+      await waitFor(() => expect(result.current.todayWorkout?.name).toBe('Intervals'));
+
+      events = [];
+      await act(() => listeners.get('settings')?.());
+      await waitFor(() => expect(result.current.todayWorkout).toBeNull());
+    } finally {
+      await unmount?.();
+      client.clear();
+    }
+  });
 });
 
 /**

@@ -295,6 +295,10 @@
           "bpm": "{{value}} lpm",
           "note": "Un deporte cuya configuración de intervals.icu no tiene zonas muestra los límites por defecto."
         }
+      },
+      "equipment": {
+        "invalidCount": "Ingresa la cantidad como un número entero.",
+        "leaveUnsaved": "¿Salir sin guardar los cambios del equipo?"
       }
     },
     "table": {

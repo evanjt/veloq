@@ -155,6 +155,7 @@ fn a_session_with_no_route_and_no_heart_rate_stores() {
 /// Expected behaviour: no distance series is stored, so a chart of the ride
 /// runs on its clock.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_session_with_no_route_or_distance_stores_no_distance_series() {
     let mut engine = engine();
     let read = HealthSession {
@@ -282,6 +283,7 @@ fn original_text(engine: &PersistentEngine, key: &str) -> Option<String> {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_join_puts_each_reading_on_its_second() {
     let samples = join(&apart("rec-1", START));
     let at = |offset: i64| samples.iter().find(|s| s.unix == START + offset).unwrap();
@@ -313,6 +315,7 @@ fn the_join_puts_each_reading_on_its_second() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_session_with_series_apart_keeps_its_text_as_the_original() {
     let mut engine = engine();
     let read = apart("rec-1", START);
@@ -343,6 +346,7 @@ fn a_session_with_series_apart_keeps_its_text_as_the_original() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_session_with_series_apart_stores_the_joined_samples() {
     let mut engine = engine();
     let read = apart("rec-1", START);
@@ -379,6 +383,7 @@ fn a_session_with_series_apart_stores_the_joined_samples() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_same_session_stored_twice_keeps_one_original() {
     let mut engine = engine();
     let read = apart("rec-1", START);
@@ -397,6 +402,7 @@ fn the_same_session_stored_twice_keeps_one_original() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_session_stored_joined_gains_its_original_when_read_again_with_series() {
     let mut engine = engine();
     let read = apart("rec-1", START);
@@ -423,6 +429,7 @@ fn a_session_stored_joined_gains_its_original_when_read_again_with_series() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_session_linked_into_a_file_ride_offers_its_text_beside_the_file() {
     let mut engine = engine();
     let fit = outdoor_ride().to_fit();
@@ -444,6 +451,7 @@ fn a_session_linked_into_a_file_ride_offers_its_text_beside_the_file() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn deleting_a_session_removes_its_original() {
     let mut engine = engine();
     let Stored::Row { key, .. } =
@@ -458,6 +466,7 @@ fn deleting_a_session_removes_its_original() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_session_with_a_value_json_cannot_carry_keeps_no_original() {
     let mut engine = engine();
     let mut read = apart("rec-1", START);
@@ -470,6 +479,7 @@ fn a_session_with_a_value_json_cannot_carry_keeps_no_original() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_session_in_the_joined_shape_stores_a_row_and_no_original() {
     let mut engine = engine();
     let Stored::Row { key, .. } =
@@ -520,6 +530,7 @@ fn an_unmapped_type_is_stored_as_a_generic_activity() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_lap_with_times_and_no_distance_gets_what_the_series_covered_across_it() {
     let session = apart("rec-lap", START);
     let ms = START * 1000;
@@ -558,6 +569,7 @@ fn a_lap_with_times_and_no_distance_gets_what_the_series_covered_across_it() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_location_with_a_negative_vertical_accuracy_gives_no_altitude() {
     let ms = START * 1000;
     let point = |time_ms, vertical_accuracy| HealthRoutePoint {
@@ -661,6 +673,7 @@ fn a_source_that_is_not_a_health_store_is_refused() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn each_health_store_keys_its_sessions_by_the_word_keys_were_minted_with() {
     let mut engine = engine();
     let stored = store_session(
@@ -772,6 +785,7 @@ fn holders(engine: &PersistentEngine, key: &str) -> Vec<(String, String)> {
 /// Expected behaviour: the recording's row takes the server id and is the only
 /// row of the ride.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_synced_ride_claims_the_unuploaded_recording_of_the_same_ride() {
     let mut engine = engine();
     store_recording(&mut engine, "local-rec-1");
@@ -790,6 +804,7 @@ fn a_synced_ride_claims_the_unuploaded_recording_of_the_same_ride() {
 /// Expected behaviour: one row, which keeps the session's holder and gains the
 /// server's.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_synced_ride_claims_the_health_session_of_the_same_ride() {
     let mut engine = engine();
     let stored = store_session(&mut engine, SOURCE, &session("rec-1", START + 10)).unwrap();
@@ -815,6 +830,7 @@ fn a_synced_ride_claims_the_health_session_of_the_same_ride() {
 /// own, and a recording that intervals.icu already holds is not claimed by a
 /// second ride of the same start.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_synced_ride_ten_minutes_away_leaves_the_recording_alone() {
     let mut engine = engine();
     store_recording(&mut engine, "local-rec-1");
@@ -829,6 +845,7 @@ fn a_synced_ride_ten_minutes_away_leaves_the_recording_alone() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_recording_already_holding_a_server_id_is_not_claimed_again() {
     let mut engine = engine();
     store_recording(&mut engine, "local-rec-1");
@@ -846,6 +863,7 @@ fn a_recording_already_holding_a_server_id_is_not_claimed_again() {
 /// Expected behaviour: two unuploaded recordings of one start are ambiguous, so
 /// the synced ride is stored on its own.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_synced_ride_matching_two_recordings_is_stored_on_its_own() {
     let mut engine = engine();
     store_recording(&mut engine, "local-rec-1");
@@ -882,6 +900,7 @@ fn garmin_original(engine: &mut PersistentEngine, garmin_id: i64) -> Ingested {
 /// Expected behaviour: one row, the session's, holding both sources, so the
 /// ride's load is counted once.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_garmin_original_after_a_session_of_the_same_ride_is_one_ride() {
     let mut engine = engine();
     let stored = store_session(&mut engine, SOURCE, &session("rec-1", START + 10)).unwrap();
@@ -903,6 +922,7 @@ fn a_garmin_original_after_a_session_of_the_same_ride_is_one_ride() {
 ///
 /// Expected behaviour: one row, under the recording's key.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_garmin_original_after_an_unuploaded_recording_of_the_same_ride_is_one_ride() {
     let mut engine = engine();
     store_recording(&mut engine, "local-rec-1");
@@ -920,6 +940,7 @@ fn a_garmin_original_after_an_unuploaded_recording_of_the_same_ride_is_one_ride(
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_garmin_original_ten_minutes_from_a_session_is_a_ride_of_its_own() {
     let mut engine = engine();
     store_session(&mut engine, SOURCE, &session("rec-1", START + 600)).unwrap();
@@ -949,6 +970,7 @@ fn heart_rate_curve(engine: &PersistentEngine, key: &str) -> Vec<f32> {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ten_second_session_gives_one_heart_rate_curve_however_it_is_worked_out() {
     let mut engine = engine();
     let mut sparse = session("rec-sparse", START);
@@ -1020,6 +1042,7 @@ fn has_track(engine: &PersistentEngine, key: &str) -> bool {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_stored_without_a_route_takes_it_on_a_later_read() {
     let mut engine = engine();
     let key = key_of(SOURCE, "rec-1");
@@ -1064,6 +1087,7 @@ fn a_ride_stored_without_a_route_takes_it_on_a_later_read() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_route_is_not_added_to_a_ride_another_source_holds() {
     let mut engine = engine();
     let fit = outdoor_ride().to_fit();

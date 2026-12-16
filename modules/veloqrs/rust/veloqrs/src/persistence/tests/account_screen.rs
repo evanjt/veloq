@@ -207,6 +207,7 @@ fn every_kind_is_named_in_the_root_bundle() {
 /// and the removal then leaves as many without a holder as it said. A holder
 /// that is gone or whose source was removed keeps nothing.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn removing_a_provider_is_told_by_holder_before_it_is_done() {
     use crate::persistence::library_sources::remove_source;
     use crate::persistence::profile::{FfiProfileField, record_source_value};

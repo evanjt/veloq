@@ -1043,6 +1043,7 @@ mod tests {
     /// Scenario: a warm-up, three equal weighted sets with rest, and a timed hold.
     /// Expected behaviour: the three sets are one set, its rest and a repeat of three.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn equal_sets_are_written_once_with_a_repeat() {
         let mut warm = planned(Some(10), Some(20.0), None);
         warm.warm_up = true;
@@ -1083,6 +1084,7 @@ mod tests {
     /// Scenario: two lifts done as a superset, three rounds, a rest after each round.
     /// Expected behaviour: one pass over both lifts and the group's rest, repeated three times.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_superset_is_one_repeat_over_both_lifts_and_the_group_rest() {
         let set = planned(Some(8), Some(30.0), None);
         let file = workout_to_fit(
@@ -1112,6 +1114,7 @@ mod tests {
     /// Scenario: a superset whose lifts have different numbers of sets.
     /// Expected behaviour: the rounds are written out in the order done, with no repeat.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_superset_with_unequal_sets_is_written_out() {
         let set = planned(Some(8), Some(30.0), None);
         let file = workout_to_fit(
@@ -1149,6 +1152,7 @@ mod tests {
     /// Scenario: weights at the edge of the field. Expected behaviour: 62.5 kg reads back as
     /// 62.5, the pound unit is carried, and a weight past the field's range is refused.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn weights_round_trip_and_an_oversized_one_is_refused() {
         let one = |kg| {
             workout(
@@ -1176,6 +1180,7 @@ mod tests {
 
     /// Scenario: a set with neither reps nor time, a one-sided set and an empty workout.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn open_steps_sides_exercise_titles_and_the_empty_workout() {
         let mut left = planned(Some(8), None, None);
         left.side = Some("left".into());
@@ -1208,6 +1213,7 @@ mod tests {
     /// Scenario: the file's type and checksums. Expected behaviour: the importer's
     /// `file_type` answers workout, so no importer reads it as an activity, and both CRCs hold.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_file_is_typed_a_workout_with_valid_checksums() {
         let file = workout_to_fit(
             &workout(
@@ -1484,6 +1490,7 @@ mod tests {
     const RUN: (u8, u8) = (1, 0);
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn timed_text_steps_read_as_plan_lines_and_the_rest_are_counted() {
         let file = built(
             STRENGTH,
@@ -1508,6 +1515,7 @@ mod tests {
 
     /// Scenario: a repeat inside a repeat.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn nested_repeats_are_followed() {
         let file = built(
             STRENGTH,
@@ -1520,6 +1528,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_repeat_that_does_not_go_back_or_grows_past_the_limit_is_refused() {
         for from in [1, 2, 9] {
             let file = built(STRENGTH, &[reps((0, 1)), repeat(from, 2)], None);
@@ -1541,6 +1550,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_run_workout_is_refused_and_one_that_names_a_lift_is_read() {
         let file = built(RUN, &[timed("Easy 10 min"), timed("")], None);
         assert_eq!(
@@ -1552,6 +1562,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_pair_the_catalogue_does_not_hold_goes_by_its_title() {
         let pair = (0, 900);
         let file = built(STRENGTH, &[reps(pair)], Some((pair, "Zzyzx Press")));

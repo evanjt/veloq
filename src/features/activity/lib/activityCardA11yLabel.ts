@@ -47,6 +47,8 @@ export interface ActivityCardSpeech {
     | undefined;
   /** The stats the card draws along its primary row, in order. Absent is every one. */
   statOrder?: readonly CardStat[] | undefined;
+  /** The source the card names beside its date. */
+  sourceName?: string | null | undefined;
 }
 
 /**
@@ -107,6 +109,7 @@ export function activityCardA11yLabel(speech: ActivityCardSpeech, t: TFunction):
   return composeAccessibilityLabel(
     activity.name,
     formatRelativeDateTime(activity.startDateLocal),
+    speech.sourceName,
     ...stats,
     ...activitySecondaryStatLabels(activity, t),
     prCount > 0 && t('a11y.prs', { n: prCount }),

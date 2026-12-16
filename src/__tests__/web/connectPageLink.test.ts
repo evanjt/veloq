@@ -1,3 +1,4 @@
+import methodTable from '../../../web/connect/methods.json';
 import { preset } from '../../../web/connect/period';
 import { readFileSync } from 'fs';
 import path from 'path';
@@ -438,12 +439,29 @@ describe('connectPageLink', () => {
       }
     );
 
-    it('names its kind and asks all four rights, delete included', () => {
+    it('names its kind and asks every right a method needs, delete included', () => {
       const code = JSON.parse(
         invitation({ room: 'room-0123456789abcdefghij', secret: SEVENS, fp: BROWSER, now: 1000 })
       );
       expect(code.kind).toBe('browser');
-      expect(code.scope).toEqual(['read', 'edit', 'import', 'delete']);
+      const needed = new Set(methodTable.methods.map((method) => method.scope));
+      expect([...code.scope].sort()).toEqual([...needed].sort());
+      expect(code.scope).toContain('delete');
+    });
+
+    it('asks every method of the table by its name', () => {
+      const sent: string[] = [];
+      const channel: Channel = {
+        readyState: 'open',
+        binaryType: '',
+        onmessage: null,
+        send: (text) => sent.push((JSON.parse(text) as { method: string }).method),
+      };
+      const client = createClient(channel);
+      const names = methodTable.methods.map((method) => method.name);
+      for (const name of names) void client.ask(name as never, {} as never).catch(() => {});
+      expect(sent).toEqual(names);
+      client.hangUp();
     });
 
     it('asks the STUN server the page names for its public address', () => {

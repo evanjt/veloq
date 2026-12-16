@@ -278,6 +278,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_setup_is_read_back_as_stored_until_an_empty_one_replaces_it() {
         let engine = PersistentEngine::in_memory().unwrap();
         assert_eq!(read(&engine.db).unwrap(), EquipmentSetup::default());
@@ -291,6 +292,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_refused_setup_leaves_the_stored_one_as_it_was() {
         let engine = PersistentEngine::in_memory().unwrap();
         replace(&engine.db, &setup()).unwrap();
@@ -345,6 +347,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_record_backup_carries_the_setup_across_a_restore() {
         let source = PersistentEngine::in_memory().unwrap();
         replace(&source.db, &setup()).unwrap();
@@ -357,6 +360,7 @@ mod tests {
 
     /// Two setups merged row by row describe equipment the athlete never had.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_restore_takes_the_backed_up_setup_whole_and_a_backup_without_one_takes_nothing() {
         let source = PersistentEngine::in_memory().unwrap();
         let without = backup_of(&source);

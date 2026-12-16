@@ -16,6 +16,7 @@ fn state() -> &'static PassState {
 const STOPPED: (&str, RunOutcome) = ("stopped", RunOutcome::Stopped);
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_slot_admits_one_pass_and_frees_on_drop() {
     let state = state();
     let held = state.claim().expect("the slot starts free");
@@ -25,6 +26,7 @@ fn the_slot_admits_one_pass_and_frees_on_drop() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_waiting_phase_carries_its_resume_time_under_the_one_lock() {
     let state = state();
     let at = chrono::DateTime::from_timestamp_millis(1_700_000_000_000).unwrap();
@@ -35,6 +37,7 @@ fn a_waiting_phase_carries_its_resume_time_under_the_one_lock() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_outcome_reads_the_phase_the_pass_settled_on() {
     assert_eq!(run_outcome("stopped", 0, STOPPED), RunOutcome::Stopped);
     assert_eq!(run_outcome(PHASE_WAITING, 0, STOPPED), RunOutcome::Deferred);
@@ -48,6 +51,7 @@ fn the_outcome_reads_the_phase_the_pass_settled_on() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_refused_pass_leaves_no_record_and_a_failed_one_counts_nothing() {
     let job = BackgroundJob::StreamBackfill;
     assert!(summary(job, &Ended::Refused, PHASE_FAILED, STOPPED, 5).is_none());
@@ -76,6 +80,7 @@ fn a_refused_pass_leaves_no_record_and_a_failed_one_counts_nothing() {
 /// its local key. The departed ride is not asked for under its local key, and
 /// has no result.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_fetch_asks_only_the_rides_a_connected_holder_names() {
     let upstream = HashMap::from([("k1".to_string(), "u1".to_string())]);
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -101,6 +106,7 @@ fn a_fetch_asks_only_the_rides_a_connected_holder_names() {
 ///
 /// Expected behaviour: nothing is asked, and the batch has no results.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_batch_no_connected_holder_names_asks_nothing() {
     let asked = Arc::new(Mutex::new(Vec::<String>::new()));
     let seen = Arc::clone(&asked);

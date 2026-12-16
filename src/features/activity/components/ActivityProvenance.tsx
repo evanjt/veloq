@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { FfiSourceKind } from 'veloqrs';
 import { navigateTo } from '@/shared/app/navigation';
 import { useGarminAccountShown } from '@/features/settings/light';
+import { SOURCE_NAME_KEY } from '@/shared/format/syncErrorReason';
 import { TextLink } from '@/shared/ui/TextLink';
 import { MetaLine } from '@/shared/ui/Txt';
 import { spacing } from '@/theme';
@@ -14,6 +15,19 @@ const PLAIN_LINES = {
   [FfiSourceKind.HealthConnect]: 'activity.provenance.healthConnect',
   [FfiSourceKind.AppleHealth]: 'activity.provenance.appleHealth',
 } as const;
+
+/**
+ * A ride's source as the Sources screen names it, for a feed card. Null where
+ * the ride screen shows no line: intervals.icu's own copy, and a Garmin ride in
+ * a demo without the Garmin switch.
+ */
+export function useCardSourceName(source: FfiSourceKind | null | undefined): string | null {
+  const { t } = useTranslation();
+  const garminOn = useGarminAccountShown();
+  if (source == null || source === FfiSourceKind.Intervals) return null;
+  if (source === FfiSourceKind.Garmin && !garminOn) return null;
+  return t(SOURCE_NAME_KEY[source]);
+}
 
 interface Props {
   /** The source the ride is named by; null until the detail read answers. */

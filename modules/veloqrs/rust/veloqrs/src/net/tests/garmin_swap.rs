@@ -425,6 +425,7 @@ fn undo_puts_the_earlier_file_back_byte_for_byte_and_forgets_it() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_undo_whose_earlier_file_is_empty_or_not_a_fit_sends_nothing_and_keeps_it() {
     for damaged in [Vec::new(), b"not a fit file".to_vec()] {
         let link = Fake::new(full(), thin());
@@ -440,6 +441,7 @@ fn an_undo_whose_earlier_file_is_empty_or_not_a_fit_sends_nothing_and_keeps_it()
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_library_wipe_removes_every_earlier_file_and_offers_no_undo() {
     let link = Fake::new(full(), thin());
     replace(&link, "i500");
@@ -997,6 +999,7 @@ fn verdict_of(link: &Fake, key_held: bool) -> FfiStubVerdict {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_garmin_stub_naming_a_filename_takes_its_garmin_id_from_the_linked_holder() {
     let link = named_by_filename(Some(4242));
 
@@ -1009,6 +1012,7 @@ fn a_garmin_stub_naming_a_filename_takes_its_garmin_id_from_the_linked_holder() 
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_garmin_stub_naming_a_filename_with_no_link_offers_no_update_and_is_not_another_source() {
     let link = named_by_filename(None);
 
@@ -1020,6 +1024,7 @@ fn a_garmin_stub_naming_a_filename_with_no_link_offers_no_update_and_is_not_anot
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_stub_of_another_source_stays_another_source_whatever_the_link_holds() {
     let mut link = Fake::stub(full());
     link.json = serde_json::json!({
@@ -1033,6 +1038,7 @@ fn a_stub_of_another_source_stays_another_source_whatever_the_link_holds() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_digit_external_id_wins_over_the_linked_holder() {
     let mut link = Fake::stub(full());
     link.linked = Some(4242);

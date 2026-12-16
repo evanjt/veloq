@@ -8,6 +8,7 @@
 //! table: what a source brought stays when it goes. Credentials stay in the
 //! keychain; a row names the scheme and the account and never a secret.
 
+use super::capabilities::{FfiDataKind, suppliers_of};
 use crate::net::sync::FfiSyncErrorReason;
 use crate::poison::Recover;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -367,6 +368,28 @@ pub fn is_enabled(conn: &Connection, kind: FfiSourceKind) -> rusqlite::Result<bo
     )
     .optional()
     .map(|enabled| enabled.unwrap_or(false))
+}
+
+/// Whether the library has had a source that supplies `kind` and removed it,
+/// with no source that supplies it connected now. A library with no row for
+/// such a source is not removed, so its stored data stays offered.
+pub fn supplier_removed(conn: &Connection, kind: FfiDataKind) -> rusqlite::Result<bool> {
+    let mut removed = false;
+    for source in suppliers_of(kind) {
+        let enabled: Option<bool> = conn
+            .query_row(
+                "SELECT enabled FROM library_sources WHERE kind = ?1",
+                [source.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match enabled {
+            Some(true) => return Ok(false),
+            Some(false) => removed = true,
+            None => {}
+        }
+    }
+    Ok(removed)
 }
 
 /// What `add` did to the source row.

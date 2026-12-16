@@ -446,6 +446,53 @@ describe('connectPageSettingsPage', () => {
       root.unmount();
     });
 
+    describe('the equipment pane', () => {
+      const SETUP = {
+        bars: [{ kind: 'barbell', weight: 45, count: 1 }],
+        plates: [{ weight: 5, count: 4 }],
+        fixed: [{ kind: 'kettlebell', weight: 35, count: 1 }],
+      };
+      const equipment = (method: string) =>
+        method === 'strength.equipment' ? { weightSymbol: 'lb', setup: SETUP } : answer(method);
+
+      it('shows the setup held and sends the edited setup whole on save', async () => {
+        const { phone, root } = await render('strength-equipment', equipment);
+        const field = (id: string) => root.root.findByProps({ id }).props;
+        expect(field('equipment-bars-0-weight').value).toBe('45');
+        expect(field('equipment-bars-0-weight').unit).toBe('lb');
+        expect(field('equipment-fixed-0-weight').value).toBe('35');
+
+        await act(async () => {
+          field('equipment-plates-0-count').onChange('6');
+        });
+        await act(async () => {
+          field('equipment-save').onClick();
+        });
+        await settle();
+
+        expect(phone.callsOf('strength.setEquipment').map((call) => call.params)).toEqual([
+          { ...SETUP, plates: [{ weight: 5, count: 6 }] },
+        ]);
+        root.unmount();
+      });
+
+      vaultIt('sends nothing while a field is not a number', async () => {
+        const { phone, root } = await render('strength-equipment', equipment);
+        const field = (id: string) => root.root.findByProps({ id }).props;
+        await act(async () => {
+          field('equipment-plates-0-weight').onChange('');
+        });
+        await act(async () => {
+          field('equipment-save').onClick();
+        });
+        await settle();
+
+        expect(phone.callsOf('strength.setEquipment')).toEqual([]);
+        expect(leaves(root.toJSON())).toContain('strength.equipment.invalidWeight');
+        root.unmount();
+      });
+    });
+
     describe('the thresholds table', () => {
       vaultIt('shows each figure with the source it came from, in the page words', async () => {
         const { root } = await render('thresholds-settings');

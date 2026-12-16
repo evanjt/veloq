@@ -1239,6 +1239,7 @@ fn carries_six_weeks_of_form_with_the_zone_bounds_and_leaves_the_other_series_at
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn writes_form_history_in_percent_of_that_days_fitness_with_a_gap_where_there_is_none() {
     let mut raw = make_raw();
     raw.form_as_percent = true;

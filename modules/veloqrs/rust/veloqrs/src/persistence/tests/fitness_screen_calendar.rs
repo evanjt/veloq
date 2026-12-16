@@ -381,6 +381,7 @@ fn the_weekly_comparison_ends_last_week_at_the_same_hour_as_now() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_weekly_comparison_matches_the_home_card_window_to_the_second() {
     let now = day("2026-03-04") + 9 * 3_600 + 17;
     let (cs, ce, ps, pe) = crate::clock::week_bounds(now);

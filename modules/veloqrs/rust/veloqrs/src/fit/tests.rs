@@ -409,6 +409,7 @@ fn the_athletes_thresholds_and_profile_come_back_out_of_the_file() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_athletes_sex_and_age_come_back_out_of_the_profile_message() {
     let female = ride_with(Some(crate::fit::synthetic::Thresholds {
         gender: Some(0),

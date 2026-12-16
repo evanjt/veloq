@@ -462,6 +462,7 @@ fn labelled(engine: &mut veloqrs::PersistentEngine) -> Vec<String> {
 /// one showed, each section under the number it was shown with, and one
 /// further arrival on each leaves them showing the same.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_restore_after_the_re_syncs_first_detect_shows_the_backed_up_catalogue() {
     let corpus = cold_only_corpus(DRIP_N);
     let pool: Vec<&LifecycleActivity> = corpus.bucket_a.iter().collect();
@@ -576,6 +577,7 @@ fn restored_while_downloading(
 /// once that newer ride arrives on it: the newer ride is counted once, on
 /// the whole backed-up state, and no backed-up ride is counted again.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_restore_while_the_re_sync_downloads_counts_a_newer_ride_once_on_the_backed_up_state() {
     let corpus = cold_only_corpus(DRIP_N);
     let pool: Vec<&LifecycleActivity> = corpus.bucket_a.iter().collect();

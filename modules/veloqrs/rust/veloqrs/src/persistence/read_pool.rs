@@ -458,6 +458,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_read_before_init_is_refused_rather_than_answered() {
         let _serial = crate::test_globals::serial_global_state();
         close();

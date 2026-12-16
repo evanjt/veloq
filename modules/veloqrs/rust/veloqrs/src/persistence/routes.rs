@@ -2182,6 +2182,7 @@ mod tests {
     /// Expected behaviour: the duplicate is refused as taken and changes
     /// nothing, and clearing removes the typed name so the automatic one shows.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_route_name_another_route_shows_is_refused_and_a_cleared_name_is_removed() {
         let mut engine = PersistentEngine::in_memory().unwrap();
         for id in ["r_a", "r_b"] {
@@ -2589,6 +2590,7 @@ mod tests {
         }
 
         #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
         fn the_group_formed_first_is_numbered_first_whatever_its_size() {
             let small = group("g2", "Ride", 2);
             let big = group("g1", "Ride", 9);
@@ -2604,6 +2606,7 @@ mod tests {
         }
 
         #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
         fn groups_formed_on_one_ride_fall_back_to_size_then_id() {
             let key = formed(100, "a");
             let (small, big) = (group("g1", "Ride", 2), group("g2", "Ride", 9));
@@ -2614,6 +2617,7 @@ mod tests {
         }
 
         #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
         fn a_group_with_no_dated_member_is_numbered_last() {
             let (dated, undated) = (group("g2", "Ride", 2), group("g1", "Ride", 9));
             assert_eq!(

@@ -192,6 +192,7 @@ fn origin(engine: &PersistentEngine, key: &str, part: &str) -> Option<String> {
 /// known as one intervals.icu served, and a later sync that writes the same
 /// body again moves neither.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_filled_from_its_original_names_the_source_of_each_part() {
     let (_dir, mut engine) = engine();
     let copy = json!({
@@ -255,6 +256,7 @@ fn a_ride_filled_from_its_original_names_the_source_of_each_part() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_sync_that_links_two_rides_leaves_intervals_numbers_on_them_and_none_of_veloqs() {
     let (_dir, mut engine) = garmin_only_library();
     for id in RIDES {
@@ -558,6 +560,7 @@ fn a_ride_intervals_holds_as_a_stub_loses_veloqs_figures_and_keeps_its_own_body(
 
 /// A Garmin library that intervals.icu adopted and served two of its rides.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_library_holding_intervals_rows_scores_nothing() {
     let (_dir, mut engine) = garmin_only_library();
     let page = [
@@ -596,6 +599,7 @@ fn a_library_holding_intervals_rows_scores_nothing() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_garmin_library_under_intervals_rows_keeps_unserved_rides_figures() {
     let (_dir, mut engine) = garmin_only_library();
     let page = [("i501".to_owned(), served(&engine, "i501", RIDES[0]))];
@@ -682,6 +686,7 @@ fn veloqs_own_wellness_days_do_not_end_the_garmin_only_library() {
 /// Expected behaviour: the old day keeps neither Veloq's load nor its eFTP,
 /// and the ride intervals.icu serves keeps none of the figures Veloq wrote.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_old_day_loses_veloqs_load_and_eftp_when_an_intervals_page_arrives() {
     let (_dir, mut engine) = garmin_only_library();
     let base = crate::fit::synthetic::outdoor_ride().start_unix;

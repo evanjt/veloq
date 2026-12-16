@@ -41,6 +41,7 @@ fn view_connected(db: &Connection, kind: SourceKind, account_ref: &str, upstream
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn one_id_from_two_accounts_is_two_holders() {
     let engine = PersistentEngine::in_memory().unwrap();
     let db = &engine.db;
@@ -59,6 +60,7 @@ fn one_id_from_two_accounts_is_two_holders() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_holder_is_connected_only_under_its_own_enabled_account() {
     let engine = PersistentEngine::in_memory().unwrap();
     let db = &engine.db;
@@ -93,6 +95,7 @@ fn a_holder_is_connected_only_under_its_own_enabled_account() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_holder_of_a_source_the_library_never_had_is_not_connected() {
     let engine = PersistentEngine::in_memory().unwrap();
     let db = &engine.db;
@@ -102,6 +105,7 @@ fn a_holder_of_a_source_the_library_never_had_is_not_connected() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_departed_holder_is_not_connected_and_keeps_its_first_stamp() {
     let engine = PersistentEngine::in_memory().unwrap();
     let db = &engine.db;
@@ -127,6 +131,7 @@ fn a_departed_holder_is_not_connected_and_keeps_its_first_stamp() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn departing_a_holder_the_library_lacks_stamps_nothing() {
     let engine = PersistentEngine::in_memory().unwrap();
     let db = &engine.db;
@@ -137,6 +142,7 @@ fn departing_a_holder_the_library_lacks_stamps_nothing() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn each_holder_reads_the_source_of_its_own_kind() {
     let engine = PersistentEngine::in_memory().unwrap();
     let db = &engine.db;
@@ -174,6 +180,7 @@ fn each_holder_reads_the_source_of_its_own_kind() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_holder_takes_the_account_its_source_names() {
     let engine = PersistentEngine::in_memory().unwrap();
     let db = &engine.db;
@@ -198,6 +205,7 @@ fn a_holder_takes_the_account_its_source_names() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_synced_link_is_held_under_the_intervals_account() {
     let engine = PersistentEngine::in_memory().unwrap();
     let db = &engine.db;
@@ -220,6 +228,7 @@ fn a_synced_link_is_held_under_the_intervals_account() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn only_intervals_refills_a_whole_ride() {
     assert!(refills_whole_ride(INTERVALS));
     for kind in [
@@ -240,6 +249,7 @@ fn only_intervals_refills_a_whole_ride() {
 /// the row carries, so the linked original names its id. A departed holder and
 /// a ride with none name no id.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_garmin_id_is_the_live_garmin_holders_whatever_the_key() {
     let engine = PersistentEngine::in_memory().unwrap();
     let db = &engine.db;
@@ -320,6 +330,7 @@ fn queues_naming(engine: &PersistentEngine, id: &str) -> Vec<&'static str> {
 /// answered only by a connected holder, and the ride comes back when the
 /// source is added again.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_is_asked_for_only_through_a_connected_intervals_holder() {
     let engine = PersistentEngine::in_memory().unwrap();
     let db = &engine.db;
@@ -371,6 +382,7 @@ fn held(kind: SourceKind, gone_at: Option<i64>, kept: bool) -> Holder {
 /// Expected behaviour: a kept original names the ride first, then the order of
 /// sources, and intervals.icu comes last.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_is_named_by_the_holder_that_keeps_it() {
     use SourceKind::{AppleHealth, Files, Garmin, HealthConnect, Intervals, Phone};
     let cases: [(&[(SourceKind, bool)], SourceKind); 7] = [
@@ -406,6 +418,7 @@ fn a_departed_holder_names_a_ride_only_when_every_holder_left() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_kept_original_marks_its_holder_in_both_holder_reads() {
     let engine = PersistentEngine::in_memory().unwrap();
     let db = &engine.db;
@@ -429,6 +442,7 @@ fn a_kept_original_marks_its_holder_in_both_holder_reads() {
 /// Expected behaviour: an export names a ride by its kept original, else by its
 /// holders, and a ride no source holds is `unknown`.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_export_names_a_ride_by_its_holders() {
     use crate::persistence::library_export::ride_source;
     use SourceKind::{HealthConnect, Intervals};

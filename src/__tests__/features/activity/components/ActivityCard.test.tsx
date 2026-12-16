@@ -12,7 +12,7 @@ import {
 } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { router } from 'expo-router';
-import type { FfiLayoutBlock } from 'veloqrs';
+import { FfiSourceKind, type FfiLayoutBlock } from 'veloqrs';
 import { ActivityCard } from '@/features/activity/components/ActivityCard';
 import { StrengthActivityCard } from '@/features/strength/components/StrengthActivityCard';
 import { CARD_HEIGHT, ZONE_STRIP_HEIGHT } from '@/features/activity/lib/cardLayout';
@@ -1169,6 +1169,49 @@ describe('ActivityCard', () => {
         render(<ActivityCard activity={mapped} />);
         expect(drawnStats()).toEqual(['distance', 'duration', 'elevation']);
       });
+    });
+  });
+
+  describe('the source a card names', () => {
+    const lift = {
+      ...ride,
+      id: 's1',
+      sportType: 'WeightTraining',
+      hasGps: false,
+    } as FeedCard;
+    const strengthData = { muscles: [], exerciseCount: 3, setCount: 9, totalWeight: 2400 };
+
+    beforeAll(async () => {
+      await initialiseI18n('en-GB');
+    });
+
+    const spokenCard = (name: RegExp) =>
+      screen.queryAllByLabelText(name, { includeHiddenElements: true });
+
+    it.each([
+      [FfiSourceKind.HealthConnect, 'Health Connect', true],
+      [FfiSourceKind.AppleHealth, 'Apple Health', false],
+    ])('shows and speaks source %s', async (source, name, hasGps) => {
+      await render(<ActivityCard activity={{ ...ride, hasGps, source }} />);
+      expect(screen.getByText(new RegExp(name), { includeHiddenElements: true })).toBeTruthy();
+      expect(spokenCard(new RegExp(name))).not.toHaveLength(0);
+    });
+
+    it('names the source on a strength card', async () => {
+      await render(
+        <StrengthActivityCard
+          activity={{ ...lift, source: FfiSourceKind.AppleHealth }}
+          strengthData={strengthData}
+        />
+      );
+      expect(screen.getByText(/Apple Health/, { includeHiddenElements: true })).toBeTruthy();
+      expect(spokenCard(/Apple Health/)).not.toHaveLength(0);
+    });
+
+    it('names nothing for a ride held by intervals.icu', async () => {
+      await render(<ActivityCard activity={{ ...ride, source: FfiSourceKind.Intervals }} />);
+      expect(screen.queryByText(/intervals/i, { includeHiddenElements: true })).toBeNull();
+      expect(spokenCard(/intervals/i)).toHaveLength(0);
     });
   });
 

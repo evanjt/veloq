@@ -55,11 +55,13 @@ reach the phone says so and tells the person to open Veloq on the phone.
 
 ## Pairing once
 
-The Python example prints a short code. In Veloq, open the Linked devices
-screen, type the code within two minutes and allow the prompt on the phone. A
-code carries no rights, so a client states the ones it asks in the `scope` field
-of `pair.prove` and one that states none asks `read`. The example states none,
-and a denied or expired code leaves nothing pinned.
+The Python package pairs by a short code with `connect_and_list.py --code`. In
+Veloq, open the Linked devices screen, type the code within two minutes and allow
+the prompt on the phone. A code carries no rights, so a client states the ones it
+asks in the `scope` field of `pair.prove` and one that states none asks `read`.
+The package asks `read` by default, and a denied or expired code leaves nothing
+pinned.
+
 The Rust and Go examples still print a QR code to scan. The computer keeps its certificate, the pairing secret and
 the phone's fingerprint in a private file, `veloq-link.json` in the config
 directory (`VELOQ_LINK_STATE` names another). Every later run reconnects from
@@ -102,10 +104,13 @@ asks for them together.
 
 On the same network the Rust, Python, Node and Go clients can skip the relay. In Veloq, switch direct
 connection on in the link settings and keep the app in front. Run
-`veloq-link-read` once through the relay: the phone's hello names its address
-and port, and the client keeps them in the state file as `phoneAddress`. From
-then on a reconnect tries that address first, waits 3 seconds and goes on to
-the relay when it does not open. Veloq shows the same address under Linked
+`veloq-link-read` once through the relay: the phone's hello names the address
+and port it listens at (`direct`) and any others, such as one on a VPN
+(`directOthers`), and the client keeps them in the state file as
+`phoneAddresses`. From then on a reconnect tries those addresses first, each
+from the address of the computer that routes to it, and goes on to the relay
+after 3 seconds without hearing from the phone. An attempt the phone answers
+gets 15 seconds, so a slow path completes. Veloq shows the same address under Linked
 devices while the switch is on, so the athlete can type it in. Passed on the
 first run, it pairs the Rust client with no relay at all:
 
@@ -159,14 +164,12 @@ recomputes the derivations and frame reads in `vectors.json` and exits 0 when
 they agree, 1 when one differs. It needs no phone. The vault suite
 `src/__tests__/scripts/linkGoExample.vault.test.ts` runs it.
 
-## The Python example
+## The Python examples
 
-`python/client.py` is the `veloq-link` package (`python/veloq-link` at the root of
-this repository) in use: it pairs by a code typed on the phone, reconnects and reads
-from Python. Install the package, then run `python3 client.py`. The first run
-prints the code. Later runs reconnect with no code and read `feed.page`,
-`feed.summary`, `fitness.screen` and the newest activity's `activity.detail`,
-printing each reply's size and time.
+The Python client is the `veloq-link` package at `python/veloq-link`, at the root of
+this repository. Its `examples/` folder holds the scripts a Python user runs: connect
+and list, training summary, dashboard, import and export. The package's README names
+each one and its command.
 
 The package is this crate compiled as a Python module, so it carries no transport or
 derivation of its own. Its tests pair, read, import and export against the engine's

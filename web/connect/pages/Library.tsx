@@ -9,7 +9,7 @@ import { ImportPane } from '../ImportPane';
 import { SourcesPane } from '../SourcesPane';
 import { openSink } from '../archiveSink';
 import { exportRequestOf } from '../exportBuilder';
-import { LONE_TRACKS_METHOD } from '../importFiles';
+import { LONE_TRACKS_METHOD, STRENGTH_METHOD } from '../importFiles';
 import { LIBRARY_SECTIONS, shownLibrarySection } from '../library';
 import { browserHolds } from '../linkedDevices';
 import { usePageName } from '../shell/pageName';
@@ -43,6 +43,7 @@ function SectionBody({
           stopImport={transfer.session.stopImport}
           confirmImport={transfer.session.confirmImport}
           takesLoneTracks={queries.lists(LONE_TRACKS_METHOD)}
+          takesStrength={queries.lists(STRENGTH_METHOD)}
           canImport={browserHolds(reads['status.linkedDevices'], 'import')}
         />
       );

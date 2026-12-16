@@ -387,6 +387,7 @@ export function helloOf(
     methods: [...script.methods],
     device: script.device ?? null,
     direct: null,
+    directOthers: [],
   };
 }
 

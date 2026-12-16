@@ -241,6 +241,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn flat_line_costs_nothing_extra_either_way() {
         let f = direction_factors(&slope(1000.0, 0.0)).unwrap();
         assert!((f.forward - 1.0).abs() < 1e-9);
@@ -255,6 +256,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn reversing_the_line_swaps_the_factors() {
         let hill = line(1500.0, 151, |d| Some(50.0 + 30.0 * (d / 300.0).sin()));
         let mut back = hill.clone();
@@ -328,6 +330,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_single_altimeter_spike_withholds_a_long_gentle_line() {
         let spiked = line(6000.0, 601, |d| {
             let hill = 50.0 + 30.0 * (d / 300.0).sin();

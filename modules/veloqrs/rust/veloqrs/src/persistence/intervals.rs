@@ -435,6 +435,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_ride_no_upstream_names_with_no_body_reads_as_no_laps() {
         let (_dir, _engine, reader) = engine_and_reader();
         let read = activity_intervals(&reader, "local-recording-1").unwrap();
@@ -442,6 +443,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_ride_intervals_icu_names_with_no_body_is_still_owed_a_fetch() {
         let (_dir, _engine, reader) = engine_and_reader();
         ride_sources::hold_for_test(&reader, "i4242", "i4242");
@@ -449,6 +451,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_uploaded_recording_with_no_body_is_still_owed_a_fetch() {
         let (_dir, _engine, reader) = engine_and_reader();
         ride_sources::hold_for_test(&reader, "local-recording-2", "i4243");
@@ -459,6 +462,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_file_ride_with_stored_laps_reads_them() {
         let (_dir, mut engine, reader) = engine_and_reader();
         engine

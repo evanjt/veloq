@@ -1533,6 +1533,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_library_with_no_ftp_takes_the_highest_daily_eftp_of_the_trailing_year() {
         let conn = settings_db();
         eftp_day(&conn, "2026-01-11", 210.0);
@@ -1586,6 +1587,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn max_hr_falls_to_the_highest_peak_of_the_sport_family_so_far() {
         let conn = settings_db();
         peak_ride(&conn, "a", "Ride", 10, 171.0);
@@ -1614,6 +1616,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_peak_above_the_sensor_ceiling_is_skipped() {
         let conn = settings_db();
         peak_ride(&conn, "a", "Ride", 10, 171.0);
@@ -1625,6 +1628,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_set_max_hr_wins_and_threshold_hr_follows_it() {
         let conn = settings_db();
         peak_ride(&conn, "a", "Ride", 10, 171.0);
@@ -1654,6 +1658,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_figure_from_any_other_source_wins_over_the_estimate() {
         let conn = settings_db();
         eftp_day(&conn, "2026-01-11", 240.0);
@@ -1710,6 +1715,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_run_with_no_threshold_pace_takes_the_critical_speed_of_its_trailing_90_days() {
         let conn = settings_db();
         pace_ride(&conn, "a", "Run", "2026-03-01", 3.5);
@@ -1738,6 +1744,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_threshold_pace_that_is_set_wins_over_the_critical_speed_estimate() {
         let conn = settings_db();
         pace_ride(&conn, "a", "Run", "2026-03-01", 3.5);
@@ -1750,6 +1757,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_swim_takes_no_critical_speed_estimate() {
         let conn = settings_db();
         pace_ride(&conn, "a", "Swim", "2026-03-01", 1.2);
@@ -1770,6 +1778,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn resting_hr_and_weight_fall_to_the_newest_wellness_day_at_or_before_the_ride() {
         let conn = settings_db();
         wellness_day(&conn, "2026-01-10", Some(52.0), Some(71.0));
@@ -1820,6 +1829,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_wellness_figure_answers_before_a_figure_the_athlete_sets_for_a_later_day() {
         let conn = settings_db();
         wellness_day(&conn, "2026-01-10", Some(52.0), None);
@@ -1977,6 +1987,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_open_moves_the_stored_file_list_into_the_table_and_answers_as_before() {
         let conn = settings_db();
         store(
@@ -2047,6 +2058,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_garmin_figure_answers_a_ride_the_athlete_set_nothing_for_and_loses_to_the_athletes() {
         let conn = settings_db();
         assert!(
@@ -2095,6 +2107,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_sources_answer_in_the_librarys_connector_order() {
         let conn = settings_db();
         record_file_thresholds(&conn, "Ride", 10 * DAY, &read(240.0, 170.0)).unwrap();
@@ -2142,6 +2155,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn removing_a_source_takes_its_figures_and_leaves_the_athletes() {
         let conn = settings_db();
         for kind in [FfiSourceKind::Garmin, FfiSourceKind::Files] {

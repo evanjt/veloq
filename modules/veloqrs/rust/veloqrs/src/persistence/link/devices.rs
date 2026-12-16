@@ -1294,6 +1294,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_row_written_before_the_column_reads_no_country() {
         let engine = PersistentEngine::in_memory().expect("engine");
         add(&engine.db, "Laptop", "aa:aa", None, 1).expect("link");

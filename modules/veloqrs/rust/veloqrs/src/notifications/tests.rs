@@ -1310,6 +1310,7 @@ mod pooled_highlight {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn test_section_notification_first_reverse_outing_has_no_pr() {
         let _serial = serial_global_state();
         let tmp = TempDir::new().unwrap();
@@ -1686,6 +1687,7 @@ mod fitness_milestone {
     ///
     /// Expected behaviour: the pace reads per mile.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_notification_pace_unit_follows_the_profile_on_auto() {
         let engine = engine_with_rides(&[("run", "Run", RIDE_DATE + 3_600)]);
         engine

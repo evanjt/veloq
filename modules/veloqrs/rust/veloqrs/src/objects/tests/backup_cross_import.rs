@@ -284,6 +284,7 @@ fn a_library_with_no_account_gets_every_ride_and_day_back_from_its_backup() {
 /// Scenario: the athlete changed their intervals.icu account and kept their
 /// Garmin account, and is signed in to the new one.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_shared_garmin_account_passes_the_signed_in_check() {
     use crate::persistence::library_sources::{self, FfiSourceKind};
 

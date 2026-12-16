@@ -59,6 +59,7 @@ export {
   activityEnergyAndWeatherLabels,
   activitySecondaryStatLabels,
 } from './lib/activityCardA11yLabel';
+export { useCardSourceName } from './components/ActivityProvenance';
 export type { FeedGroup } from './lib/feedActivityGroups';
 export type { DecouplingSource } from './lib/decoupling';
 export { setVisibleRange } from './lib/previewRange';

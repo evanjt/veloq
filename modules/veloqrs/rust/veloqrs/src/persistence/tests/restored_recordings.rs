@@ -186,6 +186,7 @@ fn a_restored_row_without_an_upload_id_is_never_queued() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_manual_entrys_body_travels_in_the_record() {
     let dir = tempfile::tempdir().unwrap();
     let body = dir.path().join("m1.manual.json");
@@ -210,6 +211,7 @@ fn a_manual_entrys_body_travels_in_the_record() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_uploaded_recording_whose_file_is_gone_restores_uploaded_and_not_owed() {
     let dir = tempfile::tempdir().unwrap();
     let source = engine(&dir, "source.db");
@@ -249,6 +251,7 @@ fn an_uploaded_recording_whose_file_is_gone_restores_uploaded_and_not_owed() {
 /// upload: the recording restores uploaded with that id, linked, and owes
 /// nothing.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_older_backups_upload_columns_restore_as_the_intervals_upload() {
     let dir = tempfile::tempdir().unwrap();
     let source = engine(&dir, "source.db");

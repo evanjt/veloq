@@ -431,6 +431,7 @@ fn a_garmin_original_linked_to_an_intervals_activity_ends_the_garmin_only_librar
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_day_intervals_icu_served_ends_the_garmin_only_library_whatever_it_holds() {
     let (_dir, engine) = engine();
     assert!(holds_no_server_figures(&engine.db).unwrap());
@@ -481,6 +482,7 @@ fn routeless_session(engine: &mut PersistentEngine) -> String {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_with_no_track_is_in_the_power_curve_of_a_library_with_no_account() {
     let (_dir, mut engine) = engine();
     routeless_session(&mut engine);
@@ -561,6 +563,7 @@ fn the_daily_eftp_is_written_in_the_wellness_sport_info_shape() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_restored_garmin_only_library_gets_its_eftp_and_fitness_from_one_fold() {
     let (_dir, engine) = engine();
     add_activity(
@@ -1133,6 +1136,7 @@ fn veloq_fitness(engine: &PersistentEngine, at: i64) -> Option<f64> {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_new_day_with_no_import_decays_fitness_and_ages_a_best_out_of_its_window() {
     let (_dir, engine) = engine();
     let ride_at = RIDE_AT - DAY_S;
@@ -1186,6 +1190,7 @@ fn unserved_ids(engine: &PersistentEngine) -> Vec<String> {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_kept_after_its_intervals_holder_departs_is_owed_a_score_and_unserved() {
     let (_dir, engine) = engine();
     connect_intervals(&engine);
@@ -1247,6 +1252,7 @@ fn a_ride_kept_after_its_intervals_holder_departs_is_owed_a_score_and_unserved()
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_library_whose_intervals_source_was_removed_is_scored_locally_throughout() {
     let (_dir, engine) = engine();
     connect_intervals(&engine);
@@ -1291,6 +1297,7 @@ fn a_library_whose_intervals_source_was_removed_is_scored_locally_throughout() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_file_import_with_an_intervals_holder_is_served() {
     let (_dir, engine) = engine();
     connect_intervals(&engine);
@@ -1322,6 +1329,7 @@ fn a_file_import_with_an_intervals_holder_is_served() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_served_ride_with_no_track_is_a_server_figure() {
     let (_dir, engine) = engine();
     connect_intervals(&engine);

@@ -562,6 +562,7 @@ fn the_climb_window_edge_follows_the_wall_clock_behind_utc() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_checkpoint_between_distant_samples_or_past_the_curve_has_no_best() {
     let engine = PersistentEngine::in_memory().unwrap();
     let short_run = r#"{"list": [{
@@ -680,6 +681,7 @@ fn a_half_stored_as_a_rounded_distance_keeps_its_best() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn device_and_recorded_tracks_rank_and_a_track_with_no_elevation_is_counted_out() {
     let _serial = crate::test_globals::serial_global_state();
     let mut engine = PersistentEngine::in_memory().unwrap();

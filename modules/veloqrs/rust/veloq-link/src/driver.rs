@@ -68,7 +68,9 @@ impl Away {
         match error {
             Error::Lost(Some(Farewell::Background)) => Some(Self::Background),
             Error::Lost(None) => Some(Self::Dropped),
-            Error::TimedOut | Error::Unreachable(_) => Some(Self::Silent),
+            Error::TimedOut | Error::NeverJoined | Error::Unreachable(_) | Error::NoPath => {
+                Some(Self::Silent)
+            }
             Error::Remote(why) if why == PHONE_LOCKED => Some(Self::Locked),
             _ => None,
         }

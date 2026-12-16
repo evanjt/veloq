@@ -129,6 +129,23 @@ export function replaceEquipmentSetup(host: DelegateHost, setup: FfiEquipmentSet
   host.notify('settings');
 }
 
+/** The stored equipment setup as the JSON document to share. Throws while the engine is closed. */
+export function equipmentSetupJson(host: DelegateHost): string {
+  if (!host.ready) throw new Error('The engine is not open');
+  return host.timed('equipmentSetupJson', () => host.engine.settings().equipmentSetupJson());
+}
+
+/**
+ * The setup an equipment document holds, with nothing stored. A document the engine refuses
+ * throws, naming the field at fault.
+ */
+export function parseEquipmentSetupJson(host: DelegateHost, json: string): FfiEquipmentSetup {
+  if (!host.ready) throw new Error('The engine is not open');
+  return host.timed('parseEquipmentSetupJson', () =>
+    host.engine.settings().parseEquipmentSetupJson(json)
+  );
+}
+
 export function getBackupScreenData(host: DelegateHost): FfiBackupScreenData | undefined {
   if (!host.ready) return undefined;
   return host.timed('getBackupScreenData', () => host.engine.settings().backupScreenData());

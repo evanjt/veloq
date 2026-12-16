@@ -809,6 +809,7 @@ fn a_run_that_gathers_a_damaged_original_marks_the_ride_lost() {
 /// the key changes, and once no session is left the manifest lists none and
 /// the run names the old object as removed.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_activity_object_is_staged_when_its_rows_change_and_dropped_when_they_go() {
     use crate::persistence::seal::pack::activity_name;
     let engine = seeded();

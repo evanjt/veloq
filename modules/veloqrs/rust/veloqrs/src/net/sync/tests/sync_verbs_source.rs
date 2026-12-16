@@ -234,3 +234,49 @@ fn a_detail_opened_by_the_server_id_lands_on_the_row_that_claims_it() {
         )
     );
 }
+
+/// Scenario: a stored ride under a key this library did not mint, which no
+/// source holds, is opened.
+///
+/// Expected behaviour: intervals.icu is asked for nothing.
+#[test]
+fn a_stored_ride_no_source_holds_asks_nothing() {
+    let _serial = serial_global_state();
+    let _engine = init_global_engine("verbs_unheld.db");
+    let install = crate::persistence::engine_install();
+    with_persistent_engine(|engine| {
+        engine
+            .add_activity("xq-1".into(), Vec::new(), "Ride".into())
+            .expect("add activity");
+    })
+    .expect("engine");
+    let source = RecordingSource::new();
+
+    run(activity_detail_job(install, &source, "xq-1".into()));
+
+    assert_eq!(source.calls(), Vec::new());
+}
+
+/// Scenario: an id no row holds is opened, as a deep link may name it.
+///
+/// Expected behaviour: the fetched body is linked to intervals.icu by that id,
+/// and fetching it again leaves one holder.
+#[test]
+fn a_detail_fetched_for_an_unheld_id_is_linked_once() {
+    let _serial = serial_global_state();
+    let _engine = init_global_engine("verbs_unheld_detail.db");
+    let install = crate::persistence::engine_install();
+    let mut source = RecordingSource::new();
+    source.activity_body =
+        r#"{"id":"i9","start_date_local":"2026-01-02T08:00:00","type":"Ride"}"#.into();
+
+    run(activity_detail_job(install, &source, "i9".into()));
+    run(activity_detail_job(install, &source, "i9".into()));
+
+    let linked = with_persistent_engine(|engine| {
+        crate::persistence::ride_sources::holders_of(&engine.db, "i9")
+            .unwrap()
+            .len()
+    });
+    assert_eq!(linked, Some(1));
+}

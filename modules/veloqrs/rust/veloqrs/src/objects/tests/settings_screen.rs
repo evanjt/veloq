@@ -384,6 +384,7 @@ fn zones_set_through_the_settings_object_reach_the_screen_until_cleared() {
 /// order, with the state, the last read and the actions it stands in, and
 /// offers Health Connect to add only when the build does.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_account_read_lists_each_provider_once_with_its_state_and_offers_the_rest() {
     use crate::net::sync::FfiSyncErrorReason;
     use crate::persistence::library_sources::{

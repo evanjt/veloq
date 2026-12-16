@@ -11,6 +11,8 @@ import { useTranslation } from 'react-i18next';
 
 import { muscleName } from '../../../src/features/strength/lib/muscleNames';
 import { BodyFigure } from '../BodyFigure';
+import { saveBytes } from '../download';
+import { bytesOf } from '../link';
 import { refusalText } from '../notices';
 import { go, replaceRoute, write, type Route } from '../router';
 import type { ReadError } from '../query';
@@ -22,8 +24,11 @@ import { registerShortcuts } from '../shortcuts';
 import { useFilterDraft, useLastAnswered } from '../useFilterDraft';
 import { useBatch } from '../useBatch';
 import { useLeaveGuard } from '../useLeaveGuard';
+import { STRENGTH_METHOD } from '../importFiles';
+import { IMPORT_EXPORT_HREF } from '../library';
 import { useQueries, useRead, useWrite } from '../useRead';
 import type { Methods } from '../schema';
+import { useSingleExport } from '../useSingleExport';
 import { settledNow, wallSeconds } from '../fitness';
 import {
   Alert,
@@ -80,6 +85,8 @@ import {
   typedRest,
   ungrouped,
   withRest,
+  withWorkoutRest,
+  workoutRest,
   restoreAsk,
   saveAsk,
   tappedBody,
@@ -106,6 +113,9 @@ type Picker = Methods['strength.picker']['result'];
 
 const NO_ROWS: Picker['rows'] = [];
 
+/** The setting holding the rest between sets a new workout takes, in seconds. */
+const SET_REST_KEY = 'veloq-strength-set-rest';
+
 /** The builder's address for a workout not saved yet. */
 const NEW_WORKOUT = 'new';
 
@@ -114,6 +124,14 @@ const NEW_ROUTE: Route = { screen: 'workout', id: NEW_WORKOUT, query: [] };
 
 /** The reads a workout write changes. */
 const WORKOUT_READS = ['strength.workouts', 'strength.workout'];
+
+const FILE_METHOD = 'export.strengthWorkout';
+
+/** The forms a saved workout downloads in. */
+const FILE_FORMS = [
+  { form: 'fit', label: 'connectPage.workouts.downloadFit', mime: 'application/vnd.ant.fit' },
+  { form: 'json', label: 'connectPage.workouts.downloadJson', mime: 'application/json' },
+] as const;
 
 /** The fields of a set, in the order Enter and Tab move through them. */
 const SET_FIELDS = [
@@ -312,15 +330,39 @@ function useCatalogue(now: number) {
   return { catalogue, names, symbol: catalogue.value?.weightSymbol ?? '' };
 }
 
+/** The rest between sets a new workout takes, null when unset, and whether that is known yet. */
+function useDefaultRest(): { secs: number | null; known: boolean } {
+  const read = useRead('settings.get', { keys: [SET_REST_KEY] });
+  const held = read.data?.values.find((value) => value.key === SET_REST_KEY)?.value;
+  return { secs: Number(held) || null, known: read.data !== undefined || read.error !== null };
+}
+
 /** The list page: saved workouts and recent sessions, the focused workout previewed beside them. */
 function WorkoutsList({ route }: { route: Route }) {
   const { t } = useTranslation();
   const { blocked } = useWrite();
+  const queries = useQueries();
   const labels = useTableLabels();
   // Held for the visit, so the reads' keys do not move on every render.
   const now = useMemo(() => Math.floor(wallSeconds(settledNow())), []);
   const { names } = useCatalogue(now);
+  const defaultRest = useDefaultRest();
   const deletes = useDeleteWorkouts(() => undefined);
+  const exports = useSingleExport();
+  const downloads = queries.lists(FILE_METHOD) ? FILE_FORMS : [];
+  const download = (id: string, { form, mime }: (typeof FILE_FORMS)[number]) =>
+    exports.run(
+      form,
+      async () => {
+        const file = (await queries.fetch(FILE_METHOD, {
+          id,
+          form,
+        })) as Methods[typeof FILE_METHOD]['result'];
+        saveBytes(file.filename, mime, bytesOf(file.content));
+        return { outcome: 'saved', filename: file.filename };
+      },
+      true
+    );
 
   const workouts = useLoaded<Workouts>(
     'strength.workouts',
@@ -354,7 +396,7 @@ function WorkoutsList({ route }: { route: Route }) {
     group.exercises.map((exercise) => nameFor(exercise.category, exercise.name)).join(', ');
 
   const startFrom = (group: Group) => {
-    handoff = fromGroup(group);
+    handoff = fromGroup(group, defaultRest.secs);
     go(NEW_ROUTE);
   };
   const duplicate = (workout: NonNullable<typeof previewed>) => {
@@ -406,9 +448,21 @@ function WorkoutsList({ route }: { route: Route }) {
     <section id="workouts">
       <PageHeader
         primary={
-          <LinkButton id="workouts-new" variant="primary" size="sm" href={write(NEW_ROUTE)}>
-            {t('connectPage.workouts.blank')}
-          </LinkButton>
+          <>
+            {queries.lists(STRENGTH_METHOD) ? (
+              <LinkButton
+                id="workouts-import"
+                variant="secondary"
+                size="sm"
+                href={IMPORT_EXPORT_HREF}
+              >
+                {t('connectPage.workouts.import')}
+              </LinkButton>
+            ) : null}
+            <LinkButton id="workouts-new" variant="primary" size="sm" href={write(NEW_ROUTE)}>
+              {t('connectPage.workouts.blank')}
+            </LinkButton>
+          </>
         }
       />
       {deletes.refused ? <ErrorState title={deletes.refused} /> : null}
@@ -499,7 +553,13 @@ function WorkoutsList({ route }: { route: Route }) {
                   size="sm"
                   label={t('connectPage.activity.actions')}
                   trigger={t('connectPage.activity.more')}
+                  busy={exports.busy !== null}
                   items={[
+                    ...downloads.map((entry) => ({
+                      id: `download-${entry.form}`,
+                      label: t(entry.label),
+                      onSelect: () => void download(focused.id, entry),
+                    })),
                     {
                       id: 'duplicate',
                       disabled: previewed === undefined,
@@ -594,9 +654,16 @@ function WorkoutBuilder({ route }: { route: Route }) {
     'strength.lastTime',
     adding === null ? null : { ...adding, nowWallSeconds: now }
   );
-  if (adding !== null && last.data !== undefined) {
+  const defaultRest = useDefaultRest();
+  if (adding !== null && last.data !== undefined && defaultRest.known) {
     setDraft((held) =>
-      withExercise(held, adding.category, adding.name, last.data?.lastTime?.sets ?? [])
+      withExercise(
+        held,
+        adding.category,
+        adding.name,
+        last.data?.lastTime?.sets ?? [],
+        defaultRest.secs
+      )
     );
     setAdding(null);
   }
@@ -828,6 +895,15 @@ function WorkoutBuilder({ route }: { route: Route }) {
           value={draft.name}
           onChange={(name) => setDraft({ ...draft, name })}
         />
+        <label className="workout-rest">
+          <span className="meta">{t('strength.restBetweenSets')}</span>
+          <RestField
+            id="workout-set-rest"
+            label={t('strength.restBetweenSets')}
+            value={workoutRest(draft, defaultRest.secs)}
+            onCommit={(secs) => setDraft(withWorkoutRest(draft, secs))}
+          />
+        </label>
         <div className="workout-builder-actions">
           <Button
             variant="primary"

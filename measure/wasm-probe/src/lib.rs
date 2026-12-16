@@ -73,7 +73,7 @@ mod client_exports {
         let Ok(invitation) = invite(&identity, now, &["read"]) else { return 1 };
         let _ = &invitation;
         let Ok((mut connection, offer)) =
-            Connection::offer(&identity, veloq_link::client::local_address(), None)
+            Connection::offer(&identity, &veloq_link::client::offered_addresses(), None)
         else {
             return 2;
         };

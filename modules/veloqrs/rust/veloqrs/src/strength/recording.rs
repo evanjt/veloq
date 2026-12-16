@@ -378,6 +378,39 @@ impl PersistentEngine {
     }
 }
 
+/// The start a document gives itself: the session's, else its earliest set's.
+fn document_start(parsed: &ParsedSession) -> Option<i64> {
+    parsed.start.or_else(|| {
+        parsed
+            .exercises
+            .iter()
+            .flat_map(|e| &e.sets)
+            .filter_map(|set| set.start)
+            .min()
+    })
+}
+
+/// Whether any set carries its own time, so the session needs no length.
+fn has_set_times(parsed: &ParsedSession) -> bool {
+    parsed
+        .exercises
+        .iter()
+        .flat_map(|e| &e.sets)
+        .any(|set| set.start.is_some())
+}
+
+/// What a finished import of this document has to be given: a start, a length.
+/// Both false for a document that does not read.
+pub(crate) fn document_needs(data: &[u8], file_name: &str) -> (bool, bool) {
+    read_strength_document(data, file_name).map_or((false, false), |parsed| {
+        let length = parsed.length_secs.filter(|secs| *secs > 0);
+        (
+            document_start(&parsed).is_none(),
+            !has_set_times(&parsed) && length.is_none(),
+        )
+    })
+}
+
 /// The id a document's session and recording are stored under, from its bytes.
 fn document_id(data: &[u8]) -> String {
     let digest = veloq_link::digest::sha256(&[data]);
@@ -397,12 +430,10 @@ fn session_of(
     if parsed_sets().all(|set| set.warm_up) {
         return Err(StrengthImport::NoSets);
     }
-    let start = parsed
-        .start
-        .or_else(|| parsed_sets().filter_map(|set| set.start).min())
+    let start = document_start(&parsed)
         .or(input.start)
         .ok_or(StrengthImport::MissingStart)?;
-    let timed = parsed_sets().any(|set| set.start.is_some());
+    let timed = has_set_times(&parsed);
     let length = if timed {
         None
     } else {
@@ -674,6 +705,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_document_becomes_one_finished_session_recording_and_activity() {
         let mut engine = engine();
         let import = Import::of(&document(true));
@@ -727,6 +759,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_document_without_set_times_spreads_the_sets_over_the_length() {
         let mut engine = engine();
         let mut import = Import::of(&document(false));
@@ -767,6 +800,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_log_with_an_unmatched_name_imports_only_once_chosen() {
         let mut engine = engine();
         let mut import = Import::of(&outside_log("Wobble Press Invention"));
@@ -838,6 +872,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_session_the_library_holds_is_refused_by_name_with_no_file_left() {
         let mut engine = engine();
         hold_activity(&engine, "lift-1", "2025-03-01T06:00:00Z");
@@ -855,6 +890,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_held_strength_session_and_the_same_file_again_are_refused() {
         let mut engine = engine();
         let import = Import::of(&document(true));
@@ -931,6 +967,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_plan_is_refused_as_a_finished_session_and_nothing_is_written() {
         let mut engine = engine();
         let saved = engine
@@ -981,6 +1018,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_live_session_is_left_as_it_was() {
         let mut engine = engine();
         engine

@@ -307,6 +307,7 @@ fn hold_intervals_icu_ride(conn: &rusqlite::Connection) {
 const EVENT_45_8: &str = r#"[{"category":"FITNESS_DAYS","start_date_local":"2026-01-01T00:00:00","ctl_days":45,"atl_days":8}]"#;
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn athlete_set_days_hold_from_their_day_when_intervals_icu_is_not_a_source() {
     use crate::persistence::fitness::sport_settings::ThresholdField::{FatigueDays, FitnessDays};
     let (_dir, engine) = days_engine();
@@ -324,6 +325,7 @@ fn athlete_set_days_hold_from_their_day_when_intervals_icu_is_not_a_source() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn intervals_icu_days_win_over_athlete_set_days_when_it_is_a_source() {
     use crate::persistence::fitness::sport_settings::ThresholdField::{FatigueDays, FitnessDays};
     let (_dir, engine) = days_engine();
@@ -346,6 +348,7 @@ fn intervals_icu_days_win_over_athlete_set_days_when_it_is_a_source() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn days_that_do_not_run_fatigue_under_fitness_are_refused_and_write_nothing() {
     use crate::persistence::fitness::sport_settings::ThresholdField::{FatigueDays, FitnessDays};
     let (_dir, engine) = days_engine();
@@ -375,6 +378,7 @@ fn days_that_do_not_run_fatigue_under_fitness_are_refused_and_write_nothing() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_thresholds_screen_names_where_each_days_figure_comes_from() {
     use crate::persistence::fitness::sport_settings::ThresholdField::FitnessDays;
     let (_dir, engine) = days_engine();
@@ -419,6 +423,7 @@ fn the_thresholds_screen_names_where_each_days_figure_comes_from() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_thresholds_screen_offers_a_swim_threshold_pace_beside_heart_rate_and_no_power() {
     use crate::persistence::fitness::sport_settings::{ThresholdField, set_threshold_override};
     let (_dir, engine) = days_engine();
@@ -1117,18 +1122,21 @@ mod estimated_ftp_basis {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_ride_scored_against_an_estimate_answers_the_figure() {
         let body = r#"{"type":"Ride","icu_ftp":212,"veloq_ftp_basis":"estimate"}"#;
         assert_eq!(read(body), Some(212.0));
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_ride_scored_against_a_set_figure_answers_none() {
         assert_eq!(read(r#"{"type":"Ride","icu_ftp":212}"#), None);
         assert_eq!(read(r#"{"type":"Ride"}"#), None);
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_estimate_mark_without_a_positive_figure_answers_none() {
         let mark = r#""veloq_ftp_basis":"estimate""#;
         assert_eq!(read(&format!(r#"{{"type":"Ride",{mark}}}"#)), None);
@@ -1335,6 +1343,7 @@ mod activity_max_hr {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn takes_the_estimate_after_the_sport_setting_and_before_the_default() {
         use crate::persistence::fitness::sport_settings::{Sourced, ThresholdSource};
         let estimate = Some(Sourced {
@@ -1488,6 +1497,7 @@ mod activity_max_hr {
 
     /// A max HR the athlete set by hand answers a ride with no zones of its own.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_hand_set_max_hr_answers_a_ride_with_no_zones_of_its_own() {
         let engine = ride_engine(RIDE);
         hand_set_max_hr(&engine, 172.0);
@@ -1511,6 +1521,7 @@ mod activity_max_hr {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_hand_set_max_hr_comes_before_the_sport_setting() {
         let engine = ride_engine(RIDE);
         engine.set_sport_settings(RIDE_185).expect("sport settings");
@@ -1523,6 +1534,7 @@ mod activity_max_hr {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_sport_setting_still_answers_before_a_file_max_hr() {
         let engine = ride_engine(RIDE);
         engine.set_sport_settings(RIDE_185).expect("sport settings");
@@ -1545,6 +1557,7 @@ mod activity_max_hr {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_file_max_hr_answers_a_ride_with_no_zones_or_sport_setting() {
         let engine = ride_engine(RIDE);
         let found = crate::fit::FitThresholds {
@@ -1564,6 +1577,7 @@ mod activity_max_hr {
 
     /// The figure in force on the ride's own day answers it, not a later one.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_hand_set_max_hr_answers_the_ride_on_the_day_it_holds_from() {
         let engine = ride_engine(RIDE);
         hand_set_max_hr_from(&engine, 160.0, chrono::NaiveDate::from_ymd_opt(2024, 1, 1));
@@ -1577,6 +1591,7 @@ mod activity_max_hr {
 
     /// The saved ride's top default band ends at the max HR it is read against.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_hand_set_max_hr_sets_the_top_default_band_of_a_saved_ride() {
         let mut engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
         engine
@@ -1661,6 +1676,7 @@ mod beat_intervals {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_detail_read_carries_the_stored_beat_intervals() {
         let engine = engine_holding(&file(&[
             [800, 810, 0xFFFF, 0xFFFF, 0xFFFF],
@@ -1685,6 +1701,7 @@ mod beat_intervals {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_ride_without_hrv_messages_carries_no_beat_intervals() {
         let engine = engine_holding(&file(&[]));
         let detail = pooled::activity_detail_data(&engine.db, "a1", 1);
@@ -1692,6 +1709,7 @@ mod beat_intervals {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_ride_with_no_stored_original_carries_no_beat_intervals() {
         let engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
         let detail = pooled::activity_detail_data(&engine.db, "a1", 1);
@@ -3187,6 +3205,7 @@ fn without_grade_adjusted(data: &crate::FfiSectionPerformanceData) -> serde_json
 /// per cent, with one trend, one histogram and one range over all six, and
 /// every other field is what the same read gives with no elevation on the line.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn both_directions_of_a_climb_read_on_one_grade_adjusted_scale() {
     let _serial = crate::test_globals::serial_global_state();
     let dir = tempfile::TempDir::new().expect("tempdir");
@@ -4946,6 +4965,7 @@ fn the_fitness_screen_read_says_whether_the_eftp_window_was_downloaded() {
 
 /// An empty library has no latest activity or GPS track.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_pooled_widget_snapshot_survives_an_empty_library() {
     use tempfile::TempDir;
 
@@ -6311,6 +6331,7 @@ fn launch_data_reports_the_held_window_not_the_oldest_stored_ride() {
 /// The account belongs to the source row, so a launch over a library with a
 /// connected source leaves no athlete stamp beside it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn launch_data_writes_no_athlete_stamp_over_a_connected_source() {
     let _serial = crate::test_globals::serial_global_state();
     let mut engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
@@ -6439,6 +6460,7 @@ mod figure_origins {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_insights_read_counts_the_rides_each_side_scored() {
         let params = super::coverage_params();
         let recent = params.current_end as i64 - 86_400;

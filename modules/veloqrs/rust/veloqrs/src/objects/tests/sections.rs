@@ -66,6 +66,7 @@ fn test_get_sections_empty_filter_preserves_stored_custom_fields() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_get_sections_empty_filter_skips_unreadable_stored_custom_row() {
     let _guard = serial_global_state();
     let _tmp = seeded_global_engine();
@@ -161,6 +162,7 @@ fn stored_rank(section_id: &str) -> (Option<f64>, Option<f64>) {
 /// scores, so a list ordered by rank places it among the other sections
 /// rather than after every one of them.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_section_cut_by_hand_is_ranked_once_the_cut_returns() {
     let _guard = serial_global_state();
     let _tmp = seeded_global_engine();

@@ -1,10 +1,7 @@
-import { join } from 'node:path';
-import { removeTrees, runScript, writeTree } from '../__shared__/scriptFixture';
-
-const GUARD = join(__dirname, '../../../scripts/lint-handset-app-id.mjs');
+import { fixture, removeFixtures, runRule } from '../__shared__/sourceRulesFixture';
 
 function run(files: Record<string, string>) {
-  return runScript(GUARD, ['--root', writeTree(files)]);
+  return runRule('handset-app-id', fixture(files));
 }
 
 describe('handsetAppIdGuard', () => {
@@ -15,7 +12,7 @@ describe('handsetAppIdGuard', () => {
    * Expected behaviour: the guard fails a shell script naming either id on a
    * line that is not a comment, and leaves the helper and comments alone.
    */
-  afterAll(removeTrees);
+  afterAll(removeFixtures);
 
   it('fails a script that spells the development id', () => {
     const { status, output } = run({ 'scripts/measure-x.sh': 'PKG=com.veloq.app.dev\n' });

@@ -109,7 +109,7 @@ export async function pickBackupFolder(): Promise<string | null> {
     throw iCloudScopeFailure('Choose backup folder');
   }
   if (holdBackupFolder(picked.uri, picked.name) === false) return null;
-  return picked.name;
+  return heldBackupFolderName();
 }
 
 /** The display name of the folder a run writes to, or null when there is none. */

@@ -258,6 +258,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn missing_or_malformed_notifications_are_off_with_both_categories_on() {
         let default = FfiLinkNotificationPreferences {
             enabled: false,

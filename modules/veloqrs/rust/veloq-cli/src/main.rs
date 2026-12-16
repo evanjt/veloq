@@ -1,14 +1,14 @@
 //! `veloq`: see `veloq --help`.
 
 use std::io::{BufRead, IsTerminal, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
 use clap::Parser;
 use serde_json::{Value, json};
-use veloq_cli::args::{Cli, Command, Global, moment};
+use veloq_cli::args::{Cli, Command, Global, RELAY_LISTEN, RelayCli, moment};
 use veloq_cli::commands::{self, Answer, ExportAsk};
 use veloq_cli::link::{self, Link};
 use veloq_cli::methods;
@@ -17,14 +17,27 @@ use veloq_cli::serve::{DEFAULT_PORT, Phones, Site, bind, serve};
 use veloq_cli::watch::{self, Linked, Watch, notifier};
 use veloq_link::discovery::{browse, fingerprint_tag};
 use veloq_link::driver::{Driver, Options};
+use veloq_link::relay::{Notice, Observer};
 use veloq_link_example::cli::clock;
 use veloq_link_example::saved::Saved;
 use veloq_link_example::ws::WsRelay;
 
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|word| word == "relay") {
+        // Parsed on its own, so `veloq relay --help` lists the relay's flags only.
+        let relay = RelayCli::parse_from(
+            std::iter::once("veloq relay".to_owned()).chain(args.into_iter().skip(2)),
+        );
+        return finish(relay_command(&relay.listen, relay.json), relay.json);
+    }
     let cli = Cli::parse();
     let json = cli.global.json;
-    match run(cli) {
+    finish(run(cli), json)
+}
+
+fn finish(outcome: Result<ExitCode, String>, json: bool) -> ExitCode {
+    match outcome {
         Ok(code) => code,
         Err(words) => {
             if json {
@@ -133,17 +146,93 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Connect { port, no_open } => connect(port, no_open),
-        Command::Relay { listen } => {
-            let listener = TcpListener::bind(&listen)
-                .map_err(|e| format!("could not listen on {listen}: {e}"))?;
-            eprintln!(
-                "Relay listening on ws://{listen}{}. Put a TLS proxy in front of it to offer wss.",
-                veloq_link::relay::PATH
-            );
-            veloq_link::relay::serve_forever(listener).map_err(|e| e.to_string())?;
-            Ok(ExitCode::SUCCESS)
+        Command::Relay => relay_command(RELAY_LISTEN, global.json),
+    }
+}
+
+/// Listen as a relay, saying what it is and how to reach it, then serve until the process ends.
+fn relay_command(listen: &str, json: bool) -> Result<ExitCode, String> {
+    let listener =
+        TcpListener::bind(listen).map_err(|e| format!("could not listen on {listen}: {e}"))?;
+    let bound = listener.local_addr().map_err(|e| e.to_string())?;
+    let address = relay_address(bound, network_address());
+    if json {
+        println!(
+            "{}",
+            json!({ "event": "listening", "listen": bound.to_string(), "address": address })
+        );
+    } else {
+        print!("{}", guidance(bound, address.as_deref()));
+        println!("Press Ctrl-C to stop.");
+    }
+    let observe: Observer = Arc::new(move |notice| {
+        let (event, words) = match notice {
+            Notice::Joined => ("joined", "A device joined this relay."),
+            Notice::Met => (
+                "met",
+                "Two devices met through this relay, so they can connect now.",
+            ),
+        };
+        if json {
+            println!("{}", json!({ "event": event }));
+        } else {
+            println!("{words}");
+        }
+    });
+    veloq_link::relay::serve_forever_observed(listener, observe).map_err(|e| e.to_string())?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// This computer's address on the network it reaches others through. A UDP socket connected to
+/// an address elsewhere sends nothing, and the address the system gives it is the one.
+fn network_address() -> Option<Ipv4Addr> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect((Ipv4Addr::new(203, 0, 113, 1), 9)).ok()?;
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(ip) if !ip.is_unspecified() && !ip.is_loopback() => Some(ip),
+        _ => None,
+    }
+}
+
+/// The relay address a phone or another computer dials for a relay bound to `bound`: `ws://` and
+/// the path a room id is appended to. A listener on every interface is dialled at this computer's
+/// network address, and when there is none, no address is named.
+fn relay_address(bound: SocketAddr, network: Option<Ipv4Addr>) -> Option<String> {
+    let dial = if bound.ip().is_unspecified() {
+        SocketAddr::new(IpAddr::V4(network?), bound.port())
+    } else {
+        bound
+    };
+    Some(format!("ws://{dial}{}", veloq_link::relay::PATH))
+}
+
+/// What `veloq relay` says before it serves: what a relay is, the address to give the phone, the
+/// steps on the phone in its own words, and the command that pairs through it.
+fn guidance(bound: SocketAddr, address: Option<&str>) -> String {
+    let mut lines = vec![
+        "This relay introduces a phone and a computer to each other. It carries no library data and writes nothing down.".to_owned(),
+        String::new(),
+    ];
+    match address {
+        Some(address) => lines.extend([
+            format!("Give the phone this address: {address}"),
+            "On the phone, open Settings, then Linked devices, then Advanced. Under Relay address, type the address above and tap Save addresses.".to_owned(),
+            String::new(),
+            "Then pair this computer through the relay:".to_owned(),
+            format!("    veloq pair --relay {address}"),
+            String::new(),
+            "The address works on this network only. To reach this relay from elsewhere, put a TLS proxy in front of it and give the phone a wss:// address the internet can reach.".to_owned(),
+        ]),
+        None => {
+            let path = veloq_link::relay::PATH;
+            let port = bound.port();
+            lines.push("No network address was found for this computer, so no address can be given.".to_owned());
+            lines.push(format!(
+                "Give the phone this computer's address on its network with the port {port} and the path {path}, as ws://ADDRESS:{port}{path}."
+            ));
         }
     }
+    lines.iter().map(|line| format!("{line}\n")).collect()
 }
 
 /// The params a command was given, an empty object when it was given none.
@@ -341,4 +430,59 @@ fn phones(global: &Global, listen: Duration) -> Result<ExitCode, String> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LAN: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 10);
+
+    #[test]
+    fn a_listener_on_every_interface_is_dialled_at_this_computers_address() {
+        let bound: SocketAddr = "0.0.0.0:8787".parse().unwrap();
+        let address = relay_address(bound, Some(LAN)).unwrap();
+        assert_eq!(address, "ws://192.0.2.10:8787/link/");
+        assert!(!address.contains("0.0.0.0"));
+        assert!(veloq_link::endpoints::valid_relay(&address));
+    }
+
+    #[test]
+    fn a_listener_on_one_address_is_dialled_there() {
+        let bound: SocketAddr = "198.51.100.4:9000".parse().unwrap();
+        let address = relay_address(bound, None).unwrap();
+        assert_eq!(address, "ws://198.51.100.4:9000/link/");
+        assert!(veloq_link::endpoints::valid_relay(&address));
+    }
+
+    #[test]
+    fn without_a_network_address_none_is_named_rather_than_guessed() {
+        let bound: SocketAddr = "0.0.0.0:8787".parse().unwrap();
+        assert_eq!(relay_address(bound, None), None);
+    }
+
+    #[test]
+    fn the_guidance_names_the_phone_steps_and_the_pair_command() {
+        let bound: SocketAddr = "0.0.0.0:8787".parse().unwrap();
+        let text = guidance(bound, Some("ws://192.0.2.10:8787/link/"));
+        for words in [
+            "Linked devices",
+            "Advanced",
+            "Relay address",
+            "veloq pair --relay ws://192.0.2.10:8787/link/",
+            "wss://",
+            "this network",
+        ] {
+            assert!(text.contains(words), "missing {words:?} in:\n{text}");
+        }
+        assert!(!text.contains("0.0.0.0"), "{text}");
+    }
+
+    #[test]
+    fn with_no_network_address_the_guidance_says_so() {
+        let bound: SocketAddr = "0.0.0.0:8787".parse().unwrap();
+        let text = guidance(bound, None);
+        assert!(text.contains("No network address"), "{text}");
+        assert!(!text.contains("0.0.0.0"), "{text}");
+    }
 }

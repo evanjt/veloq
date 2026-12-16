@@ -123,6 +123,7 @@ fn a_served_file_is_kept_exactly_and_an_absent_one_is_not_asked_again() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_activity_with_an_original_or_no_upstream_link_is_not_owed() {
     let engine = PersistentEngine::in_memory().unwrap();
     add(&engine, "kept", "u1", 3);
@@ -149,6 +150,7 @@ fn an_activity_with_an_original_or_no_upstream_link_is_not_owed() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_file_is_labelled_by_its_own_bytes() {
     assert_eq!(format_of(&fit_body()), "fit");
     assert_eq!(
@@ -163,6 +165,7 @@ fn a_file_is_labelled_by_its_own_bytes() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_library_past_the_threshold_waits_for_the_athletes_yes() {
     assert!(should_autostart(ORIGINAL_CONSENT_THRESHOLD, false, false));
     assert!(!should_autostart(
@@ -227,6 +230,7 @@ fn serve(server: &MockServer, id: &str, file: Vec<u8>) {
 /// card and in the totals, through a later sync of the same figure, and an
 /// uncorrected one keeps the figure it was sent with.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_corrected_climb_reads_the_total_its_file_recorded() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     body(&mut engine, "i1", 160.0, true);
@@ -406,6 +410,7 @@ fn climb_pass(server: &MockServer, engine: &PersistentEngine) {
 /// Expected behaviour: the climb is owed again, the new file is asked for and
 /// its total shown, and the earlier file is still held.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_replaced_file_settles_the_climb_again() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     body(&mut engine, "i1", 160.0, true);

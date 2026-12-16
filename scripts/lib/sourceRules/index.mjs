@@ -34,6 +34,11 @@ import connectIconButtons from './connect-icon-buttons.mjs';
 import connectPageTitles from './connect-page-titles.mjs';
 import connectTerms from './connect-terms.mjs';
 import maestroOpenLink from './maestro-open-link.mjs';
+import writeTransactions from './write-transactions.mjs';
+import testContrastCopies from './test-contrast-copies.mjs';
+import connectRootScale from './connect-root-scale.mjs';
+import handsetAppId from './handset-app-id.mjs';
+import routeDefaultExports from './route-default-exports.mjs';
 
 export const RULES = {
   'counted-translation': countedTranslation,
@@ -70,4 +75,9 @@ export const RULES = {
   'connect-page-titles': connectPageTitles,
   'connect-terms': connectTerms,
   'maestro-open-link': maestroOpenLink,
+  'write-transactions': writeTransactions,
+  'test-contrast-copies': testContrastCopies,
+  'connect-root-scale': connectRootScale,
+  'handset-app-id': handsetAppId,
+  'route-default-exports': routeDefaultExports,
 };

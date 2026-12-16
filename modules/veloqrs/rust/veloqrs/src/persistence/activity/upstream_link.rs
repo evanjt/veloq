@@ -5,10 +5,9 @@ use super::*;
 /// The intervals.icu id a web link may name for a stored activity, or None
 /// when intervals.icu holds no page for it.
 ///
-/// `stored` is the id `ride_sources` holds. A demo row is seeded here and the
-/// ingest records its own key as that id, so the stored id alone would name
-/// a page that does not exist. `stored` is the id of the ride's connected
-/// intervals.icu holder, and a ride with none has no page, whatever its key.
+/// `stored` is the id of the ride's connected intervals.icu holder, and a ride
+/// with none has no page, whatever its key. A demo row is sample data and has
+/// no page whatever it holds.
 pub fn intervals_web_id(key: &str, stored: Option<&str>) -> Option<String> {
     if origin_of(key) == ActivityOrigin::Demo {
         return None;

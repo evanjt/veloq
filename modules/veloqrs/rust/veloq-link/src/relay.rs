@@ -71,6 +71,15 @@ pub enum Outcome {
     OverBudget,
 }
 
+/// What a relay reports about its rooms: never a room id, a message or an address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Notice {
+    /// A device took a seat.
+    Joined,
+    /// Both seats of a room are now held, so the two devices can connect.
+    Met,
+}
+
 struct Seat {
     id: u64,
     tx: Sender<Out>,
@@ -115,6 +124,27 @@ impl Rooms {
             }
         }
         id
+    }
+
+    /// [`Rooms::join`], also returning what it reports: the seat taken, and
+    /// the meeting when this seat completes the room's two.
+    pub fn join_reporting(
+        &mut self,
+        room: &str,
+        tx: Sender<Out>,
+        now: Instant,
+    ) -> (u64, Vec<Notice>) {
+        let before = self.seats(room);
+        let id = self.join(room, tx, now);
+        let mut notices = vec![Notice::Joined];
+        if before < MAX_PEERS && self.seats(room) == MAX_PEERS {
+            notices.push(Notice::Met);
+        }
+        (id, notices)
+    }
+
+    fn seats(&self, room: &str) -> usize {
+        self.rooms.get(room).map_or(0, |held| held.seats.len())
     }
 
     /// Pass a message from seat `id` on to the others in its room.
@@ -193,8 +223,16 @@ impl Drop for Server {
     }
 }
 
+/// What a relay tells its operator as devices come and go.
+pub type Observer = Arc<dyn Fn(Notice) + Send + Sync>;
+
 /// Serve rooms on `listener` from background threads.
 pub fn serve(listener: TcpListener) -> std::io::Result<Server> {
+    serve_observed(listener, Arc::new(|_| {}))
+}
+
+/// [`serve`], reporting each seat taken and each meeting to `observe`.
+pub fn serve_observed(listener: TcpListener, observe: Observer) -> std::io::Result<Server> {
     let address = listener.local_addr()?;
     listener.set_nonblocking(true)?;
     let stop = Arc::new(AtomicBool::new(false));
@@ -207,9 +245,10 @@ pub fn serve(listener: TcpListener) -> std::io::Result<Server> {
                 match listener.accept() {
                     Ok((stream, _)) => {
                         let rooms = rooms.clone();
+                        let observe = observe.clone();
                         let _ = std::thread::Builder::new()
                             .name("relay-peer".into())
-                            .spawn(move || seat(stream, &rooms));
+                            .spawn(move || seat(stream, &rooms, &observe));
                     }
                     Err(error) if error.kind() == ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(20));
@@ -223,7 +262,12 @@ pub fn serve(listener: TcpListener) -> std::io::Result<Server> {
 
 /// Run until the process ends, for the `relay` command.
 pub fn serve_forever(listener: TcpListener) -> std::io::Result<()> {
-    let _server = serve(listener)?;
+    serve_forever_observed(listener, Arc::new(|_| {}))
+}
+
+/// [`serve_forever`], reporting to `observe`.
+pub fn serve_forever_observed(listener: TcpListener, observe: Observer) -> std::io::Result<()> {
+    let _server = serve_observed(listener, observe)?;
     loop {
         std::thread::park();
     }
@@ -237,7 +281,7 @@ fn refuse(status: StatusCode) -> ErrorResponse {
 
 const SLICE: Duration = Duration::from_millis(50);
 
-fn seat(stream: TcpStream, rooms: &Mutex<Rooms>) {
+fn seat(stream: TcpStream, rooms: &Mutex<Rooms>, observe: &Observer) {
     let mut room = String::new();
     // The handshake callback's error type is the library's, and it is large.
     #[allow(clippy::result_large_err)]
@@ -256,7 +300,13 @@ fn seat(stream: TcpStream, rooms: &Mutex<Rooms>) {
         return;
     }
     let (tx, inbox): (Sender<Out>, Receiver<Out>) = mpsc::channel();
-    let id = rooms.lock().unwrap().join(&room, tx, Instant::now());
+    let (id, notices) = rooms
+        .lock()
+        .unwrap()
+        .join_reporting(&room, tx, Instant::now());
+    for notice in notices {
+        observe(notice);
+    }
     'peer: loop {
         loop {
             match inbox.try_recv() {
@@ -402,5 +452,18 @@ mod tests {
         assert!(!rooms.holds(ROOM, id, now + ROOM_TTL));
         rooms.leave(ROOM, id);
         assert_eq!(rooms.open_rooms(), 0);
+    }
+
+    #[test]
+    fn each_seat_is_announced_and_the_seat_that_completes_two_is_the_meeting() {
+        let mut rooms = Rooms::default();
+        let now = Instant::now();
+        let ((a_tx, _a), (b_tx, _b), (c_tx, _c)) = (peer(), peer(), peer());
+        let (_, first) = rooms.join_reporting(ROOM, a_tx, now);
+        assert_eq!(first, vec![Notice::Joined]);
+        let (_, second) = rooms.join_reporting(ROOM, b_tx, now);
+        assert_eq!(second, vec![Notice::Joined, Notice::Met]);
+        let (_, third) = rooms.join_reporting(ROOM, c_tx, now);
+        assert_eq!(third, vec![Notice::Joined]);
     }
 }

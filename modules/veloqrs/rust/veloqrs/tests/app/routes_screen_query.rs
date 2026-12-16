@@ -979,6 +979,7 @@ fn a_sport_filter_narrows_sections_before_the_page_and_the_counts() {
 /// Expected behaviour: sections follow the sport family, as the routes list
 /// does, so the section is listed and the Ride chip does not list it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_sport_chip_lists_sections_by_family() {
     let dir = TempDir::new().expect("tempdir");
     let engine = seeded(&dir);

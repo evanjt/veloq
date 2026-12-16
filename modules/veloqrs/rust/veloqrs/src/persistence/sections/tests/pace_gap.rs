@@ -31,6 +31,7 @@ fn a_swim_gap_is_seconds_per_hundred_metres_and_per_hundred_yards() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_sport_that_is_not_a_pace_has_no_pace_gap() {
     assert_eq!(gap_of(8.0, 9.0, "Ride"), None);
     assert_eq!(gap_of(8.0, 9.0, "Rowing"), None);

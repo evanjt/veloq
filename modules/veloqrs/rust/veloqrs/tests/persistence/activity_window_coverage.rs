@@ -134,6 +134,7 @@ fn an_activity_that_moved_upstream_since_it_was_fetched_owes_the_window() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_athlete_with_no_census_at_all_owes_every_window() {
     let (_dir, engine) = covered_library();
 

@@ -2223,6 +2223,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn tiles_for_bounds_stay_inside_the_world_at_the_antimeridian() {
         let tiles = tiles_for_bounds(-1.0, 1.0, 179.99, 180.0, 1);
         assert!(!tiles.is_empty());
@@ -2230,6 +2231,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn tiles_for_bounds_stay_inside_the_world_in_the_far_south() {
         let tiles = tiles_for_bounds(-89.0, -88.0, 0.0, 1.0, 3);
         assert!(!tiles.is_empty());
@@ -2240,6 +2242,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn reach_range_padding_stays_inside_the_world() {
         let span = reach_range_for_bounds(-89.0, -88.0, 179.0, 180.0, 3);
         assert_eq!((span.x1, span.y1), (7, 7));

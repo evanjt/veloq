@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { GpxFile } from 'veloqrs';
+import { strength, type GpxFile, type StrengthFile } from 'veloqrs';
 import {
   buildActivityFitFile,
   buildActivityGpxFile,
@@ -27,10 +27,10 @@ interface EngineExportParams {
 }
 
 /** The message shown when an export cannot be written, by what it writes. */
-type FailureKey = 'export.error' | 'export.fitError';
+type FailureKey = 'export.error' | 'export.fitError' | 'export.strengthError';
 
 /** The file format an export in progress writes. */
-type ExportKind = 'gpx' | 'fit';
+type ExportKind = 'gpx' | 'fit' | 'json' | 'csv';
 
 export function useGpxExport() {
   const [exportingKind, setExportingKind] = useState<ExportKind | null>(null);
@@ -89,6 +89,23 @@ export function useGpxExport() {
     [share]
   );
 
+  const exportStrength = useCallback(
+    (kind: 'json' | 'csv', { id, anchor }: ExportParams) =>
+      share(
+        kind,
+        () => {
+          const file = kind === 'json' ? strength.sessionJson(id) : strength.sessionCsv(id);
+          // The row is offered only with sets, so an empty answer is a failure to write.
+          if (!file) throw new Error('No strength sets to write');
+          return file;
+        },
+        (file: StrengthFile) =>
+          shareFile({ content: file.content, name: file.filename, kind, anchor }),
+        'export.strengthError'
+      ),
+    [share]
+  );
+
   const exportRouteGpx = useCallback(
     (groupId: string, { sport, anchor }: EngineExportParams) =>
       share(
@@ -136,6 +153,7 @@ export function useGpxExport() {
   return {
     exportGpx,
     exportFit,
+    exportStrength,
     exportRouteGpx,
     exportSectionGpx,
     exportRouteFit,

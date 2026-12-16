@@ -9,7 +9,7 @@ import { Button } from '@/shared/ui/Button';
 import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { Icon } from '@/shared/ui/Icon';
-import { IconButton } from '@/shared/ui/IconButton';
+import { COMPACT_ICON_BUTTON_GAP, IconButton } from '@/shared/ui/IconButton';
 import { colors, darkColors, iconSize, layout, recording, spacing, typography } from '@/theme';
 
 import { useClock } from '../hooks/useTimer';
@@ -165,5 +165,5 @@ const styles = StyleSheet.create({
   dot: { width: DOT, height: DOT, borderRadius: layout.borderRadiusFull },
   clock: { ...typography.statsValue, fontVariant: ['tabular-nums'] },
   caption: { ...typography.caption },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: COMPACT_ICON_BUTTON_GAP },
 });

@@ -513,9 +513,9 @@ pub(super) async fn activity_detail_job(
     activity_id: String,
 ) -> Result<(), NetError> {
     // A row that claims the id holds the ride, and the id it is asked for is
-    // that row's connected holder's. An id no row has ever held is the
-    // server's own and names itself; a ride whose holder has left, or a key no
-    // upload has named, is not asked for.
+    // that row's connected holder's. An id no row holds or is stored under is
+    // the server's own and names itself; a stored ride no holder names, one
+    // whose holder has left, or a key minted here is not asked for.
     let named = activity_id.clone();
     let resolved =
         crate::persistence::with_persistent_engine_blocking_for(install, move |engine| {
@@ -523,12 +523,14 @@ pub(super) async fn activity_detail_job(
             let key = claimed.as_deref().unwrap_or(&named);
             let upstream = crate::persistence::ride_sources::named_upstream(&engine.db, key)
                 .or_else(|| {
-                    let unheld = crate::persistence::ride_sources::holders_of(&engine.db, key)
-                        .is_ok_and(|holders| holders.is_empty());
-                    (claimed.is_none()
-                        && unheld
+                    let unknown = engine
+                        .held_upstream_ids(std::slice::from_ref(&named))
+                        .is_ok_and(|held| held.is_empty())
+                        && crate::persistence::ride_sources::holders_of(&engine.db, key)
+                            .is_ok_and(|holders| holders.is_empty());
+                    (unknown
                         && crate::persistence::origin::origin_of(&named)
-                            == crate::persistence::origin::ActivityOrigin::Intervals)
+                            == crate::persistence::origin::ActivityOrigin::External)
                         .then(|| named.clone())
                 });
             (claimed, upstream)
@@ -548,7 +550,16 @@ pub(super) async fn activity_detail_job(
         install,
         "activity_detail",
         activity_id.clone(),
-        move |engine| engine.store_activity_detail_body(&activity_id, date, &body),
+        move |engine| {
+            engine.store_activity_detail_body(&activity_id, date, &body)?;
+            crate::persistence::ride_sources::link_intervals(
+                &engine.db,
+                &activity_id,
+                &upstream,
+                crate::clock::Clock::now().now_seconds,
+            )?;
+            Ok(())
+        },
     )
     .await
 }

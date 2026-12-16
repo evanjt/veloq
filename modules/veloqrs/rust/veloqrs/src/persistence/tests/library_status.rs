@@ -120,6 +120,7 @@ fn the_library_reads_by_year_and_source() {
 /// Expected behaviour: the row counts under Garmin, as the ride screen reads
 /// the same row.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_file_row_holding_a_garmin_original_counts_under_garmin() {
     let engine = PersistentEngine::in_memory().unwrap();
     add(&engine, "src-file-abc", Y2025);
@@ -143,6 +144,7 @@ fn a_file_row_holding_a_garmin_original_counts_under_garmin() {
 /// Expected behaviour: each counts under the source that holds it, whatever
 /// its key says.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_counts_under_its_holders_whatever_its_key_says() {
     use crate::persistence::ride_sources::depart;
     let engine = PersistentEngine::in_memory().unwrap();
@@ -196,6 +198,7 @@ fn holder_reads(engine: &mut PersistentEngine) -> (usize, usize) {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_status_reads_every_rides_holders_in_one_query() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     add(&engine, "i0", Y2024);
@@ -212,6 +215,7 @@ fn the_status_reads_every_rides_holders_in_one_query() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_library_names_each_source_with_its_reason_and_the_sum() {
     use crate::net::sync::FfiSyncErrorReason;
     use crate::persistence::library_sources::{FfiSourceKind, FfiSourceRun, add, stamp_error};

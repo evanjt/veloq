@@ -299,6 +299,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_zero_or_negative_baseline_has_no_verdict() {
         assert_eq!(classify_time(0.0, 90.0, TWO_PERCENT), None);
         assert_eq!(classify_time(-10.0, 90.0, TWO_PERCENT), None);

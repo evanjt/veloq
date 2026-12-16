@@ -17,8 +17,9 @@ import { colors, darkColors, iconSize, spacing } from '@/theme';
 
 /**
  * The export sheet of a route, a section or an activity: one row per file format, each sharing the
- * file the engine builds. Only the row chosen shows progress, the other waits. An activity's
- * format that cannot be written is off, and its row says why.
+ * file the engine builds. Only the row chosen shows progress, the others wait. A GPX or FIT row
+ * that cannot be written is off, and says why. JSON and CSV rows are there only for an activity
+ * with strength sets.
  */
 function ExportSheetContent() {
   const { t } = useTranslation();
@@ -31,10 +32,13 @@ function ExportSheetContent() {
     exportSectionFit,
     exportGpx: exportActivityGpx,
     exportFit: exportActivityFit,
+    exportStrength,
     exportingKind,
   } = useGpxExport();
   const gpxAnchor = useRef<ViewInstance>(null);
   const fitAnchor = useRef<ViewInstance>(null);
+  const jsonAnchor = useRef<ViewInstance>(null);
+  const csvAnchor = useRef<ViewInstance>(null);
   const exporting = exportingKind !== null;
   const iconColour = isDark ? darkColors.textSecondary : colors.textSecondary;
 
@@ -44,7 +48,16 @@ function ExportSheetContent() {
   const availability =
     input.subject === 'activity'
       ? activityExportAvailability(input)
-      : { gpx: { available: true } as const, fit: { available: true } as const };
+      : {
+          gpx: { available: true } as const,
+          fit: { available: true } as const,
+          json: false,
+          csv: false,
+        };
+  const strengthRows = [
+    { kind: 'json', offered: availability.json, anchor: jsonAnchor, label: t('export.json') },
+    { kind: 'csv', offered: availability.csv, anchor: csvAnchor, label: t('export.csv') },
+  ] as const;
   const exportGpx =
     subject === 'activity'
       ? (target: string, options: { anchor: React.RefObject<ViewInstance | null> }) =>
@@ -94,6 +107,26 @@ function ExportSheetContent() {
             reason={availability.fit.available ? undefined : t(availability.fit.reason)}
           />
         </Row>
+        {strengthRows.map(({ kind, offered, anchor, label }) =>
+          offered ? (
+            <Row
+              key={kind}
+              ref={anchor}
+              testID={`export-sheet-${kind}`}
+              behaviour="act"
+              accessibilityLabel={label}
+              busy={exportingKind === kind}
+              disabled={exporting}
+              onPress={() => exportStrength(kind, { id, anchor })}
+            >
+              <ChromeIcon name="share" size={iconSize.lg} color={iconColour} />
+              <FormatLabel
+                label={exportingKind === kind ? t('export.exporting') : label}
+                reason={undefined}
+              />
+            </Row>
+          ) : null
+        )}
       </RowGroup>
     </View>
   );

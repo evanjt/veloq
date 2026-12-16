@@ -2077,6 +2077,11 @@ interface NativeModuleInterface {
     activityId: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_strengthmanager_strength_workout_fit(
+    uniffiSelf: bigint,
+    workoutId: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_strengthmanager_strength_workout_json(
     uniffiSelf: bigint,
     workoutId: Uint8Array,
@@ -2874,6 +2879,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_strengthmanager_start_live_strength_session_from_plan(): number;
   ubrn_uniffi_veloqrs_checksum_method_strengthmanager_strength_session_csv(): number;
   ubrn_uniffi_veloqrs_checksum_method_strengthmanager_strength_session_json(): number;
+  ubrn_uniffi_veloqrs_checksum_method_strengthmanager_strength_workout_fit(): number;
   ubrn_uniffi_veloqrs_checksum_method_strengthmanager_strength_workout_json(): number;
   ubrn_uniffi_veloqrs_checksum_constructor_syncmanager_new(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_bodies_stored(): number;

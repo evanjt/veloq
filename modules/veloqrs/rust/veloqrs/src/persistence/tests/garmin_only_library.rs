@@ -97,6 +97,7 @@ fn held_body(engine: &PersistentEngine, activity_id: &str, date: i64) {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_files_library_with_no_credential_holds_its_rides_with_nothing_owed() {
     let (_dir, engine) = engine();
     library_sources::add(&engine.db, FfiSourceKind::Files, None, None, 1).unwrap();
@@ -118,6 +119,7 @@ fn a_files_library_with_no_credential_holds_its_rides_with_nothing_owed() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_intervals_library_whose_credential_was_removed_is_not_read_as_garmin() {
     let (_dir, engine) = engine();
     library_sources::add(&engine.db, FfiSourceKind::Intervals, None, Some("i1"), 1).unwrap();
@@ -223,6 +225,7 @@ fn a_record_naming_a_garmin_key_is_given_up_once_the_backfill_is_done() {
 /// Expected behaviour: the coverage counts that ride once, as a Garmin ride,
 /// whatever key its row carries.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn library_coverage_counts_a_garmin_original_held_by_a_file_row_once() {
     use crate::net::garmin::ingest::{Kept, prepare_file, settle};
     use crate::persistence::origin::file_source_key;

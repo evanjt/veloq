@@ -882,7 +882,7 @@ module.exports = [
       'src/__tests__/shared/ui/switchRow.test.tsx',
       'src/__tests__/native/replaceFile.test.ts',
       'src/__tests__/native/watchLink.test.ts',
-      'src/__tests__/theme/typography.test.tsx',
+      'src/__tests__/theme/typography.vault.test.tsx',
       'src/__tests__/features/recording/lib/headlessNotificationActions.test.ts',
       'src/__tests__/features/settings/lib/importResume.test.ts',
       'src/features/health/lib/appleHealthNative.ts',

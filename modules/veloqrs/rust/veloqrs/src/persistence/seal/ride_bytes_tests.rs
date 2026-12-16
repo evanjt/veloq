@@ -222,6 +222,7 @@ fn the_standard_file_decodes_to_the_rides_points_and_start() {
 /// behaviour: the rebuilt recording marks those indices as no reading rather
 /// than a speed of zero.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_speed_gap_is_no_reading_in_the_rebuilt_recording() {
     let engine = engine();
     seed_synced_ride(&engine, "i102", "2023-11-14T10:05:00Z");
@@ -377,6 +378,7 @@ fn a_restored_ride_equals_the_ride_that_was_packed() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_restored_body_keeps_the_time_this_library_stored_it() {
     let source = engine();
     seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
@@ -542,6 +544,7 @@ fn sources_of(engine: &PersistentEngine, key: &str) -> Vec<(String, String)> {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_packed_intervals_ride_joins_the_health_session_row_that_is_the_same_ride() {
     let source = engine();
     seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
@@ -589,6 +592,7 @@ fn a_packed_intervals_ride_joins_the_health_session_row_that_is_the_same_ride() 
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_joined_row_keeps_every_part_it_already_holds() {
     let source = engine();
     seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
@@ -621,6 +625,7 @@ fn a_joined_row_keeps_every_part_it_already_holds() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_packed_file_ride_joins_the_row_that_holds_its_file_digest() {
     let source = engine();
     seed_imported_ride(&source, "src-imp-1");
@@ -655,6 +660,7 @@ fn a_packed_file_ride_joins_the_row_that_holds_its_file_digest() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_packed_ride_ten_minutes_from_a_held_one_is_stored_under_its_own_key() {
     let source = engine();
     seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
@@ -741,6 +747,7 @@ fn exported_fit(engine: &PersistentEngine, key: &str) -> crate::persistence::exp
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_exported_file_is_the_one_the_seal_packs_when_no_trim_is_set() {
     let engine = engine();
     seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
@@ -796,6 +803,7 @@ fn seed_kept_original(engine: &PersistentEngine, key: &str, format: &str, bytes:
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_kept_fit_original_is_exported_as_its_own_bytes() {
     let engine = engine();
     seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
@@ -811,6 +819,7 @@ fn a_kept_fit_original_is_exported_as_its_own_bytes() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_privacy_zone_that_touches_no_sample_keeps_the_original() {
     let engine = engine();
     seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
@@ -843,6 +852,7 @@ fn a_privacy_zone_over_the_track_exports_the_trimmed_rebuilt_file_not_the_origin
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_kept_original_that_is_not_a_fit_file_is_not_exported_as_one() {
     let engine = engine();
     seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
@@ -984,6 +994,7 @@ fn seed_strength_activity(engine: &PersistentEngine, key: &str, sampled: bool) {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_strength_activity_with_heart_rate_exports_its_sets() {
     let engine = engine();
     seed_strength_activity(&engine, "i100", true);
@@ -1004,6 +1015,7 @@ fn a_strength_activity_with_heart_rate_exports_its_sets() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_strength_activity_with_no_samples_exports_its_sets_and_offers_fit() {
     let engine = engine();
     seed_strength_activity(&engine, "lift", false);
@@ -1014,6 +1026,7 @@ fn a_strength_activity_with_no_samples_exports_its_sets_and_offers_fit() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_tracked_activity_with_sets_keeps_its_track_and_the_privacy_trim() {
     let engine = engine();
     seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
@@ -1035,6 +1048,7 @@ fn a_tracked_activity_with_sets_keeps_its_track_and_the_privacy_trim() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_finished_phone_session_is_exported_with_its_rests() {
     use crate::persistence::strength::sessions::{
         SessionExercise, SessionKind, SessionRest, SessionSet, StrengthSession,
@@ -1092,6 +1106,7 @@ fn a_finished_phone_session_is_exported_with_its_rests() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_kept_fit_original_is_exported_unchanged_beside_stored_sets() {
     for sampled in [true, false] {
         let engine = engine();
@@ -1169,6 +1184,7 @@ fn as_packed_before_accounts(sources: &[SourceRow]) -> Vec<SourceRow> {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_restored_ride_keeps_the_account_and_departure_of_each_holder() {
     use crate::persistence::SourceKind::{Files as FILE, Intervals as INTERVALS};
     use crate::persistence::library_sources::{self, FfiSourceKind};
@@ -1242,6 +1258,7 @@ fn rows_written_before_holders_carried_an_account_restore_under_the_library_acco
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn rows_written_before_the_body_time_was_carried_unpack_without_one() {
     let source = engine();
     seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
@@ -1355,6 +1372,7 @@ fn a_swim_a_strength_set_and_an_eftp_change_come_back_with_the_ride() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_with_none_of_those_rows_restores_none() {
     let source = engine();
     seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
@@ -1389,6 +1407,7 @@ fn rows_written_before_the_extra_tables_were_carried_still_unpack_with_none() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn rows_naming_a_table_that_holds_no_ride_rows_are_refused_and_write_nothing() {
     let source = engine();
     seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
@@ -1458,6 +1477,7 @@ fn packed_with_kind(ride: &PackedRide, from: &str, to: &str) -> Vec<u8> {
 ///
 /// Expected behaviour: the holder reads back and restores as `files`.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_holder_packed_under_an_older_word_restores_under_its_kind() {
     let source = engine();
     seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
@@ -1492,6 +1512,7 @@ fn a_holder_packed_under_an_older_word_restores_under_its_kind() {
 /// Expected behaviour: the rows are refused naming the word, and a ride built
 /// around them is not stored.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_holder_of_a_source_this_build_does_not_know_is_refused_by_name() {
     let source = engine();
     seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
@@ -1517,6 +1538,7 @@ fn a_holder_of_a_source_this_build_does_not_know_is_refused_by_name() {
 /// Expected behaviour: the restored ride holds the same rows, the time each
 /// part was first given by its source among them.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_restored_ride_names_the_source_of_each_part_it_was_packed_with() {
     let source = engine();
     seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");

@@ -6,7 +6,8 @@
  * calls `importArchive` once; each upload phase draws its progress line (bytes sent against size,
  * a resumed-link wording while waiting); the finished job's stored activities are linked rows and
  * its failures carry the phone's reason; a refused write shows its notice; a browser without the
- * import right is told so.
+ * import right is told so. A strength document alone shows what the phone read and two choices,
+ * neither chosen, and Import sends the chosen one.
  */
 
 import {
@@ -18,7 +19,7 @@ import {
 
 import { ImportPane } from '../../../web/connect/ImportPane';
 import { bundleSize, type DroppedEntry } from '../../../web/connect/importFiles';
-import { EMPTY_QUEUE, setImportQueue } from '../../../web/connect/importQueue';
+import { EMPTY_QUEUE, queueFiles, setImportQueue } from '../../../web/connect/importQueue';
 import type { ImportPreview, Upload } from '../../../web/connect/session';
 import { createWithKit as create } from '../__shared__/connectKit';
 import { fakePhone } from '../__shared__/connectPhone';
@@ -715,5 +716,80 @@ describe('the import pane', () => {
         'connectPage.import.failed'
       );
     });
+  });
+});
+
+describe('a strength document', () => {
+  const PREVIEW = {
+    outcome: 'read',
+    preview: {
+      start: 1_767_592_800,
+      sport: null,
+      exerciseCount: 1,
+      setCount: 3,
+      exerciseNames: ['Bench press'],
+      unmatched: [],
+      leftOutSetCount: 0,
+      isPlan: false,
+    },
+    refusal: null,
+    needsStart: false,
+    needsLength: false,
+    keptReason: null,
+  };
+
+  async function openDocument() {
+    const phone = fakePhone((method, params) =>
+      method === 'strength.readSession'
+        ? PREVIEW
+        : {
+            outcome: (params as { as: string }).as === 'workout' ? 'saved' : 'imported',
+            workoutId: 'w1',
+            activityId: 'a1',
+            keptReason: null,
+            refusal: null,
+          }
+    );
+    queueFiles([{ path: 'monday.csv', file: new File(['rows'], 'monday.csv') }]);
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = createBare(
+        phone.wrap(
+          <ImportPane
+            upload={null}
+            notice={null}
+            importArchive={jest.fn()}
+            stopImport={jest.fn()}
+            confirmImport={jest.fn()}
+            takesStrength
+          />
+        )
+      );
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    return { phone, root };
+  }
+
+  const hosts = (root: ReactTestRenderer, match: (props: Record<string, unknown>) => boolean) =>
+    root.root.findAll((n) => typeof n.type === 'string' && match(n.props));
+  const importButton = (root: ReactTestRenderer) =>
+    hosts(root, (props) => props.id === 'strength-import')[0]!;
+  const choices = (root: ReactTestRenderer) => hosts(root, (props) => props.role === 'radio');
+
+  it.each([
+    ['workout', 0],
+    ['finished', 1],
+  ])('imports as %s only once it is chosen', async (as, at) => {
+    const { phone, root } = await openDocument();
+    expect(choices(root).map((choice) => choice.props['aria-checked'])).toEqual([false, false]);
+    expect(importButton(root).props.disabled).toBe(true);
+    expect(phone.callsOf('strength.importSession')).toHaveLength(0);
+
+    await act(async () => choices(root)[at]!.props.onClick());
+    await act(async () => importButton(root).props.onClick());
+
+    expect(phone.callsOf('strength.importSession').map((call) => call.params)).toEqual([
+      expect.objectContaining({ as, text: 'rows', fileName: 'monday.csv' }),
+    ]);
   });
 });

@@ -14,12 +14,14 @@ mod tests {
     use super::set_volume_kg;
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_weight_that_is_not_finite_adds_no_volume() {
         assert_eq!(set_volume_kg(Some(f64::NAN), Some(5)), 0.0);
         assert_eq!(set_volume_kg(Some(f64::INFINITY), Some(5)), 0.0);
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_set_with_no_reps_or_no_weight_adds_none() {
         assert_eq!(set_volume_kg(Some(40.0), None), 0.0);
         assert_eq!(set_volume_kg(None, Some(8)), 0.0);

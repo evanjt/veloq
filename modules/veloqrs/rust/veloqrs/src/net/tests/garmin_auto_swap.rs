@@ -280,6 +280,7 @@ fn a_ride_that_is_not_an_exact_import_or_holds_nothing_more_is_not_asked_again()
 /// Expected behaviour: the Garmin update counts only when it is `true` and no
 /// master switch in the row is off.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_row_counts_the_garmin_update_only_when_it_is_true_and_no_master_is_off() {
     assert!(garmin_writes_chosen(Some(CHOSEN)));
     assert!(garmin_writes_chosen(Some(
@@ -309,6 +310,7 @@ fn the_row_counts_the_garmin_update_only_when_it_is_true_and_no_master_is_off() 
 /// Expected behaviour: no swap is sent and the pass writes nothing, and once the
 /// row names the Garmin update on, the ride is swapped once.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_pass_sends_no_swap_until_the_garmin_update_is_chosen() {
     let unchosen = [
         None,

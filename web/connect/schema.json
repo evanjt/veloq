@@ -1340,6 +1340,39 @@
       }
     },
     {
+      "name": "strength.equipment",
+      "write": false,
+      "reads": [
+        "strength",
+        "settings"
+      ],
+      "item": null,
+      "clock": [],
+      "hold": "held",
+      "description": "The bars, plates and fixed-weight pieces the athlete owns, in their weight unit, or none when no setup is stored.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkNoAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkEquipmentAnswer"
+      }
+    },
+    {
+      "name": "strength.readSession",
+      "write": false,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": "live",
+      "description": "What a strength session document, JSON or CSV, holds, and whether a finished session made from it would be uploaded or kept on the phone. Nothing is stored. A document over 128 KiB is refused.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkStrengthDocumentAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkStrengthRead"
+      }
+    },
+    {
       "name": "strength.live",
       "write": false,
       "reads": [],
@@ -1543,6 +1576,27 @@
       },
       "result": {
         "$ref": "#/$defs/FfiLinkStrengthFile"
+      }
+    },
+    {
+      "name": "export.strengthWorkout",
+      "write": false,
+      "reads": [
+        "strength",
+        "settings"
+      ],
+      "item": {
+        "argument": "id",
+        "domain": "strength"
+      },
+      "clock": [],
+      "hold": "held",
+      "description": "One saved strength workout as a file and its name, as a JSON workout template or a FIT workout file, as `form` asks.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkWorkoutFileAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkWorkoutFile"
       }
     },
     {
@@ -2816,6 +2870,21 @@
       }
     },
     {
+      "name": "strength.importSession",
+      "write": true,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": null,
+      "description": "Imports a strength session document, JSON or CSV, as `as` says: `workout` saves a workout to start from, `finished` records training already done, uploaded or kept as the phone's own recordings are. Without a known `as` it is refused, as is a document over 128 KiB.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkStrengthImportAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkStrengthImported"
+      }
+    },
+    {
       "name": "strength.renameWorkout",
       "write": true,
       "reads": [],
@@ -2855,6 +2924,21 @@
       "description": "Restores a removed strength workout.",
       "params": {
         "$ref": "#/$defs/FfiLinkRestoreWorkoutAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkWriteDone"
+      }
+    },
+    {
+      "name": "strength.setEquipment",
+      "write": true,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": null,
+      "description": "Replaces the athlete's whole equipment setup, from lists in their weight unit or from a shared setup document; an empty one clears it. A weight or count that is not positive, or a size listed twice, is refused by name and changes nothing.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkSetEquipmentAsk"
       },
       "result": {
         "$ref": "#/$defs/FfiLinkWriteDone"
@@ -12494,6 +12578,30 @@
       "additionalProperties": false,
       "description": "What `activity.sections` answers: the visible custom sections that name\nthe activity."
     },
+    "FfiLinkBar": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/FfiBarKind"
+        },
+        "weight": {
+          "type": "number",
+          "description": "In the athlete's weight unit, which the answer that carries the bar names.",
+          "unit": "varies"
+        },
+        "count": {
+          "type": "number",
+          "unit": "count"
+        }
+      },
+      "required": [
+        "kind",
+        "weight",
+        "count"
+      ],
+      "additionalProperties": false,
+      "description": "A bar the athlete owns, `count` of them."
+    },
     "FfiLinkBestEffortsAsk": {
       "type": "object",
       "properties": {
@@ -13835,6 +13943,61 @@
       "additionalProperties": false,
       "description": "One set of a workout as the builder holds it: what the athlete means to\ndo, with the optional side and warm-up behind the set's \"more\"."
     },
+    "FfiLinkEquipment": {
+      "type": "object",
+      "properties": {
+        "bars": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLinkBar"
+          }
+        },
+        "plates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLinkPlate"
+          }
+        },
+        "fixed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLinkFixedPiece"
+          }
+        }
+      },
+      "required": [
+        "bars",
+        "plates",
+        "fixed"
+      ],
+      "additionalProperties": false,
+      "description": "The bars, plates and fixed-weight pieces the athlete owns."
+    },
+    "FfiLinkEquipmentAnswer": {
+      "type": "object",
+      "properties": {
+        "weightSymbol": {
+          "type": "string",
+          "description": "The athlete's weight unit as a symbol, `kg` or `lb`, which the setup's weights are in."
+        },
+        "setup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiLinkEquipment"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "weightSymbol",
+        "setup"
+      ],
+      "additionalProperties": false,
+      "description": "What `strength.equipment` answers: `None` when no setup is stored."
+    },
     "FfiLinkExcludeAsk": {
       "type": "object",
       "properties": {
@@ -14983,6 +15146,30 @@
       "additionalProperties": false,
       "description": "What `fitness.screen` is asked: the spans the decoupling ride and the\nstrip's activities are read for, and the windows the calendar, the weekly\ncard and the year comparison are read over."
     },
+    "FfiLinkFixedPiece": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/FfiFixedKind"
+        },
+        "weight": {
+          "type": "number",
+          "description": "In the athlete's weight unit.",
+          "unit": "varies"
+        },
+        "count": {
+          "type": "number",
+          "unit": "count"
+        }
+      },
+      "required": [
+        "kind",
+        "weight",
+        "count"
+      ],
+      "additionalProperties": false,
+      "description": "Fixed-weight dumbbells or kettlebells, `count` single pieces."
+    },
     "FfiLinkGarminAnswer": {
       "type": "object",
       "properties": {
@@ -15536,6 +15723,13 @@
             }
           ],
           "description": "The address and port the phone's direct listener is open at, while it\nis, so a client keeps where to reach the phone next time. Left out when\nthe listener is closed."
+        },
+        "directOthers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLinkDirect"
+          },
+          "description": "The other addresses the listener is open at, such as the phone's\naddress on a VPN. Empty when it has one address or is closed, and left\nout by an app older than this field."
         }
       },
       "required": [
@@ -15545,7 +15739,8 @@
         "app",
         "methods",
         "device",
-        "direct"
+        "direct",
+        "directOthers"
       ],
       "additionalProperties": false,
       "description": "What `link.hello` answers: the protocol the two will speak (the phone's own\nnewest when the ranges do not meet), the phone's range, the app version,\nthe name of every method it answers, and the name of the phone when it has\none. The name is optional, so a page reads an answer without it."
@@ -17228,6 +17423,26 @@
       "additionalProperties": false,
       "description": "What `insights.plannedEvents` is asked: an inclusive window of wall-clock\nseconds, as the phone's calendar read takes it."
     },
+    "FfiLinkPlate": {
+      "type": "object",
+      "properties": {
+        "weight": {
+          "type": "number",
+          "description": "In the athlete's weight unit.",
+          "unit": "varies"
+        },
+        "count": {
+          "type": "number",
+          "unit": "count"
+        }
+      },
+      "required": [
+        "weight",
+        "count"
+      ],
+      "additionalProperties": false,
+      "description": "Plates of one size, `count` in total across every side."
+    },
     "FfiLinkPowerCurve": {
       "type": "object",
       "properties": {
@@ -18468,6 +18683,47 @@
       "additionalProperties": false,
       "description": "One working set of an exercise session, its weights in the athlete's unit."
     },
+    "FfiLinkSetEquipmentAsk": {
+      "type": "object",
+      "properties": {
+        "bars": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLinkBar"
+          }
+        },
+        "plates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLinkPlate"
+          }
+        },
+        "fixed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLinkFixedPiece"
+          }
+        },
+        "document": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "bars",
+        "plates",
+        "fixed",
+        "document"
+      ],
+      "additionalProperties": false,
+      "description": "What `strength.setEquipment` is asked: the whole setup, weights in the athlete's unit, or the\nshared setup document, which holds kilograms. A document replaces the lists."
+    },
     "FfiLinkSettingSetAsk": {
       "type": "object",
       "properties": {
@@ -18641,6 +18897,23 @@
       "additionalProperties": false,
       "description": "What `strength.screen` is asked: the phone's wall clock in seconds and the span\nof days the period reads, as the strength tab picks it."
     },
+    "FfiLinkStrengthDocumentAsk": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "fileName": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "fileName"
+      ],
+      "additionalProperties": false,
+      "description": "What `strength.readSession` is asked: a session document, JSON or CSV."
+    },
     "FfiLinkStrengthFile": {
       "type": "object",
       "properties": {
@@ -18736,6 +19009,239 @@
       ],
       "additionalProperties": false,
       "description": "What `strength.groups` answers: the recent groups, newest first."
+    },
+    "FfiLinkStrengthImportAsk": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "fileName": {
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "as": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "epoch_second"
+        },
+        "lengthSecs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "second"
+        }
+      },
+      "required": [
+        "text",
+        "fileName",
+        "name",
+        "as",
+        "start",
+        "lengthSecs"
+      ],
+      "additionalProperties": false,
+      "description": "What `strength.importSession` is asked. `as` is `workout`, a saved workout\nto start from, or `finished`, training already done; any other value, or\nnone, is refused. `start` and `lengthSecs` are read only for a document that\nholds none."
+    },
+    "FfiLinkStrengthImported": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "description": "`saved`, `imported`, `refused`, `noSets`, `alreadyHeld`, `missingStart`,\n`missingLength` or `futureStart`."
+        },
+        "workoutId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The saved workout made, when the outcome is `saved`."
+        },
+        "activityId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The activity made when `imported`, or the one that holds the session\nwhen `alreadyHeld`."
+        },
+        "keptReason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why an imported session stays on the phone; none when it is queued for upload."
+        },
+        "refusal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiLinkStrengthRefusal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "outcome",
+        "workoutId",
+        "activityId",
+        "keptReason",
+        "refusal"
+      ],
+      "additionalProperties": false,
+      "description": "What `strength.importSession` answers. Only `saved` and `imported` store anything."
+    },
+    "FfiLinkStrengthRead": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "description": "`read`, or `refused` with `refusal` set."
+        },
+        "preview": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiStrengthDocumentPreview"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "refusal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiLinkStrengthRefusal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "needsStart": {
+          "type": "boolean",
+          "description": "A finished import needs a start to be given."
+        },
+        "needsLength": {
+          "type": "boolean",
+          "description": "A finished import needs a length to be given."
+        },
+        "keptReason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why a finished session would stay on the phone, `sourceCannotUpload`,\n`noUploadScope` or `autoUploadOff`; none when it would be uploaded."
+        }
+      },
+      "required": [
+        "outcome",
+        "preview",
+        "refusal",
+        "needsStart",
+        "needsLength",
+        "keptReason"
+      ],
+      "additionalProperties": false,
+      "description": "What `strength.readSession` answers. Nothing is stored."
+    },
+    "FfiLinkStrengthRefusal": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "The reason, such as `unreadable`, `missingColumn` or `unmatchedExercise`."
+        },
+        "column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The column at fault, where the reason names one."
+        },
+        "row": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The row at fault, where the reason names one.",
+          "unit": "index"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The exercise name that matched none."
+        }
+      },
+      "required": [
+        "kind",
+        "column",
+        "row",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "Why a document was not read."
     },
     "FfiLinkStrengthScreen": {
       "type": "object",
@@ -19240,6 +19746,41 @@
       ],
       "additionalProperties": false,
       "description": "What `strength.workout` and the workout writes that name one are asked."
+    },
+    "FfiLinkWorkoutFile": {
+      "type": "object",
+      "properties": {
+        "filename": {
+          "type": "string"
+        },
+        "content": {
+          "$ref": "#/$defs/Base64"
+        }
+      },
+      "required": [
+        "filename",
+        "content"
+      ],
+      "additionalProperties": false,
+      "description": "A saved workout as a file."
+    },
+    "FfiLinkWorkoutFileAsk": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "form": {
+          "type": "string",
+          "description": "`json` or `fit`."
+        }
+      },
+      "required": [
+        "id",
+        "form"
+      ],
+      "additionalProperties": false,
+      "description": "The saved workout to write and the form to write it in."
     },
     "FfiLinkWorkoutRenameAsk": {
       "type": "object",
@@ -28567,6 +29108,99 @@
       "additionalProperties": false,
       "description": "What one strength feed card paints, read for a batch of activities at once."
     },
+    "FfiStrengthDocumentPreview": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The start, where the document carries one.",
+          "unit": "epoch_second"
+        },
+        "sport": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "exerciseCount": {
+          "type": "number",
+          "unit": "count"
+        },
+        "setCount": {
+          "type": "number",
+          "unit": "count"
+        },
+        "exerciseNames": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The exercises in the document's order, an unmatched one under the file's name for it."
+        },
+        "unmatched": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiStrengthUnmatchedName"
+          },
+          "description": "The names to choose an exercise for before the import, each once."
+        },
+        "leftOutSetCount": {
+          "type": "number",
+          "description": "Sets that carried something that is not kept: a distance, an effort, a tempo, a\npercentage, a note, a target on a log, or a rest unlike the exercise's in a plan. A\nworkout file's step that reads as no set and no rest is counted here too.",
+          "unit": "count"
+        },
+        "isPlan": {
+          "type": "boolean",
+          "description": "A planned workout, which is saved as a workout and never as a finished session."
+        }
+      },
+      "required": [
+        "start",
+        "sport",
+        "exerciseCount",
+        "setCount",
+        "exerciseNames",
+        "unmatched",
+        "leftOutSetCount",
+        "isPlan"
+      ],
+      "additionalProperties": false,
+      "description": "What a document holds, shown before it is imported."
+    },
+    "FfiStrengthExerciseHit": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "number",
+          "unit": "identifier"
+        },
+        "name": {
+          "type": "number",
+          "unit": "identifier"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "name",
+        "label"
+      ],
+      "additionalProperties": false,
+      "description": "An exercise offered for a name that matched none."
+    },
     "FfiStrengthInsightSeries": {
       "type": "object",
       "properties": {
@@ -28720,6 +29354,26 @@
       ],
       "additionalProperties": false,
       "description": "Summary of strength training volume over a time period."
+    },
+    "FfiStrengthUnmatchedName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "hits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiStrengthExerciseHit"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "hits"
+      ],
+      "additionalProperties": false,
+      "description": "A log's exercise name the athlete has to choose an exercise for, with the nearest ones."
     },
     "FfiStubVerdict": {
       "type": "string",

@@ -89,7 +89,7 @@ fn answer_with(stun: Option<Stun>) -> String {
     let (answer, peer) = accept(
         &browser_offer(),
         cert,
-        "127.0.0.1".parse().unwrap(),
+        &["127.0.0.1".parse().unwrap()],
         Arc::new(OpenGate),
         stun,
     )

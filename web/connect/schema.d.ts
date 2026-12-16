@@ -5109,6 +5109,22 @@ export type FfiLinkActivitySectionsItem = {
 };
 
 /**
+ * A bar the athlete owns, `count` of them.
+ */
+export type FfiLinkBar = {
+  kind: FfiBarKind;
+  /**
+   * In the athlete's weight unit, which the answer that carries the bar names.
+   * Unit: varies.
+   */
+  weight: number;
+  /**
+   * Unit: count.
+   */
+  count: number;
+};
+
+/**
  * What `fitness.bestEfforts` is asked: a window in days, where 0 is all time,
  * ending at `end_ts` or today.
  */
@@ -5778,6 +5794,26 @@ export type FfiLinkDraftSet = {
 };
 
 /**
+ * The bars, plates and fixed-weight pieces the athlete owns.
+ */
+export type FfiLinkEquipment = {
+  bars: FfiLinkBar[];
+  plates: FfiLinkPlate[];
+  fixed: FfiLinkFixedPiece[];
+};
+
+/**
+ * What `strength.equipment` answers: `None` when no setup is stored.
+ */
+export type FfiLinkEquipmentAnswer = {
+  /**
+   * The athlete's weight unit as a symbol, `kg` or `lb`, which the setup's weights are in.
+   */
+  weightSymbol: string;
+  setup: FfiLinkEquipment | null;
+};
+
+/**
  * What the exclude and include methods are asked: the section or route and
  * the activity.
  */
@@ -6323,6 +6359,22 @@ export type FfiLinkFitnessScreenAsk = {
 };
 
 /**
+ * Fixed-weight dumbbells or kettlebells, `count` single pieces.
+ */
+export type FfiLinkFixedPiece = {
+  kind: FfiFixedKind;
+  /**
+   * In the athlete's weight unit.
+   * Unit: varies.
+   */
+  weight: number;
+  /**
+   * Unit: count.
+   */
+  count: number;
+};
+
+/**
  * What the app answers, and what the browser is told.
  */
 export type FfiLinkGarminAnswer = {
@@ -6653,6 +6705,12 @@ export type FfiLinkHelloAnswer = {
    * the listener is closed.
    */
   direct: FfiLinkDirect | null;
+  /**
+   * The other addresses the listener is open at, such as the phone's
+   * address on a VPN. Empty when it has one address or is closed, and left
+   * out by an app older than this field.
+   */
+  directOthers: FfiLinkDirect[];
 };
 
 /**
@@ -7449,6 +7507,21 @@ export type FfiLinkPlannedEventsAsk = {
 };
 
 /**
+ * Plates of one size, `count` in total across every side.
+ */
+export type FfiLinkPlate = {
+  /**
+   * In the athlete's weight unit.
+   * Unit: varies.
+   */
+  weight: number;
+  /**
+   * Unit: count.
+   */
+  count: number;
+};
+
+/**
  * What `fitness.powerCurve` answers: the stored curve, or none when it was
  * never fetched.
  */
@@ -8015,6 +8088,17 @@ export type FfiLinkSessionSet = {
 };
 
 /**
+ * What `strength.setEquipment` is asked: the whole setup, weights in the athlete's unit, or the
+ * shared setup document, which holds kilograms. A document replaces the lists.
+ */
+export type FfiLinkSetEquipmentAsk = {
+  bars: FfiLinkBar[];
+  plates: FfiLinkPlate[];
+  fixed: FfiLinkFixedPiece[];
+  document: string | null;
+};
+
+/**
  * What `settings.set` is asked: a setting from [`WRITABLE_SETTINGS`] and one
  * of the values it offers.
  */
@@ -8097,6 +8181,14 @@ export type FfiLinkStrengthAsk = {
 };
 
 /**
+ * What `strength.readSession` is asked: a session document, JSON or CSV.
+ */
+export type FfiLinkStrengthDocumentAsk = {
+  text: string;
+  fileName: string;
+};
+
+/**
  * One activity's strength session as a document.
  */
 export type FfiLinkStrengthFile = {
@@ -8140,6 +8232,100 @@ export type FfiLinkStrengthGroups = {
    */
   weightSymbol: string;
   groups: FfiLinkStrengthGroup[];
+};
+
+/**
+ * What `strength.importSession` is asked. `as` is `workout`, a saved workout
+ * to start from, or `finished`, training already done; any other value, or
+ * none, is refused. `start` and `lengthSecs` are read only for a document that
+ * holds none.
+ */
+export type FfiLinkStrengthImportAsk = {
+  text: string;
+  fileName: string;
+  name: string | null;
+  as: string | null;
+  /**
+   * Unit: epoch_second.
+   */
+  start: number | null;
+  /**
+   * Unit: second.
+   */
+  lengthSecs: number | null;
+};
+
+/**
+ * What `strength.importSession` answers. Only `saved` and `imported` store anything.
+ */
+export type FfiLinkStrengthImported = {
+  /**
+   * `saved`, `imported`, `refused`, `noSets`, `alreadyHeld`, `missingStart`,
+   * `missingLength` or `futureStart`.
+   */
+  outcome: string;
+  /**
+   * The saved workout made, when the outcome is `saved`.
+   */
+  workoutId: string | null;
+  /**
+   * The activity made when `imported`, or the one that holds the session
+   * when `alreadyHeld`.
+   */
+  activityId: string | null;
+  /**
+   * Why an imported session stays on the phone; none when it is queued for upload.
+   */
+  keptReason: string | null;
+  refusal: FfiLinkStrengthRefusal | null;
+};
+
+/**
+ * What `strength.readSession` answers. Nothing is stored.
+ */
+export type FfiLinkStrengthRead = {
+  /**
+   * `read`, or `refused` with `refusal` set.
+   */
+  outcome: string;
+  preview: FfiStrengthDocumentPreview | null;
+  refusal: FfiLinkStrengthRefusal | null;
+  /**
+   * A finished import needs a start to be given.
+   */
+  needsStart: boolean;
+  /**
+   * A finished import needs a length to be given.
+   */
+  needsLength: boolean;
+  /**
+   * Why a finished session would stay on the phone, `sourceCannotUpload`,
+   * `noUploadScope` or `autoUploadOff`; none when it would be uploaded.
+   */
+  keptReason: string | null;
+};
+
+/**
+ * Why a document was not read.
+ */
+export type FfiLinkStrengthRefusal = {
+  /**
+   * The reason, such as `unreadable`, `missingColumn` or `unmatchedExercise`.
+   */
+  kind: string;
+  /**
+   * The column at fault, where the reason names one.
+   */
+  column: string | null;
+  /**
+   * The row at fault, where the reason names one.
+   * Unit: index.
+   */
+  row: number | null;
+  /**
+   * The exercise name that matched none.
+   */
+  name: string | null;
 };
 
 /**
@@ -8387,6 +8573,25 @@ export type FfiLinkWorkoutAnswer = {
  */
 export type FfiLinkWorkoutAsk = {
   id: string;
+};
+
+/**
+ * A saved workout as a file.
+ */
+export type FfiLinkWorkoutFile = {
+  filename: string;
+  content: Base64;
+};
+
+/**
+ * The saved workout to write and the form to write it in.
+ */
+export type FfiLinkWorkoutFileAsk = {
+  id: string;
+  /**
+   * `json` or `fit`.
+   */
+  form: string;
 };
 
 /**
@@ -13317,6 +13522,60 @@ export type FfiStrengthCardSummary = {
 };
 
 /**
+ * What a document holds, shown before it is imported.
+ */
+export type FfiStrengthDocumentPreview = {
+  /**
+   * The start, where the document carries one.
+   * Unit: epoch_second.
+   */
+  start: number | null;
+  sport: string | null;
+  /**
+   * Unit: count.
+   */
+  exerciseCount: number;
+  /**
+   * Unit: count.
+   */
+  setCount: number;
+  /**
+   * The exercises in the document's order, an unmatched one under the file's name for it.
+   */
+  exerciseNames: string[];
+  /**
+   * The names to choose an exercise for before the import, each once.
+   */
+  unmatched: FfiStrengthUnmatchedName[];
+  /**
+   * Sets that carried something that is not kept: a distance, an effort, a tempo, a
+   * percentage, a note, a target on a log, or a rest unlike the exercise's in a plan. A
+   * workout file's step that reads as no set and no rest is counted here too.
+   * Unit: count.
+   */
+  leftOutSetCount: number;
+  /**
+   * A planned workout, which is saved as a workout and never as a finished session.
+   */
+  isPlan: boolean;
+};
+
+/**
+ * An exercise offered for a name that matched none.
+ */
+export type FfiStrengthExerciseHit = {
+  /**
+   * Unit: identifier.
+   */
+  category: number;
+  /**
+   * Unit: identifier.
+   */
+  name: number;
+  label: string;
+};
+
+/**
  * Bundled strength aggregation for the insights hook: one monthly summary
  * plus N weekly summaries, each keyed to the corresponding input range.
  * Collapses 5+ separate `getStrengthSummary` FFI calls into one round-trip.
@@ -13414,6 +13673,14 @@ export type FfiStrengthSummary = {
    * Unit: count.
    */
   shadeCeilings: number[];
+};
+
+/**
+ * A log's exercise name the athlete has to choose an exercise for, with the nearest ones.
+ */
+export type FfiStrengthUnmatchedName = {
+  name: string;
+  hits: FfiStrengthExerciseHit[];
 };
 
 /**
@@ -15261,6 +15528,22 @@ export type Methods = {
     clock: never;
     hold: 'held';
   };
+  'strength.equipment': {
+    params: FfiLinkNoAsk;
+    result: FfiLinkEquipmentAnswer;
+    reads: 'strength' | 'settings';
+    item: null;
+    clock: never;
+    hold: 'held';
+  };
+  'strength.readSession': {
+    params: FfiLinkStrengthDocumentAsk;
+    result: FfiLinkStrengthRead;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: 'live';
+  };
   'strength.live': {
     params: FfiLinkNoAsk;
     result: FfiLinkLiveAnswer;
@@ -15346,6 +15629,14 @@ export type Methods = {
     result: FfiLinkStrengthFile;
     reads: 'activities' | 'strength';
     item: { domain: 'activities'; argument: 'id' };
+    clock: never;
+    hold: 'held';
+  };
+  'export.strengthWorkout': {
+    params: FfiLinkWorkoutFileAsk;
+    result: FfiLinkWorkoutFile;
+    reads: 'strength' | 'settings';
+    item: { domain: 'strength'; argument: 'id' };
     clock: never;
     hold: 'held';
   };
@@ -15981,6 +16272,14 @@ export type Methods = {
     clock: never;
     hold: null;
   };
+  'strength.importSession': {
+    params: FfiLinkStrengthImportAsk;
+    result: FfiLinkStrengthImported;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: null;
+  };
   'strength.renameWorkout': {
     params: FfiLinkWorkoutRenameAsk;
     result: FfiLinkWriteDone;
@@ -15999,6 +16298,14 @@ export type Methods = {
   };
   'strength.restoreWorkout': {
     params: FfiLinkRestoreWorkoutAsk;
+    result: FfiLinkWriteDone;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: null;
+  };
+  'strength.setEquipment': {
+    params: FfiLinkSetEquipmentAsk;
     result: FfiLinkWriteDone;
     reads: never;
     item: null;

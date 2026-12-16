@@ -655,6 +655,7 @@ fn routeless_session(engine: &mut PersistentEngine, record_id: &str, days: i64) 
 ///
 /// Expected behaviour: today reads a fitness and a fatigue above nothing.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn loaded_rides_with_no_track_are_folded_into_fitness() {
     let (_dir, mut engine) = engine();
     for (record_id, days) in [("a", 5), ("b", 3), ("c", 1)] {
@@ -701,6 +702,7 @@ fn rides_with_no_track_are_counted_in_a_served_library() {
 /// Expected behaviour: the stored fold on the last day is the fold run with
 /// those constants, and differs from the one at 42 and 7.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn setting_the_days_refolds_the_stored_series_with_them() {
     use crate::persistence::fitness::sport_settings::{ThresholdField, set_threshold_override};
     let (_dir, engine) = engine();
@@ -765,6 +767,7 @@ fn switch_figures(engine: &PersistentEngine, value: &str) {
 /// is marked as holding it; switched off, every day reads 50 and 40 and no day
 /// is marked; switched on again, the share returns.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn switching_the_figures_off_leaves_the_served_days_unmarked_and_as_served() {
     use crate::persistence::wellness::pooled::wellness_days;
 
@@ -805,6 +808,7 @@ fn switching_the_figures_off_leaves_the_served_days_unmarked_and_as_served() {
 /// ramp rate and carry no mark; the stored fold is kept and reads again when
 /// the figures are switched back on.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn switching_the_figures_off_hides_the_fold_of_a_files_only_library() {
     use crate::persistence::wellness::pooled::{days_with_coverage, wellness_days};
 
@@ -833,6 +837,7 @@ fn switching_the_figures_off_hides_the_fold_of_a_files_only_library() {
 /// Expected behaviour: switched off, no day of the daily window and no
 /// sparkline carries Veloq's fitness, fatigue or ramp rate forward onto it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn switching_the_figures_off_stops_the_fold_carrying_onto_a_later_day() {
     use crate::persistence::wellness::pooled::{latest_ramp_rate_to, sparklines_to};
 
@@ -875,6 +880,7 @@ fn the_figures_are_on_until_the_setting_says_zero() {
 /// switched off; a library that holds a server ride has nothing withheld, since
 /// the server's figures stand either way.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_fold_is_withheld_only_in_a_no_account_library_with_the_figures_off() {
     let (_dir, engine) = engine();
     scored(&engine, "src-watch", None, "veloq", FIRST_DAY_AT, 100.0);

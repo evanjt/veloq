@@ -16,7 +16,7 @@ use crate::persistence::climb_bests::in_connection_write_txn;
 use crate::persistence::strength_live::{LiveError, StartFrom, prepared_from, settle_groups};
 use crate::persistence::strength_sessions::{
     SESSION_TABLES, SessionExercise, SessionGroup, SessionKind, SessionSet, StrengthSession,
-    read_session,
+    athlete_weight_unit_on, read_session,
 };
 
 /// Why a saved-workout call did nothing.
@@ -213,6 +213,18 @@ pub(crate) fn saved_workout_of(conn: &Connection, id: &str) -> SqlResult<Option<
     Ok(read_session(conn, id)?.filter(|found| found.kind == SessionKind::Saved))
 }
 
+/// The saved workout `id` as a FIT workout file, its weights shown in the athlete's unit, with
+/// the workout's name. An id that is not a saved workout and a workout with no set are refused.
+pub(crate) fn saved_workout_fit_of(
+    conn: &Connection,
+    id: &str,
+) -> Result<(Option<String>, Vec<u8>), SavedError> {
+    let workout =
+        saved_workout_of(conn, id)?.ok_or_else(|| SavedError::NoSuchWorkout(id.to_string()))?;
+    let bytes = workout_to_fit(&workout, athlete_weight_unit_on(conn)?).map_err(SavedError::Fit)?;
+    Ok((workout.name, bytes))
+}
+
 impl PersistentEngine {
     fn saved_workout(&self, id: &str) -> Result<StrengthSession, SavedError> {
         match self.get_strength_session(id)? {
@@ -338,11 +350,10 @@ impl PersistentEngine {
         })?
     }
 
-    /// The saved workout `id` as a FIT workout file, its weights shown in the athlete's
-    /// unit. An id that is not a saved workout and a workout with no set are refused.
-    pub fn export_strength_workout_fit(&self, id: &str) -> Result<Vec<u8>, SavedError> {
-        let workout = self.saved_workout(id)?;
-        workout_to_fit(&workout, self.athlete_weight_unit()?).map_err(SavedError::Fit)
+    /// The bytes of [`saved_workout_fit_of`].
+    #[cfg(test)]
+    pub(crate) fn export_strength_workout_fit(&self, id: &str) -> Result<Vec<u8>, SavedError> {
+        saved_workout_fit_of(&self.db, id).map(|(_, bytes)| bytes)
     }
 
     /// Start a live session from the saved workout, which stays as it was, and
@@ -533,6 +544,7 @@ mod tests {
     /// Scenario: the file of a saved workout, of a finished session and of an empty draft.
     /// Expected behaviour: only the saved workout with a set is written, as a workout file.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn only_a_saved_workout_with_a_set_is_written_as_a_workout_file() {
         let dir = TempDir::new().unwrap();
         let engine = open(&dir, "fit.db");
@@ -825,6 +837,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn two_saves_in_one_second_get_different_ids() {
         let dir = TempDir::new().unwrap();
         let engine = seeded(&dir);

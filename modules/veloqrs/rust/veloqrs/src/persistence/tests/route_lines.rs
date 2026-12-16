@@ -345,6 +345,7 @@ fn the_geo_answer_draws_each_route_with_a_line_in_layer_order() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_geo_answer_follows_a_regroup_and_is_empty_for_a_stale_layer() {
     let _serial = crate::test_globals::serial_global_state();
     let mut engine = PersistentEngine::in_memory().unwrap();

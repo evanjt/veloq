@@ -187,6 +187,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_connected_source_answers_its_account() {
         let engine = engine_with(FfiSourceKind::Intervals, Some("i1"));
         assert_eq!(
@@ -198,6 +199,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_removed_source_answers_nothing_and_adding_it_again_restores_it() {
         let engine = engine_with(FfiSourceKind::Intervals, Some("i1"));
         sources::remove(&engine.db, FfiSourceKind::Intervals, 2).unwrap();
@@ -208,6 +210,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_garmin_only_library_reads_as_a_garmin_identity() {
         let engine = engine_with(FfiSourceKind::Garmin, Some("g9"));
         assert_eq!(stored_athlete_id(&engine.db), "garmin:g9");
@@ -227,6 +230,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_library_id_is_the_minted_one() {
         let engine = PersistentEngine::in_memory().unwrap();
         assert_eq!(

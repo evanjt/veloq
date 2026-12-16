@@ -669,6 +669,7 @@ fn is_section(engine: &PersistentEngine, id: &str) -> bool {
 /// Expected behaviour: the road shows 2, and 1 stays held for the section that
 /// left, on no section here.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_number_of_a_section_that_left_the_list_never_takes_a_listed_section() {
     let _serial = crate::test_globals::serial_global_state();
     let mut restored = PersistentEngine::in_memory().unwrap();
@@ -711,6 +712,7 @@ fn a_number_of_a_section_that_left_the_list_never_takes_a_listed_section() {
 ///
 /// Expected behaviour: the road beyond shows 4, not 3.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_number_of_a_section_that_left_the_list_never_takes_a_listed_piece_of_it() {
     let _serial = crate::test_globals::serial_global_state();
     let mut restored = PersistentEngine::in_memory().unwrap();
@@ -752,6 +754,7 @@ fn a_number_of_a_section_that_left_the_list_never_takes_a_listed_piece_of_it() {
 /// Expected behaviour: the left section's number takes the road on no pass,
 /// and once the ride lands the road shows its own number.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_number_of_a_section_that_left_the_list_takes_no_ground_on_any_pass() {
     let _serial = crate::test_globals::serial_global_state();
     let mut restored = PersistentEngine::in_memory().unwrap();

@@ -64,12 +64,14 @@ import {
   withoutExercise,
   withoutSet,
   withRest,
+  withWorkoutRest,
+  workoutRest,
   withSet,
   withSetsFrom,
   type DraftSet,
 } from '../../../web/connect/workoutBuilder';
 import { createInstance } from 'i18next';
-import { saveText } from '../../../web/connect/download';
+import { saveBytes, saveText } from '../../../web/connect/download';
 import { dayText } from '../../../web/connect/format';
 import { mostWorkedMuscle, muscleSplit, splitText } from '../../../web/connect/strengthView';
 import en from '../../i18n/locales/en-GB.json';
@@ -282,6 +284,7 @@ const entries = NAV.flatMap((group) =>
 const SETTINGS_SITE_MAP = [
   'this-browser',
   'thresholds-settings',
+  'strength-equipment',
   'display-settings',
   'map-settings',
   'summary-card-settings',
@@ -604,6 +607,61 @@ describe('pages', () => {
     });
 
     describe('the workouts page', () => {
+      beforeAll(() => useVariant('@mantine/notifications', 1));
+      afterAll(() => useVariant('@mantine/notifications', 0));
+
+      const listed = async (phone: ReturnType<typeof fakePhone>) => {
+        let root!: ReactTestRenderer;
+        await act(async () => {
+          root = create(
+            phone.wrap(<WorkoutsPage route={{ screen: 'workouts', id: null, query: [] }} />)
+          );
+        });
+        await settle();
+        const menu = root.root
+          .findAllByType(Menu)
+          .find((candidate) => candidate.props.trigger === 'connectPage.activity.more')!;
+        const ids = (menu.props.items as { id: string }[]).map((item) => item.id);
+        return { root, menu, ids };
+      };
+      const answering = (method: string, params: object) => {
+        if (method === 'export.strengthWorkout') {
+          const { form } = params as { form: string };
+          return { filename: `Push.${form}`, content: 'RklU' };
+        }
+        return results[method];
+      };
+
+      it('downloads the previewed workout in the form its menu entry names', async () => {
+        const phone = fakePhone(answering);
+        const saved = (results['strength.workouts'] as { workouts: { id: string }[] }).workouts[0];
+        const { root, menu } = await listed(phone);
+        for (const form of ['fit', 'json']) {
+          jest.mocked(saveBytes).mockClear();
+          const item = (menu.props.items as { id: string; onSelect: () => void }[]).find(
+            (candidate) => candidate.id === `download-${form}`
+          )!;
+          await act(async () => item.onSelect());
+          await settle();
+          expect(phone.callsOf('export.strengthWorkout').at(-1)?.params).toEqual({
+            id: saved.id,
+            form,
+          });
+          expect(saveBytes).toHaveBeenCalledTimes(1);
+          const [name, , bytes] = jest.mocked(saveBytes).mock.calls[0]!;
+          expect(name).toBe(`Push.${form}`);
+          expect(Array.from(bytes)).toEqual([70, 73, 84]);
+        }
+        await act(async () => root.unmount());
+      });
+
+      vaultIt('offers no download on a phone that does not list the method', async () => {
+        const methods = Object.keys(results).filter((name) => name !== 'export.strengthWorkout');
+        const { root, ids } = await listed(fakePhone(answering, methods));
+        expect(ids).toEqual(['duplicate', 'delete']);
+        await act(async () => root.unmount());
+      });
+
       it('renames a saved workout through Save, with its exercises, and not a rename write', async () => {
         const phone = demoPhone();
         const saved = (results['strength.workouts'] as { workouts: { id: string }[] }).workouts[0];
@@ -1195,6 +1253,52 @@ describe('pages', () => {
           ]);
           expect(isChanged(rested, base)).toBe(true);
           expect(isChanged(withRest(base, { exercise: 2 }, 30), base)).toBe(true);
+        });
+      });
+
+      describe('the rest between sets of a workout', () => {
+        const rests = (draft: { exercises: { restSecs: number | null }[] }) =>
+          draft.exercises.map((exercise) => exercise.restSecs);
+
+        it('gives a new workout the default, and none without one', () => {
+          expect(rests(withExercise(blankDraft(), 0, 1, [], 90))).toEqual([90]);
+          expect(rests(withExercise(blankDraft(), 0, 1, []))).toEqual([null]);
+          const recent = { exercises: [{ ...withExercise(blankDraft(), 0, 1, []).exercises[0] }] };
+          expect(rests(fromGroup(recent as never, 90))).toEqual([90]);
+        });
+
+        it('sets and removes it across the workout, and a later exercise follows', () => {
+          const two = grouped(
+            withExercise(withExercise(blankDraft(), 0, 1, [], 90), 7, 2, [], 90),
+            1
+          );
+          const set = withWorkoutRest(two, 60);
+          expect(rests(set)).toEqual([60, 60]);
+          expect(set.groups).toEqual([{ groupNo: 1, restSecs: 60 }]);
+          expect(workoutRest(set, 90)).toBe(60);
+          expect(rests(withExercise(set, 9, 3, [], 90))).toEqual([60, 60, 60]);
+
+          const none = withWorkoutRest(set, null);
+          expect(rests(none)).toEqual([null, null]);
+          expect(rests(withExercise(none, 9, 3, [], 90))).toEqual([null, null, null]);
+        });
+
+        vaultIt('holds a rest chosen before the first exercise', () => {
+          expect(workoutRest(blankDraft(), 90)).toBe(90);
+          const chosen = withWorkoutRest(blankDraft(), 45);
+          expect(workoutRest(chosen, 90)).toBe(45);
+          expect(rests(withExercise(chosen, 0, 1, [], 90))).toEqual([45]);
+        });
+
+        vaultIt('leaves a saved workout with no rest as it is', () => {
+          const saved = { ...withExercise(blankDraft(), 0, 1, []), id: 'saved-1' };
+          expect(workoutRest(saved, 90)).toBeNull();
+          expect(rests(withExercise(saved, 7, 2, [], 90))).toEqual([null, null]);
+        });
+
+        vaultIt('shows none when the exercises differ', () => {
+          const two = withExercise(withExercise(blankDraft(), 0, 1, [], 90), 7, 2, [], 90);
+          expect(workoutRest(withRest(two, { exercise: 0 }, 30), 90)).toBeNull();
         });
       });
 

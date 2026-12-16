@@ -22,8 +22,12 @@ use crate::saved::Saved;
 
 /// What a run needs to know about its machine and its patience.
 pub struct Settings {
-    /// The address the client's socket binds, one the phone can reach.
-    pub bind: IpAddr,
+    /// The addresses of this computer an offer through the relay names, read
+    /// at each offer so one made after the network changed names the new ones:
+    /// [`offered_addresses`](veloq_link::client::offered_addresses) unless a
+    /// caller has a reason to differ. A direct connection takes the one that
+    /// routes to the phone's address instead.
+    pub addresses: fn() -> Vec<IpAddr>,
     /// The server that reports the client's public address, when it resolves.
     pub stun: Option<Stun>,
     /// How long to wait for the phone to join and for a read to answer.
@@ -38,8 +42,8 @@ pub struct Settings {
     /// Never use the relay: a reconnect that cannot reach the phone's address
     /// fails there.
     pub direct_only: bool,
-    /// How long a direct attempt gets to open and say hello before the relay
-    /// is tried, [`DIRECT_WAIT`] unless a caller has a reason to differ.
+    /// How long a direct attempt goes on without hearing from the phone,
+    /// [`DIRECT_WAIT`] unless a caller has a reason to differ.
     pub direct_wait: Duration,
     /// How long a browse for the phone on the local network gets when no kept
     /// address answers, before the relay is tried. Zero never browses.
@@ -49,10 +53,12 @@ pub struct Settings {
     pub endpoints: Endpoints,
 }
 
-const CHANNEL_WAIT: Duration = Duration::from_secs(15);
+/// How long a connection the phone has answered gets to open.
+pub const CHANNEL_WAIT: Duration = Duration::from_secs(15);
 const RECONNECT_WAIT: Duration = Duration::from_secs(20);
-/// How long a direct attempt gets to open and say hello before the relay is
-/// tried.
+/// How long a direct attempt goes on without hearing from the phone before it
+/// is given up. One that hears from it goes on for [`CHANNEL_WAIT`] at most,
+/// which is also how long the phone holds a connection that is being set up.
 pub const DIRECT_WAIT: Duration = Duration::from_secs(3);
 /// How long a browse for the phone gets, [`Settings::discover_wait`] unless a
 /// caller has a reason to differ.
@@ -78,7 +84,8 @@ pub fn pair(
 /// With an address for the phone, set by the athlete, the pairing goes to the
 /// phone's direct listener with no relay: once the athlete scans the code the
 /// listener admits this client, so the client tries it until the invitation
-/// expires, and [`Error::Unreachable`] names the address when it never answered.
+/// expires. [`Error::Unreachable`] names the address when it never answered,
+/// and [`Error::NoPath`] says it answered and the connection never opened.
 /// With none, the relay carries the setup, unless `direct_only` is set, which
 /// fails at once.
 pub fn pair_asking(
@@ -105,12 +112,7 @@ pub fn pair_asking(
         }
         None => {
             show(&invitation.text);
-            let (mut connection, offer) =
-                Connection::offer(&identity, settings.bind, settings.stun)?;
-            let answer = relay.exchange(&invitation.room, &offer, wait)?;
-            connection.accept_answer(&answer, None)?;
-            connection.open(CHANNEL_WAIT)?;
-            connection
+            meet(relay, settings, &identity, &invitation.room, None, wait)?
         }
     };
     prove(
@@ -145,10 +147,7 @@ pub fn pair_by_code(
     let code = new_code()?;
     let wait = Duration::from_secs(PAIRING_TTL_SECS as u64);
     show(&spelled_code(&code));
-    let (mut connection, offer) = Connection::offer(&identity, settings.bind, settings.stun)?;
-    let answer = relay.exchange(&code_room(&code), &offer, wait)?;
-    connection.accept_answer(&answer, None)?;
-    connection.open(CHANNEL_WAIT)?;
+    let connection = meet(relay, settings, &identity, &code_room(&code), None, wait)?;
     prove(
         connection,
         identity,
@@ -159,9 +158,39 @@ pub fn pair_by_code(
     )
 }
 
+/// Meet the phone in `room` at the relay and open the connection. Fails with
+/// [`Error::NeverJoined`] when no phone answers there within `wait`, and with
+/// [`Error::NoPath`] when one does and the two cannot reach each other.
+fn meet(
+    relay: &mut dyn Relay,
+    settings: &Settings,
+    identity: &Identity,
+    room: &str,
+    phone: Option<&str>,
+    wait: Duration,
+) -> Result<Connection, Error> {
+    let (mut connection, offer) =
+        Connection::offer(identity, &(settings.addresses)(), settings.stun)?;
+    let instead = |step: Error| {
+        move |error: Error| match error {
+            Error::TimedOut => step,
+            other => other,
+        }
+    };
+    let answer = relay
+        .exchange(room, &offer, wait)
+        .map_err(instead(Error::NeverJoined))?;
+    connection.accept_answer(&answer, phone)?;
+    connection
+        .open(CHANNEL_WAIT)
+        .map_err(instead(Error::NoPath))?;
+    Ok(connection)
+}
+
 /// Try the phone's direct listener at `address` until it admits this client
 /// under the invitation's credentials, which it does from the moment the
-/// athlete scans the code, or until `wait` has passed.
+/// athlete scans the code, or until `wait` has passed. An attempt the phone
+/// answers goes on while it is heard from.
 fn pair_direct(
     settings: &Settings,
     identity: &Identity,
@@ -170,13 +199,22 @@ fn pair_direct(
     wait: Duration,
 ) -> Result<Connection, Error> {
     let deadline = std::time::Instant::now() + wait;
+    let mut answered = false;
     loop {
-        let mut connection = Connection::direct_pairing(identity, secret, address, settings.bind)?;
-        if connection.open(settings.direct_wait).is_ok() {
-            return Ok(connection);
+        let mut connection = Connection::direct_pairing(identity, secret, address)?;
+        match connection.open_while_heard(settings.direct_wait, CHANNEL_WAIT) {
+            Ok(()) => return Ok(connection),
+            Err(Error::TimedOut) => {}
+            Err(Error::NoPath) => answered = true,
+            // Ended before its time, so the next attempt does not follow at once.
+            Err(_) => std::thread::sleep(POLL),
         }
         if std::time::Instant::now() >= deadline {
-            return Err(Error::Unreachable(address));
+            return Err(if answered {
+                Error::NoPath
+            } else {
+                Error::Unreachable(address)
+            });
         }
     }
 }
@@ -219,12 +257,13 @@ fn prove(
         }
     }
     let hello = connection.hello(TOOL, &settings.version, settings.wait)?;
-    let saved = Saved {
+    let mut saved = Saved {
         identity,
         secret,
         phone,
-        phone_addresses: hello.direct.into_iter().collect(),
+        phone_addresses: Vec::new(),
     };
+    saved.keep(&hello);
     Ok((saved, connection, hello))
 }
 
@@ -248,12 +287,13 @@ pub fn reconnect(
 ///    network and the phones whose tag matches the pinned fingerprint are
 ///    dialled the same way, those addresses not already tried;
 /// 3. the relay, unless `direct_only` is set, which fails with
-///    [`Error::Unreachable`] instead.
+///    [`Error::Unreachable`], or with what went wrong at an address that
+///    answered, instead.
 ///
 /// A found phone is only a candidate address: the pinned certificate and the
 /// derived credentials decide whether the connection opens. A phone that is not
 /// in the foreground does not join its room, so a relayed wait ends in
-/// [`Error::TimedOut`].
+/// [`Error::NeverJoined`].
 pub fn reconnect_kept(
     relay: &mut dyn Relay,
     settings: &Settings,
@@ -264,32 +304,38 @@ pub fn reconnect_kept(
         Some(address) => vec![address],
         None => saved.phone_addresses.clone(),
     };
-    if let Some(opened) = dial_together(settings, saved, &tried) {
-        return Ok(opened);
-    }
+    let mut answered = match dial_together(settings, saved, &tried) {
+        Ok(opened) => return Ok(opened),
+        Err(answered) => answered,
+    };
     if settings.phone_address.is_none() && !settings.discover_wait.is_zero() {
         let mut found = found_addresses(&find(settings.discover_wait), &saved.phone);
         found.retain(|address| !tried.contains(address));
-        if let Some(opened) = dial_together(settings, saved, &found) {
-            return Ok(opened);
+        match dial_together(settings, saved, &found) {
+            Ok(opened) => return Ok(opened),
+            Err(also) => answered = answered.or(also),
         }
         tried.extend(found);
     }
     if settings.direct_only {
-        return Err(match tried.first() {
+        return Err(answered.unwrap_or_else(|| match tried.first() {
             Some(address) => Error::Unreachable(*address),
             None => Error::Setup(
                 "direct connection only, and no phone address is known: set VELOQ_LINK_PHONE \
                  or connect once through the relay"
                     .into(),
             ),
-        });
+        }));
     }
     let room = room_for(&saved.secret, &saved.identity.fingerprint(), &saved.phone);
-    let (mut connection, offer) = Connection::offer(&saved.identity, settings.bind, settings.stun)?;
-    let answer = relay.exchange(&room, &offer, RECONNECT_WAIT)?;
-    connection.accept_answer(&answer, Some(&saved.phone))?;
-    connection.open(CHANNEL_WAIT)?;
+    let mut connection = meet(
+        relay,
+        settings,
+        &saved.identity,
+        &room,
+        Some(&saved.phone),
+        RECONNECT_WAIT,
+    )?;
     let hello = connection.hello(TOOL, &settings.version, settings.wait)?;
     saved.keep(&hello);
     Ok((connection, hello))
@@ -310,36 +356,45 @@ fn found_addresses(phones: &[Phone], fingerprint: &str) -> Vec<SocketAddr> {
         .collect()
 }
 
-/// Dial every address at once and take the first that opens and says hello,
-/// kept at the front of `saved`. None when no address answers within
-/// `direct_wait`.
+/// Dial every address at once, each from the address of this computer that
+/// routes to it, and take the first that opens and says hello, kept at the
+/// front of `saved`. Otherwise what went wrong at an address that answered, or
+/// none when every one stayed silent for `direct_wait`.
 fn dial_together(
     settings: &Settings,
     saved: &mut Saved,
     addresses: &[SocketAddr],
-) -> Option<(Connection, Hello)> {
+) -> Result<(Connection, Hello), Option<Error>> {
     let (send, receive) = std::sync::mpsc::channel();
     for address in addresses {
         let (send, address) = (send.clone(), *address);
         let (identity, secret, phone) = (saved.identity.clone(), saved.secret, saved.phone.clone());
-        let (bind, wait, version) = (
-            settings.bind,
+        let (quiet, wait, version) = (
             settings.direct_wait,
+            settings.wait,
             settings.version.clone(),
         );
         std::thread::spawn(move || {
             let opened =
-                reconnect_direct(&identity, &secret, &phone, address, bind, wait, &version);
+                reconnect_direct(&identity, &secret, &phone, address, quiet, wait, &version);
             let _ = send.send((address, opened));
         });
     }
     drop(send);
-    let (address, (connection, hello)) = receive
-        .iter()
-        .find_map(|(address, opened)| opened.ok().map(|opened| (address, opened)))?;
-    saved.remember(address);
-    saved.keep(&hello);
-    Some((connection, hello))
+    let mut answered = None;
+    for (address, opened) in receive {
+        match opened {
+            Ok((connection, hello)) => {
+                // The address that worked goes in front, so the cap never drops it.
+                saved.keep(&hello);
+                saved.remember(address);
+                return Ok((connection, hello));
+            }
+            Err(Error::Unreachable(_)) => {}
+            Err(error) => answered = Some(error),
+        }
+    }
+    Err(answered)
 }
 
 /// The phones announcing the link on this network within `wait`, when this
@@ -385,12 +440,17 @@ fn reconnect_direct(
     secret: &[u8],
     phone: &str,
     address: SocketAddr,
-    bind: IpAddr,
+    quiet: Duration,
     wait: Duration,
     version: &str,
 ) -> Result<(Connection, Hello), Error> {
-    let mut connection = Connection::direct(identity, secret, phone, address, bind)?;
-    connection.open(wait)?;
+    let mut connection = Connection::direct(identity, secret, phone, address)?;
+    connection
+        .open_while_heard(quiet, CHANNEL_WAIT)
+        .map_err(|error| match error {
+            Error::TimedOut => Error::Unreachable(address),
+            other => other,
+        })?;
     let hello = connection.hello(TOOL, version, wait)?;
     Ok((connection, hello))
 }

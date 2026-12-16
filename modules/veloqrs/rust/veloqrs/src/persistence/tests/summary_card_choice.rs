@@ -118,6 +118,7 @@ fn a_hero_the_card_cannot_draw_becomes_fitness() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_value_of_the_wrong_shape_is_no_choice() {
     for bad in [
         "not json",

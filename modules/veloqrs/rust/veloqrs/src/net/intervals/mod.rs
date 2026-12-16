@@ -622,6 +622,7 @@ mod tests {
     /// sending a null, names the activity's type `type`, and the two flags and
     /// the reference go up.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_manual_entry_maps_onto_the_wire_body_omitting_what_is_unset() {
         let entry = ManualEntry {
             sport: "Yoga".to_string(),

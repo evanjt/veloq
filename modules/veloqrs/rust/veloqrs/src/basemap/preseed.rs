@@ -770,6 +770,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_area_over_the_antimeridian_plans_both_edges_and_no_missing_column() {
         let plan = plan_area_preseed(&[(-17.0, 179.99)], &source("dem", 3..=3));
         let columns: HashSet<u32> = plan.iter().map(|t| t.x).collect();

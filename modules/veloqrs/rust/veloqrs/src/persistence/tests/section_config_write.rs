@@ -92,6 +92,7 @@ fn a_saved_config_is_adopted_and_persisted_in_all_four_rows() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_failed_strictness_write_keeps_the_rule_and_writes_neither_row() {
     let dir = tempfile::TempDir::new().expect("tempdir");
     let mut engine = seeded_engine(&dir);
@@ -120,6 +121,7 @@ fn a_failed_strictness_write_keeps_the_rule_and_writes_neither_row() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_saved_strictness_is_adopted_and_persisted_in_both_rows() {
     let dir = tempfile::TempDir::new().expect("tempdir");
     let mut engine = seeded_engine(&dir);

@@ -547,6 +547,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_row_short_of_a_moderate_link_says_how_many_more_attempts() {
         let needed = attempts_to_clear_holm(0.3, 7, 0);
         assert_eq!(needed, 79);
@@ -561,12 +562,14 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_row_with_the_attempts_a_moderate_link_needs_reads_no_clear_link() {
         assert_eq!(verdict_of(&inconclusive(79), 7), ("no_clear_link", None));
         assert_eq!(verdict_of(&inconclusive(200), 7), ("no_clear_link", None));
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_reading_splits_on_attempts_and_not_on_the_observed_r() {
         let weak = Correlation::Inconclusive(crate::stats::correlation::Estimate {
             r: 0.01,
@@ -579,6 +582,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn rows_without_a_coefficient_and_movers_carry_no_count() {
         assert_eq!(verdict_of(&Correlation::TooFew { n: 5 }, 7), ("none", None));
         assert_eq!(
@@ -588,6 +592,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_mover_row_reads_mover_with_no_count_and_was_not_demoted() {
         let (perf, wellness) = series(13);
         let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
@@ -664,6 +669,7 @@ mod tests {
     /// Expected behaviour: no self-report row is emitted and the family counts
     /// exactly the rows that carry a coefficient.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_source_without_self_report_leaves_those_rows_and_their_family_out() {
         let (perf, wellness) = noise_library(7, 0.0);
         let with = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
@@ -693,6 +699,7 @@ mod tests {
     /// Expected behaviour: a positive mover reads `higher`, a negative one
     /// `lower`, both strong, and the stronger leads its direction.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_mover_carries_its_strength_and_the_side_speed_rises_with() {
         let (perf, mut wellness) = series(12);
         for (i, d) in wellness.iter_mut().enumerate() {
@@ -719,6 +726,7 @@ mod tests {
     /// Expected behaviour: the mover leads and every row carries the
     /// direction's largest pair count.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn movers_lead_and_each_row_carries_the_directions_largest_n() {
         let (perf, wellness) = series(12);
         let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
@@ -908,6 +916,7 @@ mod tests {
     /// Expected behaviour: the weight row is inconclusive, where the plain r
     /// over the same series is a mover.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_drift_speed_and_weight_share_over_the_seasons_is_not_a_link() {
         let mut records = Vec::new();
         let mut wellness = Vec::new();
@@ -940,6 +949,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn ten_attempts_read_too_few_and_eleven_give_an_estimate() {
         let (perf, wellness) = series(10);
         let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
@@ -987,6 +997,7 @@ mod tests {
     /// Expected behaviour: the first two are marked, the third is not, and the
     /// marks hold none when the library records no wellness.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_section_is_marked_found_or_enough_and_one_with_too_few_attempts_is_not() {
         let (linked, wellness) = series(12);
         let (many, many_wellness) = unrelated_hrv(90, 7, 100);

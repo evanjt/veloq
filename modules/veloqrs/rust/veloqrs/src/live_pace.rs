@@ -72,6 +72,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_ride_or_no_sport_reads_per_kilometre() {
         assert_eq!(live_pace(3.0, Some("Ride"), true).text, "5:33 /km");
         assert_eq!(live_pace(3.0, None, true).text, "5:33 /km");

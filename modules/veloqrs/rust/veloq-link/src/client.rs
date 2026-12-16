@@ -4,8 +4,8 @@
 //! Setup has two ways in. By the relay, which this module leaves to its caller:
 //! [`Connection::offer`] makes the offer text and [`Connection::accept_answer`]
 //! takes the answer text, and the caller moves both. After the answer the two
-//! talk directly, over the host address of the client's socket and the public
-//! one a STUN server reports. Or with no relay at all, when the phone's address
+//! talk directly, over the addresses of the client's sockets and the public one
+//! a STUN server reports. Or with no relay at all, when the phone's address
 //! is known: [`Connection::direct`] writes the phone's side itself from the
 //! pairing secret and the two fingerprints, and the phone's listener answers
 //! connectivity checks under the credentials both derive.
@@ -18,8 +18,8 @@
 //! import ([`Connection::send_binary`]), and reads replies of raw bytes, the
 //! ranges `export.read` answers ([`Connection::ask_raw`]).
 
-use std::collections::HashMap;
-use std::net::{IpAddr, SocketAddr, UdpSocket};
+use std::collections::{HashMap, VecDeque};
+use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -27,8 +27,9 @@ use str0m::change::{SdpAnswer, SdpPendingOffer};
 use str0m::channel::ChannelId;
 use str0m::config::DtlsCert;
 use str0m::net::{Protocol, Receive};
-use str0m::{Candidate, Event, Input, Output, Rtc, RtcConfig};
+use str0m::{Event, Input, Output, Rtc, RtcConfig};
 
+use crate::addresses::{address_toward, usable_addresses};
 use crate::endpoints::Endpoints;
 use crate::frames::{Body, Reassembler};
 use crate::pairing::{
@@ -38,7 +39,8 @@ use crate::pairing::{
 use crate::request::{
     Farewell, MAX_OUTSTANDING, PROTOCOL_VERSION, Reply, ask_have, hello_params, parse_reply,
 };
-use crate::stun::{Stun, mapped_address};
+use crate::sockets::{Arrival, Sockets};
+use crate::stun::Stun;
 
 /// An invitation to show the phone: the room it waits in, the one-time secret
 /// and the text the QR code carries.
@@ -127,9 +129,13 @@ pub enum Error {
     Answer(String),
     /// Nothing came back within the wait.
     TimedOut,
+    /// The phone never joined the client at the relay.
+    NeverJoined,
     /// The phone did not answer at the address a direct connection was tried
     /// at.
     Unreachable(SocketAddr),
+    /// The phone answered, and no path between the two carried the connection.
+    NoPath,
     /// The connection ended. The phone's reason when it gave one.
     Lost(Option<Farewell>),
     /// The phone does not speak a version this client speaks, and names its own
@@ -149,6 +155,14 @@ impl std::fmt::Display for Error {
             Self::Setup(why) => write!(f, "could not set up the connection: {why}"),
             Self::Answer(why) => write!(f, "the phone's answer was refused: {why}"),
             Self::TimedOut => f.write_str("the phone did not answer in time: open Veloq on it"),
+            Self::NeverJoined => f.write_str(
+                "the phone never joined: open Veloq on it, and scan or type the code when this \
+                 computer is not linked yet",
+            ),
+            Self::NoPath => f.write_str(
+                "the phone answered, and no path to it opened: put both on the same network or \
+                 the same VPN",
+            ),
             Self::Unreachable(address) => write!(
                 f,
                 "the phone did not answer at {address}: open Veloq on it with direct \
@@ -217,15 +231,15 @@ fn crypto() {
     ONCE.call_once(|| str0m::crypto::from_feature_flags().install_process_default());
 }
 
-/// The address of this machine that routes toward the internet, which the
-/// phone can reach when the two share a network. The loopback address when no
-/// route is up.
-pub fn local_address() -> IpAddr {
-    let route = UdpSocket::bind("0.0.0.0:0").and_then(|socket| {
-        socket.connect("192.0.2.1:9")?;
-        socket.local_addr()
-    });
-    route.map_or(IpAddr::from([127, 0, 0, 1]), |address| address.ip())
+/// The addresses a client names in an offer: every usable one, or the loopback
+/// address when no network is up.
+#[must_use]
+pub fn offered_addresses() -> Vec<IpAddr> {
+    let usable = usable_addresses();
+    if usable.is_empty() {
+        return vec![IpAddr::from([127, 0, 0, 1])];
+    }
+    usable
 }
 
 /// What the phone said about itself in `link.hello`.
@@ -241,10 +255,12 @@ pub struct Hello {
     pub methods: Vec<String>,
     /// The address its direct listener is open at, when the answer names one.
     pub direct: Option<SocketAddr>,
+    /// The other addresses the listener is open at, such as one on a VPN.
+    pub direct_others: Vec<SocketAddr>,
 }
 
-/// The address a hello answer's `direct` member names, when it holds a valid
-/// one.
+/// The address one of a hello answer's direct members names, when it holds a
+/// valid one.
 fn direct_address(direct: &Value) -> Option<SocketAddr> {
     let ip: IpAddr = direct["address"].as_str()?.parse().ok()?;
     let port = u16::try_from(direct["port"].as_u64()?).ok()?;
@@ -266,11 +282,98 @@ fn direct_answer(offer: &str, description: &str) -> Result<SdpAnswer, Error> {
     SdpAnswer::from_sdp_string(&description).map_err(|e| Error::Answer(e.to_string()))
 }
 
+/// The reads a turn answered: each one's tag, with its result or the phone's
+/// error.
+pub type Answered<T> = Vec<(T, Result<Value, String>)>;
+
+/// The reads for one connection: those waiting to be sent, and those sent and
+/// not yet answered, of which there are never more than [`MAX_OUTSTANDING`].
+/// Each carries a `tag` that says whose it is. [`Connection::turn`] moves them
+/// along.
+pub struct Asks<T> {
+    queued: VecDeque<(T, String, Value)>,
+    sent: Vec<(u32, T, Instant)>,
+}
+
+impl<T> Default for Asks<T> {
+    fn default() -> Self {
+        Self {
+            queued: VecDeque::new(),
+            sent: Vec::new(),
+        }
+    }
+}
+
+impl<T> Asks<T> {
+    /// Queue one read behind the others.
+    pub fn push(&mut self, tag: T, method: impl Into<String>, params: Value) {
+        self.queued.push_back((tag, method.into(), params));
+    }
+
+    /// Whether no read is waiting or outstanding.
+    pub fn is_empty(&self) -> bool {
+        self.queued.is_empty() && self.sent.is_empty()
+    }
+
+    /// When the longest outstanding read was sent.
+    pub fn oldest_sent(&self) -> Option<Instant> {
+        self.sent.first().map(|(_, _, at)| *at)
+    }
+
+    /// Take out the reads that were sent, which only the connection they went
+    /// on can answer. The queued ones stay.
+    pub fn drop_sent(&mut self) -> Vec<T> {
+        self.sent.drain(..).map(|(_, tag, _)| tag).collect()
+    }
+
+    /// Take out every read, sent or queued.
+    pub fn drop_all(&mut self) -> Vec<T> {
+        let mut tags = self.drop_sent();
+        tags.extend(self.queued.drain(..).map(|(tag, _, _)| tag));
+        tags
+    }
+
+    fn ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.sent.iter().map(|(id, _, _)| *id)
+    }
+
+    /// Send queued reads in order while there is room, `send` answering each
+    /// one's id. A read that could not be sent stays at the head.
+    fn send_queued(
+        &mut self,
+        mut send: impl FnMut(&str, &Value) -> Result<u32, Error>,
+    ) -> Result<(), Error> {
+        while self.sent.len() < MAX_OUTSTANDING {
+            let Some((_, method, params)) = self.queued.front() else {
+                break;
+            };
+            let id = send(method, params)?;
+            if let Some((tag, _, _)) = self.queued.pop_front() {
+                self.sent.push((id, tag, Instant::now()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Take out the sent reads `answer` has a reply for.
+    fn take_answered<R>(&mut self, mut answer: impl FnMut(u32) -> Option<R>) -> Vec<(T, R)> {
+        let mut answered = Vec::new();
+        for (id, tag, at) in std::mem::take(&mut self.sent) {
+            match answer(id) {
+                Some(reply) => answered.push((tag, reply)),
+                None => self.sent.push((id, tag, at)),
+            }
+        }
+        answered
+    }
+}
+
 /// A client's connection to one phone.
 pub struct Connection {
     rtc: Rtc,
-    socket: UdpSocket,
-    local: SocketAddr,
+    sockets: Sockets,
+    /// When the phone was last heard from.
+    heard: Option<Instant>,
     pending: Option<SdpPendingOffer>,
     channel: Option<ChannelId>,
     frames: Reassembler,
@@ -302,46 +405,41 @@ impl Drop for Connection {
             return;
         }
         while let Ok(Output::Transmit(out)) = self.rtc.poll_output() {
-            let _ = self.socket.send_to(&out.contents, out.destination);
+            self.sockets
+                .send(&out.contents, out.source, out.destination);
         }
     }
 }
 
 impl Connection {
-    /// Make an offer presenting `identity`, from a socket bound on `bind`. With
-    /// `stun`, the public address that server reports is offered beside the
-    /// local one. Returns the connection and the offer text to send the phone.
+    /// Make an offer presenting `identity`, naming each of `addresses`, from a
+    /// socket on each. With `stun`, the public address that server reports is
+    /// offered beside them. Returns the connection and the offer text to send
+    /// the phone.
     pub fn offer(
         identity: &Identity,
-        bind: IpAddr,
+        addresses: &[IpAddr],
         stun: Option<Stun>,
     ) -> Result<(Self, String), Error> {
-        Self::offer_checking(identity, bind, stun, true)
+        Self::offer_checking(identity, addresses, stun, true)
     }
 
     /// [`Connection::offer`], with the phone's certificate checked against the
     /// answer's fingerprint during the handshake when `check` is set.
     fn offer_checking(
         identity: &Identity,
-        bind: IpAddr,
+        addresses: &[IpAddr],
         stun: Option<Stun>,
         check: bool,
     ) -> Result<(Self, String), Error> {
         crypto();
         let setup = |error: &dyn std::fmt::Display| Error::Setup(error.to_string());
-        let socket = UdpSocket::bind(SocketAddr::new(bind, 0)).map_err(|e| setup(&e))?;
-        let local = socket.local_addr().map_err(|e| setup(&e))?;
+        let sockets = Sockets::open(addresses, stun).map_err(|e| setup(&e))?;
         let mut rtc = RtcConfig::new()
             .set_dtls_cert(identity.certificate.clone())
             .set_fingerprint_verification(check)
             .build(Instant::now());
-        rtc.add_local_candidate(Candidate::host(local, "udp").map_err(|e| setup(&e))?);
-        if let Some(stun) = stun
-            && let Some(public) = mapped_address(&socket, stun)
-            && let Ok(reflexive) = Candidate::server_reflexive(public, local, "udp")
-        {
-            rtc.add_local_candidate(reflexive);
-        }
+        sockets.offer_in(&mut rtc).map_err(Error::Setup)?;
         let mut change = rtc.sdp_api();
         change.add_channel(CHANNEL.into());
         let (offer, pending) = change
@@ -350,8 +448,8 @@ impl Connection {
         let offer = serde_json::to_string(&offer).map_err(|e| setup(&e))?;
         let connection = Self {
             rtc,
-            socket,
-            local,
+            sockets,
+            heard: None,
             pending: Some(pending),
             channel: None,
             frames: Reassembler::default(),
@@ -371,20 +469,31 @@ impl Connection {
         Ok((connection, offer))
     }
 
+    /// An offer from the one address of this machine that routes to `address`,
+    /// which is unreachable when none does.
+    fn offer_toward(
+        identity: &Identity,
+        address: SocketAddr,
+        check: bool,
+    ) -> Result<(Self, String), Error> {
+        let from = address_toward(address).map_err(|_| Error::Unreachable(address))?;
+        Self::offer_checking(identity, &[from], None, check)
+    }
+
     /// A connection to the phone listening at `address`, with no relay and no
     /// STUN server: the offer is made as [`Connection::offer`] makes it and
     /// answered at once with the description both ends derive from `secret`,
     /// this client's fingerprint and `phone`'s. The caller then calls
     /// [`Connection::open`], [`Connection::hello`] and the asks as on a relayed
-    /// connection. The phone's certificate is expected to be `phone`.
+    /// connection. The phone's certificate is expected to be `phone`. The
+    /// socket is on the address of this machine that routes to `address`.
     pub fn direct(
         identity: &Identity,
         secret: &[u8],
         phone: &str,
         address: SocketAddr,
-        bind: IpAddr,
     ) -> Result<Self, Error> {
-        let (mut connection, offer) = Self::offer(identity, bind, None)?;
+        let (mut connection, offer) = Self::offer_toward(identity, address, true)?;
         let credentials = direct_credentials(secret, &identity.fingerprint(), phone);
         let description = direct_description(&credentials, phone, address);
         connection.take_answer(direct_answer(&offer, &description)?, Some(phone))?;
@@ -403,9 +512,8 @@ impl Connection {
         identity: &Identity,
         secret: &[u8],
         address: SocketAddr,
-        bind: IpAddr,
     ) -> Result<Self, Error> {
-        let (mut connection, offer) = Self::offer_checking(identity, bind, None, false)?;
+        let (mut connection, offer) = Self::offer_toward(identity, address, false)?;
         let credentials = pairing_credentials(secret, &identity.fingerprint());
         let description = direct_description(&credentials, UNSEEN_PHONE, address);
         connection.take_answer(direct_answer(&offer, &description)?, None)?;
@@ -447,9 +555,35 @@ impl Connection {
         Ok(phone)
     }
 
+    /// Wait for the data channel to open, for `limit` at most and for no longer
+    /// than `quiet` without hearing from the phone, so a slow path is given the
+    /// time it needs and a silent one is not. Fails with [`Error::NoPath`] when
+    /// the phone was heard from, and with [`Error::TimedOut`] when it never was.
+    pub fn open_while_heard(&mut self, quiet: Duration, limit: Duration) -> Result<(), Error> {
+        let begun = Instant::now();
+        loop {
+            let deadline = (self.heard.unwrap_or(begun) + quiet).min(begun + limit);
+            match self.open_by(deadline) {
+                Err(Error::TimedOut) if self.heard.is_none() => return Err(Error::TimedOut),
+                Err(Error::TimedOut) => {
+                    let now = Instant::now();
+                    let silent = self.heard.is_some_and(|heard| now >= heard + quiet);
+                    if silent || now >= begun + limit {
+                        return Err(Error::NoPath);
+                    }
+                }
+                other => return other,
+            }
+        }
+    }
+
     /// Wait for the data channel to open.
     pub fn open(&mut self, wait: Duration) -> Result<(), Error> {
-        self.pump(Instant::now() + wait, |this| this.channel.is_some())?;
+        self.open_by(Instant::now() + wait)
+    }
+
+    fn open_by(&mut self, deadline: Instant) -> Result<(), Error> {
+        self.pump(deadline, |this| this.channel.is_some())?;
         if self.phone.is_none() {
             self.phone = self
                 .rtc
@@ -497,6 +631,12 @@ impl Connection {
                 .filter_map(|name| name.as_str().map(str::to_owned))
                 .collect(),
             direct: direct_address(&result["direct"]),
+            direct_others: result["directOthers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(direct_address)
+                .collect(),
         })
     }
 
@@ -624,31 +764,46 @@ impl Connection {
         wait: Duration,
     ) -> Result<Vec<Result<Value, String>>, Error> {
         let deadline = Instant::now() + wait;
-        let mut ids = Vec::with_capacity(asks.len());
-        let mut sent = 0;
-        while ids.len() < asks.len() || ids.iter().any(|id| !self.answers.contains_key(id)) {
-            self.refusal()?;
-            let waiting = ids
-                .iter()
-                .filter(|id| !self.answers.contains_key(*id))
-                .count();
-            if sent < asks.len() && waiting < MAX_OUTSTANDING {
-                let (method, params) = &asks[sent];
-                ids.push(self.send(method, params, true)?);
-                sent += 1;
-                continue;
-            }
-            let before = self.answers.len();
-            self.pump(deadline, |this| {
-                this.answers.len() > before || this.refused.is_some()
-            })?;
+        let mut queue = Asks::default();
+        for (at, (method, params)) in asks.iter().enumerate() {
+            queue.push(at, *method, params.clone());
         }
-        ids.iter()
-            .map(|id| {
-                self.refusal()?;
-                Ok(self.answers.remove(id).expect("every id answered"))
-            })
-            .collect()
+        let mut results = vec![None; asks.len()];
+        while !queue.is_empty() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(Error::TimedOut);
+            }
+            for (at, result) in self.turn(&mut queue, left)? {
+                results[at] = Some(result);
+            }
+        }
+        Ok(results
+            .into_iter()
+            .map(|result| result.expect("every ask answered"))
+            .collect())
+    }
+
+    /// Send as many of `asks` as there is room for, then drive the connection
+    /// until one sent is answered or `wait` passes, and hand back the answered
+    /// ones in the order they were sent. On an error the unanswered asks stay
+    /// in `asks`, for the caller to drop or to send on another connection.
+    pub fn turn<T>(&mut self, asks: &mut Asks<T>, wait: Duration) -> Result<Answered<T>, Error> {
+        asks.send_queued(|method, params| self.send(method, params, true))?;
+        let pumped = self.pump(Instant::now() + wait, |this| {
+            this.refused.is_some() || asks.ids().any(|id| this.answers.contains_key(&id))
+        });
+        match pumped {
+            Ok(()) | Err(Error::TimedOut) => {}
+            Err(error) => return Err(error),
+        }
+        self.refusal()?;
+        Ok(asks.take_answered(|id| {
+            let answer = self.answers.remove(&id)?;
+            self.digests.remove(&id);
+            self.sames.remove(&id);
+            Some(answer)
+        }))
     }
 
     fn ask_with(
@@ -729,26 +884,24 @@ impl Connection {
                 .map_err(|e| Error::Unreadable(e.to_string()))?
             {
                 Output::Transmit(out) => {
-                    let _ = self.socket.send_to(&out.contents, out.destination);
+                    self.sockets
+                        .send(&out.contents, out.source, out.destination);
                 }
                 Output::Event(event) => self.take(event)?,
                 Output::Timeout(at) => {
                     let wait = at
                         .saturating_duration_since(Instant::now())
                         .clamp(Duration::from_millis(1), POLL);
-                    self.socket
-                        .set_read_timeout(Some(wait))
-                        .map_err(|e| Error::Setup(e.to_string()))?;
                     buffer.resize(2000, 0);
-                    let input = match self.socket.recv_from(&mut buffer) {
-                        Ok((n, source)) => {
-                            buffer.truncate(n);
+                    let input = match self.sockets.receive(&mut buffer, wait) {
+                        Arrival::Packet { len, source, local } => {
+                            buffer.truncate(len);
                             Input::Receive(
                                 Instant::now(),
                                 Receive {
                                     proto: Protocol::Udp,
                                     source,
-                                    destination: self.local,
+                                    destination: local,
                                     contents: buffer.as_slice().try_into().map_err(
                                         |e: str0m::error::NetError| {
                                             Error::Unreadable(e.to_string())
@@ -757,8 +910,12 @@ impl Connection {
                                 },
                             )
                         }
-                        Err(_) => Input::Timeout(Instant::now()),
+                        Arrival::Idle => Input::Timeout(Instant::now()),
+                        Arrival::Ended => return Err(Error::Lost(None)),
                     };
+                    if matches!(input, Input::Receive(..)) && self.rtc.accepts(&input) {
+                        self.heard = Some(Instant::now());
+                    }
                     self.rtc
                         .handle_input(input)
                         .map_err(|e| Error::Unreadable(e.to_string()))?;
@@ -814,8 +971,44 @@ impl Connection {
 
 #[cfg(test)]
 mod tests {
-    use super::{new_code, spelled_code};
+    use serde_json::Value;
+
+    use super::{Asks, MAX_OUTSTANDING, new_code, spelled_code};
     use crate::pairing::{CODE_ALPHABET, CODE_CHARS, normalised_code};
+
+    /// Scenario: more reads are queued than a connection may have outstanding,
+    /// and a later one is answered first. Expected behaviour: only the limit is
+    /// sent, each reply frees one place for the next in order, and a lost
+    /// connection takes the sent reads and leaves the queued ones.
+    #[test]
+    fn reads_past_the_outstanding_limit_wait_for_a_reply_to_free_a_place() {
+        let mut asks = Asks::default();
+        for at in 0..MAX_OUTSTANDING + 3 {
+            asks.push(at, "feed.page", Value::Null);
+        }
+        let mut next_id = 0;
+        let mut send = |asks: &mut Asks<usize>| {
+            let before = next_id;
+            asks.send_queued(|_, _| {
+                next_id += 1;
+                Ok(next_id)
+            })
+            .unwrap();
+            next_id - before
+        };
+        assert_eq!(send(&mut asks) as usize, MAX_OUTSTANDING);
+        assert_eq!(send(&mut asks), 0);
+
+        let answered = asks.take_answered(|id| (id == 5).then_some(()));
+        assert_eq!(answered, [(4, ())]);
+        assert_eq!(send(&mut asks), 1);
+
+        assert_eq!(asks.drop_sent().len(), MAX_OUTSTANDING);
+        assert!(!asks.is_empty());
+        assert_eq!(send(&mut asks), 2);
+        assert_eq!(asks.drop_all().len(), 2);
+        assert!(asks.is_empty());
+    }
 
     /// Scenario: a fresh code, spelled for the athlete and typed back.
     /// Expected behaviour: it holds only characters the phone's keyboard types,

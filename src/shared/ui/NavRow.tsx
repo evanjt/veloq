@@ -59,6 +59,9 @@ export function NavRow({
       chromeWidth: ROW_CHROME_WIDTH,
       largeText,
     }) === 'stacked';
+  // The title's half is held only until both texts are measured. A measured pair that sits
+  // beside fits as drawn, and the floor would cut the value.
+  const measured = rowWidth > 0 && titleWidth > 0 && valueWidth > 0;
 
   return (
     <Row
@@ -82,7 +85,7 @@ export function NavRow({
         </View>
       ) : (
         <>
-          <Txt style={styles.titleBeside} numberOfLines={1}>
+          <Txt style={[styles.titleBeside, !measured && styles.titleUnmeasured]} numberOfLines={1}>
             {title}
           </Txt>
           {subtitle ? (
@@ -132,6 +135,8 @@ const styles = StyleSheet.create({
   titleBeside: {
     flexShrink: 1,
     flexGrow: 1,
+  },
+  titleUnmeasured: {
     minWidth: '50%',
   },
   subtitleBeside: {

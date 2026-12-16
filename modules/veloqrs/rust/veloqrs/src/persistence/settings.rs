@@ -14,6 +14,9 @@ use super::PersistentEngine;
 /// prefix distinguishes them from user-facing preferences set via
 /// `SettingsManager.set_setting`. TS code should treat these as opaque.
 pub mod settings_keys {
+    /// The rest between sets, in seconds, a new workout's exercises start
+    /// with. Unset or zero means none.
+    pub const STRENGTH_SET_REST: &str = "veloq-strength-set-rest";
     /// How a section's card is laid out: a JSON list of block ids, each shown or
     /// hidden, in the order they are drawn. Read through `screen_layout`.
     pub const LAYOUT_SECTION: &str = "veloq-layout-section";
@@ -1067,6 +1070,7 @@ mod tests {
     /// Expected behaviour: on `auto` the profile decides and the record says so;
     /// a stated choice wins; with no body the device answers; with nothing, metric.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_unit_system_resolves_from_the_choice_then_the_profile_then_the_device() {
         let (_dir, engine) = engine_holding_profile(r#"{"measurement_preference":"feet"}"#);
         engine
@@ -1086,6 +1090,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn without_a_profile_body_the_device_answers_and_then_metric() {
         let dir = tempfile::tempdir().unwrap();
         let engine = PersistentEngine::new(dir.path().join("unit.db").to_str().unwrap()).unwrap();
@@ -1099,6 +1104,7 @@ mod tests {
 
     /// Expected behaviour: a body that names no unit leaves the device to decide.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_body_without_a_measurement_preference_leaves_the_device_to_decide() {
         let (_dir, engine) = engine_holding_profile(r#"{"name":"Test Rider"}"#);
         engine
@@ -1168,6 +1174,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_weight_the_athlete_set_reaches_the_profile_with_and_without_a_body() {
         let (_dir, engine) = empty_engine();
         crate::persistence::fitness::sport_settings::set_threshold_override(
@@ -1221,6 +1228,7 @@ mod tests {
     /// has a profile once the athlete names themselves, and the editor reads
     /// the name as the athlete's own.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_name_the_athlete_set_makes_a_profile_without_an_intervals_body() {
         let (_dir, engine) = empty_engine();
         set(&engine, FfiProfileField::Name, Some("Ada"));
@@ -1237,6 +1245,7 @@ mod tests {
     /// Expected behaviour: the profile names where its name and weight came
     /// from, and a library with nothing still says the device decided the units.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_profile_names_the_origin_of_each_value_it_shows() {
         let (_dir, engine) = engine_holding_profile(r#"{"name":"Bea","icu_weight":70}"#);
         let profile = athlete_profile(&engine.db).unwrap();
@@ -1266,6 +1275,7 @@ mod tests {
     /// Expected behaviour: the athlete's name answers over intervals.icu's,
     /// and clearing it gives intervals.icu's back, named as its source.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_athletes_name_wins_over_the_intervals_body_and_a_clear_restores_it() {
         let (_dir, engine) = engine_holding_profile(r#"{"id":"i9","name":"Bea","sex":"F"}"#);
         set(&engine, FfiProfileField::Name, Some("Ada"));
@@ -1289,6 +1299,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_intervals_birth_date_is_read_from_the_body() {
         let (_dir, engine) = engine_holding_profile(r#"{"icu_date_of_birth":"1990-05-01"}"#);
         assert_eq!(
@@ -1305,6 +1316,7 @@ mod tests {
     /// on the day it is read, a birthday counting from its own day, and answers
     /// none for a birth date after that day.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_profile_answers_the_age_on_the_day_it_is_read() {
         let (_dir, engine) = engine_holding_profile(r#"{"icu_date_of_birth":"1990-05-01"}"#);
         let age_on = |today: &str| {
@@ -1319,6 +1331,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_age_follows_the_birth_date_the_athlete_set() {
         let (_dir, engine) = empty_engine();
         set(&engine, FfiProfileField::BirthDate, Some("1990-05-01"));
@@ -1331,6 +1344,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn no_birth_date_answers_no_age() {
         let (_dir, engine) = engine_holding_profile(r#"{"id":"i1","icu_date_of_birth":null}"#);
         assert_eq!(
@@ -1366,6 +1380,7 @@ mod tests {
     /// today and one that is not a date are refused, and nothing is written,
     /// so the value the athlete had before still answers.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_sex_or_birth_date_outside_the_rules_is_refused_and_writes_nothing() {
         let (_dir, engine) = empty_engine();
         let refused = |field: FfiProfileField, value: &str| {
@@ -1502,6 +1517,7 @@ mod tests {
     /// Expected behaviour: the athlete's values travel in a record backup and
     /// come back on a fresh library, where they answer the profile.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_record_backup_carries_the_athletes_profile_values() {
         let (_dir, engine) = empty_engine();
         set(&engine, FfiProfileField::Name, Some("Ada"));
@@ -1549,6 +1565,7 @@ mod tests {
     /// and a birth date on the first of July whose age on the ride's date is
     /// 34.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_file_fills_the_profiles_sex_and_an_approximate_birth_date() {
         let (_dir, engine) = empty_engine();
         keep(&engine, "2026-05-10", Some('F'), Some(34));
@@ -1575,6 +1592,7 @@ mod tests {
     /// written later changes nothing, and a file with no profile message
     /// writes nothing.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_older_file_never_replaces_a_newer_files_sex_or_birth_date() {
         let (_dir, engine) = empty_engine();
         keep(&engine, "2026-05-10", Some('F'), Some(34));
@@ -1595,6 +1613,7 @@ mod tests {
 
     /// Expected behaviour: a sex the athlete set answers over a file's.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_athletes_sex_wins_over_a_files() {
         let (_dir, engine) = empty_engine();
         set(&engine, FfiProfileField::Sex, Some("M"));

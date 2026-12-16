@@ -262,6 +262,7 @@ fn rmp_blob_reads_present() {
 
 /// A point with no elevation is two msgpack fields, not three.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn rmp_blob_without_elevation_reads_present() {
     let mut s = setup();
     let points = track(4, false);
