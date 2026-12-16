@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// A key written through setSetting that PREFERENCE_KEYS does not list is never
+// A key written through setSetting, writeSettingNow or writeSettingsNow that PREFERENCE_KEYS does not list is never
 // copied out of AsyncStorage by the settings migration, so an athlete upgrading
 // from an older build loses that preference without any error. This collects
-// every literal key passed to setSetting under src/ and fails unless it is in
+// every literal key passed to them under src/ and fails unless it is in
 // PREFERENCE_KEYS or on ENGINE_ONLY_KEYS with a reason. A key the checker cannot
 // resolve to a literal fails unless its call site is on DYNAMIC_WRITERS.
 //
@@ -60,6 +60,10 @@ const ENGINE_ONLY_KEYS = new Map([
   [
     'health_connect_sync_state',
     'Engine sync state for the Health Connect read: a wipe clears it and the next read starts over, so no stored value predates it',
+  ],
+  [
+    'health_connect.wellness_read_from',
+    'Engine sync state for the Health Connect wellness read: a wipe clears it and the next read starts over, so no stored value predates it',
   ],
   ['__demo_library', 'Engine library marker: the demo fixtures are loaded, taken by a clear'],
   ['__detection_enabled', 'Engine-only detection preference'],
@@ -168,7 +172,12 @@ function preferenceKeys(file) {
 }
 
 const files = sources(join(ROOT, 'src'));
-const writers = files.filter((file) => /\bsetSetting\b/.test(tree.text(file)));
+// The one-key writers take the key first, the batch writer takes an object keyed by setting.
+const KEY_WRITERS = ['setSetting', 'writeSettingNow'];
+const BATCH_WRITER = 'writeSettingsNow';
+const writers = files.filter((file) =>
+  /\b(?:setSetting|writeSettingNow|writeSettingsNow)\b/.test(tree.text(file))
+);
 // The compiler reads the tree's own bytes, so it never opens the working copy.
 const host = ts.createCompilerHost({}, true);
 host.getSourceFile = (name, languageVersion) => {
@@ -185,27 +194,38 @@ const failures = [];
 for (const file of writers) {
   const source = program.getSourceFile(file);
   const rel = relative(ROOT, file).split(sep).join('/');
+  const check = (key) => {
+    const site = `${rel}:${key.getText(source)}`;
+    const type = checker.getTypeAtLocation(key);
+    if (type.isStringLiteral()) {
+      if (!covered.has(type.value)) failures.push(`${rel}: ${type.value}`);
+    } else if (!DYNAMIC_WRITERS.has(site)) {
+      failures.push(`${site} (unresolved key)`);
+    }
+  };
   const visit = (node) => {
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
       const symbol = checker.getSymbolAtLocation(callee);
-      const imported = symbol?.declarations?.some(
-        (decl) =>
-          ts.isImportSpecifier(decl) && (decl.propertyName ?? decl.name).text === 'setSetting'
-      );
-      if (
-        imported ||
-        (ts.isIdentifier(callee) && callee.text === 'setSetting') ||
-        (ts.isPropertyAccessExpression(callee) && callee.name.text === 'setSetting')
-      ) {
-        const key = node.arguments[0];
-        if (key) {
-          const site = `${rel}:${key.getText(source)}`;
-          const type = checker.getTypeAtLocation(key);
-          if (type.isStringLiteral()) {
-            if (!covered.has(type.value)) failures.push(`${rel}: ${type.value}`);
-          } else if (!DYNAMIC_WRITERS.has(site)) {
-            failures.push(`${site} (unresolved key)`);
+      const declared = symbol?.declarations?.find(ts.isImportSpecifier);
+      const name = declared
+        ? (declared.propertyName ?? declared.name).text
+        : ts.isIdentifier(callee)
+          ? callee.text
+          : ts.isPropertyAccessExpression(callee)
+            ? callee.name.text
+            : null;
+      const first = node.arguments[0];
+      if (first && KEY_WRITERS.includes(name)) check(first);
+      if (first && name === BATCH_WRITER) {
+        if (!ts.isObjectLiteralExpression(first)) {
+          failures.push(`${rel}:${first.getText(source)} (unresolved key)`);
+        } else {
+          for (const property of first.properties) {
+            const key = property.name;
+            if (key && ts.isComputedPropertyName(key)) check(key.expression);
+            else if (key && covered.has(key.text)) continue;
+            else failures.push(`${rel}: ${property.getText(source)}`);
           }
         }
       }

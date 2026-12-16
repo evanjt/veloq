@@ -232,7 +232,7 @@ fn main() {
                 match engine.splice_track_elevation(
                     id,
                     elevation,
-                    veloqrs::persistence::ElevationSeries::Corrected,
+                    veloqrs::persistence::ElevationSeries::Device,
                 ) {
                     Ok(true) => spliced += 1,
                     _ => refused += 1,

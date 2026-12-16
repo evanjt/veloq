@@ -46,11 +46,21 @@ describe('privacy page backup section', () => {
 });
 
 describe('privacy page iCloud Drive item', () => {
-  const wording = [/writes none/, /no escribe ninguna/, /n'en écrit aucune/];
+  const wording = [
+    [/names, sections and settings goes/, /reads them for a restore/],
+    [/ajustes, nombres y secciones/, /las lee para restaurar/],
+    [/réglages, noms et sections/, /les lit pour une restauration/],
+  ];
 
-  it.each([0, 1, 2])('says earlier backups stay readable and none is written, language %i', (i) => {
-    expect(translatedValue(tables[i], 'backup.icloud')).toMatch(wording[i]);
-  });
+  it.each([0, 1, 2])(
+    'says the metadata goes there and earlier backups are read for a restore, language %i',
+    (i) => {
+      const [metadata, readable] = wording[i];
+      const text = translatedValue(tables[i], 'backup.icloud');
+      expect(text).toMatch(metadata);
+      expect(text).toMatch(readable);
+    }
+  );
 });
 
 describe('privacy page backup contents', () => {

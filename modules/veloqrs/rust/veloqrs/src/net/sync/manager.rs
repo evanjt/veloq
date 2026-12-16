@@ -40,7 +40,7 @@ pub(super) fn sync_hold(
 /// While [`sync_hold`] holds it answers held with the time the hold lifts and
 /// sends nothing: every foreground asks for a sync, and each of those would
 /// otherwise start a run whose steps are deferred.
-pub(super) fn start_full_sync(force: bool) -> FfiStartResult {
+pub(crate) fn start_full_sync(force: bool) -> FfiStartResult {
     if let Some(held) = sync_hold(
         &crate::net::governor::GOVERNOR,
         SYNC_SERVICE.deferred_until(),
@@ -223,7 +223,7 @@ impl SyncManager {
     /// Pull Garmin's rides now: a paused pass goes on at once and a stopped
     /// one starts. Returns whether a pass is running afterwards.
     pub(super) fn pull_garmin_now(&self) -> bool {
-        crate::net::garmin::pull::pull_now(crate::persistence::engine_install())
+        crate::net::garmin::pull::pull_now(crate::persistence::engine_install()).is_ok()
     }
 
     /// Retry the Garmin rides the pull gave up on: they are listed and tried
@@ -444,6 +444,16 @@ impl SyncManager {
     /// lifts, and the engine starts the sync itself at that time.
     pub(super) fn sync_now(&self, force: bool) -> Result<FfiStartResult, VeloqError> {
         Ok(start_full_sync(force))
+    }
+
+    /// Start the pull of every source the library has connected. Returns at
+    /// once, naming the sources whose pull started, the phone stores the app is
+    /// to read, and each source that was refused with why. The trigger says
+    /// what asked: a refresh or a newly connected source goes ahead of the
+    /// waits a source paces itself by. The error is a library that is not open
+    /// or cannot be read.
+    pub(super) fn pull_all(&self, trigger: FfiPullTrigger) -> Result<FfiPullAll, VeloqError> {
+        crate::persistence::library::pull::pull_all(crate::persistence::engine_install(), trigger)
     }
 
     /// What a date range holds: nothing, a download still owed, or every

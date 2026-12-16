@@ -266,7 +266,7 @@ export function LibraryStatus({ reads }: { reads: Readonly<SettingsReads> }) {
 /** The athlete's profile, each value with where the page got it and where it is changed. */
 export function Profile({ reads }: { reads: Readonly<SettingsReads> }) {
   const { t } = useTranslation();
-  const rows = profileRows(reads['settings.profile'], reads['settings.get']?.values);
+  const rows = profileRows(reads['settings.profile']);
   const labels = {
     name: t('connectPage.settings.name'),
     units: t('connectPage.settings.units'),
@@ -292,9 +292,7 @@ export function Profile({ reads }: { reads: Readonly<SettingsReads> }) {
               <th scope="row">{labels[row.key]}</th>
               <td>{value}</td>
               <td className="settings-source">
-                {row.source === 'phone'
-                  ? t('connectPage.settings.source.phone')
-                  : t('connectPage.settings.source.intervals')}
+                {row.source ? t(row.source) : null}
                 {row.link ? (
                   <>
                     {' '}

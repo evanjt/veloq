@@ -6,9 +6,9 @@
 //! adding it back is the same row connected again.
 
 use super::{
-    FfiSourceAdd, FfiSourceKind, FfiSourceRun, FfiSourceScheme, add, cursor_delete, cursor_get,
-    cursor_set, get, is_enabled, library_state, list, remove, remove_source, ride_fates,
-    stamp_error, stamp_platform_source, stamp_success,
+    FfiSourceAdd, FfiSourceKind, FfiSourceRun, FfiSourceScheme, PlatformReads, add, cursor_delete,
+    cursor_get, cursor_set, get, is_enabled, library_state, library_state_in, list, remove,
+    remove_source, ride_fates, stamp_error, stamp_platform_source, stamp_success,
 };
 use crate::net::sync::FfiSyncErrorReason;
 use crate::persistence::PersistentEngine;
@@ -183,7 +183,7 @@ fn a_cleared_library_has_no_sources() {
 
 #[test]
 fn an_imported_file_and_a_recorded_ride_connect_their_sources_as_their_holders_are_stored() {
-    use crate::persistence::ride_sources::{FILE, PHONE, record};
+    use crate::persistence::ride_sources::record;
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
     store_ride(db, "i1");
@@ -194,8 +194,16 @@ fn an_imported_file_and_a_recorded_ride_connect_their_sources_as_their_holders_a
         "a key's shape connects nothing without its holder"
     );
 
-    record(db, "src-file-0123456789abcdef", FILE, "", "0123", 100).unwrap();
-    record(db, "local-ab12", PHONE, "", "rec-ab12", 100).unwrap();
+    record(
+        db,
+        "src-file-0123456789abcdef",
+        FfiSourceKind::Files,
+        "",
+        "0123",
+        100,
+    )
+    .unwrap();
+    record(db, "local-ab12", FfiSourceKind::Phone, "", "rec-ab12", 100).unwrap();
 
     assert!(is_enabled(db, FfiSourceKind::Files).unwrap());
     assert!(is_enabled(db, FfiSourceKind::Phone).unwrap());
@@ -207,8 +215,16 @@ fn an_imported_file_and_a_recorded_ride_connect_their_sources_as_their_holders_a
     assert!(!is_enabled(db, FfiSourceKind::Files).unwrap());
     assert!(!is_enabled(db, FfiSourceKind::Phone).unwrap());
 
-    record(db, "src-file-fedcba9876543210", FILE, "", "fedc", 200).unwrap();
-    record(db, "local-cd34", PHONE, "", "rec-cd34", 200).unwrap();
+    record(
+        db,
+        "src-file-fedcba9876543210",
+        FfiSourceKind::Files,
+        "",
+        "fedc",
+        200,
+    )
+    .unwrap();
+    record(db, "local-cd34", FfiSourceKind::Phone, "", "rec-cd34", 200).unwrap();
     for kind in [FfiSourceKind::Files, FfiSourceKind::Phone] {
         let source = get(db, kind).unwrap().unwrap();
         assert!(source.enabled, "a later holder connects {kind:?} again");
@@ -222,15 +238,8 @@ fn a_file_linked_into_a_synced_ride_connects_the_files_source() {
     let db = &engine.db;
     store_ride(db, "i1");
 
-    crate::persistence::ride_sources::record(
-        db,
-        "i1",
-        crate::persistence::ride_sources::FILE,
-        "",
-        "c0ffee",
-        100,
-    )
-    .unwrap();
+    crate::persistence::ride_sources::record(db, "i1", FfiSourceKind::Files, "", "c0ffee", 100)
+        .unwrap();
 
     assert!(is_enabled(db, FfiSourceKind::Files).unwrap());
     assert!(
@@ -293,7 +302,7 @@ fn a_removed_source_keeps_its_wellness_on_the_surfaces_named_by_its_source() {
             ..UpstreamDay::default()
         })
         .collect();
-    write_upstream_days(db, Source::Garmin, &days).unwrap();
+    write_upstream_days(db, Source::GARMIN, &days).unwrap();
     resolve_all(db).unwrap();
 
     remove(db, FfiSourceKind::Garmin, 200).unwrap();
@@ -330,7 +339,7 @@ fn held_intervals_rows_keep_self_report_after_removal_and_enabled_sources_win() 
 
     write_upstream_days(
         db,
-        Source::Garmin,
+        Source::GARMIN,
         &[UpstreamDay {
             date: "2026-06-02".into(),
             hrv: Some(55.0),
@@ -381,6 +390,18 @@ fn an_enabled_apple_health_source_gives_a_library_wellness_without_self_report()
     remove(db, FfiSourceKind::Garmin, 300).unwrap();
     remove(db, FfiSourceKind::AppleHealth, 400).unwrap();
     assert!(!super::wellness_source(db).unwrap().available);
+}
+
+#[test]
+fn an_enabled_health_connect_source_alone_gives_a_library_wellness() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    add(db, FfiSourceKind::HealthConnect, None, None, 100).unwrap();
+
+    let connect = super::wellness_source(db).unwrap();
+    assert!(connect.available);
+    assert_eq!(connect.kind, Some(FfiSourceKind::HealthConnect));
+    assert!(!connect.self_report);
 }
 
 #[test]
@@ -448,7 +469,10 @@ fn a_synced_page_records_the_intervals_source_of_each_ride() {
             }],
         )
         .unwrap();
-    assert!(crate::persistence::ride_sources::holds(&engine.db, "intervals", "", "i77").unwrap());
+    assert!(
+        crate::persistence::ride_sources::holds(&engine.db, FfiSourceKind::Intervals, "", "i77")
+            .unwrap()
+    );
 }
 
 #[test]
@@ -620,11 +644,17 @@ fn entry(kind: FfiSourceKind, enabled: bool) -> super::FfiLibrarySourceEntry {
         scheme: None,
         account_ref: None,
         enabled,
+        state: if enabled {
+            super::FfiSourceState::Connected
+        } else {
+            super::FfiSourceState::Removed
+        },
         added_at: 1.0,
         removed_at: None,
         last_success_at: None,
         last_error: None,
         last_error_reason: None,
+        needs_access: false,
         run: FfiSourceRun::Idle,
     }
 }
@@ -638,7 +668,7 @@ fn a_rejected_garmin_key_is_the_only_failure_the_library_lists() {
     stamp_success(db, FfiSourceKind::Intervals, 200).unwrap();
     stamp_error(db, FfiSourceKind::Garmin, FfiSyncErrorReason::Unauthorized).unwrap();
 
-    let state = library_state(&list(db).unwrap());
+    let state = library_state(&list(db).unwrap(), false);
 
     assert_eq!(state.failed.len(), 1);
     assert_eq!(state.failed[0].kind, FfiSourceKind::Garmin);
@@ -689,7 +719,7 @@ fn a_paused_source_carries_the_resume_time_and_is_not_failed() {
         resumes_at_ms: 5000.0,
     };
 
-    let state = library_state(&[paused, later]);
+    let state = library_state(&[paused, later], false);
 
     assert!(state.failed.is_empty());
     assert!(!state.running);
@@ -702,7 +732,32 @@ fn a_running_source_makes_the_library_run() {
     let mut running = entry(FfiSourceKind::Intervals, true);
     running.run = FfiSourceRun::Running;
 
-    assert!(library_state(&[running, entry(FfiSourceKind::Garmin, true)]).running);
+    assert!(library_state(&[running, entry(FfiSourceKind::Garmin, true)], false).running);
+}
+
+#[test]
+fn a_health_read_makes_the_library_run_until_it_ends_either_way() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    let reads = PlatformReads::new();
+    add(db, FfiSourceKind::HealthConnect, None, None, 100).unwrap();
+    let running = |reads: &PlatformReads| {
+        let mut sources = list(db).unwrap();
+        for source in &mut sources {
+            source.run = reads.run(source.kind);
+        }
+        library_state(&sources, false).running
+    };
+
+    for reason in [None, Some(FfiSyncErrorReason::Internal)] {
+        reads.begin(FfiSourceKind::HealthConnect).unwrap();
+        assert!(running(&reads));
+        reads
+            .finish(db, FfiSourceKind::HealthConnect, reason, 200)
+            .unwrap();
+        assert!(!running(&reads));
+    }
+    assert!(reads.begin(FfiSourceKind::Garmin).is_err());
 }
 
 #[test]
@@ -711,7 +766,7 @@ fn a_disabled_source_with_an_error_is_never_listed() {
     removed.last_error_reason = Some(FfiSyncErrorReason::Unauthorized);
     removed.run = FfiSourceRun::Running;
 
-    let state = library_state(&[removed]);
+    let state = library_state(&[removed], false);
 
     assert!(state.failed.is_empty());
     assert!(!state.running);
@@ -738,7 +793,7 @@ fn holder_of(db: &Connection, activity_id: &str) -> (String, Option<i64>, bool) 
 /// A library with an intervals.icu account `a1` holding `i1` with a track, and
 /// an imported file's ride.
 fn library_with_first_account() -> PersistentEngine {
-    use crate::persistence::ride_sources::{FILE, INTERVALS, record};
+    use crate::persistence::ride_sources::record;
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
     connect_intervals(db, "a1", 100);
@@ -749,8 +804,16 @@ fn library_with_first_account() -> PersistentEngine {
         [],
     )
     .unwrap();
-    record(db, "i1", INTERVALS, "a1", "i1", 100).unwrap();
-    record(db, "src-file-0123456789abcdef", FILE, "", "0123", 100).unwrap();
+    record(db, "i1", FfiSourceKind::Intervals, "a1", "i1", 100).unwrap();
+    record(
+        db,
+        "src-file-0123456789abcdef",
+        FfiSourceKind::Files,
+        "",
+        "0123",
+        100,
+    )
+    .unwrap();
     engine
 }
 
@@ -837,11 +900,11 @@ fn the_new_account_starts_without_the_old_accounts_checkpoints() {
 
 #[test]
 fn going_back_to_the_first_account_departs_the_second_and_a_sync_holds_the_ride_again() {
-    use crate::persistence::ride_sources::{INTERVALS, record};
+    use crate::persistence::ride_sources::record;
     let engine = library_with_first_account();
     let db = &engine.db;
     connect_intervals(db, "a2", 200);
-    record(db, "i2", INTERVALS, "a2", "i2", 250).unwrap();
+    record(db, "i2", FfiSourceKind::Intervals, "a2", "i2", 250).unwrap();
 
     assert_eq!(
         connect_intervals(db, "a1", 300),
@@ -853,7 +916,7 @@ fn going_back_to_the_first_account_departs_the_second_and_a_sync_holds_the_ride_
 
     assert_eq!(holder_of(db, "i2"), ("a2".to_string(), Some(300), false));
     assert_eq!(holder_of(db, "i1"), ("a1".to_string(), Some(200), false));
-    record(db, "i1", INTERVALS, "a1", "i1", 400).unwrap();
+    record(db, "i1", FfiSourceKind::Intervals, "a1", "i1", 400).unwrap();
     assert_eq!(holder_of(db, "i1"), ("a1".to_string(), None, true));
 }
 
@@ -892,12 +955,12 @@ fn a_blank_account_keeps_the_rows_account_and_departs_nothing() {
 
 #[test]
 fn a_row_with_no_account_takes_the_first_account_without_a_departure() {
-    use crate::persistence::ride_sources::{INTERVALS, record};
+    use crate::persistence::ride_sources::record;
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
     add(db, FfiSourceKind::Intervals, None, None, 100).unwrap();
     store_ride(db, "i1");
-    record(db, "i1", INTERVALS, "", "i1", 100).unwrap();
+    record(db, "i1", FfiSourceKind::Intervals, "", "i1", 100).unwrap();
 
     assert_eq!(connect_intervals(db, "a1", 200), FfiSourceAdd::Updated);
 
@@ -986,7 +1049,7 @@ fn a_platform_stamp_for_a_source_the_library_lacks_writes_nothing() {
 /// Three rides on intervals.icu, one of them also held by a file, and one ride
 /// held by a file alone.
 fn library_with_shared_and_file_only_rides() -> PersistentEngine {
-    use crate::persistence::ride_sources::{FILE, INTERVALS, record};
+    use crate::persistence::ride_sources::record;
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
     connect_intervals(db, "a1", 100);
@@ -995,10 +1058,10 @@ fn library_with_shared_and_file_only_rides() -> PersistentEngine {
         store_ride(db, id);
     }
     for id in ["i1", "i2", "i3"] {
-        record(db, id, INTERVALS, "a1", id, 100).unwrap();
+        record(db, id, FfiSourceKind::Intervals, "a1", id, 100).unwrap();
     }
-    record(db, "i1", FILE, "", "h1", 100).unwrap();
-    record(db, "f1", FILE, "", "h2", 100).unwrap();
+    record(db, "i1", FfiSourceKind::Files, "", "h1", 100).unwrap();
+    record(db, "f1", FfiSourceKind::Files, "", "h2", 100).unwrap();
     engine
 }
 
@@ -1078,7 +1141,7 @@ fn a_ride_uploaded_from_a_dropped_original_keeps_its_data_after_removal_and_a_de
 
 #[test]
 fn ride_fates_count_the_rides_a_connected_source_sends_again_and_the_rest() {
-    use crate::persistence::ride_sources::{FILE, INTERVALS, depart, record};
+    use crate::persistence::ride_sources::{depart, record};
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
     connect_intervals(db, "a1", 100);
@@ -1086,11 +1149,11 @@ fn ride_fates_count_the_rides_a_connected_source_sends_again_and_the_rest() {
     for id in ["i1", "i2", "gone", "f1"] {
         store_ride(db, id);
     }
-    record(db, "i1", INTERVALS, "a1", "i1", 100).unwrap();
-    record(db, "i2", INTERVALS, "a1", "i2", 100).unwrap();
-    record(db, "gone", INTERVALS, "a1", "g1", 100).unwrap();
-    depart(db, INTERVALS, "a1", "g1", 150).unwrap();
-    record(db, "f1", FILE, "", "h1", 100).unwrap();
+    record(db, "i1", FfiSourceKind::Intervals, "a1", "i1", 100).unwrap();
+    record(db, "i2", FfiSourceKind::Intervals, "a1", "i2", 100).unwrap();
+    record(db, "gone", FfiSourceKind::Intervals, "a1", "g1", 100).unwrap();
+    depart(db, FfiSourceKind::Intervals, "a1", "g1", 150).unwrap();
+    record(db, "f1", FfiSourceKind::Files, "", "h1", 100).unwrap();
 
     let fates = ride_fates(db).unwrap();
 
@@ -1108,15 +1171,177 @@ fn ride_fates_of_an_empty_library_are_zero() {
 
 #[test]
 fn a_ride_held_by_a_removed_intervals_source_is_deleted_for_good() {
-    use crate::persistence::ride_sources::{INTERVALS, record};
+    use crate::persistence::ride_sources::record;
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;
     connect_intervals(db, "a1", 100);
     store_ride(db, "i1");
-    record(db, "i1", INTERVALS, "a1", "i1", 100).unwrap();
+    record(db, "i1", FfiSourceKind::Intervals, "a1", "i1", 100).unwrap();
     remove_source(db, FfiSourceKind::Intervals, 200).unwrap();
 
     let fates = ride_fates(db).unwrap();
 
     assert_eq!((fates.returning, fates.for_good), (0, 1));
+}
+
+fn placed(kind: FfiSourceKind, enabled: bool) -> super::PlacedSource<'static> {
+    super::PlacedSource {
+        kind,
+        scheme: None,
+        account_ref: None,
+        enabled,
+        added_at: 50,
+        removed_at: None,
+    }
+}
+
+fn needs_access(db: &Connection, kind: FfiSourceKind) -> bool {
+    get(db, kind).unwrap().expect("a row").needs_access
+}
+
+/// Scenario: a backup restored onto a new phone carries a connected health
+/// source, whose permission the phone's own store never carried.
+/// Expected behaviour: each placed health source reads as needing access on
+/// this phone, a source with no phone permission does not, and a row the
+/// library already held keeps its state.
+#[test]
+fn a_placed_health_source_needs_access_on_this_phone() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    for kind in [FfiSourceKind::AppleHealth, FfiSourceKind::HealthConnect] {
+        super::place(db, &placed(kind, true)).unwrap();
+        assert!(needs_access(db, kind), "{}", kind.as_str());
+    }
+    super::place(db, &placed(FfiSourceKind::Garmin, true)).unwrap();
+    assert!(!needs_access(db, FfiSourceKind::Garmin));
+
+    add(db, FfiSourceKind::Phone, None, None, 10).unwrap();
+    super::place(db, &placed(FfiSourceKind::Phone, true)).unwrap();
+    assert!(!needs_access(db, FfiSourceKind::Phone));
+}
+
+#[test]
+fn a_removed_health_source_placed_by_a_restore_needs_no_access() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    super::place(&engine.db, &placed(FfiSourceKind::AppleHealth, false)).unwrap();
+    assert!(!needs_access(&engine.db, FfiSourceKind::AppleHealth));
+}
+
+#[test]
+fn a_health_source_connected_here_before_the_restore_keeps_its_access() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    add(db, FfiSourceKind::HealthConnect, None, None, 10).unwrap();
+    super::place(db, &placed(FfiSourceKind::HealthConnect, true)).unwrap();
+    assert!(!needs_access(db, FfiSourceKind::HealthConnect));
+}
+
+/// Expected behaviour: granting access runs the connect path, which adds the
+/// source again, and that clears the state; removing the source clears it too.
+#[test]
+fn connecting_or_removing_a_health_source_clears_the_need_for_access() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    for kind in [FfiSourceKind::AppleHealth, FfiSourceKind::HealthConnect] {
+        super::place(db, &placed(kind, true)).unwrap();
+        add(db, kind, None, None, 200).unwrap();
+        assert!(!needs_access(db, kind), "granted {}", kind.as_str());
+
+        super::place(db, &placed(kind, true)).unwrap();
+        assert!(
+            !needs_access(db, kind),
+            "a row already here is not placed again"
+        );
+    }
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    super::place(db, &placed(FfiSourceKind::AppleHealth, true)).unwrap();
+    remove(db, FfiSourceKind::AppleHealth, 300).unwrap();
+    assert!(!needs_access(db, FfiSourceKind::AppleHealth));
+}
+
+fn state_in(db: &Connection) -> super::FfiLibraryState {
+    library_state_in(db, &list(db).unwrap()).unwrap()
+}
+
+#[test]
+fn a_library_with_only_a_garmin_success_answers_that_time_and_is_settled() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    add(db, FfiSourceKind::Garmin, None, Some("g1"), 100).unwrap();
+    assert!(!state_in(db).settled);
+    assert_eq!(state_in(db).last_success_at, None);
+
+    stamp_success(db, FfiSourceKind::Garmin, 500).unwrap();
+
+    let state = state_in(db);
+    assert_eq!(state.last_success_at, Some(500.0));
+    assert!(state.settled);
+}
+
+#[test]
+fn two_connected_sources_answer_the_newer_success() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    add(db, FfiSourceKind::Intervals, None, Some("i1"), 100).unwrap();
+    add(db, FfiSourceKind::Garmin, None, Some("g1"), 100).unwrap();
+    stamp_success(db, FfiSourceKind::Intervals, 900).unwrap();
+    stamp_success(db, FfiSourceKind::Garmin, 500).unwrap();
+
+    assert_eq!(state_in(db).last_success_at, Some(900.0));
+}
+
+#[test]
+fn a_removed_sources_success_is_not_counted() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    add(db, FfiSourceKind::Intervals, None, Some("i1"), 100).unwrap();
+    add(db, FfiSourceKind::Garmin, None, Some("g1"), 100).unwrap();
+    stamp_success(db, FfiSourceKind::Intervals, 900).unwrap();
+    stamp_success(db, FfiSourceKind::Garmin, 500).unwrap();
+    remove(db, FfiSourceKind::Intervals, 1000).unwrap();
+
+    assert_eq!(state_in(db).last_success_at, Some(500.0));
+}
+
+#[test]
+fn files_alone_are_settled_once_the_library_holds_a_ride() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    add(db, FfiSourceKind::Files, None, None, 100).unwrap();
+    assert!(!state_in(db).settled);
+
+    store_ride(db, "a1");
+
+    let state = state_in(db);
+    assert!(state.settled);
+    assert_eq!(state.last_success_at, None);
+}
+
+#[test]
+fn a_ride_does_not_settle_a_library_whose_read_source_has_not_answered() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    add(db, FfiSourceKind::Files, None, None, 100).unwrap();
+    add(db, FfiSourceKind::Garmin, None, Some("g1"), 100).unwrap();
+    store_ride(db, "a1");
+
+    assert!(!state_in(db).settled);
+}
+
+#[test]
+fn an_intervals_row_with_no_success_takes_the_older_stamps_time() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    add(db, FfiSourceKind::Intervals, None, Some("i1"), 100).unwrap();
+    db.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, '2026-03-04T22:05:00Z')",
+        [crate::persistence::settings_keys::SYNC_LAST_SUCCESS_AT],
+    )
+    .unwrap();
+
+    let state = state_in(db);
+
+    assert_eq!(state.last_success_at, Some(1_772_661_900.0));
+    assert!(state.settled);
 }

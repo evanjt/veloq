@@ -526,6 +526,7 @@ let mockBlocks: { id: string; shown: boolean; anchor: boolean }[] = [];
 
 const mockEngine = {
   subscribe: () => () => {},
+  getLibrarySources: () => [],
   getRouteDetailData: jest.fn(() => ({
     group: {
       groupId: 'grp-heath',
@@ -660,6 +661,7 @@ function mockPerformanceRead(curves: typeof CURVES | undefined, curvesPending: b
 
 const mockEngineRouteDetailDeltaPlot = {
   subscribe: () => () => {},
+  getLibrarySources: () => [],
   getRouteDetailData: jest.fn(() => ({
     group: {
       groupId: 'grp-quarry',
@@ -741,6 +743,7 @@ const stats = (time: number) => ({
 
 const mockEngineRouteDetailForwardColour = {
   subscribe: () => () => {},
+  getLibrarySources: () => [],
   getRouteDetailData: jest.fn(() => ({
     group: {
       groupId: 'grp-ridge',

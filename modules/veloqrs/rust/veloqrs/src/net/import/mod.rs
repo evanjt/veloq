@@ -53,9 +53,6 @@ use veloq_import::walk::{self, Entry, WalkError};
 pub use crate::persistence::import_runs::{Class, ClassCounts, Origin};
 pub use scan::Scan;
 
-/// What the originals table calls a ride that came from a file.
-const ORIGIN: &str = "file";
-
 /// Entries after which the batch is written before the walk goes on.
 const FILES_PER_BATCH: usize = 100;
 
@@ -271,7 +268,7 @@ pub fn halt_of_run(run_id: i64) -> Option<Halt> {
 /// One importer at a time, and none while another bulk writer runs: they all
 /// write rows and settle the library's curves.
 fn claim() -> Option<crate::net::writer::Claim> {
-    crate::net::writer::claim(crate::net::writer::Holder::Import).ok()
+    crate::net::writer::claim(crate::net::writer::FfiWriterHolder::Import).ok()
 }
 
 /// Start importing the collection at `path`, handed over through `origin`,
@@ -1098,14 +1095,14 @@ fn store_decoded(
         prepared,
     } = decoded;
     let mut ambiguous = false;
-    let file = crate::persistence::ride_sources::FILE;
+    let file = crate::persistence::SourceKind::Files;
     let stored = match place_file(e, &prepared, file, &digest, &[]) {
         Placed::Held(row) | Placed::Declared(row) | Placed::Same(row) => {
-            link_to_row(e, &row, ORIGIN, &bytes, &prepared, (file, digest.as_str()))
+            link_to_row(e, &row, file, &bytes, &prepared, (file, digest.as_str()))
         }
         Placed::New { rivals } => {
             ambiguous = !rivals.is_empty();
-            settle(e, &key, Kept::Table { source: ORIGIN }, &bytes, prepared)
+            settle(e, &key, Kept::Table { source: file }, &bytes, prepared)
         }
     };
     match stored {

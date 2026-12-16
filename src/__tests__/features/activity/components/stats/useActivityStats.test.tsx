@@ -609,8 +609,11 @@ const rideUseActivityStats = activityRecord({
   avgHr: 140,
 });
 
-function statsUseActivityStats(activity = rideUseActivityStats, intervalsId?: string | null) {
-  const { result } = renderHook(() => useActivityStats({ activity, isMetric: true, intervalsId }));
+function statsUseActivityStats(
+  activity = rideUseActivityStats,
+  origins?: { figuresComputedHere: boolean; serverFigures: boolean }
+) {
+  const { result } = renderHook(() => useActivityStats({ activity, isMetric: true, origins }));
   return result.current.stats;
 }
 
@@ -2072,17 +2075,13 @@ describe('useActivityStats', () => {
       });
 
       /**
-       * Scenario: a ride read from a Garmin file has its load, intensity and zones
-       * worked out by Veloq, and has no strain, heart rate recovery or weather,
-       * which only intervals.icu supplies.
+       * Scenario: a library holds rides from several sources, so who worked a ride's figures out
+       * is a fact of the ride, not of the sign-in.
        *
-       * Expected behaviour: on a Garmin source the training load card says Veloq
-       * worked it out, and strain, heart rate recovery and weather each name
-       * intervals.icu as the missing source. On an intervals.icu source the stats
-       * carry neither the line nor the causes.
+       * Expected behaviour: the training load card says Veloq worked it out for a ride whose
+       * figures it scored and not for one intervals.icu served.
        */
-
-      describe('the stats of a ride on a Garmin source', () => {
+      describe('the worked-out-here label follows the ride', () => {
         beforeAll(async () => {
           await initialiseI18n('en-GB');
         });
@@ -2091,69 +2090,48 @@ describe('useActivityStats', () => {
           act(() => useAuthStore.setState({ authMethod: null }));
         });
 
-        it('says Veloq worked out the training load', () => {
-          act(() => useAuthStore.setState({ authMethod: 'garmin' }));
-          const card = statsUseActivityStats().find(
-            (s) => s.title === i18n.t('metrics.trainingLoad')
-          );
+        const loadCard = (computed: boolean) =>
+          statsUseActivityStats(rideUseActivityStats, {
+            figuresComputedHere: computed,
+            serverFigures: !computed,
+          }).find((s) => s.title === i18n.t('metrics.trainingLoad'));
 
-          expect(card?.provenance).toBe(i18n.t('activity.provenance.veloqNumbers'));
-        });
-
-        it('names intervals.icu as the cause for strain, heart rate recovery and weather', () => {
-          act(() => useAuthStore.setState({ authMethod: 'garmin' }));
-          const found = statsUseActivityStats(rideUseActivityStats, null);
-          const load = found.find((s) => s.title === i18n.t('metrics.trainingLoad'));
-          const heart = found.find((s) => s.title === i18n.t('activity.heartRate'));
-          const conditions = found.find((s) => s.title === i18n.t('activity.stats.conditions'));
-
-          expect(figureRows(load)).toContainEqual({
-            label: i18n.t('activity.stats.strain'),
-            value: needs(),
-          });
-          expect(heart?.details).toContainEqual({
-            label: i18n.t('activity.stats.hrRecovery'),
-            value: needs(),
-          });
-          expect(conditions?.details).toContainEqual({
-            label: i18n.t('activity.stats.conditions'),
-            value: needs(),
-          });
-        });
-
-        it('keeps the figures it has, in place of the cause', () => {
-          act(() => useAuthStore.setState({ authMethod: 'garmin' }));
-          const found = statsUseActivityStats(
-            activityRecord({
-              ...rideUseActivityStats,
-              strainScore: 12,
-              hrRecovery: 30,
-              weatherTemp: 18,
-              hasWeather: true,
-            }),
-            'i900'
-          );
-
-          expect(JSON.stringify(found)).not.toContain(needs());
-        });
-
-        it('shows neither the line nor the causes on an intervals.icu source', () => {
+        it('labels a scored ride in an intervals.icu session and not a served one', () => {
           act(() => useAuthStore.setState({ authMethod: 'oauth' }));
-          const found = statsUseActivityStats(rideUseActivityStats, 'i900');
 
-          expect(JSON.stringify(found)).not.toContain(needs());
-          expect(found.some((s) => s.provenance != null)).toBe(false);
+          expect(loadCard(true)?.provenance).toBe(i18n.t('activity.provenance.veloqNumbers'));
+          expect(loadCard(false)?.provenance).toBeUndefined();
+        });
+
+        it("names Veloq in a scored ride's load explanation and intervals.icu in a served one's", () => {
+          expect(loadCard(true)?.explanation).toBe(
+            i18n.t('activity.explanations.trainingLoadVeloq')
+          );
+          expect(loadCard(false)?.explanation).toBe(i18n.t('activity.explanations.trainingLoad'));
+        });
+
+        it('does not name Garmin on a file ride Veloq scored', () => {
+          act(() => useAuthStore.setState({ authMethod: 'files' }));
+          const card = loadCard(true);
+
+          expect(`${card?.provenance} ${card?.explanation}`).not.toContain('Garmin');
+        });
+
+        it('does not label a served ride in a Garmin session', () => {
+          act(() => useAuthStore.setState({ authMethod: 'garmin' }));
+
+          expect(loadCard(false)?.provenance).toBeUndefined();
         });
       });
 
       /**
-       * Scenario: strain, heart rate recovery and weather come only from intervals.icu. Whether
-       * a ride is named as missing them depends on the ride: a ride with an intervals.icu page
-       * is not, and a ride without one is, whichever source the athlete is signed in with.
+       * Scenario: strain, heart rate recovery and weather come only from intervals.icu, so a
+       * ride it has served no body for is named as missing them, whichever source the athlete
+       * is signed in with.
        *
-       * Expected behaviour: a ride with no page names the missing figures on a files, Garmin or
-       * intervals.icu source alike. A ride with a page shows nothing for a figure it lacks, and
-       * no reason is named until the detail read has said whether the ride has a page.
+       * Expected behaviour: a ride with no server figures names the missing figures, a ride with
+       * them shows nothing for a figure it lacks, and no reason is named until the detail read
+       * has said which it is.
        */
       describe('the missing-figure reason is decided by the ride, not the source', () => {
         beforeAll(async () => {
@@ -2164,59 +2142,56 @@ describe('useActivityStats', () => {
           act(() => useAuthStore.setState({ authMethod: null }));
         });
 
-        it('names intervals.icu for strain on a files ride with no page', () => {
-          act(() => useAuthStore.setState({ authMethod: 'files' }));
-          const load = statsUseActivityStats(rideUseActivityStats, null).find(
-            (s) => s.title === i18n.t('metrics.trainingLoad')
+        const unserved = { figuresComputedHere: true, serverFigures: false };
+        const served = { figuresComputedHere: false, serverFigures: true };
+
+        it.each(['files', 'garmin', 'oauth'] as const)(
+          'names intervals.icu for strain, recovery and weather in a %s session',
+          (authMethod) => {
+            act(() => useAuthStore.setState({ authMethod }));
+            const found = statsUseActivityStats(rideUseActivityStats, unserved);
+            const load = found.find((s) => s.title === i18n.t('metrics.trainingLoad'));
+            const heart = found.find((s) => s.title === i18n.t('activity.heartRate'));
+            const conditions = found.find((s) => s.title === i18n.t('activity.stats.conditions'));
+
+            expect(figureRows(load)).toContainEqual({
+              label: i18n.t('activity.stats.strain'),
+              value: needs(),
+            });
+            expect(heart?.details).toContainEqual({
+              label: i18n.t('activity.stats.hrRecovery'),
+              value: needs(),
+            });
+            expect(conditions?.details).toContainEqual({
+              label: i18n.t('activity.stats.conditions'),
+              value: needs(),
+            });
+          }
+        );
+
+        it('keeps the figures it has, in place of the cause', () => {
+          const found = statsUseActivityStats(
+            activityRecord({
+              ...rideUseActivityStats,
+              strainScore: 12,
+              hrRecovery: 30,
+              weatherTemp: 18,
+              hasWeather: true,
+            }),
+            unserved
           );
-
-          expect(figureRows(load)).toContainEqual({
-            label: i18n.t('activity.stats.strain'),
-            value: needs(),
-          });
-        });
-
-        it('names intervals.icu for conditions on a files ride with no page', () => {
-          act(() => useAuthStore.setState({ authMethod: 'files' }));
-          const conditions = statsUseActivityStats(rideUseActivityStats, null).find(
-            (s) => s.title === i18n.t('activity.stats.conditions')
-          );
-
-          expect(conditions?.value).toBe(needs());
-        });
-
-        it('shows no heart rate recovery reason for a files ride with a page', () => {
-          act(() => useAuthStore.setState({ authMethod: 'files' }));
-          const found = statsUseActivityStats(rideUseActivityStats, 'i900');
 
           expect(JSON.stringify(found)).not.toContain(needs());
         });
 
-        it('shows no heart rate recovery reason for a Garmin ride with a page', () => {
-          act(() => useAuthStore.setState({ authMethod: 'garmin' }));
-          const heart = statsUseActivityStats(rideUseActivityStats, 'i900').find(
-            (s) => s.title === i18n.t('activity.heartRate')
-          );
-
-          expect(heart?.details).not.toContainEqual(
-            expect.objectContaining({ label: i18n.t('activity.stats.hrRecovery') })
-          );
-        });
-
-        it('names the reason, not a drop, for heart rate recovery a files ride lacks', () => {
+        it('names no reason for a ride intervals.icu has served', () => {
           act(() => useAuthStore.setState({ authMethod: 'files' }));
-          const heart = statsUseActivityStats(
-            activityRecord({ ...rideUseActivityStats, avgHr: 140, hrRecovery: undefined }),
-            null
-          ).find((s) => s.title === i18n.t('activity.heartRate'));
+          const found = statsUseActivityStats(rideUseActivityStats, served);
 
-          expect(heart?.details).toContainEqual({
-            label: i18n.t('activity.stats.hrRecovery'),
-            value: needs(),
-          });
+          expect(JSON.stringify(found)).not.toContain(needs());
         });
 
-        it('names no reason before the detail read says whether the ride has a page', () => {
+        it('names no reason before the detail read answers', () => {
           act(() => useAuthStore.setState({ authMethod: 'files' }));
           const found = statsUseActivityStats(rideUseActivityStats);
 

@@ -3,18 +3,18 @@ import { useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { navigateTo } from '@/shared/app/navigation';
-import { useCanUpload } from '@/shared/app/source/useSource';
+import { useCanWriteBack } from '@/shared/app/source/writeBack';
 import { InlineNotice } from '@/shared/ui/InlineNotice';
 import { getUnuploadedCount } from '@/features/recording/lib/storage/recordingLibrary';
 
 /**
  * Home banner shown while locally saved recordings are not yet on intervals.icu.
- * A source that cannot upload leaves every recording local, so the banner would
- * never clear and is not drawn.
+ * A library that cannot write back leaves every recording local, so the banner
+ * would never clear and is not drawn.
  */
 function PendingUploadsCardInner() {
   const { t } = useTranslation();
-  const canUpload = useCanUpload();
+  const canUpload = useCanWriteBack();
   const [count, setCount] = useState(0);
 
   useFocusEffect(

@@ -11,14 +11,17 @@ import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { spacing } from '@/theme';
-import { ChartKey, type ChartKeyEntry } from '@/shared/charts';
+import { ChartKey, useChartColors, type ChartKeyEntry } from '@/shared/charts';
 import { directionColour } from '@/features/routes/lib/directionColour';
 import type { ChartDirection } from '@/features/routes/lib/scatterData';
 
 interface ScatterLegendProps {
   isDark: boolean;
-  /** The direction the plot shows, whose colour its dots and trend are drawn in. */
-  direction: ChartDirection;
+  /**
+   * The direction the plot shows, whose colour its dots and trend are drawn in, or `both`,
+   * where each dot takes its own direction's colour and the rest a neutral ink.
+   */
+  direction: ChartDirection | 'both';
   showRecord: boolean;
   showThisActivity: boolean;
   showOutsideBand?: boolean;
@@ -43,10 +46,21 @@ export function ScatterLegend({
   slowCount = 0,
   trailing,
 }: ScatterLegendProps) {
-  const colour = directionColour(direction, isDark);
+  const chartColors = useChartColors();
+  const colour = direction === 'both' ? chartColors.ink : directionColour(direction, isDark);
   const { t } = useTranslation();
 
   const entries: ChartKeyEntry[] = [];
+  if (direction === 'both') {
+    for (const each of ['forward', 'reverse'] as const) {
+      entries.push({
+        kind: 'swatch',
+        color: directionColour(each, isDark),
+        label: t(each === 'forward' ? 'sections.forward' : 'sections.reverse'),
+        testID: `scatter-legend-${each}`,
+      });
+    }
+  }
   if (showTrend) {
     entries.push({
       kind: 'swatch',
@@ -60,7 +74,10 @@ export function ScatterLegend({
     entries.push({
       kind: 'mark',
       mark: 'record',
-      label: t('sections.legendRecord'),
+      // A record stays each direction's own, on the adjusted plot too.
+      label: t(
+        direction === 'both' ? 'sections.legendRecordPerDirection' : 'sections.legendRecord'
+      ),
       testID: 'scatter-legend-record',
     });
   }

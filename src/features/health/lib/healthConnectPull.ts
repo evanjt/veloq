@@ -3,19 +3,25 @@ import { FfiSourceKind, settings } from 'veloqrs';
 
 import { HEALTH_CONNECT_AVAILABLE } from './healthConnectAvailable';
 import { readHealthConnect } from './healthConnectRead';
-import { stampHealthSource } from './healthSourceStamp';
+import {
+  HealthPermissionWithdrawn,
+  reportHealthReadStarted,
+  stampHealthSource,
+} from './healthSourceStamp';
 
-let running: Promise<void> | null = null;
+/** True when the read left no route it could not ask for. */
+let running: Promise<boolean> | null = null;
+let runningAsks = false;
 
-/** Whether the library holds a connected Health Connect source row. */
-function healthConnectEnabled(): boolean {
+/** The library's connected Health Connect source row, or none. */
+function healthConnectSource() {
   try {
-    return (settings.getLibrarySources() ?? []).some(
+    return (settings.getLibrarySources() ?? []).find(
       (source) => source.kind === FfiSourceKind.HealthConnect && source.enabled
     );
   } catch {
     // empty-on-error: an engine that cannot answer holds no source to read.
-    return false;
+    return undefined;
   }
 }
 
@@ -25,20 +31,41 @@ function healthConnectEnabled(): boolean {
  * otherwise. A read still running answers the next ask, so a pull during the
  * open read adds no second one, and a failed read is left for the next open or
  * pull. A read that ran stamps the source's row with a success or a reason; one
- * skipped stamps nothing.
+ * skipped stamps nothing, except a row a restore placed that the athlete has not
+ * yet allowed on this phone, which is stamped with the withdrawn permission.
+ *
+ * `askForRoutes` is set by a read the athlete started, which may show the
+ * platform's route dialog. Asked for while a read that could not ask runs, it
+ * reads again once that one ends, unless that one left no route to ask for.
  */
-export function pullHealthConnect(): Promise<void> {
-  if (Platform.OS !== 'android' || !HEALTH_CONNECT_AVAILABLE || !healthConnectEnabled()) {
+export function pullHealthConnect({ askForRoutes = false } = {}): Promise<void> {
+  if (Platform.OS !== 'android' || !HEALTH_CONNECT_AVAILABLE) return Promise.resolve();
+  const source = healthConnectSource();
+  if (!source) return Promise.resolve();
+  if (source.needsAccess) {
+    stampHealthSource(FfiSourceKind.HealthConnect, { error: new HealthPermissionWithdrawn() });
     return Promise.resolve();
   }
-  if (running) return running;
-  const read = readHealthConnect()
-    .then(() => stampHealthSource(FfiSourceKind.HealthConnect))
+  if (running) {
+    const current = running;
+    if (!askForRoutes || runningAsks) return current.then(() => undefined);
+    return current.then((settled) => (settled ? undefined : pullHealthConnect({ askForRoutes })));
+  }
+  runningAsks = askForRoutes;
+  reportHealthReadStarted(FfiSourceKind.HealthConnect);
+  const read = readHealthConnect({ askForRoutes })
+    .then((withheld) => {
+      stampHealthSource(FfiSourceKind.HealthConnect);
+      return withheld === false;
+    })
     // empty-on-error: a failed read is stamped and left for the next open or pull
-    .catch((error: unknown) => stampHealthSource(FfiSourceKind.HealthConnect, { error }))
+    .catch((error: unknown) => {
+      stampHealthSource(FfiSourceKind.HealthConnect, { error });
+      return false;
+    })
     .finally(() => {
       if (running === read) running = null;
     });
   running = read;
-  return read;
+  return read.then(() => undefined);
 }

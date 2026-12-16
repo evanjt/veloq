@@ -911,13 +911,21 @@ mod uploaded_recording_tests {
 
         any.assert_calls(0);
         crate::persistence::with_persistent_engine(|engine| {
-            let reasons: Vec<String> = engine
+            // A recorded ride may still arrive with the files after the record,
+            // so it is given up once a detect has settled.
+            engine.settle_record_restore().unwrap();
+            let waiting: Vec<(String, String)> = engine
                 .unplaced_records()
                 .unwrap()
                 .into_iter()
-                .map(|record| record.reason)
+                .map(|record| (record.kind, record.reason))
                 .collect();
-            assert_eq!(reasons, ["activity_unavailable", "activity_unavailable"]);
+            // The recording's pinned section travels with its pin.
+            assert_eq!(
+                waiting,
+                ["sections", "section_pins", "section_pins"]
+                    .map(|kind| (kind.to_string(), "activity_unavailable".to_string()))
+            );
         })
         .unwrap();
         crate::net::sync::clear_test_credentials();

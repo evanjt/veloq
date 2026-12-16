@@ -278,6 +278,8 @@ impl PersistentEngine {
                         params![date, raw, kept],
                     )?;
                     super::super::body_check::stamp(&self.db, kept)?;
+                    super::bodies_sync::stamp_served(&self.db, kept)?;
+                    crate::persistence::fitness::ride_metrics::take_served_figures(&self.db, kept)?;
                     let metrics = metrics_from_body(raw, date, kept)?;
                     self.write_activity_metrics(&[&metrics], true)?;
                     Some(metrics)
@@ -343,7 +345,7 @@ impl PersistentEngine {
             return out;
         };
         let params = rusqlite::params_from_iter(
-            std::iter::once(super::super::ride_sources::INTERVALS)
+            std::iter::once(crate::persistence::SourceKind::Intervals.as_str())
                 .chain(activity_ids.iter().map(String::as_str)),
         );
         if let Ok(rows) = stmt.query_map(params, |row| {
@@ -452,7 +454,7 @@ impl PersistentEngine {
         );
         let mut stmt = self.db.prepare(&sql)?;
         let params = rusqlite::params_from_iter(
-            std::iter::once(super::super::ride_sources::INTERVALS)
+            std::iter::once(crate::persistence::SourceKind::Intervals.as_str())
                 .chain(intervals_ids.iter().map(String::as_str)),
         );
         let rows = stmt.query_map(params, |row| {

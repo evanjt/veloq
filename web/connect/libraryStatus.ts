@@ -4,7 +4,7 @@
 
 import type { ParseKeys } from 'i18next';
 
-import type { FfiLibraryRow, FfiLibrarySource, FfiSyncErrorReason } from './schema';
+import type { FfiLibraryRow, FfiSourceKind, FfiSyncErrorReason } from './schema';
 
 /** The Activities list narrowed to the whole of one calendar year. */
 export const yearHref = (year: number): string => {
@@ -16,7 +16,7 @@ export const yearHref = (year: number): string => {
 export const libraryCell = (
   rows: readonly FfiLibraryRow[],
   year: number,
-  source: FfiLibrarySource
+  source: FfiSourceKind
 ): FfiLibraryRow | undefined => rows.find((row) => row.year === year && row.source === source);
 
 const REASONS: Readonly<Record<FfiSyncErrorReason, ParseKeys>> = {

@@ -2,7 +2,8 @@
  * Scenario: a linked browser changes something while Veloq is open on the phone.
  *
  * Expected behaviour: the connected banner names the newest change in place of
- * the count, then returns to the count. Nothing is named while no browser is
+ * the status, then returns to it. With one client connected the status names it,
+ * with several it counts them. Nothing is named while no device is
  * connected, and a write with no row to name leaves the count showing.
  */
 
@@ -63,6 +64,12 @@ const RENAME = {
 const SHOWN_MS = 4_000;
 
 const count = (n: number) => `remoteLink.connected:${JSON.stringify({ count: n })}`;
+const named = (name: string) => `remoteLink.connectedNamed:${JSON.stringify({ name })}`;
+const up = (...clients: [string, string][]) =>
+  useRemoteLinkStatus.setState({
+    connected: clients.length,
+    clients: clients.map(([name, kind]) => ({ name, kind })),
+  });
 const wrote = (browser: string, summary: string) =>
   `remoteLink.wrote:${JSON.stringify({ browser, summary })}`;
 
@@ -72,7 +79,7 @@ beforeEach(() => {
   listeners.clear();
   mockRemote.listLinkedDevices.mockReturnValue([LAPTOP]);
   mockRemote.recentWrites.mockReturnValue([RENAME]);
-  useRemoteLinkStatus.setState({ connected: 1, linked: 1, rooms: 0 });
+  useRemoteLinkStatus.setState({ connected: 1, clients: [], linked: 1, rooms: 0 });
 });
 
 afterEach(() => {
@@ -81,6 +88,24 @@ afterEach(() => {
 });
 
 describe('remote link banner', () => {
+  it.each([
+    ['computer', 'Orchard script'],
+    ['browser', 'Firefox on Linux'],
+  ])('names the one connected %s', async (kind, name) => {
+    up([name, kind]);
+    const tree = await render(<RemoteLinkBanner />);
+
+    expect(tree.getByText(named(name))).toBeTruthy();
+    expect(tree.queryByText(count(1))).toBeNull();
+  });
+
+  it('counts the devices when several are connected', async () => {
+    up(['Orchard script', 'computer'], ['Firefox on Linux', 'browser']);
+    const tree = await render(<RemoteLinkBanner />);
+
+    expect(tree.getByText(count(2))).toBeTruthy();
+  });
+
   it('names the newest change in place of the count, then returns to the count', async () => {
     const tree = await render(<RemoteLinkBanner />);
     expect(tree.getByText(count(1))).toBeTruthy();

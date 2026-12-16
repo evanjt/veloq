@@ -100,7 +100,7 @@ describe('source', () => {
      * to keep a files library.
      *
      * Expected behaviour: the device reads as a session through the files source,
-     * which can neither push, scope, upload, record nor link anywhere, and which
+     * which can neither push, scope nor link anywhere, and which
      * any credential supersedes. A later sign-in over the library keeps it whole.
      */
 
@@ -113,8 +113,6 @@ describe('source', () => {
           remotePush: false,
           localNotify: false,
           scoped: false,
-          uploads: false,
-          records: true,
         });
         expect(source.links).toBeNull();
         expect(Object.isFrozen(source)).toBe(true);
@@ -124,13 +122,6 @@ describe('source', () => {
       it('yields to demo, as every other source does', () => {
         expect(sourceFor({ authMethod: 'files', isDemoMode: true })?.id).toBe('demo');
         expect(sourceFor({ authMethod: 'files', athleteId: 'demo' })?.id).toBe('demo');
-      });
-
-      it('leaves recording to the sources that have somewhere to send a ride', () => {
-        expect(sourceFor({ authMethod: 'oauth' })!.can.records).toBe(true);
-        expect(sourceFor({ authMethod: 'apiKey' })!.can.records).toBe(true);
-        expect(sourceFor({ authMethod: 'garmin' })!.can.records).toBe(true);
-        expect(sourceFor({ authMethod: 'demo' })!.can.records).toBe(true);
       });
     });
 
@@ -215,8 +206,6 @@ describe('source', () => {
           remotePush: false,
           localNotify: true,
           scoped: false,
-          uploads: false,
-          records: true,
         });
         expect(source.links).toBeNull();
         expect(Object.isFrozen(source)).toBe(true);
@@ -360,7 +349,9 @@ describe('source', () => {
           holdGarminKey: jest.fn(),
           clearGarminKey: jest.fn(),
         };
-        await connectGarminKey('abc', { io, engine, setEnabled: jest.fn() });
+        const pull = jest.fn();
+        await connectGarminKey('abc', { io, engine, setEnabled: jest.fn(), pull });
+        expect(pull).toHaveBeenCalledTimes(1);
         const settle = jest
           .spyOn(accountChange, 'settleBeforeNamingLibrary')
           .mockResolvedValue(undefined);
@@ -420,15 +411,15 @@ vaultDescribe('sourceFor', () => {
       const demo = sourceFor({ authMethod: 'demo' })!;
       expect([oauth.id, oauth.can]).toEqual([
         'intervals',
-        { remotePush: true, localNotify: true, scoped: true, uploads: true, records: true },
+        { remotePush: true, localNotify: true, scoped: true },
       ]);
       expect([apiKey.id, apiKey.can]).toEqual([
         'intervals',
-        { remotePush: false, localNotify: false, scoped: false, uploads: true, records: true },
+        { remotePush: false, localNotify: false, scoped: false },
       ]);
       expect([demo.id, demo.can]).toEqual([
         'demo',
-        { remotePush: false, localNotify: false, scoped: false, uploads: false, records: true },
+        { remotePush: false, localNotify: false, scoped: false },
       ]);
     });
 

@@ -314,7 +314,7 @@ pub(super) fn release_unheld_rides(dst: &rusqlite::Connection) -> usize {
                 "SELECT COUNT(DISTINCT activity_id) FROM ride_sources
                   WHERE kind = ?1 AND {UNHELD_RIDE}"
             ),
-            params![crate::persistence::ride_sources::FILE],
+            params![crate::persistence::SourceKind::Files],
             |row| row.get::<_, i64>(0),
         )
         .unwrap_or(0);

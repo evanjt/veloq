@@ -9,7 +9,7 @@
  */
 
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { FfiSourceKind, settings } from 'veloqrs';
 
@@ -89,8 +89,10 @@ it('refuses a second write while one is running', async () => {
   await screen.findByTestId('wellness-order-saving');
   fireEvent.press(screen.getByTestId('wellness-only-garmin'));
   expect(settings.setWellnessConnectors).toHaveBeenCalledTimes(1);
-  finish();
-  await waitFor(() => expect(screen.queryByTestId('wellness-order-saving')).toBeNull());
+  await act(async () => {
+    finish();
+  });
+  expect(screen.queryByTestId('wellness-order-saving')).toBeNull();
 });
 
 it('shows the error and keeps the held order when the write is refused', async () => {

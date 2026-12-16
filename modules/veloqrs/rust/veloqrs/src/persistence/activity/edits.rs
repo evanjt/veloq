@@ -494,6 +494,14 @@ impl crate::persistence::PersistentEngine {
                 metrics.activity_id
             );
         }
+        if let Err(error) =
+            crate::persistence::recorded_climbs::overlay_metrics(&self.db, &mut metrics)
+        {
+            log::warn!(
+                "veloqrs: [climbs] {} held without its recorded total: {error}",
+                metrics.activity_id
+            );
+        }
         self.activity_metrics
             .insert(metrics.activity_id.clone(), metrics);
     }

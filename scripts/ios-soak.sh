@@ -43,7 +43,8 @@ OUT=$2
 CYCLES=$3
 shift 3
 
-BUNDLE=${VELOQ_SOAK_BUNDLE:-com.veloq.app.dev}
+. "$HERE/lib/maestro-app-id.sh"
+BUNDLE=${VELOQ_SOAK_BUNDLE:-$(veloq_maestro_app_id "$HERE")}
 SAMPLE=${VELOQ_SOAK_SAMPLE:-20}
 REPORTS=$HOME/Library/Logs/DiagnosticReports
 mkdir -p "$OUT"

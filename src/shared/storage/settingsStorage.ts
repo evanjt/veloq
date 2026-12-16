@@ -28,18 +28,66 @@ import { libraryOpenCount } from './routeDbLocation';
  * first written, each holding the last value given for that key.
  */
 const pending = new Map<string, string>();
-let flushing: Promise<void> | null = null;
+let flushing: Promise<boolean> | null = null;
 
-/** One transaction per tick, so a launch pays one commit instead of one per store. */
-function commitPending(): void {
-  if (pending.size === 0) return;
+/** How often each key has been removed, so a write in flight cannot bring one back. */
+const removals = new Map<string, number>();
+
+const refusalListeners = new Set<() => void>();
+
+/**
+ * Hear of every write the engine refused, so one place can say so on screen
+ * whichever writer asked. Returns the unsubscribe.
+ */
+export function onSettingRefused(listener: () => void): () => void {
+  refusalListeners.add(listener);
+  return () => refusalListeners.delete(listener);
+}
+
+function reportRefusal(): void {
+  for (const listener of refusalListeners) listener();
+}
+
+/**
+ * One transaction per tick, so a launch pays one commit instead of one per store.
+ * False when the engine refused the batch.
+ */
+function commitPending(): boolean {
+  if (pending.size === 0) return true;
   const pairs = [...pending].map(([key, value]) => ({ key, value }));
   pending.clear();
-  if (!getEngine()) return;
+  if (!getEngine()) return true;
   try {
     settings.setSettings(pairs);
+    return true;
   } catch {
-    // Settings write failed - non-critical, AsyncStorage still holds the value
+    reportRefusal();
+    return false;
+  }
+}
+
+/**
+ * Write one setting the engine alone holds, on the calling tick. False when
+ * the engine refused it and still holds the earlier value.
+ */
+export function writeSettingNow(key: string, value: string): boolean {
+  try {
+    settings.setSetting(key, value);
+    return true;
+  } catch {
+    reportRefusal();
+    return false;
+  }
+}
+
+/** `writeSettingNow` for settings that must land together or not at all. */
+export function writeSettingsNow(values: Record<string, string>): boolean {
+  try {
+    settings.setSettings(Object.entries(values).map(([key, value]) => ({ key, value })));
+    return true;
+  } catch {
+    reportRefusal();
+    return false;
   }
 }
 
@@ -93,22 +141,28 @@ function sqliteHoldsEverything(): boolean {
  *
  * The SQLite half is batched: every write issued in the same tick commits
  * in one transaction, because each engine call blocks the thread that asked
- * and a launch restores a dozen stores at once. The awaited promise
- * resolves once the value is stored on both sides.
+ * and a launch restores a dozen stores at once.
+ *
+ * Resolves false when the engine refused the batch. The AsyncStorage copy is
+ * then left as it was, so both sides still hold the earlier value, and a
+ * caller that shows the value shows that one again.
  */
-export async function setSetting(key: string, value: string): Promise<void> {
+export async function setSetting(key: string, value: string): Promise<boolean> {
+  const removedBefore = removals.get(key) ?? 0;
   pending.set(key, value);
-  await Promise.all([flushSettingWrites(), AsyncStorage.setItem(key, value)]);
+  if (!(await flushSettingWrites())) return false;
+  if ((removals.get(key) ?? 0) === removedBefore) await AsyncStorage.setItem(key, value);
+  return true;
 }
 
 /**
- * Commit whatever this tick has queued. Awaiting it is how a caller knows
- * the engine holds the value; callers of `setSetting` await it already.
+ * Commit whatever this tick has queued. Resolves false when the engine refused the batch and still holds the
+ * earlier values.
  */
-export function flushSettingWrites(): Promise<void> {
+export function flushSettingWrites(): Promise<boolean> {
   flushing ??= Promise.resolve().then(() => {
     flushing = null;
-    commitPending();
+    return commitPending();
   });
   return flushing;
 }
@@ -119,6 +173,7 @@ export function flushSettingWrites(): Promise<void> {
 export async function removeSetting(key: string): Promise<void> {
   // A key queued for this tick and then removed must not be written after it.
   pending.delete(key);
+  removals.set(key, (removals.get(key) ?? 0) + 1);
   if (getEngine()) {
     settings.deleteSetting(key);
   }

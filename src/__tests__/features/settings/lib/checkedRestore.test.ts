@@ -224,7 +224,7 @@ describe('a backup a destination lists', () => {
   const entry = { id: 'veloq-2026-10-01.zip', timestamp: CHECKED.writtenAt } as BackupEntry;
 
   it('is downloaded and checked before the question', async () => {
-    const outcome = await restoreBackendEntry(backend, entry, t);
+    const outcome = await restoreBackendEntry(backend, entry, t, jest.fn());
 
     expect(download.mock.invocationCallOrder[0]).toBeLessThan(
       mockChecks.checkRecordBackup.mock.invocationCallOrder[0]
@@ -238,7 +238,7 @@ describe('a backup a destination lists', () => {
   it('one the check refuses is refused without a question', async () => {
     mockChecks.checkRecordBackup.mockImplementation(refusedZip);
 
-    await expect(restoreBackendEntry(backend, entry, t)).rejects.toThrow();
+    await expect(restoreBackendEntry(backend, entry, t, jest.fn())).rejects.toThrow();
     expect(confirmAction).not.toHaveBeenCalled();
     expect(restoreRecordBackup).not.toHaveBeenCalled();
   });
@@ -246,7 +246,7 @@ describe('a backup a destination lists', () => {
   it('declined, restores nothing', async () => {
     mockAnswer.confirm = false;
 
-    expect(await restoreBackendEntry(backend, entry, t)).toBe('declined');
+    expect(await restoreBackendEntry(backend, entry, t, jest.fn())).toBe('declined');
     expect(restoreRecordBackup).not.toHaveBeenCalled();
   });
 });

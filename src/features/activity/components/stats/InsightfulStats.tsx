@@ -19,7 +19,6 @@ import type { WellnessData } from '@/types';
 import type {
   ActivityFitnessImpact,
   FfiActivityHeldBack,
-  FfiActivityProvenance,
   ActivityRecord,
   ActivitySummary,
   FfiMaxHrSource,
@@ -43,10 +42,8 @@ interface InsightfulStatsProps {
   summary?: ActivitySummary | undefined;
   /** The hold on the ride, from the detail screen read. */
   heldBack?: FfiActivityHeldBack | null | undefined;
-  /** Where the ride's data was filled from, from the same read. */
-  provenance?: FfiActivityProvenance | null | undefined;
-  /** The intervals.icu page the ride has, from the detail screen read; null for none. */
-  intervalsId?: string | null | undefined;
+  /** Who worked the ride's figures out, from the same read. */
+  origins?: { figuresComputedHere: boolean; serverFigures: boolean } | null | undefined;
   /** The FTP Veloq estimated when that judged the ride's load, from the detail screen read */
   estimatedFtp?: number | undefined;
   /** The streams whose lanes are drawn on the chart, whose titles already print their figure. */
@@ -67,8 +64,7 @@ export function InsightfulStats({
   newGround,
   summary,
   heldBack,
-  provenance,
-  intervalsId,
+  origins,
   estimatedFtp,
   shownLanes = NO_LANES,
 }: InsightfulStatsProps) {
@@ -88,8 +84,7 @@ export function InsightfulStats({
     newGround,
     summary,
     heldBack,
-    provenance,
-    intervalsId,
+    origins,
     estimatedFtp,
   });
 

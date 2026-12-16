@@ -23,7 +23,7 @@ import type { CutoverCounts } from 'veloqrs';
 import { useArchivedRetiredCount, useCutoverSummary } from '@/features/routes';
 import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
-import { openHistoryRange } from '@/shared/app/historyRange';
+import { openHistoryRange, useHistoryRangeOffered } from '@/shared/app/historyRange';
 import { Icon } from '@/shared/ui/Icon';
 import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
 import { Stack } from '@/shared/ui/Stack';
@@ -45,6 +45,7 @@ export function SectionsChangedCard() {
   const state = countsOwed ? 'owed' : 'final';
   const dismissState = useWhatsNewStore((s) => s.dismissSectionsChanged);
   const eligible = useSectionsChangedEligible();
+  const rangeOffered = useHistoryRangeOffered();
 
   const { t } = useTranslation();
   const changes = settingsReset ? describeSettingsReset(settingsReset, t as Translate) : '';
@@ -70,7 +71,7 @@ export function SectionsChangedCard() {
       changes={changes}
       dismiss={dismiss}
       open={open}
-      openProgress={openProgress}
+      openProgress={rangeOffered ? openProgress : undefined}
     />
   );
 }
@@ -84,7 +85,8 @@ interface ViewProps {
   changes: string;
   dismiss: () => void;
   open: () => void;
-  openProgress: () => void;
+  /** Absent where the history sheet is not offered. */
+  openProgress?: (() => void) | undefined;
 }
 
 export function SectionsChangedCardView({
@@ -111,7 +113,7 @@ export function SectionsChangedCardView({
         onPress: dismiss,
       }}
       actions={[
-        ...(countsOwed
+        ...(countsOwed && openProgress
           ? [
               {
                 testID: 'sections-changed-progress',

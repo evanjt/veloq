@@ -226,15 +226,16 @@ impl FitnessManager {
         })?
     }
 
-    /// Store the days a health platform measured: resting HR, HRV with the
+    /// Store the days the health platform `source` measured: resting HR, HRV with the
     /// method it was measured by, weight and sleep seconds. A field fills a day
     /// only where the day holds none, so what intervals.icu served stays.
     fn upsert_health_platform_wellness(
         &self,
+        source: crate::persistence::library_sources::FfiSourceKind,
         days: Vec<crate::persistence::wellness::HealthPlatformDay>,
     ) -> Result<(), VeloqError> {
         let changed = with_engine(|e| {
-            e.upsert_health_platform_wellness(&days)
+            e.upsert_health_platform_wellness(source, &days)
                 .map_err(|err| VeloqError::database(format!("{}", err)))
         })??;
         // One announcement for the write, and none when it changed no day, so

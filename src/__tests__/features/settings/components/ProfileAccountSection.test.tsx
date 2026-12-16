@@ -10,8 +10,10 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ChromeIcon } from '@/shared/ui/ChromeIcon';
 import { colors } from '@/theme';
 import { initialiseI18n } from '@/i18n';
-import { settings } from 'veloqrs';
+import { FfiSourceKind, FfiSourceScheme, settings, type FfiProvider } from 'veloqrs';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { accountScreen, provider, removal } from '@/__tests__/__shared__/accountScreen';
+import { useUploadPermissionStore } from '@/features/recording/light';
 
 jest.mock('react-i18next', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('react-i18next', [
@@ -84,6 +86,7 @@ jest.mock('@/shared/native/engine', () =>
       isEngineReady: () => true,
       getEngine: () => ({
         ready: true,
+        subscribe: () => () => {},
         demoteRecordingsToLocalOnly: mockDemote,
         listRecordings: () => [...mockRecordings.values()],
       }),
@@ -166,6 +169,44 @@ describe('ProfileAccountSection', () => {
    * the hold at the next sign-in is what keeps a ride out of another athlete's
    * account, and it leaves the athlete's own rides where they were.
    */
+
+  /**
+   * Scenario: the profile card heads the account page of a library fed by one
+   * or more providers.
+   *
+   * Expected behaviour: it names the library's sources, and neither the sign-in
+   * method nor the scopes of any one of them.
+   */
+
+  it.each([
+    ['garmin', [FfiSourceKind.Garmin], 'sources.kind.garmin'],
+    ['oauth', [FfiSourceKind.Intervals], 'sources.kind.intervals'],
+    [
+      'oauth',
+      [FfiSourceKind.Intervals, FfiSourceKind.Garmin],
+      'sources.kind.intervals · sources.kind.garmin',
+    ],
+  ] as const)(
+    'names the sources of a %s session, not its sign-in',
+    async (authMethod, kinds, line) => {
+      useAuthStore.setState({ authMethod, isDemoMode: false, athleteId: 'i1' });
+      useUploadPermissionStore.setState({ grantedScopes: 'ACTIVITY:WRITE' });
+      const held = kinds.map((kind) => provider(kind, { scheme: FfiSourceScheme.Oauth }));
+      jest
+        .mocked(settings.getAccountScreenData)
+        .mockImplementation((offers) => accountScreen(offers, held));
+      try {
+        await render(<ProfileAccountSection athlete={{ name: 'Rider' }} />);
+        expect(screen.getByTestId('settings-profile-sources')).toHaveTextContent(line);
+        expect(screen.queryByText(/settings\.auth/)).toBeNull();
+        expect(screen.queryByText(/intervals\.icu/)).toBeNull();
+        expect(screen.queryByText(/settings\.(permissions|scope)|Permissions/)).toBeNull();
+      } finally {
+        useUploadPermissionStore.setState({ grantedScopes: null });
+        jest.mocked(settings.getAccountScreenData).mockReset();
+      }
+    }
+  );
 
   it.each([
     ['settings-logout-button', 'a plain sign-out'],
@@ -261,7 +302,7 @@ describe('ProfileAccountSection', () => {
   });
 
   /**
-   * Scenario: the athlete opens Sign out and delete data, which deletes their
+   * Scenario: the athlete opens Delete library, which deletes their
    * local backups, names, trims, pins and paired sensors for good.
    *
    * Expected behaviour: the confirm lists what is deleted for good and offers a
@@ -269,7 +310,7 @@ describe('ProfileAccountSection', () => {
    * nobody out, and the confirm opens again once the file has been offered.
    */
 
-  describe('Sign out and delete data confirm', () => {
+  describe('Delete library confirm', () => {
     async function openConfirm() {
       const clearCredentials = jest.fn(async () => {});
       useAuthStore.setState({ authMethod: 'oauth', clearCredentials });
@@ -375,6 +416,114 @@ describe('ProfileAccountSection', () => {
         alert.mockRestore();
       }
     });
+  });
+});
+
+/**
+ * Scenario: the account page of a library several sources fill, where the
+ * athlete signed in through one of them.
+ *
+ * Expected behaviour: Sign out names the source it removes, the ones that stay
+ * and how the rides are held, as the engine counts them. Delete library names
+ * every source and counts what returns and what does not.
+ */
+describe('the library actions name the sources they act on', () => {
+  const { Intervals, Garmin, Files } = FfiSourceKind;
+  const GARMIN_KEY =
+    'The Garmin key is deleted from this phone, and you will need to make a new one to reconnect.';
+
+  function hold(providers: FfiProvider[]) {
+    jest
+      .mocked(settings.getAccountScreenData)
+      .mockImplementation((offers) => accountScreen(offers, providers));
+    jest
+      .mocked(settings.getLibrarySources)
+      .mockReturnValue(providers.map(({ kind }) => ({ kind, enabled: true })) as never);
+  }
+
+  async function confirmOf(button: string, authMethod: AuthMethod): Promise<string[]> {
+    useAuthStore.setState({ authMethod, isDemoMode: false, athleteId: 'i1' });
+    await render(<ProfileAccountSection athlete={{ name: 'Rider' }} />);
+    await fireEvent.press(screen.getByTestId(button));
+    return `${alert.mock.calls[0][1]}`.split('\n').filter(Boolean);
+  }
+
+  beforeAll(async () => {
+    useVariant('react-i18next', 1);
+    useVariant('@/shared/app', 0);
+    useVariant('@/shared/storage', 0);
+    useVariant('@/shared/native/engine', 0);
+    useVariant('veloqrs', 0);
+    useVariant('@/shared/app/NetworkContext', 1);
+    await initialiseI18n('en-GB');
+  });
+
+  beforeEach(() => {
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    alert.mockRestore();
+    jest.mocked(settings.getAccountScreenData).mockReset();
+    jest.mocked(settings.getLibrarySources).mockReset();
+    jest.mocked(settings.getLibraryState).mockReset();
+  });
+
+  it.each<[AuthMethod, FfiSourceKind, string, FfiSourceKind, string]>([
+    ['oauth', Intervals, 'intervals.icu', Garmin, 'Garmin'],
+    ['garmin', Garmin, 'Garmin', Files, 'Imported files'],
+  ])(
+    'signs the %s session out of its own source and names what stays',
+    async (authMethod, own, ownName, other, otherName) => {
+      hold([provider(own, { removal: removal([[other, 12]], 1) }), provider(other)]);
+
+      const lines = await confirmOf('settings-logout-button', authMethod);
+
+      expect(lines[0]).toContain(`${ownName} is removed`);
+      expect(lines[0]).toContain(`(${otherName})`);
+      expect(lines.slice(1)).toEqual([
+        `• 12 activities are also in ${otherName}`,
+        '• 1 activity is in no other source, and stays on this phone',
+        ...(own === Garmin ? [GARMIN_KEY] : []),
+      ]);
+    }
+  );
+
+  it('names the one source a sign-out ends at the login screen', async () => {
+    hold([provider(Garmin, { removal: removal([], 40) })]);
+
+    const lines = await confirmOf('settings-logout-button', 'garmin');
+
+    expect(lines).toEqual([
+      'This signs you out of Garmin. Your library, names and settings stay on this phone. Sign in again to sync.',
+      '• 40 activities are in no other source, and stay on this phone',
+      GARMIN_KEY,
+    ]);
+  });
+
+  it('names the source alone while the engine cannot answer', async () => {
+    jest.mocked(settings.getAccountScreenData).mockImplementation(() => {
+      throw new Error('closed');
+    });
+
+    const lines = await confirmOf('settings-logout-button', 'oauth');
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('signs you out of intervals.icu');
+  });
+
+  it('names every source the deletion removes, with the counts', async () => {
+    hold([provider(Files), provider(Garmin), provider(Intervals)]);
+    jest
+      .mocked(settings.getLibraryState)
+      .mockReturnValue({ rides: { returning: 4, forGood: 3, imported: 0 } } as never);
+
+    const lines = await confirmOf('settings-logout-clear-button', 'oauth');
+
+    expect(alert.mock.calls[0][0]).toBe('Delete library?');
+    expect(lines).toContain('Sources it removes: Imported files, Garmin, intervals.icu');
+    expect(lines.join()).toContain('4 activities from intervals.icu');
+    expect(lines.join()).toContain('3 activities and their GPS tracks');
   });
 });
 

@@ -48,6 +48,8 @@ const DENSE_SURFACES = [
   'src/features/recording/components/TimerHeader.tsx',
   'src/features/recording/components/UnlockTrack.tsx',
   'src/features/recording/components/StrengthExerciseCard.tsx',
+  'src/features/recording/components/StrengthLiveHeader.tsx',
+  'src/features/recording/components/StrengthNowBar.tsx',
   'src/features/recording/components/StrengthSetRow.tsx',
   'src/shared/charts/ChartLabel.tsx',
   'src/shared/charts/CurveChart.tsx',

@@ -19,12 +19,28 @@ impl OriginalSource for Serves {
 /// Note that the ride `key` holds the Garmin activity `garmin_id`, as the pull
 /// notes it when it stores the original.
 fn held_by_garmin(engine: &PersistentEngine, key: &str, garmin_id: &str) {
-    crate::persistence::ride_sources::record(&engine.db, key, "garmin", "", garmin_id, 1).unwrap();
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        key,
+        crate::persistence::SourceKind::Garmin,
+        "",
+        garmin_id,
+        1,
+    )
+    .unwrap();
 }
 
 fn damaged(key: &str, fit: &[u8]) -> PersistentEngine {
     let engine = PersistentEngine::in_memory().expect("engine");
-    keep_original(&engine.db, key, "garmin", "fit", fit, 1).unwrap();
+    keep_original(
+        &engine.db,
+        key,
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        fit,
+        1,
+    )
+    .unwrap();
     engine
         .db
         .execute(
@@ -83,7 +99,15 @@ fn a_ride_from_a_source_that_serves_no_original_is_not_asked() {
 fn an_intact_original_is_not_downloaded() {
     let fit = crate::fit::recorded_ride_fit();
     let engine = PersistentEngine::in_memory().expect("engine");
-    keep_original(&engine.db, "src-garmin-7", "garmin", "fit", &fit, 1).unwrap();
+    keep_original(
+        &engine.db,
+        "src-garmin-7",
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &fit,
+        1,
+    )
+    .unwrap();
     let other = Serves(Ok(Some(b"x".to_vec())));
 
     let outcome = redownload_original(&engine.db, "src-garmin-7", &other, 9).unwrap();
@@ -96,7 +120,15 @@ fn an_intact_original_is_not_downloaded() {
 fn a_linked_ride_names_its_garmin_activity_through_its_source_row() {
     let fit = crate::fit::recorded_ride_fit();
     let engine = damaged("i123", &fit);
-    crate::persistence::ride_sources::record(&engine.db, "i123", "garmin", "", "4242", 1).unwrap();
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        "i123",
+        crate::persistence::SourceKind::Garmin,
+        "",
+        "4242",
+        1,
+    )
+    .unwrap();
 
     let outcome =
         redownload_original(&engine.db, "i123", &Serves(Ok(Some(fit.clone()))), 9).unwrap();

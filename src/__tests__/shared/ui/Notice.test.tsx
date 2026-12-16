@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, StyleSheet } from 'react-native';
+import type { ReactTestInstance } from 'react-test-renderer';
 
 import {
   hideNotice,
@@ -7,6 +8,7 @@ import {
   NOTICE_LONG_MS,
   noticeDuration,
   NoticeHost,
+  raiseNotices,
   showNotice,
 } from '@/shared/ui/Notice';
 
@@ -161,6 +163,38 @@ describe('the app notice', () => {
 
     expect(screen.getByText('Second')).toBeTruthy();
   });
+
+  /** The view the snackbar is placed by: the nearest one above it that sets a bottom edge. */
+  function placedBottom(): number | undefined {
+    let node: ReactTestInstance | null = screen.getByTestId('notice-snackbar');
+    while (node) {
+      const bottom = StyleSheet.flatten(node.props.style)?.bottom;
+      if (typeof bottom === 'number') return bottom;
+      node = node.parent;
+    }
+    return undefined;
+  }
+
+  /**
+   * Scenario: the live strength screen draws its now bar over the foot of the screen, and a notice
+   * placed on the tab bar line would cover that bar for its whole time.
+   * Expected behaviour: a raised inset lifts the notice by that much, and clearing it returns the
+   * notice to the line.
+   */
+  vaultIt(
+    'sits a raised inset above the tab bar line, and returns when it is cleared',
+    async () => {
+      await mountHost();
+      await show({ message: 'Set removed' });
+      expect(placedBottom()).toBe(0);
+
+      await act(() => raiseNotices(80));
+      expect(placedBottom()).toBe(80);
+
+      await act(() => raiseNotices(0));
+      expect(placedBottom()).toBe(0);
+    }
+  );
 });
 
 /**

@@ -21,8 +21,8 @@ interface NotificationAvailability {
 
 /**
  * Whether notifications can be turned on for the signed-in source, and why not.
- * The source is the capability owner's answer from `sourceFor`, so no second
- * rule about push lives here. The reason copy follows the sign-in and the
+ * `canEnable` is whether anything in the library can announce a ride, so no
+ * second rule about that lives here. The reason copy follows the sign-in and the
  * library: a personal API key is told to sign in with OAuth, a library with an
  * intervals.icu account connected is told the same, a files library is told
  * alerts come with a source that sends rides, and any other library is told to
@@ -31,10 +31,12 @@ interface NotificationAvailability {
  */
 export function notificationAvailability({
   source,
+  canEnable,
   enabled,
   intervalsOrigin,
 }: {
   source: Source | null;
+  canEnable: boolean;
   enabled: boolean;
   intervalsOrigin: boolean;
 }): NotificationAvailability {
@@ -45,7 +47,7 @@ export function notificationAvailability({
       showCategories: false,
     };
   }
-  if (source?.can.localNotify !== true) {
+  if (!canEnable) {
     const personalKey = source?.scheme === 'apiKey';
     return {
       notice:

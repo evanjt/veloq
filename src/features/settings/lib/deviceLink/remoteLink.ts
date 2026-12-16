@@ -15,7 +15,7 @@
  * The engine is never told the app is in front, so a write stays refused.
  */
 
-import { DisconnectReason } from 'veloqrs';
+import { DisconnectReason, type FfiConnectedClient } from 'veloqrs';
 import { errorMessage } from '@/shared/format/errorMessage';
 import { watchHeartbeat, type HeartbeatWatcher } from '@/shared/link/relayHeartbeat';
 
@@ -40,7 +40,8 @@ export interface RemoteLinkEngine {
   disconnectAll(reason: DisconnectReason): void;
   /** Whether the app is in front; the engine answers a browser's write only while it is. */
   setInFront(inFront: boolean): void;
-  connectedCount(): number;
+  /** Who is connected now, name and kind. */
+  connectedClients(): FfiConnectedClient[];
   /** Whether a linked device's import or export is under way, kept after its link drops. */
   transferUnderWay(): boolean;
   /**
@@ -77,8 +78,10 @@ interface RemoteLinkOptions {
 }
 
 interface RemoteLinkState {
-  /** Browsers connected now. */
+  /** How many devices are connected now. */
   connected: number;
+  /** Who they are. */
+  clients: FfiConnectedClient[];
   /** Whether a linked device's import or export is under way, connected or not. */
   transferUnderWay: boolean;
   /** Rooms the phone is open in on the relay, waiting for a browser to join. */
@@ -150,6 +153,13 @@ interface Wake {
   resolve: (connected: boolean) => void;
 }
 
+function sameClients(a: FfiConnectedClient[], b: FfiConnectedClient[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((client, at) => client.name === b[at]?.name && client.kind === b[at]?.kind)
+  );
+}
+
 function offerOf(data: unknown): string | null {
   if (typeof data !== 'string') return null;
   try {
@@ -176,7 +186,12 @@ export function createRemoteLink({
   let inFront = false;
   let awake = false;
   let poll: ReturnType<typeof setInterval> | null = null;
-  let state: RemoteLinkState = { connected: 0, transferUnderWay: false, rooms: 0 };
+  let state: RemoteLinkState = {
+    connected: 0,
+    clients: [],
+    transferUnderWay: false,
+    rooms: 0,
+  };
   let listening = false;
 
   const openRooms = () => {
@@ -195,16 +210,17 @@ export function createRemoteLink({
     else keepAwake.off();
   };
 
-  const publish = (connected: number, transferUnderWay = state.transferUnderWay) => {
+  const publish = (clients = state.clients, transferUnderWay = state.transferUnderWay) => {
     const rooms = openRooms();
+    const connected = clients.length;
     if (
-      connected === state.connected &&
+      sameClients(clients, state.clients) &&
       transferUnderWay === state.transferUnderWay &&
       rooms === state.rooms
     ) {
       return;
     }
-    state = { connected, transferUnderWay, rooms };
+    state = { connected, clients, transferUnderWay, rooms };
     syncAwake();
     for (const listener of listeners) listener(state);
   };
@@ -231,7 +247,7 @@ export function createRemoteLink({
   };
 
   const tick = () => {
-    publish(engine.connectedCount(), engine.transferUnderWay());
+    publish(engine.connectedClients(), engine.transferUnderWay());
     syncDirect();
     if (seats.size === 0 && state.connected === 0 && !state.transferUnderWay && !listening) {
       stopPoll();
@@ -272,7 +288,7 @@ export function createRemoteLink({
     }
     const socket = open(relay + room);
     seat.socket = socket;
-    publish(state.connected);
+    publish();
     // A room that opened starts the next backoff again: a phone alone in a
     // room receives no message, so an open is the only sign it was reached.
     socket.onopen = () => {
@@ -301,7 +317,7 @@ export function createRemoteLink({
     seat.watcher?.stop();
     seat.watcher = null;
     if (abandon) socket.close();
-    publish(state.connected);
+    publish();
     retryLater(room, seat);
   };
 
@@ -385,7 +401,7 @@ export function createRemoteLink({
         // The channel opens after the answer; once it has, the relay room is
         // no longer needed, and once the browser has gone the wake is done.
         wake.poll = setInterval(() => {
-          const count = engine.connectedCount();
+          const count = engine.connectedClients().length;
           if (count > 0 && !wake.connected) {
             wake.connected = true;
             leaveRelay(wake);
@@ -426,7 +442,7 @@ export function createRemoteLink({
     } else {
       stopPoll();
     }
-    publish(state.connected);
+    publish();
   };
 
   // The last lookup started wins, so a slow one never undoes a later lookup.
@@ -460,7 +476,7 @@ export function createRemoteLink({
       pairing.clear();
       reconcile();
       engine.disconnectAll(DisconnectReason.Background);
-      publish(0, false);
+      publish([], false);
     },
     refresh() {
       reconcile();

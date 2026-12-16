@@ -100,3 +100,35 @@ describe('judgeMainGates', () => {
     }
   });
 });
+
+describe('mainFailureReport', () => {
+  const { failedJobNames, mainFailureReport } = require('../../../scripts/lib/main-gates.js');
+
+  it('names only jobs that did not succeed, skip or stay neutral', () => {
+    expect(
+      failedJobNames([
+        { name: 'Lint', conclusion: 'success' },
+        { name: 'Unit', conclusion: 'failure' },
+        { name: 'Docs', conclusion: 'skipped' },
+        { name: 'Slow', conclusion: 'timed_out' },
+        { name: 'Mid', conclusion: 'cancelled' },
+        { name: 'Info', conclusion: 'neutral' },
+      ])
+    ).toEqual(['Unit', 'Slow', 'Mid']);
+  });
+
+  it('files nothing when no gate failed', () => {
+    expect(mainFailureReport('abc1234', [])).toBeNull();
+  });
+
+  it('names the head, each failing gate and its failing jobs', () => {
+    const report = mainFailureReport('abc1234def', [
+      { gate: 'test.yml', url: 'https://example.test/actions/runs/7', jobs: ['Unit', 'Rust'] },
+      { gate: 'build.yml', url: 'https://example.test/actions/runs/8', jobs: [] },
+    ]);
+    expect(report.title).toBe('The head abc1234 of main fails CI');
+    expect(report.body).toContain('abc1234def');
+    expect(report.body).toContain('test.yml: https://example.test/actions/runs/7 (Unit, Rust)');
+    expect(report.body).toContain('build.yml: https://example.test/actions/runs/8');
+  });
+});

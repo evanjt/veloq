@@ -370,6 +370,19 @@ impl<C: Connector> Driver<C> {
         })
     }
 
+    /// [`Driver::ask`] for a method that answers raw bytes.
+    pub fn ask_raw(
+        &mut self,
+        method: &str,
+        params: &Value,
+        mut report: impl FnMut(Progress),
+    ) -> Result<Vec<u8>, Error> {
+        let wait = self.options.wait;
+        self.run(&mut report, |connection, _| {
+            connection.ask_raw(method, params, wait)
+        })
+    }
+
     /// Run `step` on a connection until it finishes, waiting for the phone
     /// whenever it is away. The connection is kept for the next step.
     fn run<T>(

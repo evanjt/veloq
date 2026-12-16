@@ -169,6 +169,9 @@ pub struct StrengthSession {
     pub current_set: Option<u32>,
     /// When the rest in progress began, if one is.
     pub rest_started_at: Option<i64>,
+    /// How long that rest runs, in seconds, apart from the planned rest of its
+    /// exercise. Empty when no tick set it: the planned rest then stands.
+    pub rest_target_secs: Option<u32>,
     /// The heart rate readings, oldest first, read from their own table:
     /// they are appended one at a time through
     /// [`PersistentEngine::record_live_heart_rate`] and a save of the session
@@ -180,18 +183,24 @@ pub struct StrengthSession {
 }
 
 impl StrengthSession {
+    /// The readings that belong to the workout: all of them, or those up to
+    /// its end. A workout ended at its last tick holds later ones.
+    fn readings(&self) -> impl Iterator<Item = &SessionHeartRate> {
+        self.heart_rate
+            .iter()
+            .filter(|r| self.ended_at.is_none_or(|end| r.at <= end))
+    }
+
     /// The mean of the readings, rounded to a whole beat; empty with none.
     pub fn average_heart_rate(&self) -> Option<u8> {
-        if self.heart_rate.is_empty() {
-            return None;
-        }
-        let sum: u64 = self.heart_rate.iter().map(|r| u64::from(r.bpm)).sum();
-        let mean = sum as f64 / self.heart_rate.len() as f64;
-        Some(mean.round() as u8)
+        let (sum, count) = self.readings().fold((0u64, 0u64), |(sum, count), r| {
+            (sum + u64::from(r.bpm), count + 1)
+        });
+        (count > 0).then(|| (sum as f64 / count as f64).round() as u8)
     }
 
     pub fn max_heart_rate(&self) -> Option<u8> {
-        self.heart_rate.iter().map(|r| r.bpm).max()
+        self.readings().map(|r| r.bpm).max()
     }
 
     /// The readings as the FIT writer takes them, by seconds after the
@@ -200,8 +209,7 @@ impl StrengthSession {
         let Some(start) = self.started_at else {
             return Vec::new();
         };
-        self.heart_rate
-            .iter()
+        self.readings()
             .map(|r| crate::fit::strength::HeartRateSample {
                 offset_secs: u32::try_from((r.at - start).max(0)).unwrap_or(u32::MAX),
                 bpm: r.bpm,
@@ -284,6 +292,24 @@ fn projected_sets(session: &StrengthSession) -> Vec<FitExerciseSet> {
     sets
 }
 
+/// The finished session [`claims`] answers for, the one holding `key` as its
+/// ride's key first.
+pub(crate) fn finished_session_claiming(
+    conn: &Connection,
+    key: &str,
+) -> SqlResult<Option<StrengthSession>> {
+    let id: Option<String> = conn
+        .query_row(
+            "SELECT id FROM strength_sessions
+             WHERE kind = 'finished' AND (activity_key = ?1 OR intervals_id = ?1)
+             ORDER BY activity_key = ?1 DESC LIMIT 1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    id.map_or(Ok(None), |id| read_session(conn, &id))
+}
+
 /// Whether a finished session holds `key` as its ride's key or as the id the
 /// upload gave it.
 pub(crate) fn claims(conn: &Connection, key: &str) -> SqlResult<bool> {
@@ -307,8 +333,9 @@ fn write_session(conn: &Connection, session: &StrengthSession) -> SqlResult<()> 
     conn.execute(
         "INSERT OR REPLACE INTO strength_sessions
          (id, kind, name, activity_key, intervals_id, started_at, ended_at,
-          last_used_at, created_at, current_exercise, current_set, rest_started_at, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          last_used_at, created_at, current_exercise, current_set, rest_started_at, notes,
+          rest_target_secs)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         params![
             id,
             session.kind.as_str(),
@@ -323,6 +350,7 @@ fn write_session(conn: &Connection, session: &StrengthSession) -> SqlResult<()> 
             session.current_set,
             session.rest_started_at,
             (!session.notes.is_empty()).then(|| session.notes.join("\n")),
+            session.rest_target_secs,
         ],
     )?;
     let mut exercise_stmt = conn.prepare(
@@ -385,7 +413,7 @@ pub(crate) fn read_session(conn: &Connection, id: &str) -> SqlResult<Option<Stre
         .query_row(
             "SELECT kind, name, activity_key, intervals_id, started_at, ended_at,
                     last_used_at, created_at, current_exercise, current_set,
-                    rest_started_at, notes
+                    rest_started_at, notes, rest_target_secs
              FROM strength_sessions WHERE id = ?1",
             [id],
             |row| {
@@ -402,6 +430,7 @@ pub(crate) fn read_session(conn: &Connection, id: &str) -> SqlResult<Option<Stre
                     row.get::<_, Option<u32>>(9)?,
                     row.get::<_, Option<i64>>(10)?,
                     row.get::<_, Option<String>>(11)?,
+                    row.get::<_, Option<u32>>(12)?,
                 ))
             },
         )
@@ -419,6 +448,7 @@ pub(crate) fn read_session(conn: &Connection, id: &str) -> SqlResult<Option<Stre
         current_set,
         rest_started_at,
         notes,
+        rest_target_secs,
     )) = head
     else {
         return Ok(None);
@@ -529,6 +559,7 @@ pub(crate) fn read_session(conn: &Connection, id: &str) -> SqlResult<Option<Stre
         current_exercise,
         current_set,
         rest_started_at,
+        rest_target_secs,
         heart_rate,
         notes: notes
             .map(|text| text.lines().map(str::to_string).collect())
@@ -559,12 +590,12 @@ pub(in crate::persistence) fn erase_finished_sessions_under(
 /// Replace the library's sets under `key` with the session's done working
 /// sets, and settle the FIT verdict so no download is owed for the key.
 fn project(engine: &PersistentEngine, key: &str, session: &StrengthSession) -> SqlResult<()> {
-    crate::persistence::strength::delete_exercise_sets(&engine.db, key)?;
     let sets = projected_sets(session);
     if sets.is_empty() {
-        return Ok(());
+        return crate::persistence::strength::delete_exercise_sets(&engine.db, key);
     }
-    engine.write_exercise_sets(key, &sets)?;
+    crate::persistence::strength::delete_set_rows(&engine.db, key)?;
+    engine.write_exercise_sets(key, &sets, crate::persistence::source_kind::Origin::PHONE)?;
     write_fit_outcome(&engine.db, key, FitOutcome::Parsed)
 }
 
@@ -652,7 +683,10 @@ impl PersistentEngine {
         let Some(session) = self.live_strength_session()? else {
             return Ok(None);
         };
-        Ok(Some(session.focus_state(self.athlete_weight_unit()?)))
+        let setup = crate::persistence::strength_equipment::read(&self.db)?;
+        Ok(Some(
+            session.focus_state(self.athlete_weight_unit()?, &setup),
+        ))
     }
 
     /// A recorded ride's upload landed as `intervals_id`: the session that
@@ -899,6 +933,7 @@ mod tests {
             current_exercise: None,
             current_set: None,
             rest_started_at: None,
+            rest_target_secs: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
         }
@@ -989,7 +1024,9 @@ mod tests {
                 corrected_from: None,
             })
             .collect();
-        restored.settle_exercise_sets("i700", &copy).unwrap();
+        restored
+            .settle_exercise_sets("i700", &copy, crate::persistence::Origin::INTERVALS)
+            .unwrap();
 
         assert_eq!(restored.get_exercise_sets("i700").unwrap().len(), 2);
     }

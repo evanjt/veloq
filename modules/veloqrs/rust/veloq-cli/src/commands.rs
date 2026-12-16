@@ -9,8 +9,10 @@ use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
+use veloq_link::client::Error;
 use veloq_link::driver::{Connector, Driven, Driver};
 
+use crate::methods;
 use crate::report::{Event, Report};
 use crate::scan::{Local, Scan, pack, scan};
 
@@ -314,16 +316,76 @@ fn unpack(archive: &Path, dir: &Path) -> Result<Vec<PathBuf>, String> {
 ///
 /// # Errors
 ///
-/// When the phone refuses the read or ends the link.
+/// When `method` changes something, before anything is sent, or the phone
+/// refuses the read or ends the link.
 pub fn get<C: Connector>(
     driver: &mut Driver<C>,
     method: &str,
     params: &Value,
     report: &mut dyn Report,
 ) -> Result<Value, String> {
+    if methods::find(method).is_some_and(|row| row.write) {
+        return Err(format!(
+            "{method} is a write, and get only reads. Use `veloq call {method}`."
+        ));
+    }
     driver
         .ask(method, params, |progress| {
             report.event(Event::Transfer(progress));
         })
-        .map_err(|e| e.to_string())
+        .map_err(|e| refusal(method, &e))
+}
+
+/// What a method answers.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answer {
+    Json(Value),
+    /// The bytes of a method that answers no JSON.
+    Bytes(Vec<u8>),
+}
+
+/// Call any method, read or write, `params` an object. A method this build
+/// does not know is sent too, for a phone newer than the command.
+///
+/// # Errors
+///
+/// When the phone refuses the method, naming the right it lacks, or ends the
+/// link.
+pub fn call<C: Connector>(
+    driver: &mut Driver<C>,
+    method: &str,
+    params: &Value,
+    report: &mut dyn Report,
+) -> Result<Answer, String> {
+    let progress = |progress| report.event(Event::Transfer(progress));
+    let answer = if methods::find(method).is_some_and(|row| row.raw) {
+        driver.ask_raw(method, params, progress).map(Answer::Bytes)
+    } else {
+        driver.ask(method, params, progress).map(Answer::Json)
+    };
+    answer.map_err(|e| refusal(method, &e))
+}
+
+/// The words for a failed ask. A missing right also says where the phone
+/// grants it.
+fn refusal(method: &str, error: &Error) -> String {
+    let Error::Remote(why) = error else {
+        return error.to_string();
+    };
+    let switch = why
+        .starts_with("not permitted")
+        .then(|| methods::find(method))
+        .flatten()
+        .and_then(|row| match row.scope.as_str() {
+            "edit" => Some("Allow changes"),
+            "import" => Some("Allow imports"),
+            "delete" => Some("Allow deleting"),
+            _ => None,
+        });
+    match switch {
+        Some(switch) => format!(
+            "{why}. In Veloq on the phone, open Linked devices, choose this computer and turn on {switch}."
+        ),
+        None => format!("the phone refused {method}: {why}"),
+    }
 }

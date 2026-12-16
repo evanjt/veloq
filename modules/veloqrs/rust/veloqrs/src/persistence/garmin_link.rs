@@ -28,13 +28,12 @@ use std::collections::HashSet;
 
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
-use super::PersistentEngine;
 use super::origin::garmin_id_named;
 use super::ride_door::{self, Arrival, Placed};
 use super::ride_identity::{Existing, RideIdentity, existing_ride_for};
-use super::ride_sources;
 use super::ride_sources::garmin_id_of;
 use super::ride_uploads;
+use super::{PersistentEngine, SourceKind};
 use crate::net::garmin_auto_swap::garmin_writes_chosen;
 use crate::net::intervals::wire::ActivityRecord;
 
@@ -369,10 +368,10 @@ pub fn place_incoming(
     let mut proposals: Vec<(&str, String)> = Vec::new();
     for entry in unclaimed {
         let record = record_of(entry.raw);
-        let declared: Vec<(&str, String)> = record
+        let declared: Vec<(SourceKind, String)> = record
             .as_ref()
             .and_then(|r| garmin_id_named(r.source.as_deref(), r.external_id.as_deref()))
-            .map(|id| vec![(ride_sources::GARMIN, id.to_string())])
+            .map(|id| vec![(SourceKind::Garmin, id.to_string())])
             .unwrap_or_default();
         let identity = sport_of(entry.raw).map(|sport| RideIdentity {
             device_serial: None,
@@ -382,7 +381,7 @@ pub fn place_incoming(
             sport,
         });
         let arrival = Arrival {
-            kind: ride_sources::INTERVALS,
+            kind: SourceKind::Intervals,
             upstream_ref: entry.upstream_id,
             declared: &declared,
             identity: identity.as_ref(),

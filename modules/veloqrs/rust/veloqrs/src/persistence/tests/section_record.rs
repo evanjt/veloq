@@ -71,6 +71,7 @@ fn detail(records: Vec<crate::SectionPerformanceRecord>) -> crate::FfiSectionPer
         |_, _| Vec::new(),
         |_| Some(std::sync::Arc::new(None)),
         |_, _, _| None,
+        || None,
         |_| Vec::new(),
         |_, _, _| 0,
         |_, rows| match rows {

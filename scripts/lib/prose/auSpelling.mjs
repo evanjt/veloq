@@ -109,6 +109,7 @@ const TS_EXEMPT = [
   // module's name or through the loader that requires it lazily.
   'healthconnect.initialize()',
   'library().initialize()',
+  'library()?.initialize()',
   // The name uniffi-bindgen generates for the contract check, quoted in a comment.
   'uniffiensureinitialized',
   // expo-notifications' handler result type.

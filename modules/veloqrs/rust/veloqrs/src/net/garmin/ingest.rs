@@ -13,13 +13,13 @@
 use super::wire::ListedActivity;
 use crate::fit::{ActivityStreams, FitActivity, FitParseError, parse_fit_activity};
 use crate::net::types::StreamDto;
-use crate::persistence::PersistentEngine;
 use crate::persistence::activities::FileSeries;
 use crate::persistence::file_track_checks::{FileTrackCheck, server_records_of};
 use crate::persistence::origin::{FILE_KEY_PREFIX, garmin_source_key};
 use crate::persistence::ride_door::{self, Arrival, Placed};
 use crate::persistence::ride_identity::{self, RideIdentity};
 use crate::persistence::ride_sources;
+use crate::persistence::{Origin, PersistentEngine, SourceKind};
 use crate::{FfiActivityBody, GpsPoint};
 
 /// What storing an original did.
@@ -320,23 +320,32 @@ impl FileRide {
 
 /// Where a stored file's original is kept.
 #[derive(Debug, Clone, Copy)]
-pub enum Kept<'a> {
-    /// Nowhere: Garmin holds the original and serves it again.
-    Nowhere,
+pub enum Kept {
+    /// Nowhere: `source` holds the original, or it is kept already.
+    Nowhere { source: SourceKind },
     /// The originals table, under `source`, for an upload that reads it back
     /// or a ride no connector can serve again.
-    Table { source: &'a str },
+    Table { source: SourceKind },
+}
+
+impl Kept {
+    /// The source the file came from, which gives every part read from it.
+    const fn source(self) -> SourceKind {
+        match self {
+            Kept::Nowhere { source } | Kept::Table { source } => source,
+        }
+    }
 }
 
 /// The source a row stored from `fit` is known by: the Garmin id its key was
 /// minted from, or the digest of the file a file key names.
-fn own_source(key: &str, fit: &[u8]) -> Option<(&'static str, String)> {
-    use crate::persistence::ride_sources::{FILE, GARMIN, file_ref};
+fn own_source(key: &str, fit: &[u8]) -> Option<(SourceKind, String)> {
+    use crate::persistence::ride_sources::file_ref;
     if let Some(id) = crate::persistence::origin::garmin_id_of_source_key(key) {
-        return Some((GARMIN, id.to_string()));
+        return Some((SourceKind::Garmin, id.to_string()));
     }
     key.starts_with(FILE_KEY_PREFIX)
-        .then(|| (FILE, file_ref(fit)))
+        .then(|| (SourceKind::Files, file_ref(fit)))
 }
 
 /// Store the row, and keep the original where `kept` says. A row that fails
@@ -350,13 +359,13 @@ pub fn store(
     engine: &mut PersistentEngine,
     prepared: &Prepared,
     fit: &[u8],
-    kept: Kept<'_>,
+    kept: Kept,
 ) -> Result<Ingested, IngestError> {
     if engine.has_stored_activity(&prepared.key) {
         return Ok(Ingested::AlreadyStored);
     }
     match kept {
-        Kept::Nowhere => {}
+        Kept::Nowhere { .. } => {}
         Kept::Table { source } => {
             crate::persistence::originals::keep_original(
                 &engine.db,
@@ -369,9 +378,11 @@ pub fn store(
             .map_err(|e| IngestError::Storage(e.to_string()))?;
         }
     }
+    let origin = Origin::from(kept.source());
     let series = FileSeries {
         streams: &prepared.streams,
         clock: &prepared.clock,
+        origin,
     };
     match engine.save_file_activity(&prepared.key, &prepared.coords, &prepared.body, &series) {
         Ok(()) => {
@@ -380,7 +391,7 @@ pub fn store(
             // Only a sport that reads its file owes it a verdict.
             if prepared.format == "fit"
                 && matches!(prepared.sport.as_str(), "WeightTraining" | "Swim")
-                && let Err(e) = engine.settle_fit_bytes(&prepared.key, fit)
+                && let Err(e) = engine.settle_fit_bytes(&prepared.key, fit, origin)
             {
                 log::warn!("veloqrs: [garmin] sets of {} not kept: {e}", prepared.key);
             }
@@ -413,7 +424,7 @@ pub fn store(
             }
             if let Some(laps) = &prepared.laps
                 && let Err(e) =
-                    engine.store_file_laps(&prepared.key, laps, file_records_of(prepared))
+                    engine.store_file_laps(&prepared.key, laps, file_records_of(prepared), origin)
             {
                 log::warn!("veloqrs: [garmin] laps of {} not kept: {}", prepared.key, e);
             }
@@ -438,7 +449,7 @@ pub fn store(
         }
         Err(e) => {
             match kept {
-                Kept::Nowhere => {}
+                Kept::Nowhere { .. } => {}
                 Kept::Table { .. } => {
                     let _ = crate::persistence::originals::drop_original(&engine.db, &prepared.key);
                 }
@@ -511,9 +522,9 @@ pub fn finish_batch_for(install: u64, keys: &[String]) -> bool {
 pub fn place_file(
     engine: &PersistentEngine,
     prepared: &Result<Prepared, IngestError>,
-    kind: &str,
+    kind: SourceKind,
     upstream_ref: &str,
-    declared: &[(&str, String)],
+    declared: &[(SourceKind, String)],
 ) -> Placed {
     let arrival = Arrival {
         kind,
@@ -543,10 +554,10 @@ pub fn place_file(
 pub fn link_to_row(
     engine: &mut PersistentEngine,
     row: &str,
-    source: &str,
+    source: SourceKind,
     fit: &[u8],
     prepared: &Result<Prepared, IngestError>,
-    known_as: (&str, &str),
+    known_as: (SourceKind, &str),
 ) -> Result<Ingested, IngestError> {
     let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
     // A file that did not decode names no format; it is kept only when its
@@ -577,9 +588,10 @@ pub fn link_to_row(
     )
     .map_err(storage)?;
     if let Ok(prepared) = prepared
-        && supply_series(engine, row, prepared)
+        && supply_series(engine, row, prepared, Origin::from(source))
         && let Some(laps) = &prepared.laps
-        && let Err(e) = engine.store_file_laps(row, laps, file_records_of(prepared))
+        && let Err(e) =
+            engine.store_file_laps(row, laps, file_records_of(prepared), Origin::from(source))
     {
         log::warn!("veloqrs: [garmin] laps of {row} not kept: {e}");
     }
@@ -593,7 +605,12 @@ pub fn link_to_row(
 /// check is recorded on the row either way. A failure is logged: the row stays
 /// as it was and the download stays owed. True when the row's series are now
 /// the file's.
-fn supply_series(engine: &mut PersistentEngine, row: &str, prepared: &Prepared) -> bool {
+fn supply_series(
+    engine: &mut PersistentEngine,
+    row: &str,
+    prepared: &Prepared,
+    origin: Origin,
+) -> bool {
     let file_records = file_records_of(prepared);
     let server_records = engine
         .get_interval_body(row)
@@ -615,6 +632,7 @@ fn supply_series(engine: &mut PersistentEngine, row: &str, prepared: &Prepared) 
         let series = FileSeries {
             streams: &prepared.streams,
             clock: &prepared.clock,
+            origin,
         };
         match engine.store_file_series_for_row(row, &prepared.coords, &series) {
             Ok(stored) => check.supplied = stored,
@@ -648,7 +666,7 @@ fn placed_original(
     garmin_id: i64,
 ) -> Option<Result<Ingested, IngestError>> {
     let id = garmin_id.to_string();
-    let declared: Vec<(&str, String)> = match prepared {
+    let declared: Vec<(SourceKind, String)> = match prepared {
         Ok(prepared) => crate::persistence::garmin_link::copies_naming(
             &engine.db,
             garmin_id,
@@ -659,16 +677,23 @@ fn placed_original(
             Vec::new()
         })
         .into_iter()
-        .map(|upstream| (ride_sources::INTERVALS, upstream))
+        .map(|upstream| (SourceKind::Intervals, upstream))
         .collect(),
         Err(_) => Vec::new(),
     };
-    match place_file(engine, prepared, ride_sources::GARMIN, &id, &declared) {
+    match place_file(engine, prepared, SourceKind::Garmin, &id, &declared) {
         Placed::Held(_) => Some(Ok(Ingested::AlreadyStored)),
         Placed::Same(row) if held_by_intervals(engine, &row) => None,
         Placed::Same(row) => {
-            let known_as = (ride_sources::GARMIN, id.as_str());
-            Some(link_to_row(engine, &row, "garmin", fit, prepared, known_as))
+            let known_as = (SourceKind::Garmin, id.as_str());
+            Some(link_to_row(
+                engine,
+                &row,
+                SourceKind::Garmin,
+                fit,
+                prepared,
+                known_as,
+            ))
         }
         Placed::Declared(_) | Placed::New { .. } => None,
     }
@@ -677,7 +702,7 @@ fn placed_original(
 /// Whether intervals.icu holds the row `row`. A failed read is taken as held,
 /// which stores the original and leaves the pairing to the Garmin link.
 fn held_by_intervals(engine: &PersistentEngine, row: &str) -> bool {
-    ride_door::held_by(&engine.db, row, ride_sources::INTERVALS).unwrap_or_else(|e| {
+    ride_door::held_by(&engine.db, row, SourceKind::Intervals).unwrap_or_else(|e| {
         log::warn!("veloqrs: [garmin] the holders of {row} were not read: {e}");
         true
     })
@@ -688,7 +713,7 @@ fn held_by_intervals(engine: &PersistentEngine, row: &str) -> bool {
 pub fn settle(
     engine: &mut PersistentEngine,
     key: &str,
-    kept: Kept<'_>,
+    kept: Kept,
     fit: &[u8],
     prepared: Result<Prepared, IngestError>,
 ) -> Result<Ingested, IngestError> {
@@ -721,9 +746,13 @@ pub fn ingest_into(
         return Ok(Ingested::AlreadyStored);
     }
     let kept = if keep {
-        Kept::Table { source: "garmin" }
+        Kept::Table {
+            source: SourceKind::Garmin,
+        }
     } else {
-        Kept::Nowhere
+        Kept::Nowhere {
+            source: SourceKind::Garmin,
+        }
     };
     let prepared = prepare(listed, fit);
     if let Some(linked) = placed_original(engine, &prepared, fit, listed.activity_id) {
@@ -773,9 +802,13 @@ pub fn ingest_original_in_batch(
     let prepared = prepare(listed, fit);
     let ingested = crate::persistence::with_persistent_engine_for(install, |e| {
         let kept = if keep_for_upload {
-            Kept::Table { source: "garmin" }
+            Kept::Table {
+                source: SourceKind::Garmin,
+            }
         } else {
-            Kept::Nowhere
+            Kept::Nowhere {
+                source: SourceKind::Garmin,
+            }
         };
         if let Some(linked) = placed_original(e, &prepared, fit, listed.activity_id) {
             return linked;

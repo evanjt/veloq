@@ -25,8 +25,9 @@ import { BackupTransferError } from './errors';
 import { backupsToPrune } from './retention';
 import { readBackupScopes, type BackupScopes } from '../backupScopes';
 import type { BackupCarrier, BackupEntry, BackupObject } from './types';
-import { plainPath } from '@/shared/native/plainPath';
+import { fileUri, plainPath } from '@/shared/native/plainPath';
 import { settings } from 'veloqrs';
+import { writeSettingNow } from '@/shared/storage/settingsStorage';
 
 /** The switch for writing to iCloud, on unless the athlete turned it off. */
 export const SETTING_ICLOUD_ENABLED = '__backup_icloud_enabled';
@@ -46,8 +47,8 @@ export function isIcloudSwitchOn(): boolean {
 }
 
 /** Turn the writing of backups to iCloud Drive on or off. */
-export function setIcloudSwitch(on: boolean): void {
-  settings.setSetting(SETTING_ICLOUD_ENABLED, on ? '1' : '0');
+export function setIcloudSwitch(on: boolean): boolean {
+  return writeSettingNow(SETTING_ICLOUD_ENABLED, on ? '1' : '0');
 }
 
 /** The container the config plugin entitles the app to. */
@@ -144,7 +145,7 @@ async function copyOut(operation: string, name: string, destPath: string): Promi
   const from = remotePath(name);
   await attempt(operation, () => cs.triggerSync(from));
   // The copy refuses to overwrite, so clear what a failed restore left behind.
-  await FileSystem.deleteAsync(destPath, { idempotent: true });
+  await FileSystem.deleteAsync(fileUri(destPath), { idempotent: true });
   // The scope is passed so the call copies the file rather than only fetching it.
   await attempt(operation, () => cs.downloadFile(from, plainPath(destPath), scope));
 }

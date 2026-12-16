@@ -29,6 +29,7 @@ import { InfoButton } from '@/shared/ui/InfoButton';
 import { NavRow } from '@/shared/ui/NavRow';
 import { Stack } from '@/shared/ui/Stack';
 import { Txt } from '@/shared/ui/Txt';
+import { writeSettingNow, writeSettingsNow } from '@/shared/storage/settingsStorage';
 
 const HOME_LAT_KEY = '__export_home_lat';
 const HOME_LNG_KEY = '__export_home_lng';
@@ -163,8 +164,8 @@ export function ExportPrivacyRow() {
 
   // Placing the pin and confirming the guess are the same two writes.
   const handleMove = useCallback((next: LngLat) => {
-    settings.setSetting(HOME_LAT_KEY, String(next[1]));
-    settings.setSetting(HOME_LNG_KEY, String(next[0]));
+    if (!writeSettingsNow({ [HOME_LAT_KEY]: String(next[1]), [HOME_LNG_KEY]: String(next[0]) }))
+      return;
     setConfirmedHome(next);
   }, []);
 
@@ -179,7 +180,7 @@ export function ExportPrivacyRow() {
       // there is one. Off is a zero radius, which is the engine's own off.
       if (!confirmed) return;
       const next_m = next ? mapRadius : 0;
-      settings.setSetting(RADIUS_KEY, String(next_m));
+      if (!writeSettingNow(RADIUS_KEY, String(next_m))) return;
       setToggled(next);
       if (next) setRadius(next_m);
     },
@@ -187,7 +188,7 @@ export function ExportPrivacyRow() {
   );
 
   const handleRadius = useCallback((metres: number) => {
-    settings.setSetting(RADIUS_KEY, String(metres));
+    if (!writeSettingNow(RADIUS_KEY, String(metres))) return;
     setRadius(metres);
     setToggled(true);
   }, []);

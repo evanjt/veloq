@@ -35,11 +35,11 @@ pub struct FfiWellnessConnectors {
 /// The connector a source kind is, none for a kind that serves no wellness.
 fn connector(kind: FfiSourceKind) -> Option<Source> {
     match kind {
-        FfiSourceKind::Intervals => Some(Source::Intervals),
-        FfiSourceKind::Garmin => Some(Source::Garmin),
-        FfiSourceKind::HealthConnect => Some(Source::HealthConnect),
-        FfiSourceKind::AppleHealth => Some(Source::AppleHealth),
-        FfiSourceKind::Files => Some(Source::Files),
+        FfiSourceKind::Intervals => Some(Source::INTERVALS),
+        FfiSourceKind::Garmin => Some(Source::GARMIN),
+        FfiSourceKind::HealthConnect => Some(Source::HEALTH_CONNECT),
+        FfiSourceKind::AppleHealth => Some(Source::APPLE_HEALTH),
+        FfiSourceKind::Files => Some(Source::FILES),
         FfiSourceKind::Phone => None,
     }
 }

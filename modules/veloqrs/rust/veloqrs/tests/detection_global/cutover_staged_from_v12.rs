@@ -103,7 +103,7 @@ fn elevated_streams(track: &[GpsPoint]) -> serde_json::Value {
     let alts: Vec<f64> = (0..track.len()).map(|i| 100.0 + i as f64 * 0.5).collect();
     json!([
         {"type": "latlng", "data": lats, "data2": lngs},
-        {"type": "fixed_altitude", "data": alts}
+        {"type": "altitude", "data": alts}
     ])
 }
 

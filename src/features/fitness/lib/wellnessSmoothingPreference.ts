@@ -19,6 +19,7 @@ export async function readWellnessSmoothing(): Promise<SmoothingWindow> {
   }
 }
 
-export function writeWellnessSmoothing(window: SmoothingWindow): Promise<void> {
+/** False when the choice could not be stored. */
+export function writeWellnessSmoothing(window: SmoothingWindow): Promise<boolean> {
   return setSetting(WELLNESS_SMOOTHING_KEY, String(window));
 }

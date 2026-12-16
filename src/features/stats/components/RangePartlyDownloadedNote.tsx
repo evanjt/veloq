@@ -2,7 +2,7 @@ import React from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { openHistoryRange } from '@/shared/app/historyRange';
+import { openHistoryRange, useHistoryRangeOffered } from '@/shared/app/historyRange';
 import { TextLink } from '@/shared/ui/TextLink';
 
 /**
@@ -18,6 +18,8 @@ export function RangePartlyDownloadedNote({
   style?: StyleProp<ViewStyle>;
 }) {
   const { t } = useTranslation();
+  const offered = useHistoryRangeOffered();
+  if (!offered) return null;
   return (
     <TextLink
       testID={testID}

@@ -45,6 +45,7 @@ use rusqlite::Connection;
 use rusqlite::types::ValueRef;
 use serde_json::{Map, Value, json};
 
+use crate::persistence::SourceKind;
 use crate::persistence::export::{BulkExportProgress, held_read};
 use crate::persistence::originals::{
     StoredOriginal, extra_files_of, extra_stored_originals_of, original_format_of,
@@ -54,6 +55,7 @@ use crate::persistence::record_backup::{
     RECORD_TEMP_PREFIX, RecordScope, collect_record_payload, collect_record_payload_for,
     sealed_record_bytes,
 };
+use crate::persistence::ride_sources::{Holder, holders_by_ride, label_of};
 use crate::persistence::schema::SUPPORTED_SCHEMA_VERSION;
 use crate::persistence::seal::pack::wellness_name;
 use crate::persistence::seal::pack_run::{RideWindow, seal_objects};
@@ -283,14 +285,13 @@ fn stop_if_cancelled(progress: &BulkExportProgress) -> Result<(), String> {
 }
 
 /// Where a ride came from, as a listing names it: the source its kept original
-/// came from, else `intervals.icu` for a ride the server holds, else `unknown`.
-pub(crate) fn ride_source(kept_from: Option<String>, has_intervals_id: bool) -> String {
-    kept_from.unwrap_or_else(|| {
-        if has_intervals_id {
-            "intervals.icu".to_string()
-        } else {
-            "unknown".to_string()
-        }
+/// came from, else the source its holders name, spelt `intervals.icu` for that
+/// account, else `unknown` for a ride no source holds.
+pub(crate) fn ride_source(kept_from: Option<String>, holders: Option<&Vec<Holder>>) -> String {
+    kept_from.unwrap_or_else(|| match holders.map(|held| label_of(held)) {
+        Some(SourceKind::Intervals) => "intervals.icu".to_string(),
+        Some(kind) => kind.as_str().to_string(),
+        None => "unknown".to_string(),
     })
 }
 
@@ -305,13 +306,12 @@ fn list_rides(
     let ride_tables = ride_tables(conn)?;
     let mut statement = conn
         .prepare(&format!(
-            "SELECT b.activity_id, b.date, {linked}, o.source, {RIDE_SPORT_SQL}
+            "SELECT b.activity_id, b.date, o.source, {RIDE_SPORT_SQL}
                  FROM activity_bodies b
                  LEFT JOIN ride_originals o ON o.activity_id = b.activity_id
                  LEFT JOIN activities a ON a.id = b.activity_id
                  WHERE (?1 IS NULL OR b.date >= ?1) AND (?2 IS NULL OR b.date <= ?2)
                  ORDER BY b.date, b.activity_id",
-            linked = crate::persistence::ride_sources::intervals_ref_sql!("b.activity_id"),
         ))
         .map_err(sql)?;
     let rows = statement
@@ -321,14 +321,14 @@ fn list_rides(
                 row.get::<_, i64>(1)?,
                 row.get::<_, Option<String>>(2)?,
                 row.get::<_, Option<String>>(3)?,
-                row.get::<_, Option<String>>(4)?,
             ))
         })
         .map_err(sql)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(sql)?;
+    let holders = holders_by_ride(conn).map_err(sql)?;
     let mut rides = Vec::with_capacity(rows.len());
-    for (key, start, intervals_id, kept_from, sport) in rows {
+    for (key, start, kept_from, sport) in rows {
         if !narrowing.keeps(&key, sport.as_deref()) {
             continue;
         }
@@ -352,7 +352,7 @@ fn list_rides(
             None => None,
         };
         let unreadable = kept_from.is_some() && original.is_none();
-        let source = ride_source(kept_from, intervals_id.is_some());
+        let source = ride_source(kept_from, holders.get(&key));
         let mut tables = Vec::new();
         for table in &ride_tables {
             if ride_has_rows(conn, table, &key)? {
@@ -1017,7 +1017,7 @@ fn body_number(path: &str) -> String {
 
 /// One CSV cell under RFC 4180: quoted when it holds a comma, a quote or a
 /// line break, a quote inside it doubled.
-fn csv_cell(cell: &str) -> String {
+pub(crate) fn csv_cell(cell: &str) -> String {
     if cell.contains([',', '"', '\r', '\n']) {
         format!("\"{}\"", cell.replace('"', "\"\""))
     } else {
@@ -1044,7 +1044,7 @@ fn write_table(
 ) -> Result<LibraryExportResult, String> {
     let figure = |column: &str, path: &str| format!("COALESCE({column}, {})", body_number(path));
     let query = format!(
-        "SELECT b.activity_id, b.date, {linked}, o.source, {RIDE_SPORT_SQL},
+        "SELECT b.activity_id, b.date, o.source, {RIDE_SPORT_SQL},
                 COALESCE(m.name, a.name, {name}),
                 {distance}, {moving}, {elapsed}, {gain}, {avg_hr}, {max_hr},
                 {avg_power}, {normalised}, {load}, {ftp}
@@ -1054,7 +1054,6 @@ fn write_table(
          LEFT JOIN activity_metrics m ON m.activity_id = b.activity_id
          WHERE (?1 IS NULL OR b.date >= ?1) AND (?2 IS NULL OR b.date <= ?2)
          ORDER BY b.date, b.activity_id",
-        linked = crate::persistence::ride_sources::intervals_ref_sql!("b.activity_id"),
         name = body_number("$.name"),
         distance = figure("m.distance", "$.distance"),
         moving = figure("m.moving_time", "$.moving_time"),
@@ -1068,12 +1067,13 @@ fn write_table(
         ftp = figure("m.ftp", "$.icu_ftp"),
     );
     let rows = held_read(|| {
+        let holders = holders_by_ride(conn).map_err(sql)?;
         let mut statement = conn.prepare(&query).map_err(sql)?;
         let rows = statement
             .query_map([options.since, options.until], |row| {
                 let number = |at: usize| row.get::<_, Option<f64>>(at);
                 let key: String = row.get(0)?;
-                let sport: Option<String> = row.get(4)?;
+                let sport: Option<String> = row.get(3)?;
                 Ok((
                     narrowing.keeps(&key, sport.as_deref()),
                     [
@@ -1084,12 +1084,13 @@ fn write_table(
                             .unwrap_or_default(),
                         csv_cell(sport.as_deref().unwrap_or_default()),
                         csv_cell(
-                            row.get::<_, Option<String>>(5)
+                            row.get::<_, Option<String>>(4)
                                 .ok()
                                 .flatten()
                                 .as_deref()
                                 .unwrap_or_default(),
                         ),
+                        csv_number(number(5)?),
                         csv_number(number(6)?),
                         csv_number(number(7)?),
                         csv_number(number(8)?),
@@ -1099,10 +1100,9 @@ fn write_table(
                         csv_number(number(12)?),
                         csv_number(number(13)?),
                         csv_number(number(14)?),
-                        csv_number(number(15)?),
                         csv_cell(&ride_source(
-                            row.get::<_, Option<String>>(3)?,
-                            row.get::<_, Option<String>>(2)?.is_some(),
+                            row.get::<_, Option<String>>(2)?,
+                            holders.get(&key),
                         )),
                     ],
                 ))

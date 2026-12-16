@@ -137,7 +137,15 @@ fn a_restore_with_no_ride_waits_and_places_when_the_ride_arrives() {
     assert_eq!(row.rpe, Some(7));
     assert_eq!(row.paired_event_id, Some(4242.0));
     assert_eq!(row.engine_activity_id.as_deref(), Some("i777"));
-    assert!(ride_sources::holds(&target.db, ride_sources::PHONE, "", "rec-1").unwrap());
+    assert!(
+        ride_sources::holds(
+            &target.db,
+            crate::persistence::SourceKind::Phone,
+            "",
+            "rec-1"
+        )
+        .unwrap()
+    );
     assert_eq!(row.fit_path, "");
     assert_eq!(row.upload_status, "uploaded");
     assert!(

@@ -18,6 +18,7 @@ import { Platform } from 'react-native';
 import { errorMessage } from '@/shared/format/errorMessage';
 
 import { safeGetTime } from '@/shared/format/format';
+import { fileUri } from '@/shared/native/plainPath';
 import {
   backupFolderTarget,
   deleteFromBookmarkedFolder,
@@ -107,7 +108,7 @@ export async function pickBackupFolder(): Promise<string | null> {
   if (!metadataOnly(readBackupScopes()) && (await isPickedFolderInICloud(picked.uri))) {
     throw iCloudScopeFailure('Choose backup folder');
   }
-  holdBackupFolder(picked.uri, picked.name);
+  if (holdBackupFolder(picked.uri, picked.name) === false) return null;
   return picked.name;
 }
 
@@ -135,7 +136,7 @@ async function readFolderFile(operation: string, name: string, destPath: string)
   }
   const source = treeFiles(operation).find((file) => file.name === name);
   if (!source) throw new Error(`Backup not found: ${name}`);
-  await source.copy(new File(destPath), { overwrite: true });
+  await source.copy(new File(fileUri(destPath)), { overwrite: true });
 }
 
 const OBJECT_MIME_TYPE = 'application/octet-stream';

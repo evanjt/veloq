@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { strength, type FfiLiveStrengthSession } from 'veloqrs';
+import type { FfiLiveStrengthSession } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { returnTo } from '@/shared/app/navigation';
@@ -15,17 +15,21 @@ import { Button } from '@/shared/ui/Button';
 import * as haptics from '@/shared/ui/haptics';
 import { NOTICE_LONG_MS, showNotice } from '@/shared/ui/Notice';
 import { ScreenScrollView } from '@/shared/ui/ScreenScrollView';
+import { SwitchRow } from '@/shared/ui/SwitchRow';
 import { TextField } from '@/shared/ui/TextField';
 import { finishStrengthSession, savedNoticeKey } from '@/features/recording/lib/strengthFinish';
+import { manualPrefill } from '@/features/recording/lib/strengthFinishAsk';
+import { discardStrengthSession } from '@/features/recording/lib/strengthSurfaces';
 import { colors, darkColors, spacing } from '@/theme';
 import type { ActivityType } from '@/types';
 
 import { ManualEntry } from './ManualEntry';
 import { RpeSlider } from './RpeSlider';
+import { StrengthReviewSummary } from './StrengthReviewSummary';
 import { styles } from '../RecordingScreen.styles';
 
 /**
- * The review of a finished session: its name and effort. Saving finishes the session through the
+ * The review of a stopped session: its summary, name and effort. Saving finishes the session through the
  * engine, which writes the FIT of the sets done and queues it for upload. A session with no set
  * done has no file to write, so it falls back to the manual form, prefilled with its length.
  *
@@ -39,7 +43,7 @@ export function StrengthReview({
   onBack,
 }: {
   session: FfiLiveStrengthSession;
-  /** When the athlete finished, in epoch seconds. */
+  /** When the workout was stopped, in epoch seconds. */
   finishedAt: number;
   activityType: ActivityType;
   pairedEventId: number | undefined;
@@ -51,6 +55,7 @@ export function StrengthReview({
   const themeColors = isDark ? darkColors : colors;
   const [name, setName] = useState(() => t('strength.recorder.reviewName'));
   const [rpe, setRpe] = useState<number | null>(null);
+  const [saveAsWorkout, setSaveAsWorkout] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [noSets, setNoSets] = useState(false);
@@ -66,9 +71,9 @@ export function StrengthReview({
     setSaving(true);
     setError(null);
     try {
-      const outcome = await finishStrengthSession({ name, rpe, ownerId });
+      const outcome = await finishStrengthSession({ name, rpe, ownerId, saveAsWorkout });
       if (outcome.kind === 'noSets') {
-        strength.discardLiveStrengthSession();
+        discardStrengthSession();
         setNoSets(true);
         setSaving(false);
         return;
@@ -87,22 +92,12 @@ export function StrengthReview({
       setError(t(engineErrorKey(err, 'recording.saveError')));
       setSaving(false);
     }
-  }, [name, rpe, saving, queryClient, t]);
+  }, [name, rpe, saveAsWorkout, saving, queryClient, t]);
 
-  const prefill = useMemo(() => {
-    const startedAt = session.startedAt ?? finishedAt;
-    return {
-      name,
-      durationMinutes: String(Math.max(1, Math.round((finishedAt - startedAt) / 60))),
-      notes: session.exercises
-        .map((exercise) => {
-          const done = exercise.sets.filter((set) => set.done).length;
-          return done > 0 ? `${exercise.displayName} × ${done}` : null;
-        })
-        .filter((line) => line != null)
-        .join('\n'),
-    };
-  }, [session, finishedAt, name]);
+  const prefill = useMemo(
+    () => manualPrefill(session, finishedAt, name),
+    [session, finishedAt, name]
+  );
 
   if (noSets) {
     return (
@@ -122,6 +117,7 @@ export function StrengthReview({
         contentInsetAdjustmentBehavior="never"
         contentContainerStyle={[styles.manualForm, { paddingBottom: spacing.md }]}
       >
+        <StrengthReviewSummary session={session} finishedAt={finishedAt} />
         <RpeSlider
           value={rpe ?? 5}
           onValueChange={setRpe}
@@ -134,6 +130,15 @@ export function StrengthReview({
           value={name}
           onChangeText={setName}
           error={error}
+        />
+        <SwitchRow
+          testID="strength-review-save-as-workout"
+          title={t('strength.recorder.saveAsWorkout')}
+          description={t('strength.recorder.saveAsWorkoutHint')}
+          value={saveAsWorkout}
+          onValueChange={setSaveAsWorkout}
+          disabled={saving}
+          inset="none"
         />
         <View style={styles.buttonContainer}>
           <Button

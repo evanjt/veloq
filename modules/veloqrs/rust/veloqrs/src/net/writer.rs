@@ -10,14 +10,16 @@ use std::fmt;
 use std::sync::Mutex;
 
 /// Who holds the claim.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Holder {
-    Import,
-    GarminPull,
-    RecordRestore,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+#[repr(u8)]
+pub enum FfiWriterHolder {
+    Import = 1,
+    GarminPull = 2,
+    RecordRestore = 3,
 }
 
-impl fmt::Display for Holder {
+impl fmt::Display for FfiWriterHolder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Import => "an import",
@@ -27,7 +29,7 @@ impl fmt::Display for Holder {
     }
 }
 
-static HELD: Mutex<Option<Holder>> = Mutex::new(None);
+static HELD: Mutex<Option<FfiWriterHolder>> = Mutex::new(None);
 
 /// The right to write the library in bulk, released when dropped.
 #[derive(Debug)]
@@ -40,7 +42,7 @@ impl Drop for Claim {
 }
 
 /// Take the claim for `holder`, or name who holds it.
-pub fn claim(holder: Holder) -> Result<Claim, Holder> {
+pub fn claim(holder: FfiWriterHolder) -> Result<Claim, FfiWriterHolder> {
     let mut held = HELD.lock_recover();
     match *held {
         Some(current) => Err(current),
@@ -52,7 +54,7 @@ pub fn claim(holder: Holder) -> Result<Claim, Holder> {
 }
 
 /// Who holds the claim now.
-pub fn holder() -> Option<Holder> {
+pub fn holder() -> Option<FfiWriterHolder> {
     *HELD.lock_recover()
 }
 
@@ -67,24 +69,30 @@ mod tests {
     #[test]
     fn a_second_writer_is_refused_and_told_the_holder() {
         let _serial = crate::test_globals::serial_global_state();
-        let first = claim(Holder::Import).expect("free");
-        assert_eq!(claim(Holder::RecordRestore).unwrap_err(), Holder::Import);
-        assert_eq!(claim(Holder::GarminPull).unwrap_err(), Holder::Import);
-        assert_eq!(holder(), Some(Holder::Import));
+        let first = claim(FfiWriterHolder::Import).expect("free");
+        assert_eq!(
+            claim(FfiWriterHolder::RecordRestore).unwrap_err(),
+            FfiWriterHolder::Import
+        );
+        assert_eq!(
+            claim(FfiWriterHolder::GarminPull).unwrap_err(),
+            FfiWriterHolder::Import
+        );
+        assert_eq!(holder(), Some(FfiWriterHolder::Import));
         drop(first);
         assert_eq!(holder(), None);
-        assert!(claim(Holder::GarminPull).is_ok());
+        assert!(claim(FfiWriterHolder::GarminPull).is_ok());
     }
 
     #[test]
     fn a_panicking_holder_releases_the_claim() {
         let _serial = crate::test_globals::serial_global_state();
         let ended = std::panic::catch_unwind(|| {
-            let _claim = claim(Holder::Import).expect("free");
+            let _claim = claim(FfiWriterHolder::Import).expect("free");
             panic!("holder ends");
         });
         assert!(ended.is_err());
         assert_eq!(holder(), None);
-        assert!(claim(Holder::RecordRestore).is_ok());
+        assert!(claim(FfiWriterHolder::RecordRestore).is_ok());
     }
 }

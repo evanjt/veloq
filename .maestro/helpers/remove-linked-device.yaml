@@ -1,0 +1,39 @@
+# Remove one linked device: open the list, since no link opens a device's own
+# page, tap its row, and wait for its page to close once it is removed.
+# No approval sheet may be up when this starts: a device that reconnects
+# from a kept pairing asks for nothing.
+# Env: DEVICE_ID, the id the phone lists the device under.
+appId: ${APP_ID}
+---
+- assertNotVisible:
+    id: "pairing-ask-link"
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "veloq:///linked-devices"
+      TARGET: "linked-devices-screen"
+- tapOn:
+    id: "linked-device-${DEVICE_ID}"
+- extendedWaitUntil:
+    visible:
+      id: "linked-device-screen"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "linked-device-remove"
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: "linked-device-remove"
+# The dialog's words follow the app's language, its positive button does not.
+- extendedWaitUntil:
+    visible:
+      id: "android:id/button1"
+    timeout: 5000
+- tapOn:
+    id: "android:id/button1"
+- extendedWaitUntil:
+    notVisible:
+      id: "linked-device-screen"
+    timeout: 10000

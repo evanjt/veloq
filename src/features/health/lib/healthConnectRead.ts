@@ -1,14 +1,21 @@
-import { Platform, TurboModuleRegistry } from 'react-native';
-import { activities } from 'veloqrs';
+import { PermissionsAndroid, Platform, TurboModuleRegistry, type Permission } from 'react-native';
+import { activities, FfiSourceKind, fitness } from 'veloqrs';
+
+import { formatLocalDate } from '@/shared/time/localDay';
 import {
   createHealthConnectPlatform,
   healthConnectSessionsGranted,
   requestHealthConnectPermissions,
 } from './healthConnectPlatform';
 import type { HealthConnectApi } from './healthConnectPlatform';
-import { healthConnectSyncSettings } from './healthConnectSyncState';
+import { healthConnectSyncSettings, healthConnectWellnessStore } from './healthConnectSyncState';
 import { HealthPermissionWithdrawn } from './healthSourceStamp';
-import { syncHealthConnect, type HealthEngine } from './healthConnectSync';
+import type { PlatformWellnessEngine } from './platformWellness';
+import {
+  syncHealthConnect,
+  syncHealthConnectWellness,
+  type HealthEngine,
+} from './healthConnectSync';
 
 // The library is required when a read or a permission request asks for it, never
 // at import: its native module exists only in an Android build that links it, and
@@ -31,9 +38,27 @@ function api(): HealthConnectApi {
   return healthConnect as unknown as HealthConnectApi;
 }
 
+// The library reports no route grant, so it is read from Android itself.
+const ALL_ROUTES = 'android.permission.health.READ_EXERCISE_ROUTES' as Permission;
+
+/** Whether the athlete shared every route, which leaves a route request without a dialog. */
+async function allRoutesShared(): Promise<boolean> {
+  try {
+    return await PermissionsAndroid.check(ALL_ROUTES);
+  } catch {
+    // empty-on-error: a grant that cannot be read asks only when the athlete does.
+    return false;
+  }
+}
+
 const engine: HealthEngine = {
   storeHealthSession: async (source, json) => activities.storeHealthSession(source, json),
   removeHealthSession: async (source, id) => activities.removeHealthSession(source, id),
+};
+
+const wellnessEngine: PlatformWellnessEngine = {
+  upsertHealthPlatformWellness: (days) =>
+    fitness.upsertHealthPlatformWellness(FfiSourceKind.HealthConnect, days),
 };
 
 /** Health Connect exists on Android only. */
@@ -76,14 +101,33 @@ export async function requestHealthConnectAccess(): Promise<boolean> {
 }
 
 /**
- * One read of the sessions Health Connect holds, into the library. Does
+ * One read of the sessions and daily vitals Health Connect holds, into the library.
+ * Answers whether a route was left that only a read allowed to ask could fetch.
+ * `askForRoutes` lets the read show the platform's route dialog, and a read asks without
+ * it once every route is shared, when no dialog appears. Does
  * nothing off Android or without Health Connect, and throws
  * `HealthPermissionWithdrawn` without the session read permission. The platform calls are asynchronous and the engine writes are one
  * session each, so the read holds the JS thread no longer than one session at a
  * time.
  */
-export async function readHealthConnect(): Promise<void> {
-  if (!(await healthConnectReady())) return;
+export async function readHealthConnect(
+  options: { askForRoutes?: boolean } = {}
+): Promise<boolean> {
+  if (!(await healthConnectReady())) return false;
   if (!(await healthConnectSessionsGranted(api()))) throw new HealthPermissionWithdrawn();
-  await syncHealthConnect(createHealthConnectPlatform(api()), engine, healthConnectSyncSettings);
+  const withheld = await syncHealthConnect(
+    createHealthConnectPlatform(api()),
+    engine,
+    healthConnectSyncSettings,
+    {
+      askForRoutes: options.askForRoutes === true || (await allRoutesShared()),
+    }
+  );
+  await syncHealthConnectWellness(
+    api(),
+    wellnessEngine,
+    healthConnectWellnessStore,
+    formatLocalDate(new Date())
+  );
+  return withheld;
 }

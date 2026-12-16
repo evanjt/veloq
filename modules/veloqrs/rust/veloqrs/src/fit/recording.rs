@@ -10,6 +10,7 @@
 //! is written as that field's invalid value, never as zero.
 
 use super::recording_window::{FfiRecordingWindowSummary, StreamWindows};
+use super::strength::StrengthSession;
 use crate::GpsPoint;
 use crate::fit::write::{
     BASE_ENUM, BASE_SINT32, BASE_UINT8, BASE_UINT16, BASE_UINT32, FIT_EPOCH_UNIX, INVALID_SINT32,
@@ -183,6 +184,12 @@ impl FfiRecordingFit {
 
     /// The FIT file bytes.
     pub fn to_fit(&self) -> Vec<u8> {
+        self.to_fit_with_sets(None)
+    }
+
+    /// The FIT file bytes, with the `set` messages of `strength` after the
+    /// samples when the activity holds any. A set keeps its own clock time.
+    pub(crate) fn to_fit_with_sets(&self, strength: Option<&StrengthSession>) -> Vec<u8> {
         let streams = &self.streams;
         let elapsed = streams
             .time
@@ -196,6 +203,9 @@ impl FfiRecordingFit {
         activity_identity(&mut data, self.fit_time(0.0));
         write_event(&mut data, self.fit_time(0.0), EVENT_START);
         let totals = self.write_records(&mut data);
+        if let Some(strength) = strength {
+            strength.write_sets(&mut data, 7);
+        }
         write_event_data(&mut data, self.fit_time(elapsed), EVENT_STOP_ALL);
         self.write_laps(&mut data);
         self.write_session(&mut data, &totals, elapsed, timer);

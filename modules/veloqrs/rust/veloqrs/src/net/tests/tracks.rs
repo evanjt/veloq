@@ -556,7 +556,7 @@ fn track_fetch_reduces_coordinates_and_derives_bounds() {
     let mock = server.mock(|when, then| {
         when.method(GET)
             .path("/activity/a1/streams.json")
-            .query_param("types", "latlng,fixed_altitude,altitude,time");
+            .query_param("types", "latlng,altitude,time");
         then.status(200).json_body(streams_body(
             json!([46.941, null, 46.942]),
             json!([7.441, null, 7.442]),
@@ -603,28 +603,36 @@ fn elevation_follows_the_original_index_of_each_surviving_coordinate() {
     );
 }
 
+/// Scenario: upstream answers a corrected series that climbs 26 m over a ride
+/// whose device recorded a fall of 0.8 m.
+///
+/// Expected behaviour: the track is built on what the device recorded,
+/// whichever order the two arrive in.
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn fixed_altitude_wins_over_altitude() {
-    let server = MockServer::start();
-    server.mock(|when, then| {
-        when.method(GET).path("/activity/a1/streams.json");
-        then.status(200).json_body(streams_body(
-            json!([46.10, 46.11]),
-            json!([7.10, 7.11]),
-            vec![
-                json!({"type": "altitude", "data": [100.0, 101.0]}),
-                json!({"type": "fixed_altitude", "data": [900.0, 901.0]}),
-            ],
-        ));
-    });
+fn the_track_climbs_what_the_device_recorded() {
+    let device = json!({"type": "altitude", "data": [410.0, 409.6, 409.2]});
+    let corrected = json!({"type": "fixed_altitude", "data": [400.0, 413.0, 426.0]});
+    for order in [
+        vec![device.clone(), corrected.clone()],
+        vec![corrected.clone(), device.clone()],
+    ] {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/activity/a1/streams.json");
+            then.status(200).json_body(streams_body(
+                json!([46.10, 46.11, 46.12]),
+                json!([7.10, 7.11, 7.12]),
+                order.clone(),
+            ));
+        });
 
-    let r = fetch_one(&server, "a1");
+        let r = fetch_one(&server, "a1");
 
-    assert_eq!(
-        r.elevations.as_ref().unwrap(),
-        &vec![Some(900.0), Some(901.0)]
-    );
+        assert_eq!(
+            r.elevations,
+            Some(vec![Some(410.0), Some(409.6), Some(409.2)])
+        );
+    }
 }
 
 /// Expected behaviour: building the track from streams already decoded
@@ -649,7 +657,6 @@ fn decoded_streams_build_the_same_track_as_their_json() {
     assert!(direct.success);
     assert_eq!(direct.latlngs, via_json.latlngs);
     assert_eq!(direct.elevations, via_json.elevations);
-    assert_eq!(direct.elevation_corrected, via_json.elevation_corrected);
     assert_eq!(direct.times, via_json.times);
     assert_eq!(
         serde_json::to_string(&direct.streams).unwrap(),
@@ -657,65 +664,32 @@ fn decoded_streams_build_the_same_track_as_their_json() {
     );
 }
 
-fn decoded(series: Vec<serde_json::Value>) -> ActivityMapResult {
-    let body = streams_body(json!([46.10, 46.11]), json!([7.10, 7.11]), series);
-    track_from_streams_body("a1", body.to_string().as_bytes(), false)
-}
-
-/// Scenario: a ranking of climbing bests keeps to the corrected series, so
-/// the track has to say which of the two its elevation is.
-///
-/// Expected behaviour: the corrected series is named as corrected in
-/// either wire order, and the device series as not corrected.
+/// Expected behaviour: a corrected series is never the track's elevation, so a
+/// response with no usable recorded one gives a track without any, and one that
+/// does not fit the track costs nothing.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_decoded_track_names_the_series_its_elevation_came_from() {
-    let device = json!({"type": "altitude", "data": [100.0, 101.0]});
+fn a_corrected_series_gives_the_track_no_elevation() {
+    let decoded = |series: Vec<serde_json::Value>| {
+        let body = streams_body(json!([46.10, 46.11]), json!([7.10, 7.11]), series);
+        track_from_streams_body("a1", body.to_string().as_bytes(), false)
+    };
     let corrected = json!({"type": "fixed_altitude", "data": [900.0, 901.0]});
 
-    for order in [
-        vec![device.clone(), corrected.clone()],
-        vec![corrected.clone(), device.clone()],
+    for series in [
+        vec![corrected.clone()],
+        vec![corrected, json!({"type": "altitude", "data": [null, null]})],
     ] {
-        let r = decoded(order);
-        assert_eq!(r.elevations, Some(vec![Some(900.0), Some(901.0)]));
-        assert!(r.elevation_corrected);
+        let r = decoded(series);
+        assert!(r.success);
+        assert!(r.elevations.is_none_or(|e| e.iter().all(Option::is_none)));
     }
 
-    let r = decoded(vec![device.clone()]);
+    let r = decoded(vec![
+        json!({"type": "fixed_altitude", "data": [900.0]}),
+        json!({"type": "altitude", "data": [100.0, 101.0]}),
+    ]);
     assert_eq!(r.elevations, Some(vec![Some(100.0), Some(101.0)]));
-    assert!(!r.elevation_corrected);
-}
-
-/// A corrected series with no usable sample loses to the device series,
-/// and the track says so rather than claiming the series it did not use.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_unusable_corrected_series_leaves_the_device_series_named() {
-    for order in [
-        vec![
-            json!({"type": "fixed_altitude", "data": [null, null]}),
-            json!({"type": "altitude", "data": [100.0, 101.0]}),
-        ],
-        vec![
-            json!({"type": "altitude", "data": [100.0, 101.0]}),
-            json!({"type": "fixed_altitude", "data": [null, null]}),
-        ],
-    ] {
-        let r = decoded(order);
-        assert_eq!(r.elevations, Some(vec![Some(100.0), Some(101.0)]));
-        assert!(!r.elevation_corrected);
-    }
-}
-
-/// A corrected series that cannot be placed on the track costs the
-/// elevation, and with it any claim about its series.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_misaligned_corrected_series_names_no_series() {
-    let r = decoded(vec![json!({"type": "fixed_altitude", "data": [900.0]})]);
-    assert_eq!(r.elevations, None);
-    assert!(!r.elevation_corrected);
 }
 
 #[test]
@@ -777,7 +751,7 @@ fn altitude_does_not_change_the_point_count() {
         then.status(200).json_body(streams_body(
             lat,
             lng,
-            vec![json!({"type": "fixed_altitude", "data": [1.0, 2.0, 3.0, 4.0, 5.0]})],
+            vec![json!({"type": "altitude", "data": [1.0, 2.0, 3.0, 4.0, 5.0]})],
         ));
     });
 

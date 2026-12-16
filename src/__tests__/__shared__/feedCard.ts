@@ -15,6 +15,7 @@ export function feedCard(overrides: Partial<FeedCard> & Pick<FeedCard, 'id'>): F
     stub: FfiStubVerdict.NotStub,
     heatmapHidden: false,
     labels: [],
+    computedHere: false,
     ...overrides,
   };
 }

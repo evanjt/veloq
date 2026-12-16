@@ -555,6 +555,7 @@ describe('webdavBackend', () => {
       downloadAsync.mockResolvedValueOnce({ status: 200 });
       await expect(webdavBackend.fetchObject(PACK, '/cache/out')).resolves.toBeUndefined();
       expect(downloadAsync.mock.calls[0][0]).toBe(`${SERVER}Veloq/${PACK}`);
+      expect(downloadAsync.mock.calls[0][1]).toBe('file:///cache/out');
 
       downloadAsync.mockResolvedValueOnce({ status: 404 });
       await expect(webdavBackend.fetchObject(PACK, '/cache/out')).rejects.toMatchObject({

@@ -183,8 +183,8 @@ describe('chevrons on the settings screens', () => {
     ).toBeGreaterThan(0);
   });
 
-  vaultIt('draws the shared chevron on the data fields row of the recording hub', async () => {
-    expectOnlyRowChevrons(await render(<RecordingSettingsScreen />), 1);
+  vaultIt('draws the shared chevron on the data fields and equipment rows of recording', async () => {
+    expectOnlyRowChevrons(await render(<RecordingSettingsScreen />), 2);
   });
 
   // The data fields are drawn as the recording screen's tile grid rather than as a list of rows,
@@ -213,21 +213,35 @@ describe('account rows', () => {
     useAuthStore.setState({ authMethod: 'apiKey' });
   });
 
-  vaultIt('marks the profile row as a web page and neither sign-out row as anything', async () => {
-    const tree = await render(<ProfileAccountSection athlete={{ name: 'Rider' }} />);
-    expectOnlyRowChevrons(tree, 0);
-    expect(tree.getAllByTestId('row-external', { includeHiddenElements: true })).toHaveLength(1);
-    for (const id of ['settings-logout-button', 'settings-logout-clear-button']) {
-      const row = tree.getByTestId(id);
-      expect(row.findAll((node) => node.props.testID === 'row-chevron')).toHaveLength(0);
+  vaultIt(
+    'marks the profile row as a web page, edit profile as a page and neither sign-out row as anything',
+    async () => {
+      const tree = await render(<ProfileAccountSection athlete={{ name: 'Rider' }} />);
+      expectOnlyRowChevrons(tree, 1);
+      expect(
+        tree
+          .getByTestId('settings-edit-profile-button')
+          .findAll((node) => node.props.testID === 'row-chevron')
+      ).not.toHaveLength(0);
+      expect(tree.getAllByTestId('row-external', { includeHiddenElements: true })).toHaveLength(1);
+      for (const id of ['settings-logout-button', 'settings-logout-clear-button']) {
+        const row = tree.getByTestId(id);
+        expect(row.findAll((node) => node.props.testID === 'row-chevron')).toHaveLength(0);
+      }
     }
-  });
+  );
 
   vaultIt(
     'draws no chevron on the profile row of the demo account, which opens nothing',
     async () => {
       useAuthStore.setState({ authMethod: 'demo' });
-      expectOnlyRowChevrons(await render(<ProfileAccountSection athlete={{ name: 'Rider' }} />), 0);
+      const tree = await render(<ProfileAccountSection athlete={{ name: 'Rider' }} />);
+      expectOnlyRowChevrons(tree, 1);
+      expect(
+        tree
+          .getByTestId('settings-edit-profile-button')
+          .findAll((node) => node.props.testID === 'row-chevron')
+      ).not.toHaveLength(0);
     }
   );
 });

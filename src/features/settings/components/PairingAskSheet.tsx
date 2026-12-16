@@ -9,8 +9,23 @@ import { Button, SheetHeader, SwitchRow } from '@/shared/ui';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 
 /** The rights the athlete may switch off; read is always granted. */
-const NARROWABLE_RIGHTS = ['edit', 'import'] as const;
+const NARROWABLE_RIGHTS = ['edit', 'import', 'delete'] as const;
 type NarrowableRight = (typeof NARROWABLE_RIGHTS)[number];
+
+const TITLE_KEYS = {
+  edit: 'remoteLink.allowEdit',
+  import: 'remoteLink.allowImport',
+  delete: 'remoteLink.allowDelete',
+} as const;
+
+const DESCRIPTION_KEYS = {
+  edit: 'remoteLink.scopeEdit',
+  import: 'remoteLink.scopeImport',
+  delete: 'remoteLink.allowDeleteDetail',
+} as const;
+
+/** Rights that start off on the sheet, so accepting untouched never grants them. */
+const STARTS_OFF: ReadonlySet<NarrowableRight> = new Set(['delete']);
 
 /** The asked rights the athlete has left on, in the order the engine spells them. */
 function grantedRights(ask: FfiPairingAsk, off: ReadonlySet<NarrowableRight>): string[] {
@@ -26,8 +41,8 @@ export type PairingAsk = FfiPairingAsk & { code?: string };
 /**
  * What a proved client asks before it is linked: its name, its kind and the
  * rights it wants, the body of the pairing ask sheet route. Read is always
- * given; edit and import are switches the athlete may turn off, on again each
- * time the sheet opens. A client that lost its link and is linking again is
+ * given; edit and import are switches the athlete may turn off, and delete is a
+ * switch that starts off, each reset when the sheet opens. A client that lost its link and is linking again is
  * asked as a renewal of the device it replaces, named as it is listed.
  */
 export function PairingAskSheet({
@@ -41,7 +56,8 @@ export function PairingAskSheet({
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
   const muted = [styles.detail, { color: palette.textSecondary }];
-  const [off, setOff] = useState<ReadonlySet<NarrowableRight>>(new Set());
+  const [off, setOff] = useState<ReadonlySet<NarrowableRight>>(STARTS_OFF);
+  const computer = ask.kind === 'computer';
 
   const allow = (right: NarrowableRight, on: boolean) =>
     setOff((prev) => {
@@ -59,9 +75,7 @@ export function PairingAskSheet({
             ? t('remoteLink.renewTitle', { name: ask.renews })
             : t('remoteLink.confirmTitle', { name: ask.name })
         }
-        subtitle={t(
-          ask.kind === 'computer' ? 'remoteLink.askKindComputer' : 'remoteLink.askKindBrowser'
-        )}
+        subtitle={t(computer ? 'remoteLink.askKindComputer' : 'remoteLink.askKindBrowser')}
       />
       <View style={styles.body}>
         {ask.code ? (
@@ -75,8 +89,8 @@ export function PairingAskSheet({
         {NARROWABLE_RIGHTS.filter((right) => ask.scope.includes(right)).map((right) => (
           <SwitchRow
             key={right}
-            title={t(right === 'edit' ? 'remoteLink.allowEdit' : 'remoteLink.allowImport')}
-            description={t(right === 'edit' ? 'remoteLink.scopeEdit' : 'remoteLink.scopeImport')}
+            title={t(TITLE_KEYS[right])}
+            description={t(DESCRIPTION_KEYS[right])}
             value={!off.has(right)}
             onValueChange={(on) => allow(right, on)}
             inset="none"
@@ -85,10 +99,14 @@ export function PairingAskSheet({
         ))}
         {ask.renews ? (
           <Text style={muted} testID="pairing-ask-renews">
-            {t('remoteLink.renewMessage', { name: ask.renews })}
+            {t(computer ? 'remoteLink.renewMessageComputer' : 'remoteLink.renewMessage', {
+              name: ask.renews,
+            })}
           </Text>
         ) : null}
-        <Text style={muted}>{t('remoteLink.confirmMessage')}</Text>
+        <Text style={muted}>
+          {t(computer ? 'remoteLink.confirmMessageComputer' : 'remoteLink.confirmMessage')}
+        </Text>
         {ask.kind === 'browser' ? (
           <Text style={muted} testID="pairing-ask-copy">
             {t('remoteLink.copyConfirm')}

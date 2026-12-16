@@ -64,6 +64,8 @@ const PER_ACTIVITY = [
   'geo.track',
   'export.activityGpx',
   'export.activityFit',
+  'export.strengthJson',
+  'export.strengthCsv',
   'geo.activityOverlay',
 ];
 

@@ -21,6 +21,7 @@ const base = {
   isError: false,
   isLoading: false,
   retryAtMs: null as number | null,
+  running: false,
   hasFilter: false,
   engine: 'ready' as const,
 };
@@ -32,6 +33,13 @@ function from(kind: FfiSourceKind, reason: FfiSyncErrorReason): FfiSourceFailure
 describe('what an empty feed shows', () => {
   it('stands by while a first sync is filling an empty library', () => {
     expect(feedEmptyState({ ...base, syncState: SyncState.Syncing })).toBe('standby');
+  });
+
+  it('stands by while any source of the library is running', () => {
+    const running = { ...base, running: true };
+    expect(feedEmptyState(running)).toBe('standby');
+    expect(feedEmptyState({ ...running, hasFilter: true })).toBe('empty');
+    expect(feedEmptyState({ ...running, storedCount: 2 })).toBe('none');
   });
 
   vaultIt('stands by even after the first query has resolved empty', () => {

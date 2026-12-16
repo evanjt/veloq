@@ -91,6 +91,12 @@ function store(): OwedPackLedger & { value: unknown } {
   return s as never;
 }
 
+const dismissedPrompt = {
+  openWithRecoveryKey: async () => {
+    throw new Error('the recovery key was not given');
+  },
+};
+
 const platform = {
   open: async <T>(_id: string, o: { withPlatformKey: (k: Uint8Array) => Promise<T> }) =>
     o.withPlatformKey(new Uint8Array(32)),
@@ -170,6 +176,23 @@ describe('offerRestoredPacks', () => {
     expect(result).toBeNull();
     expect(owed.value).toEqual({ carrierId: 'webdav', entryId: 'rec.sealed', consented: false });
   });
+});
+
+it('owes the offer when the key prompt is dismissed beside a restored record', async () => {
+  const { e } = engine();
+  const owed = store();
+  const result = await offerRestoredPacks({
+    engine: e,
+    carrier: carrier(),
+    entryId: 'rec.sealed',
+    recordPath: '/r',
+    files,
+    platformKey: noPlatformKey,
+    recoveryKey: dismissedPrompt,
+    owed,
+  });
+  expect(result).toBeNull();
+  expect(owed.value).toEqual({ carrierId: 'webdav', entryId: 'rec.sealed', consented: false });
 });
 
 describe('acceptPackOffer', () => {
@@ -280,5 +303,46 @@ describe('resumeOwedPackOffer', () => {
     });
     expect(result?.kind).toBe('offer');
     expect(imported).toEqual([]);
+  });
+});
+
+describe('resumeOwedPackOffer with the key prompt dismissed', () => {
+  it.each([false, true])(
+    'keeps the offer owed for the next open, consented %s',
+    async (consented) => {
+      const { e, imported } = engine();
+      const owed = store();
+      const debt = { carrierId: 'webdav', entryId: 'rec.sealed', consented };
+      owed.value = debt;
+      const args = {
+        engine: e,
+        carriers: [carrier()],
+        files,
+        platformKey: noPlatformKey,
+        owed,
+        restoreCopy: async () => '/r',
+      };
+      expect(await resumeOwedPackOffer({ ...args, recoveryKey: dismissedPrompt })).toBeNull();
+      expect(owed.value).toEqual(debt);
+      expect(imported).toEqual([]);
+
+      const next = await resumeOwedPackOffer({ ...args, recoveryKey: typedRecoveryKey });
+      expect(next?.kind).toBe(consented ? 'summary' : 'offer');
+    }
+  );
+
+  vaultIt('clears the debt for a record that is plain, which has no packs to open', async () => {
+    const { e } = engine(null);
+    const owed = store();
+    owed.value = { carrierId: 'webdav', entryId: 'rec.zip', consented: false };
+    await resumeOwedPackOffer({
+      engine: e,
+      carriers: [carrier()],
+      files,
+      platformKey: platform,
+      owed,
+      restoreCopy: async () => '/r',
+    });
+    expect(owed.value).toBeNull();
   });
 });

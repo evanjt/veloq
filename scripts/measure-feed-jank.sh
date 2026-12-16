@@ -56,7 +56,8 @@ if [ -n "${DEVICE:-}" ] && [ "$DEVICE" != "$D" ]; then
   echo "measure-feed-jank: DEVICE=$DEVICE but the lock held is for $D." >&2
   exit 2
 fi
-PKG=com.veloq.app.dev
+. "$(dirname "$0")/lib/maestro-app-id.sh"
+PKG=${PKG:-$(veloq_maestro_app_id "$(dirname "$0")")}
 RIG=$(dirname "$0")/../.maestro/jank
 FLOOR=${FLOOR:-2800}
 LABEL=

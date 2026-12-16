@@ -195,8 +195,9 @@ pub struct SeriesLengthMismatch {
 pub struct ParsedStreams {
     pub time: Vec<i64>,
     pub latlng: Vec<[f64; 2]>,
+    /// What the device recorded, and empty when it recorded none. A series
+    /// upstream corrected against a terrain model is never read as this.
     pub altitude: Vec<f64>,
-    pub altitude_is_fixed: bool,
     /// The detail charts' other series, in the same index space. Empty when
     /// the response did not carry the series.
     pub heartrate: Vec<f64>,
@@ -204,11 +205,11 @@ pub struct ParsedStreams {
     pub cadence: Vec<f64>,
     pub velocity_smooth: Vec<f64>,
     pub distance: Vec<f64>,
-    pub grade_smooth: Vec<f64>,
     pub temp: Vec<f64>,
     /// W' balance, joules remaining.
     pub wbal: Vec<f64>,
-    /// Grade-adjusted pace in minutes per kilometre, from `ga_velocity`.
+    /// Grade-adjusted pace in minutes per kilometre, from `ga_velocity`, and
+    /// empty unless upstream worked it out from the recorded elevation.
     pub gap: Vec<f64>,
     pub misaligned: Vec<SeriesLengthMismatch>,
 }
@@ -446,17 +447,14 @@ fn is_altitude_form(kind: &str) -> bool {
     kind == "altitude" || kind == "fixed_altitude"
 }
 
-/// The track keeps one elevation, the corrected series when it holds a sample
-/// and the recorded one otherwise (the rule `parse_streams` applies). The
-/// other form is the only altitude the store holds as a series: the recorded
-/// one beside a usable corrected one. With no usable corrected series the
-/// track holds the recorded one and nothing is left to store.
-fn drop_the_altitude_the_track_holds(kept: &mut Vec<StreamDto>) {
-    if kept.iter().any(|s| s.kind == "fixed_altitude") {
-        kept.retain(|s| s.kind != "fixed_altitude");
-    } else {
-        kept.retain(|s| s.kind != "altitude");
-    }
+/// The track keeps one elevation, the one the device recorded (the rule
+/// `parse_streams` applies), so the store never holds it a second time. The
+/// corrected series is the other form, kept as a series when it says something
+/// the recorded one does not.
+pub(crate) fn drop_the_altitude_the_track_holds(kept: &mut Vec<StreamDto>) {
+    let data = |kind: &str| kept.iter().find(|s| s.kind == kind).map(|s| &s.data);
+    let repeated = data("altitude").is_some() && data("altitude") == data("fixed_altitude");
+    kept.retain(|s| s.kind != "altitude" && !(repeated && s.kind == "fixed_altitude"));
 }
 
 /// The series worth storing for an activity with no track, in the server's
@@ -517,9 +515,13 @@ pub fn trackless_series(raw: &[StreamDto]) -> Vec<StreamDto> {
     kept
 }
 
+/// Widest difference at which a corrected series still repeats the recorded
+/// one, in metres: the store keeps a series to the metre.
+const SAME_ELEVATION_M: f64 = 0.55;
+
 /// Convert raw stream objects into the parsed shape: zip latlng data/data2,
-/// prefer a usable `fixed_altitude` over `altitude`, convert `ga_velocity` (m/s)
-/// to gap pace (min/km).
+/// read elevation from `altitude` alone, convert `ga_velocity` (m/s) to gap pace
+/// (min/km).
 ///
 /// The `latlng` validity mask governs every series, so all of them come back the
 /// same length in one index space, so the chart cursor and the map cursor index
@@ -530,8 +532,8 @@ pub fn parse_streams(raw: Vec<StreamDto>) -> ParsedStreams {
     let mut misaligned = Vec::new();
     let mask = latlng_mask(&raw, &mut misaligned);
     let mask = mask.as_deref();
-    let mut fixed_altitude: Option<Vec<f64>> = None;
     let mut device_altitude: Option<Vec<f64>> = None;
+    let mut corrected_altitude: Option<Vec<f64>> = None;
     for s in raw {
         match s.kind.as_str() {
             // A NaN gap saturates to 0 on the cast.
@@ -556,7 +558,7 @@ pub fn parse_streams(raw: Vec<StreamDto>) -> ParsedStreams {
                 device_altitude = Some(select("altitude", mask, &s.data, &mut misaligned));
             }
             "fixed_altitude" => {
-                fixed_altitude = Some(select("fixed_altitude", mask, &s.data, &mut misaligned));
+                corrected_altitude = Some(select("fixed_altitude", mask, &s.data, &mut misaligned));
             }
             "heartrate" => out.heartrate = select("heartrate", mask, &s.data, &mut misaligned),
             "watts" => out.watts = select("watts", mask, &s.data, &mut misaligned),
@@ -565,9 +567,6 @@ pub fn parse_streams(raw: Vec<StreamDto>) -> ParsedStreams {
                 out.velocity_smooth = select("velocity_smooth", mask, &s.data, &mut misaligned)
             }
             "distance" => out.distance = select("distance", mask, &s.data, &mut misaligned),
-            "grade_smooth" => {
-                out.grade_smooth = select("grade_smooth", mask, &s.data, &mut misaligned)
-            }
             "temp" => out.temp = select("temp", mask, &s.data, &mut misaligned),
             "w_bal" => out.wbal = select("w_bal", mask, &s.data, &mut misaligned),
             "ga_velocity" => {
@@ -579,15 +578,22 @@ pub fn parse_streams(raw: Vec<StreamDto>) -> ParsedStreams {
             _ => {}
         }
     }
-    // The corrected series wins only when it holds a finite sample, whichever
-    // order the response listed the two in.
-    let usable = |v: &Vec<f64>| v.iter().any(|x| x.is_finite());
-    match (fixed_altitude, device_altitude) {
-        (Some(fixed), _) if usable(&fixed) => {
-            out.altitude = fixed;
-            out.altitude_is_fixed = true;
-        }
-        (fixed, device) => out.altitude = device.or(fixed).unwrap_or_default(),
+    // The one choice of elevation: the series the device recorded when it holds
+    // a finite sample, and none otherwise. Nothing is computed from
+    // `fixed_altitude`.
+    out.altitude = device_altitude
+        .filter(|v| v.iter().any(|x| x.is_finite()))
+        .unwrap_or_default();
+    // Grade-adjusted pace is upstream's and follows the elevation upstream
+    // used, so it stands only where that is the recorded one.
+    let corrected_differs = corrected_altitude.is_some_and(|corrected| {
+        out.altitude
+            .iter()
+            .zip(&corrected)
+            .any(|(a, b)| (a - b).abs() > SAME_ELEVATION_M)
+    });
+    if out.altitude.is_empty() || corrected_differs {
+        out.gap = Vec::new();
     }
     out.misaligned = misaligned;
     out
@@ -745,14 +751,14 @@ mod tests {
 
     /// The writer drops every kind the reader rebuilds from the track, so a
     /// kind added to the shared list is never stored and then never read. The
-    /// recorded altitude beside a corrected one is the exception: the track
-    /// holds the corrected form, so the recorded one is kept as a series.
+    /// corrected altitude beside a recorded one is the exception: the track
+    /// holds the recorded form, so the corrected one is kept as a series.
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn storable_series_drops_every_kind_the_reader_rebuilds() {
         let series = |kind: &str| StreamDto {
             kind: kind.to_string(),
-            data: vec![Some(1.0), Some(2.0)],
+            data: vec![Some(1.0), Some(kind.len() as f64)],
             data2: Some(vec![Some(3.0), Some(4.0)]),
             lists: None,
         };
@@ -762,28 +768,37 @@ mod tests {
             .collect();
         raw.push(series("watts"));
         let kept: Vec<String> = storable_series(&raw).into_iter().map(|s| s.kind).collect();
-        assert_eq!(kept, vec!["altitude".to_string(), "watts".to_string()]);
+        assert_eq!(
+            kept,
+            vec!["fixed_altitude".to_string(), "watts".to_string()]
+        );
     }
 
-    /// With no usable corrected series the track holds the recorded altitude,
-    /// which is then not stored a second time.
+    /// The track holds the recorded altitude, so neither it nor a corrected
+    /// series repeating it is stored, and a corrected series alone is.
     #[test]
     fn the_recorded_altitude_is_not_stored_when_the_track_holds_it() {
-        let raw = vec![
-            StreamDto {
-                kind: "latlng".to_string(),
-                data: vec![Some(1.0), Some(1.1)],
-                data2: Some(vec![Some(2.0), Some(2.1)]),
-                lists: None,
-            },
-            StreamDto {
-                kind: "altitude".to_string(),
-                data: vec![Some(5.0), Some(6.0)],
-                data2: None,
-                lists: None,
-            },
-        ];
-        assert!(storable_series(&raw).is_empty());
+        let series = |kind: &str, data: [f64; 2]| StreamDto {
+            kind: kind.to_string(),
+            data: data.into_iter().map(Some).collect(),
+            data2: (kind == "latlng").then(|| vec![Some(2.0), Some(2.1)]),
+            lists: None,
+        };
+        let kept = |altitudes: &[StreamDto]| -> Vec<String> {
+            let mut raw = vec![series("latlng", [1.0, 1.1])];
+            raw.extend_from_slice(altitudes);
+            storable_series(&raw).into_iter().map(|s| s.kind).collect()
+        };
+        let recorded = series("altitude", [5.0, 6.0]);
+        let corrected = |data| series("fixed_altitude", data);
+
+        assert!(kept(std::slice::from_ref(&recorded)).is_empty());
+        assert!(kept(&[recorded.clone(), corrected([5.0, 6.0])]).is_empty());
+        assert_eq!(
+            kept(&[recorded, corrected([5.0, 9.0])]),
+            vec!["fixed_altitude"]
+        );
+        assert_eq!(kept(&[corrected([5.0, 9.0])]), vec!["fixed_altitude"]);
     }
 
     /// A misaligned series is dropped rather than stored, and the drop says
@@ -826,7 +841,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_streams_zips_latlng_and_prefers_fixed_altitude() {
+    fn parse_streams_zips_latlng_and_reads_the_recorded_altitude() {
         let raw: Vec<StreamDto> = serde_json::from_value(json!([
             {"type": "time", "data": [0, 1, 2]},
             {"type": "latlng", "data": [42.5, 42.6, 42.7], "data2": [1.1, 1.2, 1.3]},
@@ -838,8 +853,7 @@ mod tests {
         let s = parse_streams(raw);
         assert_eq!(s.time, vec![0, 1, 2]);
         assert_eq!(s.latlng, vec![[42.5, 1.1], [42.6, 1.2], [42.7, 1.3]]);
-        assert!(s.altitude_is_fixed);
-        assert_eq!(s.altitude, vec![200.0, 201.0, 202.0]); // fixed wins
+        assert_eq!(s.altitude, vec![100.0, 101.0, 102.0]);
     }
 
     fn altitude_pair(
@@ -863,48 +877,27 @@ mod tests {
         parse_streams(raw)
     }
 
+    /// Expected behaviour: one finite sample makes the recorded series the
+    /// elevation, gaps and all. Without one there is no elevation, however
+    /// complete the corrected series beside it is.
     #[test]
-    fn parse_streams_falls_back_to_device_altitude_when_corrected_is_unusable() {
+    fn parse_streams_reads_no_elevation_from_a_corrected_series() {
+        let corrected = json!([200.0, 201.0, 202.0]);
         for fixed_first in [true, false] {
-            for fixed in [json!([null, null, null]), json!([])] {
-                let s = altitude_pair(fixed, json!([10.0, 11.0, 12.0]), fixed_first);
-                assert_eq!(
-                    s.altitude,
-                    vec![10.0, 11.0, 12.0],
-                    "fixed_first={fixed_first}"
-                );
-                assert!(!s.altitude_is_fixed);
+            let gappy = altitude_pair(corrected.clone(), json!([null, 11.0, null]), fixed_first);
+            assert!(gappy.altitude[0].is_nan() && gappy.altitude[2].is_nan());
+            assert_eq!(gappy.altitude[1], 11.0);
+
+            for device in [json!([null, null, null]), json!([])] {
+                let s = altitude_pair(corrected.clone(), device, fixed_first);
+                assert!(s.altitude.is_empty(), "fixed_first={fixed_first}");
             }
         }
-    }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn parse_streams_prefers_corrected_altitude_with_one_usable_sample_in_either_order() {
-        for fixed_first in [true, false] {
-            let s = altitude_pair(
-                json!([null, 200.0, null]),
-                json!([10.0, 11.0, 12.0]),
-                fixed_first,
-            );
-            assert!(s.altitude_is_fixed);
-            assert_eq!(s.altitude[1], 200.0);
-            assert!(s.altitude[0].is_nan());
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn parse_streams_with_both_altitude_series_unusable_has_no_finite_sample() {
-        for fixed_first in [true, false] {
-            let s = altitude_pair(
-                json!([null, null, null]),
-                json!([null, null, null]),
-                fixed_first,
-            );
-            assert!(s.altitude.iter().all(|v| !v.is_finite()));
-            assert!(!s.altitude_is_fixed);
-        }
+        let alone: Vec<StreamDto> =
+            serde_json::from_value(json!([{"type": "fixed_altitude", "data": [10.0, 11.0]}]))
+                .unwrap();
+        assert!(parse_streams(alone).altitude.is_empty());
     }
 
     #[test]
@@ -934,16 +927,14 @@ mod tests {
         let s = parse_streams(raw);
         assert_eq!(s.latlng.len(), 2);
         assert!(s.altitude.is_empty());
-        assert!(!s.altitude_is_fixed);
     }
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn parse_streams_altitude_used_when_no_fixed() {
+    fn parse_streams_altitude_used_without_coordinates() {
         let raw: Vec<StreamDto> =
             serde_json::from_value(json!([{"type": "altitude", "data": [10.0, 11.0]}])).unwrap();
         let s = parse_streams(raw);
-        assert!(!s.altitude_is_fixed);
         assert_eq!(s.altitude, vec![10.0, 11.0]);
     }
 

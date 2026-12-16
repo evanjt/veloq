@@ -24,6 +24,7 @@ import {
   useActivityMapOverrides,
   type ActivityCameraState,
 } from '../hooks/useActivityMapOverrides';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 
 export type { ActivityMapOverride, MapPreferences, ActivityCameraState };
 
@@ -131,9 +132,10 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
     async (newPrefs: MapPreferences) => {
       if (!readSucceeded.current) {
         await loadStored();
-        return;
+        // The reload has already shown the stored values, so there is nothing to take back.
+        return true;
       }
-      await setSetting(STORAGE_KEY, JSON.stringify(newPrefs));
+      return setSetting(STORAGE_KEY, JSON.stringify(newPrefs));
     },
     [loadStored]
   );
@@ -141,10 +143,17 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
   // Computes the next preferences from the newest ones, shows them and persists them.
   const updatePreferences = useCallback(
     (update: (prev: MapPreferences) => MapPreferences) => {
-      const next = update(latestPreferences.current);
-      latestPreferences.current = next;
-      setPreferences(next);
-      savePreferences(next).catch((error) => {
+      const before = latestPreferences.current;
+      const next = update(before);
+      const show = (prefs: MapPreferences) => {
+        latestPreferences.current = prefs;
+        setPreferences(prefs);
+      };
+      showWhileStoring(
+        () => show(next),
+        () => savePreferences(next),
+        () => show(before)
+      ).catch((error) => {
         if (__DEV__) {
           console.warn('[MapPreferences] Failed to persist:', error);
         }

@@ -1,15 +1,20 @@
 //! The engine serving the link on loopback, for the tests of clients written in
 //! other languages.
 //!
-//! It opens a fresh library in the folder given as its one argument, opens the
-//! direct listener on 127.0.0.1 with the app in front, and accepts every
-//! pairing prompt granting what the client asked. It prints
-//! `listening ADDRESS:PORT` once ready and answers each line on stdin with one
-//! line on stdout:
+//! It opens a fresh library in the folder given as its one argument, with the
+//! app in front, and accepts every pairing prompt granting what the client
+//! asked. It prints `ready PORT` once started, the port the direct listener
+//! binds on 127.0.0.1 when a pairing opens it, and answers each line on stdin
+//! with one line on stdout. Nothing listens until a pairing is open, because
+//! the direct listener is closed while neither a link nor a pairing exists:
 //!
-//! - `invite TEXT`: the athlete scans the invitation TEXT. Answers `ok`.
+//! - `invite TEXT`: the athlete scans the invitation TEXT, which opens the
+//!   pairing and the direct listener. Answers `listening ADDRESS:PORT`, the
+//!   address the listener bound, which is `ready`'s port unless that port was
+//!   taken.
 //! - `background`: the app leaves the front, ending every connection.
-//! - `front`: the app comes back; answers `listening ADDRESS:PORT`.
+//! - `front`: the app comes back; answers `listening ADDRESS:PORT` while the
+//!   listener is wanted.
 //! - `ride PATH START [SECONDS]`: writes a ride starting at START, Unix
 //!   seconds, lasting SECONDS (half an hour unless given), as a FIT file at PATH.
 //! - `quit`: ends the process.
@@ -20,6 +25,7 @@ use std::io::{BufRead, Write};
 use std::net::IpAddr;
 use std::time::Duration;
 
+use veloq_link::pairing::DIRECT_PORT;
 use veloqrs::fit::recording::{FfiRecordingFit, FfiRecordingStreams};
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work;
 use veloqrs::remote::DisconnectReason;
@@ -30,6 +36,12 @@ use veloqrs::remote::service::{
 
 fn loopback() -> Result<IpAddr, String> {
     Ok(IpAddr::from([127, 0, 0, 1]))
+}
+
+/// The port the listener asks for first. The listener binds it, or the next
+/// free port, so the address `invite` answers is the one to dial.
+fn ready() -> String {
+    format!("ready {DIRECT_PORT}")
 }
 
 fn listening() -> String {
@@ -70,7 +82,7 @@ fn answer(line: &str) -> Option<String> {
     let (command, rest) = line.split_once(' ').unwrap_or((line, ""));
     Some(match command {
         "invite" => match begin_pairing(rest) {
-            Ok(_) => "ok".into(),
+            Ok(_) => listening(),
             Err(refusal) => format!("error {refusal:?}"),
         },
         "background" => {
@@ -124,7 +136,7 @@ fn main() {
         }
     });
     let mut out = std::io::stdout();
-    let _ = writeln!(out, "{}", listening());
+    let _ = writeln!(out, "{}", ready());
     let _ = out.flush();
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };

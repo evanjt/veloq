@@ -1021,13 +1021,13 @@ fn seed_file_and_synced_rides(db_str: &str) {
     for id in FILE_RIDES {
         conn.execute(
             "INSERT INTO ride_originals (activity_id, source, format, raw_len, sha256, body, kept_at)
-             VALUES (?1, 'file', 'fit', 2, x'00', x'0102', 0)",
+             VALUES (?1, 'files', 'fit', 2, x'00', x'0102', 0)",
             [id],
         )
         .unwrap();
         conn.execute(
             "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
-             VALUES (?1, 'file', ?2, 0)",
+             VALUES (?1, 'files', ?2, 0)",
             [id, &digest_of(id)],
         )
         .unwrap();
@@ -1302,7 +1302,10 @@ fn a_released_library_quarantined_keeps_its_recorded_ride() {
     }
     assert!(rows_for(&fresh, "activity_streams", "local-recorded") > 0);
     assert_eq!(rows_for(&fresh, "activities", "lib-ride-1"), 0);
-    assert_eq!(report.rides_carried, 1);
+    // The fixture's run was recorded on the phone and then uploaded, so the
+    // phone still holds it and it comes across beside the recording.
+    assert_eq!(rows_for(&fresh, "activities", "lib-run-1"), 1);
+    assert_eq!(report.rides_carried, 2);
 }
 
 /// Scenario: a series page is damaged. The file still opens and loads, and

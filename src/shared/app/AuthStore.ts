@@ -5,11 +5,11 @@ import { FfiSourceAdd, FfiSourceKind, FfiSourceScheme, settings, sync } from 've
 import { getEngine } from '@/shared/native/engine';
 import { rememberStoredActivityCount } from '@/shared/storage/libraryMirror';
 import { DEMO_ATHLETE_ID, sourceFor, type AuthMethod } from '@/shared/app/source';
+import { canNotify } from '@/shared/app/source/sessionNotify';
 import {
   garminAthleteId,
   isGarminAthleteId,
   resolveStoredSession,
-  type LibrarySourceKind,
   type StoredLibrary,
 } from '@/shared/app/storedSession';
 import { seedDemoEngine } from '@/shared/app/seedDemoEngine';
@@ -99,13 +99,14 @@ export { DEMO_ATHLETE_ID, type AuthMethod } from '@/shared/app/source';
  * touched here.
  */
 /**
- * A session that cannot announce rides, locally or by push, has nothing for a
- * carried-over switch to do, so it goes off. A Garmin session keeps it: its
- * pull posts on the device with no token.
+ * A library that cannot announce rides, locally or by push, has nothing for a
+ * carried-over switch to do, so it goes off. A Garmin source keeps it: its
+ * pull posts on the device with no token. Call it after the session's
+ * credential has been pushed, so the library answers for the new session.
  */
 function disablePushForSession(): void {
   const { authMethod, isDemoMode } = useAuthStore.getState();
-  if (sourceFor({ authMethod, isDemoMode })?.can.localNotify) return;
+  if (canNotify(sourceFor({ authMethod, isDemoMode }))) return;
   const {
     useNotificationPreferences,
   } = require('@/features/settings/stores/NotificationPreferencesStore');
@@ -124,17 +125,13 @@ export function pushCredentialsToEngine(): void {
     sync.setSyncCredentials('api_key', apiKey, athleteId);
     return;
   }
+  // A library with no account is in use, not signed out, and says so.
+  if (authMethod === 'files' || authMethod === 'garmin') {
+    sync.setSyncCredentials('none', '', '');
+    return;
+  }
   sync.clearSyncCredentials();
 }
-
-const ENGINE_SOURCE_KINDS: Record<LibrarySourceKind, FfiSourceKind> = {
-  intervals: FfiSourceKind.Intervals,
-  garmin: FfiSourceKind.Garmin,
-  files: FfiSourceKind.Files,
-  phone: FfiSourceKind.Phone,
-  healthConnect: FfiSourceKind.HealthConnect,
-  appleHealth: FfiSourceKind.AppleHealth,
-};
 
 /**
  * Says once that another account's rides stayed when this one took the source.
@@ -184,9 +181,9 @@ export function recordSessionSource(): void {
 }
 
 /** The source a session signs in through, or null for files, demo and a signed-out store. */
-function sessionSourceKind(authMethod: AuthMethod | null): LibrarySourceKind | null {
-  if (authMethod === 'oauth' || authMethod === 'apiKey') return 'intervals';
-  if (authMethod === 'garmin') return 'garmin';
+function sessionSourceKind(authMethod: AuthMethod | null): FfiSourceKind | null {
+  if (authMethod === 'oauth' || authMethod === 'apiKey') return FfiSourceKind.Intervals;
+  if (authMethod === 'garmin') return FfiSourceKind.Garmin;
   return null;
 }
 
@@ -196,7 +193,7 @@ function sessionSourceKind(authMethod: AuthMethod | null): LibrarySourceKind | n
  */
 function readSessionSources(
   authMethod: AuthMethod | null
-): { own: LibrarySourceKind; others: LibrarySourceKind[] } | null {
+): { own: FfiSourceKind; others: FfiSourceKind[] } | null {
   const own = sessionSourceKind(authMethod);
   if (!own) return null;
   const library = readStoredLibrary();
@@ -205,12 +202,15 @@ function readSessionSources(
 }
 
 /**
- * Whether signing out of the current session leaves the athlete in the app on
- * a library that holds another source.
+ * The source signing out of the current session removes, and the connected ones
+ * that then keep the athlete in the app. With no others the sign-out ends at
+ * the login screen. Null for a files library, demo and a signed-out store,
+ * whose sign-out removes no source.
  */
-export function signOutKeepsLibraryOpen(): boolean {
-  const sources = readSessionSources(useAuthStore.getState().authMethod);
-  return sources !== null && sources.others.length > 0;
+export function signOutSources(): { own: FfiSourceKind; others: FfiSourceKind[] } | null {
+  const { authMethod } = useAuthStore.getState();
+  const own = sessionSourceKind(authMethod);
+  return own && (readSessionSources(authMethod) ?? { own, others: [] });
 }
 
 /** The sources the open library lists as connected, or null while the engine is closed. */
@@ -218,10 +218,7 @@ function readStoredLibrary(): StoredLibrary | null {
   try {
     const sources = settings.getLibrarySources();
     if (!sources) return null;
-    const kinds = Object.entries(ENGINE_SOURCE_KINDS) as [LibrarySourceKind, FfiSourceKind][];
-    const connected = sources
-      .filter((source) => source.enabled)
-      .flatMap((source) => kinds.filter(([, kind]) => kind === source.kind).map(([name]) => name));
+    const connected = sources.filter((source) => source.enabled).map((source) => source.kind);
     return { connected };
   } catch {
     return null;
@@ -373,7 +370,7 @@ interface AuthState {
    * engine is marked removed, and every row it brought stays. The session lives
    * on whatever the library still has. Throws when the engine is not open.
    */
-  removeSource: (kind: LibrarySourceKind) => Promise<void>;
+  removeSource: (kind: FfiSourceKind) => Promise<void>;
   /**
    * Sign out of the session's own source. A library that holds another source
    * stays open on it: the session's source is removed and the session settles on
@@ -499,8 +496,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isDemoMode: false,
       authMethod: 'apiKey',
     });
-    disablePushForSession();
     pushCredentialsToEngine();
+    disablePushForSession();
   },
 
   setOAuthCredentials: async (accessToken: string, athleteId: string) => {
@@ -596,8 +593,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       authMethod: 'garmin',
       sessionExpired: null,
     });
-    disablePushForSession();
     pushCredentialsToEngine();
+    disablePushForSession();
   },
 
   clearCredentials: async () => {
@@ -646,9 +643,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isDemoMode: true,
       authMethod: 'demo',
     });
-    disablePushForSession();
     // Demo mode has no upstream credential, so the engine must hold none.
     pushCredentialsToEngine();
+    disablePushForSession();
     // The engine usually does not exist yet on first entry; the layout init
     // effect seeds again once it does.
     seedDemoEngine();
@@ -678,9 +675,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       authMethod: 'files',
       sessionExpired: null,
     });
-    disablePushForSession();
     // A files library holds no upstream credential, so the engine must hold none.
     pushCredentialsToEngine();
+    disablePushForSession();
     void rememberFilesSession();
   },
 
@@ -715,23 +712,23 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (session.authMethod !== authMethod) set(session);
   },
 
-  removeSource: async (kind: LibrarySourceKind) => {
+  removeSource: async (kind: FfiSourceKind) => {
     const library = readStoredLibrary();
     if (!library) throw new Error('The library is not open');
-    if (kind === 'intervals') {
+    if (kind === FfiSourceKind.Intervals) {
       // Released first, while the credential can still prove the athlete.
       await releasePushRegistration({ credentialEnds: true });
     }
     // The engine stops the source and forgets the credential it holds in the
     // same step that disables the row, so no run starts on a removed source
     // while the keychain entries below are still being deleted.
-    if (kind === 'appleHealth') {
+    if (kind === FfiSourceKind.AppleHealth) {
       const { removeAppleHealth } = require('@/features/health/lib/appleHealthSource');
       await removeAppleHealth();
     } else {
-      settings.removeLibrarySource(ENGINE_SOURCE_KINDS[kind]);
+      settings.removeLibrarySource(kind);
     }
-    if (kind === 'intervals') {
+    if (kind === FfiSourceKind.Intervals) {
       // The account stays on the removed row, which names where the rides came from.
       await Promise.all([
         deleteCredential(secureStoreIo, API_KEY_STORAGE_KEY),
@@ -740,7 +737,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       ]);
       resetUploadPermission();
     }
-    if (kind === 'garmin') {
+    if (kind === FfiSourceKind.Garmin) {
       const { disconnectGarmin } = require('@/features/settings/lib/garmin/garminConnector');
       await disconnectGarmin();
     }
@@ -750,8 +747,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     };
     const { apiKey, accessToken, athleteId } = get();
     const stored = {
-      apiKey: kind === 'intervals' ? null : apiKey,
-      accessToken: kind === 'intervals' ? null : accessToken,
+      apiKey: kind === FfiSourceKind.Intervals ? null : apiKey,
+      accessToken: kind === FfiSourceKind.Intervals ? null : accessToken,
       athleteId,
       garminKey: await readGarminKey(),
     };
@@ -774,7 +771,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
     if (sources) {
       try {
-        settings.removeLibrarySource(ENGINE_SOURCE_KINDS[sources.own]);
+        settings.removeLibrarySource(sources.own);
       } catch {
         // The engine closed; the credentials go below and the row is read again at the next open.
       }
@@ -796,14 +793,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // source is disabled, and the engine's run already stamped the rejection on
     // its row. Signing in again from that row connects it back.
     const library = readStoredLibrary();
-    if (library && library.connected.some((connected) => connected !== 'intervals')) {
+    if (library && library.connected.some((connected) => connected !== FfiSourceKind.Intervals)) {
       await deleteCredential(
         secureStoreIo,
         authMethod === 'apiKey' ? API_KEY_STORAGE_KEY : ACCESS_TOKEN_STORAGE_KEY
       );
       settings.removeLibrarySource(FfiSourceKind.Intervals);
       const remaining = readStoredLibrary() ?? {
-        connected: library.connected.filter((connected) => connected !== 'intervals'),
+        connected: library.connected.filter((connected) => connected !== FfiSourceKind.Intervals),
       };
       const session = resolveStoredSession(
         {

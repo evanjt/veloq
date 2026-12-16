@@ -18,6 +18,7 @@
 import { create } from 'zustand';
 
 import { getSetting, setSetting } from '@/shared/storage';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 import { debug } from '@/shared/debug/debug';
 
 const log = debug.create('HeatmapPreference');
@@ -137,7 +138,15 @@ async function readDetailContext(): Promise<Record<DetailContextLayer, DetailChe
   return { ...DETAIL_CONTEXT_OFF, ...Object.fromEntries(stored) };
 }
 
-export const useHeatmapPreference = create<HeatmapPreferenceState>((set) => ({
+/** False when the value could not be stored. */
+function stored(write: Promise<boolean>, what: string): Promise<boolean | void> {
+  return write.catch((error) => {
+    log.error(`Failed to save ${what}:`, error);
+    return false;
+  });
+}
+
+export const useHeatmapPreference = create<HeatmapPreferenceState>((set, get) => ({
   enabled: DEFAULT_ENABLED,
   routesVisible: false,
   heatmapVisible: true,
@@ -171,54 +180,77 @@ export const useHeatmapPreference = create<HeatmapPreferenceState>((set) => ({
   },
 
   setRoutesVisible: (visible: boolean) => {
-    set({ routesVisible: visible });
-    setSetting(ROUTES_VISIBLE_KEY, String(visible)).catch((error) => {
-      log.error('Failed to save the routes visibility:', error);
-    });
+    const { routesVisible } = get();
+    void showWhileStoring(
+      () => set({ routesVisible: visible }),
+      () => stored(setSetting(ROUTES_VISIBLE_KEY, String(visible)), 'the routes visibility'),
+      () => set({ routesVisible })
+    );
   },
 
   setHeatmapVisible: (visible: boolean) => {
-    set({ heatmapVisible: visible });
-    setSetting(HEATMAP_VISIBLE_KEY, String(visible)).catch((error) => {
-      log.error('Failed to save the heatmap visibility:', error);
-    });
+    const { heatmapVisible } = get();
+    void showWhileStoring(
+      () => set({ heatmapVisible: visible }),
+      () => stored(setSetting(HEATMAP_VISIBLE_KEY, String(visible)), 'the heatmap visibility'),
+      () => set({ heatmapVisible })
+    );
   },
 
   setActivitiesVisible: (visible: boolean) => {
-    set({ activitiesVisible: visible });
-    setSetting(ACTIVITIES_VISIBLE_KEY, String(visible)).catch((error) => {
-      log.error('Failed to save the activities visibility:', error);
-    });
+    const { activitiesVisible } = get();
+    void showWhileStoring(
+      () => set({ activitiesVisible: visible }),
+      () =>
+        stored(setSetting(ACTIVITIES_VISIBLE_KEY, String(visible)), 'the activities visibility'),
+      () => set({ activitiesVisible })
+    );
   },
 
   setSectionsVisible: (visible: boolean) => set({ sectionsVisible: visible }),
 
   setDetailHeatmap: (kind: DetailMapKind, visible: boolean) => {
-    set((state) => ({ detailHeatmap: { ...state.detailHeatmap, [kind]: visible } }));
-    setSetting(DETAIL_HEATMAP_KEYS[kind], String(visible)).catch((error) => {
-      log.error('Failed to save the detail map heatmap choice:', error);
-    });
+    const before = get().detailHeatmap[kind];
+    const show = (checked: boolean) =>
+      set((state) => ({ detailHeatmap: { ...state.detailHeatmap, [kind]: checked } }));
+    void showWhileStoring(
+      () => show(visible),
+      () =>
+        stored(
+          setSetting(DETAIL_HEATMAP_KEYS[kind], String(visible)),
+          'the detail map heatmap choice'
+        ),
+      () => show(before)
+    );
   },
 
   setDetailContext: (layer: DetailContextLayer, kind: DetailMapKind, visible: boolean) => {
-    set((state) => ({
-      detailContext: {
-        ...state.detailContext,
-        [layer]: { ...state.detailContext[layer], [kind]: visible },
-      },
-    }));
-    setSetting(DETAIL_CONTEXT_KEYS[layer][kind], String(visible)).catch((error) => {
-      log.error('Failed to save the detail map layer choice:', error);
-    });
+    const before = get().detailContext[layer][kind];
+    const show = (checked: boolean) =>
+      set((state) => ({
+        detailContext: {
+          ...state.detailContext,
+          [layer]: { ...state.detailContext[layer], [kind]: checked },
+        },
+      }));
+    void showWhileStoring(
+      () => show(visible),
+      () =>
+        stored(
+          setSetting(DETAIL_CONTEXT_KEYS[layer][kind], String(visible)),
+          'the detail map layer choice'
+        ),
+      () => show(before)
+    );
   },
 
   setEnabled: async (enabled: boolean) => {
-    set({ enabled });
-    try {
-      await setSetting(HEATMAP_KEY, String(enabled));
-    } catch (error) {
-      log.error('Failed to save the heatmap preference:', error);
-    }
+    const before = get().enabled;
+    await showWhileStoring(
+      () => set({ enabled }),
+      () => stored(setSetting(HEATMAP_KEY, String(enabled)), 'the heatmap preference'),
+      () => set({ enabled: before })
+    );
   },
 }));
 

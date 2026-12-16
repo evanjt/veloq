@@ -9,7 +9,7 @@ import { getEngine } from '@/shared/native/engine';
 import { MapPreferencesProvider } from '@/features/settings/stores/MapPreferencesContext';
 import { PerformanceChartPanel } from '@/features/routes/components/section';
 import { layoutViews } from '@/__tests__/__shared__/layoutViews';
-import { viewMenu } from '@/__tests__/__shared__/performanceViewMenu';
+import { viewOffered } from '@/__tests__/__shared__/performanceViewMenu';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -647,8 +647,9 @@ vaultDescribe('RoutePerformanceSection', () => {
       expect(card.getByText('Tidal flats mine')).toBeTruthy();
       expect(card.getByTestId('selected-attempt-this-activity')).toBeTruthy();
       expect(card.queryByText('sections.attemptOpen')).toBeNull();
-      expect(viewMenu(view).props.options).toHaveLength(1);
-      expect(viewMenu(view).props.disabled).toBe(true);
+      expect(viewOffered(view, 'scatter')).toBe(true);
+      expect(viewOffered(view, 'histogram')).toBe(false);
+      expect(viewOffered(view, 'delta')).toBe(false);
       expect(view.getByTestId('scatter-legend')).toBeTruthy();
     });
 

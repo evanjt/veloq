@@ -27,8 +27,9 @@ elif [ "$mode" != signed-in ] && [ "$mode" != off ]; then
   exit 2
 fi
 
+. "$(dirname "$0")/lib/maestro-app-id.sh"
 adb -s "$ANDROID_SERIAL" shell am broadcast \
-  -n com.veloq.app.dev/com.veloq.DebugPushReceiver \
+  -n "$(veloq_maestro_app_id "$(dirname "$0")")/com.veloq.DebugPushReceiver" \
   --es activity_id "$activity_id" --es athlete_id "$athlete_id"
 adb -s "$ANDROID_SERIAL" shell cmd statusbar expand-notifications
 

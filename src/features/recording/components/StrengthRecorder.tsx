@@ -1,19 +1,25 @@
 import { useState } from 'react';
+import { Stack } from 'expo-router';
+import { useTranslation } from 'react-i18next';
 
 import { readPlannedWorkout } from '@/features/recording/lib/plannedWorkout';
 import { engineLineText } from '@/features/recording/lib/planFollow';
+import { useForgottenWorkout } from '@/features/recording/hooks/useForgottenWorkout';
 import { useLiveStrengthSession } from '@/features/recording/hooks/useLiveStrengthSession';
+import { manualPrefill } from '@/features/recording/lib/strengthFinishAsk';
 import type { ActivityType } from '@/types';
+import type { FfiLiveStrengthSession } from 'veloqrs';
 
 import { ManualEntry } from './ManualEntry';
+import type { ManualPrefill } from './ManualEntryForm';
 import { StrengthLiveSession } from './StrengthLiveSession';
 import { StrengthReview } from './StrengthReview';
 import { StrengthStart } from './StrengthStart';
 
 /**
  * The strength recorder: the start screen with no session, the session screen while one is live
- * and the review once it is finished. Which of the three shows is the engine's answer to whether
- * a session is live, so a restarted app opens where it was.
+ * and the review once it is stopped. Which of the three shows is the engine's answer to whether
+ * a session is live and whether it has ended, so a restarted app opens where it was.
  */
 export function StrengthRecorder({
   activityType,
@@ -22,38 +28,72 @@ export function StrengthRecorder({
   activityType: ActivityType;
   pairedEventId?: number | undefined;
 }) {
+  const { t } = useTranslation();
   const live = useLiveStrengthSession();
+  // The live screen sets its own header title and actions, and options set by one screen outlive
+  // it, so the start screen and the review set them back to the sport's title with no actions.
+  const plainHeader = (
+    <Stack.Screen
+      options={{
+        headerTitle: t(`activityTypes.${activityType}`, activityType),
+        headerRight: () => null,
+      }}
+    />
+  );
   // Read once on arrival: the plan the athlete starts from must not move when a sync lands.
   const [plan] = useState(() => {
     const read = pairedEventId == null ? null : readPlannedWorkout(pairedEventId);
     return read ? { name: read.name, lines: read.lines.map(engineLineText) } : null;
   });
-  const [finishedAt, setFinishedAt] = useState<number | null>(null);
-  const [loggingPast, setLoggingPast] = useState(false);
+  // The manual form, opened from the start screen or in place of a workout with no set done.
+  const [manual, setManual] = useState<{ prefill?: ManualPrefill } | null>(null);
+  const logManually = (session: FfiLiveStrengthSession, finishedAt: number) => {
+    setManual({
+      prefill: manualPrefill(session, finishedAt, t('strength.recorder.reviewName')),
+    });
+    live.discard();
+  };
+  useForgottenWorkout(live, logManually);
 
-  if (live.session && finishedAt != null) {
+  if (live.session && live.session.endedAt != null) {
     return (
-      <StrengthReview
-        session={live.session}
-        finishedAt={finishedAt}
-        activityType={activityType}
-        pairedEventId={pairedEventId}
-        onBack={() => setFinishedAt(null)}
-      />
+      <>
+        {plainHeader}
+        <StrengthReview
+          session={live.session}
+          finishedAt={live.session.endedAt}
+          activityType={activityType}
+          pairedEventId={pairedEventId}
+          onBack={() => live.edit({ kind: 'Resume' })}
+        />
+      </>
     );
   }
-  if (!live.session && loggingPast) {
-    return <ManualEntry activityType={activityType} pairedEventId={pairedEventId} />;
+  if (!live.session && manual) {
+    return (
+      <>
+        {plainHeader}
+        <ManualEntry
+          activityType={activityType}
+          pairedEventId={pairedEventId}
+          prefill={manual.prefill}
+          unsaved={manual.prefill != null}
+        />
+      </>
+    );
   }
   if (!live.session) {
     return (
-      <StrengthStart
-        onLogPast={() => setLoggingPast(true)}
-        start={live.start}
-        refused={live.refused}
-        plan={plan ? { ...plan, start: live.startFromPlan } : null}
-      />
+      <>
+        {plainHeader}
+        <StrengthStart
+          onLogPast={() => setManual({})}
+          start={live.start}
+          refused={live.refused}
+          plan={plan ? { ...plan, start: live.startFromPlan } : null}
+        />
+      </>
     );
   }
-  return <StrengthLiveSession live={live} onFinish={() => setFinishedAt(Date.now() / 1000)} />;
+  return <StrengthLiveSession live={live} onLogManual={logManually} />;
 }

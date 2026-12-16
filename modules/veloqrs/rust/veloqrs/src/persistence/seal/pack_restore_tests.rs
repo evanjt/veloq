@@ -299,7 +299,7 @@ fn a_restored_original_gives_back_the_thresholds_its_file_carries() {
     keep_original(
         &source.db,
         "src-file-aa",
-        "import",
+        crate::persistence::SourceKind::Files,
         "fit",
         &ride.to_fit(),
         10,
@@ -343,8 +343,24 @@ fn a_file_held_beside_the_original_survives_a_pack_and_its_restore() {
     });
     let first = indoor.to_fit();
     let second = crate::fit::synthetic::outdoor_ride().to_fit();
-    keep_fuller(&source.db, "src-file-aa", "import", "fit", &first, 1).unwrap();
-    keep_fuller(&source.db, "src-file-aa", "garmin", "fit", &second, 2).unwrap();
+    keep_fuller(
+        &source.db,
+        "src-file-aa",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &first,
+        1,
+    )
+    .unwrap();
+    keep_fuller(
+        &source.db,
+        "src-file-aa",
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &second,
+        2,
+    )
+    .unwrap();
     let sealing = cheap_sealing(b"1234");
     run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
     let held_first = original_of(&source.db, "src-file-aa").unwrap().unwrap();
@@ -401,7 +417,7 @@ fn a_pack_gives_back_an_original_to_a_ride_whose_rows_the_library_holds() {
     crate::persistence::originals::keep_original(
         &target.db,
         "src-file-aa",
-        "garmin",
+        crate::persistence::SourceKind::Garmin,
         "fit",
         &other,
         5,
@@ -422,7 +438,15 @@ fn a_gpx_extra_restores_as_gpx() {
     let source = engine();
     let fit = seed_imported_ride(&source, "src-file-aa");
     let gpx = b"<gpx><trk/></gpx>".to_vec();
-    keep_fuller(&source.db, "src-file-aa", "import", "gpx", &gpx, 2).unwrap();
+    keep_fuller(
+        &source.db,
+        "src-file-aa",
+        crate::persistence::SourceKind::Files,
+        "gpx",
+        &gpx,
+        2,
+    )
+    .unwrap();
     let sealing = cheap_sealing(b"1234");
     run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
     let target = engine();
@@ -472,7 +496,7 @@ fn a_gpx_or_tcx_original_keeps_its_format_through_a_pack_and_its_restore() {
     keep_original(
         &source.db,
         "src-file-aa",
-        "import",
+        crate::persistence::SourceKind::Files,
         "gpx",
         b"<gpx version=\"1.1\"></gpx>",
         1_700_000_001,
@@ -481,7 +505,7 @@ fn a_gpx_or_tcx_original_keeps_its_format_through_a_pack_and_its_restore() {
     keep_original(
         &source.db,
         "src-file-bb",
-        "garmin",
+        crate::persistence::SourceKind::Garmin,
         "tcx",
         b"<TrainingCenterDatabase></TrainingCenterDatabase>",
         1_700_000_002,
@@ -541,7 +565,7 @@ fn a_health_original_has_its_own_entry_and_an_unnamed_format_has_none() {
     keep_original(
         &source.db,
         "src-file-aa",
-        "health",
+        crate::persistence::SourceKind::HealthConnect,
         "health",
         session,
         1_700_000_001,
@@ -550,7 +574,7 @@ fn a_health_original_has_its_own_entry_and_an_unnamed_format_has_none() {
     keep_original(
         &source.db,
         "src-file-bb",
-        "import",
+        crate::persistence::SourceKind::Files,
         "xyz",
         b"not a fit",
         1_700_000_002,
@@ -613,8 +637,9 @@ fn a_pack_run_keeps_a_recordings_fit_as_the_rides_original() {
     use crate::persistence::originals::original_of;
     let dir = tempfile::tempdir().unwrap();
     let files = tempfile::tempdir().unwrap();
-    let fit_path = files.path().join("recordings").join("rec-1.fit");
-    std::fs::create_dir_all(fit_path.parent().unwrap()).unwrap();
+    // Outside a `recordings` directory, so the path stands as stored whatever
+    // documents directory the process holds.
+    let fit_path = files.path().join("rec-1.fit");
     let fit = crate::fit::synthetic::outdoor_ride().to_fit();
     std::fs::write(&fit_path, &fit).unwrap();
     let source = engine();
@@ -725,4 +750,102 @@ fn a_restored_library_with_no_account_gets_its_curves_and_fitness_back() {
         curves,
         "a second restore folds nothing more"
     );
+}
+
+/// A pack ride holding the rows and original of an imported ride, as a build
+/// that kept its original under `source` wrote it.
+fn pack_ride_kept_as(source: &str) -> PackRide {
+    let library = engine();
+    seed_imported_ride(&library, "src-file-aa");
+    let entries = super::super::ride_bytes::packed_entries(&library.db, "src-file-aa").unwrap();
+    PackRide {
+        key: "src-file-aa".to_string(),
+        source: source.to_string(),
+        start: "2023-11-14".to_string(),
+        kept_at: Some(10),
+        entries: entries
+            .into_iter()
+            .map(|(kind, bytes)| super::super::pack::RideEntry { kind, bytes })
+            .collect(),
+    }
+}
+
+fn original_source(engine: &PersistentEngine, key: &str) -> Option<String> {
+    use rusqlite::OptionalExtension;
+    engine
+        .db
+        .query_row(
+            "SELECT source FROM ride_originals WHERE activity_id = ?1",
+            [key],
+            |row| row.get(0),
+        )
+        .optional()
+        .unwrap()
+}
+
+/// Scenario: packs written before every table spelled a source one way carry
+/// an original kept under `file` or `recording`.
+///
+/// Expected behaviour: the restored original is kept under `files` or `phone`.
+#[test]
+fn an_original_packed_under_an_older_word_is_kept_under_its_kind() {
+    for (packed, kept) in [("file", "files"), ("recording", "phone")] {
+        let target = engine();
+
+        assert!(store_ride(&target.db, &pack_ride_kept_as(packed)).unwrap());
+
+        assert_eq!(
+            original_source(&target, "src-file-aa").as_deref(),
+            Some(kept)
+        );
+    }
+}
+
+/// Scenario: a pack carries an original kept under a source this build does
+/// not know.
+///
+/// Expected behaviour: the ride is refused naming the word, and nothing of it
+/// is written.
+#[test]
+fn an_original_from_a_source_this_build_does_not_know_refuses_the_ride() {
+    let target = engine();
+
+    let refused = store_ride(&target.db, &pack_ride_kept_as("sundial")).unwrap_err();
+
+    assert!(refused.contains("sundial"), "{refused}");
+    assert_eq!(count(&target, "activities"), 0);
+    assert_eq!(count(&target, "ride_originals"), 0);
+}
+
+/// Scenario: a pack sealed before rides named the source of each part.
+///
+/// Expected behaviour: its rides restore, each part a ride holds is named by
+/// the rules the upgrade uses, and a ride that holds none has no row.
+#[test]
+fn a_ride_packed_before_its_parts_were_named_has_them_named_by_the_restore() {
+    use crate::persistence::Origin;
+    use crate::persistence::ride_parts::{Part, origins_of};
+    let dir = tempfile::tempdir().unwrap();
+    let (sealing, _) = sealed_library(dir.path());
+    let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
+    let target = engine();
+
+    import_pack(&target.db, &bytes, &sealing.dek).unwrap();
+
+    let named = |key: &str| -> Vec<(Part, Origin)> {
+        origins_of(&target.db, key)
+            .unwrap()
+            .into_iter()
+            .map(|stamped| (stamped.part, stamped.origin))
+            .collect()
+    };
+    for key in ["i100", "i101"] {
+        assert_eq!(
+            named(key),
+            [Part::Track, Part::Series, Part::Laps, Part::ServerFigures]
+                .map(|part| (part, Origin::INTERVALS)),
+            "{key}"
+        );
+    }
+    assert_eq!(named("src-file-aa"), []);
 }

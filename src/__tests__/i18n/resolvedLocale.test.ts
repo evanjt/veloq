@@ -202,7 +202,7 @@ const DESTRUCTIVE_LABELS = [
   'sensors.forget',
   'settings.clearAllReload',
   'settings.clearMapCaches',
-  'settings.disconnectAndClearData',
+  'settings.deleteLibrary',
   'settings.previewDiscard',
   'settings.signOut',
 ];
@@ -249,7 +249,6 @@ const MOST_SEEN = [
   'cache.syncedActivities_other',
   'cache.offlineUsingCached',
   'refresh.offline',
-  'refresh.busy',
   'emptyState.offline.description',
   'emptyState.syncError.title',
   'emptyState.syncError.reason.network',
@@ -1087,8 +1086,6 @@ vaultDescribe('activityNotificationTitleStrings', () => {
 const VELOQ_CREDIT_PAIRS: [veloq: string, intervals: string][] = [
   ['activity.explanations.trainingLoadVeloq', 'activity.explanations.trainingLoad'],
   ['stats.decouplingProvenanceVeloq', 'stats.decouplingProvenance'],
-  ['insights.explanation.sourcesVeloq', 'insights.explanation.sources'],
-  ['insights.explanation.sourcesVeloqGarmin', 'insights.explanation.sourcesGarmin'],
   ['insights.methodology.ftpEstimationVeloq', 'insights.methodology.ftpEstimation'],
   ['insights.stalePr.methodologyVeloq', 'insights.stalePr.methodology'],
   ['insights.milestoneSheet.powerSummaryVeloq', 'insights.milestoneSheet.powerSummary'],
@@ -2370,5 +2367,60 @@ describe('translations', () => {
         expect(bare).toEqual([]);
       }
     );
+  });
+});
+
+vaultDescribe('figure origin copy', () => {
+  /**
+   * Scenario: the lines that say who worked a figure out name each origin a library holds, and no
+   * line about a ride Veloq scored mentions Garmin files.
+   *
+   * Expected behaviour: every locale holds each of these keys and none of the replaced ones.
+   */
+  const held = [
+    'activity.provenance.veloqNumbers',
+    'fitnessScreen.provenanceVeloq',
+    'fitnessScreen.methodVeloq',
+    'fitnessScreen.methodIntervals',
+    'fitnessScreen.methodBoth',
+    'insights.explanation.sourcesActivities',
+    'insights.explanation.sourcesFiguresIntervals',
+    'insights.explanation.sourcesFiguresVeloq',
+    'insights.explanation.sourcesFiguresBoth',
+    'insights.explanation.sourcesHrvIntervals',
+    'insights.explanation.sourcesHrvGarmin',
+    'insights.explanation.sourcesHrvHealth',
+    'insights.explanation.sourcesDetail',
+  ];
+  const removed = [
+    'fitnessScreen.provenanceGarmin',
+    'fitnessScreen.methodGarmin',
+    'insights.explanation.sources',
+    'insights.explanation.sourcesGarmin',
+    'insights.explanation.sourcesVeloq',
+    'insights.explanation.sourcesVeloqGarmin',
+  ];
+  const ofVeloqAlone = [
+    'activity.provenance.veloqNumbers',
+    'fitnessScreen.provenanceVeloq',
+    'fitnessScreen.methodVeloq',
+  ];
+
+  it('is complete in every locale, with the replaced keys gone', () => {
+    const problems: string[] = [];
+    for (const locale of locales) {
+      const bundle = resolvedLocale(locale) as unknown as Record<string, unknown>;
+      for (const key of held) {
+        const line = getValueAtPath(bundle, key);
+        if (typeof line !== 'string' || line.trim() === '') problems.push(`${locale} ${key}`);
+        else if (ofVeloqAlone.includes(key) && /Garmin|intervals\.icu/.test(line)) {
+          problems.push(`${locale} ${key} names a source`);
+        }
+      }
+      for (const key of removed) {
+        if (getValueAtPath(bundle, key) !== undefined) problems.push(`${locale} still has ${key}`);
+      }
+    }
+    expect(problems).toEqual([]);
   });
 });

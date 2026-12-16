@@ -4,25 +4,21 @@
  * direction as a chip in its top corner, its legend and the selected
  * attempt's card. Compare with joins the plot's header under Ahead or behind.
  *
- * The panel owns the shown direction so every view draws the same one, the
+ * The panel owns the shown direction so every view draws the same one, or both
+ * directions on the grade-adjusted scale, the
  * selected attempt so the card under the chart describes it and the delta
  * view emphasises it, and "Compare with" so the map line is measured against
  * the reference the chart shows.
  */
 
 import { useMapSheetCard } from '@/shared/app/MapSheetHost';
-import {
-  clearMapSelection,
-  focusOnMap,
-  selectOnMap,
-  useHostSelection,
-} from '@/shared/app/mapSelection';
+import { clearMapSelection, selectOnMap, useHostSelection } from '@/shared/app/mapSelection';
 import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 
-import { Button, SelectButton, Stack, TextLink, Txt } from '@/shared/ui';
+import { Button, SegmentedSwitch, SelectButton, Stack, TextLink, Txt } from '@/shared/ui';
 import {
   ChartCardSlotProvider,
   type ChartCardAction,
@@ -40,6 +36,7 @@ import {
   splitPercents,
   type SectionDeltaLine,
 } from '@/features/routes/lib/deltaLayout';
+import { directionColour } from '@/features/routes/lib/directionColour';
 import { ATTEMPT_NAME_KEY, referenceNameKey } from '@/features/routes/lib/deltaReference';
 import {
   pickRequestedAttempt,
@@ -62,6 +59,8 @@ import type { RoutePoint } from '@/types';
 import type { DirectionBestRecord } from '@/features/routes/lib/performanceTypes';
 import type {
   FfiAttemptHistograms,
+  FfiGradeAdjusted,
+  FfiGradeAdjustedWithheld,
   FfiRecordProgressions,
   FfiReferenceSource,
   FfiSectionLapCurves,
@@ -72,10 +71,12 @@ import { AttemptHistogramChart } from './AttemptHistogramChart';
 import { ScatterLegend } from './ScatterLegend';
 import { SectionDeltaChart } from './SectionDeltaChart';
 import { SectionDeltaSummaryChart } from './SectionDeltaSummaryChart';
+import { useExperimental } from '@/features/settings/light';
+import { gradeAdjustedPoints, gradeAdjustedSegment } from '@/features/routes/lib/gradeAdjusted';
 import { ExcludedAttemptsLink } from './ExcludedAttemptsLink';
 import { SelectedAttemptCard } from './SelectedAttemptCard';
 import { PerformanceAttemptRows } from './PerformanceAttemptRows';
-import { PerformanceControlsRow, PerformanceViewSelect } from './PerformanceControlsRow';
+import { PerformanceControlsRow, PerformanceViewTabs } from './PerformanceControlsRow';
 import { SectionScatterChart, type SectionScatterChartProps } from './SectionScatterChart';
 
 /**
@@ -125,6 +126,10 @@ interface PerformanceChartPanelProps extends Omit<
   progress?: FfiSectionProgress | undefined;
   /** The engine's attempt-time bins per direction. */
   histograms?: FfiAttemptHistograms | undefined;
+  /** The engine's attempts of both directions on one grade-adjusted scale. */
+  gradeAdjusted?: FfiGradeAdjusted | undefined;
+  /** Why the read offers no grade-adjusted scale. */
+  gradeAdjustedWithheld?: FfiGradeAdjustedWithheld | undefined;
   /** The engine's lap delta curves. Absent where the screen has none, which offers no delta plot. */
   curves?: FfiSectionLapCurves | undefined;
   /**
@@ -155,6 +160,8 @@ export function PerformanceChartPanel({
   bestForwardRecord,
   bestReverseRecord,
   histograms = NO_HISTOGRAMS,
+  gradeAdjusted,
+  gradeAdjustedWithheld,
   curves,
   onDeltaLineChange,
   onShownDirectionChange,
@@ -189,6 +196,8 @@ export function PerformanceChartPanel({
   const { t } = useTranslation();
   const [plotType, setPlotType] = useState<PerformancePlotType>('scatter');
   const [requestedDirection, setRequestedDirection] = useState<ChartDirection | null>(null);
+  // Chosen on the screen and never stored, so every screen opens on a direction.
+  const [adjustedChosen, setAdjustedChosen] = useState(false);
   const [requestedReference, setRequestedReference] = useState<FfiReferenceSource | undefined>(
     undefined
   );
@@ -227,12 +236,30 @@ export function PerformanceChartPanel({
     hasForward,
     hasReverse
   );
-  const histogram = histograms[direction];
-  const shown = allPoints.filter(
-    (point) => (point.direction === 'reverse' ? 'reverse' : 'forward') === direction
+  const segment = gradeAdjustedSegment(
+    useExperimental('gradeAdjusted'),
+    gradeAdjusted,
+    gradeAdjustedWithheld
   );
-  const trend =
-    direction === 'reverse'
+  // Both directions' attempts at the engine's adjusted figures, while chosen and offered.
+  const adjusted = adjustedChosen && segment === 'offered' ? gradeAdjusted : undefined;
+  const adjustedData = useMemo(
+    () => (adjusted ? gradeAdjustedPoints(chartData, adjusted) : null),
+    [chartData, adjusted]
+  );
+  const adjustedPoints = useMemo(
+    () => (adjustedData ? splitAndPositionChartData(adjustedData).allPoints : null),
+    [adjustedData]
+  );
+  const histogram = adjusted ? adjusted.histogram : histograms[direction];
+  const shown =
+    adjustedPoints ??
+    allPoints.filter(
+      (point) => (point.direction === 'reverse' ? 'reverse' : 'forward') === direction
+    );
+  const trend = adjusted
+    ? adjusted.trend
+    : direction === 'reverse'
       ? useTimeAxis
         ? scatterProps.trendCurves.reverseTime
         : scatterProps.trendCurves.reverseSpeed
@@ -248,7 +275,8 @@ export function PerformanceChartPanel({
   const chosen = chosenAttemptPoint(shown, mapSelection, chosenId, !!mapCard);
   const attempt = chosen ?? initialAttempt(shown, highlightedActivityId);
 
-  const deltas = curves?.[direction];
+  // The two directions cover the ground in opposite order, so their splits do not compare.
+  const deltas = adjusted ? undefined : curves?.[direction];
   // The delta view draws the attempt chosen on the plot, else this activity.
   // With neither, or when that attempt has no curve, it draws the typical
   // attempt, which the engine gives only once enough laps exist, and failing
@@ -268,24 +296,37 @@ export function PerformanceChartPanel({
   const countedShown = shown.filter(isCountedAttempt);
   const otherCount = shown.filter((point) => point.outsideDistanceBand === true).length;
   // The plot fits the attempts it draws, so the y range follows the toggle.
-  const plotData = useMemo(() => visibleAttempts(chartData, showOther), [chartData, showOther]);
+  const plotData = useMemo(
+    () => visibleAttempts(adjustedData ?? chartData, showOther),
+    [adjustedData, chartData, showOther]
+  );
   // The legend keys only what the plot draws, so the attempts it holds back add no entry.
   const drawnShown = visibleAttempts(shown, showOther);
-  const showsRows = performanceViewKind(countedShown.length) === 'rows';
+  const showsRows = !adjusted && performanceViewKind(countedShown.length) === 'rows';
   const available = showsRows
     ? availablePlots({ histogram: false, curves: false })
     : availablePlots({ histogram: !!histogram, curves: !!deltas });
   const shownPlot: PerformancePlotType = available.includes(plotType) ? plotType : 'scatter';
 
-  const highlightedTime = allPoints.find(
-    (point) =>
-      point.activityId === highlightedActivityId &&
-      (point.direction === 'reverse' ? 'reverse' : 'forward') === direction
-  )?.sectionTime;
-  const recordTime = (direction === 'reverse' ? bestReverseRecord : bestForwardRecord)?.bestTime;
+  // A section's adjusted bins hold times the read does not give per attempt, and a record
+  // belongs to one direction, so the adjusted histogram marks only a route's own attempt.
+  const highlightedTime =
+    adjusted && !useTimeAxis
+      ? undefined
+      : shown.find((point) => point.activityId === highlightedActivityId)?.sectionTime;
+  const recordTime = adjusted
+    ? undefined
+    : (direction === 'reverse' ? bestReverseRecord : bestForwardRecord)?.bestTime;
   const recordHeld = direction === 'reverse' ? bestReverseIsRecord : bestForwardIsRecord;
-  const effortProgress = progress?.[direction];
-  const progressLine = formatEffortProgress(effortProgress, t);
+  const progressLine = adjusted ? null : formatEffortProgress(progress?.[direction], t);
+  // The card keeps the attempt's real figures, whatever scale the plot is on.
+  const realAttempt =
+    attempt && adjusted
+      ? allPoints.find(
+          (point) => point.id === attempt.id && point.activityId === attempt.activityId
+        )
+      : attempt;
+  const cardDirection = realAttempt?.direction === 'reverse' ? 'reverse' : 'forward';
 
   const reference = deltas ? resolveReference(deltas, requestedReference) : undefined;
   const compareChoices = deltas && !typical ? referenceChoices(deltas) : [];
@@ -327,11 +368,13 @@ export function PerformanceChartPanel({
   // The map keeps no line of its own once the chart is gone.
   useEffect(() => () => onDeltaLineChange?.(null), [onDeltaLineChange]);
 
+  // A pick on the plot is a selection: a scrub crosses attempts one after another, so the sheet and
+  // the camera stay where they are and the card under the plot follows.
   const selectAttempt = (point: ScatterChartPoint) => {
     setChosenId(point.id);
     onActivitySelect?.(point.activityId, point.lapPoints, point.date);
     if (mapCard) {
-      focusOnMap(mapCard.hostKey, mapCard.index, effortSelection(point));
+      selectOnMap(mapCard.hostKey, mapCard.index, effortSelection(point));
     }
   };
   // The record's lap is the one rung best, so a ride that lapped the section twice selects it.
@@ -348,6 +391,7 @@ export function PerformanceChartPanel({
   if (requested && showAttempt && showAttempt.nonce !== takenNonce) {
     setTakenNonce(showAttempt.nonce);
     setRequestedDirection(requested.direction === 'reverse' ? 'reverse' : 'forward');
+    setAdjustedChosen(false);
     setChosenId(requested.id);
   }
   useEffect(() => {
@@ -401,9 +445,9 @@ export function PerformanceChartPanel({
     !(shownPlot === 'delta' && deltas && curves) &&
     !(shownPlot === 'histogram' && histogram);
   const dataLinks =
-    (showsScatter && excludedLink) || showData ? (
+    (showsScatter && !adjusted && excludedLink) || showData ? (
       <>
-        {showsScatter ? excludedLink : null}
+        {showsScatter && !adjusted ? excludedLink : null}
         {showData ? (
           <TextLink
             label={showData.label}
@@ -416,7 +460,8 @@ export function PerformanceChartPanel({
       </>
     ) : null;
   const showsDirection = hasForward && hasReverse;
-  const mapDirection = showsDirection ? direction : null;
+  // Both directions are on the adjusted plot, so the map keeps its one neutral line.
+  const mapDirection = showsDirection && !adjusted ? direction : null;
   useEffect(() => {
     onShownDirectionChange?.(mapDirection);
   }, [onShownDirectionChange, mapDirection]);
@@ -431,21 +476,46 @@ export function PerformanceChartPanel({
         <PerformanceControlsRow
           sport={sportMenu}
           view={
-            <PerformanceViewSelect available={available} value={shownPlot} onChange={chooseView} />
+            <PerformanceViewTabs available={available} value={shownPlot} onChange={chooseView} />
           }
           direction={
-            showsDirection && (forwardStats?.count ?? 0) > 0 && (reverseStats?.count ?? 0) > 0 ? (
-              <Button
+            segment !== 'none' ||
+            (showsDirection && (forwardStats?.count ?? 0) > 0 && (reverseStats?.count ?? 0) > 0) ? (
+              <SegmentedSwitch<ChartDirection | 'adjusted'>
                 testID="section-chart-direction"
-                variant="secondary"
-                size="sm"
-                icon="swap-horizontal"
-                label={t(direction === 'reverse' ? 'sections.reverse' : 'sections.forward')}
-                onPress={() => {
-                  setRequestedDirection(direction === 'reverse' ? 'forward' : 'reverse');
+                value={adjusted ? 'adjusted' : direction}
+                onChange={(next) => {
+                  setAdjustedChosen(next === 'adjusted');
+                  if (next !== 'adjusted') setRequestedDirection(next);
                   setComparedId(null);
                   clearChoice();
                 }}
+                options={[
+                  {
+                    value: 'forward',
+                    label: t('sections.forward'),
+                    count: forwardStats?.count ?? 0,
+                    mark: directionColour('forward', isDark),
+                    disabled: !hasForward,
+                  },
+                  {
+                    value: 'reverse',
+                    label: t('sections.reverse'),
+                    count: reverseStats?.count ?? 0,
+                    mark: directionColour('reverse', isDark),
+                    disabled: !hasReverse,
+                  },
+                  ...(segment === 'none'
+                    ? []
+                    : [
+                        {
+                          value: 'adjusted' as const,
+                          label: t('sections.gradeAdjusted'),
+                          badge: t('experimental.beta'),
+                          disabled: segment === 'withheld',
+                        },
+                      ]),
+                ]}
               />
             ) : null
           }
@@ -521,8 +591,18 @@ export function PerformanceChartPanel({
               <>
                 <SectionScatterChart
                   {...scatterProps}
+                  {...(adjusted && {
+                    bothDirections: true,
+                    trendCurves: adjusted.trend
+                      ? useTimeAxis
+                        ? { forwardTime: adjusted.trend }
+                        : { forwardSpeed: adjusted.trend }
+                      : {},
+                    scatterFocus: { forward: adjusted.focus },
+                    recordProgression: NO_PROGRESSION,
+                  })}
                   chartData={plotData}
-                  selectedDirection={direction}
+                  selectedDirection={adjusted ? 'forward' : direction}
                   selectedPointId={attempt?.id}
                   onSelectPoint={selectAttempt}
                 />
@@ -549,7 +629,7 @@ export function PerformanceChartPanel({
             {showsScatter ? (
               <ScatterLegend
                 isDark={isDark}
-                direction={direction}
+                direction={adjusted ? 'both' : direction}
                 showTrend={!!trend && trend.length >= 2}
                 showRecord={
                   !!recordsSettled && drawnShown.some((d) => d.isBest === true && !d.isExcluded)
@@ -557,8 +637,14 @@ export function PerformanceChartPanel({
                 showThisActivity={drawnShown.some((d) => d.activityId === highlightedActivityId)}
                 showOutsideBand={drawnShown.some((d) => d.outsideDistanceBand === true)}
                 showEstimated={drawnShown.some((d) => d.estimated === true && !d.isExcluded)}
-                fastCount={scatterProps.scatterFocus?.[direction]?.fastCount ?? 0}
-                slowCount={scatterProps.scatterFocus?.[direction]?.slowCount ?? 0}
+                fastCount={
+                  (adjusted ? adjusted.focus : scatterProps.scatterFocus?.[direction])?.fastCount ??
+                  0
+                }
+                slowCount={
+                  (adjusted ? adjusted.focus : scatterProps.scatterFocus?.[direction])?.slowCount ??
+                  0
+                }
                 trailing={dataLinks}
               />
             ) : dataLinks ? (
@@ -571,24 +657,27 @@ export function PerformanceChartPanel({
             ) : null}
           </View>
         </View>
-        {attempt ? (
+        {realAttempt ? (
           <View style={styles.card}>
             <SelectedAttemptCard
-              attempt={attempt}
+              attempt={realAttempt}
+              adjusted={adjusted ? attempt : undefined}
               isDark={isDark}
               activityType={activityType}
               basis={attemptBasis(activityType, !!useTimeAxis)}
               thisActivityId={highlightedActivityId}
-              progression={recordProgression[direction]}
+              progression={recordProgression[cardDirection]}
               recordsSettled={recordsSettled}
               referenceActivityId={referenceActivityId}
               onSetAsReference={onSetAsReference}
               onOpenLaps={onOpenLaps}
               onCompare={
-                deltas && attemptComparable(deltas, attempt.activityId) ? compareAttempt : undefined
+                deltas && attemptComparable(deltas, realAttempt.activityId)
+                  ? compareAttempt
+                  : undefined
               }
               comparedActivityId={compared}
-              rankTotal={effortProgress?.effortCount}
+              rankTotal={progress?.[cardDirection]?.effortCount}
               onExcludeActivity={
                 onExcludeActivity
                   ? (id) => {

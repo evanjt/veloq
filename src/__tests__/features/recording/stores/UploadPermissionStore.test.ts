@@ -42,3 +42,17 @@ it('forgets scopes when account permissions reset', () => {
   useUploadPermissionStore.getState().reset();
   expect(useUploadPermissionStore.getState().grantedScopes).toBeNull();
 });
+
+it('keeps the stored permission when the new answer cannot be stored', async () => {
+  useUploadPermissionStore.getState().setFromOAuthScope('ACTIVITY:READ');
+  const { setSetting } = require('@/shared/storage');
+  jest.mocked(setSetting).mockResolvedValueOnce(false);
+
+  useUploadPermissionStore.getState().setFromOAuthScope('ACTIVITY:WRITE');
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const state = useUploadPermissionStore.getState();
+  expect(state.hasWritePermission).toBe(false);
+  expect(state.needsUpgrade).toBe(true);
+  expect(state.grantedScopes).toBe('ACTIVITY:READ');
+});

@@ -18,6 +18,7 @@
 import { create } from 'zustand';
 import { activities } from 'veloqrs';
 import { getSetting, removeSetting, setSetting } from '@/shared/storage';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 
 /** Where the dismissed set is kept, as its key. */
 export const DISMISSED_KEY = 'veloq-track-fetch-dismissed';
@@ -66,9 +67,13 @@ export const useTrackFetchNotice = create<TrackFetchNoticeState>((set, get) => (
     });
   },
   dismiss: () => {
-    const key = failureKey(get().failedIds);
-    set({ dismissed: true, dismissedKey: key });
-    setSetting(DISMISSED_KEY, key).catch(() => {});
+    const { failedIds, dismissed, dismissedKey } = get();
+    const key = failureKey(failedIds);
+    void showWhileStoring(
+      () => set({ dismissed: true, dismissedKey: key }),
+      () => setSetting(DISMISSED_KEY, key).catch(() => false),
+      () => set({ dismissed, dismissedKey })
+    );
   },
 }));
 

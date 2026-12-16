@@ -202,9 +202,25 @@ pub(crate) async fn connect_garmin(pasted: String) -> GarminKeyStatus {
     // lands between the two cannot pass unnoticed.
     let check = GARMIN_KEY.connect(&pasted, GarminClient::new);
     crate::runtime::spawn(async move {
-        let _ = tx.send(check.await);
+        let status = check.await;
+        if status == GarminKeyStatus::Connected {
+            forget_refusal();
+        }
+        let _ = tx.send(status);
     });
     rx.await.unwrap_or(GarminKeyStatus::Unreachable)
+}
+
+/// Clear the refusal the last key left on the Garmin source, so the key just
+/// accepted does not read as one still needed until its first pull ends.
+fn forget_refusal() {
+    use crate::persistence::library_sources::{FfiSourceKind, clear_refusal};
+    let cleared = crate::persistence::settings_conn::with_settings_conn(|conn| {
+        clear_refusal(conn, FfiSourceKind::Garmin)
+    });
+    if let Some(Err(error)) = cleared {
+        log::warn!("veloqrs: [garmin_key] the refused key's error was not cleared: {error}");
+    }
 }
 
 /// Hold a key read back from the keychain, unchecked: a launch asks Garmin

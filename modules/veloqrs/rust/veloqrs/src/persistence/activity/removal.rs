@@ -193,10 +193,12 @@ pub(super) const ACTIVITY_KEYED_TABLES: &[&str] = &[
     "ride_originals",
     "ride_original_extras",
     "original_absent",
+    "recorded_climbs",
     "file_track_checks",
     "stored_part_repairs",
     "ride_identity",
     "ride_sources",
+    "ride_parts",
     "manual_entries",
     "activity_sync_failures",
     "activity_held_back",
@@ -207,6 +209,8 @@ pub(super) const ACTIVITY_KEYED_TABLES: &[&str] = &[
     "activity_matches",
     "activity_streams",
     "activity_stream_backfill",
+    "activity_curves",
+    "kept_lap_means",
     "stream_bodies",
     "interval_bodies",
     "exercise_sets",
@@ -307,9 +311,9 @@ pub(super) fn drop_trackless_copy(
 /// does not reach. Every path that removes an activity calls this, so the
 /// list is read in one place.
 ///
-/// Only seven tables carry the foreign key, so the cascade reaches
+/// Only a few tables carry the foreign key, so the cascade reaches
 /// `gps_tracks`, `signatures`, `time_streams`, `section_activities`,
-/// `activity_new_ground`, `activity_curves` and `activity_climb_bests` and no
+/// `activity_new_ground` and `activity_climb_bests` among them and no
 /// further. The rest were stranded, and `activity_bodies` is the feed, so a
 /// removed activity went on rendering on the home screen with its metrics
 /// intact. Deleted here rather than given foreign keys of their own: this runs
@@ -502,18 +506,27 @@ impl PersistentEngine {
     /// Write a ride's track back over a stored row that failed its check,
     /// keeping the ride, its series and its place in every section: the
     /// points are the ones the row held before it was damaged, so nothing
-    /// measured from them moves.
-    pub(crate) fn restore_stored_track(&mut self, id: &str, coords: &[GpsPoint]) -> SqlResult<()> {
+    /// measured from them moves. The row goes on naming the series it named,
+    /// unless `source` is given, when the points come from a copy that says
+    /// which series it carries.
+    pub(crate) fn restore_stored_track(
+        &mut self,
+        id: &str,
+        coords: &[GpsPoint],
+        source: Option<u8>,
+    ) -> SqlResult<()> {
+        // Read first, because the write resets it.
+        let source = source
+            .or_else(|| self.elevation_source_of_track(id))
+            .filter(|_| carries_elevation(coords))
+            .unwrap_or(ELEVATION_SOURCE_UNKNOWN);
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
-        self.store_gps_track(id, coords)?;
+        self.store_gps_track(id, coords, None)?;
         self.record_elevation_state(&[(
             id.to_owned(),
             crate::net::tracks::run::elevation_state_of(coords),
         )])?;
-        self.record_elevation_source(&[(
-            id.to_owned(),
-            elevation_source_of(coords, ElevationSeries::Recorded),
-        )])?;
+        self.record_elevation_source(&[(id.to_owned(), source)])?;
         tx.commit()?;
         self.signature_cache.pop(&id.to_string());
         self.invalidate_perf_cache();
@@ -521,14 +534,27 @@ impl PersistentEngine {
     }
 
     /// Write a ride's body back over a stored row that failed its check, from
-    /// a source that holds the same body: the kept original or a sealed pack.
-    pub(crate) fn restore_stored_body(&mut self, id: &str, date: i64, raw: &str) -> SqlResult<()> {
+    /// a source that holds one: the kept original or a sealed pack. `served` is
+    /// whether intervals.icu served that body, and `None` when the source does
+    /// not say, which leaves the ride as it was known.
+    pub(crate) fn restore_stored_body(
+        &mut self,
+        id: &str,
+        date: i64,
+        raw: &str,
+        served: Option<bool>,
+    ) -> SqlResult<()> {
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         tx.execute(
             "UPDATE activity_bodies SET date = ?2, raw = ?3 WHERE activity_id = ?1",
             params![id, date, raw],
         )?;
         super::super::body_check::stamp(&tx, id)?;
+        match served {
+            Some(true) => super::bodies_sync::stamp_served(&tx, id)?,
+            Some(false) => super::super::ride_parts::clear(&tx, id, Part::ServerFigures)?,
+            None => {}
+        }
         tx.commit()?;
         self.signature_cache.pop(&id.to_string());
         Ok(())
@@ -561,6 +587,7 @@ impl PersistentEngine {
             "DELETE FROM activity_bodies WHERE activity_id = ?1",
             params![id],
         )?;
+        super::super::ride_parts::clear(&tx, id, Part::ServerFigures)?;
         tx.execute(
             "UPDATE activity_census SET fetched_sync_date = NULL
              WHERE intervals_id = ?1
@@ -690,11 +717,19 @@ impl PersistentEngine {
                 delete_activity_keyed_rows(&self.db, id, KeepAthleteRows::No)?
             }
             Removal::Track => {
-                for table in ["activity_streams", "activity_stream_backfill"] {
+                for table in [
+                    "activity_streams",
+                    "activity_stream_backfill",
+                    "activity_curves",
+                    "kept_lap_means",
+                ] {
                     self.db.execute(
                         &format!("DELETE FROM {table} WHERE activity_id = ?1"),
                         params![id],
                     )?;
+                }
+                for part in [Part::Track, Part::Series] {
+                    super::super::ride_parts::clear(&self.db, id, part)?;
                 }
             }
         }
@@ -755,7 +790,7 @@ impl PersistentEngine {
     /// Clear all data. Every table the declaration does not call
     /// `TableClass::Meta` empties, because this is the logout path and
     /// anything left behind is one athlete's data shown to the next. Nothing
-    /// cascades here: only seven tables carry an activity foreign key, so a
+    /// cascades here: few tables carry an activity foreign key, so a
     /// table missing from this list survives indefinitely.
     ///
     /// The list stays hand-ordered because the order is a foreign-key order,
@@ -785,6 +820,9 @@ impl PersistentEngine {
              DELETE FROM athlete_thresholds;
              DELETE FROM profile_values;
              DELETE FROM zone_settings;
+             DELETE FROM strength_equipment_bars;
+             DELETE FROM strength_equipment_plates;
+             DELETE FROM strength_equipment_fixed;
              DELETE FROM exercise_set_corrections;
              DELETE FROM activity_edits;
              DELETE FROM activity_labels;
@@ -805,17 +843,20 @@ impl PersistentEngine {
              DELETE FROM interval_bodies;
              DELETE FROM curve_bodies;
              DELETE FROM activity_curves;
+             DELETE FROM kept_lap_means;
              DELETE FROM calendar_event_bodies;
              DELETE FROM exercise_sets;
              DELETE FROM ride_originals;
              DELETE FROM ride_original_extras;
              DELETE FROM original_absent;
+             DELETE FROM recorded_climbs;
              DELETE FROM file_track_checks;
              DELETE FROM stored_part_repairs;
              DELETE FROM pack_state;
              DELETE FROM pack_carried;
              DELETE FROM ride_identity;
              DELETE FROM ride_sources;
+             DELETE FROM ride_parts;
              DELETE FROM exercise_usage;
              DELETE FROM exercise_followers;
              DELETE FROM strength_signatures;

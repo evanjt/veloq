@@ -1774,6 +1774,30 @@ describe('EngineClient', () => {
           ]);
         });
 
+        it('hands a refused settings batch to its writer', () => {
+          const client = closedClientPendingWriteReplay();
+          client.initWithPath(DB);
+          mockSettingsPendingWriteReplay.setSettings.mockImplementationOnce(() => {
+            throw new Error('database is locked');
+          });
+
+          expect(() =>
+            bindDelegates(client, settingsDelegates).setSettings([{ key: 'language', value: 'fr' }])
+          ).toThrow('database is locked');
+        });
+
+        it('hands a refused single setting to its writer', () => {
+          const client = closedClientPendingWriteReplay();
+          client.initWithPath(DB);
+          mockSettingsPendingWriteReplay.setSetting.mockImplementationOnce(() => {
+            throw new Error('database is locked');
+          });
+
+          expect(() =>
+            bindDelegates(client, settingsDelegates).setSetting('language', 'fr')
+          ).toThrow('database is locked');
+        });
+
         it('replays a credential written before init, exactly once', () => {
           const client = closedClientPendingWriteReplay();
 

@@ -106,6 +106,7 @@ describe('the series stream the engine writes', () => {
       temp: empty,
       wbal: empty,
       gap: empty,
+      noElevation: false,
     });
     const packed = chartDataOf(answer(base64(timeVector.bytes), base64(whole.bytes)), true);
     const asFloats = chartDataOf(

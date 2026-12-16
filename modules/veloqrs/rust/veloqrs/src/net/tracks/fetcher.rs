@@ -27,15 +27,11 @@ pub(crate) const MAX_CONCURRENCY: usize = 50; // Network latency ~200-400ms per 
 pub struct ActivityMapResult {
     pub activity_id: String,
     pub latlngs: Option<Vec<[f64; 2]>>,
-    /// Same length and same index space as `latlngs`, or `None` when the
-    /// response carried no usable altitude. A sample with no altitude, or a
+    /// What the device recorded, same length and same index space as `latlngs`,
+    /// or `None` when the response carried no usable recorded altitude. A sample with no altitude, or a
     /// non-finite one, is `None` at its own index rather than a fabricated
     /// number.
     pub elevations: Option<Vec<Option<f64>>>,
-    /// Whether `elevations` is upstream's corrected series rather than the one
-    /// the device recorded. False when there are no elevations.
-    #[serde(default)]
-    pub elevation_corrected: bool,
     /// Response body size after transfer decoding, for the throughput log.
     pub body_bytes: u32,
     /// The series the durable store holds, masked into the track's index
@@ -383,7 +379,6 @@ impl ActivityFetcher {
             activity_id: activity_id.to_string(),
             latlngs: None,
             elevations: None,
-            elevation_corrected: false,
             body_bytes: 0,
             streams: Vec::new(),
             times: Vec::new(),
@@ -419,7 +414,6 @@ pub(crate) fn track_from_streams_body(
         activity_id: activity_id.to_string(),
         latlngs: None,
         elevations: None,
-        elevation_corrected: false,
         body_bytes: 0,
         streams: Vec::new(),
         times: Vec::new(),
@@ -466,7 +460,6 @@ pub(crate) fn track_from_streams(
         activity_id: activity_id.to_string(),
         latlngs: None,
         elevations: None,
-        elevation_corrected: false,
         body_bytes: 0,
         streams: Vec::new(),
         times: Vec::new(),
@@ -508,10 +501,7 @@ fn track_from_decoded(
     // means the series was never in this index space. Drop the elevation
     // and keep the track rather than losing the activity.
     let altitude_aligned = parsed.altitude.len() == point_count
-        && !parsed
-            .misaligned
-            .iter()
-            .any(|m| m.series == "altitude" || m.series == "fixed_altitude");
+        && !parsed.misaligned.iter().any(|m| m.series == "altitude");
     let elevations = if altitude_aligned && point_count > 0 {
         Some(
             parsed
@@ -544,7 +534,6 @@ fn track_from_decoded(
     ActivityMapResult {
         activity_id: activity_id.to_string(),
         latlngs: Some(parsed.latlng),
-        elevation_corrected: elevations.is_some() && parsed.altitude_is_fixed,
         elevations,
         body_bytes: body_size as u32,
         streams,

@@ -77,9 +77,20 @@ impl Drop for DetectionWorkerGuard {
     }
 }
 
+/// Refuse a wait made under the library lock. A worker takes that lock to
+/// finish, so the wait would only end at its limit.
+fn assert_library_lock_free(waiting_for: &str) {
+    assert!(
+        !crate::persistence::holds_library_lock(),
+        "waiting for {waiting_for} while this thread holds the library lock \
+         (PERSISTENT_ENGINE), which it takes to finish"
+    );
+}
+
 /// Wait until every detection worker has exited, which is after it has
 /// settled its run and is finished with the engine.
 pub(crate) fn wait_for_detection_workers() {
+    assert_library_lock_free("a detection worker");
     let active = DETECTION_WORKERS.0.lock_recover();
     let (active, wait) = DETECTION_WORKERS
         .1
@@ -93,6 +104,7 @@ pub(crate) fn wait_for_detection_workers() {
 /// Wait until no regroup worker is in flight, so none outlives the test
 /// that scheduled it and swaps into the next one's engine.
 pub(crate) fn wait_for_regroup_workers() {
+    assert_library_lock_free("a regroup worker");
     assert!(
         crate::persistence::regroup::wait_for_every_regroup(Duration::from_secs(120)),
         "a regroup worker did not finish"
@@ -289,6 +301,7 @@ pub(crate) fn clear_detection_handle() {
 /// next starts and takes that run's completion. A test that has to be the
 /// only poller calls this after clearing the handle.
 pub(crate) fn wait_for_slot_drivers() {
+    assert_library_lock_free("a detection driver");
     let deadline = Instant::now() + Duration::from_secs(60);
     while crate::persistence::sections::detection_slot::slot_drivers() > 0 {
         assert!(

@@ -441,6 +441,13 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     originalUnreadable: false,
     lostSeries: [],
     provenance: 'intervals',
+    figuresOrigin: 'intervals',
+    figuresComputedHere: false,
+    zonesOrigin: 'intervals',
+    zonesComputedHere: false,
+    seriesOrigin: 'intervals',
+    seriesComputedHere: false,
+    serverFigures: true,
     heatmapHidden: false,
     edits: {
       edited: { name: null, sport: null, description: null, rpe: null },
@@ -479,7 +486,6 @@ function activityRecord(a: DemoActivity): Result<'activity.record'> {
       hrRecovery: 28,
       efficiencyFactor: a.avgPower ? Math.round((a.avgPower / a.avgHr) * 100) / 100 : null,
       decoupling: 2.4,
-      metricsSource: null,
       hasWeather: false,
       weatherTemp: null,
       sensorTemp: null,
@@ -991,6 +997,13 @@ function performanceData(
           : null,
       reverse: null,
     },
+    gradeAdjusted: null,
+    // Every demo attempt runs forward, so no run has two directions to bring together.
+    gradeAdjustedWithheld: !sport.endsWith('Run')
+      ? 'sport'
+      : n > 0
+        ? 'oneDirection'
+        : 'tooFewAttempts',
   };
 }
 
@@ -1588,6 +1601,9 @@ function liveSession(): NonNullable<Result<'strength.live'>['session']> {
     weightUnit: 'kilogram',
     begun: true,
     startedAt: seconds(LIBRARY_END) - 1500,
+    endedAt: null,
+    staleAfter: seconds(LIBRARY_END) - 40 + 10_800,
+    lastTickAt: seconds(LIBRARY_END) - 40,
     exercises: picks.map((spec, at) => ({
       category: spec.category,
       name: null,
@@ -1601,6 +1617,7 @@ function liveSession(): NonNullable<Result<'strength.live'>['session']> {
       weighted: spec.equipment !== 'bodyweight',
       timed: false,
       restAfterSecs: 90,
+      volume: [1200, 280, 0][at],
       sets: range(3).map((n) => ({
         workingNo: n + 1,
         lastReps: 10 - n,
@@ -1621,6 +1638,61 @@ function liveSession(): NonNullable<Result<'strength.live'>['session']> {
     currentSet: 1,
     restStartedAt: seconds(LIBRARY_END) - 40,
     notes: [],
+    setsDone: 4,
+    setCount: 9,
+    workingSetsDone: 4,
+    volume: 1480,
+    heartRateAvg: null,
+    lastDoneExercise: 1,
+  };
+}
+
+function liveFocus(): NonNullable<Result<'strength.live'>['focus']> {
+  return {
+    phase: 'rest',
+    startedAt: seconds(LIBRARY_END) - 900,
+    current: {
+      exerciseCategory: 23,
+      exerciseName: null,
+      setNumber: 2,
+      setCount: 3,
+      reps: 9,
+      weightKg: 57.5,
+      displayWeight: 57.5,
+      weightUnit: 'kilogram',
+      weightStep: 2.5,
+      weightDownKg: 55,
+      weightUpKg: 60,
+      durationSecs: null,
+      warmUp: false,
+      muscles: [
+        { slug: 'upper-back', intensity: 2 },
+        { slug: 'biceps', intensity: 2 },
+        { slug: 'lower-back', intensity: 1 },
+        { slug: 'forearm', intensity: 1 },
+      ],
+      loading: {
+        kind: 'plates',
+        bar: 'barbell',
+        fixed: null,
+        platesPerSide: [
+          { weightKg: 15, displayWeight: 15, count: 1 },
+          { weightKg: 2.5, displayWeight: 2.5, count: 1 },
+          { weightKg: 1.25, displayWeight: 1.25, count: 1 },
+        ],
+        pieces: 1,
+        weight: null,
+        below: null,
+        above: null,
+        fromPlates: true,
+      },
+    },
+    previous: { exerciseCategory: 0, exerciseName: null, setsDone: 3, setCount: 3 },
+    next: { exerciseCategory: 24, exerciseName: null, setsDone: 0, setCount: 3 },
+    restStartedAt: seconds(LIBRARY_END) - 40,
+    restSecs: 90,
+    restEndsAt: seconds(LIBRARY_END) + 50,
+    endedAt: null,
   };
 }
 
@@ -1629,29 +1701,7 @@ function strengthLive(): Result<'strength.live'> {
     session: liveSession(),
     weightSymbol: 'kg',
     exerciseVolumes: [1200, 280, 0],
-    focus: {
-      phase: 'rest',
-      current: {
-        exerciseCategory: 23,
-        exerciseName: null,
-        setNumber: 2,
-        setCount: 3,
-        reps: 9,
-        weightKg: 57.5,
-        displayWeight: 57.5,
-        weightUnit: 'kilogram',
-        weightStep: 2.5,
-        weightDownKg: 55,
-        weightUpKg: 60,
-        durationSecs: null,
-        warmUp: false,
-      },
-      previous: { exerciseCategory: 0, exerciseName: null, setsDone: 3, setCount: 3 },
-      next: { exerciseCategory: 24, exerciseName: null, setsDone: 0, setCount: 3 },
-      restStartedAt: seconds(LIBRARY_END) - 40,
-      restSecs: 90,
-      restEndsAt: seconds(LIBRARY_END) + 50,
-    },
+    focus: liveFocus(),
   };
 }
 
@@ -2213,6 +2263,16 @@ export function keyedResults(): Record<string, Rows<unknown>> {
         ? { outcome: 'noRows' }
         : { outcome: 'ready', file: { filename: `${a.id}.fit`, content: 'RklU' } }
     ),
+    'export.strengthJson': forActivities((a) =>
+      a.sport.family === 'strength'
+        ? { outcome: 'ready', file: { filename: `${a.id}.json`, content: '{}' } }
+        : { outcome: 'noSets' }
+    ),
+    'export.strengthCsv': forActivities((a) =>
+      a.sport.family === 'strength'
+        ? { outcome: 'ready', file: { filename: `${a.id}.csv`, content: 'order\r\n' } }
+        : { outcome: 'noSets' }
+    ),
     'geo.activityOverlay': forActivities(activityOverlay),
     'export.routeGpx': Object.fromEntries(
       groupIds.map((id) => [id, { file: { filename: `${id}.gpx`, content: '<gpx/>' } }])
@@ -2495,6 +2555,8 @@ export function moreResults(
     'geo.track': first('geo.track'),
     'export.activityGpx': first('export.activityGpx'),
     'export.activityFit': first('export.activityFit'),
+    'export.strengthJson': first('export.strengthJson'),
+    'export.strengthCsv': first('export.strengthCsv'),
     'export.routeGpx': first('export.routeGpx'),
     'export.routeFit': first('export.routeFit'),
     'export.sectionGpx': first('export.sectionGpx'),
@@ -2730,7 +2792,12 @@ export function moreResults(
     'strength.renameWorkout': done,
     'strength.deleteWorkout': done,
     'strength.restoreWorkout': done,
-    'strength.liveEdit': { session: liveSession(), prefilledDaysAgo: 6, carriedTo: [] },
+    'strength.liveEdit': {
+      session: liveSession(),
+      focus: liveFocus(),
+      prefilledDaysAgo: 6,
+      carriedTo: [],
+    },
     'strength.correctSets': exerciseSets(
       strengthActivities[strengthActivities.length - 1] as DemoActivity
     ),

@@ -7,8 +7,9 @@
 //! refuses or answers with something that is not a FIT file, leaves the ride as
 //! it was and says so.
 
+use crate::persistence::SourceKind;
 use crate::persistence::originals::{keep_original, original_of};
-use crate::persistence::ride_sources::{GARMIN, garmin_id_of};
+use crate::persistence::ride_sources::garmin_id_of;
 use rusqlite::{Connection, OptionalExtension, params};
 
 /// Where the original of a Garmin activity can be had again.
@@ -68,7 +69,7 @@ pub fn redownload_original(
             "the download is not a FIT file".into(),
         ));
     }
-    keep_original(conn, key, GARMIN, &format, &fit, now)?;
+    keep_original(conn, key, SourceKind::Garmin, &format, &fit, now)?;
     Ok(Redownloaded::Downloaded)
 }
 

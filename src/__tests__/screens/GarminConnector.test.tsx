@@ -13,6 +13,7 @@ import * as engineKey from '@/shared/native/garminKey';
 import {
   FfiSourceKind,
   FfiSourceRun,
+  FfiSourceState,
   FfiSourceScheme,
   GarminKeyStatus,
   settings,
@@ -220,16 +221,22 @@ async function connectedScreen(syncsActivities: boolean | undefined) {
   return screen;
 }
 
-function restoredGarminSource() {
-  jest.mocked(settings.getLibrarySources).mockReturnValue([
-    {
-      kind: FfiSourceKind.Garmin,
-      scheme: FfiSourceScheme.PersonalKey,
-      enabled: true,
-      addedAt: 1_765_000_000,
-      run: FfiSourceRun.Idle.new(),
-    },
-  ]);
+function restoredGarminSource({ besideIntervals = true } = {}) {
+  const entry = (kind: FfiSourceKind, scheme: FfiSourceScheme) => ({
+    kind,
+    scheme,
+    enabled: true,
+    state: FfiSourceState.Connected,
+    addedAt: 1_765_000_000,
+    needsAccess: false,
+    run: FfiSourceRun.Idle.new(),
+  });
+  const garmin = entry(FfiSourceKind.Garmin, FfiSourceScheme.PersonalKey);
+  jest
+    .mocked(settings.getLibrarySources)
+    .mockReturnValue(
+      besideIntervals ? [entry(FfiSourceKind.Intervals, FfiSourceScheme.Oauth), garmin] : [garmin]
+    );
 }
 
 function keychain(initial: Record<string, string> = {}) {
@@ -354,8 +361,8 @@ describe('GarminConnector', () => {
         const screen = await connectedScreen(true);
         fireEvent.press(screen.getByTestId('garmin-disconnect'));
         expect(alertSpy).toHaveBeenCalledWith(
-          'garmin.disconnectConfirmTitle',
-          'garmin.disconnectConfirmMessage',
+          'sources.removeTitle',
+          'sources.removeMessage\n\ngarmin.removeKey',
           expect.any(Array),
           expect.anything()
         );
@@ -482,7 +489,7 @@ describe('GarminConnector', () => {
         const screen = render(<GarminConnector />);
         await waitFor(() => expect(screen.getByTestId('garmin-disconnect')).toBeTruthy());
         disconnectAndConfirm(screen);
-        await waitFor(() => expect(removeSource).toHaveBeenCalledWith('garmin'));
+        await waitFor(() => expect(removeSource).toHaveBeenCalledWith(FfiSourceKind.Garmin));
       });
 
       it('removes Garmin through the store on Disconnect in an intervals.icu session too', async () => {
@@ -493,7 +500,7 @@ describe('GarminConnector', () => {
         const screen = render(<GarminConnector />);
         await waitFor(() => expect(screen.getByTestId('garmin-disconnect')).toBeTruthy());
         disconnectAndConfirm(screen);
-        await waitFor(() => expect(removeSource).toHaveBeenCalledWith('garmin'));
+        await waitFor(() => expect(removeSource).toHaveBeenCalledWith(FfiSourceKind.Garmin));
         expect(settings.removeLibrarySource).toHaveBeenCalledWith(FfiSourceKind.Garmin);
       });
 
@@ -1176,10 +1183,11 @@ vaultDescribe('GarminConnectorScreen', () => {
     it('explains nothing about intervals.icu to a files library holding a Garmin key', async () => {
       useAuthStore.setState({ authMethod: 'files', athleteId: null });
       (readGarminConnectorState as jest.Mock).mockResolvedValue('connected');
-      restoredGarminSource();
+      restoredGarminSource({ besideIntervals: false });
       const screen = render(<GarminConnector />);
       await screen.findByTestId('garmin-feed-switch');
       expect(screen.queryByTestId('garmin-read-more')).toBeNull();
+      expect(screen.queryByTestId('garmin-more-options')).toBeNull();
       jest.mocked(settings.getLibrarySources).mockReturnValue(undefined);
       (readGarminConnectorState as jest.Mock).mockResolvedValue('off');
     });

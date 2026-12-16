@@ -13,6 +13,7 @@ import { useInsightsStore, computeInsightFingerprint, diffInsights } from '../st
 import { computeInsightsFromData, fetchInsightsDataFromEngine } from '../lib/computeInsightsData';
 import type { Insight, TodayForm } from '../types';
 import type { FormZone } from '@/types';
+import type { ScoredRides } from '../lib/aboutCopy';
 
 /** What `useWellness` hands back, without reaching into another feature for the row type. */
 type WellnessArray = ReturnType<typeof useWellness>['data'];
@@ -67,6 +68,8 @@ export function useInsights(): {
    * trend was withheld because the window went stale.
    */
   hrvWithheldSince: string | null;
+  /** The recent rides by who worked their figures out, null until the read answers */
+  scoredRides: ScoredRides | null;
 } {
   const { t } = useTranslation();
   const trigger = useEngineSubscription(['activities', 'sections']);
@@ -114,6 +117,7 @@ export function useInsights(): {
   const [form, setForm] = useState<TodayForm | null>(null);
   const [recentPrCounts, setRecentPrCounts] = useState<Record<string, number>>({});
   const [hrvWithheldSince, setHrvWithheldSince] = useState<string | null>(null);
+  const [scoredRides, setScoredRides] = useState<ScoredRides | null>(null);
   const isMountedRef = useRef(true);
 
   useEffect(() => {
@@ -171,6 +175,7 @@ export function useInsights(): {
             Object.fromEntries((data.recentPrCounts ?? []).map((c) => [c.sportType, c.count]))
           );
           setHrvWithheldSince(data.hrvWithheldSince ?? null);
+          setScoredRides({ scored: data.veloqScoredRides, served: data.servedRides });
         }
       });
     };
@@ -236,5 +241,6 @@ export function useInsights(): {
     hasNewInsights,
     markAsSeen,
     hrvWithheldSince,
+    scoredRides,
   };
 }

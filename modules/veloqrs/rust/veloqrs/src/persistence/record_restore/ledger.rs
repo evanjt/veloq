@@ -70,7 +70,7 @@ pub(super) fn with_upstream_refs(mut payload: RecordPayload) -> RecordPayload {
     for (key, id) in std::mem::take(&mut payload.upstream_ids) {
         payload.rides.entry(key).or_insert_with(|| RideRef {
             holders: vec![HolderRef {
-                kind: ride_sources::INTERVALS.to_string(),
+                kind: SourceKind::Intervals,
                 account_ref: account.clone(),
                 upstream_ref: id,
             }],
@@ -85,7 +85,7 @@ pub(super) fn intervals_refs(reference: &RideRef) -> impl Iterator<Item = &str> 
     reference
         .holders
         .iter()
-        .filter(|holder| holder.kind == ride_sources::INTERVALS)
+        .filter(|holder| holder.kind == SourceKind::Intervals)
         .map(|holder| holder.upstream_ref.as_str())
 }
 
@@ -104,10 +104,13 @@ pub(crate) enum Owed {
 /// The account the library's enabled intervals.icu source is connected as,
 /// none while no such source is enabled.
 pub(super) fn intervals_account(conn: &Connection) -> Result<Option<String>, String> {
-    source_account(conn, ride_sources::INTERVALS)
+    source_account(conn, SourceKind::Intervals)
 }
 
-pub(super) fn source_account(conn: &Connection, kind: &str) -> Result<Option<String>, String> {
+pub(super) fn source_account(
+    conn: &Connection,
+    kind: SourceKind,
+) -> Result<Option<String>, String> {
     let enabled: Option<Option<String>> = conn
         .query_row(
             "SELECT account_ref FROM library_sources WHERE kind = ?1 AND enabled = 1",
@@ -122,7 +125,7 @@ pub(super) fn source_account(conn: &Connection, kind: &str) -> Result<Option<Str
 /// Whether `holder` is one a connected source serves: its source is enabled
 /// under the holder's account, and the library has not stamped it gone.
 pub(super) fn holder_serves(conn: &Connection, holder: &HolderRef) -> Result<bool, String> {
-    let Some(account) = source_account(conn, &holder.kind)? else {
+    let Some(account) = source_account(conn, holder.kind)? else {
         return Ok(false);
     };
     if !holder.account_ref.is_empty() && holder.account_ref != account {
@@ -158,7 +161,7 @@ pub(super) fn owes(
         return garmin_owed(conn, garmin_id_of_source_key(key).is_some());
     };
     for holder in &reference.holders {
-        if holder.kind == ride_sources::INTERVALS && holder_serves(conn, holder)? {
+        if holder.kind == SourceKind::Intervals && holder_serves(conn, holder)? {
             return Ok(Owed::Fetch(holder.upstream_ref.clone()));
         }
     }
@@ -166,13 +169,13 @@ pub(super) fn owes(
         || reference
             .holders
             .iter()
-            .any(|holder| holder.kind == ride_sources::GARMIN);
+            .any(|holder| holder.kind == SourceKind::Garmin);
     garmin_owed(conn, garmin_held)
 }
 
 pub(super) fn garmin_owed(conn: &Connection, garmin_held: bool) -> Result<Owed, String> {
     Ok(
-        if garmin_held && source_account(conn, ride_sources::GARMIN)?.is_some() {
+        if garmin_held && source_account(conn, SourceKind::Garmin)?.is_some() {
             Owed::Garmin
         } else {
             Owed::Nothing
@@ -203,19 +206,16 @@ pub(super) fn rekey_row(
     Ok(())
 }
 
-/// Refuse a record naming an intervals.icu account this library has never
-/// held. A record naming none lands anywhere, and so does a library that has
-/// held no account.
+/// Refuse a record of another athlete than this library's, counting the
+/// account signed in among the library's where the caller has one.
 pub(crate) fn check_record_athlete_from_conn(
     conn: &Connection,
-    imported: Option<&str>,
+    record: &Accounts,
+    signed_in: Option<&str>,
 ) -> Result<(), String> {
-    let Some(imported) = imported.filter(|id| !id.is_empty()) else {
-        return Ok(());
-    };
-    let held = super::super::library::identity::held_intervals_accounts(conn)
-        .map_err(|e| e.to_string())?;
-    if !held.is_empty() && !held.contains(imported) {
+    let mut held = identity::held_accounts(conn).map_err(|e| e.to_string())?;
+    identity::add_account(&mut held, SourceKind::Intervals, signed_in);
+    if !identity::same_athlete(&held, record) {
         return Err("Record belongs to another athlete".to_string());
     }
     Ok(())
@@ -234,9 +234,12 @@ pub(super) fn paused_import_from_conn(conn: &Connection) -> Result<Option<Record
         .transpose()
 }
 
-/// The athlete a paused import names, for the signed-in check before it resumes.
-pub(crate) fn paused_import_athlete_from_conn(conn: &Connection) -> Result<Option<String>, String> {
-    Ok(paused_import_from_conn(conn)?.and_then(|payload| payload.athlete_id))
+/// The accounts a paused import names, for the signed-in check before it
+/// resumes.
+pub(crate) fn paused_import_accounts_from_conn(conn: &Connection) -> Result<Accounts, String> {
+    Ok(paused_import_from_conn(conn)?
+        .map(|paused| identity::record_accounts(paused.athlete_id.as_deref(), &paused.entries))
+        .unwrap_or_default())
 }
 
 /// The records waiting to be placed. A row an earlier build kept for a table

@@ -14,6 +14,8 @@
 use crate::persistence::sql::question_marks;
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
+use super::ride_parts::Part;
+use super::source_kind::Origin;
 use super::{PersistentEngine, codec};
 use crate::net::intervals::endpoints::DEFAULT_STREAM_TYPES;
 use crate::net::types::StreamDto;
@@ -311,11 +313,10 @@ pub fn pack_activity_streams(raw: &[StreamDto], index: SeriesIndex) -> Vec<(&str
     raw.iter()
         .filter(|s| !s.data.is_empty() || s.lists.as_ref().is_some_and(|l| !l.is_empty()))
         .filter(|s| match index {
-            // The recorded altitude beside a corrected track is the one track
-            // series with no other home, and its caller has already left it
-            // out when the track holds it.
+            // The corrected altitude is the one track series with no other
+            // home, since the track holds the recorded one.
             SeriesIndex::Track => {
-                !FROM_THE_TRACK.contains(&s.kind.as_str()) || s.kind == "altitude"
+                !FROM_THE_TRACK.contains(&s.kind.as_str()) || s.kind == "fixed_altitude"
             }
             SeriesIndex::Samples => s.kind != "latlng",
         })
@@ -354,16 +355,16 @@ pub(crate) fn wall_now_seconds() -> i64 {
 }
 
 impl PersistentEngine {
-    /// Store the series of one activity, in its track's index, replacing
-    /// whatever it held. Series the track already answers are skipped, and an
+    /// Store the series intervals.icu sent for one activity, in its track's
+    /// index, replacing whatever it held. Series the track already answers are skipped, and an
     /// empty series is not stored at all: a row of nothing would report the
     /// activity as stocked and stop the fetch that would fill it.
     pub fn store_activity_streams(&self, activity_id: &str, raw: &[StreamDto]) -> SqlResult<()> {
         self.store_streams_in(activity_id, raw, SeriesIndex::Track)
     }
 
-    /// Store the series of an activity with no track, in the server's own
-    /// sample index, `time` among them. `raw` is what
+    /// Store the series intervals.icu sent for an activity with no track, in
+    /// the server's own sample index, `time` among them. `raw` is what
     /// [`crate::net::types::trackless_series`] kept.
     pub fn store_trackless_streams(&self, activity_id: &str, raw: &[StreamDto]) -> SqlResult<()> {
         self.store_streams_in(activity_id, raw, SeriesIndex::Samples)
@@ -379,7 +380,7 @@ impl PersistentEngine {
         // apiece under the engine lock, and the prune paid another, so an
         // activity with four series held every screen read out five times.
         crate::persistence::begin_write_txn(&self.db)?;
-        match self.write_activity_streams(activity_id, raw, index) {
+        match self.write_activity_streams(activity_id, raw, index, Some(Origin::INTERVALS)) {
             Ok(()) => super::commit_write_txn(&self.db)?,
             Err(e) => {
                 crate::persistence::rollback_write_txn(&self.db);
@@ -391,11 +392,15 @@ impl PersistentEngine {
 
     /// The write itself, with no transaction of its own, so a caller that is
     /// already inside one commits the streams alongside its own rows.
+    ///
+    /// `origin` is what gave the series. `None` is a repair that puts back
+    /// what the ride held, so the series stay known as they were.
     pub(super) fn write_activity_streams(
         &self,
         activity_id: &str,
         raw: &[StreamDto],
         index: SeriesIndex,
+        origin: Option<Origin>,
     ) -> SqlResult<()> {
         let packed = pack_activity_streams(raw, index);
         let wrote = !packed.is_empty();
@@ -433,6 +438,9 @@ impl PersistentEngine {
                 &format!("UPDATE section_activities SET {cleared} = 0 WHERE activity_id = ? AND {cleared} = 1"),
                 params![activity_id],
             )?;
+        }
+        if wrote && let Some(origin) = origin {
+            super::ride_parts::stamp_now(&self.db, activity_id, Part::Series, origin)?;
         }
         // A failure to summarise leaves the streams written: the figures are
         // derived.
@@ -571,10 +579,10 @@ impl PersistentEngine {
             "DELETE FROM activity_streams WHERE activity_id = ?1",
             params![activity_id],
         )?;
-        Ok(())
+        super::ride_parts::clear(&self.db, activity_id, Part::Series)
     }
 
-    /// Store what one streams answer carried for an activity with a stored
+    /// Store what one intervals.icu streams answer carried for an activity with a stored
     /// track: its series and its clock, both in the track's index space, in
     /// one transaction. Returns whether the clock was stored.
     ///
@@ -627,7 +635,12 @@ impl PersistentEngine {
         super::climb_bests::in_connection_write_txn(&self.db, |conn| {
             let climbs_moved = alongside(conn)?;
             if !streams.is_empty() {
-                self.write_activity_streams(activity_id, streams, SeriesIndex::Track)?;
+                self.write_activity_streams(
+                    activity_id,
+                    streams,
+                    SeriesIndex::Track,
+                    Some(Origin::INTERVALS),
+                )?;
             }
             if clock_fits || none_upstream {
                 self.store_time_stream(activity_id, times)?;
@@ -666,6 +679,7 @@ impl PersistentEngine {
                 params![activity_id],
             )?;
         }
+        super::ride_parts::clear(&tx, activity_id, Part::Series)?;
         tx.commit()?;
         self.invalidate_perf_cache();
         Ok(())
@@ -694,7 +708,7 @@ impl PersistentEngine {
             return Ok(false);
         }
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
-        self.write_activity_streams(activity_id, one, index)?;
+        self.write_activity_streams(activity_id, one, index, None)?;
         tx.commit()?;
         self.invalidate_perf_cache();
         Ok(true)
@@ -777,9 +791,23 @@ mod tests {
                 .store_activity_streams(id, &[series("watts", &[Some(1.0)])])
                 .unwrap();
         }
-        crate::persistence::ride_sources::depart(&engine.db, "intervals", "", "i7", 5).unwrap();
-        crate::persistence::ride_sources::record(&engine.db, "i7", "health-connect", "", "hs-7", 6)
-            .unwrap();
+        crate::persistence::ride_sources::depart(
+            &engine.db,
+            crate::persistence::SourceKind::Intervals,
+            "",
+            "i7",
+            5,
+        )
+        .unwrap();
+        crate::persistence::ride_sources::record(
+            &engine.db,
+            "i7",
+            crate::persistence::SourceKind::HealthConnect,
+            "",
+            "hs-7",
+            6,
+        )
+        .unwrap();
 
         assert!(!source_refills(&engine.db, "i7").unwrap());
         assert!(source_refills(&engine.db, "i8").unwrap());
@@ -1612,10 +1640,10 @@ mod tests {
             )
             .unwrap();
 
-        // The recorded altitude has no other home beside a corrected track.
+        // The corrected altitude has no other home beside a recorded track.
         assert_eq!(
             engine.stored_stream_kinds("a1").unwrap(),
-            vec!["altitude", "watts"]
+            vec!["fixed_altitude", "watts"]
         );
     }
 
@@ -1727,7 +1755,7 @@ mod tests {
                 "a1",
                 &[
                     series("latlng", &[Some(1.0)]),
-                    series("fixed_altitude", &[Some(2.0)]),
+                    series("altitude", &[Some(2.0)]),
                     series("watts", &[]),
                 ],
             )

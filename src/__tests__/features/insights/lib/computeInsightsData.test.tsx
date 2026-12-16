@@ -277,6 +277,8 @@ function buildFfiData(): InsightsData {
       signalDelta: 0.688,
     },
     recentSectionChanges: [],
+    veloqScoredRides: 0,
+    servedRides: 0,
     stalePrOpportunities: [
       {
         sectionId: 'sec-ride-neglected-C',

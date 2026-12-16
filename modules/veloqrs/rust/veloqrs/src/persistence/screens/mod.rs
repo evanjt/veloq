@@ -5,6 +5,7 @@
 //! objects thin and lets tests compare a bundle against the individual calls
 //! it replaces without standing up the global engine.
 
+mod account;
 mod bests;
 mod engine;
 mod history;
@@ -16,6 +17,7 @@ mod strength;
 mod trends;
 mod zones;
 
+pub use account::account_screen_data;
 pub(crate) use bests::*;
 pub use history::*;
 pub(crate) use insights::*;

@@ -77,6 +77,20 @@ export const sizes = {
   handleGripHeight: sizeTokens['handle-grip-height'],
 } as const;
 
+/**
+ * The equipment drawn for a loaded weight: a plate's height and width run from the lightest to the
+ * heaviest, and a bar's lengths and thickness are the same for every load.
+ */
+export const equipmentSizes = {
+  plateHeightMin: sizeTokens['plate-height-min'],
+  plateHeightMax: sizeTokens['plate-height-max'],
+  plateWidthMin: sizeTokens['plate-width-min'],
+  plateWidthMax: sizeTokens['plate-width-max'],
+  barThickness: sizeTokens['bar-thickness'],
+  barGrip: sizeTokens['bar-grip'],
+  barEnd: sizeTokens['bar-end'],
+} as const;
+
 export const layout = {
   screenPadding: spacingTokens['screen-padding'],
   cardPadding: spacingTokens['card-padding'],

@@ -8,7 +8,7 @@
  */
 
 import { countUseDay } from '@/features/settings/lib/usageDays';
-import { noteLastSyncSuccess, useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
+import { noteLibrarySettled, useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 
 const mockRows = new Map<string, string>();
 
@@ -142,12 +142,11 @@ describe('the usage row across launches', () => {
     expect(useWhatsNewStore.getState().firstSyncSettled).toBe(true);
   });
 
-  vaultIt('notes a clean sync only from a stamp the engine wrote', async () => {
+  vaultIt('notes the first settle only when the engine says the library settled', async () => {
     await launchAt(new Date(2026, 4, 11, 9, 0));
-    noteLastSyncSuccess(null);
-    noteLastSyncSuccess(undefined);
+    noteLibrarySettled(false);
     expect(useWhatsNewStore.getState().firstSyncSettled).toBe(false);
-    noteLastSyncSuccess('2026-05-11T09:04:00.000Z');
+    noteLibrarySettled(true);
     expect(useWhatsNewStore.getState().firstSyncSettled).toBe(true);
   });
 });

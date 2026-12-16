@@ -36,7 +36,8 @@ const ENTRIES = [
   {
     id: 'screens-sheet-hide',
     package: 'react-native-screens',
-    consequence: 'A build here would let a drag dismiss a sheet that is meant to stay on screen.',
+    consequence:
+      'A build here would let a drag dismiss a sheet that is meant to stay on screen, and the keyboard of a sheet above open the one under it.',
     checked: true,
     linkedTree: false,
   },

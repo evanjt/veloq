@@ -42,6 +42,20 @@ import {
   MapPreferencesProvider,
   useMapPreferences,
 } from '@/features/settings/stores/MapPreferencesContext';
+import { useHeatmapPreference } from '@/features/maps/stores/HeatmapPreferenceStore';
+import { useSensorStore } from '@/features/sensors/store';
+import { useComputedFigures } from '@/features/settings/hooks/useComputedFigures';
+import { useFormDisplay } from '@/features/settings/hooks/useFormDisplay';
+import { useTileCacheSettings } from '@/features/maps/lib/storage/tileCacheSettings';
+import { useDebugStore } from '@/features/settings/stores/DebugStore';
+import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
+import { useNotificationPrompt } from '@/features/settings/stores/NotificationPromptStore';
+import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
+import { useLanguageStore } from '@/shared/app/LanguageStore';
+import { useSupportStore } from '@/shared/app/SupportStore';
+import { setThemePreference, useThemePreferenceStore } from '@/shared/app/ThemeProvider';
+import { watchRefusedSettings } from '@/shared/app/refusedSettingNotice';
+import { writeSettingNow } from '@/shared/storage/settingsStorage';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { navigateTo } from '@/shared/app/navigation';
 
@@ -1508,5 +1522,138 @@ describe('preferenceStores', () => {
         expect(result.current.preferences.defaultStyle).toBe('light');
       });
     });
+  });
+});
+
+type Case = [string, () => unknown, () => unknown];
+
+const stores: Case[] = [
+  ['theme', () => setThemePreference('dark'), () => useThemePreferenceStore.getState().preference],
+  [
+    'language',
+    () => useLanguageStore.getState().setLanguage('fr'),
+    () => useLanguageStore.getState().language,
+  ],
+  [
+    'units',
+    () => useUnitPreference.getState().setUnitPreference('imperial'),
+    () => useUnitPreference.getState().unitPreference,
+  ],
+  [
+    'primary sport',
+    () => useSportPreference.getState().setPrimarySport('Running'),
+    () => useSportPreference.getState().primarySport,
+  ],
+  [
+    'heatmap',
+    () => useHeatmapPreference.getState().setEnabled(!useHeatmapPreference.getState().enabled),
+    () => useHeatmapPreference.getState().enabled,
+  ],
+  [
+    'map layers',
+    () => {
+      useHeatmapPreference.getState().setRoutesVisible(true);
+      useHeatmapPreference.getState().setDetailHeatmap('route', true);
+      useHeatmapPreference.getState().setDetailContext('routes', 'activity', true);
+    },
+    () => {
+      const { routesVisible, detailHeatmap, detailContext } = useHeatmapPreference.getState();
+      return { routesVisible, detailHeatmap, detailContext };
+    },
+  ],
+  [
+    'tile budget',
+    () => useTileCacheSettings.getState().setBudgetMb(2000),
+    () => useTileCacheSettings.getState().budgetMb,
+  ],
+  [
+    'debug overlays',
+    () => useDebugStore.getState().setEnabled(true),
+    () => useDebugStore.getState().enabled,
+  ],
+  [
+    'notification category',
+    () => useNotificationPreferences.getState().acceptPrivacy(),
+    () => useNotificationPreferences.getState().privacyAccepted,
+  ],
+  [
+    'notification prompt',
+    () => useNotificationPrompt.getState().dismiss(),
+    () => useNotificationPrompt.getState().dismissed,
+  ],
+  [
+    'seen version',
+    () => useWhatsNewStore.getState().markSeen('9.9.9'),
+    () => useWhatsNewStore.getState().lastSeenVersion,
+  ],
+  [
+    'support card',
+    () => useSupportStore.getState().neverShowAgain(),
+    () => useSupportStore.getState().permanentlyDismissed,
+  ],
+  [
+    'paired sensors',
+    () =>
+      useSensorStore
+        .getState()
+        .addKnownSensor({ id: 'pod-1', name: 'Pod' } as Parameters<
+          ReturnType<typeof useSensorStore.getState>['addKnownSensor']
+        >[0]),
+    () => useSensorStore.getState().knownSensors,
+  ],
+];
+
+describe('a choice the engine refuses', () => {
+  const settle = () => act(() => new Promise<void>((resolve) => setImmediate(resolve)));
+  const refuse = () => {
+    throw new Error('database is locked');
+  };
+  let writes: jest.SpyInstance[] = [];
+
+  beforeAll(() => {
+    useVariant('veloqrs', 0);
+    useVariant('react-native-iap', 0);
+  });
+
+  beforeEach(() => {
+    const engine = require('@/shared/native/engine');
+    writes = [
+      jest.spyOn(engine, 'getEngine').mockReturnValue({} as never),
+      jest.spyOn(settings, 'getSetting').mockReturnValue(undefined),
+      jest.spyOn(settings, 'setSettings').mockImplementation(refuse),
+      jest.spyOn(settings, 'setSetting').mockImplementation(refuse),
+    ];
+  });
+
+  afterEach(() => writes.forEach((spy) => spy.mockRestore()));
+
+  it.each(stores)('leaves %s on its stored value', async (_name, choose, shown) => {
+    const stored = shown();
+    await act(async () => {
+      await choose();
+    });
+    await settle();
+    expect(shown()).toEqual(stored);
+  });
+
+  it('is said on screen', () => {
+    const shown = jest.spyOn(require('@/shared/ui/Notice'), 'showNotice');
+    const stop = watchRefusedSettings();
+
+    expect(writeSettingNow('theme', 'dark')).toBe(false);
+    expect(shown).toHaveBeenCalledTimes(1);
+    stop();
+    shown.mockRestore();
+  });
+
+  it.each([
+    ['form display', useFormDisplay as () => [unknown, (v: never) => Promise<void>], 'percent'],
+    ['computed figures', useComputedFigures as () => [unknown, (v: never) => Promise<void>], false],
+  ])('leaves %s on its stored value', async (_name, useChoice, next) => {
+    const { result } = renderHook(() => useChoice());
+    await settle();
+    const stored = result.current[0];
+    await act(() => result.current[1](next as never));
+    expect(result.current[0]).toBe(stored);
   });
 });

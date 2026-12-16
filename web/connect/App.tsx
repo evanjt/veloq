@@ -28,7 +28,7 @@ import { controlKeyLabel } from './keySheet';
 import { driveListKey, driveNeighbourKey } from './listHandle';
 import { closeDetailRoute, escapeTarget, go, keyAction, parse } from './router';
 import type { Session } from './session';
-import { KEPT_LABELS, unitSystem } from './settings';
+import { KEPT_LABELS } from './settings';
 import { useSettingsReads } from './settingsReads';
 import { useLiveNow } from './useLiveSession';
 import { PhoneInFront } from './useRead';
@@ -145,13 +145,7 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
   useEffect(() => (pageRendered ? preloadPagesWhenIdle() : undefined), [pageRendered]);
 
   const { reads } = useSettingsReads();
-  const phoneSettings = reads['settings.get']?.values;
-  setUnitSystem(
-    unitSystem(
-      phoneSettings?.find((entry) => entry.key === 'veloq-unit-preference')?.value,
-      reads['settings.profile']?.measurementPreference
-    )
-  );
+  setUnitSystem(reads['settings.profile']?.unitSystem === 'imperial' ? 'imperial' : 'metric');
 
   // A page with a map starts the renderer's load as soon as the route is known, before its reads
   // answer, so the map is no later than it was when the renderer was in the head.

@@ -161,6 +161,8 @@ fn upstream() -> Hits {
 fn a_first_sync_asks_each_endpoint_as_often_as_it_always_has() {
     let _serial = crate::test_globals::serial_global_state();
     let _engine = crate::test_globals::init_global_engine("sync_request_counts.db");
+    crate::persistence::with_persistent_engine(|engine| engine.sign_in_for_test("i1").unwrap())
+        .unwrap();
     let upstream = upstream();
     let svc = SyncService::new();
     svc.set_credentials(AuthKind::ApiKey, "secret".into(), "i1".into());

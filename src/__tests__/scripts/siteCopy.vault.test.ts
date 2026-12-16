@@ -241,10 +241,16 @@ describe('docs/index.html', () => {
   const root = path.resolve(__dirname, '../../..');
   const html = fs.readFileSync(path.join(root, 'docs', 'index.html'), 'utf8');
 
-  vaultIt('names no iCloud backup in any site language', () => {
+  vaultIt('names iCloud only beside the metadata, in every site language', () => {
+    const activity =
+      /activit|aktivit|attivit|wellness|bienestar|bien-être|benessere|bem-estar|velvære|welzijn|samopoczuc|aktywno|健康|活动|ウェルネス|アクティビティ/i;
     for (const lang of Object.keys(SITE_HOOK_LOCALES)) {
       const body = unescapeHtml(cardEntries(html, lang)['features.backups.desc'] ?? '');
-      expect({ lang, body }).toEqual({ lang, body: expect.not.stringMatching(/iCloud/) });
+      const sentences = body.split(/(?<=[.!?。])\s*/).filter((s) => /iCloud/.test(s));
+      expect({ lang, beside: sentences.filter((s) => activity.test(s)) }).toEqual({
+        lang,
+        beside: [],
+      });
     }
   });
 

@@ -5,18 +5,13 @@ import { ChromeIcon } from '@/shared/ui/ChromeIcon';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { useQueryClient } from '@tanstack/react-query';
 import { colors, darkColors, iconSize, layout, spacing, typography, sizes } from '@/theme';
-import {
-  getStoredCredentials,
-  signOutKeepsLibraryOpen,
-  useAuthStore,
-} from '@/shared/app/AuthStore';
+import { getStoredCredentials, signOutSources, useAuthStore } from '@/shared/app/AuthStore';
 import { SCHEME_LABEL_KEY, sourceFor } from '@/shared/app/source';
 import { useUploadPermissionStore } from '@/features/recording/light';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { wipeConfirmMessage } from '@/shared/storage';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { endSession } from '@/features/auth';
-import { parseScopes } from '@/features/auth/light';
 import { useTranslation } from 'react-i18next';
 import { settings } from 'veloqrs';
 import { settingsStyles } from './settingsStyles';
@@ -24,6 +19,8 @@ import { Row } from '@/shared/ui/Row';
 import { Txt } from '@/shared/ui/Txt';
 import { ExternalLinkRow } from '@/shared/ui/ExternalLinkRow';
 import { offlineConfirmMessage } from '../lib/offlineConfirmCopy';
+import { useAccountScreen } from '../hooks/useAccountScreen';
+import { connectedSourceNames, sourceNames, withRemovalEffects } from '../lib/sourceRemoval';
 import { useExportRecordBackup } from '../hooks/useBackup';
 import { chooseAction, confirmAction, inform } from '@/shared/ui/dialog';
 import { Icon } from '@/shared/ui/Icon';
@@ -42,7 +39,7 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
   const isOnline = useIsOnline();
   const [profileImageError, setProfileImageError] = useState(false);
   const authMethod = useAuthStore((state) => state.authMethod);
-  const grantedScopes = useUploadPermissionStore((s) => s.grantedScopes);
+  const { data: accountData } = useAccountScreen();
   const libraryOrigin = useLibraryOrigin();
 
   // Logout logic (moved from AccountSection)
@@ -65,10 +62,29 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
     }
   };
 
+  // A files library signs out of no source and opens with no network, so its
+  // confirm says the library stays and how to open it again. Any other session
+  // removes the source it signed in through, so the confirm names that source,
+  // the ones that stay and how its rides are held.
+  const signOutMessage = (): string => {
+    const sources = signOutSources();
+    if (!sources) return t('alerts.signOutFilesMessage');
+    const name = sourceNames(t, [sources.own]);
+    const message =
+      sources.others.length > 0
+        ? t('alerts.signOutKeepsLibraryMessage', { name, others: sourceNames(t, sources.others) })
+        : offlineConfirmMessage(
+            t('alerts.signOutMessage', { name }),
+            t('alerts.disconnectOffline'),
+            isOnline
+          );
+    return withRemovalEffects(t, sources.own, message);
+  };
+
   // Plain "Sign out" - keep cached activities/GPS/sections, and the athlete
   // profile and sport settings with them, so re-login on the same account is
-  // instant and works with no network. Only the credentials go. "Sign out and
-  // clear data" is the path that takes the rest.
+  // instant and works with no network. Only the credentials go. "Delete library"
+  // is the path that takes the rest.
   const handleLogout = () => {
     // A demo holds no credentials and needs no connection to start again, so
     // its confirm says only that the sample library closes.
@@ -85,26 +101,9 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
       });
       return;
     }
-    // A files library never syncs and opens with no network, so its confirm
-    // says the library stays and how to open it again, and nothing about a
-    // connection.
-    const signOutMessage =
-      authMethod === 'files'
-        ? t('alerts.signOutFilesMessage')
-        : signOutKeepsLibraryOpen()
-          ? t(
-              authMethod === 'garmin'
-                ? 'alerts.signOutKeepsLibraryGarminMessage'
-                : 'alerts.signOutKeepsLibraryMessage'
-            )
-          : offlineConfirmMessage(
-              t('alerts.signOutMessage'),
-              t('alerts.disconnectOffline'),
-              isOnline
-            );
     confirmAction({
       title: t('alerts.signOutTitle'),
-      message: signOutMessage,
+      message: signOutMessage(),
       confirmLabel: t('alerts.signOut'),
       cancelLabel: t('common.cancel'),
       destructive: true,
@@ -126,11 +125,9 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
 
   const handleLogoutAndClearData = () => {
     chooseAction({
-      title: t('alerts.disconnectAndClearTitle', {
-        defaultValue: 'Sign out and delete data?',
-      }),
+      title: t('alerts.disconnectAndClearTitle'),
       message: offlineConfirmMessage(
-        wipeConfirmMessage(t, libraryOrigin, ridesAtWipe()),
+        wipeConfirmMessage(t, libraryOrigin, ridesAtWipe(), connectedSourceNames(t)),
         t('alerts.disconnectOffline'),
         isOnline
       ),
@@ -143,9 +140,7 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
           },
         },
         {
-          label: t('alerts.disconnectAndClearConfirm', {
-            defaultValue: 'Delete and sign out',
-          }),
+          label: t('alerts.disconnectAndClearConfirm'),
           destructive: true,
           onPress: () => {
             finishLogout(true);
@@ -167,39 +162,15 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
     profileUrl && typeof profileUrl === 'string' && profileUrl.startsWith('http');
 
   const source = sourceFor({ authMethod });
-  const authBadge = source ? t(SCHEME_LABEL_KEY[source.scheme]) : '';
-
-  /** The granted scope as display rows: each category's label and its level. */
-  const scopeRows = (scopes: string): { label: string; level: string }[] => {
-    const categoryNames: Record<string, string> = {
-      ACTIVITY: t('settings.activities', 'Activities'),
-      WELLNESS: t('navigation.wellness', 'Wellness'),
-      CALENDAR: t('navigation.training', 'Calendar'),
-      SETTINGS: t('settings.title', 'Settings'),
-      CHATS: t('settings.scopeChats', 'Chats'),
-      LIBRARY: t('settings.scopeLibrary', 'Library'),
-    };
-    return [...parseScopes(scopes)].map(([cat, level]) => ({
-      label: categoryNames[cat] ?? cat.charAt(0) + cat.slice(1).toLowerCase(),
-      level:
-        level === 'WRITE' ? t('settings.scopeWrite', 'Write') : t('settings.scopeRead', 'Read'),
-    }));
-  };
 
   const isDemo = source?.id === 'demo';
-  const isFiles = source?.id === 'files';
-  const clearLabel = isFiles
-    ? t('settings.deleteAllData', { defaultValue: 'Delete all data' })
-    : t('settings.disconnectAndClearData', { defaultValue: 'Sign out and delete all data' });
+  const clearLabel = t('settings.deleteLibrary');
   const signOutLabel = isDemo ? t('settings.leaveDemo') : t('settings.signOut');
-  // The OAuth label already names intervals.icu, so only an API key session
-  // carries the source beside its method.
-  const accountLine =
-    source != null && (source.id !== 'intervals' || source.scheme === 'oauth')
-      ? authBadge
-      : `intervals.icu · ${authBadge}`;
-  const isOAuth = source?.can.scoped === true;
-  const parsedScopes = isOAuth && grantedScopes ? scopeRows(grantedScopes) : [];
+  // A demo has no accounts of its own, so it is named for what it is. Any
+  // other library is named by the providers feeding it, in the engine's order.
+  const sourcesLine = isDemo
+    ? t(SCHEME_LABEL_KEY.demo)
+    : (accountData?.providers ?? []).map((provider) => t(provider.labelKey as never)).join(' · ');
   const profile = (
     <>
       <View style={[styles.profilePhoto, isDark && styles.profilePhotoDark]}>
@@ -217,22 +188,10 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
       </View>
       <View style={styles.profileInfo}>
         <Txt role="bodyBold">{athlete?.name || t('settings.athleteFallback', 'Athlete')}</Txt>
-        <Txt tone="secondary" style={styles.profileEmail}>
-          {accountLine}
-        </Txt>
-        {isOAuth && parsedScopes.length > 0 ? (
-          <View style={styles.scopeContainer}>
-            <Txt tone="secondary" style={styles.scopeTitle}>
-              {t('settings.permissions', 'Permissions')}
-            </Txt>
-            <View style={styles.scopeRow}>
-              {parsedScopes.map((s) => (
-                <Txt key={s.label} role="caption" tone="secondary">
-                  {s.label}: {s.level}
-                </Txt>
-              ))}
-            </View>
-          </View>
+        {sourcesLine ? (
+          <Txt tone="secondary" style={styles.profileSources} testID="settings-profile-sources">
+            {sourcesLine}
+          </Txt>
         ) : null}
       </View>
     </>
@@ -278,7 +237,7 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
         <Txt style={settingsStyles.actionRowFill}>{signOutLabel}</Txt>
       </Row>
 
-      {/* Destructive sign-out - wipes activities/GPS/sections too */}
+      {/* Deletes the library, every source with it, and signs out */}
       {!isDemo && (
         <>
           <RowDivider />
@@ -318,18 +277,8 @@ const styles = StyleSheet.create({
   profileInfo: {
     flex: 1,
   },
-  profileEmail: {
+  profileSources: {
     ...typography.bodySmall,
     marginTop: spacing.xxs,
-  },
-  scopeContainer: {
-    marginTop: spacing.xs,
-  },
-  scopeTitle: {
-    ...typography.caption,
-    marginBottom: spacing.xxs,
-  },
-  scopeRow: {
-    gap: spacing.xxs,
   },
 });

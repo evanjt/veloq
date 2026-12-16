@@ -20,7 +20,7 @@ import type {
   FfiActivitySyncFailure,
   FfiActivityPreview as ActivityPagePreview,
   FfiActivityHeldBack,
-  FfiActivityProvenance,
+  FfiSourceKind,
   FfiStubVerdict,
   FfiActivityEdits,
   Section as NativeSection,
@@ -104,7 +104,13 @@ export interface ActivityDetailBundle {
   /** Whether the kept original failed its check; the rows are intact and the FIT export builds from them */
   originalUnreadable: boolean;
   /** Where the ride's data was filled from; null only before the read answers */
-  provenance: FfiActivityProvenance | null;
+  provenance: FfiSourceKind | null;
+  /** Whether Veloq worked out the ride's load and other scored figures */
+  figuresComputedHere: boolean;
+  /** Whether Veloq worked out the time in each zone */
+  zonesComputedHere: boolean;
+  /** Whether intervals.icu has served a body for the ride */
+  serverFigures: boolean;
   /** Whether the athlete hid this activity from the heatmap; it stays everywhere else */
   heatmapHidden: boolean;
   /** The name, sport, description and effort the athlete set, and the source's for each */
@@ -198,6 +204,9 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       lostSeries: result.lostSeries,
       originalUnreadable: result.originalUnreadable,
       provenance: result.provenance ?? null,
+      figuresComputedHere: result.figuresComputedHere,
+      zonesComputedHere: result.zonesComputedHere,
+      serverFigures: result.serverFigures,
       heatmapHidden: result.heatmapHidden,
       edits: result.edits,
       labels: result.labels,

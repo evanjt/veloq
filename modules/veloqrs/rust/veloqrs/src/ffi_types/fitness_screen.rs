@@ -90,6 +90,12 @@ pub struct FfiFitnessScreenData {
     /// The tab's cards in the order the athlete's layout draws them, hidden
     /// ones included. Each page draws the cards that belong to it, in this order.
     pub blocks: Vec<FfiLayoutBlock>,
+    /// The rides of the longest span whose load Veloq scored.
+    /// Unit: count.
+    pub veloq_scored_rides: u32,
+    /// The rides of the longest span whose load intervals.icu served.
+    /// Unit: count.
+    pub served_rides: u32,
 }
 
 /// The threshold pace the fitness cards print for one span of the range picker.
@@ -142,7 +148,7 @@ pub struct FfiSpanDecoupling {
 }
 
 /// The newest cycling activity of half an hour or more with power, heart rate
-/// and a finite decoupling stored by intervals.icu, and that value.
+/// and a finite stored decoupling, and that value.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiDecouplingSource {
@@ -150,9 +156,11 @@ pub struct FfiDecouplingSource {
     pub name: String,
     /// Wall-clock start, `YYYY-MM-DDTHH:MM:SS`.
     pub start_date_local: String,
-    /// Percentage, as intervals.icu computed it.
+    /// Percentage, as intervals.icu or Veloq computed it.
     /// Unit: percent.
     pub decoupling: f64,
+    /// Whether Veloq worked the figure out on this phone.
+    pub computed_here: bool,
 }
 
 /// A least-squares line of load against day, with the spread of the points

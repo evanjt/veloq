@@ -21,7 +21,12 @@ import { Button, SectionTitle, SwitchRow, TextField } from '@/shared/ui';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { linkedDeviceRoute } from '../lib/deviceLink/linkedDeviceRoute';
 import { linkedDeviceState } from '../lib/deviceLink/linkedDeviceState';
-import { ADJUSTABLE_RIGHTS, scopeSentences, scopeWith } from '../lib/deviceLink/linkedDeviceScope';
+import {
+  ADJUSTABLE_RIGHTS,
+  ADJUSTABLE_TITLE_KEYS,
+  scopeSentences,
+  scopeWith,
+} from '../lib/deviceLink/linkedDeviceScope';
 import { SettingsCard } from './SettingsCard';
 
 /** What a client said it is, in the athlete's words. */
@@ -187,7 +192,8 @@ export function LinkedDeviceDetail({
           {ADJUSTABLE_RIGHTS.map((right) => (
             <SwitchRow
               key={right}
-              title={t(right === 'edit' ? 'remoteLink.allowEdit' : 'remoteLink.allowImport')}
+              title={t(ADJUSTABLE_TITLE_KEYS[right])}
+              description={right === 'delete' ? t('remoteLink.allowDeleteDetail') : undefined}
               value={device.scope.includes(right)}
               onValueChange={(on) => onSetScope(scopeWith(device.scope, right, on))}
               inset="none"

@@ -20,7 +20,7 @@ const link = createRemoteLink({
     acceptOffer: (offer) => remote.acceptOffer(offer),
     disconnectAll: (reason) => remote.disconnectAll(reason),
     setInFront: (inFront) => remote.setInFront(inFront),
-    connectedCount: () => remote.connectedCount(),
+    connectedClients: () => remote.connectedClients(),
     transferUnderWay: () => remote.transferUnderWay(),
     directListen: (open) => {
       remote.directListen(open).catch(() => {});
@@ -117,8 +117,8 @@ function pollPhoneRequests(connected: number): void {
   }, PHONE_REQUEST_POLL_MS);
 }
 
-link.subscribe(({ connected, transferUnderWay, rooms }) => {
-  useRemoteLinkStatus.setState({ connected, transferUnderWay, rooms });
+link.subscribe(({ connected, clients, transferUnderWay, rooms }) => {
+  useRemoteLinkStatus.setState({ connected, clients, transferUnderWay, rooms });
   pollPhoneRequests(connected);
 });
 
@@ -145,5 +145,6 @@ export const remoteLink: RemoteLink = {
 /** End every browser's connection now, as the connected banner's action. */
 export function disconnectRemoteLink(): void {
   remote.disconnectAll(DisconnectReason.Disconnected);
-  useRemoteLinkStatus.setState({ connected: remote.connectedCount() });
+  const clients = remote.connectedClients();
+  useRemoteLinkStatus.setState({ connected: clients.length, clients });
 }

@@ -58,10 +58,13 @@ beforeEach(() => {
 
 describe.each(['veloq-2026-10-01.zip', 'veloq-2026-08-01.veloqdb'])('restoring %s', (id) => {
   it('signed out, holds the download for sign-in and restores nothing now', async () => {
-    const outcome = await restoreBackendEntry(backend, entry(id), t);
+    const outcome = await restoreBackendEntry(backend, entry(id), t, jest.fn());
 
     const [, dest] = download.mock.calls[0];
-    expect(holdImportWhileSignedOut).toHaveBeenCalledWith(dest, id);
+    expect(holdImportWhileSignedOut).toHaveBeenCalledWith(dest, id, {
+      carrierId: 'webdav',
+      entryId: id,
+    });
     expect(outcome).toBe('held');
     expect(confirmRestore).toHaveBeenCalledWith(null, t);
     expect(restoreCheckedFile).not.toHaveBeenCalled();
@@ -71,7 +74,7 @@ describe.each(['veloq-2026-10-01.zip', 'veloq-2026-08-01.veloqdb'])('restoring %
   it('signed out and declined, keeps nothing held', async () => {
     jest.mocked(confirmRestore).mockResolvedValueOnce(false);
 
-    expect(await restoreBackendEntry(backend, entry(id), t)).toBe('declined');
+    expect(await restoreBackendEntry(backend, entry(id), t, jest.fn())).toBe('declined');
     expect(discardHeldImport).toHaveBeenCalledTimes(1);
     expect(restoreCheckedFile).not.toHaveBeenCalled();
   });
@@ -79,7 +82,7 @@ describe.each(['veloq-2026-10-01.zip', 'veloq-2026-08-01.veloqdb'])('restoring %
   it('signed in, restores it at once and says what it gave up on', async () => {
     mockEngineState.ready = true;
 
-    const outcome = await restoreBackendEntry(backend, entry(id), t);
+    const outcome = await restoreBackendEntry(backend, entry(id), t, jest.fn());
 
     expect(outcome).toMatchObject({ notRestored: 0, namesNotRestored: 19 });
     const [, dest] = download.mock.calls[0];
@@ -93,7 +96,9 @@ it('reports a file the hold refuses, and keeps nothing', async () => {
     new Error('Invalid backup file format')
   );
 
-  await expect(restoreBackendEntry(backend, entry('veloq-x.zip'), t)).rejects.toMatchObject({
+  await expect(
+    restoreBackendEntry(backend, entry('veloq-x.zip'), t, jest.fn())
+  ).rejects.toMatchObject({
     refusal: 'failed',
   });
   expect(confirmRestore).not.toHaveBeenCalled();
@@ -113,7 +118,7 @@ describe('a refused restore', () => {
         Object.assign(new Error('Record belongs to another athlete'), { tag: 'Database' })
       );
 
-    const refused = restoreBackendEntry(backend, entry('veloq-2026-10-01.zip'), t).catch(
+    const refused = restoreBackendEntry(backend, entry('veloq-2026-10-01.zip'), t, jest.fn()).catch(
       (error: unknown) => error
     );
 
@@ -126,9 +131,12 @@ describe('a refused restore', () => {
   it('carries the refusal the check of a database file reports', async () => {
     jest.mocked(restoreCheckedFile).mockRejectedValueOnce(new RestoreRefusedError('missing'));
 
-    const refused = restoreBackendEntry(backend, entry('veloq-2026-08-01.veloqdb'), t).catch(
-      (error: unknown) => error
-    );
+    const refused = restoreBackendEntry(
+      backend,
+      entry('veloq-2026-08-01.veloqdb'),
+      t,
+      jest.fn()
+    ).catch((error: unknown) => error);
 
     expect(describeBackupFailure(await refused)).toEqual({
       kind: 'key',
@@ -139,7 +147,7 @@ describe('a refused restore', () => {
   it('keeps a failed download a transfer failure', async () => {
     download.mockRejectedValueOnce(transferFailure('Download backup', 401));
 
-    const refused = restoreBackendEntry(backend, entry('veloq-2026-10-01.zip'), t).catch(
+    const refused = restoreBackendEntry(backend, entry('veloq-2026-10-01.zip'), t, jest.fn()).catch(
       (error: unknown) => error
     );
 

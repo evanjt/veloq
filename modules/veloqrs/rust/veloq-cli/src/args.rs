@@ -69,8 +69,13 @@ impl Global {
 pub enum Command {
     /// Pair this computer with the phone: scan the code shown with Veloq.
     Pair {
-        /// What to ask the phone for beside reading, comma separated: import, edit.
-        #[arg(long, value_delimiter = ',', default_value = "import")]
+        /// What to ask the phone for beside reading, comma separated.
+        #[arg(
+            long,
+            value_delimiter = ',',
+            default_value = "import",
+            value_parser = ["read", "import", "edit", "delete"]
+        )]
         scope: Vec<String>,
     },
     /// List the phones announcing the link on this network, and the paired one.
@@ -117,13 +122,23 @@ pub enum Command {
         #[arg(value_name = "DIR")]
         dir: PathBuf,
     },
-    /// Ask the phone any read by its method name, with JSON params.
+    /// Ask the phone any read by its method name, with JSON params. A write is
+    /// refused: use call.
     Get {
         #[arg(value_name = "METHOD")]
         method: String,
         #[arg(value_name = "JSON")]
         params: Option<String>,
     },
+    /// Call any method of the phone, reads and writes, with JSON params.
+    Call {
+        #[arg(value_name = "METHOD")]
+        method: String,
+        #[arg(value_name = "JSON")]
+        params: Option<String>,
+    },
+    /// List every method, the right it needs and what it does.
+    Methods,
     /// Serve the Connect page on this computer and open it in the browser.
     Connect {
         /// The port to serve on. The browser keeps its pairing per address, so another port

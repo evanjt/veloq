@@ -113,7 +113,7 @@
   },
   "experimental": {
     "climbingBests": {
-      "blurb": "Your fastest climb rate for each window, from 15 seconds to 20 minutes, in meters per hour (VAM) and as W/kg, the power needed to lift your body weight alone. Veloq calculates this on your phone from intervals.icu's elevation data. intervals.icu does not provide climbing bests itself. Only activities with corrected elevation count."
+      "blurb": "Your fastest climb rate for each window, from 15 seconds to 20 minutes, in meters per hour (VAM) and as W/kg, the power needed to lift your body weight alone. Veloq calculates this on your phone from the elevation your watch or phone recorded. intervals.icu does not provide climbing bests itself."
     }
   },
   "connectPage": {

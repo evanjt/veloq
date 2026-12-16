@@ -3,8 +3,7 @@
 //! The one owner of which scope a protocol method needs and of how a set of
 //! scopes is spelled, in the invitation, in the library and on the phone's
 //! screens. A device always holds `read`. `edit`, `import` and `delete` are
-//! added only by the athlete, and `delete` is held only by a device linked
-//! before scopes existed.
+//! added only by the athlete.
 
 /// One right a linked device may hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +46,9 @@ impl Scopes {
 
     /// What a linked browser could do before scopes existed.
     pub const LEGACY: Scopes = Scopes(0b1111);
+
+    /// What a first-version invitation asks: every right but `delete`.
+    pub const WITHOUT_DELETE: Scopes = Scopes(0b0111);
 
     /// The set the words name, with `read` added. None when a word is not a
     /// scope.

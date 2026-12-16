@@ -1,10 +1,10 @@
 # Strength recorder, start to review (demo mode)
 # Starts a session from the first past group, steps reps,
-# drags one exercise onto another to group them, adds a set and an exercise,
-# ticks a set to see the rest banner, then finishes to the review form.
+# drags one exercise onto another in the reorder mode to group them, adds a set and an exercise,
+# ticks a set to see the rest in the bottom bar, then finishes to the review form.
 # Saving belongs to the review-save flow, so the session is discarded after.
 # The drag lets go a fixed distance from the handle, so read the screenshots to
-# check the card landed under the finger, and repeat at the largest text size.
+# check the row landed under the finger, and repeat at the largest text size.
 
 appId: ${APP_ID}
 tags:
@@ -54,38 +54,44 @@ onFlowComplete:
     id: "strength-exercise-0"
 - takeScreenshot: "screenshots/strength-session"
 
-# The handle is a pan gesture, and a drop groups only over the middle half of
-# a card. The two past exercises open with three sets each, so both cards are
-# the same height and the second handle sits at about 61% of the screen on a
-# 1080x2400 Android phone and 60% on an iPhone Pro Max. A swipe that starts
-# lower lands on a set row and scrolls the list instead. The drop point is the
-# dragged card's middle, so the swipe has to carry the handle about 38% of the
-# height up, to where its card's middle meets the first card's. A swipe that
-# ends higher or lower reorders the cards instead of grouping them.
-# A slow duration keeps the swipe from flinging the list.
+# Dragging lives in the reorder mode, opened from the header menu. Each lift is a
+# 48 dp row there with a handle.
+- tapOn:
+    id: "strength-header-menu"
+- tapOn:
+    id: "strength-menu-reorder"
 - assertVisible:
-    id: "strength-exercise-1-handle"
+    id: "strength-reorder-row-1"
+- takeScreenshot: "screenshots/strength-reorder"
+
+# The handle is a pan gesture, and a drop groups only over the middle half of a
+# row, so the swipe carries the second handle up by one row and its gap. A swipe
+# that ends higher or lower reorders the rows instead of grouping them.
+# A slow duration keeps the swipe from flinging the list.
 - runFlow:
     when:
       platform: Android
     commands:
       - swipe:
-          start: 12%,61%
-          end: 12%,22%
+          start: 7%,22%
+          end: 7%,16%
           duration: 1500
 - runFlow:
     when:
       platform: iOS
     commands:
       - swipe:
-          start: 10%,60%
-          end: 10%,22%
+          start: 7%,23%
+          end: 7%,17%
           duration: 1500
 - waitForAnimationToEnd:
     timeout: 1500
+- takeScreenshot: "screenshots/strength-reorder-grouped"
+- tapOn:
+    id: "strength-reorder-done"
 - takeScreenshot: "screenshots/strength-grouped"
 - assertVisible:
-    id: "strength-group-.*-rest-value"
+    id: "strength-group-.*-rest"
 
 # The reps field opens the set editor, which Back closes.
 - tapOn:
@@ -126,10 +132,30 @@ onFlowComplete:
     id: "strength-set-0-0-done"
 - assertVisible:
     id: "strength-rest-elapsed"
-- takeScreenshot: "screenshots/strength-rest-banner"
+- takeScreenshot: "screenshots/strength-rest-bar"
 
+# Sets are left unticked, so Finish asks first.
 - tapOn:
     id: "strength-finish"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "android:id/button1"
+          timeout: 5000
+      - takeScreenshot: "screenshots/strength-finish-unticked"
+      - tapOn:
+          id: "android:id/button1"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - takeScreenshot: "screenshots/strength-finish-unticked"
+      - tapOn:
+          text: "(?i)finish"
+          index: 1
 - extendedWaitUntil:
     visible:
       id: "strength-review-name"

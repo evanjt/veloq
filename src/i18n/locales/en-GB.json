@@ -44,7 +44,10 @@
     "provenance": {
       "garminOnPhone": "Filled in from your Garmin file",
       "fileOnPhone": "Imported from a file on this phone",
-      "veloqNumbers": "Worked out by Veloq on this phone from your Garmin files."
+      "veloqNumbers": "Worked out by Veloq on this phone.",
+      "phone": "Recorded on this phone",
+      "healthConnect": "From Health Connect",
+      "appleHealth": "From Apple Health"
     },
     "syncFailed": {
       "title": "Couldn't sync",
@@ -260,7 +263,8 @@
     "sections": {
       "chart": "Chart",
       "stats": "Stats"
-    }
+    },
+    "noElevation": "No elevation data available"
   },
   "activitySummary": {
     "downloading": "Downloading this activity…",
@@ -330,10 +334,9 @@
     "clearCacheTitle": "Clear & reload cache",
     "clearReload": "Clear & reload",
     "signOut": "Sign out",
-    "signOutMessage": "Your library, names and settings stay on this phone. Sign in again to sync.",
+    "signOutMessage": "This signs you out of {{name}}. Your library, names and settings stay on this phone. Sign in again to sync.",
     "signOutFilesMessage": "Your library, rides and settings stay on this phone. Start without an account to open it again.",
-    "signOutKeepsLibraryMessage": "intervals.icu is removed from this phone. Your library and its other sources stay open. Add intervals.icu again under Sources.",
-    "signOutKeepsLibraryGarminMessage": "Garmin is removed from this phone. Your library and its other sources stay open. Add Garmin again under Sources.",
+    "signOutKeepsLibraryMessage": "{{name}} is removed from this phone. Your library and its other sources ({{others}}) stay open. Add {{name}} again under Sources.",
     "disconnectOffline": "You're offline. Signing in again needs a connection, however you sign in.",
     "signOutTitle": "Sign out?",
     "leaveDemoTitle": "Leave demo?",
@@ -348,9 +351,10 @@
     "unnamedLibraryDelete": "Delete it",
     "accountChangeUnknownDemoMessage": "This device holds a library from another account. Continuing to demo mode will permanently delete it. To keep it, go back and sign in to that account first.",
     "accountChangeContinue": "Continue and delete",
-    "disconnectAndClearTitle": "Sign out and delete data?",
+    "disconnectAndClearTitle": "Delete library?",
     "disconnectAndClearMessage": "This signs you out and deletes your library on this phone. This cannot be undone.",
-    "disconnectAndClearConfirm": "Delete and sign out",
+    "disconnectAndClearSources": "Sources it removes: {{names}}",
+    "disconnectAndClearConfirm": "Delete library",
     "clearFailedTitle": "Cache not cleared",
     "disconnectFailedTitle": "Account not disconnected",
     "disconnectAndClearBackUpFirst": "Back up first",
@@ -413,7 +417,7 @@
     "checkedSettings": "Settings: {{value}}",
     "checkedDecisions": "Section edits, pins, exclusions and forced matches: {{value}}",
     "signInRequired": "Sign in before importing a backup.",
-    "heldUntilSignIn": "This backup will be restored when you sign in.",
+    "heldUntilSignIn": "This backup will be restored when you sign in or start without an account.",
     "importError": "Failed to import backup.",
     "importing": "Importing…",
     "autoBackup": "Automatic backup",
@@ -462,12 +466,10 @@
     "discardWaitingMessage": "They are removed from this device, and everything already restored stays. They remain in the backup file, so importing it again brings them back.",
     "discardWaitingError": "The waiting items could not be discarded. They are still waiting.",
     "unplacedActivityPending": "Fetching the activities your backup refers to",
-    "autoBackupScope": "Backs up everything intervals.icu doesn't keep: your section names, edits and settings, each day after sync.",
+    "autoBackupScope": "Backs up your section names, edits and settings, each day after sync.",
     "sectionWhat": "Backup contents",
     "scopeMetadata": "Names, sections and settings",
-    "scopeMetadataCaption": "Always backed up. Rides come back from intervals.icu after a restore.",
-    "scopeMetadataCaptionLost_one": "Rides come back from intervals.icu after a restore, except {{count}} ride it does not hold.",
-    "scopeMetadataCaptionLost_other": "Rides come back from intervals.icu after a restore, except {{count}} rides it does not hold.",
+    "scopeMetadataCaption": "Always backed up.",
     "scopeActivity": "Activity data",
     "scopeActivityCaption": "Ride files, streams and the figures worked out from them.",
     "scopeWellness": "Wellness",
@@ -602,7 +604,17 @@
     "recoveryKeyConfirm": "Confirm",
     "recoveryKeyShowAgain": "Show the key again",
     "recoveryKeyFileBody": "Veloq recovery key\n\n{{key}}\n\nThis key opens your Veloq backup on a new phone.",
-    "recoveryKeyConsequence": "Backups and exports wait until you save this key."
+    "recoveryKeyConsequence": "Backups and exports wait until you save this key.",
+    "autoBackupScopeRides": "Backs up your rides, section names, edits and settings, each day after sync.",
+    "autoBackupScopeMetadataLeaves_one": "Backs up your section names, edits and settings, each day after sync. {{count}} ride that no connected source returns is left out. Turn on activity data under Destinations to include it.",
+    "autoBackupScopeMetadataLeaves_other": "Backs up your section names, edits and settings, each day after sync. {{count}} rides that no connected source returns are left out. Turn on activity data under Destinations to include them.",
+    "scopeMetadataCaptionFrom": "Always backed up. Rides come back from {{source}} after a restore.",
+    "scopeMetadataCaptionLost_one": "Rides come back from {{source}} after a restore, except {{count}} ride it does not hold.",
+    "scopeMetadataCaptionLost_other": "Rides come back from {{source}} after a restore, except {{count}} rides it does not hold.",
+    "scopeMetadataCaptionLostNone_one": "Always backed up. {{count}} ride that no connected source returns is left out while activity data is off.",
+    "scopeMetadataCaptionLostNone_other": "Always backed up. {{count}} rides that no connected source returns are left out while activity data is off.",
+    "recordRestoredNoRides": "Your names, sections and routes are restored.",
+    "restoreSiblingsHint": "Rides and wellness are kept in separate files beside this backup. To get them back, restore from the backup folder or server under History on the backup screen."
   },
   "backupDestinations": {
     "device": "this device",
@@ -623,7 +635,8 @@
     "allTimeSubtitle": "Personal records across your cached history.",
     "powerBests": "Power",
     "climbingBests": "Climbing",
-    "climbingSourceExcluded": "{{excluded}} left out, as their altitude came from the device, not corrected elevation.",
+    "climbingSourceExcluded_one": "{{count}} activity has no elevation data.",
+    "climbingSourceExcluded_other": "{{count}} activities have no elevation data.",
     "climbingOwed": "Climbing bests are still being computed.",
     "checkpoint": {
       "halfMarathon": "Half marathon",
@@ -668,6 +681,7 @@
     "wbal": "W'bal"
   },
   "common": {
+    "settingNotSaved": "Couldn't save that setting. It hasn't changed.",
     "newBest": "New best",
     "experimental": "Experimental",
     "back": "Back",
@@ -842,7 +856,6 @@
   },
   "garmin": {
     "title": "Garmin",
-    "rowSubtitle": "Personal key",
     "keyNeeded": "Key needed",
     "keyNeededHint": "Paste your Garmin key again to keep bringing in Garmin rides.",
     "intro": "Some Garmin activities don't come through intervals.icu. Add your Garmin key and Veloq reads them from Garmin directly.",
@@ -852,9 +865,7 @@
     "getKeyHint": "Choose one year for the longest-lasting key.",
     "keyLabel": "Personal key",
     "connect": "Connect",
-    "disconnect": "Disconnect",
-    "disconnectConfirmTitle": "Disconnect Garmin?",
-    "disconnectConfirmMessage": "The key is removed from this device, and you will need to make a new one to reconnect. Rides already fetched are kept.",
+    "removeKey": "The Garmin key is deleted from this phone, and you will need to make a new one to reconnect.",
     "statusConnected": "Connected",
     "statusConnectedAs": "Connected as {{name}}",
     "accountFallback": "your Garmin account",
@@ -974,7 +985,7 @@
     },
     "emptyLibrary": {
       "pausedTitle": "Sync is paused",
-      "pausedBody": "Your activities are on intervals.icu and download when the sync resumes.",
+      "pausedBody": "Your activities are on {{source}} and download when the sync resumes.",
       "authExpiredTitle": "Sign in to download your activities",
       "signInAgain": "Sign in again",
       "failedTitle": "Your activities have not downloaded",
@@ -984,7 +995,9 @@
       "record": "Record an activity",
       "emptyBodyGarmin": "Activities come from your Garmin account, or from recording one here.",
       "emptyBodyLocal": "Activities come from files you import, or from recording one here.",
-      "importFiles": "Import files"
+      "emptyBodyHealth": "Activities come from {{source}}, or from recording one here.",
+      "emptyBodySources": "Activities come from your connected sources, or from recording one here.",
+      "addSource": "Add a source"
     },
     "noActivitiesFor": "No activities for {{filters}}",
     "searchPlaceholder": "Search activities…",
@@ -1047,12 +1060,14 @@
       "performance": "Performance",
       "trends": "Trends"
     },
-    "provenanceGarmin": "Worked out on this phone from your Garmin rides.",
+    "provenanceVeloq": "Includes rides Veloq scored on this phone.",
     "importsCounted_one": "Fitness, fatigue and form include {{count}} imported ride intervals.icu does not hold, its load worked out on this phone.",
     "importsCounted_other": "Fitness, fatigue and form include {{count}} imported rides intervals.icu does not hold, their loads worked out on this phone.",
     "importsNotCounted_one": "{{count}} imported ride is shown as a ride and left out of fitness, fatigue, form and the curves, which intervals.icu works out from what it holds.",
     "importsNotCounted_other": "{{count}} imported rides are shown as rides and left out of fitness, fatigue, form and the curves, which intervals.icu works out from what it holds.",
-    "methodGarmin": "Garmin files carry no training load, so Veloq works out each ride's load on this phone, and fitness, fatigue and form are computed from those loads."
+    "methodVeloq": "Veloq works out each ride's training load on this phone, and fitness, fatigue and form are computed from those loads.",
+    "methodIntervals": "intervals.icu works out each ride's training load, and fitness, fatigue and form are computed from those loads.",
+    "methodBoth": "intervals.icu works out training load for the rides it serves, and Veloq works it out on this phone for the rides intervals.icu does not serve. Fitness, fatigue and form are computed from those loads."
   },
   "formZones": {
     "transition": "Transition",
@@ -1265,11 +1280,15 @@
         }
       },
       "sourcesLabel": "Sources",
-      "sources": "Times, heart rate and power come from your activities, and eFTP, critical speed and HRV from intervals.icu, with each card's method and data under “{{howCalculated}}”.",
-      "sourcesVeloq": "Times, heart rate and power come from your activities, and eFTP and critical speed are worked out by Veloq on this phone, with each card's method and data under “{{howCalculated}}”.",
-      "strengthTitle": "Understanding strength",
-      "sourcesGarmin": "Times, heart rate and power come from your activities, and HRV is Garmin's overnight average, with each card's method and data under “{{howCalculated}}”.",
-      "sourcesVeloqGarmin": "Times, heart rate and power come from your activities, eFTP and critical speed are worked out by Veloq on this phone, and HRV is Garmin's overnight average, with each card's method and data under “{{howCalculated}}”."
+      "sourcesActivities": "Times, heart rate and power come from your activities.",
+      "sourcesFiguresIntervals": "eFTP and critical speed come from intervals.icu.",
+      "sourcesFiguresVeloq": "eFTP and critical speed are worked out by Veloq on this phone.",
+      "sourcesFiguresBoth": "eFTP and critical speed come from intervals.icu, and Veloq works them out on this phone from the rides intervals.icu does not serve.",
+      "sourcesHrvIntervals": "HRV comes from intervals.icu.",
+      "sourcesHrvGarmin": "HRV is Garmin's overnight average.",
+      "sourcesHrvHealth": "HRV comes from {{source}}.",
+      "sourcesDetail": "Each card's method and data are under “{{howCalculated}}”.",
+      "strengthTitle": "Understanding strength"
     },
     "aboutRanking": "Cards are ordered by how recent they are, how far they stand out from your usual, how much they have moved, and how often you repeat the section.",
     "efficiencyTrend": {
@@ -1861,6 +1880,7 @@
     "settingsUpload": "Upload",
     "autoUpload": "Auto-upload",
     "autoUploadDescription": "Uploads recordings to intervals.icu when you save them. When off, they stay on this device until you upload them.",
+    "autoUploadNotSaved": "Couldn't save the Auto-upload setting. It hasn't changed.",
     "autoUploadQuestionTitle": "Upload recordings to intervals.icu?",
     "autoUploadQuestionMessage": "On: each ride uploads to intervals.icu as you save it. Off: rides stay on this phone until you upload them, and they are backed up only while Automatic backup is on in Backup & restore. You can change this later in Settings.",
     "autoUploadQuestionKeep": "Keep on this device",
@@ -1946,6 +1966,7 @@
     "startSport": "Start {{sport}}",
     "entryIndoorCaption": "Indoor, no GPS needed",
     "entryManualCaption": "Logged by hand, the start button opens the form",
+    "entryStrengthCaption": "Pick a workout, then tick each set as you finish it",
     "fieldModeGps": "GPS",
     "fieldModeIndoor": "Indoor",
     "fieldsSelected": "{{selected}} of {{max}} fields",
@@ -2160,7 +2181,6 @@
     "deltaFlatLine": "Flat line: {{reference}}, at the same point on the section",
     "deltaFlatLineDated": "Flat line: {{reference}}, {{date}}, at the same point on the section",
     "deltaCompareWith": "Compare with",
-    "performanceView": "View",
     "deltaAhead": "{{time}} ahead",
     "deltaBehind": "{{time}} behind",
     "deltaReadoutAhead": "{{distance}}: {{time}} ahead",
@@ -2328,7 +2348,18 @@
     "estimated": "Estimated",
     "estimatedValue": "{{value}}, estimated",
     "legendEstimated": "Estimated time",
-    "methodEstimated": "{{method}} A pass that starts or stops inside the section, near a gate, is timed to that gate at its own speed. It is marked estimated when the projection is 10 m or more. An estimate holds the record only if no pass in that direction was timed on the ground."
+    "methodEstimated": "{{method}} A pass that starts or stops inside the section, near a gate, is timed to that gate at its own speed. It is marked estimated when the projection is 10 m or more. An estimate holds the record only if no pass in that direction was timed on the ground.",
+    "gradeAdjusted": "Grade adjusted",
+    "gradeAdjustedMethod": "Grade adjusted shows the pace on the flat that would cost the same energy, from a published treadmill curve and this line's elevation. It leaves out wind, surface and how well someone descends.",
+    "gradeAdjustedTooFew": "Grade adjusted needs at least three attempts in this range.",
+    "gradeAdjustedOneDirection": "Grade adjusted needs attempts in both directions in this range.",
+    "gradeAdjustedNoElevation": "Grade adjusted needs recorded elevation, and this line has none.",
+    "gradeAdjustedLowCoverage": "Grade adjusted needs recorded elevation along more of this line.",
+    "gradeAdjustedTooSteep": "Grade adjusted is off here: this line is too steep for the method.",
+    "gradeAdjustedPace": "Grade-adjusted pace",
+    "gradeAdjustedTime": "Grade-adjusted time",
+    "gradeAdjustedFigure": "Grade adjusted: {{figure}}",
+    "legendRecordPerDirection": "Record, per direction"
   },
   "thresholds": {
     "title": "Thresholds and profile",
@@ -2546,8 +2577,7 @@
     "heatmapHiddenTitle": "Hidden from the heatmap",
     "heatmapHiddenShow": "Show",
     "heatmapHiddenShowLabel": "Show {{name}} on the heatmap",
-    "disconnectAndClearData": "Sign out and delete all data",
-    "deleteAllData": "Delete all data",
+    "deleteLibrary": "Delete library",
     "sectionProximity": "Proximity: {{distance}}",
     "sectionProximityName": "Proximity",
     "sectionMinLength": "Min length: {{distance}}",
@@ -2799,11 +2829,8 @@
     "ftpLabelAtWeight": "FTP setting {{value}} at {{weight}}"
   },
   "refresh": {
-    "busy": "Refreshes after the current sync.",
-    "notReady": "Sync is still opening. Try again shortly.",
     "offline": "Refreshes when connected.",
-    "notConfigured": "Sign in to sync.",
-    "failed": "The sync could not start."
+    "notConfigured": "Sign in to sync."
   },
   "sync": {
     "ridesDownloaded": "{{completed}} of {{total}} rides downloaded",
@@ -2917,6 +2944,7 @@
     "trendHint": "Wellness from intervals.icu (HRV, resting HR, sleep, sleep score, weight) appears here once it is logged.",
     "sourceGarmin": "Wellness from Garmin",
     "sourceAppleHealth": "Wellness from Apple Health",
+    "sourceHealthConnect": "Wellness from Health Connect",
     "hrvSdnn": "HRV, SDNN method",
     "hrvSdnnShort": "HRV by SDNN",
     "sourceIntervals": "Wellness from intervals.icu",
@@ -3068,6 +3096,37 @@
     }
   },
   "strength": {
+    "equipment": {
+      "group": "Strength",
+      "title": "Equipment",
+      "off": "Off",
+      "on": "Set up",
+      "emptyTitle": "No equipment yet",
+      "emptyHint": "List the bars, plates and fixed weights you train with, so loads can be worked out from what you own. It stays off until you save some.",
+      "add": "Add equipment",
+      "bars": "Bars and handles",
+      "plates": "Plates",
+      "fixed": "Fixed dumbbells and kettlebells",
+      "barHandle": "Dumbbell handle",
+      "barbell": "Barbell",
+      "ezBar": "EZ bar",
+      "dumbbell": "Dumbbell",
+      "kettlebell": "Kettlebell",
+      "plate": "Plate",
+      "weight": "Weight ({{unit}})",
+      "count": "Count",
+      "plateHint": "Count every plate of that weight.",
+      "fixedHint": "Count single pieces, so a pair is 2.",
+      "addBar": "Add bar",
+      "addPlate": "Add plate",
+      "addFixed": "Add fixed weight",
+      "remove": "Remove {{item}}",
+      "invalidWeight": "Enter a weight above zero.",
+      "clear": "Clear setup",
+      "clearTitle": "Clear setup?",
+      "clearMessage": "Every bar, plate and fixed weight is removed.",
+      "notSaved": "Not saved. List each plate weight, and each fixed weight of one kind, only once."
+    },
     "bestSet": "Best set",
     "bestVolume": "Best volume",
     "restBetweenSets": "Rest between sets",
@@ -3189,7 +3248,6 @@
     },
     "focus": {
       "open": "Focus view",
-      "close": "Back to the list",
       "previous": "Previous",
       "next": "Next",
       "rest": "Rest",
@@ -3199,13 +3257,18 @@
       "progress": "{{done}} of {{total}} done",
       "setOf": "Set {{n}} of {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
-      "nextSet": "Next: {{set}}"
+      "nextSet": "Next: {{set}}",
+      "platesCannotMake": "Your plates can't make {{weight}}",
+      "weightsCannotMake": "Your weights can't make {{weight}}",
+      "nearestOne": "Nearest: {{weight}}",
+      "nearestTwo": "Nearest: {{below}} or {{above}}",
+      "eachSide": "Each side: {{plates}}"
     },
     "recorder": {
-      "startEmpty": "Start empty session",
+      "startEmpty": "Start empty workout",
       "logPast": "Log a past session",
-      "previousSessions": "Previous sessions",
-      "savedWorkouts": "Saved workouts",
+      "previousSessions": "Start from a previous workout",
+      "savedWorkouts": "Start a saved workout",
       "removedWorkouts": "Removed workouts",
       "restoreWorkout": "Restore",
       "noHistory": "Sessions you record or sync will be offered here to start from.",
@@ -3214,6 +3277,11 @@
       "addExercise": "Add exercise",
       "cancel": "Cancel",
       "finish": "Finish",
+      "setsOfTotal": "{{done}} of {{total}} sets",
+      "heartRateBpm": "{{bpm}} bpm",
+      "changeWorkout": "Change workout",
+      "discardWorkout": "Discard workout",
+      "workoutMenu": "Workout menu",
       "saveWorkout": "Save workout",
       "backToWorkout": "Back to workout",
       "discard": "Discard session",
@@ -3226,6 +3294,8 @@
       "moreOnSet": "More options for set {{n}}",
       "removeSet": "Remove set",
       "removeExercise": "Remove exercise",
+      "setRemoved": "Set removed",
+      "exerciseRemoved": "{{name}} removed",
       "warmUp": "Warm-up",
       "sideLeft": "Left",
       "sideRight": "Right",
@@ -3269,6 +3339,8 @@
       "skipRest": "Skip rest",
       "refused": "That change was refused.",
       "reviewName": "Strength session",
+      "saveAsWorkout": "Save as a workout",
+      "saveAsWorkoutHint": "Keeps this session's exercises and sets to start from again.",
       "moveUp": "Move up",
       "moveDown": "Move down",
       "groupWithPrevious": "Group with the exercise above",
@@ -3281,6 +3353,8 @@
       "addSetShort": "+ set",
       "moreOnExercise": "More options for {{name}}",
       "groupWithNext": "Group with the exercise below",
+      "reorderExercises": "Reorder exercises",
+      "reorder": "Reorder",
       "restOff": "Rest off",
       "firstTime": "First time",
       "lastAgo_zero": "Last today",
@@ -3290,7 +3364,30 @@
       "groupRestTitle": "Rest after each round",
       "superset": "Superset",
       "circuit": "Circuit",
-      "groupHeader": "{{name}} · rest {{time}} after each round"
+      "groupHeader": "{{name}} · rest {{time}} after each round",
+      "keepGoing": "Keep going",
+      "untickedTitle": "Finish with sets not done?",
+      "untickedSet": "{{exercise}} set {{n}}",
+      "untickedWarmUp": "{{exercise}} warm-up",
+      "untickedMore_one": "and {{count}} more",
+      "untickedMore_other": "and {{count}} more",
+      "noneTickedTitle": "No sets done yet",
+      "noneTickedMessage": "Log it as a manual entry or discard the workout.",
+      "logManually": "Log as a manual entry",
+      "forgottenTitle": "Finish the workout from {{time}}?"
+    },
+    "nowBar": {
+      "setOf": "{{exercise}} · Set {{n}} of {{total}}",
+      "grouped": "{{group}} · {{set}}",
+      "weightByReps": "{{weight}} × {{reps}}",
+      "restNext": "Rest · Next: {{exercise}} set {{n}}",
+      "restOver": "Rest over",
+      "allDone": "All sets done",
+      "totals": "{{sets}} · {{volume}}",
+      "emptyHint": "Add an exercise to begin",
+      "done": "Done",
+      "sets_one": "{{count}} set",
+      "sets_other": "{{count}} sets"
     }
   },
   "support": {
@@ -3696,7 +3793,7 @@
     "faceId": "Veloq asks for Face ID before it shows your backup's recovery key.",
     "motion": "Veloq does not read motion data.",
     "localNetwork": "Veloq lets a computer or browser on the same network find this phone and connect to it, to show your activities there.",
-    "healthShare": "Veloq reads your workouts from Apple Health, with their routes, heart rate, power, cadence, speed and distance, and adds them to your library on this phone. Choose All Recorded Data to bring in your full history rather than only the last 30 days."
+    "healthShare": "Veloq reads your workouts from Apple Health, with their routes, heart rate, power, cadence, speed and distance, and adds them to your library on this phone. If you turn on wellness from Apple Health, it also reads your resting heart rate, heart rate variability, sleep and body weight for each day, and shows them on this phone. Choose All Recorded Data to bring in your full history rather than only the last 30 days."
   },
   "permissionNotice": {
     "notificationsOff": "Notifications are off for Veloq. Turn them on in Settings.",
@@ -3804,7 +3901,12 @@
     },
     "climbingBests": {
       "title": "Climbing bests",
-      "blurb": "Your fastest climb rate for each window, from 15 seconds to 20 minutes, in metres per hour (VAM) and as W/kg, the power needed to lift your body weight alone. Veloq calculates this on your phone from intervals.icu's elevation data. intervals.icu does not provide climbing bests itself. Only activities with corrected elevation count."
+      "blurb": "Your fastest climb rate for each window, from 15 seconds to 20 minutes, in metres per hour (VAM) and as W/kg, the power needed to lift your body weight alone. Veloq calculates this on your phone from the elevation your watch or phone recorded. intervals.icu does not provide climbing bests itself."
+    },
+    "beta": "Beta",
+    "gradeAdjusted": {
+      "title": "Grade adjusted",
+      "blurb": "Both directions of a running section or route on one plot, as the pace on the flat that would cost the same energy. A trial: the figures can be well off on hills."
     }
   },
   "remoteLink": {
@@ -3813,7 +3915,7 @@
     "garminAllow": "Allow",
     "garminRefuse": "Refuse",
     "title": "Linked devices",
-    "intro": "A linked device can browse this library in its web browser. Your data goes straight from the phone to the browser. It can ask this phone to send what changed, for a few seconds, even when Veloq is not open. The screen stays on while it is connected.",
+    "intro": "A linked device can browse this library. Your data goes straight from the phone to that device. It can ask this phone to send what changed, for a few seconds, even when Veloq is not open. The screen stays on while it is connected.",
     "directTitle": "Connect directly on this network",
     "directDescription": "A linked device on the same network reaches this phone without Veloq's helper server, while Veloq is open.",
     "directAddressHint": "Type this into the device's link settings once.",
@@ -3841,20 +3943,25 @@
     "codeHint": "Or type the code the other device shows",
     "codeLink": "Link with code",
     "waiting": "Waiting for the browser…",
+    "waitingComputer": "Waiting for the computer…",
     "confirmTitle": "Link {{name}}?",
     "confirmMessage": "It can browse your activities in its web browser. It can ask this phone to send what changed, even when Veloq is not open. You can remove it in Settings at any time. The screen stays on while it is connected.",
+    "confirmMessageComputer": "It can read your activities. It can ask this phone to send what changed, even when Veloq is not open. You can remove it in Settings at any time. The screen stays on while it is connected.",
     "renewTitle": "Renew {{name}}?",
     "renewMessage": "This browser lost its link and is linking again. It takes the place of {{name}} in your list and keeps its history.",
+    "renewMessageComputer": "This computer lost its link and is linking again. It takes the place of {{name}} in your list and keeps its history.",
     "confirm": "Link",
     "decline": "Decline",
     "expired": "The browser didn't connect in time. Make a new code on the page and scan it again.",
-    "connected_one": "A browser is connected",
-    "connected_other": "{{count}} browsers are connected",
+    "expiredComputer": "The computer didn't connect in time. Make a new code on it and scan it again.",
+    "connected_one": "A device is connected",
+    "connectedNamed": "{{name}} is connected",
+    "connected_other": "{{count}} devices are connected",
     "transferUnderWay": "Transfer under way. Keep Veloq open on this phone.",
     "disconnect": "Disconnect",
-    "headerConnected": "A linked browser is connected",
-    "headerWaiting": "Waiting for a linked browser to connect",
-    "headerUnreachable": "A linked browser cannot be reached",
+    "headerConnected": "A linked device is connected",
+    "headerWaiting": "Waiting for a linked device to connect",
+    "headerUnreachable": "A linked device cannot be reached",
     "disconnectAll": "Disconnect all",
     "sheetTitle": "Linked devices",
     "noChanges": "No changes yet",
@@ -3863,12 +3970,12 @@
     "howTitle": "About Veloq Connect",
     "howLinked": "Scanning the code links a device once. It keeps its own key and reconnects by itself, while Veloq is open or when this phone wakes for it.",
     "howWake": "A linked browser keeps its own copy of the library by default. It can ask this phone to send what changed, for a few seconds, even when Veloq is not open. On an iPhone it may show a notification to tap instead. While a link is on, the helper server keeps a wake key and your phone's push token for it.",
-    "howPrivate": "Your data goes straight from this phone to the browser, end to end. No server stores it.",
+    "howPrivate": "Your data goes straight from this phone to the linked device, end to end. No server stores it.",
     "howPlace": "The country shown for a connection is looked up on this phone, from a list in the app. The address is sent nowhere.",
     "howRelay": "A relay passes connection setup only, including the setup a wake starts. It never carries your data.",
-    "refusedToday_one": "{{count}} connection offer from a browser that is not linked was refused today.",
-    "refusedToday_other": "{{count}} connection offers from browsers that are not linked were refused today.",
-    "howAccess": "A link lasts until you remove it. A linked browser can read your library and make the changes listed on its page.",
+    "refusedToday_one": "{{count}} connection offer from a device that is not linked was refused today.",
+    "refusedToday_other": "{{count}} connection offers from devices that are not linked were refused today.",
+    "howAccess": "A link lasts until you remove it. A linked device can read your library and make the changes you allow it.",
     "linkedOn": "Linked {{date}}",
     "copyKept": "Keeps a copy of your library on its computer",
     "copyNotKept": "Keeps no copy of your library",
@@ -3889,6 +3996,8 @@
     "askKindComputer": "A computer is asking for:",
     "allowEdit": "Allow changes",
     "allowImport": "Allow imports",
+    "allowDelete": "Allow deleting",
+    "allowDeleteDetail": "Removes sections, strength workouts and labels from every activity.",
     "connectionsTitle": "Connections",
     "noConnections": "No connections yet",
     "thisNetwork": "This network",
@@ -3910,13 +4019,13 @@
     "rename": "Rename",
     "renameLabel": "Name",
     "wakeTitle": "Open Veloq to update {{name}}",
-    "wakeTitleUnnamed": "Open Veloq to update a linked browser",
+    "wakeTitleUnnamed": "Open Veloq to update a linked device",
     "wakeBody": "It has not been able to update for a day.",
-    "wakeChannelName": "Linked browsers",
-    "wakeChannelDescription": "A reminder to open Veloq when a linked browser has not been able to update",
+    "wakeChannelName": "Linked devices",
+    "wakeChannelDescription": "A reminder to open Veloq when a linked device has not been able to update",
     "notifyAskTitle": "Allow notifications?",
-    "notifyAsk": "A linked browser can ask this phone to show a notification when it has not been able to update for a day.",
-    "notificationsOff": "Notifications are off, so a linked browser cannot ask this phone to open Veloq.",
+    "notifyAsk": "A linked device can ask this phone to show a notification when it has not been able to update for a day.",
+    "notificationsOff": "Notifications are off, so a linked device cannot ask this phone to open Veloq.",
     "copyConfirm": "This browser keeps a sealed copy of your library on that computer until it is unlinked."
   },
   "connectPage": {
@@ -4385,7 +4494,10 @@
       "provenance": {
         "intervals": "Synced from intervals.icu",
         "garminOnPhone": "Recorded on the phone from Garmin",
-        "fileOnPhone": "Imported from a file on this phone"
+        "fileOnPhone": "Imported from a file on this phone",
+        "phone": "Recorded on this phone",
+        "healthConnect": "From Health Connect",
+        "appleHealth": "From Apple Health"
       },
       "group": {
         "time": "Time and distance",
@@ -4590,7 +4702,8 @@
       },
       "source": {
         "intervals": "intervals.icu profile",
-        "phone": "Phone setting"
+        "phone": "Phone setting",
+        "device": "Device"
       },
       "scope": {
         "phone": "{{setting}} on the phone",
@@ -5715,7 +5828,9 @@
         "intervals": "intervals.icu",
         "garmin": "Garmin",
         "file": "Imported files",
-        "recording": "Recordings"
+        "recording": "Recordings",
+        "healthConnect": "Health Connect",
+        "appleHealth": "Apple Health"
       },
       "columns": {
         "source": "Source",
@@ -5727,7 +5842,9 @@
       "states": {
         "keyNeeded": "Key needed",
         "imported": "Imported",
-        "unknown": "Unknown"
+        "unknown": "Unknown",
+        "removed": "Removed",
+        "needsAccess": "Needs access on this phone"
       },
       "close": "Close",
       "signInOnPhone": "Signing in and out of intervals.icu is done on the phone.",
@@ -7616,10 +7733,7 @@
   "filesSource": {
     "authLabel": "Files only",
     "linkBrowserButton": "Link a browser",
-    "caption": "No account needed.",
-    "connectIntervals": "Connect intervals.icu",
-    "connectGarmin": "Connect Garmin",
-    "connectHint": "Add an account to this library. Everything already imported stays."
+    "caption": "No account needed."
   },
   "layout": {
     "editTitle": "Edit this screen",
@@ -7659,7 +7773,6 @@
   },
   "sources": {
     "title": "Sources",
-    "rowSubtitle": "Accounts and files this library holds",
     "kind": {
       "intervals": "intervals.icu",
       "garmin": "Garmin",
@@ -7677,12 +7790,25 @@
     "syncing": "Syncing",
     "pausedUntil": "Paused until {{time}}",
     "removed": "Removed",
+    "signInNeeded": "Sign-in needed",
+    "signIn": "Sign in",
     "lastSuccess": "Last answered {{when}}",
+    "stateLastAnswered": "{{state}} · last answered {{when}}",
     "useOAuth": "Use OAuth instead",
     "useApiKey": "Use an API key instead",
-    "remove": "Remove",
+    "remove": "Remove this source",
     "removeTitle": "Remove {{name}}?",
     "removeMessage": "Every ride and figure it brought stays in the library. It stops adding new ones.",
+    "removeShared_one": "{{count}} activity is also in {{name}}",
+    "removeShared_other": "{{count}} activities are also in {{name}}",
+    "removeOnlyHere_one": "{{count}} activity is in no other source, and stays on this phone",
+    "removeOnlyHere_other": "{{count}} activities are in no other source, and stay on this phone",
+    "removeProfile": "Only the profile details and thresholds it supplied are deleted",
+    "needsAccess": "Needs access on this phone",
+    "allowAccess": "Allow access",
+    "healthBackupTitle": "Back up {{name}} data?",
+    "healthBackupMessage": "Sealed copies of your {{name}} data go to the backup storage you chose. Nothing there can be read without your backup key.",
+    "healthBackupAccept": "Allow",
     "add": "Add {{name}}",
     "wellnessTitle": "Wellness from Apple Health",
     "wellnessDescription": "Reads resting heart rate, HRV and sleep into your wellness days.",

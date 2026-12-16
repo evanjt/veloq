@@ -45,8 +45,8 @@ pub struct FfiActivityDetailData {
     /// line from the engine's `veloq-geo` URL rather than receiving it as text;
     /// without one it is sent inline from the streams.
     pub has_gps_track: bool,
-    /// Whether the FIT export has timed samples to write for this activity, with or
-    /// without a track. An indoor session holds them and no track.
+    /// Whether the FIT export has something to write for this activity: timed samples,
+    /// with or without a track, or strength sets.
     pub has_samples: bool,
     /// Total sections held by the engine
     /// Unit: count.
@@ -152,8 +152,8 @@ pub struct FfiActivityDetailData {
     /// The kinds of the stored series that failed their check and that no
     /// original or source holds.
     pub lost_series: Vec<String>,
-    /// Where the activity's data was filled from, so the screen can say so.
-    pub provenance: crate::persistence::origin::ActivityProvenance,
+    /// The source the ride's holders name it by, so the screen can say so.
+    pub provenance: crate::persistence::SourceKind,
     /// Whether the athlete hid this activity from the heatmap. It stays in
     /// every list, statistic and section and on its own map.
     pub heatmap_hidden: bool,
@@ -171,6 +171,22 @@ pub struct FfiActivityDetailData {
     /// athlete chose that lane; with none shown the screen draws the sport's
     /// own default lane.
     pub blocks: Vec<FfiLayoutBlock>,
+    /// The source that gave the load and other scored figures. None when Veloq
+    /// worked them out and when the ride holds none.
+    pub figures_origin: Option<crate::persistence::library_sources::FfiSourceKind>,
+    /// Whether Veloq worked out the scored figures.
+    pub figures_computed_here: bool,
+    /// The source that gave the time in each zone, as `figures_origin` reads.
+    pub zones_origin: Option<crate::persistence::library_sources::FfiSourceKind>,
+    /// Whether Veloq worked out the time in each zone.
+    pub zones_computed_here: bool,
+    /// The source that gave the sample series, as `figures_origin` reads.
+    pub series_origin: Option<crate::persistence::library_sources::FfiSourceKind>,
+    /// Whether Veloq worked out the sample series.
+    pub series_computed_here: bool,
+    /// Whether intervals.icu has served a body for this ride, which alone
+    /// carries strain, heart rate recovery and weather.
+    pub server_figures: bool,
 }
 
 /// An activity the athlete hid from the heatmap, as the list that shows it

@@ -1,20 +1,43 @@
-# Scroll the activity chart's chip row to the end that holds the chip CHART_TYPE.
+# Scroll the activity chart's chip row to where it holds the chip CHART_TYPE.
 # The chips sit on one line that scrolls sideways, and the full-screen button
 # sits beside the row's trailing edge. iOS reports a chip past the row's end as
 # visible once its frame reaches the screen, and that frame lies under the
 # full-screen button, so a visibility check passes while a tap on the chip's
 # centre opens the full-screen plot. The row is therefore scrolled to a known
-# end instead of being checked: power, heart rate, cadence, speed and pace sit
-# at the start, elevation and grade at the end. Each swipe starts on the row,
-# which scrolls the row rather than paging the tabs, and a swipe at the row's
-# limit moves nothing. A stream the activity did not record has no chip, and
-# the row is left where it ends up.
+# place instead of being checked. The chips run power, heart rate, cadence,
+# speed, pace, gap, elevation, grade. Power, heart rate and cadence sit at the
+# start, elevation and grade at the end, and speed, pace and gap sit a little
+# in from the start, so those are reached by going to the start and swiping
+# back twice. Each swipe starts on the row, which scrolls the row rather than
+# paging the tabs, and moves it about a chip and a half, so five swipes reach
+# an end. A swipe at the row's limit moves nothing. A stream the activity did
+# not record has no chip, and the row is left where it ends up.
 appId: ${APP_ID}
 ---
 - runFlow:
     when:
       true: ${CHART_TYPE == 'elevation' || CHART_TYPE == 'grade'}
     commands:
+      - repeat:
+          times: 5
+          commands:
+            - swipe:
+                from:
+                  id: "chart-type-selector"
+                direction: LEFT
+                duration: 400
+- runFlow:
+    when:
+      true: ${CHART_TYPE == 'speed' || CHART_TYPE == 'pace' || CHART_TYPE == 'gap'}
+    commands:
+      - repeat:
+          times: 5
+          commands:
+            - swipe:
+                from:
+                  id: "chart-type-selector"
+                direction: RIGHT
+                duration: 400
       - repeat:
           times: 2
           commands:
@@ -25,10 +48,10 @@ appId: ${APP_ID}
                 duration: 400
 - runFlow:
     when:
-      true: ${CHART_TYPE != 'elevation' && CHART_TYPE != 'grade'}
+      true: ${CHART_TYPE != 'elevation' && CHART_TYPE != 'grade' && CHART_TYPE != 'speed' && CHART_TYPE != 'pace' && CHART_TYPE != 'gap'}
     commands:
       - repeat:
-          times: 2
+          times: 5
           commands:
             - swipe:
                 from:

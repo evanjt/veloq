@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 import { getSetting, removeSetting, setSetting } from '@/shared/storage';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 // Deep store import (same pattern as settings/lib/backup/backup.ts): the recording
 // barrel would pull UI components into this lib-level module graph.
 import { SENSOR_STALE_MS, useRecordingStore } from '@/features/recording/light';
@@ -226,7 +227,7 @@ export const useSensorStore = create<SensorState>((set, get) => ({
         const { preferredFor: _previous, ...rest } = sensor;
         return preferredFor.length > 0 ? { ...rest, preferredFor } : rest;
       });
-      persistKnownSensors(updated);
+      persistKnownSensors(updated, state.knownSensors);
       return { knownSensors: updated };
     });
   },
@@ -235,7 +236,7 @@ export const useSensorStore = create<SensorState>((set, get) => ({
     set((state) => {
       const filtered = state.knownSensors.filter((s) => s.id !== sensor.id);
       const updated = [...filtered, sensor];
-      persistKnownSensors(updated);
+      persistKnownSensors(updated, state.knownSensors);
       return { knownSensors: updated };
     });
   },
@@ -244,18 +245,19 @@ export const useSensorStore = create<SensorState>((set, get) => ({
     get().dropSources(id);
     set((state) => {
       const updated = state.knownSensors.filter((s) => s.id !== id);
-      persistKnownSensors(updated);
+      persistKnownSensors(updated, state.knownSensors);
       return { knownSensors: updated };
     });
   },
 }));
 
-async function persistKnownSensors(sensors: KnownSensor[]): Promise<void> {
-  try {
-    await setSetting(STORAGE_KEY, JSON.stringify(sensors));
-  } catch {
-    // Best effort persistence
-  }
+/** Store the paired list just shown, and show `stored` again if it cannot be. */
+function persistKnownSensors(sensors: KnownSensor[], stored: KnownSensor[]): void {
+  void showWhileStoring(
+    () => {},
+    () => setSetting(STORAGE_KEY, JSON.stringify(sensors)).catch(() => false),
+    () => useSensorStore.setState({ knownSensors: stored })
+  );
 }
 
 export async function initialiseKnownSensors(): Promise<void> {

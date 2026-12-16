@@ -10,7 +10,12 @@ import { RANGE_DAYS, type SectionTimeRange } from '@/features/routes/constants';
 import type { PerformanceDataPoint } from '@/types';
 import enGB from '@/i18n/locales/en-GB.json';
 import { PERFORMANCE_PLACEHOLDER_HEIGHT } from '@/theme';
-import { chooseView, viewOffered } from '@/__tests__/__shared__/performanceViewMenu';
+import {
+  chooseView,
+  shownDirection,
+  swapDirection,
+  viewOffered,
+} from '@/__tests__/__shared__/performanceViewMenu';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -551,13 +556,12 @@ vaultDescribe('performanceControlsRow', () => {
   /**
    * Scenario: a section or route ridden both ways, with the sport, the view and
    * the range to choose from above the plot.
-   * Expected behaviour: sport, view and range share the one controls row, the
-   * direction is a chip in the plot's corner that swaps it, and nothing else
-   * draws a row of controls above the plot.
+   * Expected behaviour: sport, view, direction and range share the one controls
+   * row, and nothing else draws a row of controls above the plot.
    */
 
   describe('the performance controls row', () => {
-    it('holds the sport, view and range menus and no second row above the plot', async () => {
+    it('holds the sport, view, direction and range controls and no second row above the plot', async () => {
       const tree = await render(section());
 
       const controls = within(tree.getByTestId('performance-controls'));
@@ -565,14 +569,17 @@ vaultDescribe('performanceControlsRow', () => {
       expect(controls.getByTestId('section-time-range')).toBeTruthy();
       expect(tree.queryByTestId('chart-plot-row')).toBeNull();
       expect(tree.queryByTestId('performance-direction-row')).toBeNull();
-      expect(tree.queryByTestId('section-chart-direction-forward')).toBeNull();
+      expect(controls.getByTestId('section-chart-direction')).toBeTruthy();
+      expect(tree.getAllByTestId('section-chart-direction')).toHaveLength(1);
     });
 
-    it('keeps the disabled view menu when the range holds no attempts', async () => {
+    it('draws every view, all but the first disabled, when the range holds no attempts', async () => {
       const tree = await render(section({ chartData: [] }));
 
       const controls = within(tree.getByTestId('performance-controls'));
-      expect(controls.getByTestId('chart-view')).toBeDisabled();
+      expect(controls.getByTestId('chart-view-scatter')).toBeEnabled();
+      expect(controls.getByTestId('chart-view-histogram')).toBeDisabled();
+      expect(controls.getByTestId('chart-view-delta')).toBeDisabled();
       expect(controls.getByTestId('section-time-range')).toBeTruthy();
     });
 
@@ -581,10 +588,10 @@ vaultDescribe('performanceControlsRow', () => {
       const tree = await render(section({ onShownDirectionChange }));
       expect(onShownDirectionChange).toHaveBeenLastCalledWith('forward');
 
-      await fireEvent.press(tree.getByTestId('section-chart-direction'));
+      await swapDirection(tree);
 
       expect(onShownDirectionChange).toHaveBeenLastCalledWith('reverse');
-      expect(tree.getByTestId('section-chart-direction')).toHaveTextContent('sections.reverse');
+      expect(shownDirection(tree)).toBe('reverse');
     });
 
     it('keeps the chip while the view changes', async () => {

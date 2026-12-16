@@ -51,6 +51,7 @@ const SOURCE = {
   name: 'Harbour loop',
   date: '2026-06-02T07:30:00',
   decoupling: 4.37,
+  computedHere: false,
 };
 
 const PRINTED = formatPercent(SOURCE.decoupling, 1);
@@ -319,17 +320,17 @@ vaultDescribe('StatTileDecoupling', () => {
       expect(view.queryByText('stats.aerobicDecoupling')).toBeNull();
     });
 
-    it('credits intervals.icu for the figure in a library with an intervals.icu account', async () => {
-      mockOrigin = { intervals: true, garmin: false };
+    it('credits intervals.icu for a ride it served, whatever else the library holds', async () => {
+      mockOrigin = { intervals: false, garmin: true };
       const view = await render(<DecouplingChart source={SOURCE} />);
 
       expect(view.getByText('stats.decouplingProvenance')).toBeTruthy();
       expect(view.queryByText('stats.decouplingProvenanceVeloq')).toBeNull();
     });
 
-    it('credits Veloq for the figure in a library with no intervals.icu rows', async () => {
-      mockOrigin = { intervals: false, garmin: true };
-      const view = await render(<DecouplingChart source={SOURCE} />);
+    it('credits Veloq for a ride it scored in a library with an intervals.icu account', async () => {
+      mockOrigin = { intervals: true, garmin: false };
+      const view = await render(<DecouplingChart source={{ ...SOURCE, computedHere: true }} />);
 
       expect(view.getByText('stats.decouplingProvenanceVeloq')).toBeTruthy();
       expect(view.queryByText('stats.decouplingProvenance')).toBeNull();

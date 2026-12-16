@@ -1,5 +1,7 @@
 import React from 'react';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { settings } from 'veloqrs';
+import { accountScreen } from '@/__tests__/__shared__/accountScreen';
 import AccountScreen from '@/app/account';
 import GarminConnectorScreen from '@/app/garmin-connector';
 import { GarminOfferCard } from '@/features/settings/components/GarminOfferCard';
@@ -19,9 +21,17 @@ import { useDebugStore, initialiseDebugStore } from '@/features/settings/stores/
 import { MapPreferencesProvider } from '@/features/settings/stores/MapPreferencesContext';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { goBack } from '@/shared/app/navigation';
+import { goBack, navigateTo } from '@/shared/app/navigation';
 import { getSetting, setSetting } from '@/shared/storage';
 
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
+}));
+jest.mock('@/features/auth', () => ({
+  ...jest.requireActual('@/features/auth'),
+  useOAuthLogin: () => ({ handleOAuthLogin: jest.fn(), isLoading: false }),
+}));
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 jest.mock('@/shared/storage', () => ({
   getSetting: jest.fn(async () => null),
@@ -66,9 +76,6 @@ jest.mock('@/features/routes/hooks/useEngine', () => ({
   ...jest.requireActual('@/features/routes/hooks/useEngine'),
   useSectionSummaries: () => ({ summaries: [{ id: 'col-du-test' }] }),
   useGroupSummaries: () => ({ summaries: [{ groupId: 'harbour-loop' }] }),
-}));
-jest.mock('@/features/settings/hooks/useGarminConnectorState', () => ({
-  useGarminConnectorState: () => 'connected',
 }));
 jest.mock('@/features/settings/components/ProfileAccountSection', () => ({
   ProfileAccountSection: () => null,
@@ -137,6 +144,9 @@ vaultDescribe('experimentalGarminHidden', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     useAuthStore.setState({ isDemoMode: false });
+    jest
+      .mocked(settings.getAccountScreenData)
+      .mockImplementation((offers) => accountScreen(offers, []));
   });
 
   vaultDescribe('the Garmin slide', () => {
@@ -228,10 +238,11 @@ vaultDescribe('experimentalGarminHidden', () => {
       expect(screen.queryByTestId('settings-nav-garmin', ALL)).toBeNull();
     });
 
-    it('hold the Garmin row while the switch is on', async () => {
+    it('offer to add a source while the switch is on', async () => {
       setGarmin(true);
+      useAuthStore.setState({ authMethod: 'demo', isDemoMode: true });
       await render(<AccountScreen />);
-      expect(screen.getByTestId('settings-nav-garmin')).toBeTruthy();
+      expect(screen.getByTestId('sources-add')).toBeTruthy();
     });
   });
 
@@ -247,6 +258,13 @@ vaultDescribe('experimentalGarminHidden', () => {
       setGarmin(true);
       await render(<GarminOfferCard offer={{ count: 3 }} decline={() => {}} />);
       expect(screen.getByTestId('garmin-offer-card')).toBeTruthy();
+    });
+
+    it('sends its Connect to the add-a-source sheet', async () => {
+      setGarmin(true);
+      await render(<GarminOfferCard offer={{ count: 3 }} decline={() => {}} />);
+      fireEvent.press(screen.getByTestId('garmin-offer-connect'));
+      expect(navigateTo).toHaveBeenCalledWith('/sheets/add-source');
     });
   });
 

@@ -179,7 +179,7 @@ jest.mock('@/shared/native/engine', () =>
       () => jest.requireActual('@/shared/native/engine'),
       () => ({
         isEngineReady: () => true,
-        getEngine: () => ({ enableSection: jest.fn() }),
+        getEngine: () => ({ enableSection: jest.fn(), subscribe: () => () => {} }),
       }),
     ],
     1
@@ -210,7 +210,7 @@ jest.mock('@/shared/app/historyRange', () =>
     '@/shared/app/historyRange',
     [
       () => jest.requireActual('@/shared/app/historyRange'),
-      () => ({ openHistoryRange: jest.fn() }),
+      () => ({ openHistoryRange: jest.fn(), useHistoryRangeOffered: () => true }),
     ],
     1
   )
@@ -1266,6 +1266,8 @@ describe('connectPageRoutesList', () => {
           onlyUnaccepted: false,
           recentRecordDays: 0,
           recentRecordMinOutings: 0,
+          onlyWellnessLinks: false,
+          markWellnessLinks: false,
         });
         const all = CHIPS.reduce(toggled, opening('sections'));
         expect(
@@ -1278,6 +1280,8 @@ describe('connectPageRoutesList', () => {
           onlyUnaccepted: true,
           recentRecordDays: 0,
           recentRecordMinOutings: 0,
+          onlyWellnessLinks: false,
+          markWellnessLinks: false,
         });
       }
     );

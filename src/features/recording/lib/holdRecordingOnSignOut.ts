@@ -11,12 +11,15 @@ import {
   restoreRecordingBackup,
   resumeRecordingBackup,
 } from './restoreRecordingBackup';
+import { endStrengthSurfaces } from './strengthSurfaces';
 import { sessionReturnRoute } from './sessionReturnRoute';
 
 const heldInMemory = new Map<string, RecordingBackup>();
 
 /** Stop and hold a ride for the athlete who recorded it. */
 export async function holdRecordingOnSignOut(athleteId: string | null): Promise<void> {
+  // A strength workout stays in the engine, but its lock screen must not show signed out.
+  endStrengthSurfaces();
   const store = useRecordingStore.getState();
   if (!athleteId || store.athleteId !== athleteId || store.status === 'idle') return;
   if (store.mode === 'manual' || store.savedToLibrary) {

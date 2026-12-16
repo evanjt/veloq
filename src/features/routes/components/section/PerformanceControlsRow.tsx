@@ -1,22 +1,22 @@
 /**
- * The one row of controls above the performance plot, in fixed slots: the
- * sport menu at the start, the view menu after it, the direction chip, the
- * range menu and the info button at the end. A slot a subject cannot fill takes no width, and a
- * control that can be drawn is always drawn, disabled when it has nothing to
- * choose, so data changing never adds, removes or resizes a control. The row
- * is never shorter than a compact select, and grows with it at larger font
- * scales.
+ * The controls above the performance plot, in fixed rows: the sport menu at
+ * the start and the range menu and info button at the end, then the track of
+ * views, then the track of directions. A slot a subject cannot fill takes no
+ * space, and a view that can be drawn is always drawn, disabled when it has
+ * no data, so data changing never adds, removes or moves a control. The menu
+ * row is never shorter than a compact select, and grows with it at larger
+ * font scales.
  */
 
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { SelectButton } from '@/shared/ui';
+import { SegmentedSwitch } from '@/shared/ui';
 import { controlHeight, spacing } from '@/theme';
 import {
   PLOT_LABEL_KEYS,
-  performanceViewMenu,
+  PLOT_TYPES,
   type PerformancePlotType,
 } from '@/features/routes/lib/performancePanel';
 
@@ -35,44 +35,49 @@ export function PerformanceControlsRow({
 }: PerformanceControlsRowProps) {
   return (
     <View testID="performance-controls" style={styles.controls}>
-      {sport}
+      <View style={styles.menus}>
+        {sport}
+        <View style={styles.spacer} />
+        {range}
+      </View>
       {view}
       {direction}
-      <View style={styles.spacer} />
-      {range}
     </View>
   );
 }
 
-interface PerformanceViewSelectProps {
+interface PerformanceViewTabsProps {
   available: readonly PerformancePlotType[];
   value: PerformancePlotType;
   onChange: (type: PerformancePlotType) => void;
 }
 
-/** The view menu: drawn on every state, disabled while one view is available. */
-export function PerformanceViewSelect({ available, value, onChange }: PerformanceViewSelectProps) {
+/** The view track: every view is drawn, and one without data is disabled. */
+export function PerformanceViewTabs({ available, value, onChange }: PerformanceViewTabsProps) {
   const { t } = useTranslation();
-  const { options, disabled } = performanceViewMenu(available);
   return (
-    <SelectButton
+    <SegmentedSwitch
       testID="chart-view"
-      size="compact"
-      disabled={disabled}
-      accessibilityLabel={t('sections.performanceView')}
-      options={options.map((type) => ({ value: type, label: t(PLOT_LABEL_KEYS[type]) }))}
       value={value}
       onChange={onChange}
+      options={PLOT_TYPES.map((type) => ({
+        value: type,
+        label: t(PLOT_LABEL_KEYS[type]),
+        disabled: !available.includes(type),
+      }))}
     />
   );
 }
 
 const styles = StyleSheet.create({
   controls: {
+    gap: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  menus: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    marginBottom: spacing.sm,
     minHeight: controlHeight.chip,
   },
   spacer: {

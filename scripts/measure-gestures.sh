@@ -25,7 +25,8 @@ if [ -z "${VELOQ_DEVICE_LOCK_HELD:-}" ]; then
 fi
 
 OUT=$1 RUNS=$2
-PKG=com.veloq.app.dev
+. "$(dirname "$0")/lib/maestro-app-id.sh"
+PKG=${PKG:-$(veloq_maestro_app_id "$(dirname "$0")")}
 D=${VELOQ_DEVICE_SERIAL:-${ANDROID_SERIAL:-}}
 if [ -z "$D" ]; then
   echo "measure-gestures: no handset attached, or none named." >&2

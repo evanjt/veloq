@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { FfiStubVerdict, FfiSwapState } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
-import { navigateTo } from '@/shared/app/navigation';
+import { openAddSource } from '@/shared/app/openAddSource';
 import { Badge } from '@/shared/ui/Badge';
 import { TextLink } from '@/shared/ui/TextLink';
 import { useExperimental } from '@/features/settings/light';
@@ -73,7 +73,7 @@ function MutedLine({ activityId, linked }: { activityId: string; linked: boolean
           testID={`activity-card-${activityId}-stub-connect`}
           label={t('activity.stubCard.noKey')}
           size="caption"
-          onPress={() => navigateTo('/garmin-connector')}
+          onPress={openAddSource}
         />
       </View>
     );

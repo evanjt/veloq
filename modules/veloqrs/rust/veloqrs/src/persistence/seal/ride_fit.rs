@@ -29,7 +29,18 @@ fn clock(ride: &PackedRide, streams: &[StreamRow]) -> Option<(Vec<f64>, Vec<crat
     let points = ride
         .track
         .as_ref()
-        .and_then(|t| codec::deserialize_points(&t.track_data).ok())
+        .and_then(|t| {
+            let points = codec::deserialize_points(&t.track_data).ok()?;
+            // A corrected track has no elevation of the ride's own to write; a
+            // held recorded series then supplies it.
+            let corrected =
+                t.elevation_source == i64::from(crate::persistence::ELEVATION_SOURCE_CORRECTED);
+            Some(if corrected {
+                crate::persistence::activities::without_elevation(points)
+            } else {
+                points
+            })
+        })
         .unwrap_or_default();
     let times: Option<Vec<f64>> = ride
         .time_stream
@@ -122,7 +133,12 @@ fn laps(ride: &PackedRide, streams: &FfiRecordingStreams) -> Vec<FfiRecordingLap
 /// start less its UTC start. `None` when the body names either start in a form
 /// that does not parse, so the stored start is then written as it is.
 fn utc_offset_secs(body: Option<&super::ride_bytes::BodyRow>) -> Option<i64> {
-    let raw: serde_json::Value = serde_json::from_str(&body?.raw).ok()?;
+    body_utc_offset_secs(&body?.raw)
+}
+
+/// [`utc_offset_secs`] of an activity body as the server sent it.
+pub(crate) fn body_utc_offset_secs(raw: &str) -> Option<i64> {
+    let raw: serde_json::Value = serde_json::from_str(raw).ok()?;
     let utc = chrono::DateTime::parse_from_rfc3339(raw.get("start_date")?.as_str()?).ok()?;
     let local = chrono::NaiveDateTime::parse_from_str(
         raw.get("start_date_local")?.as_str()?,

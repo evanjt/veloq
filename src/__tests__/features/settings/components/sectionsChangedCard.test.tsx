@@ -15,6 +15,8 @@ import { SectionsChangedCard } from '@/features/settings/components/SectionsChan
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { navigateTo } from '@/shared/app/navigation';
 import { openHistoryRange } from '@/shared/app/historyRange';
+import { FfiSourceKind } from 'veloqrs';
+import { holdSources } from '../../../__shared__/librarySources';
 import { openLaunchSession } from '@/__tests__/__shared__/launchSession';
 
 const mockRows = new Map<string, string>();
@@ -29,7 +31,11 @@ let mockStaged: { done: number; total: number; daysToFinish?: number } | null = 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysWithValues());
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn() }));
-jest.mock('@/shared/app/historyRange', () => ({ openHistoryRange: jest.fn() }));
+jest.mock('veloqrs', () => require('../../../__shared__/veloqrsStub'));
+jest.mock('@/shared/app/historyRange', () => ({
+  ...jest.requireActual('@/shared/app/historyRange'),
+  openHistoryRange: jest.fn(),
+}));
 jest.mock('@/shared/storage', () => ({
   getSetting: jest.fn(async (key: string) => mockRows.get(key) ?? null),
   setSetting: jest.fn(async (key: string, value: string) => {
@@ -71,6 +77,7 @@ beforeEach(() => {
   openLaunchSession();
   useWhatsNewStore.setState({ sectionsChangedDismissed: [] });
   jest.clearAllMocks();
+  holdSources(FfiSourceKind.Intervals);
 });
 
 describe('SectionsChangedCard', () => {
@@ -274,6 +281,14 @@ describe('SectionsChangedCard', () => {
       expect(
         JSON.stringify(tree.getByTestId('sections-changed-ready').props.children)
       ).not.toContain('pacedOnCaps');
+    });
+
+    it('offers no progress button where no history is fetched over a range', async () => {
+      holdSources(FfiSourceKind.Garmin);
+      mockCountsOwed = true;
+      const tree = await render(<SectionsChangedCard />);
+      expect(tree.getByTestId('sections-changed-card')).toBeTruthy();
+      expect(tree.queryByTestId('sections-changed-progress')).toBeNull();
     });
 
     it('opens the history sheet from the progress button', async () => {

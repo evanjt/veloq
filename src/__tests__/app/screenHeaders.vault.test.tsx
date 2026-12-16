@@ -112,6 +112,7 @@ const EXPECTED: Record<string, number[] | 'fitToContents'> = {
   'sheets/history-range': 'fitToContents',
   'sheets/remote-link': 'fitToContents',
   'sheets/export': 'fitToContents',
+  'sheets/add-source': 'fitToContents',
   'sheets/language': [0.6, 1],
   'sheets/purpose': [0.6, 1],
   'sheets/map-override': [0.6, 1],

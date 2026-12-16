@@ -16,8 +16,16 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { spacing, colors, darkColors } from '@/theme';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import AboutScreen from '@/app/about';
+import {
+  FfiProviderState,
+  FfiSourceKind,
+  type FfiAccountScreenData,
+  type FfiProvider,
+} from 'veloqrs';
+import { accountScreen, provider } from '@/__tests__/__shared__/accountScreen';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
+import { holdSources } from '../../../__shared__/librarySources';
 jest.mock('react-i18next', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('react-i18next', [
     () => require('@/__tests__/__shared__/i18nMock').keysOnly(),
@@ -180,9 +188,8 @@ jest.mock('@/features/settings', () =>
           '@/features/settings/stores/NotificationPreferencesStore'
         ).useNotificationPreferences,
         useLastBackupTimestamp: () => null,
-        useGarminConnectorState: () => mockGarminState,
+        useAccountScreen: () => ({ data: mockAccount, reload: () => undefined }),
         useExperimental: (key: string) => mockExperimental[key] === true,
-        useGarminAccountShown: () => mockExperimental.garminUpdate === true,
         useAutoBackupEnabled: () => true,
         useBackupPausedForKey: () => false,
         BackgroundJobsHeaderItem: jest.requireActual(
@@ -232,9 +239,8 @@ jest.mock('@/features/settings', () =>
           '@/features/settings/stores/NotificationPreferencesStore'
         ).useNotificationPreferences,
         useLastBackupTimestamp: () => null,
-        useGarminConnectorState: () => null,
+        useAccountScreen: () => ({ data: undefined, reload: () => undefined }),
         useExperimental: () => false,
-        useGarminAccountShown: () => false,
         useAutoBackupEnabled: () => true,
         useBackupPausedForKey: () => false,
         ActivityHistoryRow: () => null,
@@ -322,7 +328,7 @@ const SPOKES: [route: string, element: () => React.ReactElement][] = [
 
 const mockNavigateTo = jest.fn();
 
-let mockGarminState: 'connected' | 'keyNeeded' | 'off' | null = null;
+let mockAccount: FfiAccountScreenData | undefined;
 
 let mockExperimental: Record<string, boolean> = {};
 
@@ -448,6 +454,8 @@ describe('settings', () => {
     useVariant('@/shared/app', 1);
   });
 
+  beforeEach(() => holdSources(FfiSourceKind.Intervals));
+
   describe('settingsHubGrouping', () => {
     beforeAll(() => {
       useVariant('@/shared/app/navigation', 1);
@@ -473,7 +481,7 @@ describe('settings', () => {
 
     describe('Settings hub grouping', () => {
       beforeEach(() => {
-        mockGarminState = null;
+        mockAccount = undefined;
         mockExperimental = { garminUpdate: true };
       });
 
@@ -482,32 +490,23 @@ describe('settings', () => {
         expect(screen.queryByTestId('settings-nav-data-sources')).toBeNull();
       });
 
+      const intervals = provider(FfiSourceKind.Intervals);
+      const health = provider(FfiSourceKind.HealthConnect);
+      const names = (...held: FfiProvider[]) => held.map((p) => p.labelKey).join(', ');
+      const keyOwed = provider(FfiSourceKind.Garmin, { state: FfiProviderState.KeyNeeded.new() });
       it.each([
-        ['connected', 'settings.authOAuth, garmin.title'],
-        ['keyNeeded', 'settings.authOAuth, garmin.title: garmin.keyNeeded'],
-        ['off', 'settings.authOAuth'],
-      ] as const)(
-        'names the connected accounts on the account card when Garmin is %s',
-        async (state, expected) => {
-          mockGarminState = state;
+        ['both connected', [intervals, health], names(intervals, health)],
+        ['a Garmin key owed', [intervals, keyOwed], `${keyOwed.labelKey}: garmin.keyNeeded`],
+      ])(
+        'names the connected accounts on the account card with %s',
+        async (_name, providers, expected) => {
+          mockAccount = accountScreen([FfiSourceKind.Garmin], providers);
           useAuthStore.setState({ authMethod: 'oauth' });
           const screen = await render(<SettingsScreen />);
           const texts = screen.getByTestId('settings-account-row').findAllByType(Text);
           expect(texts.map((n) => n.props.children)).toContain(expected);
         }
       );
-
-      it('names only the sign-in while the Garmin experimental switch is off', async () => {
-        mockGarminState = 'connected';
-        mockExperimental = {};
-        useAuthStore.setState({ authMethod: 'oauth' });
-        const screen = await render(<SettingsScreen />);
-        const texts = screen.getByTestId('settings-account-row').findAllByType(Text);
-        expect(texts.map((n) => n.props.children)).toContain('settings.authOAuth');
-        expect(texts.map((n) => n.props.children)).not.toContain(
-          'settings.authOAuth, garmin.title'
-        );
-      });
 
       it('puts the background jobs entry in the title bar, not in the list', async () => {
         const screen = await render(<SettingsScreen />);

@@ -344,10 +344,10 @@ pub(crate) fn resolve_all(conn: &Connection) -> SqlResult<Vec<String>> {
 
 fn upstream_source(word: &str) -> Option<Source> {
     [
-        Source::Garmin,
-        Source::HealthConnect,
-        Source::AppleHealth,
-        Source::Files,
+        Source::GARMIN,
+        Source::HEALTH_CONNECT,
+        Source::APPLE_HEALTH,
+        Source::FILES,
     ]
     .into_iter()
     .find(|source| source.as_str() == word)
@@ -365,7 +365,7 @@ fn day_sources(conn: &Connection, date: &str) -> SqlResult<DaySources> {
         )?
         .query_row([date], |r| {
             Ok(SourceDay {
-                source: Source::Intervals,
+                source: Source::INTERVALS,
                 ctl: r.get(0)?,
                 atl: r.get(1)?,
                 ramp_rate: r.get(2)?,

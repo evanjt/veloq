@@ -607,6 +607,12 @@ function lastOptions(): Record<string, unknown> {
   return mockStackScreen.mock.calls[mockStackScreen.mock.calls.length - 1][0];
 }
 
+/** What the navigator holds: each screen's options merge over the ones set before it. */
+function mergedOptions(): Record<string, unknown> {
+  expect(mockStackScreen).toHaveBeenCalled();
+  return Object.assign({}, ...mockStackScreen.mock.calls.map(([options]) => options));
+}
+
 const BACK_GLYPHS = ['arrow-left', 'chevron-left', 'arrow-back'];
 
 function drawsNoBackGlyph() {
@@ -1464,7 +1470,15 @@ vaultDescribe('recordingEntryHeader', () => {
     await renderScreen();
 
     if (testID) expect(screen.getByTestId(testID)).toBeTruthy();
-    expect(lastOptions()).toMatchObject({ headerShown: true, title });
+    const header = mergedOptions() as {
+      headerShown?: boolean;
+      title?: string;
+      headerTitle?: string;
+      headerRight?: () => unknown;
+    };
+    expect(header.headerShown).toBe(true);
+    expect(header.headerTitle ?? header.title).toBe(title);
+    expect(header.headerRight?.() ?? null).toBeNull();
     drawsNoBackGlyph();
   });
 

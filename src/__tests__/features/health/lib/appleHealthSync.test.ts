@@ -8,6 +8,7 @@
  * only after its page is stored, and a page that fails to store leaves the
  * anchor at the last good page.
  */
+import { FfiSourceKind } from 'veloqrs';
 import {
   APPLE_HEALTH_PAGE_SIZE,
   APPLE_HEALTH_SOURCE,
@@ -26,14 +27,14 @@ function page(extra: Partial<AppleNativePage> = {}): AppleNativePage {
 
 function fixture(pages: AppleNativePage[], anchor: string | null = null) {
   const log: string[] = [];
-  const stored: { source: string; text: string }[] = [];
-  const removed: { source: string; id: string }[] = [];
+  const stored: { source: FfiSourceKind; text: string }[] = [];
+  const removed: { source: FfiSourceKind; id: string }[] = [];
   const engine = {
-    storeHealthSession: jest.fn(async (source: string, text: string) => {
+    storeHealthSession: jest.fn(async (source: FfiSourceKind, text: string) => {
       log.push('store');
       stored.push({ source, text });
     }),
-    removeHealthSession: jest.fn(async (source: string, id: string) => {
+    removeHealthSession: jest.fn(async (source: FfiSourceKind, id: string) => {
       log.push('remove');
       removed.push({ source, id });
     }),
@@ -105,7 +106,7 @@ describe('syncAppleHealth', () => {
       page({ sessions: [session('a')], anchor: 'a1', more: true }),
       page({ sessions: [session('b')], anchor: 'a2' }),
     ]);
-    f.engine.storeHealthSession.mockImplementation(async (_s: string, text: string) => {
+    f.engine.storeHealthSession.mockImplementation(async (_s: FfiSourceKind, text: string) => {
       if (JSON.parse(text).recordId === 'b') throw new Error('disk full');
     });
     await expect(syncAppleHealth(f.platform, f.engine, f.store)).rejects.toThrow('disk full');

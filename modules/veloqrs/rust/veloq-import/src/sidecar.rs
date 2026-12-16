@@ -263,7 +263,7 @@ fn names_a_ride_file(cell: &str) -> bool {
 
 /// The rows of a CSV text: fields split on commas, quoted fields holding
 /// commas, doubled quotes and line breaks, rows ending at a line break.
-fn csv_rows(text: &str) -> Vec<Vec<String>> {
+pub fn csv_rows(text: &str) -> Vec<Vec<String>> {
     let mut rows = Vec::new();
     let mut row = Vec::new();
     let mut field = String::new();

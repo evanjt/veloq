@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
+import { FfiAvailability, settings } from 'veloqrs';
 import { act, render, screen, waitFor } from '@testing-library/react-native';
 import { PendingUploadsCard } from '@/features/recording/components/PendingUploadsCard';
 import { StreamConsentCard } from '@/features/settings/components/StreamConsentCard';
@@ -7,6 +8,7 @@ import { getUnuploadedCount } from '@/features/recording/lib/storage/recordingLi
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { InlineNotice } from '@/shared/ui/InlineNotice';
 import { openLaunchSession } from '../__shared__/launchSession';
+import { libraryState } from '../__shared__/libraryState';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
 jest.mock('react-i18next', () =>
@@ -176,6 +178,19 @@ describe('pendingUploadsCard', () => {
     await waitFor(() => expect(mockCount).toHaveBeenCalled());
     await act(async () => {});
     expect(screen.queryByTestId('pending-uploads-card')).toBeNull();
+  });
+
+  it('shows in a files session whose library writes back', async () => {
+    useAuthStore.setState({ authMethod: 'files' });
+    const read = settings.getLibraryState as jest.Mock;
+    read.mockReturnValue(libraryState(FfiAvailability.Supplied));
+    try {
+      mockCount.mockResolvedValue(2);
+      await render(<PendingUploadsCard />);
+      expect(await screen.findByText('2 not uploaded')).toBeTruthy();
+    } finally {
+      read.mockReturnValue(undefined);
+    }
   });
 
   it('shows the same count in an intervals.icu session', async () => {

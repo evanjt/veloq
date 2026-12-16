@@ -19,7 +19,6 @@ use crate::net::garmin::ingest::FileRide;
 use crate::persistence::import_runs::{self, Class, ClassCounts, FileFacts, Origin, ScannedEntry};
 use crate::persistence::origin::{file_digest, file_source_key_of_digest};
 use crate::persistence::ride_door::{self, Arrival, Placed};
-use crate::persistence::ride_sources;
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashSet;
 use std::ops::ControlFlow;
@@ -199,7 +198,7 @@ fn classify(idx: u64, entry: Entry, digests: &mut HashSet<String>) -> ScannedEnt
     };
     let matched = crate::error::with_reader(|conn| -> rusqlite::Result<_> {
         let arrival = Arrival {
-            kind: ride_sources::FILE,
+            kind: crate::persistence::SourceKind::Files,
             upstream_ref: &digest,
             declared: &[],
             identity: Some(&identity),
@@ -278,7 +277,7 @@ fn known(conn: &Connection, digest: &str) -> rusqlite::Result<Option<Known>> {
         let row: Option<String> = conn
             .query_row(
                 "SELECT activity_id FROM ride_sources WHERE kind = ?1 AND upstream_ref = ?2",
-                [crate::persistence::ride_sources::FILE, digest],
+                rusqlite::params![crate::persistence::SourceKind::Files, digest],
                 |row| row.get(0),
             )
             .optional()?;

@@ -11,6 +11,7 @@
 
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
+import { flatten } from './lib/localeBundles.mjs';
 
 const root = guardRoot(import.meta.url);
 
@@ -68,15 +69,6 @@ const ACRONYMS = new Map([
   ['KBS', "the profile's prefix for kettlebell exercises"],
   ['YYYY', 'the year in a date pattern, written as ISO 8601 writes it'],
 ]);
-
-function flatten(value, prefix = '', out = new Map()) {
-  for (const [key, child] of Object.entries(value)) {
-    const path = prefix ? `${prefix}.${key}` : key;
-    if (child && typeof child === 'object' && !Array.isArray(child)) flatten(child, path, out);
-    else out.set(path, child);
-  }
-  return out;
-}
 
 /** Whether `value` is written entirely in capitals, beyond the acronyms it may carry. */
 export function storedInCapitals(value) {

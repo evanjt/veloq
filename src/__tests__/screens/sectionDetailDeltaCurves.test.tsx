@@ -189,8 +189,12 @@ const mockEngine = {
   getExcludedActivityIds: jest.fn(() => []),
 };
 
+// The screen keeps a read under the engine handle that answered it, so each test opens its own
+// handle and never meets a layout an earlier test read.
+let mockEngineHandle: typeof mockEngine = mockEngine;
+
 jest.mock('@/shared/native/engine', () => ({
-  getEngine: () => mockEngine,
+  getEngine: () => mockEngineHandle,
   isEngineReady: () => true,
 }));
 
@@ -209,6 +213,7 @@ async function openSection() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockEngineHandle = { ...mockEngine };
   mockCurves = undefined;
   mockCurvesPending = true;
   mockPerformanceExtras = {};

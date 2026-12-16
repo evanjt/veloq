@@ -209,7 +209,9 @@ mod tests {
                 )
                 .unwrap();
             let sets = demo_sets(&id).unwrap_or_else(|| panic!("the corpus holds {id}"));
-            engine.settle_exercise_sets(&id, &sets).unwrap();
+            engine
+                .settle_exercise_sets(&id, &sets, crate::persistence::Origin::INTERVALS)
+                .unwrap();
         }
     }
 

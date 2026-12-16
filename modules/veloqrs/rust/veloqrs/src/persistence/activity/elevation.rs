@@ -32,7 +32,9 @@ pub const ELEVATION_STATE_WITHHELD: u8 = 4;
 /// carry no elevation at all.
 pub const ELEVATION_SOURCE_UNKNOWN: u8 = 0;
 
-/// `elevation_source` 1: upstream's corrected series, `fixed_altitude`.
+/// `elevation_source` 1: upstream's corrected series, `fixed_altitude`, as an
+/// earlier build stored it. Nothing stores one now: such a track is owed the
+/// elevation its device recorded, and offers none until that has settled.
 pub const ELEVATION_SOURCE_CORRECTED: u8 = 1;
 
 /// `elevation_source` 2: the series the device recorded, `altitude`.
@@ -60,14 +62,54 @@ fn carries_series(points: &[GpsPoint], elevations: &[f64]) -> bool {
             })
 }
 
+/// Whether a stored track still carries the corrected series an earlier build
+/// put on it, so its elevation is not one the activity can be read as having.
+/// False when no track is stored.
+pub(crate) fn elevation_is_owed(conn: &rusqlite::Connection, id: &str) -> SqlResult<bool> {
+    conn.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM gps_tracks
+                         WHERE activity_id = ?1 AND elevation_source = ?2)",
+    )?
+    .query_row(params![id, i64::from(ELEVATION_SOURCE_CORRECTED)], |row| {
+        row.get(0)
+    })
+}
+
+/// The same points with no elevation on any of them.
+pub(crate) fn without_elevation(mut points: Vec<GpsPoint>) -> Vec<GpsPoint> {
+    for point in &mut points {
+        point.elevation = None;
+    }
+    points
+}
+
+/// `points` with `elevations` on them, one each, and no coordinate moved. A
+/// sample that is not finite leaves its point without an elevation.
+fn with_elevations(points: &[GpsPoint], elevations: &[f64]) -> Vec<GpsPoint> {
+    points
+        .iter()
+        .zip(elevations)
+        .map(|(p, ele)| {
+            if ele.is_finite() {
+                GpsPoint::with_elevation(p.latitude, p.longitude, *ele)
+            } else {
+                GpsPoint::new(p.latitude, p.longitude)
+            }
+        })
+        .collect()
+}
+
 /// What [`PersistentEngine::settle_elevation_source`] did with one track.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceSettled {
-    /// The points carry the series, and it is recorded.
+    /// The points already carry the recorded series, and it is named.
     Recorded,
-    /// The points carry something else, so the track is owed elevation again.
-    HandedBack,
-    /// No fetched track of unknown series is stored under the id any more.
+    /// The points carried another series and now carry the recorded one.
+    Restated,
+    /// The recorded series covers another number of samples than the track, so
+    /// it cannot be placed and nothing was written.
+    Misfit,
+    /// No fetched track of an unsettled series is stored under the id.
     Missing,
 }
 
@@ -76,26 +118,18 @@ pub enum SourceSettled {
 pub(crate) struct FileSeries<'a> {
     pub streams: &'a [crate::net::types::StreamDto],
     pub clock: &'a [u32],
+    /// The source the file came from, which gives the track and the series.
+    pub origin: Origin,
 }
 
 /// The series a set of points was built from, as the writer that built them
 /// knows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ElevationSeries {
-    Corrected,
+    /// What the activity's own device recorded, as upstream holds it.
     Device,
+    /// Altitude recorded on the phone by this app.
     Recorded,
-}
-
-impl ElevationSeries {
-    /// The upstream series `parse_streams` chose, from its `altitude_is_fixed`.
-    pub fn upstream(altitude_is_fixed: bool) -> Self {
-        if altitude_is_fixed {
-            Self::Corrected
-        } else {
-            Self::Device
-        }
-    }
 }
 
 /// The `elevation_source` a stored track records. It follows the points the
@@ -106,7 +140,6 @@ pub fn elevation_source_of(points: &[GpsPoint], series: ElevationSeries) -> u8 {
         return ELEVATION_SOURCE_UNKNOWN;
     }
     match series {
-        ElevationSeries::Corrected => ELEVATION_SOURCE_CORRECTED,
         ElevationSeries::Device => ELEVATION_SOURCE_DEVICE,
         ElevationSeries::Recorded => ELEVATION_SOURCE_RECORDED,
     }
@@ -183,6 +216,36 @@ fn write_spliced_track(
             i64::from(source),
             id
         ],
+    )?;
+    Ok(())
+}
+
+/// The tracks that carry the corrected series and hold the recorded one as a
+/// series of the same length. A `time` row marks series kept in the server's
+/// own index, which do not address the track.
+pub(crate) const HELD_ELEVATION_SQL: &str = "SELECT g.activity_id
+       FROM gps_tracks g
+       JOIN activity_streams s
+         ON s.activity_id = g.activity_id AND s.kind = 'altitude'
+        AND s.sample_count = g.point_count
+       LEFT JOIN activities a ON a.id = g.activity_id
+      WHERE g.elevation_state = ?1 AND g.elevation_source = ?2
+        AND NOT EXISTS (SELECT 1 FROM activity_streams t
+                         WHERE t.activity_id = g.activity_id AND t.kind = 'time')
+      ORDER BY a.start_date IS NULL, a.start_date DESC, g.activity_id";
+
+/// Let the held `altitude` row of a settled track go, since the track carries
+/// it now. An activity's only row stays, because it is what marks the activity
+/// as stocked.
+fn drop_series_the_track_holds(conn: &rusqlite::Connection, id: &str) -> SqlResult<()> {
+    conn.execute(
+        "DELETE FROM activity_streams
+         WHERE activity_id = ?1 AND kind = 'altitude'
+           AND EXISTS (SELECT 1 FROM activity_streams
+                        WHERE activity_id = ?1 AND kind NOT IN ('altitude', 'time'))
+           AND NOT EXISTS (SELECT 1 FROM activity_streams
+                            WHERE activity_id = ?1 AND kind = 'time')",
+        params![id],
     )?;
     Ok(())
 }
@@ -264,18 +327,7 @@ impl PersistentEngine {
             return None;
         }
 
-        let spliced: Vec<GpsPoint> = points
-            .iter()
-            .zip(elevations)
-            .map(|(p, ele)| {
-                if ele.is_finite() {
-                    GpsPoint::with_elevation(p.latitude, p.longitude, *ele)
-                } else {
-                    GpsPoint::new(p.latitude, p.longitude)
-                }
-            })
-            .collect();
-
+        let spliced = with_elevations(&points, elevations);
         let source = elevation_source_of(&spliced, series);
         Some((spliced, source))
     }
@@ -361,55 +413,182 @@ impl PersistentEngine {
         Ok(())
     }
 
-    /// Settle which series a fetched track carries, given the series upstream
-    /// answers with now.
+    /// Put the elevation the device recorded on a fetched track whose points
+    /// carry the corrected series, or a series nothing names.
     ///
-    /// A track stored before the column existed holds elevation from one of
-    /// the two upstream series and nothing says which. When its points carry
-    /// `elevations` sample for sample, that series is the one, and it is
-    /// recorded without a byte of the points moving. When they do not, the
-    /// track is handed back to the elevation queue, whose splice replaces the
-    /// elevation with the series a fresh ingest would choose and records it.
-    /// Only a row still fetched and still unknown is touched, so an answer that
-    /// crossed with a re-ingest changes nothing.
+    /// Points that carry `recorded` sample for sample keep every byte and gain
+    /// the name. Points that carry something else take `recorded` in place, so
+    /// no coordinate moves and the track leaves no pool and enters no queue:
+    /// going through the elevation queue would hold detection and end in a cold
+    /// re-cut. The climb rows and the lines cut from the track follow in the
+    /// same transaction. A corrected series that is replaced is kept as the
+    /// activity's other form, where the activity holds its series already.
+    ///
+    /// Only a row still fetched and still unsettled is touched, so an answer
+    /// that crossed with a re-ingest, and a second settle, change nothing.
     pub fn settle_elevation_source(
-        &self,
+        &mut self,
         id: &str,
-        elevations: &[f64],
-        series: ElevationSeries,
+        recorded: &[f64],
     ) -> SqlResult<SourceSettled> {
-        let Some(points) = self.load_gps_track_from_db(id) else {
+        let Some((points, source)) = self.unsettled_track(id)? else {
             return Ok(SourceSettled::Missing);
         };
-        let fetched = i64::from(ELEVATION_STATE_FETCHED);
-        let unknown = i64::from(ELEVATION_SOURCE_UNKNOWN);
-        if carries_series(&points, elevations) {
-            let source = i64::from(elevation_source_of(&points, series));
-            let changed = self.db.execute(
-                "UPDATE gps_tracks SET elevation_source = ?1 \
-                 WHERE activity_id = ?2 AND elevation_state = ?3 AND elevation_source = ?4",
-                params![source, id, fetched, unknown],
-            )?;
-            return Ok(if changed > 0 {
-                SourceSettled::Recorded
-            } else {
-                SourceSettled::Missing
-            });
+        if points.len() != recorded.len() {
+            return Ok(SourceSettled::Misfit);
         }
-        let changed = self.db.execute(
-            "UPDATE gps_tracks SET elevation_state = ?1, elevation_attempts = 0 \
-             WHERE activity_id = ?2 AND elevation_state = ?3 AND elevation_source = ?4",
-            params![i64::from(ELEVATION_STATE_UNKNOWN), id, fetched, unknown],
-        )?;
-        Ok(if changed > 0 {
-            SourceSettled::HandedBack
+        let carried = carries_series(&points, recorded);
+        let settled = if carried {
+            points.clone()
         } else {
-            SourceSettled::Missing
+            with_elevations(&points, recorded)
+        };
+        let named = elevation_source_of(&settled, ElevationSeries::Device);
+        let restated = super::super::climb_bests::in_connection_write_txn(&self.db, |conn| {
+            if carried {
+                conn.execute(
+                    "UPDATE gps_tracks SET elevation_source = ?1, elevation_attempts = 0 \
+                     WHERE activity_id = ?2",
+                    params![i64::from(named), id],
+                )?;
+            } else {
+                write_spliced_track(conn, id, &settled, named)?;
+                if source == ELEVATION_SOURCE_CORRECTED {
+                    self.keep_corrected_series(id, &points)?;
+                }
+            }
+            drop_series_the_track_holds(conn, id)?;
+            super::super::climb_bests::refresh(conn, id)?;
+            super::super::sections::line_elevation::restate_lines(conn, id, &settled)
+        })?;
+        self.adopt_restated_lines(restated);
+        Ok(if carried {
+            SourceSettled::Recorded
+        } else {
+            SourceSettled::Restated
         })
     }
 
+    /// Settle a track that carries the corrected series as having no elevation,
+    /// since upstream answered and holds none its device recorded. Returns
+    /// false, having written nothing, for any other track.
+    ///
+    /// The points keep their coordinates, and the corrected series is kept as
+    /// the activity's other form on the same terms as a replaced one.
+    pub fn settle_without_elevation(&mut self, id: &str) -> SqlResult<bool> {
+        let Some((points, ELEVATION_SOURCE_CORRECTED)) = self.unsettled_track(id)? else {
+            return Ok(false);
+        };
+        let flat = without_elevation(points.clone());
+        let restated = super::super::climb_bests::in_connection_write_txn(&self.db, |conn| {
+            write_spliced_track(conn, id, &flat, ELEVATION_SOURCE_UNKNOWN)?;
+            self.record_elevation_state(&[(id.to_string(), ELEVATION_STATE_UNAVAILABLE)])?;
+            self.keep_corrected_series(id, &points)?;
+            super::super::climb_bests::refresh(conn, id)?;
+            super::super::sections::line_elevation::restate_lines(conn, id, &flat)
+        })?;
+        self.adopt_restated_lines(restated);
+        Ok(true)
+    }
+
+    /// Send a track whose elevation could not be placed back to the elevation
+    /// queue, which fetches a re-processed activity whole. The points and the
+    /// series they carry stay as they are until then.
+    pub fn hand_back_elevation(&self, id: &str) -> SqlResult<bool> {
+        let changed = self.db.execute(
+            "UPDATE gps_tracks SET elevation_state = ?1, elevation_attempts = 0 \
+             WHERE activity_id = ?2 AND elevation_state = ?3 AND elevation_source IN (?4, ?5)",
+            params![
+                i64::from(ELEVATION_STATE_UNKNOWN),
+                id,
+                i64::from(ELEVATION_STATE_FETCHED),
+                i64::from(ELEVATION_SOURCE_UNKNOWN),
+                i64::from(ELEVATION_SOURCE_CORRECTED),
+            ],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Every track that carries the corrected series beside a held copy of what
+    /// the device recorded, in its own index, newest first. These settle with
+    /// no request.
+    pub fn tracks_holding_recorded_elevation(&self) -> SqlResult<Vec<String>> {
+        self.db
+            .prepare(HELD_ELEVATION_SQL)?
+            .query_map(
+                params![
+                    i64::from(ELEVATION_STATE_FETCHED),
+                    i64::from(ELEVATION_SOURCE_CORRECTED)
+                ],
+                |row| row.get(0),
+            )?
+            .collect()
+    }
+
+    /// Settle one of [`Self::tracks_holding_recorded_elevation`] from its held
+    /// series. A held series that does not decode settles nothing, so the track
+    /// stays owed and is asked for.
+    pub fn settle_held_elevation(&mut self, id: &str) -> SqlResult<SourceSettled> {
+        let held = crate::persistence::streams::pooled::activity_series(&self.db, id, "altitude");
+        match held {
+            Some(series) if series.iter().flatten().any(|v| v.is_finite()) => {
+                let recorded: Vec<f64> = series.iter().map(|v| v.unwrap_or(f64::NAN)).collect();
+                self.settle_elevation_source(id, &recorded)
+            }
+            _ => Ok(SourceSettled::Missing),
+        }
+    }
+
+    /// A fetched track whose elevation has not settled, with the source its row
+    /// names.
+    fn unsettled_track(&self, id: &str) -> SqlResult<Option<(Vec<GpsPoint>, u8)>> {
+        use rusqlite::OptionalExtension;
+        let source = self
+            .db
+            .prepare_cached(
+                "SELECT elevation_source FROM gps_tracks
+                 WHERE activity_id = ?1 AND elevation_state = ?2 AND elevation_source IN (?3, ?4)",
+            )?
+            .query_row(
+                params![
+                    id,
+                    i64::from(ELEVATION_STATE_FETCHED),
+                    i64::from(ELEVATION_SOURCE_UNKNOWN),
+                    i64::from(ELEVATION_SOURCE_CORRECTED),
+                ],
+                |row| row.get::<_, u8>(0),
+            )
+            .optional()?;
+        Ok(source.and_then(|source| Some((self.load_gps_track_from_db(id)?, source))))
+    }
+
+    /// Keep the corrected elevation of `points` as the activity's other form.
+    ///
+    /// Only where the activity holds series in its track's index already: any
+    /// row marks an activity as stocked, so a first row written here would stop
+    /// the download of the rest for good.
+    fn keep_corrected_series(&self, id: &str, points: &[GpsPoint]) -> SqlResult<()> {
+        let held = self.stored_stream_kinds(id)?;
+        if held.is_empty() || held.iter().any(|k| k == "time" || k == "fixed_altitude") {
+            return Ok(());
+        }
+        let corrected = crate::net::types::StreamDto {
+            kind: "fixed_altitude".to_string(),
+            data: points.iter().map(|p| p.elevation).collect(),
+            data2: None,
+            lists: None,
+        };
+        self.write_activity_streams(
+            id,
+            std::slice::from_ref(&corrected),
+            crate::persistence::streams::SeriesIndex::Track,
+            // The track gave it up, so the series stay known as they were.
+            None,
+        )
+    }
+
     /// One track's recorded altitude series, or `None` when no track is
-    /// stored. Test support: the readers of the series read the column.
+    /// stored.
     #[doc(hidden)]
     pub fn elevation_source_of_track(&self, id: &str) -> Option<u8> {
         self.db

@@ -232,7 +232,7 @@ describe('settingsStorage', () => {
           throw new Error('database is locked');
         });
 
-        await expect(setSetting('theme', 'dark')).resolves.toBeUndefined();
+        await expect(setSetting('theme', 'dark')).resolves.toBe(false);
       });
 
       it('are all on disk once the flush is awaited', async () => {
@@ -498,6 +498,40 @@ describe('settingsStorageColdStart', () => {
       const storage = loadStorage();
 
       await expect(storage.getSetting('theme')).resolves.toBe('dark');
+    });
+
+    it('says when the library refused a write', async () => {
+      mockEngineSettingsStorageColdStart = {
+        getSetting: () => undefined,
+        setSettings: () => {
+          throw new Error('database is locked');
+        },
+      };
+      const storage = loadStorage();
+
+      const written = storage.setSetting('theme', 'dark');
+      await expect(storage.flushSettingWrites()).resolves.toBe(false);
+      await expect(written).resolves.toBe(false);
+    });
+
+    it('tells the screen once and leaves the mirror as it was', async () => {
+      mockEngineSettingsStorageColdStart = {
+        getSetting: () => undefined,
+        setSettings: () => {
+          throw new Error('database is locked');
+        },
+      };
+      const storage = loadStorage();
+      const refused = jest.fn();
+      storage.onSettingRefused(refused);
+
+      await Promise.all([
+        storage.setSetting('theme', 'dark'),
+        storage.setSetting('units', 'metric'),
+      ]);
+
+      expect(refused).toHaveBeenCalledTimes(1);
+      expect(mockSetItem).not.toHaveBeenCalled();
     });
 
     it('keeps a write in AsyncStorage when setSettings returns 0', async () => {

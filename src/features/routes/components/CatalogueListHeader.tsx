@@ -19,7 +19,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
-import { openHistoryRange } from '@/shared/app/historyRange';
+import { openHistoryRange, useHistoryRangeOffered } from '@/shared/app/historyRange';
 import { formatDateOrDash } from '@/shared/format/format';
 import {
   FitText,
@@ -144,6 +144,7 @@ export function CatalogueListHeader<S extends string>({
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
   const ids = TEST_IDS[kind];
+  const rangeOffered = useHistoryRangeOffered();
   // Chosen by text size alone, so data never changes the number of lines.
   const stacked = useWindowDimensions().fontScale > DENSE_TEXT_SCALE;
   const [searchOpen, setSearchOpen] = useState(false);
@@ -187,7 +188,7 @@ export function CatalogueListHeader<S extends string>({
       <View style={stacked ? styles.rowStacked : styles.row} testID={ids.controlsTestID}>
         {spanText === null ? (
           countText
-        ) : (
+        ) : rangeOffered ? (
           // press-area: the count and its date range, which open the range sheet
           <PressTarget
             testID={ids.spanTestID}
@@ -203,6 +204,13 @@ export function CatalogueListHeader<S extends string>({
             </View>
             <Icon name="calendar-expand-horizontal" size={iconSize.sm} color={palette.actionLink} />
           </PressTarget>
+        ) : (
+          <View testID={ids.spanTestID} style={styles.countCell}>
+            <View style={styles.countColumn}>
+              {countText}
+              <FitText style={textStyle('caption', 'secondary', isDark)}>{spanText}</FitText>
+            </View>
+          </View>
         )}
         <View style={stacked ? styles.menusStacked : styles.menus}>
           {offersSport ? (

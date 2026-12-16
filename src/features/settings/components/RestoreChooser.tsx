@@ -22,12 +22,8 @@ import {
 } from '../lib/autobackup/backends/googleDriveBackend';
 import { icloudBackend, isIcloudSupported } from '../lib/autobackup/backends/icloudBackend';
 import { describeBackupFailure } from '../lib/backup/backupFailure';
-import { restoreBackendEntry, type RestoredPackOffer } from '../lib/backup/restoreBackendEntry';
-import type { PackRestoreProgress } from '../lib/backup/packRestore';
-import { acceptPackOffer, type PackOfferEngine } from '../lib/backup/restorePackOffer';
-import { resumeOwedPacksOnDevice } from '../lib/backup/owedPackResume';
-import { getEngine } from '@/shared/native/engine';
-import { PackRestoreCard } from './PackRestoreCard';
+import { restoreBackendEntry } from '../lib/backup/restoreBackendEntry';
+import { useRestoredPacks } from '../hooks/useRestoredPacks';
 import { BackupEntryRow } from './BackupEntryRow';
 import { WebdavConfigForm, type WebdavConfigFormHandle } from './WebdavConfigForm';
 import { inform } from '@/shared/ui/dialog';
@@ -43,6 +39,7 @@ interface RestoreChooserProps {
 export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps) {
   const { t } = useTranslation();
   const { importDatabaseBackup, importing } = useImportDatabaseBackup();
+  const { packCard, onPackOffer } = useRestoredPacks();
   const [showWebdav, setShowWebdav] = useState(false);
   const [entries, setEntries] = useState<BackupEntry[] | null>(null);
   const [listing, setListing] = useState(false);
@@ -52,40 +49,8 @@ export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps
   const [icloudEntries, setIcloudEntries] = useState<BackupEntry[] | null>(null);
   const [icloudListing, setIcloudListing] = useState(false);
   const [restoring, setRestoring] = useState<string | null>(null);
-  const [packOffer, setPackOffer] = useState<RestoredPackOffer | null>(null);
   const running = useRef(false);
   const webdavForm = useRef<WebdavConfigFormHandle>(null);
-
-  useEffect(() => {
-    // An offer or run a carrier could not answer earlier, picked up now that it may.
-    resumeOwedPacksOnDevice()
-      .then((resumed) => {
-        if (resumed?.kind === 'offer') {
-          setPackOffer({
-            carrier: resumed.carrier as RestoredPackOffer['carrier'],
-            entryId: resumed.entryId,
-            pending: resumed.pending,
-          });
-        }
-      })
-      .catch(() => {});
-  }, []);
-
-  const acceptPacks = useCallback(
-    (onProgress: (progress: PackRestoreProgress) => void) => {
-      const offer = packOffer;
-      const engine = getEngine();
-      if (!offer || !engine) throw new Error('no offer');
-      return acceptPackOffer({
-        engine: engine as unknown as PackOfferEngine,
-        carrier: offer.carrier,
-        entryId: offer.entryId,
-        pending: offer.pending,
-        onProgress,
-      });
-    },
-    [packOffer]
-  );
 
   const busy = importing || restoring !== null;
   useEffect(() => {
@@ -170,7 +135,7 @@ export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps
       running.current = true;
       setRestoring(entry.id);
       try {
-        const outcome = await restoreBackendEntry(backend, entry, t, setPackOffer);
+        const outcome = await restoreBackendEntry(backend, entry, t, onPackOffer);
         if (outcome !== 'declined') {
           showRestoreNotice(outcome, t);
           onRestored?.();
@@ -186,18 +151,12 @@ export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps
         setRestoring(null);
       }
     },
-    [t, onRestored]
+    [t, onRestored, onPackOffer]
   );
 
   return (
     <View testID="restore-chooser" style={styles.chooser}>
-      {packOffer ? (
-        <PackRestoreCard
-          pending={packOffer.pending}
-          onAccept={acceptPacks}
-          onDismiss={() => setPackOffer(null)}
-        />
-      ) : null}
+      {packCard}
       <Button
         testID="restore-chooser-file"
         label={importing ? t('backup.importing') : t('backup.restoreFromFile')}

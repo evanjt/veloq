@@ -10,6 +10,7 @@ export { setBackfillCapLifted } from './lib/backfillCap';
 export { useNotificationPreferences } from './stores/NotificationPreferencesStore';
 export { LibraryRebuiltNotice } from './components/LibraryRebuiltNotice';
 export { RestoreOfferCard } from './components/RestoreOfferCard';
+export { RestoredPacksCard } from './hooks/useRestoredPacks';
 export type { RecoveryKeySheetInput } from './lib/backup/recoveryKeySheet';
 export { RecoveryKeyScreen } from './components/RecoveryKeyScreen';
 export { WhatsNewCard } from './components/WhatsNewCard';
@@ -89,6 +90,8 @@ export {
   DataCacheSection,
   AccountConnectionsSection,
   SourcesList,
+  SourceDetail,
+  AddSourceSheet,
   WellnessConnectorOrder,
   DisplaySettings,
   PurposeChooser,
@@ -120,12 +123,8 @@ export {
   dismissLinkWakeNotifications,
 } from './lib/notifications/notificationService';
 export { GarminConnector } from './components/GarminConnector';
-export {
-  GARMIN_KEY_PAGE,
-  restoreGarminKey,
-  type GarminConnectorState,
-} from './lib/garmin/garminConnector';
-export { useGarminConnectorState } from './hooks/useGarminConnectorState';
+export { GARMIN_KEY_PAGE, restoreGarminKey } from './lib/garmin/garminConnector';
+export { useAccountScreen } from './hooks/useAccountScreen';
 export { LinkedDevices } from './components/LinkedDevices';
 export { LinkedDeviceScreen } from './components/LinkedDeviceScreen';
 export { RemoteLinkBanner } from './components/RemoteLinkBanner';

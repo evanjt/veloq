@@ -7,6 +7,7 @@
 use rusqlite::Result as SqlResult;
 
 use super::PersistentEngine;
+use super::library::sources::FfiSourceKind;
 
 /// The smallest HRV move called a trend, as a fraction of the earlier mean.
 /// It is only the floor: the move also has to clear the spread of the
@@ -233,7 +234,7 @@ impl PersistentEngine {
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         super::wellness_store::write_upstream_days(
             &tx,
-            crate::persistence::wellness_resolve::Source::Garmin,
+            crate::persistence::wellness_resolve::Source::GARMIN,
             &upstream,
         )?;
         tx.commit()?;
@@ -247,8 +248,20 @@ impl PersistentEngine {
     /// the platform's where that source comes first.
     pub fn upsert_health_platform_wellness(
         &mut self,
+        kind: FfiSourceKind,
         days: &[HealthPlatformDay],
     ) -> SqlResult<Vec<String>> {
+        use crate::persistence::wellness_resolve::Source;
+        let source = match kind {
+            FfiSourceKind::HealthConnect => Source::HEALTH_CONNECT,
+            FfiSourceKind::AppleHealth => Source::APPLE_HEALTH,
+            other => {
+                return Err(rusqlite::Error::InvalidParameterName(format!(
+                    "{} is no health platform",
+                    other.as_str()
+                )));
+            }
+        };
         if days.is_empty() {
             return Ok(Vec::new());
         }
@@ -265,11 +278,7 @@ impl PersistentEngine {
             })
             .collect();
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
-        let changed = super::wellness_store::write_upstream_days(
-            &tx,
-            crate::persistence::wellness_resolve::Source::AppleHealth,
-            &upstream,
-        )?;
+        let changed = super::wellness_store::write_upstream_days(&tx, source, &upstream)?;
         tx.commit()?;
         Ok(changed)
     }

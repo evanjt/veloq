@@ -6,12 +6,12 @@ use super::pooled;
 /// read is paid per section, so the walk is capped there.
 pub(super) const EXAMPLE_SCAN_LIMIT: usize = 20;
 
-/// The first busy section where the experimental wellness correlation shows
-/// something. The page links to it and says so when there is none.
+/// The first busy section where each experimental feature shows something. The
+/// page links to it and says so when there is none.
 ///
-/// The full read stays the judge of whether a section shows the correlation.
-/// The walk reads only the sections a cheap query says can pass for it, so a
-/// library with no wellness rows reads nothing.
+/// The full read stays the judge of whether a section shows a feature. Each
+/// walk reads only the sections a cheap query says can pass for it, so a
+/// library with no wellness rows, or no section run both ways, reads nothing.
 pub fn experimental_examples(conn: &rusqlite::Connection) -> crate::FfiExperimentalExamples {
     experimental_examples_with(conn, |section_id| {
         pooled::section_detail_performance(
@@ -38,6 +38,10 @@ pub(super) fn experimental_examples_with(
             break;
         }
     }
+    examples.grade_adjusted_section_id = grade_adjusted_candidates(conn)
+        .into_iter()
+        .map(|(_, section_id)| section_id)
+        .find(|section_id| read(section_id).grade_adjusted.is_some());
     examples
 }
 
@@ -80,6 +84,29 @@ pub(super) fn correlation_candidates(conn: &rusqlite::Connection) -> Vec<(i64, S
          JOIN activity_metrics am ON am.activity_id = sa.activity_id
          JOIN wellness w ON w.date = date(am.date, 'unixepoch')
          WHERE sa.excluded = 0",
+    )
+}
+
+/// The sections that can offer the grade-adjusted view: complete included runs
+/// in both directions, at least as many in all as its histogram needs. The
+/// judge still reads the line, and the sport the page opens on.
+pub(super) fn grade_adjusted_candidates(conn: &rusqlite::Connection) -> Vec<(i64, String)> {
+    example_candidates(
+        conn,
+        &format!(
+            "SELECT sa.section_id
+             FROM section_activities sa
+             JOIN sections s ON s.id = sa.section_id
+             JOIN activities a ON a.id = sa.activity_id
+             LEFT JOIN activity_metrics am ON am.activity_id = sa.activity_id
+             WHERE sa.excluded = 0 AND {} IN ({}){}
+             GROUP BY sa.section_id
+             HAVING COUNT(*) >= {} AND COUNT(DISTINCT sa.direction = 'reverse') = 2",
+            crate::persistence::records::activity_sport_sql(),
+            crate::sport::sql_list(crate::sport::RUNNING),
+            crate::persistence::records::complete_traversal_clause("sa", "s"),
+            crate::persistence::sections::attempt_histogram::MIN_ATTEMPTS,
+        ),
     )
 }
 

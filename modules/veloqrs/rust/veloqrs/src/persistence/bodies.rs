@@ -15,6 +15,8 @@ use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 use super::PersistentEngine;
 use super::activities::detail_body_present;
 use super::fitness::derivations::pooled::SYNC_PACE_WINDOW_DAYS;
+use super::ride_parts::Part;
+use super::source_kind::Origin;
 use super::streams::{FROM_THE_TRACK, SeriesIndex, stocking_asks_for};
 
 pub(crate) mod pooled {
@@ -99,11 +101,11 @@ pub(crate) mod pooled {
             return None;
         }
         let items = if charts_the_track {
-            let points = crate::persistence::activities::pooled::gps_track(conn, activity_id)?;
+            let points = crate::persistence::activities::pooled::recorded_track(conn, activity_id)?;
             if points.is_empty() {
                 return None;
             }
-            let mut items = track_series(&points, &wanted, &stored);
+            let mut items = track_series(&points, &wanted);
             append_time_series(conn, activity_id, points.len(), &wanted, report, &mut items);
             append_stored_series(
                 activity_id,
@@ -164,7 +166,6 @@ pub(crate) mod pooled {
     fn track_series(
         points: &[crate::GpsPoint],
         wanted: &[&str],
-        stored: &[crate::net::types::StreamDto],
     ) -> Vec<crate::net::types::StreamDto> {
         let mut items = Vec::new();
         if wanted.contains(&"latlng") {
@@ -175,22 +176,10 @@ pub(crate) mod pooled {
                 lists: None,
             });
         }
-        // A stored `altitude` row exists only beside a corrected track, so the
-        // track's elevation is the corrected form and the row is the recorded
-        // one. A point does not record which form the ingest preferred, so
-        // without that row the profile is served as plain altitude.
-        let recorded_beside = stored.iter().any(|item| item.kind == "altitude");
-        let (track_kind, asked) = if recorded_beside {
-            ("fixed_altitude", wanted.contains(&"fixed_altitude"))
-        } else {
-            (
-                "altitude",
-                wanted.contains(&"altitude") || wanted.contains(&"fixed_altitude"),
-            )
-        };
+        let asked = wanted.contains(&"altitude") || wanted.contains(&"fixed_altitude");
         if asked && points.iter().any(|point| point.elevation.is_some()) {
             items.push(crate::net::types::StreamDto {
-                kind: track_kind.to_string(),
+                kind: "altitude".to_string(),
                 data: points.iter().map(|point| point.elevation).collect(),
                 data2: None,
                 lists: None,
@@ -242,7 +231,14 @@ pub(crate) mod pooled {
         items: &mut Vec<crate::net::types::StreamDto>,
     ) -> Option<()> {
         for kind in wanted {
-            if FROM_THE_TRACK.contains(kind) && *kind != "altitude" {
+            // The two altitudes are the track series the store may hold: the
+            // corrected one, and the recorded one of a track yet to take it.
+            // Each is served once, so a held copy of what the track answered
+            // is passed over.
+            let altitude = matches!(*kind, "altitude" | "fixed_altitude");
+            if FROM_THE_TRACK.contains(kind)
+                && (!altitude || items.iter().any(|item| &item.kind.as_str() == kind))
+            {
                 continue;
             }
             // Absent only when the caller judged it one upstream does not hold.
@@ -425,25 +421,28 @@ impl PersistentEngine {
         self.set_interval_bodies(&[(activity_id.to_owned(), raw.to_owned())])
     }
 
-    /// Store several activities' interval bodies in one transaction, each without the
-    /// null fields of its intervals and groups.
+    /// Store the interval bodies intervals.icu sent for several activities in one
+    /// transaction, each without the null fields of its intervals and groups.
     ///
     /// A ride whose interval body is the file's laps keeps them: what
     /// intervals.icu sends addresses other samples.
     pub fn set_interval_bodies(&mut self, rows: &[(String, String)]) -> SqlResult<()> {
-        self.write_interval_bodies(rows, true)
+        self.write_interval_bodies(rows, Some(Origin::INTERVALS))
     }
 
     /// Store a body the engine itself worked out from the stored one, so it
-    /// replaces the file's laps too.
+    /// replaces the file's laps too. The laps stay known as the source's that
+    /// gave them.
     pub(crate) fn rewrite_interval_body(&mut self, activity_id: &str, raw: &str) -> SqlResult<()> {
-        self.write_interval_bodies(&[(activity_id.to_owned(), raw.to_owned())], false)
+        self.write_interval_bodies(&[(activity_id.to_owned(), raw.to_owned())], None)
     }
 
+    /// `given_by` is the source that sent the bodies, which a file's laps
+    /// outlast. `None` is a body worked out from the stored one.
     fn write_interval_bodies(
         &mut self,
         rows: &[(String, String)],
-        keep_file_laps: bool,
+        given_by: Option<Origin>,
     ) -> SqlResult<()> {
         if rows.is_empty() {
             return Ok(());
@@ -465,11 +464,14 @@ impl PersistentEngine {
                 // The file's laps address the series the row holds.
                 let file_laps: bool =
                     transaction.query_row(&held, params![activity_id], |r| r.get(0))?;
-                if keep_file_laps && file_laps {
+                if given_by.is_some() && file_laps {
                     continue;
                 }
                 let raw = interval_body_to_store(raw);
                 upsert.execute(params![activity_id, raw.as_ref()])?;
+                if let Some(origin) = given_by {
+                    super::ride_parts::stamp_now(&transaction, activity_id, Part::Laps, origin)?;
+                }
             }
         }
         transaction.commit()?;
@@ -719,6 +721,8 @@ impl PersistentEngine {
                         SeriesIndex::Track,
                     )
                 } else if pooled::track_stored(&self.db, activity_id) {
+                    let mut parsed = parsed;
+                    crate::net::types::drop_the_altitude_the_track_holds(&mut parsed);
                     (parsed, SeriesIndex::Track)
                 } else if parsed.iter().any(|s| s.kind == "time") {
                     (
@@ -728,7 +732,12 @@ impl PersistentEngine {
                 } else {
                     (parsed, SeriesIndex::Samples)
                 };
-                self.write_activity_streams(activity_id, &to_store, index)?;
+                self.write_activity_streams(
+                    activity_id,
+                    &to_store,
+                    index,
+                    Some(Origin::INTERVALS),
+                )?;
             }
             Err(e) => log::warn!(
                 "veloqrs: [Streams] {} body for {} did not parse, caching it unstored: {}",
@@ -1515,7 +1524,9 @@ mod tests {
                 [],
             )
             .unwrap();
-        engine.store_gps_track("a1", &points).unwrap();
+        engine
+            .store_gps_track("a1", &points, Some(Origin::INTERVALS))
+            .unwrap();
         engine
             .store_activity_streams(
                 "a1",
@@ -1658,7 +1669,9 @@ mod tests {
                 [id],
             )
             .unwrap();
-        engine.store_gps_track(id, &points).unwrap();
+        engine
+            .store_gps_track(id, &points, Some(Origin::INTERVALS))
+            .unwrap();
     }
 
     #[test]
@@ -2121,7 +2134,7 @@ mod tests {
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_corrected_altitude_selection_is_served_as_plain_altitude() {
+    fn a_corrected_altitude_selection_with_none_stored_is_served_the_recorded_one() {
         let (_dir, mut engine) = engine();
         engine
             .add_activity("a1".to_string(), elevated_track(4), "cycling".to_string())
@@ -2132,16 +2145,16 @@ mod tests {
             .unwrap()
             .unwrap();
         let items = parse_body(&raw);
-        // The stored point cannot say which form its elevation came from, so
-        // the profile is served under the name that claims nothing.
+        // The track holds only what the device recorded, so that is what it
+        // serves, under its own name.
         assert!(series(&items, "fixed_altitude").is_none());
         assert_eq!(series(&items, "altitude").expect("altitude").data.len(), 4);
     }
 
     /// Scenario: a response carries a recorded altitude and a different
-    /// corrected one beside the coordinates; the track keeps the corrected one.
+    /// corrected one beside the coordinates; the track keeps the recorded one.
     ///
-    /// Expected behaviour: the recorded altitude is stored as a series of its
+    /// Expected behaviour: the corrected altitude is stored as a series of its
     /// own, and a selection naming both reads each back unaltered.
     #[test]
     fn both_altitude_forms_of_a_tracked_activity_read_back() {
@@ -2155,13 +2168,13 @@ mod tests {
             },
             crate::net::types::StreamDto {
                 kind: "fixed_altitude".to_string(),
-                data: (0..4).map(|i| Some(100.0 + i as f64)).collect(),
+                data: (0..4).map(|i| Some(93.5 + i as f64 * 2.0)).collect(),
                 data2: None,
                 lists: None,
             },
             crate::net::types::StreamDto {
                 kind: "altitude".to_string(),
-                data: (0..4).map(|i| Some(93.5 + i as f64 * 2.0)).collect(),
+                data: (0..4).map(|i| Some(100.0 + i as f64)).collect(),
                 data2: None,
                 lists: None,
             },
@@ -2181,13 +2194,13 @@ mod tests {
 
         assert_eq!(
             series(&items, "altitude").expect("recorded altitude").data,
-            vec![Some(93.5), Some(95.5), Some(97.5), Some(99.5)]
+            vec![Some(100.0), Some(101.0), Some(102.0), Some(103.0)]
         );
         assert_eq!(
             series(&items, "fixed_altitude")
                 .expect("corrected altitude")
                 .data,
-            vec![Some(100.0), Some(101.0), Some(102.0), Some(103.0)]
+            vec![Some(93.5), Some(95.5), Some(97.5), Some(99.5)]
         );
         assert_eq!(items.iter().filter(|s| s.kind == "altitude").count(), 1);
     }

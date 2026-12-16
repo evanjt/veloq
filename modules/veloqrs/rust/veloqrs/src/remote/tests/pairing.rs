@@ -2,6 +2,7 @@
 //! the proof, the time and the secrets already spent.
 
 use super::*;
+use crate::remote::scope::Scope;
 use std::collections::HashSet;
 
 const BROWSER: &str = "sha-256 AA:AA";
@@ -210,7 +211,7 @@ fn a_proved_browser_is_linked_only_once_the_athlete_accepts() {
             name: "Firefox on Linux".to_owned(),
             fingerprint: BROWSER.to_owned(),
             kind: "browser".to_owned(),
-            scope: Scopes::LEGACY,
+            scope: Scopes::WITHOUT_DELETE,
             previous: None,
         })
     );
@@ -422,7 +423,42 @@ fn invitation_with(fields: &str) -> Result<Invitation, PairingRefusal> {
 fn a_first_version_invitation_is_a_browser_asking_what_a_browser_had() {
     let invitation = invitation_with(r#","v":1"#).unwrap();
     assert_eq!(invitation.kind, "browser");
-    assert_eq!(invitation.scope, Scopes::LEGACY);
+    assert_eq!(invitation.scope.words(), ["read", "edit", "import"]);
+    assert!(!invitation.scope.allows(Scope::Delete));
+}
+
+#[test]
+fn a_second_or_third_version_invitation_may_ask_delete() {
+    for version in [2, 3] {
+        let invitation = invitation_with(&format!(
+            r#","v":{version},"kind":"browser","scope":["edit","import","delete"]"#
+        ))
+        .unwrap();
+        assert_eq!(
+            invitation.scope.words(),
+            ["read", "edit", "import", "delete"]
+        );
+    }
+}
+
+#[test]
+fn delete_is_answered_only_to_a_client_the_athlete_granted_it() {
+    let asked = r#","v":2,"kind":"browser","scope":["delete"]"#;
+    let mut without = proved_pairing(asked);
+    let linked = without
+        .confirm_granting(true, Scopes::READ_ONLY)
+        .expect("linked");
+    assert!(!linked.scope.allows(Scope::Delete));
+    assert!(crate::remote::scope::refusal(Some(linked.scope), "section.delete").is_some());
+
+    let mut with = proved_pairing(asked);
+    let linked = with
+        .confirm_granting(true, Scopes::parse(["delete"]).unwrap())
+        .expect("linked");
+    assert_eq!(
+        crate::remote::scope::refusal(Some(linked.scope), "section.delete"),
+        None
+    );
 }
 
 #[test]
@@ -443,7 +479,6 @@ fn a_second_version_invitation_that_names_no_scope_asks_to_read() {
 #[test]
 fn an_invitation_asking_what_no_client_may_hold_is_refused() {
     for fields in [
-        r#","v":2,"scope":["delete"]"#,
         r#","v":2,"scope":["edit","admin"]"#,
         r#","v":2,"kind":"phone""#,
         r#","v":4"#,
@@ -738,4 +773,46 @@ fn a_dtls_field_of_the_wrong_length_or_alphabet_is_malformed() {
     }
     let read = invitation_with(&dtls_field()).unwrap();
     assert_eq!(read.presented, Some(crate::remote::vectors::pairing_key()));
+}
+
+/// Prove `pairing` as a client that states `scope`.
+fn prove_asking(pairing: &mut Pairing, scope: &[&str]) -> Result<serde_json::Value, String> {
+    let secret = pairing.invitation.secret;
+    let params = serde_json::json!({
+        "proof": encode_secret(&proof(&secret, Role::Browser, BROWSER, PHONE)),
+        "name": "analysis.py",
+        "scope": scope,
+    });
+    pairing.answer(
+        BROWSER,
+        PHONE,
+        "pair.prove",
+        params,
+        NOW,
+        &mut HashSet::new(),
+    )
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_typed_code_client_may_ask_delete_and_no_unknown_right() {
+    let mut asking = code_pairing();
+    prove_asking(&mut asking, &["delete"]).expect("proved");
+    assert_eq!(
+        asking.ask().expect("asked").scope.words(),
+        ["read", "delete"]
+    );
+
+    let mut unknown = code_pairing();
+    prove_asking(&mut unknown, &["admin"]).expect_err("refused");
+    assert_eq!(unknown.stage, Stage::Refused(PairingRefusal::Malformed));
+    assert_eq!(unknown.confirm(true), None);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_scanned_invitation_is_not_widened_by_what_the_proof_states() {
+    let mut pairing = Pairing::new(invitation_with(r#","v":2"#).unwrap());
+    prove_asking(&mut pairing, &["edit", "import"]).expect("proved");
+    assert_eq!(pairing.ask().expect("asked").scope, Scopes::READ_ONLY);
 }

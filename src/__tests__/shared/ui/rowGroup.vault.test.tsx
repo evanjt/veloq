@@ -102,4 +102,25 @@ describe('RowGroup', () => {
     const { getByTestId } = await render(<RowDivider inset="none" />);
     expect(flat(getByTestId('row-divider')).marginLeft).toBeUndefined();
   });
+
+  it('keeps a row mounted when rows are inserted before it', async () => {
+    const mounts: string[] = [];
+    const Counted = ({ name }: { name: string }) => {
+      React.useEffect(() => {
+        mounts.push(name);
+      }, [name]);
+      return <Text>{name}</Text>;
+    };
+    const tree = (names: string[]) => (
+      <RowGroup>
+        {names.map((name) => (
+          <Counted key={name} name={name} />
+        ))}
+        <Counted name="Last" />
+      </RowGroup>
+    );
+    const { rerender } = await render(tree([]));
+    await rerender(tree(['Gears', 'Chains']));
+    expect(mounts.filter((name) => name === 'Last')).toHaveLength(1);
+  });
 });

@@ -462,6 +462,56 @@ fn upgrading_each_release_library_keeps_every_row_with_its_values() {
     }
 }
 
+/// Scenario: a release stored its tracks with the elevation a terrain model
+/// made, and had given up asking for the recorded one.
+/// Expected behaviour: the upgrade changes no row, names each of those tracks
+/// as owed the recorded elevation, and lets it be asked for again.
+#[test]
+fn upgrading_a_library_on_corrected_elevation_keeps_every_row_and_owes_the_recorded_one() {
+    let _serial_state = super::serial_state();
+    for (release, sql) in libraries() {
+        let (_dir, path) = replay(sql);
+        let before = {
+            let conn = Connection::open(&path).expect("open before");
+            conn.execute(
+                "UPDATE gps_tracks SET elevation_source = 1, elevation_state = 1
+                 WHERE activity_id <> ?1",
+                [RUN_ID],
+            )
+            .expect("store the rides on the corrected series");
+            conn.execute(
+                "UPDATE settings SET value = 'i1001' WHERE key = '__athlete_id'",
+                [],
+            )
+            .expect("sign the library in");
+            let before = snapshot(&conn);
+            conn.execute(
+                "UPDATE gps_tracks SET elevation_attempts = 1000 WHERE elevation_source = 1",
+                [],
+            )
+            .expect("spend the asks");
+            before
+        };
+
+        let engine = open_and_load(&path);
+        let mut owed = engine
+            .tracks_owed_elevation_source()
+            .expect("read the queue");
+        owed.retain(|id| id != RUN_ID);
+        owed.sort();
+        assert_eq!(owed, RIDE_IDS, "{}", release.name);
+        drop(engine);
+
+        let lost = rows_lost(before, &Connection::open(&path).expect("open after"));
+        assert!(
+            lost.is_empty(),
+            "upgrading the {} library lost what the athlete had:\n{}",
+            release.name,
+            lost.join("\n")
+        );
+    }
+}
+
 #[test]
 fn an_upgraded_release_library_reads_back_through_the_screens() {
     let _serial_state = super::serial_state();

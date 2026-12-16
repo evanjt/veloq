@@ -94,6 +94,12 @@ fn library() -> (TempDir, PersistentEngine) {
     )
     .expect("an upload made in demo mode");
     crate::fixture_support::hold_synced_rows_for_intervals(&c);
+    c.execute(
+        "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+         VALUES ('i2', 'intervals', 'i2', 0)",
+        [],
+    )
+    .expect("the holder the sync gives a ride with no track");
     drop(c);
     assert!(
         engine

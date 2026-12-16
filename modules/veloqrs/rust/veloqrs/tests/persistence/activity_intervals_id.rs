@@ -61,7 +61,10 @@ fn an_id_no_row_claims_resolves_to_nothing() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_batch_resolver_answers_for_every_row_that_has_one() {
-    let (_dir, engine) = engine_with(&["i1", "i2", "i3"]);
+    let (dir, engine) = engine_with(&["i1", "i2", "i3"]);
+    crate::fixture_support::hold_synced_rows_for_intervals(
+        &Connection::open(dir.path().join("routes.db")).expect("open directly"),
+    );
 
     let ids = ["i1".to_string(), "i3".to_string(), "i9".to_string()];
     let resolved = engine.intervals_ids(&ids);

@@ -22,7 +22,8 @@ if [ -z "${VELOQ_DEVICE_LOCK_HELD:-}" ]; then
 fi
 
 OUT="${1:?usage: capture-first-load.sh <output dir>}"
-APP_ID="${APP_ID:-com.veloq.app.dev}"
+. "$(dirname "$0")/lib/maestro-app-id.sh"
+APP_ID=$(veloq_maestro_app_id "$(dirname "$0")")
 INTERVAL="${INTERVAL:-5}"
 DURATION="${DURATION:-900}"
 

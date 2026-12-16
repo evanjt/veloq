@@ -3,16 +3,18 @@
  * a DNS black hole or a sustained 5xx leaves every sync failing while the app
  * looks merely empty, because the engine's `lastError` had no renderer.
  *
- * Expected behaviour: the hook reports the sources that failed, from the
- * engine's sum of the library's sources, and the engine's own time of the last
- * clean sync, and writes nothing itself.
+ * Expected behaviour: the hook reports the sources that failed, the time the
+ * newest source last answered and whether the library has settled, all from the
+ * engine's sum of the library's sources, and writes nothing itself.
  */
 
-import { renderHook } from '@testing-library/react-native';
+import { act, renderHook } from '@testing-library/react-native';
 
 import { getEngine } from '@/shared/native/engine';
-import { useSyncHealth } from '@/shared/native/useSyncHealth';
+import { libraryCan, useLibraryCan, useSyncHealth } from '@/shared/native/useSyncHealth';
 import {
+  FfiAvailability,
+  FfiDataKind,
   FfiSourceKind,
   FfiSyncErrorReason,
   SyncState,
@@ -31,7 +33,6 @@ let mockState: FfiLibraryState | undefined;
 jest.mock('@/shared/native/useSyncStatus', () => ({
   useSyncLastError: () => mockStatus?.lastError,
   useSyncLastErrorReason: () => mockStatus?.lastErrorReason ?? null,
-  useLastSyncSuccessAt: () => mockStatus?.lastSuccessAt ?? null,
   useSyncRetryAtMs: () => mockStatus?.retryAtMs ?? null,
 }));
 
@@ -83,50 +84,43 @@ describe('useSyncHealth', () => {
     expect(result.current.lastSuccessAt).toBeNull();
   });
 
-  it('returns the engine time for a status first seen idle and never seen syncing', async () => {
-    mockStatus = status(SyncState.Idle, { lastSuccessAt: '2026-08-01T10:00:00.000Z' });
+  function library(extra: Partial<FfiLibraryState> = {}): FfiLibraryState {
+    return {
+      running: false,
+      failed: [],
+      settled: false,
+      capabilities: [],
+      rides: { returning: 0, forGood: 0, imported: 0 },
+      ...extra,
+    };
+  }
+
+  it("reports the sum's last success for a library with no intervals.icu stamp", async () => {
+    mockStatus = status(SyncState.Idle);
+    mockState = library({ lastSuccessAt: 1_785_578_400, settled: true });
 
     const { result } = await renderHook(() => useSyncHealth());
 
     expect(result.current.lastSuccessAt).toBe('2026-08-01T10:00:00.000Z');
+    expect(result.current.settled).toBe(true);
   });
 
-  vaultIt('replaces the time when the next snapshot carries a newer one', async () => {
-    mockStatus = status(SyncState.Idle, { lastSuccessAt: '2026-08-01T10:00:00.000Z' });
-    const { result, rerender } = await renderHook(() => useSyncHealth());
+  it('reports no success and not settled while no source has answered', async () => {
+    mockState = library();
 
-    mockStatus = status(SyncState.Idle, { lastSuccessAt: '2026-08-02T10:00:00.000Z' });
-    await rerender(undefined);
+    const { result } = await renderHook(() => useSyncHealth());
 
-    expect(result.current.lastSuccessAt).toBe('2026-08-02T10:00:00.000Z');
-  });
-
-  it('writes nothing when a sync settles clean, with two instances mounted', async () => {
-    const a = await renderHook(() => useSyncHealth());
-    const b = await renderHook(() => useSyncHealth());
-
-    mockStatus = status(SyncState.Syncing);
-    await a.rerender(undefined);
-    await b.rerender(undefined);
-    mockStatus = status(SyncState.Idle, { lastSuccessAt: '2026-08-03T10:00:00.000Z' });
-    await a.rerender(undefined);
-    await b.rerender(undefined);
-
-    expect(setSetting).not.toHaveBeenCalled();
-    expect(a.result.current.lastSuccessAt).toBe('2026-08-03T10:00:00.000Z');
-    expect(b.result.current.lastSuccessAt).toBe('2026-08-03T10:00:00.000Z');
+    expect(result.current.lastSuccessAt).toBeNull();
+    expect(result.current.settled).toBe(false);
   });
 
   it('keeps the earlier success time while a failing sync reports its error', async () => {
-    mockStatus = status(SyncState.Idle, {
-      lastError: 'HTTP 503',
-      lastSuccessAt: '2026-08-01T10:00:00.000Z',
-    });
-    mockState = {
-      running: false,
+    mockStatus = status(SyncState.Idle, { lastError: 'HTTP 503' });
+    mockState = library({
       failed: [{ kind: FfiSourceKind.Garmin, reason: FfiSyncErrorReason.Unauthorized }],
-      rides: { returning: 0, forGood: 0, imported: 0 },
-    };
+      lastSuccessAt: 1_785_578_400,
+      settled: true,
+    });
 
     const { result } = await renderHook(() => useSyncHealth());
 
@@ -134,5 +128,41 @@ describe('useSyncHealth', () => {
       { kind: FfiSourceKind.Garmin, reason: FfiSyncErrorReason.Unauthorized },
     ]);
     expect(result.current.lastSuccessAt).toBe('2026-08-01T10:00:00.000Z');
+  });
+
+  const notifies = (availability: FfiAvailability) =>
+    library({ capabilities: [{ kind: FfiDataKind.LocalNotify, availability }] });
+
+  it('answers again once a source write is announced, at one read for two readers', async () => {
+    const channels = new Map<string, () => void>();
+    mockGetEngine.mockReturnValue({
+      setSetting,
+      subscribe: (event: string, listener: () => void) => {
+        channels.set(event, listener);
+        return () => {};
+      },
+    } as unknown as ReturnType<typeof getEngine>);
+    mockState = notifies(FfiAvailability.Absent);
+
+    const health = await renderHook(() => useSyncHealth());
+    const can = await renderHook(() => useLibraryCan(FfiDataKind.LocalNotify));
+    expect(can.result.current).toBe(false);
+    expect(settings.getLibraryState).toHaveBeenCalledTimes(1);
+
+    mockState = notifies(FfiAvailability.Supplied);
+    await act(async () => channels.get('settings')?.());
+
+    expect(can.result.current).toBe(true);
+    await health.unmount();
+    await can.unmount();
+  });
+
+  it('answers unknown while the engine gives no library state', async () => {
+    mockState = undefined;
+
+    const { result } = await renderHook(() => useLibraryCan(FfiDataKind.LocalNotify));
+
+    expect(result.current).toBeUndefined();
+    expect(libraryCan(FfiDataKind.LocalNotify)).toBeUndefined();
   });
 });

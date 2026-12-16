@@ -20,6 +20,9 @@
  * that scrolls nested. With none it takes every drag it can follow, so a body scrolled down never
  * scrolls back up: each drag down moves the sheet. A sheet's scroll view therefore scrolls nested,
  * and a list that cannot be this view spreads `sheetScrollProps` for the same hand-off.
+ *
+ * A press on a button inside the body acts while the keyboard is up. The scroll view's default
+ * spends that press on closing the keyboard, so Done after typing a name would take two.
  */
 
 import React, { forwardRef, useContext } from 'react';
@@ -49,7 +52,13 @@ export const SheetScrollView = forwardRef<ScrollViewInstance, SheetScrollViewPro
     // Android's sheet draws nothing after its scroll view, so the footer ends the scroll content.
     const footerInside = footer != null && Platform.OS === 'android';
     const scroll = (
-      <ScrollView ref={ref} style={[styles.sheet, fill]} {...sheetScrollProps} {...props}>
+      <ScrollView
+        ref={ref}
+        style={[styles.sheet, fill]}
+        keyboardShouldPersistTaps="handled"
+        {...sheetScrollProps}
+        {...props}
+      >
         {children}
         {footerInside ? footer : null}
         {inset && footer == null ? <View style={inset} /> : null}

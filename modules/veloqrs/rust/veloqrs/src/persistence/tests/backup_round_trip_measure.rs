@@ -138,6 +138,12 @@ fn realistic(db: &Connection) {
          DELETE FROM zone_settings;
          INSERT INTO zone_settings (sport_key, kind, bounds_json, set_at)
          VALUES ('Ride', 'power', '[0.55,0.75,0.9,1.05,1.2]', 1700000700);
+         DELETE FROM strength_equipment_bars;
+         INSERT INTO strength_equipment_bars (id, kind, weight_kg, count, position)
+         VALUES (1, 'dumbbell_handle', 6.0, 2, 0), (2, 'barbell', 20.0, 1, 1);
+         DELETE FROM strength_equipment_fixed;
+         INSERT INTO strength_equipment_fixed (kind, weight_kg, count)
+         VALUES ('kettlebell', 16.0, 1);
          DELETE FROM saved_views;
          INSERT INTO saved_views (id, name, address, position, created_at, updated_at)
          VALUES ('view-a', 'Long rides', '/activities?sport=Ride', 3, 1700000800, 1700000801),
@@ -167,14 +173,21 @@ fn realistic(db: &Connection) {
     crate::persistence::originals::keep_original(
         db,
         "src-file-00000000000000aa",
-        "import",
+        crate::persistence::SourceKind::Files,
         "gpx",
         b"<gpx><trk/></gpx>",
         5,
     )
     .unwrap();
-    crate::persistence::originals::set_aside(db, "file-1", "import", "fit", b"second file", 6)
-        .unwrap();
+    crate::persistence::originals::set_aside(
+        db,
+        "file-1",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        b"second file",
+        6,
+    )
+    .unwrap();
     for (table, id) in [
         ("heatmap_hidden_activities", "src-file-00000000000000aa"),
         ("activity_labels", "src-file-00000000000000aa"),

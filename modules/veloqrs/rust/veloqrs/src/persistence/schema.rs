@@ -17,7 +17,7 @@ pub(super) mod template;
 /// pass and read by the post-migration hooks. `PRAGMA user_version` is the
 /// other record, the one `rusqlite_migration` skips on, and it ends one for
 /// one with the migration list.
-pub const SUPPORTED_SCHEMA_VERSION: i32 = 157;
+pub const SUPPORTED_SCHEMA_VERSION: i32 = 167;
 
 /// The number of migrations applied once `013_wellness_raw_body.sql` has run.
 const WELLNESS_RAW_MIGRATION: i64 = 13;
@@ -183,6 +183,16 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/m20261214_140000_garmin_recordings_to_uploads.sql"),
     include_str!("../migrations/m20261214_164500_drop_recording_upload_columns.sql"),
     include_str!("../migrations/m20261214_210231_trackless_ride_holders.sql"),
+    include_str!("../migrations/m20261216_040208_source_kind_words.sql"),
+    include_str!("../migrations/m20261216_043242_recorded_elevation.sql"),
+    include_str!("../migrations/m20261216_054331_ride_parts.sql"),
+    include_str!("../migrations/m20261216_074555_recorded_climbs.sql"),
+    include_str!("../migrations/m20261216_093421_recorded_climb_version.sql"),
+    include_str!("../migrations/m20261216_101822_strength_equipment.sql"),
+    include_str!("../migrations/m20261216_115111_metrics_source_dropped.sql"),
+    include_str!("../migrations/m20261216_122707_strength_rest_target.sql"),
+    include_str!("../migrations/m20261216_125637_curves_of_routeless_rides.sql"),
+    include_str!("../migrations/m20261216_144744_lap_means_of_routeless_rides.sql"),
 ];
 
 const _: () = assert!(
@@ -206,6 +216,11 @@ const STRENGTH_SIGNATURE_VERSION: i32 = 93;
 /// shaded each day by it. A library from before it holds levels of the
 /// longest session and no total.
 const HEATMAP_TOTAL_VERSION: i32 = 137;
+
+/// The schema version from which a track's elevation is only ever what its
+/// device recorded. A library from before it holds tracks on the corrected
+/// series, each owed an ask for the recorded one.
+const RECORDED_ELEVATION_VERSION: i32 = 159;
 
 /// The calendar's upper bounds of levels 1 to 3 on a day's total moving time,
 /// in seconds: 45 minutes, 1.5 hours and 2.5 hours. A day past the last is
@@ -597,6 +612,9 @@ impl PersistentEngine {
         Self::ensure_gps_track_elevation_state(conn)?;
         Self::ensure_gps_track_elevation_attempts(conn)?;
         Self::ensure_gps_track_elevation_source(conn)?;
+        if current_version < RECORDED_ELEVATION_VERSION {
+            Self::owe_recorded_elevation(conn)?;
+        }
         Self::ensure_section_elevation_columns(conn)?;
         Self::ensure_sections_polyline_nullable(conn)?;
         Self::ensure_section_geometry_baseline(conn, current_version);
@@ -830,6 +848,18 @@ impl PersistentEngine {
                 [],
             )?;
         }
+        Ok(())
+    }
+
+    /// Let every track stored on the corrected series be asked for the recorded
+    /// one, whatever asks an earlier build had counted against it. The source
+    /// it names is the mark, so nothing else is written.
+    fn owe_recorded_elevation(conn: &Connection) -> SqlResult<()> {
+        conn.execute(
+            "UPDATE gps_tracks SET elevation_attempts = 0
+             WHERE elevation_source = ?1 AND elevation_attempts > 0",
+            params![i64::from(super::ELEVATION_SOURCE_CORRECTED)],
+        )?;
         Ok(())
     }
 

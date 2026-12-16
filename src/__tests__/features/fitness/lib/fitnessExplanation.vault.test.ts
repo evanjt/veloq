@@ -3,7 +3,14 @@ import { t } from 'i18next';
 import { fitnessExplanation } from '@/features/fitness/lib/fitnessExplanation';
 
 const colors = { fitness: 'blue', fatigue: 'red', formLine: 'grey' };
-const base = { fitnessDays: 42, fatigueDays: 7, sourceId: 'oauth', links: null, colors };
+const base = {
+  fitnessDays: 42,
+  fatigueDays: 7,
+  veloqScoredRides: 0,
+  servedRides: 0,
+  links: null,
+  colors,
+};
 
 describe('fitnessExplanation', () => {
   /**
@@ -11,7 +18,7 @@ describe('fitnessExplanation', () => {
    * explanation and reads the days in effect, not the defaults.
    *
    * Expected behaviour: the rows state the days given, leave fitness and fatigue out when the
-   * read gave none, add the method row on a Garmin source, and list the source's fitness page
+   * read gave none, add the method row when Veloq scored a ride, and list the source's fitness page
    * first when it has one.
    */
   beforeAll(async () => {
@@ -51,10 +58,23 @@ describe('fitnessExplanation', () => {
     ]);
   });
 
-  it('ends in the method row on a Garmin source and not on another', () => {
-    const garmin = fitnessExplanation(t, { ...base, sourceId: 'garmin' }).rows;
-    expect(garmin[garmin.length - 1]?.key).toBe('method');
-    expect(fitnessExplanation(t, base).rows.some((row) => row.key === 'method')).toBe(false);
+  const method = (veloqScoredRides: number, servedRides: number) =>
+    fitnessExplanation(t, { ...base, veloqScoredRides, servedRides }).rows.find(
+      (row) => row.key === 'method'
+    )?.text;
+
+  it('ends in the method row when the window holds a scored or served ride', () => {
+    const scored = fitnessExplanation(t, { ...base, veloqScoredRides: 1 }).rows;
+    expect(scored[scored.length - 1]?.key).toBe('method');
+    expect(method(0, 0)).toBeUndefined();
+  });
+
+  it('names each origin of the loads the window holds', () => {
+    expect(method(2, 0)).toBe(t('fitnessScreen.methodVeloq'));
+    expect(method(0, 2)).toBe(t('fitnessScreen.methodIntervals'));
+    expect(method(1, 1)).toBe(t('fitnessScreen.methodBoth'));
+    expect(method(1, 0)).not.toMatch(/intervals\.icu|Garmin/);
+    expect(method(1, 1)).toMatch(/intervals\.icu.*Veloq/);
   });
 
   it('lists the source fitness page first, and only when the source has one', () => {

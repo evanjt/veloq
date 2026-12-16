@@ -277,7 +277,9 @@ fn a_row_that_fails_to_store_takes_its_original_back_out() {
         &mut engine,
         &prepared,
         &fit,
-        Kept::Table { source: "garmin" },
+        Kept::Table {
+            source: crate::persistence::SourceKind::Garmin,
+        },
     );
 
     assert!(
@@ -662,7 +664,9 @@ fn a_garmin_original_of_an_imported_ride_links_to_the_file_row() {
     settle(
         &mut engine,
         &file_key,
-        Kept::Table { source: "file" },
+        Kept::Table {
+            source: crate::persistence::SourceKind::Files,
+        },
         &imported,
         prepare_file(&file_key, &imported),
     )
@@ -710,7 +714,9 @@ fn a_garmin_ride_linked_into_a_file_row_is_held() {
     settle(
         &mut engine,
         &file_key,
-        Kept::Table { source: "file" },
+        Kept::Table {
+            source: crate::persistence::SourceKind::Files,
+        },
         &imported,
         prepare_file(&file_key, &imported),
     )

@@ -1,16 +1,16 @@
 /**
- * Scenario: a lifter touches an exercise handle and the touch is cancelled before the drag ends.
+ * Scenario: a lifter touches the handle of an exercise in the reorder list and the touch is cancelled before the drag ends.
  *
- * Expected behaviour: the card reports the touch down at once, so the list can hold still, and
+ * Expected behaviour: the row reports the touch down at once, so the list can hold still, and
  * reports the end even when the pan never finishes, so the list is never left locked.
  */
 import React from 'react';
 import { act, render } from '@testing-library/react-native';
 import { State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
-import { FfiWeightUnit, type FfiLiveStrengthExercise } from 'veloqrs';
+import type { FfiLiveStrengthExercise } from 'veloqrs';
 
-import { StrengthExerciseCard } from '@/features/recording/components/StrengthExerciseCard';
+import { StrengthReorderRow } from '@/features/recording/components/StrengthReorderRow';
 
 const exercise = {
   displayName: 'Squat',
@@ -21,16 +21,12 @@ const exercise = {
 function mount() {
   const calls = { start: jest.fn(), end: jest.fn(), drop: jest.fn() };
   render(
-    <StrengthExerciseCard
+    <StrengthReorderRow
       index={0}
       exercise={exercise}
-      weightUnit={FfiWeightUnit.Kilogram}
-      currentSet={undefined}
       hasPrevious={false}
       hasNext
       edit={jest.fn()}
-      toggleDone={jest.fn()}
-      editValue={jest.fn()}
       onDragStart={calls.start}
       onDragEnd={calls.end}
       onDrop={calls.drop}
@@ -39,7 +35,7 @@ function mount() {
   return calls;
 }
 
-describe('StrengthExerciseCard drag', () => {
+describe('StrengthReorderRow drag', () => {
   it('reports touch down and the end of a cancelled pan without a drop', async () => {
     const calls = mount();
     fireGestureHandler(getByGestureTestId('strength-exercise-0-drag'), [

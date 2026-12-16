@@ -83,7 +83,7 @@ it('shows a failed upgrade on the card line, so a failed tap is not silent', asy
 vaultIt('points a stub with no key at the connector', async () => {
   await draw(FfiStubVerdict.NoKey);
   fireEvent.press(screen.getByText('activity.stubCard.noKey'));
-  expect(navigateTo).toHaveBeenCalledWith('/garmin-connector');
+  expect(navigateTo).toHaveBeenCalledWith('/sheets/add-source');
   expect(screen.queryByText('activity.stubCard.update')).toBeNull();
 });
 

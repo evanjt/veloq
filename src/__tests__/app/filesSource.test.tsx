@@ -178,7 +178,9 @@ it('opens the library and takes the athlete to the tabs, with no credential', as
   expect(useEngineStatus.getState().readyNonce).toBeGreaterThan(0);
   expect(held.clear).not.toHaveBeenCalled();
   expect(stamped(held)).toBe(false);
-  expect(held.setSyncCredentials).not.toHaveBeenCalled();
+  expect(
+    jest.mocked(held.setSyncCredentials).mock.calls.every(([method]) => method === 'none')
+  ).toBe(true);
 });
 
 it('mirrors the id the engine minted for the library, which a cold start at the login screen reads', async () => {

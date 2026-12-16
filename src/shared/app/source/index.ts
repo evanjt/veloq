@@ -5,6 +5,9 @@
  * to read it from. The files source is a library filled from activity files
  * alone, with no account, no credential and no connector. This stays a pure
  * function: a store, a hook or a cached copy would give the fact a second reader.
+ *
+ * `links`, `scheme` and `scoped` are facts of the credential. What the library
+ * can do, such as writing a recording back, is asked of the engine.
  */
 
 import { INTERVALS_URLS } from '@/shared/app/constants';
@@ -25,17 +28,6 @@ interface SourceCapabilities {
   localNotify: boolean;
   /** The credential carries scopes, so writing needs a write scope it may lack. */
   scoped: boolean;
-  /**
-   * Recordings leave the device. A source that cannot upload keeps every
-   * recording's FIT, since only an intervals.icu read-back deletes one, and
-   * offers no upload for it.
-   */
-  uploads: boolean;
-  /**
-   * The recording screen is open. A ride is kept on the device whatever the
-   * source, and goes on to a connector only where `uploads` says so.
-   */
-  records: boolean;
 }
 
 export interface Source {
@@ -56,37 +48,37 @@ const SOURCES = Object.freeze({
     id: 'intervals',
     scheme: 'oauth',
     links: INTERVALS_URLS,
-    can: { remotePush: true, localNotify: true, scoped: true, uploads: true, records: true },
+    can: { remotePush: true, localNotify: true, scoped: true },
   }),
   apiKey: source({
     id: 'intervals',
     scheme: 'apiKey',
     links: INTERVALS_URLS,
-    can: { remotePush: false, localNotify: false, scoped: false, uploads: true, records: true },
+    can: { remotePush: false, localNotify: false, scoped: false },
   }),
   garmin: source({
     id: 'garmin',
     scheme: 'garmin',
     links: null,
-    can: { remotePush: false, localNotify: true, scoped: false, uploads: false, records: true },
+    can: { remotePush: false, localNotify: true, scoped: false },
   }),
   demo: source({
     id: 'demo',
     scheme: 'demo',
     links: null,
-    can: { remotePush: false, localNotify: false, scoped: false, uploads: false, records: true },
+    can: { remotePush: false, localNotify: false, scoped: false },
   }),
   files: source({
     id: 'files',
     scheme: 'files',
     links: null,
-    can: { remotePush: false, localNotify: false, scoped: false, uploads: false, records: true },
+    can: { remotePush: false, localNotify: false, scoped: false },
   }),
 });
 
 /**
- * What each sign-in method is called on the account card and the Account
- * screen: the method in the athlete's words, never the protocol's name.
+ * What each sign-in method is called where the app names it: in the athlete's
+ * words, never the protocol's name.
  */
 export const SCHEME_LABEL_KEY = Object.freeze({
   oauth: 'settings.authOAuth',

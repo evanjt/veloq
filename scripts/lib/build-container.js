@@ -283,6 +283,12 @@ function dockerArgs({
   for (const name of ['CARGO_BUILD_JOBS', 'CMAKE_BUILD_PARALLEL_LEVEL']) {
     if (!passEnv.includes(name) || env[name] === undefined) args.push('-e', `${name}=${width}`);
   }
+  // The Android build starts ninja itself, which reads neither variable: the entry
+  // script bounds it by this one.
+  const ninjaJobs = passEnv.includes('CMAKE_BUILD_PARALLEL_LEVEL')
+    ? (env.CMAKE_BUILD_PARALLEL_LEVEL ?? width)
+    : width;
+  args.push('-e', `VELOQ_BUILD_NINJA_JOBS=${ninjaJobs}`);
   for (const name of passEnv) {
     if (env[name] !== undefined) args.push('-e', `${name}=${env[name]}`);
   }

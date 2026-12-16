@@ -34,6 +34,7 @@ use crate::persistence::library_export::{
 };
 use crate::persistence::part_repairs;
 use crate::persistence::record_backup::RECORD_TEMP_PREFIX;
+use crate::persistence::ride_sources::holders_by_ride;
 use crate::persistence::suspension;
 use crate::remote::digest::Sha256Stream;
 
@@ -116,13 +117,12 @@ fn list_months(
 ) -> Result<BTreeMap<Month, Vec<Listed>>, String> {
     let mut statement = conn
         .prepare(&format!(
-            "SELECT b.activity_id, b.date, {linked}, o.source, {RIDE_SPORT_SQL}
+            "SELECT b.activity_id, b.date, o.source, {RIDE_SPORT_SQL}
              FROM activity_bodies b
              LEFT JOIN ride_originals o ON o.activity_id = b.activity_id
              LEFT JOIN activities a ON a.id = b.activity_id
              WHERE (?1 IS NULL OR b.date >= ?1) AND (?2 IS NULL OR b.date <= ?2)
              ORDER BY b.date, b.activity_id",
-            linked = crate::persistence::ride_sources::intervals_linked_sql!("b.activity_id"),
         ))
         .map_err(sql)?;
     let rows = statement
@@ -130,23 +130,24 @@ fn list_months(
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, i64>(1)?,
-                row.get::<_, bool>(2)?,
+                row.get::<_, Option<String>>(2)?,
                 row.get::<_, Option<String>>(3)?,
-                row.get::<_, Option<String>>(4)?,
             ))
         })
         .map_err(sql)?;
+    let holders = holders_by_ride(conn).map_err(sql)?;
     let mut months: BTreeMap<Month, Vec<Listed>> = BTreeMap::new();
     for row in rows {
-        let (key, date, has_intervals_id, kept_from, sport) = row.map_err(sql)?;
+        let (key, date, kept_from, sport) = row.map_err(sql)?;
         if !narrowing.keeps(&key, sport.as_deref()) {
             continue;
         }
         let kept = kept_from.is_some();
+        let source = ride_source(kept_from, holders.get(&key));
         months.entry(month_of(date)?).or_default().push(Listed {
             key,
             date,
-            source: ride_source(kept_from, has_intervals_id),
+            source,
             kept,
         });
     }

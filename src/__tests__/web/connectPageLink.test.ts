@@ -438,6 +438,14 @@ describe('connectPageLink', () => {
       }
     );
 
+    it('names its kind and asks all four rights, delete included', () => {
+      const code = JSON.parse(
+        invitation({ room: 'room-0123456789abcdefghij', secret: SEVENS, fp: BROWSER, now: 1000 })
+      );
+      expect(code.kind).toBe('browser');
+      expect(code.scope).toEqual(['read', 'edit', 'import', 'delete']);
+    });
+
     it('asks the STUN server the page names for its public address', () => {
       const certificate = { expires: 1 } as unknown as RTCCertificate;
       expect(peerConfiguration(certificate, 'stun.example.org:3478').iceServers).toEqual([
@@ -455,11 +463,13 @@ describe('connectPageLink', () => {
         })
       );
       expect(code).toEqual({
-        v: 1,
+        v: 2,
         room: 'room-0123456789abcdefghij',
         secret: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
         fp: BROWSER,
         exp: 1000 + INVITATION_TTL_SECS,
+        kind: 'browser',
+        scope: ['read', 'edit', 'import', 'delete'],
       });
       expect(INVITATION_TTL_SECS).toBeLessThanOrEqual(120);
     });

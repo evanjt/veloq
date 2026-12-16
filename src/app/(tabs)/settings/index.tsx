@@ -15,6 +15,7 @@ import { logScreenRender } from '@/shared/debug/renderTimer';
 import { useTabFirstFrame } from '@/shared/debug/tabSwitchTiming';
 import { useScrollToTopOnReselect } from '@/shared/ui/tabReselect';
 import { useTranslation } from 'react-i18next';
+import type { FfiProvider } from 'veloqrs';
 import { useTheme } from '@/shared/app';
 import { useAthlete } from '@/shared/app/useAthlete';
 import type { Athlete } from '@/types';
@@ -42,10 +43,8 @@ import {
   useMapPreferences,
   mapsHubSubtitle,
   useDashboardPreferences,
-  useGarminConnectorState,
-  useGarminAccountShown,
+  useAccountScreen,
   accountSubtitle,
-  type GarminConnectorState,
   SettingsCard,
   AccountInitials,
 } from '@/features/settings';
@@ -54,7 +53,7 @@ import { useThemePreferenceStore } from '@/shared/app/ThemeProvider';
 import { useUnitPreference } from '@/shared/app/UnitPreferenceStore';
 import { navigateTo } from '@/shared/app/navigation';
 import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
-import { useOpenHistoryRangeFromLink } from '@/shared/app/historyRange';
+import { useHistoryRangeOffered, useOpenHistoryRangeFromLink } from '@/shared/app/historyRange';
 import { SCREEN_HEADERS, headerTitleOf } from '@/shared/app/screenHeaders';
 import { formatFileSize, formatFullDate } from '@/shared/format/format';
 import { colors, darkColors, iconSize, layout, spacing, sizes } from '@/theme';
@@ -67,7 +66,7 @@ interface AccountRowProps {
   profileImageError: boolean;
   onProfileImageError: () => void;
   isDark: boolean;
-  garminState: GarminConnectorState | null;
+  providers: FfiProvider[] | undefined;
 }
 
 function AccountRow({
@@ -76,18 +75,17 @@ function AccountRow({
   profileImageError,
   onProfileImageError,
   isDark,
-  garminState,
+  providers,
 }: AccountRowProps) {
   const { t } = useTranslation();
   const hideDemoBanner = useAuthStore((state) => state.hideDemoBanner);
   const profileUrl = athlete?.profileMedium;
 
-  // The sign-in beside the Garmin key's state, when a key was ever connected.
   const subtitle = accountSubtitle(
     {
-      scheme: sourceFor({ authMethod })?.scheme ?? 'demo',
+      demo: (sourceFor({ authMethod })?.scheme ?? 'demo') === 'demo',
       demoBannerShown: !hideDemoBanner,
-      garminState,
+      providers,
     },
     t
   );
@@ -177,6 +175,7 @@ function SettingsScreenContent() {
 
   useTabFirstFrame('/settings');
   useOpenHistoryRangeFromLink();
+  const historyRangeOffered = useHistoryRangeOffered();
   const scrollRef = useRef<ScrollViewInstance>(null);
   useScrollToTopOnReselect('/settings', scrollRef);
 
@@ -242,9 +241,7 @@ function SettingsScreenContent() {
 
   // Subtitle: Notifications
   const notificationsEnabled = useNotificationPreferences((s) => s.enabled);
-  // The account card names Garmin wherever the Garmin account shows.
-  const garminShown = useGarminAccountShown();
-  const garminState = useGarminConnectorState();
+  const { data: account } = useAccountScreen();
 
   // Subtitle: Backup. The spoke's main preference is the automatic backup
   // switch, so a date shows only while it is on. A manual run also writes the
@@ -297,7 +294,7 @@ function SettingsScreenContent() {
           profileImageError={profileImageError}
           onProfileImageError={() => setProfileImageError(true)}
           isDark={isDark}
-          garminState={garminShown ? garminState : null}
+          providers={account?.providers}
         />
 
         <RecordingPermissionSection />
@@ -340,7 +337,7 @@ function SettingsScreenContent() {
         </SectionTitle>
         <SettingsCard>
           <RowGroup>
-            <ActivityHistoryRow />
+            {historyRangeOffered ? <ActivityHistoryRow /> : null}
             <SpokeRow
               route="athlete-thresholds"
               icon="speedometer"

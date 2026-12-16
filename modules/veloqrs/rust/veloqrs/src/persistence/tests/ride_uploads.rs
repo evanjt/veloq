@@ -130,6 +130,17 @@ fn a_ride_owed_to_a_second_target_keeps_its_recording_and_that_queue_only() {
 
     apply(&e.db, &elsewhere, &UploadTransition::Begin, NOW).unwrap();
     apply(&e.db, &elsewhere, &landed("x-7"), NOW).unwrap();
+    let holders: i64 =
+        e.db.query_row(
+            "SELECT count(*) FROM ride_sources WHERE upstream_ref = 'x-7'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        holders, 0,
+        "a target no source is holds no ride, its upload row names it"
+    );
     assert!(super::confirm(&e.db, &elsewhere, NOW + 1).unwrap());
     assert!(
         e.confirm_recording_upload("r1", NOW + 2).unwrap(),

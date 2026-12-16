@@ -349,7 +349,6 @@ export function card(a: DemoActivity): Result<'feed.page'>['cards'][number] {
     avgHr: a.avgHr,
     avgPower: a.avgPower,
     trainingLoad: a.load,
-    metricsSource: null,
     calories: Math.round(a.seconds * 0.2),
     hasWeather: false,
     averageWeatherTemp: null,
@@ -373,6 +372,8 @@ export function card(a: DemoActivity): Result<'feed.page'>['cards'][number] {
     effort: null,
     feel: null,
     deviceName: null,
+    figuresOrigin: 'intervals',
+    computedHere: false,
   };
 }
 
@@ -602,6 +603,7 @@ export function streams(a: DemoActivity, packed = false): Result<'activity.strea
     temp: '',
     wbal: '',
     gap: '',
+    noElevation: false,
   };
 }
 
@@ -819,6 +821,7 @@ const PREFERENCES: Result<'settings.preferences'> = {
 const PROFILE: Result<'settings.profile'> = {
   id: 'i100001',
   name: 'Sam Rivers',
+  nameSource: 'profile',
   profileMedium: null,
   sex: 'F',
   birthDate: '1991-03-14',
@@ -828,6 +831,7 @@ const PROFILE: Result<'settings.profile'> = {
   unitSystemSource: 'intervals.icu',
   formAsPercent: false,
   weightKg: 71.4,
+  weightSource: 'profile',
   restingHr: 51,
   garminSyncsActivities: true,
   garminDownloadsWellness: true,
@@ -928,6 +932,7 @@ function fitnessScreen(): Result<'fitness.screen'> {
               name: ride.name,
               startDateLocal: isoLocal(ride.start),
               decoupling: 3.4,
+              computedHere: false,
             }
           : null,
       };
@@ -959,6 +964,8 @@ function fitnessScreen(): Result<'fitness.screen'> {
     countedImports: 0,
     uncountedImports: 0,
     figuresWithheld: false,
+    veloqScoredRides: 0,
+    servedRides: 0,
     months: months(),
     seasonYear: season(yearStart, LIBRARY_END + DAY),
     seasonMonths: [season(LIBRARY_END - 30 * DAY, LIBRARY_END + DAY)],
@@ -1267,6 +1274,8 @@ function insights(): Result<'insights.data'> {
     hrvWithheldSince: null,
     recentSectionChanges: [],
     stalePrOpportunities: [],
+    veloqScoredRides: 0,
+    servedRides: 0,
   };
 }
 
@@ -1394,11 +1403,13 @@ export function baseResults() {
           scheme: 'oauth',
           accountRef: null,
           enabled: true,
+          state: 'connected',
           addedAt: 1_700_000_000,
           removedAt: null,
           lastSuccessAt: 1_700_000_000,
           lastError: null,
           lastErrorReason: null,
+          needsAccess: false,
           run: 'idle',
         },
       ],
@@ -1407,7 +1418,10 @@ export function baseResults() {
         resumesAtMs: null,
         resumesKind: null,
         failed: [],
+        lastSuccessAt: null,
+        settled: false,
         rides: { returning: 0, forGood: 0, imported: 0 },
+        capabilities: [],
       },
     },
     'status.backup': {

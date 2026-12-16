@@ -1,34 +1,43 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { FfiActivityProvenance } from 'veloqrs';
+import { FfiSourceKind } from 'veloqrs';
 import { navigateTo } from '@/shared/app/navigation';
 import { useGarminAccountShown } from '@/features/settings/light';
 import { TextLink } from '@/shared/ui/TextLink';
 import { MetaLine } from '@/shared/ui/Txt';
 import { spacing } from '@/theme';
 
+/** The wording of each source that has nothing to open. */
+const PLAIN_LINES = {
+  [FfiSourceKind.Files]: 'activity.provenance.fileOnPhone',
+  [FfiSourceKind.Phone]: 'activity.provenance.phone',
+  [FfiSourceKind.HealthConnect]: 'activity.provenance.healthConnect',
+  [FfiSourceKind.AppleHealth]: 'activity.provenance.appleHealth',
+} as const;
+
 interface Props {
-  /** Where the ride's data was filled from; null until the detail read answers. */
-  provenance: FfiActivityProvenance | null | undefined;
+  /** The source the ride is named by; null until the detail read answers. */
+  provenance: FfiSourceKind | null | undefined;
 }
 
 /**
  * The line at the foot of a ride's details that says where its data came from.
- * A Garmin file tapped opens the Garmin connector, and an imported file has
+ * A Garmin file tapped opens the Garmin connector, and every other source has
  * nothing to open. A ride that is intervals.icu's own copy shows nothing, and
  * so does a Garmin ride in a demo without the Garmin switch.
  */
 export function ActivityProvenanceLine({ provenance }: Props) {
   const { t } = useTranslation();
   const garminOn = useGarminAccountShown();
-  if (provenance === FfiActivityProvenance.FileOnPhone) {
+  if (provenance == null || provenance === FfiSourceKind.Intervals) return null;
+  if (provenance !== FfiSourceKind.Garmin) {
     return (
       <MetaLine testID="activity-provenance" style={{ alignSelf: 'center', marginTop: spacing.sm }}>
-        {t('activity.provenance.fileOnPhone')}
+        {t(PLAIN_LINES[provenance])}
       </MetaLine>
     );
   }
-  if (!garminOn || provenance !== FfiActivityProvenance.GarminOnPhone) return null;
+  if (!garminOn) return null;
 
   return (
     <TextLink

@@ -612,7 +612,7 @@ export function ActivityDetailCard({
             powerZones={detail?.powerZones}
             provenance={detail?.provenance}
             heldBack={detail?.heldBack}
-            intervalsId={detail?.intervalsId}
+            origins={detail}
             estimatedFtp={detail?.estimatedFtp}
             blocks={detail?.blocks}
             onLayoutChanged={refreshDetail}

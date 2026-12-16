@@ -1,13 +1,19 @@
 //! Synced activity bodies: storing, reading and metric backfill of the stored intervals.icu records.
 
 use super::*;
+use crate::persistence::fitness::ride_metrics;
+
+/// Record that the body just stored for `id` is one intervals.icu served.
+pub(super) fn stamp_served(conn: &rusqlite::Connection, id: &str) -> SqlResult<()> {
+    super::super::ride_parts::stamp_now(conn, id, Part::ServerFigures, Origin::INTERVALS)
+}
 
 impl PersistentEngine {
     // ========================================================================
     // Activity Bodies (untyped intervals.icu payloads)
     // ========================================================================
 
-    /// Store the untyped body for each activity, keyed by id. Idempotent: a
+    /// Store the untyped body intervals.icu sent for each activity, keyed by id. Idempotent: a
     /// re-sync overwrites the day's payload in place.
     pub fn upsert_activity_bodies(&mut self, rows: &[(String, i64, String)]) -> SqlResult<()> {
         if rows.is_empty() {
@@ -26,6 +32,8 @@ impl PersistentEngine {
             for (activity_id, date, raw) in rows {
                 stmt.execute(params![activity_id, date, raw])?;
                 super::super::body_check::stamp(&tx, activity_id)?;
+                stamp_served(&tx, activity_id)?;
+                ride_metrics::take_served_figures(&tx, activity_id)?;
             }
         }
         tx.commit()
@@ -110,12 +118,12 @@ impl PersistentEngine {
             {
                 let account = super::super::ride_sources::account_for(
                     db,
-                    super::super::ride_sources::INTERVALS,
+                    crate::persistence::SourceKind::Intervals,
                 )?;
                 super::super::ride_sources::record(
                     db,
                     activity_id,
-                    super::super::ride_sources::INTERVALS,
+                    crate::persistence::SourceKind::Intervals,
                     &account,
                     activity_id,
                     chrono::Utc::now().timestamp(),
@@ -135,13 +143,16 @@ impl PersistentEngine {
                 .optional()?;
             let moved = matches!(fetched, Some(Some(ref at)) if at != version);
             if moved {
-                db.execute(
+                let dropped = db.execute(
                     &format!(
                         "DELETE FROM interval_bodies WHERE activity_id = ?1 AND NOT ({})",
                         super::super::file_track_checks::laps_from_file_of("?1")
                     ),
                     params![activity_id],
                 )?;
+                if dropped > 0 {
+                    super::super::ride_parts::clear(db, activity_id, Part::Laps)?;
+                }
             }
             db.execute(
                 "INSERT INTO activity_census
@@ -171,7 +182,7 @@ impl PersistentEngine {
         })
     }
 
-    /// Store bodies and their metrics, then run `inside` before the commit, so
+    /// Store bodies intervals.icu sent and their metrics, then run `inside` before the commit, so
     /// whatever it writes lands or rolls back with them.
     fn store_bodies_with_metrics_and<T>(
         &mut self,
@@ -198,6 +209,8 @@ impl PersistentEngine {
             for (id, date, raw) in rows {
                 self.db.execute(upsert, params![id, date, raw])?;
                 super::super::body_check::stamp(&self.db, id)?;
+                stamp_served(&self.db, id)?;
+                ride_metrics::take_served_figures(&self.db, id)?;
             }
             self.write_activity_metrics(&metrics.iter().collect::<Vec<_>>(), true)?;
             let answer = inside(&self.db)?;
@@ -313,7 +326,7 @@ impl PersistentEngine {
             let mut newly_held_back = 0u32;
             let account = super::super::ride_sources::account_for(
                 &self.db,
-                super::super::ride_sources::INTERVALS,
+                crate::persistence::SourceKind::Intervals,
             )?;
             for (((local_id, date, raw), upstream_id), keeps) in
                 rows.iter().zip(upstream_ids).zip(&keeps_original)
@@ -321,15 +334,19 @@ impl PersistentEngine {
                 if !keeps {
                     body.execute(params![local_id, date, raw, athlete_id, upstream_id])?;
                     super::super::body_check::stamp(&self.db, local_id)?;
+                    stamp_served(&self.db, local_id)?;
+                    ride_metrics::take_served_figures(&self.db, local_id)?;
                     if super::super::activity_held_back::sync_from_body(&self.db, local_id, raw)? {
                         newly_held_back += 1;
                     }
                 }
-                invalidate.execute(params![athlete_id, upstream_id, local_id])?;
+                if invalidate.execute(params![athlete_id, upstream_id, local_id])? > 0 {
+                    super::super::ride_parts::clear(&self.db, local_id, Part::Laps)?;
+                }
                 super::super::ride_sources::record(
                     &self.db,
                     local_id,
-                    super::super::ride_sources::INTERVALS,
+                    crate::persistence::SourceKind::Intervals,
                     &account,
                     upstream_id,
                     chrono::Utc::now().timestamp(),

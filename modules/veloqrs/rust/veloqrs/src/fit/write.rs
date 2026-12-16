@@ -28,6 +28,9 @@ pub(crate) const APP_NAME: &str = "Veloq";
 pub(crate) const MESG_FILE_ID: u16 = 0;
 pub(crate) const MESG_SESSION: u16 = 18;
 
+/// The profile's `file` enum value of a workout file.
+pub(crate) const FILE_TYPE_WORKOUT: u8 = 5;
+
 /// The profile's `set_type` numbers, which name only these two. The stored convention is the
 /// reverse, see `fit::STORED_ACTIVE`.
 pub(crate) const FIT_SET_TYPE_REST: u8 = 0;
@@ -37,6 +40,9 @@ pub(crate) const MESG_RECORD: u16 = 20;
 pub(crate) const MESG_EVENT: u16 = 21;
 pub(crate) const MESG_DEVICE_INFO: u16 = 23;
 pub(crate) const MESG_ACTIVITY: u16 = 34;
+pub(crate) const MESG_WORKOUT: u16 = 26;
+pub(crate) const MESG_WORKOUT_STEP: u16 = 27;
+pub(crate) const MESG_EXERCISE_TITLE: u16 = 264;
 
 /// A definition message for local message type `local`, little endian, with
 /// `(field number, size in bytes, base type)` per field.
@@ -54,6 +60,13 @@ pub(crate) fn definition(out: &mut Vec<u8>, local: u8, global: u16, fields: &[(u
 /// The `file_id` and `device_info` messages of an activity file, on local
 /// message types 0 and 1: the file's type, the app that made it and when.
 pub(crate) fn activity_identity(out: &mut Vec<u8>, start: u32) {
+    file_id(out, crate::fit::FILE_TYPE_ACTIVITY, start);
+    device_info(out, start);
+}
+
+/// The `file_id` message on local message type 0: the file's type, the app
+/// that made it and when.
+pub(crate) fn file_id(out: &mut Vec<u8>, file_type: u8, start: u32) {
     let name_len = (APP_NAME.len() + 1) as u8;
     definition(
         out,
@@ -69,14 +82,17 @@ pub(crate) fn activity_identity(out: &mut Vec<u8>, start: u32) {
         ],
     );
     out.push(0);
-    out.push(4); // type: activity
+    out.push(file_type);
     out.extend_from_slice(&MANUFACTURER_DEVELOPMENT.to_le_bytes());
     out.extend_from_slice(&PRODUCT_ID.to_le_bytes());
     out.extend_from_slice(&start.to_le_bytes());
     out.extend_from_slice(&start.to_le_bytes());
     out.extend_from_slice(APP_NAME.as_bytes());
     out.push(0);
+}
 
+fn device_info(out: &mut Vec<u8>, start: u32) {
+    let name_len = (APP_NAME.len() + 1) as u8;
     definition(
         out,
         1,

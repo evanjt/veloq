@@ -97,13 +97,19 @@ impl Gate for Phone {
     fn answer(&self, presented: &str, local: &str, request: &str) -> String {
         let parsed: Value = serde_json::from_str(request).unwrap();
         let method = parsed["method"].as_str().unwrap_or_default();
-        if method == "link.hello"
-            && let Some(address) = *self.hello_direct.lock().unwrap()
-        {
+        if method == "link.hello" {
+            // The listener address the engine names is process-wide, so this
+            // phone's hello names its own or none.
             let mut reply: Value =
                 serde_json::from_str(&answer(&self.engine.lock().unwrap().db, request)).unwrap();
-            reply["result"]["direct"] =
-                json!({ "address": address.ip().to_string(), "port": address.port() });
+            let result = reply["result"].as_object_mut().expect("a hello result");
+            match *self.hello_direct.lock().unwrap() {
+                Some(address) => result.insert(
+                    "direct".into(),
+                    json!({ "address": address.ip().to_string(), "port": address.port() }),
+                ),
+                None => result.remove("direct"),
+            };
             return reply.to_string();
         }
         if !method.starts_with("pair.") {

@@ -1,8 +1,9 @@
 import { useRecordingOwner } from '@/features/recording/lib/recordingOwner';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
+import { strength, type FfiFocusState } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
@@ -20,15 +21,19 @@ import {
 import { SportIcon } from '@/shared/activity/SportIcon';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { useTimer } from '@/features/recording/hooks/useTimer';
+import { useClock, useTimer } from '@/features/recording/hooks/useTimer';
+import { restClock } from '@/features/recording/lib/strengthRest';
+import { formatDuration } from '@/shared/format/format';
+import { useEngineOpenCount } from '@/shared/native/useEngineReady';
 import { FloatingPill } from '@/shared/ui/FloatingPill';
 import { sessionReturnRoute } from '@/features/recording/lib/sessionReturnRoute';
 import type { RecordingStatus } from '../types';
 
 /**
- * Global pill shown while a session is in the store and the user has navigated
+ * Global pill shown while a session is under way and the user has navigated
  * elsewhere in the app. Tapping returns to the live screen, or to review for a
- * stopped ride that is not saved yet.
+ * stopped ride that is not saved yet. A ride in the store comes before a live
+ * strength workout.
  * Rendered once in the root layout.
  */
 export function RecordingReturnPill() {
@@ -43,18 +48,69 @@ export function RecordingReturnPill() {
 
   const onRecordingScreens =
     pathname.startsWith('/recording') || pathname === '/record' || pathname.startsWith('/record/');
-  if (
-    !authenticated ||
-    !owner ||
-    owner !== athleteId ||
-    mode === 'manual' ||
-    savedToLibrary ||
-    status === 'idle' ||
-    onRecordingScreens
-  )
-    return null;
+  if (!authenticated || onRecordingScreens) return null;
 
-  return <RecordingReturnPillInner status={status} />;
+  const rideUnderWay =
+    !!owner && owner === athleteId && mode !== 'manual' && !savedToLibrary && status !== 'idle';
+  return rideUnderWay ? (
+    <RecordingReturnPillInner status={status} />
+  ) : (
+    <StrengthReturnPill pathname={pathname} />
+  );
+}
+
+/**
+ * The live strength workout's pill: its clock, or the rest running. The workout is edited only on
+ * its own screens, so the engine's focus read is taken again on each move to another screen.
+ */
+function StrengthReturnPill({ pathname }: { pathname: string }) {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const palette = isDark ? darkColors : colors;
+  const opened = useEngineOpenCount();
+  const [focus, setFocus] = useState<FfiFocusState | null>(null);
+  useEffect(() => {
+    const read = setTimeout(() => setFocus(strength.getLiveFocusState()), 0);
+    return () => clearTimeout(read);
+  }, [pathname, opened]);
+  const nowMs = useClock(!!focus && focus.endedAt == null);
+  if (!focus) return null;
+
+  // A stopped workout stands at its end, and its rest no longer runs.
+  const stopped = focus.endedAt != null;
+  const since = (epochSecs: number) =>
+    Math.max(0, Math.floor((focus.endedAt ?? nowMs / 1000) - epochSecs));
+  const accent = recording[isDark ? 'dark' : 'light'];
+  const route = sessionReturnRoute({ status: 'idle', activityType: null, strengthLive: true });
+
+  return (
+    <FloatingPill
+      testID="recording-return-pill"
+      onPress={() => route && navigateTo(route)}
+      accessibilityLabel={t('recording.returnToRecording', 'Return to recording')}
+      lead={
+        <>
+          <View
+            testID="recording-return-pill-dot"
+            style={[styles.dot, { backgroundColor: accent }]}
+          />
+          <SportIcon type="WeightTraining" size={iconSize.sm} color={accent} />
+          <Text
+            testID="recording-return-pill-elapsed"
+            style={[styles.elapsed, { color: palette.textPrimary }]}
+          >
+            {formatDuration(focus.startedAt == null ? 0 : since(focus.startedAt))}
+          </Text>
+        </>
+      }
+      title={
+        stopped || focus.restStartedAt == null
+          ? t('activityTypes.WeightTraining')
+          : t('strength.recorder.resting', { time: restClock(since(focus.restStartedAt)) })
+      }
+      titleColor={accent}
+    />
+  );
 }
 
 function RecordingReturnPillInner({ status }: { status: RecordingStatus }) {

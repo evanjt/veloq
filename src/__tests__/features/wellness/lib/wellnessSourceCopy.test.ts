@@ -29,6 +29,15 @@ describe('Apple Health wellness copy', () => {
   });
 });
 
+describe('Health Connect wellness copy', () => {
+  it('names Health Connect and labels its RMSSD as plain HRV', () => {
+    const connect = { ...apple, kind: FfiSourceKind.HealthConnect };
+    expect(wellnessSourceKind(connect)).toBe('healthConnect');
+    expect(wellnessSourceLine('healthConnect', t)).toBe('wellness.sourceHealthConnect');
+    expect(hrvLabel('healthConnect', t)).toBe('metrics.hrv');
+  });
+});
+
 describe('a day names its own HRV source', () => {
   const day = {
     hrvSource: FfiSourceKind.AppleHealth,

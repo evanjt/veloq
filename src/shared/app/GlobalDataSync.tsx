@@ -24,8 +24,9 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { useEngineSync } from '@/shared/native/useEngineSync';
 import { useSyncAuthExpiry } from '@/shared/native/useSyncAuthExpiry';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
-import { useLastSyncSuccessAt, useSyncState } from '@/shared/native/useSyncStatus';
-import { noteLastSyncSuccess } from '@/features/settings/stores/WhatsNewStore';
+import { useSyncHealth } from '@/shared/native/useSyncHealth';
+import { useSyncState } from '@/shared/native/useSyncStatus';
+import { noteLibrarySettled } from '@/features/settings/stores/WhatsNewStore';
 import { usePushedWritesOnForeground } from '@/shared/native/usePushedWritesOnForeground';
 import { usePulledRideNotification } from '@/shared/native/usePulledRideNotification';
 import { usePickupDeadline } from '@/shared/app/usePickupDeadline';
@@ -78,12 +79,13 @@ export function GlobalDataSync() {
     syncStateChanged(isEngineSyncing);
   }, [isEngineSyncing, syncStateChanged]);
 
-  // A clean finish is half of what ends the launch asks' quiet period. The
-  // install keeps it once seen, so a wipe or a restore does not take it back.
-  const lastSyncSuccessAt = useLastSyncSuccessAt();
+  // The library's first answer from any of its sources is half of what ends
+  // the launch asks' quiet period. The install keeps it once seen, so a wipe
+  // or a restore does not take it back.
+  const { settled } = useSyncHealth();
   useEffect(() => {
-    noteLastSyncSuccess(lastSyncSuccessAt);
-  }, [lastSyncSuccessAt]);
+    noteLibrarySettled(settled);
+  }, [settled]);
 
   // A window the engine accepted but never reports the slot for ends in a
   // named state, or the banner stays up for the rest of the session.

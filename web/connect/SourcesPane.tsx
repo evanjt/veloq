@@ -26,6 +26,10 @@ function stateText(row: SourceRow, t: TFunction): string {
   if (!state) return '';
   const source = t(SOURCE_NAMES[row.id]);
   switch (state.kind) {
+    case 'removed':
+      return t('connectPage.sourcesTable.states.removed');
+    case 'accessNeeded':
+      return t('connectPage.sourcesTable.states.needsAccess');
     case 'running':
       return t('connectPage.settings.syncState.syncing');
     case 'paused':
@@ -66,12 +70,12 @@ function Panel({ id, reads }: { id: SourceRow['id']; reads: Readonly<SettingsRea
           <p className="note">{t('connectPage.sourcesTable.signInOnPhone')}</p>
         </>
       ) : null}
-      {id === 'file' ? (
+      {id === 'files' ? (
         <p>
           <a href={IMPORT_EXPORT_HREF}>{t('connectPage.sourcesTable.importMore')}</a>
         </p>
       ) : null}
-      {id === 'recording' ? (
+      {id === 'phone' ? (
         <p>
           <a href="#/recordings">{t('connectPage.sourcesTable.openRecordings')}</a>
         </p>

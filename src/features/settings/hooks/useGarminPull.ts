@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FfiGarminPullPhase, type FfiGarminPull } from 'veloqrs';
+import { FfiGarminPullPhase, FfiPullTrigger, type FfiGarminPull } from 'veloqrs';
 
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
-import { pullGarminNow, readGarminPull, retryGarminGivenUp } from '@/shared/native/garminPull';
+import { readGarminPull, retryGarminGivenUp } from '@/shared/native/garminPull';
+import { pullSources } from '@/shared/native/pullSources';
 
 /** How often a running or paused pass is read again, in milliseconds. */
 const FOLLOW_MS = 5000;
@@ -31,7 +32,7 @@ export function useGarminPull(): {
   }, [live]);
 
   const pullNow = useCallback(() => {
-    pullGarminNow();
+    pullSources(FfiPullTrigger.Refresh, { askForRoutes: true });
     setTick((n) => n + 1);
   }, []);
 

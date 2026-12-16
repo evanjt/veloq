@@ -17,7 +17,7 @@ use crate::persistence::PersistentEngine;
 use crate::persistence::bodies::CurveKind;
 use crate::persistence::{
     ELEVATION_SOURCE_CORRECTED, ELEVATION_SOURCE_DEVICE, ELEVATION_SOURCE_RECORDED,
-    ELEVATION_SOURCE_UNKNOWN,
+    ELEVATION_SOURCE_UNKNOWN, ELEVATION_STATE_FETCHED, ELEVATION_STATE_UNAVAILABLE,
 };
 use crate::{FfiBestEffortKind, FfiBestEffortsData, FfiBestEffortsSport, FfiClimbBests};
 
@@ -92,7 +92,25 @@ fn climbed_at(engine: &mut PersistentEngine, id: &str, sport: &str, rep_m: f64, 
     let times: Vec<u32> = (0..POINTS).collect();
     engine.store_time_streams_flat(&[id.to_string()], &times, &[0]);
     engine
-        .record_elevation_source(&[(id.to_string(), ELEVATION_SOURCE_CORRECTED)])
+        .record_elevation_source(&[(id.to_string(), ELEVATION_SOURCE_DEVICE)])
+        .unwrap();
+}
+
+/// A track with no elevation on any point, settled as having none.
+fn flat_track(engine: &mut PersistentEngine, id: &str, sport: &str, days_ago: i64) {
+    let points: Vec<GpsPoint> = (0..POINTS)
+        .map(|t| GpsPoint::new(46.0, 7.0 + f64::from(t) * 0.00003))
+        .collect();
+    engine
+        .add_activities_batch(vec![(id.to_string(), points, sport.to_string())])
+        .unwrap();
+    engine
+        .update_activity_metadata(id, Some(NOW - days_ago * DAY), Some(id), None, None)
+        .unwrap();
+    let times: Vec<u32> = (0..POINTS).collect();
+    engine.store_time_streams_flat(&[id.to_string()], &times, &[0]);
+    engine
+        .record_elevation_state(&[(id.to_string(), ELEVATION_STATE_UNAVAILABLE)])
         .unwrap();
 }
 
@@ -662,70 +680,54 @@ fn a_half_stored_as_a_rounded_distance_keeps_its_best() {
 }
 
 #[test]
-fn only_a_corrected_track_ranks_and_the_rest_are_counted_as_excluded() {
+fn device_and_recorded_tracks_rank_and_a_track_with_no_elevation_is_counted_out() {
     let _serial = crate::test_globals::serial_global_state();
     let mut engine = PersistentEngine::in_memory().unwrap();
-    climbed(&mut engine, "corrected", "Ride", 10.0, 3);
-    climbed(&mut engine, "device", "Ride", 30.0, 4);
-    climbed(&mut engine, "unknown", "Ride", 40.0, 5);
-    climbed(&mut engine, "phone", "Ride", 50.0, 6);
-    climbed(&mut engine, "trainer", "VirtualRide", 60.0, 3);
-    set_source(&engine, "device", ELEVATION_SOURCE_DEVICE);
-    set_source(&engine, "unknown", ELEVATION_SOURCE_UNKNOWN);
+    climbed(&mut engine, "watch", "Run", 10.0, 3);
+    climbed(&mut engine, "phone", "Ride", 10.0, 4);
     set_source(&engine, "phone", ELEVATION_SOURCE_RECORDED);
+    // Owed the recorded series: one stored on the corrected one, one fetched
+    // before the series was named. Neither ranks, and neither is said to have
+    // no elevation.
+    climbed(&mut engine, "owed", "Ride", 40.0, 5);
+    set_source(&engine, "owed", ELEVATION_SOURCE_CORRECTED);
+    climbed(&mut engine, "unnamed", "Ride", 50.0, 6);
+    set_source(&engine, "unnamed", ELEVATION_SOURCE_UNKNOWN);
+    engine
+        .record_elevation_state(&[("unnamed".to_string(), ELEVATION_STATE_FETCHED)])
+        .unwrap();
+    flat_track(&mut engine, "bare", "Ride", 7);
+    flat_track(&mut engine, "trainer", "VirtualRide", 7);
 
     let data = read(&engine, SEASON);
     let ride = climbing(&data, "Ride");
-    assert_eq!(fifteen_seconds(ride).1.as_deref(), Some("corrected"));
-    assert_eq!(ride.source_excluded, 3);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_family_with_no_corrected_track_has_no_best_and_a_count() {
-    let _serial = crate::test_globals::serial_global_state();
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    climbed(&mut engine, "device", "Ride", 30.0, 4);
-    climbed(&mut engine, "old-device", "Ride", 30.0, 400);
-    set_source(&engine, "device", ELEVATION_SOURCE_DEVICE);
-    set_source(&engine, "old-device", ELEVATION_SOURCE_DEVICE);
-
-    let data = read(&engine, SEASON);
-    let ride = climbing(&data, "Ride");
-    assert_eq!(fifteen_seconds(ride), (None, None));
+    assert_eq!(fifteen_seconds(ride).1.as_deref(), Some("phone"));
     assert_eq!(ride.source_excluded, 1);
-    assert_eq!(climbing(&data, "Run").source_excluded, 0);
-    assert_all_finite(&data);
+    let run = climbing(&data, "Run");
+    assert_eq!(fifteen_seconds(run).1.as_deref(), Some("watch"));
+    assert_eq!(run.source_excluded, 0);
 }
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_activity_with_no_elevation_is_neither_owed_nor_excluded_and_holds_no_best() {
+fn a_family_with_no_elevation_has_no_best_and_a_count_within_the_period() {
     let _serial = crate::test_globals::serial_global_state();
     let mut engine = PersistentEngine::in_memory().unwrap();
-    let points: Vec<GpsPoint> = (0..POINTS)
-        .map(|t| GpsPoint::new(46.0, 7.0 + f64::from(t) * 0.00003))
-        .collect();
-    engine
-        .add_activities_batch(vec![("bare".to_string(), points, "Run".to_string())])
-        .unwrap();
-    engine
-        .update_activity_metadata("bare", Some(NOW - 3 * DAY), Some("bare"), None, None)
-        .unwrap();
-    let times: Vec<u32> = (0..POINTS).collect();
-    engine.store_time_streams_flat(&["bare".to_string()], &times, &[0]);
+    flat_track(&mut engine, "bare", "Run", 4);
+    flat_track(&mut engine, "old-bare", "Run", 400);
 
-    for days in [SEASON, ALL_TIME] {
+    for (days, count) in [(SEASON, 1), (ALL_TIME, 2)] {
         let data = read(&engine, days);
         let run = climbing(&data, "Run");
         assert_eq!(run.owed, 0);
-        assert_eq!(run.source_excluded, 0);
+        assert_eq!(run.source_excluded, count);
         assert!(
             run.bests
                 .iter()
                 .all(|b| b.vam.is_none() && b.activity_id.is_none())
         );
         assert_eq!(run.bests.len(), CLIMB_WINDOWS_S.len());
+        assert_eq!(climbing(&data, "Ride").source_excluded, 0);
         assert_all_finite(&data);
     }
 }
@@ -989,6 +991,7 @@ fn a_power_body_without_per_kilogram_series_leaves_watts_per_kg_empty() {
     );
 }
 
+/// A new sport has the climb measured again.
 fn retype(engine: &mut PersistentEngine, id: &str, sport: &str) {
     engine
         .set_activity_metrics(vec![crate::ActivityMetrics {
@@ -1283,12 +1286,28 @@ mod seen {
         judge(&engine);
         engine.begin_best_efforts_visit(VISIT_1).unwrap();
 
-        ride_sources::record(&engine.db, "early", "intervals", "", "early", VISIT_1 - 10).unwrap();
+        ride_sources::record(
+            &engine.db,
+            "early",
+            crate::persistence::SourceKind::Intervals,
+            "",
+            "early",
+            VISIT_1 - 10,
+        )
+        .unwrap();
         store_power(&engine, &[SEASON], 290, "early");
         judge(&engine);
         assert!(!has_new(&engine));
 
-        ride_sources::record(&engine.db, "late", "intervals", "", "late", VISIT_1 + 10).unwrap();
+        ride_sources::record(
+            &engine.db,
+            "late",
+            crate::persistence::SourceKind::Intervals,
+            "",
+            "late",
+            VISIT_1 + 10,
+        )
+        .unwrap();
         store_power(&engine, &[SEASON], 290, "late");
         judge(&engine);
         assert!(has_new(&engine));

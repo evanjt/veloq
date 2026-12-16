@@ -85,7 +85,7 @@ const ROWS: [State, Expected][] = [
       canRecord: [true, 'ok'],
       writeMissing: false,
       uploadReachesEngine: true,
-      registersOnLaunch: true,
+      registersOnLaunch: false,
     },
   ],
   [
@@ -155,7 +155,7 @@ const ROWS: [State, Expected][] = [
       canRecord: [true, 'ok'],
       writeMissing: false,
       uploadReachesEngine: false,
-      registersOnLaunch: true,
+      registersOnLaunch: false,
     },
   ],
   [

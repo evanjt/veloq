@@ -289,9 +289,11 @@ vaultDescribe('mergeRustFmt', () => {
   /** What a merge runs, whichever hook git gives it: the caller and its battery. */
 
   describe('a merge cannot carry unformatted Rust', () => {
+    const FMT =
+      'cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-example -p veloq-cli -p veloq-python -p veloq-unseal -- --check';
     it('is checked over the crate by the daily run, not the staged set, which a merge leaves empty', () => {
       const run = runDaily({ cargoFmtStatus: 0 });
-      expect(run.calls).toContain('cargo fmt -p veloqrs -- --check');
+      expect(run.calls).toContain(FMT);
       expect(run.calls.join('\n')).not.toMatch(/check:rust-fmt/);
       expect(runBattery({ rustStaged: true }).join('\n')).not.toMatch(/\bfmt\b/);
     });
@@ -300,9 +302,7 @@ vaultDescribe('mergeRustFmt', () => {
       const run = runDaily({ cargoFmtStatus: 1 });
       expect(run.status).toBe(1);
       expect(run.output).toMatch(/failed lanes:.*\brustfmt\b/);
-      expect(run.calls.filter((c) => c.startsWith('cargo fmt'))).toEqual([
-        'cargo fmt -p veloqrs -- --check',
-      ]);
+      expect(run.calls.filter((c) => c.startsWith('cargo fmt'))).toEqual([FMT]);
     });
   });
 });

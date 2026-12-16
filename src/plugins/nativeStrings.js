@@ -179,17 +179,6 @@ const INFO_PLIST_STRINGS = [
   { key: 'NSFaceIDUsageDescription', path: 'permissions.faceId' },
   { key: 'NSMotionUsageDescription', path: 'permissions.motion' },
   { key: 'NSLocalNetworkUsageDescription', path: 'permissions.localNetwork' },
-];
-
-/**
- * The Apple Health purpose string, held while the source is off
- * (`APPLE_HEALTH_AVAILABLE`). It is named here by its bundle path so the locale
- * entry keeps a reader, and it moves into INFO_PLIST_STRINGS in the same change
- * that turns the source on, with the capability plugin and the module. Nothing
- * writes it while the source is off, so the binary states no purpose for a
- * framework it does not link.
- */
-const HELD_INFO_PLIST_STRINGS = [
   { key: 'NSHealthShareUsageDescription', path: 'permissions.healthShare' },
 ];
 
@@ -510,7 +499,6 @@ module.exports = {
   PUSH_EXTENSION_STRINGS,
   ANDROID_STRINGS,
   INFO_PLIST_STRINGS,
-  HELD_INFO_PLIST_STRINGS,
   LOCALIZABLE_FILE,
   APP_SHORTCUTS_FILE,
   INFO_PLIST_STRINGS_FILE,

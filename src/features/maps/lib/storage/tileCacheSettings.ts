@@ -25,7 +25,7 @@ interface TileCacheSettingsState {
   setBudgetMb: (mb: number) => Promise<void>;
 }
 
-async function persistBudget(mb: number): Promise<void> {
+async function persistBudget(mb: number): Promise<boolean> {
   let stored: Record<string, unknown> = {};
   try {
     const raw = await getSetting(STORAGE_KEY);
@@ -33,10 +33,10 @@ async function persistBudget(mb: number): Promise<void> {
   } catch {
     // A corrupt value is replaced rather than merged into.
   }
-  await setSetting(STORAGE_KEY, JSON.stringify({ ...stored, budgetMb: mb }));
+  return setSetting(STORAGE_KEY, JSON.stringify({ ...stored, budgetMb: mb }));
 }
 
-export const useTileCacheSettings = create<TileCacheSettingsState>((set) => ({
+export const useTileCacheSettings = create<TileCacheSettingsState>((set, get) => ({
   budgetMb: DEFAULT_TILE_CACHE_BUDGET_MB,
   isLoaded: false,
 
@@ -67,10 +67,15 @@ export const useTileCacheSettings = create<TileCacheSettingsState>((set) => ({
 
   setBudgetMb: async (mb: number) => {
     const budgetMb = clampTileCacheBudgetMb(mb);
+    const before = get().budgetMb;
     set({ budgetMb });
     // Resolves once the store has evicted down to the new ceiling, so a caller
     // that re-reads what the store holds sees the post-eviction size.
-    await Promise.all([applyBasemapBudget(budgetMb), persistBudget(budgetMb)]);
+    const [, stored] = await Promise.all([applyBasemapBudget(budgetMb), persistBudget(budgetMb)]);
+    if (stored === false) {
+      set({ budgetMb: before });
+      await applyBasemapBudget(before);
+    }
   },
 }));
 

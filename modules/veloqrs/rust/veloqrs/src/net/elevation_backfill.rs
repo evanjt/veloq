@@ -1,8 +1,9 @@
 //! One-shot fetch of the elevation every stored track is missing.
 //!
-//! The coordinates are already on the device, so the pass asks for
-//! `fixed_altitude,altitude` alone, about a fifth of the bytes the whole track
-//! costs, and splices the series onto the points already stored. Nothing about
+//! The coordinates are already on the device, so the pass asks for the two
+//! altitude series alone, about a fifth of the bytes the whole track costs,
+//! and splices the one the device recorded onto the points already stored. A
+//! track upstream holds only a corrected series for has no elevation. Nothing about
 //! a track's geometry moves, so the catalogue derived from it is not
 //! invalidated. The stored `point_count` against the length of the series is
 //! the guard: equal is the same stream, unequal means intervals.icu
@@ -66,13 +67,16 @@
 //! whole library. `cutover::start_cutover` answers `Held` until the slice is
 //! decided. See [`terminal_cut`] and [`drain_staged`].
 //!
-//! Every track the pass writes records which upstream series its elevation
-//! is, corrected or device, in `elevation_source`. A track fetched before that
-//! column existed reads unknown, and once a pass has run its queue it asks for
-//! each of those once, with the same elevation-only read. Points that carry
-//! the answered series keep every byte and gain the record. Points that carry
-//! something else go back to this queue, so the splice that replaces them
-//! records the series it writes.
+//! Every track the pass writes names the series its elevation is in
+//! `elevation_source`. A track an earlier build stored on the corrected series,
+//! or before that column existed, is owed the recorded one, and once a pass has
+//! run its queue it settles each of those. A track whose recorded series the
+//! store holds takes it with no request, and the rest are asked for once, with
+//! the same elevation-only read. Points that carry the recorded series keep
+//! every byte and gain the name. Points that carry something else take it in
+//! place. Neither enters this queue, which would hold detection and end in a
+//! cold re-cut; only a track whose sample count no longer matches upstream goes
+//! back to it.
 //!
 //! The athlete can pause the download. The pause lives for the process and
 //! nowhere else: the pass in flight ends at its next batch boundary, no start
@@ -98,7 +102,7 @@ use crate::persistence::settings::detection_switched_off;
 use crate::persistence::start::FfiStartOutcome;
 use crate::persistence::{
     ELEVATION_STATE_UNAVAILABLE, ELEVATION_STATE_WITHHELD, ElevationSeries, PersistentEngine,
-    elevation_source_of, engine_install, suspend_detection, with_persistent_engine,
+    SourceSettled, elevation_source_of, engine_install, suspend_detection, with_persistent_engine,
     with_persistent_engine_for,
 };
 use crate::poison::Recover;
@@ -781,36 +785,41 @@ fn split_at_slice(
         .partition(|(id, _)| slice.contains(id))
 }
 
-/// The tracks whose elevation was fetched before the engine recorded which
-/// series it is, newest first. A track asked [`ELEVATION_ATTEMPT_LIMIT`] times
-/// with no answer leaves it and stays unknown, so the walk can end.
+/// The tracks whose elevation has not settled on what the device recorded,
+/// newest first: the ones an earlier build stored on the corrected series, and
+/// the ones fetched before the engine recorded which series it is. A track
+/// asked [`ELEVATION_ATTEMPT_LIMIT`] times with no answer leaves it as it is,
+/// so the walk can end.
 const ELEVATION_SOURCE_QUEUE_SQL: &str = concat!(
     "SELECT g.activity_id
                FROM gps_tracks g
                JOIN activities a ON a.id = g.activity_id
               WHERE g.elevation_state = ?1
-                AND g.elevation_source = ?2
-                AND g.elevation_attempts < ?3
+                AND g.elevation_source IN (?2, ?3)
+                AND g.elevation_attempts < ?4
                 AND ",
     upstream_named_sql!(),
     "
               ORDER BY a.start_date IS NULL, a.start_date DESC, g.activity_id"
 );
 
+/// What [`ELEVATION_SOURCE_QUEUE_SQL`] binds.
+fn source_queue_params() -> [i64; 4] {
+    [
+        i64::from(crate::persistence::ELEVATION_STATE_FETCHED),
+        i64::from(crate::persistence::ELEVATION_SOURCE_UNKNOWN),
+        i64::from(crate::persistence::ELEVATION_SOURCE_CORRECTED),
+        i64::from(ELEVATION_ATTEMPT_LIMIT),
+    ]
+}
+
 impl PersistentEngine {
-    /// Every fetched track whose series is still unknown and still worth
+    /// Every fetched track whose elevation has not settled and is still worth
     /// asking about. Not part of the backfill queue: the points are already
     /// elevated, so nothing here holds detection or the cutover.
     pub fn tracks_owed_elevation_source(&self) -> SqlResult<Vec<String>> {
         let mut stmt = self.db.prepare(ELEVATION_SOURCE_QUEUE_SQL)?;
-        let rows = stmt.query_map(
-            params![
-                i64::from(crate::persistence::ELEVATION_STATE_FETCHED),
-                i64::from(crate::persistence::ELEVATION_SOURCE_UNKNOWN),
-                i64::from(ELEVATION_ATTEMPT_LIMIT)
-            ],
-            |row| row.get::<_, String>(0),
-        )?;
+        let rows = stmt.query_map(source_queue_params(), |row| row.get::<_, String>(0))?;
         rows.collect()
     }
 }
@@ -935,17 +944,16 @@ enum Ask {
 
 /// One track's fetch, reduced to what the store step needs.
 enum Fetched {
-    /// An altitude series to splice onto the points already stored, and which
-    /// series it is.
-    Altitudes(Vec<f64>, ElevationSeries),
-    /// A whole track, re-fetched because the stored one no longer matches, the
-    /// series its elevation came from, and its clock when the answer carried
-    /// one that fits.
-    Elevated(Vec<GpsPoint>, ElevationSeries, Vec<u32>),
+    /// The recorded altitude series, to splice onto the points already stored.
+    Altitudes(Vec<f64>),
+    /// A whole track, re-fetched because the stored one no longer matches, and
+    /// its clock when the answer carried one that fits.
+    Elevated(Vec<GpsPoint>, Vec<u32>),
     /// The answer to the whole series set, coordinates included.
     Wide(WideAnswer),
-    /// The response arrived, carried an altitude series, and none of it was
-    /// usable. Upstream has answered and the answer will not change.
+    /// The response arrived and carried no usable altitude the device recorded,
+    /// though it may have carried one corrected against a terrain model.
+    /// Upstream has answered and the answer will not change.
     NoAltitude,
     /// The response carried no altitude series at all. A stored track exists,
     /// so upstream once had this activity; nothing now is a transient answer,
@@ -970,10 +978,7 @@ fn reduce_altitudes(parsed: Option<ParsedStreams>) -> Fetched {
     if !parsed.altitude.iter().any(|e| e.is_finite()) {
         return Fetched::NoAltitude;
     }
-    Fetched::Altitudes(
-        parsed.altitude,
-        ElevationSeries::upstream(parsed.altitude_is_fixed),
-    )
+    Fetched::Altitudes(parsed.altitude)
 }
 
 /// Reduce a whole-track response to the store step's cases. Coordinates and
@@ -989,11 +994,7 @@ fn reduce(parsed: ParsedStreams) -> Fetched {
     }
     let points = crate::net::tracks::run::parsed_points(&parsed.latlng, &parsed.altitude);
     let times = track_times(&parsed);
-    Fetched::Elevated(
-        points,
-        ElevationSeries::upstream(parsed.altitude_is_fixed),
-        times,
-    )
+    Fetched::Elevated(points, times)
 }
 
 /// One track's answer to the whole series set, reduced to the index space its
@@ -1001,9 +1002,8 @@ fn reduce(parsed: ParsedStreams) -> Fetched {
 struct WideAnswer {
     /// The coordinates upstream holds, null samples dropped.
     latlng: Vec<[f64; 2]>,
-    /// The altitude series `parse_streams` chose, one per coordinate.
+    /// The altitude the device recorded, one per coordinate.
     altitude: Vec<f64>,
-    series: ElevationSeries,
     /// The series the stream store keeps, in the same index space.
     streams: Vec<StreamDto>,
     /// What the answer says about the clock in the same index space.
@@ -1049,7 +1049,6 @@ fn reduce_wide(raw: Vec<StreamDto>) -> Fetched {
     }
     let clock = track_clock(&parsed);
     Fetched::Wide(WideAnswer {
-        series: ElevationSeries::upstream(parsed.altitude_is_fixed),
         latlng: parsed.latlng,
         altitude: parsed.altitude,
         streams,
@@ -1121,11 +1120,14 @@ pub fn run_elevation_backfill(transport: &Transport, athlete_id: &str) -> Backfi
 /// the end of the run so the slot is released after the terminal phase, and
 /// after the suspension, which was taken later and so drops first.
 ///
-/// A pass that ran its queue without being stopped then settles the series of
-/// the tracks fetched before the engine recorded it, after the suspension has
-/// dropped: that walk moves no point, so it holds nothing.
+/// The tracks owed the elevation their device recorded are settled after the
+/// suspension has dropped: that moves no coordinate, so it holds nothing. The
+/// ones whose recorded series is held need no connection and settle however the
+/// pass ended. The rest are asked for by a pass that ran its queue without
+/// being stopped.
 fn run_in_slot(_slot: RunGuard, install: u64, session: &LiveSource) -> BackfillRun {
     let (run, stopped) = run_queue(install, session);
+    settle_held_elevation(install);
     if matches!(run, BackfillRun::Finished(_)) && !stopped {
         resolve_sources(install, session);
     }
@@ -1953,7 +1955,7 @@ fn counts_against_track(cause: &rusqlite::Error) -> bool {
 #[derive(Default)]
 struct Plan {
     /// Altitude series to splice onto tracks already stored.
-    splice: Vec<(String, Vec<f64>, ElevationSeries)>,
+    splice: Vec<(String, Vec<f64>)>,
     /// Whole tracks to re-ingest, from the whole-track ask.
     store: Vec<(String, Vec<GpsPoint>, String)>,
     /// The series each of `store` carries, recorded once its points land.
@@ -1993,14 +1995,16 @@ impl Plan {
     ) -> bool {
         let sport = |id: &str| crate::sport::sport_or_unknown(sports.get(id).copied()).to_string();
         match result {
-            Fetched::Altitudes(altitudes, series) => {
-                self.splice.push((id, altitudes, series));
+            Fetched::Altitudes(altitudes) => {
+                self.splice.push((id, altitudes));
                 true
             }
-            Fetched::Elevated(points, series, times) => {
+            Fetched::Elevated(points, times) => {
                 let sport = sport(&id);
-                self.sources
-                    .push((id.clone(), elevation_source_of(&points, series)));
+                self.sources.push((
+                    id.clone(),
+                    elevation_source_of(&points, ElevationSeries::Device),
+                ));
                 if !times.is_empty() {
                     self.clocks.push((id.clone(), times));
                 }
@@ -2083,7 +2087,7 @@ impl Plan {
 /// `record_elevation_state`.
 fn splice_batch(
     install: u64,
-    splice: &[(String, Vec<f64>, ElevationSeries)],
+    splice: &[(String, Vec<f64>)],
     wide: &[(String, WideAnswer)],
     sports: &std::collections::HashMap<&str, &str>,
 ) -> (u32, Vec<String>, WideStored) {
@@ -2094,8 +2098,8 @@ fn splice_batch(
         let mut spliced = 0;
         let mut spliced_ids = Vec::new();
         let mut moved = Vec::new();
-        for (id, altitudes, series) in splice {
-            match engine.splice_track_elevation(id, altitudes, *series) {
+        for (id, altitudes) in splice {
+            match engine.splice_track_elevation(id, altitudes, ElevationSeries::Device) {
                 Ok(true) => {
                     spliced += 1;
                     spliced_ids.push(id.clone());
@@ -2273,7 +2277,7 @@ fn store_wide_answers(
                     if let Some(clock) = engine.splice_track_elevation_with_series(
                         id,
                         &answer.altitude,
-                        answer.series,
+                        ElevationSeries::Device,
                         &answer.streams,
                         answer.clock.to_store(),
                     )? {
@@ -2284,7 +2288,7 @@ fn store_wide_answers(
                     if answer.latlng.len() >= 2 {
                         let points = answer.points();
                         let state = crate::net::tracks::run::elevation_state_of(&points);
-                        let source = elevation_source_of(&points, answer.series);
+                        let source = elevation_source_of(&points, ElevationSeries::Device);
                         let sport =
                             crate::sport::sport_or_unknown(sports.get(id.as_str()).copied());
                         engine.drop_activity_streams(id)?;
@@ -2357,14 +2361,19 @@ fn store_wide_answers(
 /// What one walk of [`PersistentEngine::tracks_owed_elevation_source`] did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SourceWalk {
-    /// Tracks whose points carry the series upstream answered with, now
-    /// recorded as that series.
+    /// Tracks whose points already carried the recorded series, now named as
+    /// carrying it.
     pub recorded: u32,
-    /// Tracks whose points carry something else, handed back to the elevation
-    /// queue.
+    /// Tracks whose points took the recorded series in place of another.
+    pub restated: u32,
+    /// Tracks upstream holds no recorded series for, settled as having no
+    /// elevation.
+    pub without: u32,
+    /// Tracks whose sample count no longer matches upstream, handed back to the
+    /// elevation queue.
     pub handed_back: u32,
-    /// Tracks upstream answered about with nothing to compare, counted against
-    /// them.
+    /// Tracks upstream answered about with nothing to settle them by, counted
+    /// against them.
     pub unanswered: u32,
     /// Whether the walk ended before its list did.
     pub stopped: bool,
@@ -2373,7 +2382,45 @@ pub struct SourceWalk {
     pub unauthorized: bool,
 }
 
-/// Settle the series of every fetched track the engine does not know it for.
+/// Settle every track whose recorded series the store holds beside the
+/// corrected one it carries. Makes no request, so it runs whatever the network,
+/// the credential and the pause say. Returns how many settled.
+fn settle_held_elevation(install: u64) -> usize {
+    let held = match with_persistent_engine_for(install, |engine| {
+        engine.tracks_holding_recorded_elevation()
+    }) {
+        Some(Ok(held)) => held,
+        Some(Err(e)) => {
+            log::warn!("[Elevation] held series unreadable: {}", e);
+            return 0;
+        }
+        None => return 0,
+    };
+    let mut settled = 0;
+    for batch in held.chunks(BATCH) {
+        let moved = with_persistent_engine_for(install, |engine| {
+            let mut moved = Vec::new();
+            for id in batch {
+                match engine.settle_held_elevation(id) {
+                    Ok(SourceSettled::Recorded | SourceSettled::Restated) => moved.push(id.clone()),
+                    Ok(SourceSettled::Misfit | SourceSettled::Missing) => {}
+                    Err(e) => log::warn!("[Elevation] held series of {} not settled: {}", id, e),
+                }
+            }
+            moved
+        })
+        .unwrap_or_default();
+        settled += moved.len();
+        announce(moved, Vec::new());
+    }
+    if settled > 0 {
+        log::info!("[Elevation] {} tracks settled from held series", settled);
+    }
+    settled
+}
+
+/// Settle the elevation of every fetched track that does not carry what its
+/// device recorded, by asking for it.
 ///
 /// One elevation-only read per track, the cheap ask the backfill makes. A
 /// track handed back is owed elevation again, so the ladder that drains that
@@ -2394,16 +2441,22 @@ fn resolve_sources(install: u64, session: &LiveSource) -> SourceWalk {
     if queue.is_empty() {
         return SourceWalk::default();
     }
-    log::info!("[Elevation] settling the series of {} tracks", queue.len());
+    log::info!(
+        "[Elevation] settling the elevation of {} tracks",
+        queue.len()
+    );
     let walk = resolve_sources_with(
         install,
         &queue,
         || crate::net::sync::still_signed_in(session.account()),
-        |ids| crate::runtime::block_on(fetch_batch(session, ids, Ask::Elevation, &upstream)),
+        |ids, ask| crate::runtime::block_on(fetch_batch(session, ids, ask, &upstream)),
     );
     log::info!(
-        "[Elevation] series settled: {} recorded, {} handed back, {} unanswered{}",
+        "[Elevation] settled: {} as stored, {} restated, {} without elevation, {} handed back, \
+         {} unanswered{}",
         walk.recorded,
+        walk.restated,
+        walk.without,
         walk.handed_back,
         walk.unanswered,
         if walk.stopped { ", stopped early" } else { "" }
@@ -2419,14 +2472,133 @@ fn resolve_sources(install: u64, session: &LiveSource) -> SourceWalk {
     walk
 }
 
+/// One batch of the settle's answers, sorted by what each says about its track.
+#[derive(Default)]
+struct SourceAnswers {
+    /// The recorded series, as it answered the ask.
+    recorded: Vec<(String, Vec<f64>)>,
+    /// Upstream answered and holds no recorded series.
+    without: Vec<String>,
+    /// Nothing came back, which the whole-track ask can tell apart.
+    empty: Vec<String>,
+    /// Upstream answered with nothing to settle by.
+    unanswered: Vec<String>,
+    /// intervals.icu or the request budget refused, which speaks for every
+    /// track behind it.
+    refused: bool,
+    unauthorized: bool,
+    /// Asks the connection lost, and whether any was answered.
+    failed: usize,
+    answered: bool,
+}
+
+impl SourceAnswers {
+    fn sort(fetched: Vec<(String, Fetched)>) -> Self {
+        let mut out = Self::default();
+        for (id, result) in fetched {
+            match result {
+                Fetched::Failed(NetError::Unauthorized) => {
+                    out.unauthorized = true;
+                    continue;
+                }
+                // Owed and never counted against the track, and the walk
+                // stops once this batch is settled.
+                Fetched::Failed(e) if e.is_refusal() => {
+                    out.refused = true;
+                    continue;
+                }
+                Fetched::Failed(e) if e.is_connectivity() => {
+                    out.failed += 1;
+                    continue;
+                }
+                Fetched::Altitudes(altitudes) => out.recorded.push((id, altitudes)),
+                Fetched::Elevated(points, _) => out.recorded.push((
+                    id,
+                    points
+                        .iter()
+                        .map(|p| p.elevation.unwrap_or(f64::NAN))
+                        .collect(),
+                )),
+                Fetched::NoAltitude => out.without.push(id),
+                Fetched::Empty => out.empty.push(id),
+                Fetched::Wide(_) | Fetched::Failed(_) => out.unanswered.push(id),
+            }
+            out.answered = true;
+        }
+        out
+    }
+}
+
+/// Write what one batch was answered, in one take of the engine, and return the
+/// tracks whose recorded series covers another number of samples.
+///
+/// A track upstream holds no recorded series for is settled without elevation
+/// when it carries the corrected one. A track whose series nothing names is
+/// counted as unanswered instead: its points may be the ones the phone
+/// recorded.
+fn settle_answers(install: u64, answers: SourceAnswers, walk: &mut SourceWalk) -> Vec<String> {
+    let SourceAnswers {
+        recorded,
+        without,
+        mut unanswered,
+        ..
+    } = answers;
+    let (misfits, moved) = with_persistent_engine_for(install, |engine| {
+        let mut misfits = Vec::new();
+        let mut moved = Vec::new();
+        for (id, series) in &recorded {
+            match engine.settle_elevation_source(id, series) {
+                Ok(SourceSettled::Recorded) => {
+                    walk.recorded += 1;
+                    moved.push(id.clone());
+                }
+                Ok(SourceSettled::Restated) => {
+                    walk.restated += 1;
+                    moved.push(id.clone());
+                }
+                Ok(SourceSettled::Misfit) => misfits.push(id.clone()),
+                Ok(SourceSettled::Missing) => {}
+                Err(e) => log::warn!("[Elevation] elevation of {} not settled: {}", id, e),
+            }
+        }
+        for id in without {
+            match engine.settle_without_elevation(&id) {
+                Ok(true) => {
+                    walk.without += 1;
+                    moved.push(id);
+                }
+                Ok(false) => unanswered.push(id),
+                Err(e) => log::warn!("[Elevation] elevation of {} not settled: {}", id, e),
+            }
+        }
+        if !unanswered.is_empty() {
+            match engine.record_elevation_attempts(&unanswered, ELEVATION_ATTEMPT_LIMIT) {
+                Ok(_) => walk.unanswered += unanswered.len() as u32,
+                Err(e) => log::warn!("[Elevation] elevation asks not counted: {}", e),
+            }
+        }
+        (misfits, moved)
+    })
+    .unwrap_or_default();
+    // Outside the closure, so the reader this wakes is not woken into the
+    // engine lock this thread still holds.
+    announce(moved, Vec::new());
+    misfits
+}
+
 /// The walk, with the fetch handed in. Stops where the backfill's walk stops:
 /// another library installed, a sign-out, the network gone, a pause, a
 /// rejected credential, or a whole batch of the connection refusing.
+///
+/// A series of another length, and an answer with nothing in it, are asked
+/// again as a whole track. Only that ask drops the samples upstream holds no
+/// position for, which the stored track left out too, so a length that still
+/// differs is an activity upstream re-processed.
 fn resolve_sources_with(
     install: u64,
     queue: &[String],
     mut still_signed_in: impl FnMut() -> bool,
-    mut fetch: impl FnMut(&[String]) -> Vec<(String, Fetched)>,
+    mut fetch: impl FnMut(&[String], Ask) -> Vec<(String, Fetched)>,
 ) -> SourceWalk {
     let mut walk = SourceWalk::default();
     let mut consecutive_failures = 0usize;
@@ -2439,96 +2611,110 @@ fn resolve_sources_with(
             walk.stopped = true;
             return walk;
         }
-        let fetched = fetch(batch);
-        if fetched
-            .iter()
-            .any(|(_, f)| matches!(f, Fetched::Failed(NetError::Unauthorized)))
-        {
-            walk.stopped = true;
-            walk.unauthorized = true;
-            return walk;
-        }
-
-        let mut answered = Vec::new();
-        let mut attempted = Vec::new();
-        let mut refused = false;
-        for (id, result) in fetched {
-            match result {
-                Fetched::Altitudes(altitudes, series) => {
-                    consecutive_failures = 0;
-                    answered.push((id, altitudes, series));
-                }
-                // Owed and never counted against the track, and the walk
-                // stops once this batch is settled.
-                Fetched::Failed(e) if e.is_refusal() => refused = true,
-                Fetched::Failed(e) if e.is_connectivity() => {
-                    consecutive_failures += 1;
-                }
-                // Upstream replied with nothing to compare the points with.
-                _ => {
-                    consecutive_failures = 0;
-                    attempted.push(id);
-                }
+        let mut ask = Ask::Elevation;
+        let mut ids = batch.to_vec();
+        while !ids.is_empty() {
+            let mut answers = SourceAnswers::sort(fetch(&ids, ask));
+            if answers.unauthorized {
+                walk.stopped = true;
+                walk.unauthorized = true;
+                return walk;
             }
-        }
-
-        with_persistent_engine_for(install, |engine| {
-            for (id, altitudes, series) in &answered {
-                match engine.settle_elevation_source(id, altitudes, *series) {
-                    Ok(crate::persistence::SourceSettled::Recorded) => walk.recorded += 1,
-                    Ok(crate::persistence::SourceSettled::HandedBack) => walk.handed_back += 1,
-                    Ok(crate::persistence::SourceSettled::Missing) => {}
-                    Err(e) => log::warn!("[Elevation] series of {} not settled: {}", id, e),
-                }
+            consecutive_failures = if answers.answered {
+                answers.failed
+            } else {
+                consecutive_failures + answers.failed
+            };
+            let stop = answers.refused || consecutive_failures >= MAX_CONSECUTIVE_FAILURES;
+            let mut again = std::mem::take(&mut answers.empty);
+            if ask == Ask::Track {
+                answers.unanswered.append(&mut again);
             }
-            if !attempted.is_empty() {
-                match engine.record_elevation_attempts(&attempted, ELEVATION_ATTEMPT_LIMIT) {
-                    Ok(_) => walk.unanswered += attempted.len() as u32,
-                    Err(e) => log::warn!("[Elevation] series asks not counted: {}", e),
-                }
+            let misfits = settle_answers(install, answers, &mut walk);
+            if ask == Ask::Track {
+                walk.handed_back += hand_back(install, &misfits);
+                ids = Vec::new();
+            } else {
+                again.extend(misfits);
+                ids = again;
             }
-        });
-
-        if refused || consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
-            walk.stopped = true;
-            return walk;
+            if stop {
+                walk.stopped = true;
+                return walk;
+            }
+            ask = Ask::Track;
         }
     }
     walk
 }
 
-/// Put a walk of the unknown series on a thread when nothing holds the slot.
+/// Put the tracks upstream re-processed back in the elevation queue, whose pass
+/// replaces each whole. Returns how many went.
+fn hand_back(install: u64, ids: &[String]) -> u32 {
+    if ids.is_empty() {
+        return 0;
+    }
+    with_persistent_engine_for(install, |engine| {
+        ids.iter()
+            .filter(|id| match engine.hand_back_elevation(id) {
+                Ok(handed) => handed,
+                Err(e) => {
+                    log::warn!("[Elevation] {} not handed back: {}", id, e);
+                    false
+                }
+            })
+            .count() as u32
+    })
+    .unwrap_or(0)
+}
+
+/// Put the settle of the unsettled tracks on a thread when nothing holds the
+/// slot.
 ///
-/// For a launch whose elevation queue is empty: a pass that runs settles the
-/// series itself once its queue is done, and the slot it holds refuses this.
-fn start_source_pass() {
-    let owed = crate::error::with_reader(|conn| {
+/// For a launch whose elevation queue is empty: a pass that runs settles them
+/// itself once its queue is done, and the slot it holds refuses this. The
+/// tracks whose recorded series is held settle offline, paused and signed out
+/// too; the rest wait for a connection and a credential.
+pub(crate) fn start_source_pass() {
+    use crate::persistence::{
+        ELEVATION_SOURCE_CORRECTED, ELEVATION_STATE_FETCHED, activities::HELD_ELEVATION_SQL,
+    };
+    let exists = |conn: &rusqlite::Connection, sql: &str, bound: &[i64]| {
         conn.query_row(
-            &format!("SELECT EXISTS ({})", ELEVATION_SOURCE_QUEUE_SQL),
-            params![
-                i64::from(crate::persistence::ELEVATION_STATE_FETCHED),
-                i64::from(crate::persistence::ELEVATION_SOURCE_UNKNOWN),
-                i64::from(ELEVATION_ATTEMPT_LIMIT)
-            ],
+            &format!("SELECT EXISTS ({sql})"),
+            rusqlite::params_from_iter(bound),
             |row| row.get::<_, bool>(0),
         )
-    });
-    if !matches!(owed, Ok(Ok(true))) {
-        return;
-    }
-    if elevation_backfill_paused() || crate::net::connectivity::is_offline() {
+        .unwrap_or(false)
+    };
+    let (held, owed) = crate::error::with_reader(|conn| {
+        let held = [
+            i64::from(ELEVATION_STATE_FETCHED),
+            i64::from(ELEVATION_SOURCE_CORRECTED),
+        ];
+        (
+            exists(conn, HELD_ELEVATION_SQL, &held),
+            exists(conn, ELEVATION_SOURCE_QUEUE_SQL, &source_queue_params()),
+        )
+    })
+    .unwrap_or((false, false));
+    let session = (owed && !elevation_backfill_paused() && !crate::net::connectivity::is_offline())
+        .then(crate::net::sync::current_session)
+        .flatten()
+        .and_then(Result::ok);
+    if !held && session.is_none() {
         return;
     }
     let Some(slot) = BACKFILL.claim() else {
         return;
     };
-    let Some(Ok(session)) = crate::net::sync::current_session() else {
-        return;
-    };
     let install = engine_install();
     crate::threads::spawn_background("veloq-elev", move || {
         let _slot = slot;
-        resolve_sources(install, &session);
+        settle_held_elevation(install);
+        if let Some(session) = session {
+            resolve_sources(install, &session);
+        }
     });
 }
 
@@ -2710,9 +2896,8 @@ pub fn start_elevation_backfill() -> FfiStartOutcome {
 /// rows that have streams and no figures, and so do the curve figures owed to
 /// the intervals.icu activities whose streams were stored before those were
 /// kept, and so does the repair of stored tracks and series that failed their
-/// check. The series of tracks fetched before
-/// the engine recorded it is settled last, by the pass when one runs and on a
-/// thread of its own when none does.
+/// check. The tracks that do not carry what their device recorded are settled
+/// last, by the pass when one runs and on a thread of its own when none does.
 pub fn start_owed_work() -> FfiStartOutcome {
     // The climb rows read only what is stored, so they are owed whatever the
     // credential and Route Matching say.
@@ -2752,8 +2937,8 @@ pub fn start_owed_work() -> FfiStartOutcome {
     {
         scheduled.start();
     }
-    // Which series a fetched track carries matters to the climb ranking
-    // whether or not Route Matching is on, so this is not gated on it.
+    // A track's elevation is shown and ranked whether or not Route Matching is
+    // on, so this is not gated on it.
     start_source_pass();
     outcome
 }

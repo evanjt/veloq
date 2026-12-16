@@ -29,7 +29,7 @@ jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn() }));
 
 jest.mock('@/shared/app/historyRange', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/app/historyRange', [
-    () => ({ openHistoryRange: jest.fn() }),
+    () => ({ openHistoryRange: jest.fn(), useHistoryRangeOffered: () => true }),
     () => jest.requireActual('@/shared/app/historyRange'),
   ])
 );

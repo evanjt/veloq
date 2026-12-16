@@ -199,6 +199,13 @@ pub(crate) fn test_hold_sync_slot() {
         .expect("nothing else holds the sync slot");
 }
 
+/// Say the last run stopped on the sync's own allowance until `until`, for a
+/// test of a start that waits for it.
+#[cfg(test)]
+pub(crate) fn test_defer_sync_until(until: Option<chrono::DateTime<chrono::Utc>>) {
+    SYNC_SERVICE.inner.lock_recover().deferred_until = until;
+}
+
 #[cfg(test)]
 pub(crate) struct TestBaseUrl;
 

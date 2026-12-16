@@ -1,10 +1,21 @@
 import React from 'react';
 import { render, within, fireEvent, act, waitFor } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import {
+  FfiAvailability,
+  FfiBarKind,
+  FfiFixedKind,
+  engine,
+  settings,
+  type FfiEquipmentSetup,
+} from 'veloqrs';
 import RecordingSettingsScreen from '@/app/recording-settings';
+import StrengthEquipmentScreen from '@/app/strength-equipment';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
 import { KM_TO_MI, M_TO_FT } from '@/shared/format/format';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
+import { libraryState } from '../__shared__/libraryState';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
 jest.mock('@tanstack/react-query', () =>
@@ -493,6 +504,18 @@ describe('recordingUploadSource', () => {
     expect(view.queryByTestId('settings-strength-summary')).toBeNull();
   });
 
+  it('draws the Upload card in a files session whose library writes back', async () => {
+    useAuthStore.setState({ authMethod: 'files' });
+    const read = settings.getLibraryState as jest.Mock;
+    read.mockReturnValue(libraryState(FfiAvailability.Supplied));
+    try {
+      const view = await render(<RecordingSettingsScreen />);
+      expect(await view.findByTestId('settings-upload-card')).toBeTruthy();
+    } finally {
+      read.mockReturnValue(undefined);
+    }
+  });
+
   it('draws the Upload card in an intervals.icu session', async () => {
     const view = await render(<RecordingSettingsScreen />);
     const card = view.getByTestId('settings-upload-card');
@@ -547,5 +570,133 @@ describe('recordingUploadStrengthSummary', () => {
       fireEvent.press(screen.getByTestId('settings-strength-summary'));
       await waitFor(() => expect(mockSettings.get('veloq-strength-summary')).toBe('1'));
     });
+  });
+});
+
+describe('strengthEquipment', () => {
+  beforeAll(() => {
+    useVariant('@tanstack/react-query', 0);
+    useVariant('veloqrs', 0);
+    useVariant('react-i18next', 0);
+    useVariant('@/shared/app', 1);
+    useVariant('@/shared/app/navigation', 0);
+    useVariant('@/features/recording/hooks/usePermissionUpgrade', 0);
+    useVariant('@/features/recording', 0);
+    useVariant('@/shared/storage', 0);
+    Object.assign(engine, { ready: true });
+  });
+
+  afterAll(() => {
+    Object.assign(engine, { ready: false });
+  });
+
+  const POUNDS = 2.204622621848776;
+  const EMPTY: FfiEquipmentSetup = { bars: [], plates: [], fixed: [] };
+  let stored: FfiEquipmentSetup = EMPTY;
+
+  beforeEach(() => {
+    mockIsMetric = true;
+    stored = EMPTY;
+    jest.mocked(settings.getEquipmentSetup).mockImplementation(() => stored);
+    jest.mocked(settings.replaceEquipmentSetup).mockReset();
+    // The replace announces `settings`, which is what makes the screen read again.
+    const listeners = new Set<() => void>();
+    jest.mocked(engine.subscribe).mockImplementation((_event, listener) => {
+      listeners.add(listener as () => void);
+      return () => listeners.delete(listener as () => void);
+    });
+    jest.mocked(settings.replaceEquipmentSetup).mockImplementation((next) => {
+      stored = next;
+      listeners.forEach((listener) => listener());
+    });
+  });
+
+  it('reads the row as off with no setup, and offers to add equipment', async () => {
+    const row = await render(<RecordingSettingsScreen />);
+    expect(
+      within(row.getByTestId('settings-equipment-link')).getByText('strength.equipment.off')
+    ).toBeTruthy();
+    const screen = await render(<StrengthEquipmentScreen />);
+    expect(screen.getByTestId('equipment-add')).toBeTruthy();
+    expect(screen.queryByTestId('equipment-save')).toBeNull();
+  });
+
+  it('saves a typed bar, a plate and a fixed pair in kilograms', async () => {
+    const view = await render(<StrengthEquipmentScreen />);
+    await fireEvent.press(view.getByTestId('equipment-add'));
+    await fireEvent.press(view.getByTestId('equipment-add-bar'));
+    await fireEvent.press(view.getByTestId('equipment-bar-0-weight-open-keypad'));
+    await fireEvent.changeText(view.getByTestId('equipment-bar-0-weight-input'), '6');
+    await fireEvent.press(view.getByTestId('equipment-bar-0-count-plus'));
+    await fireEvent.press(view.getByTestId('equipment-add-plate'));
+    await fireEvent.press(view.getByTestId('equipment-plate-0-weight-minus'));
+    await fireEvent.press(view.getByTestId('equipment-add-fixed'));
+    await fireEvent.press(view.getByTestId('equipment-save'));
+
+    expect(settings.replaceEquipmentSetup).toHaveBeenCalledTimes(1);
+    expect(settings.replaceEquipmentSetup).toHaveBeenCalledWith({
+      bars: [{ kind: FfiBarKind.DumbbellHandle, weightKg: 6, count: 2 }],
+      plates: [{ weightKg: 4.75, count: 2 }],
+      fixed: [{ kind: FfiFixedKind.Dumbbell, weightKg: 5, count: 2 }],
+    });
+    expect(view.queryByTestId('equipment-save')).toBeNull();
+  });
+
+  it('saves a pound athlete entry in kilograms, a fixed pair included', async () => {
+    mockIsMetric = false;
+    const view = await render(<StrengthEquipmentScreen />);
+    await fireEvent.press(view.getByTestId('equipment-add'));
+    await fireEvent.press(view.getByTestId('equipment-add-bar'));
+    await fireEvent.press(view.getByTestId('equipment-add-plate'));
+    await fireEvent.press(view.getByTestId('equipment-add-fixed'));
+    await fireEvent.press(view.getByTestId('equipment-fixed-0-weight-open-keypad'));
+    await fireEvent.changeText(view.getByTestId('equipment-fixed-0-weight-input'), '25');
+    await fireEvent.press(view.getByTestId('equipment-save'));
+
+    const saved = jest.mocked(settings.replaceEquipmentSetup).mock.calls[0]![0];
+    expect(saved.bars[0]!.weightKg).toBeCloseTo(10 / POUNDS, 9);
+    expect(saved.plates[0]!.weightKg).toBeCloseTo(10 / POUNDS, 9);
+    expect(saved.fixed[0]!.weightKg).toBeCloseTo(25 / POUNDS, 9);
+    expect(saved.fixed[0]!.count).toBe(2);
+  });
+
+  it('clears the stored setup after a confirmation', async () => {
+    stored = { ...EMPTY, plates: [{ weightKg: 5, count: 8 }] };
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const view = await render(<StrengthEquipmentScreen />);
+    await fireEvent.press(view.getByTestId('equipment-clear'));
+    expect(settings.replaceEquipmentSetup).not.toHaveBeenCalled();
+    await act(async () => {
+      alert.mock.calls[0]![2]!.find((b) => b.style === 'destructive')!.onPress!();
+    });
+    expect(settings.replaceEquipmentSetup).toHaveBeenCalledWith(EMPTY);
+    expect(view.getByTestId('equipment-add')).toBeTruthy();
+    alert.mockRestore();
+  });
+
+  vaultIt('keeps the draft and says so when the engine refuses the setup', async () => {
+    jest.mocked(settings.replaceEquipmentSetup).mockImplementation(() => {
+      throw new Error('refused');
+    });
+    const view = await render(<StrengthEquipmentScreen />);
+    await fireEvent.press(view.getByTestId('equipment-add'));
+    await fireEvent.press(view.getByTestId('equipment-add-plate'));
+    await fireEvent.press(view.getByTestId('equipment-add-plate'));
+    await fireEvent.press(view.getByTestId('equipment-save'));
+    expect(view.getByTestId('equipment-not-saved')).toBeTruthy();
+    expect(view.getByTestId('equipment-plate-1-weight-value')).toBeTruthy();
+  });
+
+  vaultIt('will not save while a typed weight is not a positive number', async () => {
+    const view = await render(<StrengthEquipmentScreen />);
+    await fireEvent.press(view.getByTestId('equipment-add'));
+    await fireEvent.press(view.getByTestId('equipment-add-plate'));
+    await fireEvent.press(view.getByTestId('equipment-plate-0-weight-open-keypad'));
+    await fireEvent.changeText(view.getByTestId('equipment-plate-0-weight-input'), '0');
+    await fireEvent.press(view.getByTestId('equipment-save'));
+    expect(settings.replaceEquipmentSetup).not.toHaveBeenCalled();
+    await fireEvent.press(view.getByTestId('equipment-plate-0-remove'));
+    await fireEvent.press(view.getByTestId('equipment-save'));
+    expect(settings.replaceEquipmentSetup).toHaveBeenCalledWith(EMPTY);
   });
 });

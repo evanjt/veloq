@@ -1,0 +1,18 @@
+# Accept the pairing a linked device asks for: wait for the approval sheet, which
+# opens once the device has proved the invitation, and link it with every right
+# the sheet starts on. The caller opens the invitation and then runs this inside
+# the invitation's two minutes; see scripts/link-python-emulator.py.
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: "pairing-ask-link"
+    timeout: 60000
+- assertVisible:
+    id: "pairing-allow-edit"
+- tapOn:
+    id: "pairing-ask-link"
+- extendedWaitUntil:
+    notVisible:
+      id: "pairing-ask-link"
+    timeout: 10000

@@ -1,6 +1,6 @@
 /**
- * The attempt scatter: one direction at a time on the engine's focus range,
- * with its trend and spread band, the record's progression as a gold
+ * The attempt scatter: one direction at a time on the engine's focus range, or
+ * both on the grade-adjusted one, with its trend and spread band, the record's progression as a gold
  * staircase, and each attempt drawn with the marks `scatterMarks` gives it.
  * The reticle is this activity, a gold ring the record, a triangle at the edge
  * an attempt past the range, and a focus ring the selection.
@@ -134,6 +134,11 @@ export interface SectionScatterChartProps {
    * activity's direction, else the one with attempts.
    */
   selectedDirection?: ChartDirection | undefined;
+  /**
+   * Draw both directions' attempts, each in its own colour, on one grade-adjusted scale: the
+   * trend and range are read from the forward fields and the trend is drawn in a neutral ink.
+   */
+  bothDirections?: boolean | undefined;
   /** The point the panel's card describes, which carries the focus ring. */
   selectedPointId?: string | undefined;
   /** Called with the point a tap or a scrub lands on. */
@@ -162,6 +167,7 @@ export function SectionScatterChart({
   scatterFocus = NO_FOCUS,
   recordProgression = NO_PROGRESSION,
   selectedDirection: controlledDirection,
+  bothDirections = false,
   selectedPointId,
   onSelectPoint,
 }: SectionScatterChartProps) {
@@ -184,12 +190,15 @@ export function SectionScatterChart({
     controlledDirection ??
     resolveChartDirection(null, originDirection, drawn.forward, drawn.reverse);
   const selectedColour = directionColour(selectedDirection, isDark);
+  const trendColour = bothDirections ? chartColors.ink : selectedColour;
   const drawnPoints = useMemo(
     () =>
-      allPoints.filter(
-        (point) => (point.direction === 'reverse' ? 'reverse' : 'forward') === selectedDirection
-      ),
-    [allPoints, selectedDirection]
+      bothDirections
+        ? allPoints
+        : allPoints.filter(
+            (point) => (point.direction === 'reverse' ? 'reverse' : 'forward') === selectedDirection
+          ),
+    [allPoints, selectedDirection, bothDirections]
   );
 
   /** The value each point is drawn at, and the one a tap is resolved against. */
@@ -421,8 +430,8 @@ export function SectionScatterChart({
         style={labelStyle}
       >
         {useTimeAxis
-          ? t('sections.fasterAtTopTitle')
-          : `${t('sections.fasterAtTopTitle')} · ${sportSpeedUnitLabel(activityType, isMetric)}`}
+          ? t(bothDirections ? 'sections.gradeAdjustedTime' : 'sections.fasterAtTopTitle')
+          : `${t(bothDirections ? 'sections.gradeAdjustedPace' : 'sections.fasterAtTopTitle')} · ${sportSpeedUnitLabel(activityType, isMetric)}`}
       </Text>
       <ChartSurface
         testID="section-scatter-chart"
@@ -470,7 +479,7 @@ export function SectionScatterChart({
                       {trendPaths.band ? (
                         <Path
                           path={trendPaths.band}
-                          color={selectedColour}
+                          color={trendColour}
                           style="fill"
                           opacity={areaWashOpacity(isDark)}
                         />
@@ -478,7 +487,7 @@ export function SectionScatterChart({
                       {trendPaths.line ? (
                         <Path
                           path={trendPaths.line}
-                          color={selectedColour}
+                          color={trendColour}
                           style="stroke"
                           strokeWidth={chartStroke.series}
                           strokeJoin="round"
@@ -500,7 +509,14 @@ export function SectionScatterChart({
                           mark={mark}
                           x={x}
                           y={y}
-                          colour={selectedColour}
+                          colour={
+                            bothDirections
+                              ? directionColour(
+                                  point.direction === 'reverse' ? 'reverse' : 'forward',
+                                  isDark
+                                )
+                              : selectedColour
+                          }
                           mutedColour={chartColors.muted}
                         />
                       ))}
@@ -557,7 +573,8 @@ export function SectionScatterChart({
         </View>
       </ChartSurface>
 
-      {showsDirectionRow(forwardStats?.count ?? 0, reverseStats?.count ?? 0) &&
+      {!bothDirections &&
+        showsDirectionRow(forwardStats?.count ?? 0, reverseStats?.count ?? 0) &&
         selectedDirection === 'forward' &&
         forwardPoints.length > 0 && (
           <StatsRow

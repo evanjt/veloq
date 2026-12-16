@@ -315,6 +315,9 @@ fn retry_now_reopens_an_unreachable_track() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_track_leaves_the_queue_once_it_has_been_asked_the_limit_of_times() {
     let (_dir, path, engine) = seeded_engine(&["a1", "a2"]);
+    crate::fixture_support::hold_synced_rows_for_intervals(
+        &Connection::open(&path).expect("open directly"),
+    );
 
     for asked in 1..ELEVATION_ATTEMPT_LIMIT {
         let retired = engine
@@ -518,6 +521,9 @@ fn the_counts_keep_retired_apart_from_unavailable() {
 fn an_upload_returns_a_retired_local_ride_to_the_queue() {
     let key = veloqrs::mint_local_activity_id();
     let (_dir, path, mut engine) = seeded_engine(&[key.as_str(), "i7"]);
+    crate::fixture_support::hold_synced_rows_for_intervals(
+        &Connection::open(&path).expect("open directly"),
+    );
     for id in [key.as_str(), "i7"] {
         for _ in 0..ELEVATION_ATTEMPT_LIMIT {
             engine

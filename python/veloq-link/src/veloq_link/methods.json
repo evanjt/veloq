@@ -19,6 +19,7 @@
       "params": "FfiLinkHello",
       "reads": [],
       "result": "FfiLinkHelloAnswer",
+      "scope": "read",
       "write": false
     },
     {
@@ -30,6 +31,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "read",
       "write": true
     },
     {
@@ -41,6 +43,7 @@
       "params": "FfiLinkChangesAsk",
       "reads": [],
       "result": "FfiLinkChanges",
+      "scope": "read",
       "write": false
     },
     {
@@ -56,6 +59,7 @@
         "settings"
       ],
       "result": "FfiLinkFeedPage",
+      "scope": "read",
       "write": false
     },
     {
@@ -70,6 +74,7 @@
         "settings"
       ],
       "result": "FfiFeedTotals",
+      "scope": "read",
       "write": false
     },
     {
@@ -84,6 +89,7 @@
         "settings"
       ],
       "result": "FfiFeedLabelTotals",
+      "scope": "read",
       "write": false
     },
     {
@@ -97,6 +103,7 @@
         "activities"
       ],
       "result": "FfiLinkLabelList",
+      "scope": "read",
       "write": false
     },
     {
@@ -114,6 +121,7 @@
         "wellness"
       ],
       "result": "FfiSummaryCardData",
+      "scope": "read",
       "write": false
     },
     {
@@ -129,6 +137,7 @@
         "wellness"
       ],
       "result": "FfiWellnessSparklines",
+      "scope": "read",
       "write": false
     },
     {
@@ -145,6 +154,7 @@
         "settings"
       ],
       "result": "FfiActivityHighlightsBundle",
+      "scope": "read",
       "write": false
     },
     {
@@ -159,6 +169,7 @@
         "settings"
       ],
       "result": "FfiFeedFilterBounds",
+      "scope": "read",
       "write": false
     },
     {
@@ -176,6 +187,7 @@
         "settings"
       ],
       "result": "FfiActivitySummary",
+      "scope": "read",
       "write": false
     },
     {
@@ -187,6 +199,7 @@
       "params": "FfiLinkActivityAsk",
       "reads": [],
       "result": "FfiLinkActivityPreview",
+      "scope": "read",
       "write": false
     },
     {
@@ -206,6 +219,7 @@
         "settings"
       ],
       "result": "FfiActivityDetailData",
+      "scope": "read",
       "write": false
     },
     {
@@ -222,6 +236,7 @@
         "activities"
       ],
       "result": "FfiLinkActivityRecord",
+      "scope": "read",
       "write": false
     },
     {
@@ -238,6 +253,7 @@
         "series"
       ],
       "result": "FfiActivityStreams",
+      "scope": "read",
       "write": false
     },
     {
@@ -254,6 +270,7 @@
         "series"
       ],
       "result": "FfiLinkActivityRange",
+      "scope": "read",
       "write": false
     },
     {
@@ -271,6 +288,7 @@
         "settings"
       ],
       "result": "FfiLinkActivityNeighbours",
+      "scope": "read",
       "write": false
     },
     {
@@ -288,6 +306,7 @@
         "series"
       ],
       "result": "FfiLinkActivityIntervals",
+      "scope": "read",
       "write": false
     },
     {
@@ -306,6 +325,7 @@
         "settings"
       ],
       "result": "FfiLinkActivitySections",
+      "scope": "read",
       "write": false
     },
     {
@@ -324,6 +344,7 @@
         "settings"
       ],
       "result": "FfiExerciseSession",
+      "scope": "read",
       "write": false
     },
     {
@@ -355,6 +376,7 @@
         "settings"
       ],
       "result": "FfiInsightsData",
+      "scope": "read",
       "write": false
     },
     {
@@ -369,6 +391,7 @@
         "settings"
       ],
       "result": "FfiLinkPlannedEvents",
+      "scope": "read",
       "write": false
     },
     {
@@ -388,6 +411,7 @@
         "settings"
       ],
       "result": "FfiCalendarScreen",
+      "scope": "read",
       "write": false
     },
     {
@@ -402,6 +426,7 @@
         "settings"
       ],
       "result": "FfiLinkWorkoutSections",
+      "scope": "read",
       "write": false
     },
     {
@@ -418,6 +443,7 @@
         "settings"
       ],
       "result": "FfiRoutesScreenData",
+      "scope": "read",
       "write": false
     },
     {
@@ -437,6 +463,7 @@
         "settings"
       ],
       "result": "FfiRouteDetailData",
+      "scope": "read",
       "write": false
     },
     {
@@ -456,6 +483,7 @@
         "settings"
       ],
       "result": "FfiSectionPerformanceData",
+      "scope": "read",
       "write": false
     },
     {
@@ -475,6 +503,7 @@
         "settings"
       ],
       "result": "FfiLapSeriesRead",
+      "scope": "read",
       "write": false
     },
     {
@@ -494,6 +523,7 @@
         "settings"
       ],
       "result": "FfiRoutePerformanceResult",
+      "scope": "read",
       "write": false
     },
     {
@@ -513,6 +543,7 @@
         "settings"
       ],
       "result": "FfiLinkRouteStanding",
+      "scope": "read",
       "write": false
     },
     {
@@ -531,6 +562,7 @@
         "settings"
       ],
       "result": "FfiSectionDetailData",
+      "scope": "read",
       "write": false
     },
     {
@@ -549,6 +581,7 @@
         "settings"
       ],
       "result": "FfiSectionPerformanceData",
+      "scope": "read",
       "write": false
     },
     {
@@ -568,6 +601,7 @@
         "settings"
       ],
       "result": "FfiLapSeriesRead",
+      "scope": "read",
       "write": false
     },
     {
@@ -586,6 +620,7 @@
         "settings"
       ],
       "result": "FfiLinkSectionStanding",
+      "scope": "read",
       "write": false
     },
     {
@@ -604,6 +639,7 @@
         "settings"
       ],
       "result": "FfiLinkSectionHistory",
+      "scope": "read",
       "write": false
     },
     {
@@ -623,6 +659,7 @@
         "settings"
       ],
       "result": "FfiLinkSectionExtension",
+      "scope": "read",
       "write": false
     },
     {
@@ -641,6 +678,7 @@
         "settings"
       ],
       "result": "FfiLinkSectionExcluded",
+      "scope": "read",
       "write": false
     },
     {
@@ -655,6 +693,7 @@
         "settings"
       ],
       "result": "FfiRetiredMapData",
+      "scope": "read",
       "write": false
     },
     {
@@ -669,6 +708,7 @@
         "settings"
       ],
       "result": "FfiLinkNamedCorridors",
+      "scope": "read",
       "write": false
     },
     {
@@ -690,6 +730,7 @@
         "settings"
       ],
       "result": "FfiFitnessScreenData",
+      "scope": "read",
       "write": false
     },
     {
@@ -704,6 +745,7 @@
         "settings"
       ],
       "result": "FfiWellnessDays",
+      "scope": "read",
       "write": false
     },
     {
@@ -719,6 +761,7 @@
         "settings"
       ],
       "result": "FfiLinkDayLoads",
+      "scope": "read",
       "write": false
     },
     {
@@ -733,6 +776,7 @@
         "settings"
       ],
       "result": "FfiLinkPeriods",
+      "scope": "read",
       "write": false
     },
     {
@@ -747,6 +791,7 @@
         "settings"
       ],
       "result": "FfiLinkTotals",
+      "scope": "read",
       "write": false
     },
     {
@@ -761,6 +806,7 @@
         "settings"
       ],
       "result": "FfiLinkActivityColumns",
+      "scope": "read",
       "write": false
     },
     {
@@ -775,6 +821,7 @@
         "settings"
       ],
       "result": "FfiZoneDistribution",
+      "scope": "read",
       "write": false
     },
     {
@@ -789,6 +836,7 @@
         "settings"
       ],
       "result": "FfiZoneSeries",
+      "scope": "read",
       "write": false
     },
     {
@@ -805,6 +853,7 @@
         "wellness"
       ],
       "result": "FfiLinkPowerCurve",
+      "scope": "read",
       "write": false
     },
     {
@@ -821,6 +870,7 @@
         "wellness"
       ],
       "result": "FfiLinkPaceCurve",
+      "scope": "read",
       "write": false
     },
     {
@@ -837,6 +887,7 @@
         "wellness"
       ],
       "result": "FfiLinkHeartRateCurve",
+      "scope": "read",
       "write": false
     },
     {
@@ -853,6 +904,7 @@
         "wellness"
       ],
       "result": "FfiLinkCurveSet",
+      "scope": "read",
       "write": false
     },
     {
@@ -868,6 +920,7 @@
         "settings"
       ],
       "result": "FfiLinkCompareSeries",
+      "scope": "read",
       "write": false
     },
     {
@@ -884,6 +937,7 @@
         "wellness"
       ],
       "result": "FfiLinkCompareCurves",
+      "scope": "read",
       "write": false
     },
     {
@@ -900,6 +954,7 @@
         "wellness"
       ],
       "result": "FfiBestEffortsData",
+      "scope": "read",
       "write": false
     },
     {
@@ -917,6 +972,7 @@
         "settings"
       ],
       "result": "FfiLinkStrengthScreen",
+      "scope": "read",
       "write": false
     },
     {
@@ -931,6 +987,7 @@
         "settings"
       ],
       "result": "FfiLinkExerciseDetail",
+      "scope": "read",
       "write": false
     },
     {
@@ -945,6 +1002,7 @@
         "settings"
       ],
       "result": "FfiLinkExerciseIndex",
+      "scope": "read",
       "write": false
     },
     {
@@ -963,6 +1021,7 @@
         "settings"
       ],
       "result": "FfiMuscleGroupDetail",
+      "scope": "read",
       "write": false
     },
     {
@@ -979,6 +1038,7 @@
         "settings"
       ],
       "result": "FfiLinkExercisePicker",
+      "scope": "read",
       "write": false
     },
     {
@@ -995,6 +1055,7 @@
         "settings"
       ],
       "result": "FfiLinkLastTimeAnswer",
+      "scope": "read",
       "write": false
     },
     {
@@ -1012,6 +1073,7 @@
         "settings"
       ],
       "result": "FfiLinkStrengthGroups",
+      "scope": "read",
       "write": false
     },
     {
@@ -1026,6 +1088,7 @@
         "settings"
       ],
       "result": "FfiLinkWorkouts",
+      "scope": "read",
       "write": false
     },
     {
@@ -1043,6 +1106,7 @@
         "settings"
       ],
       "result": "FfiLinkWorkoutAnswer",
+      "scope": "read",
       "write": false
     },
     {
@@ -1054,6 +1118,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiLinkLiveAnswer",
+      "scope": "read",
       "write": false
     },
     {
@@ -1065,6 +1130,7 @@
       "params": "FfiLinkRecordingsAsk",
       "reads": [],
       "result": "FfiLinkRecordingsAnswer",
+      "scope": "read",
       "write": false
     },
     {
@@ -1076,6 +1142,7 @@
       "params": "FfiLinkRecordingAsk",
       "reads": [],
       "result": "FfiLinkRecordingAnswer",
+      "scope": "read",
       "write": false
     },
     {
@@ -1091,6 +1158,7 @@
         "sections"
       ],
       "result": "FfiLinkMapScreen",
+      "scope": "read",
       "write": false
     },
     {
@@ -1105,6 +1173,7 @@
         "routes"
       ],
       "result": "FfiLinkGeoText",
+      "scope": "read",
       "write": false
     },
     {
@@ -1120,6 +1189,7 @@
         "settings"
       ],
       "result": "FfiLinkGeoTracks",
+      "scope": "read",
       "write": false
     },
     {
@@ -1137,6 +1207,7 @@
         "series"
       ],
       "result": "FfiLinkGeoText",
+      "scope": "read",
       "write": false
     },
     {
@@ -1154,6 +1225,7 @@
         "series"
       ],
       "result": "FfiLinkActivityGpx",
+      "scope": "read",
       "write": false
     },
     {
@@ -1171,6 +1243,43 @@
         "series"
       ],
       "result": "FfiLinkActivityFit",
+      "scope": "read",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "One activity's strength session as a JSON file, in the openweight workout log's shape; the outcome tells an activity with no sets.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "activities"
+      },
+      "name": "export.strengthJson",
+      "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "strength"
+      ],
+      "result": "FfiLinkStrengthFile",
+      "scope": "read",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "One activity's strength session as a CSV file, one row a set; the outcome tells an activity with no sets.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "activities"
+      },
+      "name": "export.strengthCsv",
+      "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "strength"
+      ],
+      "result": "FfiLinkStrengthFile",
+      "scope": "read",
       "write": false
     },
     {
@@ -1189,6 +1298,7 @@
         "routes"
       ],
       "result": "FfiLinkGpxFile",
+      "scope": "read",
       "write": false
     },
     {
@@ -1207,6 +1317,7 @@
         "routes"
       ],
       "result": "FfiLinkFitFile",
+      "scope": "read",
       "write": false
     },
     {
@@ -1223,6 +1334,7 @@
         "sections"
       ],
       "result": "FfiLinkGpxFile",
+      "scope": "read",
       "write": false
     },
     {
@@ -1239,6 +1351,7 @@
         "sections"
       ],
       "result": "FfiLinkFitFile",
+      "scope": "read",
       "write": false
     },
     {
@@ -1258,6 +1371,7 @@
         "routes"
       ],
       "result": "FfiLinkGeoText",
+      "scope": "read",
       "write": false
     },
     {
@@ -1271,6 +1385,7 @@
         "sections"
       ],
       "result": "FfiLinkGeoText",
+      "scope": "read",
       "write": false
     },
     {
@@ -1289,6 +1404,7 @@
         "routes"
       ],
       "result": "FfiLinkGeoText",
+      "scope": "read",
       "write": false
     },
     {
@@ -1307,6 +1423,7 @@
         "routes"
       ],
       "result": "FfiLinkGeoText",
+      "scope": "read",
       "write": false
     },
     {
@@ -1325,6 +1442,7 @@
         "routes"
       ],
       "result": "FfiLinkGeoText",
+      "scope": "read",
       "write": false
     },
     {
@@ -1342,6 +1460,7 @@
         "sections"
       ],
       "result": "FfiLinkGeoText",
+      "scope": "read",
       "write": false
     },
     {
@@ -1359,6 +1478,7 @@
         "sections"
       ],
       "result": "FfiLinkGeoText",
+      "scope": "read",
       "write": false
     },
     {
@@ -1376,6 +1496,7 @@
         "sections"
       ],
       "result": "FfiLinkGeoText",
+      "scope": "read",
       "write": false
     },
     {
@@ -1387,6 +1508,7 @@
       "params": "FfiLinkNearbyAsk",
       "reads": [],
       "result": "FfiLinkNearbyPlaces",
+      "scope": "read",
       "write": false
     },
     {
@@ -1398,6 +1520,7 @@
       "params": "FfiLinkHeatmapTileAsk",
       "reads": [],
       "result": "FfiLinkHeatmapTile",
+      "scope": "read",
       "write": false
     },
     {
@@ -1409,6 +1532,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiLinkHeatmapProgress",
+      "scope": "read",
       "write": false
     },
     {
@@ -1420,6 +1544,7 @@
       "params": "FfiLinkHeatmapUnderPointAsk",
       "reads": [],
       "result": "FfiActivitiesUnderPoint",
+      "scope": "read",
       "write": false
     },
     {
@@ -1433,6 +1558,7 @@
         "settings"
       ],
       "result": "FfiLinkSettingsAnswer",
+      "scope": "read",
       "write": false
     },
     {
@@ -1446,6 +1572,7 @@
         "settings"
       ],
       "result": "AthleteProfile",
+      "scope": "read",
       "write": false
     },
     {
@@ -1459,6 +1586,7 @@
         "settings"
       ],
       "result": "FfiLinkPreferences",
+      "scope": "read",
       "write": false
     },
     {
@@ -1472,6 +1600,7 @@
         "settings"
       ],
       "result": "FfiThresholdsScreenData",
+      "scope": "read",
       "write": false
     },
     {
@@ -1485,6 +1614,7 @@
         "settings"
       ],
       "result": "FfiThresholdHistory",
+      "scope": "read",
       "write": false
     },
     {
@@ -1496,6 +1626,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiBackgroundJobsData",
+      "scope": "read",
       "write": false
     },
     {
@@ -1507,6 +1638,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiCacheScreenData",
+      "scope": "read",
       "write": false
     },
     {
@@ -1518,6 +1650,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiLibraryStatus",
+      "scope": "read",
       "write": false
     },
     {
@@ -1529,6 +1662,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiBackupScreenData",
+      "scope": "read",
       "write": false
     },
     {
@@ -1540,6 +1674,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiLinkDevicesAnswer",
+      "scope": "read",
       "write": false
     },
     {
@@ -1551,6 +1686,7 @@
       "params": "FfiLinkConnectionsAsk",
       "reads": [],
       "result": "FfiLinkConnectionsAnswer",
+      "scope": "read",
       "write": false
     },
     {
@@ -1562,6 +1698,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "LibraryCoverage",
+      "scope": "read",
       "write": false
     },
     {
@@ -1573,6 +1710,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiSyncStatus",
+      "scope": "read",
       "write": false
     },
     {
@@ -1584,6 +1722,7 @@
       "params": "FfiLinkSectionRenameAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1595,6 +1734,7 @@
       "params": "FfiLinkNameRemoveAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "delete",
       "write": true
     },
     {
@@ -1606,6 +1746,7 @@
       "params": "FfiLinkSectionLiftAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1617,6 +1758,7 @@
       "params": "FfiLinkSectionAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1628,6 +1770,7 @@
       "params": "FfiLinkSectionIdsAsk",
       "reads": [],
       "result": "FfiLinkSectionsAccepted",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1639,6 +1782,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiLinkSectionsAccepted",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1650,6 +1794,7 @@
       "params": "FfiLinkSectionIdsAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1661,6 +1806,7 @@
       "params": "FfiLinkSectionAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1672,6 +1818,7 @@
       "params": "FfiLinkSectionAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1683,6 +1830,7 @@
       "params": "FfiLinkSectionIdsEnabledAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1694,6 +1842,7 @@
       "params": "FfiLinkSectionAsk",
       "reads": [],
       "result": "FfiLinkSectionEdited",
+      "scope": "delete",
       "write": true
     },
     {
@@ -1705,6 +1854,7 @@
       "params": "FfiLinkExcludeAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1716,6 +1866,7 @@
       "params": "FfiLinkExcludeAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1727,6 +1878,7 @@
       "params": "FfiLinkLapAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1738,6 +1890,7 @@
       "params": "FfiLinkLapAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1749,6 +1902,7 @@
       "params": "FfiLinkSectionBoundsAsk",
       "reads": [],
       "result": "FfiLinkSectionEdited",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1760,6 +1914,7 @@
       "params": "FfiLinkSectionBoundsAsk",
       "reads": [],
       "result": "FfiLinkBoundsPreview",
+      "scope": "read",
       "write": false
     },
     {
@@ -1771,6 +1926,7 @@
       "params": "FfiLinkSectionCreateAsk",
       "reads": [],
       "result": "FfiLinkSectionCreated",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1782,6 +1938,7 @@
       "params": "FfiLinkMergeAsk",
       "reads": [],
       "result": "FfiLinkMergePreview",
+      "scope": "read",
       "write": false
     },
     {
@@ -1793,6 +1950,7 @@
       "params": "FfiLinkMergeAsk",
       "reads": [],
       "result": "FfiMergeOutcome",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1804,6 +1962,7 @@
       "params": "FfiLinkSectionAsk",
       "reads": [],
       "result": "FfiLinkSectionEdited",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1815,6 +1974,7 @@
       "params": "FfiLinkRouteRenameAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1826,6 +1986,7 @@
       "params": "FfiLinkExcludeAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1837,6 +1998,7 @@
       "params": "FfiLinkExcludeAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1848,6 +2010,7 @@
       "params": "FfiLinkExcludeAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1859,6 +2022,7 @@
       "params": "FfiLinkRouteAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1870,6 +2034,7 @@
       "params": "FfiLinkHeatmapHiddenAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1881,6 +2046,7 @@
       "params": "FfiLinkHeatmapHiddenManyAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1892,6 +2058,7 @@
       "params": "FfiLinkActivityEditAsk",
       "reads": [],
       "result": "FfiActivityEdits",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1903,6 +2070,7 @@
       "params": "FfiLinkLabelsSetAsk",
       "reads": [],
       "result": "FfiLinkLabelChanges",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1914,6 +2082,7 @@
       "params": "FfiLinkLabelRenameAsk",
       "reads": [],
       "result": "FfiLinkLabelIds",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1925,6 +2094,7 @@
       "params": "FfiLinkLabelRemoveAsk",
       "reads": [],
       "result": "FfiLinkLabelIds",
+      "scope": "delete",
       "write": true
     },
     {
@@ -1936,6 +2106,7 @@
       "params": "FfiLinkReadyManyAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1947,6 +2118,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1960,6 +2132,7 @@
         "settings"
       ],
       "result": "FfiLinkDetectionSettings",
+      "scope": "read",
       "write": false
     },
     {
@@ -1971,6 +2144,7 @@
       "params": "FfiLinkDetectionEnabledAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1982,6 +2156,7 @@
       "params": "FfiLinkStrictness",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -1993,6 +2168,7 @@
       "params": "FfiSectionConfig",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2004,6 +2180,7 @@
       "params": "FfiLinkDetectionPreviewAreasAsk",
       "reads": [],
       "result": "FfiLinkDetectionPreviewAreas",
+      "scope": "read",
       "write": false
     },
     {
@@ -2015,6 +2192,7 @@
       "params": "FfiLinkDetectionPreviewPointAsk",
       "reads": [],
       "result": "FfiLinkDetectionPreviewCurrent",
+      "scope": "read",
       "write": false
     },
     {
@@ -2026,6 +2204,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiLinkDetectionPreviewProgress",
+      "scope": "read",
       "write": false
     },
     {
@@ -2037,6 +2216,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiLinkDetectionPreviewTaken",
+      "scope": "read",
       "write": false
     },
     {
@@ -2048,6 +2228,7 @@
       "params": "FfiLinkGroupingPreviewAsk",
       "reads": [],
       "result": "FfiLinkGroupingPreview",
+      "scope": "read",
       "write": false
     },
     {
@@ -2059,6 +2240,7 @@
       "params": "FfiLinkDetectionPreviewStartAsk",
       "reads": [],
       "result": "FfiLinkDetectionPreviewStarted",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2070,6 +2252,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiLinkDetectionPreviewCancelled",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2081,6 +2264,7 @@
       "params": "FfiLinkSettingSetAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2092,6 +2276,7 @@
       "params": "FfiLinkCalendarFetchAsk",
       "reads": [],
       "result": "FfiLinkCalendarFetched",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2103,6 +2288,7 @@
       "params": "FfiLinkThresholdAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2114,6 +2300,7 @@
       "params": "FfiLinkZoneBoundsAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2125,6 +2312,7 @@
       "params": "FfiLinkSaveWorkoutAsk",
       "reads": [],
       "result": "FfiLinkWorkoutSaved",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2136,6 +2324,7 @@
       "params": "FfiLinkWorkoutRenameAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2147,6 +2336,7 @@
       "params": "FfiLinkWorkoutAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "delete",
       "write": true
     },
     {
@@ -2158,6 +2348,7 @@
       "params": "FfiLinkRestoreWorkoutAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2169,6 +2360,7 @@
       "params": "FfiLinkLiveEditAsk",
       "reads": [],
       "result": "FfiLiveStrengthOutcome",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2180,6 +2372,7 @@
       "params": "FfiLinkCorrectSetsAsk",
       "reads": [],
       "result": "FfiExerciseSession",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2191,6 +2384,7 @@
       "params": "FfiLinkRevertSetsAsk",
       "reads": [],
       "result": "FfiExerciseSession",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2204,6 +2398,7 @@
         "settings"
       ],
       "result": "FfiLinkViewList",
+      "scope": "read",
       "write": false
     },
     {
@@ -2215,6 +2410,7 @@
       "params": "FfiLinkViewSaveAsk",
       "reads": [],
       "result": "FfiSavedViewSaved",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2226,6 +2422,7 @@
       "params": "FfiLinkViewRenameAsk",
       "reads": [],
       "result": "FfiSavedView",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2237,6 +2434,7 @@
       "params": "FfiLinkViewReorderAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2248,6 +2446,7 @@
       "params": "FfiLinkViewRemoveAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2259,6 +2458,7 @@
       "params": "FfiLinkImportBeginAsk",
       "reads": [],
       "result": "FfiLinkImportBegun",
+      "scope": "import",
       "write": true
     },
     {
@@ -2270,6 +2470,7 @@
       "params": "FfiLinkImportCheckAsk",
       "reads": [],
       "result": "FfiLinkImportChecked",
+      "scope": "read",
       "write": false
     },
     {
@@ -2281,6 +2482,7 @@
       "params": "FfiLinkImportRef",
       "reads": [],
       "result": "FfiLinkImportCommitted",
+      "scope": "import",
       "write": true
     },
     {
@@ -2292,6 +2494,7 @@
       "params": "FfiLinkImportPreviewAsk",
       "reads": [],
       "result": "FfiLinkImportPreview",
+      "scope": "read",
       "write": false
     },
     {
@@ -2303,6 +2506,7 @@
       "params": "FfiLinkImportRef",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "import",
       "write": true
     },
     {
@@ -2314,6 +2518,7 @@
       "params": "FfiLinkImportRef",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "import",
       "write": true
     },
     {
@@ -2325,6 +2530,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "import",
       "write": true
     },
     {
@@ -2336,6 +2542,7 @@
       "params": "FfiLinkExportBeginAsk",
       "reads": [],
       "result": "FfiLinkExportBegun",
+      "scope": "read",
       "write": true
     },
     {
@@ -2347,6 +2554,7 @@
       "params": "FfiLinkExportBeginAsk",
       "reads": [],
       "result": "FfiLinkExportEstimate",
+      "scope": "read",
       "write": false
     },
     {
@@ -2358,6 +2566,7 @@
       "params": "FfiLinkExportRef",
       "reads": [],
       "result": "FfiLinkExportStatus",
+      "scope": "read",
       "write": true
     },
     {
@@ -2369,6 +2578,7 @@
       "params": "FfiLinkExportReadAsk",
       "reads": [],
       "result": "FfiLinkExportBytes",
+      "scope": "read",
       "write": true
     },
     {
@@ -2380,6 +2590,7 @@
       "params": "FfiLinkExportRef",
       "reads": [],
       "result": "FfiLinkWriteDone",
+      "scope": "read",
       "write": true
     },
     {
@@ -2391,6 +2602,7 @@
       "params": "FfiLinkImportRef",
       "reads": [],
       "result": "FfiLinkImportStatus",
+      "scope": "read",
       "write": false
     },
     {
@@ -2402,6 +2614,7 @@
       "params": "FfiLinkGarminKeyAsk",
       "reads": [],
       "result": "FfiLinkGarminAnswer",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2413,6 +2626,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiLinkGarminAnswer",
+      "scope": "edit",
       "write": true
     },
     {
@@ -2424,6 +2638,7 @@
       "params": "FfiLinkNoAsk",
       "reads": [],
       "result": "FfiLinkGarminAnswer",
+      "scope": "read",
       "write": false
     }
   ],

@@ -39,6 +39,9 @@ interface FitnessChartCardProps {
   loadDots: DayActivity[];
   /** The imported rides the server does not serve whose load, worked out on this phone, fitness holds. */
   countedImports?: number;
+  /** The rides of the screen's window that Veloq scored. */
+  veloqScoredRides?: number;
+  servedRides?: number;
   /** The imported rides no figures cover, left out of fitness and the curves. */
   uncountedImports?: number;
   /** The figures switch is off in a library with no intervals.icu figures, which empties the plot. */
@@ -66,6 +69,8 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
   loadDots,
   countedImports = 0,
   uncountedImports = 0,
+  veloqScoredRides = 0,
+  servedRides = 0,
   figuresWithheld = false,
   dailyLoads,
   eftpChanges,
@@ -84,7 +89,6 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
   const periodLabel = t(PERIOD_LABEL_KEYS.short[timeRange]);
   const { isDark } = useTheme();
   const source = useSource();
-  const fromGarmin = source?.id === 'garmin';
   const chartColors = useChartColors();
   const about = (
     <InfoButton
@@ -93,7 +97,8 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
       explanation={fitnessExplanation(t, {
         fitnessDays,
         fatigueDays,
-        sourceId: source?.id ?? null,
+        veloqScoredRides,
+        servedRides,
         links: source?.links ?? null,
         colors: chartColors,
       })}
@@ -133,9 +138,9 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
         title={t('fitnessScreen.fitnessAndFatigue')}
         accessory={about}
       >
-        {fromGarmin ? (
+        {veloqScoredRides > 0 ? (
           <Text testID="fitness-provenance" style={provenanceStyle}>
-            {t('fitnessScreen.provenanceGarmin')}
+            {t('fitnessScreen.provenanceVeloq')}
           </Text>
         ) : null}
         {importsLine ? (

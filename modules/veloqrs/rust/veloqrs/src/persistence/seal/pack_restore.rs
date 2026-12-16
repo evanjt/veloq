@@ -126,6 +126,23 @@ fn rows_of(ride: &PackRide) -> Result<PackedRide, String> {
 
 pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, String> {
     let packed = rows_of(ride)?;
+    let original = ride
+        .entries
+        .iter()
+        .find(|entry| entry.kind.original_format().is_some());
+    // The source an original is kept under is read before anything is written,
+    // so a word this build does not know refuses the ride whole.
+    let source = match original {
+        Some(_) => Some(
+            crate::persistence::SourceKind::parse_any(&ride.source).ok_or_else(|| {
+                format!(
+                    "{} keeps an original from the source {}, which this build does not know",
+                    ride.key, ride.source
+                )
+            })?,
+        ),
+        None => None,
+    };
     let restored = restore_packed_ride(conn, &packed).map_err(|e| e.to_string())?;
     let key = restored.key(&ride.key).to_string();
     let stored = restored == Restored::Stored;
@@ -136,17 +153,12 @@ pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, Str
         || crate::persistence::originals::original_of(conn, &key)
             .map_err(|e| e.to_string())?
             .is_none();
-    if owed
-        && let Some(original) = ride
-            .entries
-            .iter()
-            .find(|entry| entry.kind.original_format().is_some())
-    {
+    if owed && let (Some(original), Some(source)) = (original, source) {
         let format = original.kind.original_format().unwrap_or("fit");
         let kept_at = ride
             .kept_at
             .unwrap_or_else(|| chrono::Utc::now().timestamp());
-        keep_fuller(conn, &key, &ride.source, format, &original.bytes, kept_at)
+        keep_fuller(conn, &key, source, format, &original.bytes, kept_at)
             .map_err(|e| e.to_string())?;
         if format == "fit" {
             keep_file_thresholds(conn, &key, &original.bytes);
@@ -156,7 +168,7 @@ pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, Str
             .iter()
             .filter_map(|entry| Some((entry, entry.kind.extra_original()?.1)))
         {
-            set_aside(conn, &key, &ride.source, format, &extra.bytes, kept_at)
+            set_aside(conn, &key, source, format, &extra.bytes, kept_at)
                 .map_err(|e| e.to_string())?;
         }
     }
@@ -225,7 +237,8 @@ pub(crate) fn store_pack(conn: &Connection, bytes: &[u8], dek: &Dek) -> Result<P
     Ok(done)
 }
 
-/// Build what a restore derives from the rides it stored: their metrics, the
+/// Build what a restore derives from the rides it stored: what gave each part
+/// of a ride packed before its parts were named, their metrics, the
 /// exercise usage, the curves and fitness worked out from their streams in a
 /// library with no account, and the signatures and map lines, which no pack or
 /// archive carries. The signatures are built here so the next load finds ones
@@ -237,6 +250,7 @@ pub(crate) fn store_pack(conn: &Connection, bytes: &[u8], dek: &Dek) -> Result<P
 ///
 /// Fails when a derived table cannot be written.
 pub(crate) fn derive_restored(conn: &Connection, stored: u32) -> Result<(), String> {
+    crate::persistence::ride_parts::fill_missing(conn).map_err(|e| e.to_string())?;
     crate::persistence::fitness::fill_missing_metrics(conn).map_err(|e| e.to_string())?;
     crate::persistence::wellness_store::resolve_all(conn).map_err(|e| e.to_string())?;
     if stored > 0 {

@@ -8,7 +8,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { navigateTo } from '@/shared/app/navigation';
+import { openAddSource } from '@/shared/app/openAddSource';
 import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
 
 import { GarminAccountOnly } from './GarminAccountOnly';
@@ -46,7 +46,7 @@ export function GarminOfferCardBody({ offer, decline }: Props) {
         {
           testID: 'garmin-offer-connect',
           label: t('garmin.offerConnect'),
-          onPress: () => navigateTo('/garmin-connector'),
+          onPress: openAddSource,
         },
       ]}
     >

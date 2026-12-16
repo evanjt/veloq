@@ -14,8 +14,23 @@ import { initialiseI18n, changeLanguage } from '@/i18n';
 import { AppState, type AppStateStatus } from 'react-native';
 import { serviceAnnouncer } from '@/shared/native/serviceAnnouncer';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { useFocusEffect } from 'expo-router';
 
 jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn(), goBack: jest.fn() }));
+
+jest.mock('expo-router', () => {
+  function Stack() {
+    return null;
+  }
+  Stack.Screen = function Screen() {
+    return null;
+  };
+  return {
+    ...jest.requireActual('expo-router'),
+    Stack,
+    useFocusEffect: jest.fn(),
+  };
+});
 
 jest.mock('react-i18next', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('react-i18next', [
@@ -413,7 +428,7 @@ describe('LinkedDevices', () => {
     mockRemote.pairingAsk.mockReturnValue(null);
     mockRemote.beginPairing.mockImplementation((qr: string) => {
       if (qr !== GOOD_CODE) throw new Error('pairing refused: Malformed');
-      return ROOM;
+      return { room: ROOM, kind: 'browser' };
     });
   });
 
@@ -781,6 +796,43 @@ describe('LinkedDevices', () => {
       expect(mockRemote.confirmPairingGranting).toHaveBeenCalledWith(true, ['edit']);
     });
 
+    it('shows a delete switch off when the client asked delete, and grants none untouched', async () => {
+      const tree = await render(<LinkedDevices />);
+      await scan(tree, GOOD_CODE);
+      mockRemote.pairingAsk.mockReturnValue({
+        ...ASK,
+        scope: ['read', 'edit', 'import', 'delete'],
+      });
+      await act(async () => jest.advanceTimersByTime(1_000));
+
+      const sheet = await askSheet();
+      expect(sheet.getByTestId('pairing-allow-delete').props.accessibilityState.checked).toBe(
+        false
+      );
+      expect(sheet.getByText('remoteLink.allowDeleteDetail')).toBeTruthy();
+      await act(async () => fireEvent.press(sheet.getByTestId('pairing-ask-link')));
+      expect(mockRemote.confirmPairingGranting).toHaveBeenCalledWith(true, ['edit', 'import']);
+    });
+
+    it('grants delete only once the athlete switches it on', async () => {
+      const tree = await render(<LinkedDevices />);
+      await scan(tree, GOOD_CODE);
+      mockRemote.pairingAsk.mockReturnValue({
+        ...ASK,
+        scope: ['read', 'edit', 'import', 'delete'],
+      });
+      await act(async () => jest.advanceTimersByTime(1_000));
+
+      const sheet = await askSheet();
+      await act(async () => fireEvent.press(sheet.getByTestId('pairing-allow-delete')));
+      await act(async () => fireEvent.press(sheet.getByTestId('pairing-ask-link')));
+      expect(mockRemote.confirmPairingGranting).toHaveBeenCalledWith(true, [
+        'edit',
+        'import',
+        'delete',
+      ]);
+    });
+
     it('offers a switch only for a right the client asked', async () => {
       const tree = await render(<LinkedDevices />);
       await scan(tree, GOOD_CODE);
@@ -873,7 +925,7 @@ describe('LinkedDevices', () => {
     }
 
     it('hands the typed text to beginPairing, waits in the room and shows the code on the ask', async () => {
-      mockRemote.beginPairing.mockReturnValue(ROOM);
+      mockRemote.beginPairing.mockReturnValue({ room: ROOM, kind: 'browser' });
       const tree = await render(<LinkedDevices />);
       await type(tree, `  ${TYPED}  `);
 
@@ -886,6 +938,18 @@ describe('LinkedDevices', () => {
       const sheet = await askSheet();
       expect(sheet.getByTestId('pairing-ask-code')).toBeTruthy();
       expect(sheet.getByText(TYPED)).toBeTruthy();
+    });
+
+    it.each([
+      ['computer', 'remoteLink.waitingComputer', 'remoteLink.waiting'],
+      ['browser', 'remoteLink.waiting', 'remoteLink.waitingComputer'],
+    ])('words the wait for a scanned %s invitation', async (kind, shown, absent) => {
+      mockRemote.beginPairing.mockReturnValue({ room: ROOM, kind });
+      const tree = await render(<LinkedDevices />);
+      await type(tree, TYPED);
+
+      expect(tree.getByText(shown)).toBeTruthy();
+      expect(tree.queryByText(absent)).toBeNull();
     });
 
     it('shows the refusal a bad scan shows, and goes no further', async () => {
@@ -1004,6 +1068,57 @@ describe('LinkedDevices', () => {
       held.refusedToday = 0;
       const quiet = await render(<LinkedDevices />);
       expect(quiet.queryByTestId('remote-link-refused-today')).toBeNull();
+    });
+  });
+
+  describe('the list after a change on a device page', () => {
+    let focusCallback: (() => void) | null = null;
+
+    const regainFocus = () => {
+      expect(focusCallback).not.toBeNull();
+      act(() => focusCallback?.());
+    };
+
+    beforeEach(() => {
+      focusCallback = null;
+      (useFocusEffect as jest.Mock).mockImplementation((callback: () => void) => {
+        focusCallback = callback;
+      });
+    });
+
+    it('drops a browser removed on its own page when the list regains focus', async () => {
+      held.devices = [LAPTOP];
+      const tree = await render(<LinkedDevices />);
+      expect(tree.getByTestId(`linked-device-${LAPTOP.id}`)).toBeTruthy();
+
+      held.devices = [];
+      regainFocus();
+
+      expect(tree.queryByTestId(`linked-device-${LAPTOP.id}`)).toBeNull();
+      expect(tree.getByTestId('linked-devices-empty')).toBeTruthy();
+    });
+
+    it('shows a browser renamed on its own page under the new name when the list regains focus', async () => {
+      held.devices = [LAPTOP];
+      const tree = await render(<LinkedDevices />);
+      expect(tree.getByText(LAPTOP.name)).toBeTruthy();
+
+      held.devices = [{ ...LAPTOP, name: 'Firefox on the desk' }];
+      regainFocus();
+
+      expect(tree.queryByText(LAPTOP.name)).toBeNull();
+      expect(tree.getByText('Firefox on the desk')).toBeTruthy();
+    });
+
+    it('shows a right switched off on its own page when the list regains focus', async () => {
+      held.devices = [LAPTOP];
+      const tree = await render(<LinkedDevices />);
+      expect(tree.queryByText('remoteLink.scopeReadOnly')).toBeNull();
+
+      held.devices = [{ ...LAPTOP, scope: ['read'] }];
+      regainFocus();
+
+      expect(tree.getByText('remoteLink.scopeReadOnly')).toBeTruthy();
     });
   });
 
@@ -1145,6 +1260,19 @@ describe('LinkedDevicesCopy', () => {
             expect(mockRemote.setLinkedDeviceScope).toHaveBeenLastCalledWith('7', ['read']);
           }
         );
+
+        it("switches delete on and off from a device's own page", async () => {
+          mockRemote.linkedDevicesScreen.mockReturnValue({
+            browsers: [{ device: TABLET, writes: [], connections: [] }],
+            refusedToday: 0,
+          });
+          const tree = await render(<LinkedDeviceScreen id="8" />);
+          await act(async () =>
+            fireEvent(tree.getByTestId('linked-device-allow-delete-8'), 'valueChange', true)
+          );
+          expect(tree.getByText(/^Removes sections, strength workouts/)).toBeTruthy();
+          expect(mockRemote.setLinkedDeviceScope).toHaveBeenLastCalledWith('8', ['read', 'delete']);
+        });
 
         vaultIt('offers no disconnect for a device that is not connected', async () => {
           const tree = await render(<LinkedDeviceScreen id="9" />);

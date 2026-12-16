@@ -236,7 +236,7 @@ fn a_gpx_or_tcx_original_survives_the_open_export_and_its_import() {
     keep_original(
         &source.db,
         "i-1001",
-        "import",
+        crate::persistence::SourceKind::Files,
         "gpx",
         b"<gpx version=\"1.1\"></gpx>",
         1_700_000_001,
@@ -245,7 +245,7 @@ fn a_gpx_or_tcx_original_survives_the_open_export_and_its_import() {
     keep_original(
         &source.db,
         "file-1",
-        "garmin",
+        crate::persistence::SourceKind::Garmin,
         "tcx",
         b"<TrainingCenterDatabase></TrainingCenterDatabase>",
         1_700_000_002,

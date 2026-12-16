@@ -124,7 +124,7 @@ impl Pass {
 /// was stored from it, and a synced row whose file's track stood in for the
 /// download holds the file's.
 fn parts_from_original(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
-    use crate::persistence::ride_sources::{FILE, GARMIN, PHONE};
+    use crate::persistence::SourceKind;
     let held_with_original: bool = conn
         .prepare_cached(
             "SELECT EXISTS (SELECT 1 FROM ride_sources rs
@@ -132,7 +132,10 @@ fn parts_from_original(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
                                AND rs.kind IN (?2, ?3, ?4))
                 AND EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = ?1)",
         )?
-        .query_row(params![id, FILE, GARMIN, PHONE], |row| row.get(0))?;
+        .query_row(
+            params![id, SourceKind::Files, SourceKind::Garmin, SourceKind::Phone],
+            |row| row.get(0),
+        )?;
     if held_with_original {
         return Ok(true);
     }
@@ -155,14 +158,20 @@ fn from_original(engine: &mut PersistentEngine, id: &str, part: &Part) -> rusqli
     };
     match part {
         Part::Body => {
-            engine.restore_stored_body(id, prepared.body.date as i64, &prepared.body.raw)?;
+            // What the file decodes to is never the body intervals.icu served.
+            engine.restore_stored_body(
+                id,
+                prepared.body.date as i64,
+                &prepared.body.raw,
+                Some(false),
+            )?;
             Ok(true)
         }
         Part::Track => {
             if prepared.coords.is_empty() {
                 return Ok(false);
             }
-            engine.restore_stored_track(id, &prepared.coords)?;
+            engine.restore_stored_track(id, &prepared.coords, None)?;
             Ok(true)
         }
         Part::Series(kind) => {
@@ -214,7 +223,8 @@ fn from_pack(
         else {
             return Ok(false);
         };
-        engine.restore_stored_body(id, body.date, &body.raw)?;
+        let served = crate::persistence::seal::ride_bytes::body_served(rows);
+        engine.restore_stored_body(id, body.date, &body.raw, served)?;
         return Ok(true);
     }
     if rows.track.as_ref().map(|track| track.point_count) != stored_points(&engine.db, id)? {
@@ -232,7 +242,7 @@ fn from_pack(
             if points.is_empty() {
                 return Ok(false);
             }
-            engine.restore_stored_track(id, &points)?;
+            engine.restore_stored_track(id, &points, u8::try_from(track.elevation_source).ok())?;
             Ok(true)
         }
         Part::Series(kind) => {

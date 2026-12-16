@@ -28,7 +28,7 @@ Widgets til startskærmen med oversigt, seneste aktivitet, indsigter og styrke.
 En notifikation med rutens navn og eventuelle personlige rekorder, når en ny aktivitet kommer ind. Slået fra, til du slår den til.
 
 <b>Sikkerhedskopier</b>
-Automatiske sikkerhedskopier af dine indstillinger og sektionsredigeringer til en mappe, Google Drive eller en WebDAV-server.
+Sikkerhedskopier af indstillinger og sektionsredigeringer til en mappe, Google Drive eller en WebDAV-server. Aktivitetsdata og velvære er valgfrit.
 
 <b>Privatliv</b>
 Dine træningsdata bliver på din enhed. Ingen analyse, ingen sporing. Valgfrie push-notifikationer gemmer dit intervals.icu-atlet-id og et enhedstoken på vores server, som slettes automatisk efter 30 dage. Open source under Apache 2.0.

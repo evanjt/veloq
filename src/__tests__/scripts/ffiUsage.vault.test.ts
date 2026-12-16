@@ -1,3 +1,8 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+
 import {
   callsIn,
   clientCallRows,
@@ -25,6 +30,7 @@ import {
   assignedBindings,
 } from '../../../scripts/lib/ffiUsage';
 import { ffiManifest } from '../../../scripts/lib/ffiExports';
+import { gitFreeEnv, initFixtureRepo } from '../__shared__/gitFixture';
 
 describe('engine client reach', () => {
   // Scenario: `ffi:unused` counts callers per Rust export, so a client method
@@ -627,6 +633,57 @@ describe('ffi usage report', () => {
     it('holds the real list to the same rule', () => {
       const live = new Map(exportedKeys().map((k) => [k.key, 'unreachable' as Reach]));
       expect(ownedElsewhereProblems(live, OWNED_ELSEWHERE)).toEqual([]);
+    });
+  });
+
+  // Scenario: the gate runs in a build's own tree before its change is committed.
+  // The exports are read off the disk, so callers read off the index name every
+  // export the change adds as unreachable.
+  //
+  // Expected behaviour: that tree's callers come off the disk with its exports. Every
+  // other check reads the index, and a build whose export has no caller still fails.
+  describe('the tree the check reads its callers from', () => {
+    const CHECKOUT = resolve(__dirname, '../../..');
+    const DELEGATE = 'modules/veloqrs/src/delegates/basemap.ts';
+    let root: string;
+
+    beforeAll(() => {
+      root = mkdtempSync(join(tmpdir(), 'ffi-reach-'));
+      const write = (file: string, text: string) => {
+        mkdirSync(dirname(join(root, file)), { recursive: true });
+        writeFileSync(join(root, file), text);
+      };
+      write('src/app.ts', 'export {};\n');
+      write('modules/veloqrs/src/EngineClient.ts', 'export class EngineClient {}\n');
+      write('modules/veloqrs/rust/veloqrs/src/lib.rs', '');
+      write('scripts/engine-orphan-allowlist.json', '{"testOnly":{},"noCallers":{}}');
+      initFixtureRepo(root);
+      write(
+        DELEGATE,
+        'declare function basemapStore(): BasemapManagerLike;\nbasemapStore().setBudget(1);\n'
+      );
+    });
+
+    afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+    function refused(jobGate: string): string {
+      const run = spawnSync(
+        join(CHECKOUT, 'node_modules/.bin/tsx'),
+        [join(CHECKOUT, 'scripts/ffi-usage-report.ts'), '--check', '--root', root],
+        { cwd: CHECKOUT, encoding: 'utf8', env: { ...gitFreeEnv(), VELOQ_JOB_GATE: jobGate } }
+      );
+      expect(run.status).toBe(1);
+      return run.stdout + run.stderr;
+    }
+
+    it('reads an uncommitted caller in a build tree, and still names an export with none', () => {
+      const text = refused('1');
+      expect(text).not.toContain('- BasemapManager.setBudget\n');
+      expect(text).toContain('- SettingsManager.accountScreenData\n');
+    });
+
+    it("reads the index everywhere else, where an uncommitted file is another session's", () => {
+      expect(refused('')).toContain('- BasemapManager.setBudget\n');
     });
   });
 });

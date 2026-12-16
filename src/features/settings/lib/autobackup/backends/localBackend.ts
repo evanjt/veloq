@@ -11,6 +11,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { backupEntryFromSidecar, type BackupBackend, type BackupEntry } from './types';
 import { safeGetTime } from '@/shared/format/format';
 import { excludeFromBackup } from '@/shared/native/backupExclusion';
+import { fileUri } from '@/shared/native/plainPath';
 import {
   canWriteSharedFolder,
   listSharedFolder,
@@ -202,7 +203,7 @@ export const localBackend: BackupBackend = {
     if (!info.exists) {
       throw new Error(`Backup not found: ${backupId}`);
     }
-    await FileSystem.copyAsync({ from: sourcePath, to: destPath });
+    await FileSystem.copyAsync({ from: sourcePath, to: fileUri(destPath) });
   },
 
   async putObject(): Promise<void> {

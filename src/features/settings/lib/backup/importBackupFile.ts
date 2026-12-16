@@ -8,6 +8,7 @@ import type { TFunction } from 'i18next';
 
 import { importWaitsForSignIn, type DatabaseRestoreResult } from './backup';
 import { confirmRestore, restoreCheckedFile } from './checkedRestore';
+import { backupExtension } from './backupFileKind';
 import { RESTORE_REFUSAL_KEYS, restoreRefusal, type RestoreRefusal } from './restoreRefusal';
 import { discardHeldImport, holdImportWhileSignedOut, isHeldWhileSignedOut } from '../heldImport';
 import { inform } from '@/shared/ui/dialog';
@@ -47,7 +48,7 @@ export async function importBackupFile(
 
     const restored = await restoreCheckedFile(fileUri, fileName, t);
     if (restored === 'declined') return null;
-    showRestoreNotice(restored, t);
+    showRestoreNotice(restored, t, { alone: backupExtension(fileName) === '.sealed' });
     return { success: true, unplacedCount: restored.unplaced, drops: restored };
   } catch (error) {
     informRefused(restoreRefusal(error), t);

@@ -2291,7 +2291,7 @@ pub fn sample_snapshot_json(
         sessions.entry(activity_id).or_default().push(set.clone());
     }
     for (activity_id, sets) in &sessions {
-        scratch.settle_exercise_sets(activity_id, sets)?;
+        scratch.settle_exercise_sets(activity_id, sets, crate::persistence::Origin::INTERVALS)?;
     }
     let ctx = FfiWidgetContext {
         demo: true,

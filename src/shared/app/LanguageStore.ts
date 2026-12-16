@@ -128,7 +128,8 @@ async function reconcileWithPlatform(language: LanguageChoice): Promise<Language
   const agreed = await readAgreedTag();
   if (agreed !== null && platform !== agreed) {
     const adopted = choiceForPlatformTag(platform);
-    await setSetting(STORAGE_KEY, adopted);
+    // Unremembered when refused, so the platform's choice is offered again.
+    if ((await setSetting(STORAGE_KEY, adopted)) === false) return language;
     await rememberAgreedTag(platform);
     return adopted;
   }
@@ -167,7 +168,7 @@ export const useLanguageStore = create<LanguageState>(() => ({
   isInitialised: false,
 
   setLanguage: async (language) => {
-    await setSetting(STORAGE_KEY, language);
+    if ((await setSetting(STORAGE_KEY, language)) === false) return;
     await agreeWithPlatform(language);
     await applyLanguage(language);
   },

@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
+use veloqrs::persistence::SourceKind;
 use veloqrs::persistence::library_sources::{self, FfiLibrarySourceEntry, FfiSourceKind};
 
 /// The 0.4.0 release, at schema 79.
@@ -282,4 +283,258 @@ fn a_released_library_without_garmin_checkpoints_gets_no_garmin_row() {
     let sources = upgrade(&path);
 
     assert_eq!(kinds(&sources), vec![(FfiSourceKind::Intervals, true)]);
+}
+
+fn distinct_words(conn: &Connection, sql: &str) -> Vec<String> {
+    conn.prepare(sql)
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// Every word in `words` is the one `SourceKind` stores.
+fn all_source_kind_words(words: &[String]) -> bool {
+    words
+        .iter()
+        .all(|word| SourceKind::parse(word).is_some_and(|kind| kind.as_str() == word.as_str()))
+}
+
+fn migrate_to(conn: &mut Connection, upto: u32) {
+    use rusqlite_migration::{M, Migrations};
+    let scripts: Vec<M> = PersistentEngine::migration_scripts()[..upto as usize]
+        .iter()
+        .copied()
+        .map(M::up)
+        .collect();
+    Migrations::new(scripts).to_latest(conn).expect("migrate");
+}
+
+fn before_source_kind_words() -> u32 {
+    version_before(include_str!(
+        "../../src/migrations/m20261216_040208_source_kind_words.sql"
+    ))
+}
+
+/// A kept original as a build before one word per kind wrote it.
+fn keep_as_written(conn: &Connection, key: &str, source: &str) {
+    keep_original_as_first_stored(conn, key, source, "fit", b"a file", 7);
+}
+
+/// Scenario: a 0.4.0 library holding a synced ride, a Garmin ride, an imported
+/// file kept as an original and a phone ride is opened by this build.
+///
+/// Expected behaviour: every ride is kept, and every holder and every kept
+/// original names its source by the one word that kind is stored under.
+#[test]
+fn an_upgraded_library_names_every_source_by_one_word() {
+    let _serial = super::serial_state();
+    let dir = TempDir::new().unwrap();
+    let path = released_library(&dir, "i4242");
+    {
+        let mut conn = Connection::open(&path).unwrap();
+        conn.execute(
+            "INSERT INTO activities (id, intervals_id, sport_type, min_lat, max_lat, min_lng, max_lng)
+             VALUES ('i777', 'i777', 'Ride', 0, 0, 0, 0)",
+            [],
+        )
+        .unwrap();
+        for key in ["src-garmin-4242", "src-file-0123456789abcdef", "local-x"] {
+            store(&conn, key);
+        }
+        migrate_to(
+            &mut conn,
+            version_before(include_str!(
+                "../../src/migrations/m20261209_010000_ride_sources.sql"
+            )),
+        );
+        keep_as_written(&conn, "src-file-0123456789abcdef", "file");
+    }
+    let rides_before = row_count(&Connection::open(&path).unwrap(), "activities");
+
+    upgrade(&path);
+
+    let conn = Connection::open(&path).unwrap();
+    assert_eq!(
+        row_count(&conn, "activities"),
+        rides_before,
+        "no ride is lost"
+    );
+    let kinds = distinct_words(
+        &conn,
+        "SELECT DISTINCT kind FROM ride_sources ORDER BY kind",
+    );
+    assert!(all_source_kind_words(&kinds), "holders are named {kinds:?}");
+    for kind in ["files", "garmin", "intervals", "phone"] {
+        assert!(kinds.iter().any(|k| k == kind), "a {kind} holder is kept");
+    }
+    let sources = distinct_words(&conn, "SELECT DISTINCT source FROM ride_originals");
+    assert!(
+        all_source_kind_words(&sources),
+        "originals are named {sources:?}"
+    );
+    assert_eq!(sources, vec!["files".to_string()]);
+}
+
+/// Scenario: a development library holds a holder from each health store under
+/// its hyphenated word, a file holder under both the old and the new word, and
+/// originals kept from a file, a phone recording and Garmin, and is opened by
+/// this build and then cleared of what it can derive.
+///
+/// Expected behaviour: each holder and original reads as its kind, the two
+/// file holders of one reference are one, no ride is lost to the upgrade, and
+/// the clear keeps the rides holding the file's and the recording's originals
+/// and lets go of the synced ride whose original Garmin serves again.
+#[test]
+fn hyphenated_and_recording_words_read_as_their_kind_and_the_clear_keeps_the_file() {
+    let _serial = super::serial_state();
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("library.db");
+    {
+        let conn = seed_at_version(&path, before_source_kind_words());
+        conn.execute(
+            "INSERT INTO library_sources (kind, enabled, added_at, account_ref)
+             VALUES ('intervals', 1, 0, 'i4242')",
+            [],
+        )
+        .unwrap();
+        for key in ["i1", "i2", "i3"] {
+            conn.execute(
+                "INSERT INTO ride_sources (activity_id, kind, account_ref, upstream_ref, first_seen)
+                 VALUES (?1, 'intervals', 'i4242', ?1, 0)",
+                [key],
+            )
+            .unwrap();
+            store(&conn, key);
+        }
+        for key in ["src-health-connect-hc1", "src-apple-health-ah1"] {
+            store(&conn, key);
+        }
+        conn.execute_batch(
+            "INSERT INTO ride_sources (activity_id, kind, account_ref, upstream_ref, first_seen)
+             VALUES ('src-health-connect-hc1', 'health-connect', '', 'hc1', 1),
+                    ('src-apple-health-ah1', 'apple-health', '', 'ah1', 2),
+                    ('i1', 'file', '', 'c0ffee', 3),
+                    ('i1', 'files', '', 'c0ffee', 4);",
+        )
+        .unwrap();
+        keep_as_written(&conn, "i1", "file");
+        keep_as_written(&conn, "i2", "recording");
+        keep_as_written(&conn, "i3", "garmin");
+    }
+    let rides_before = row_count(&Connection::open(&path).unwrap(), "activities");
+
+    let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("open");
+    engine.load().expect("load");
+    assert_eq!(
+        row_count(&Connection::open(&path).unwrap(), "activities"),
+        rides_before,
+        "no ride is lost to the upgrade"
+    );
+
+    let holders: Vec<(String, String)> = engine_rows(
+        &path,
+        "SELECT activity_id, kind FROM ride_sources ORDER BY activity_id, kind",
+    );
+    assert_eq!(
+        holders,
+        vec![
+            ("i1".to_string(), "files".to_string()),
+            ("i1".to_string(), "intervals".to_string()),
+            ("i2".to_string(), "intervals".to_string()),
+            ("i3".to_string(), "intervals".to_string()),
+            (
+                "src-apple-health-ah1".to_string(),
+                "apple_health".to_string()
+            ),
+            (
+                "src-health-connect-hc1".to_string(),
+                "health_connect".to_string()
+            ),
+        ]
+    );
+    let originals: Vec<(String, String)> = engine_rows(
+        &path,
+        "SELECT activity_id, source FROM ride_originals ORDER BY activity_id",
+    );
+    assert_eq!(
+        originals,
+        vec![
+            ("i1".to_string(), "files".to_string()),
+            ("i2".to_string(), "phone".to_string()),
+            ("i3".to_string(), "garmin".to_string()),
+        ]
+    );
+    let first_seen: i64 = Connection::open(&path)
+        .unwrap()
+        .query_row(
+            "SELECT first_seen FROM ride_sources WHERE kind = 'files' AND upstream_ref = 'c0ffee'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        first_seen, 4,
+        "the holder already under the stored word stays"
+    );
+
+    engine.clear_derived().expect("clear");
+    drop(engine);
+
+    let conn = Connection::open(&path).unwrap();
+    let rides = distinct_words(
+        &conn,
+        "SELECT id FROM activities WHERE id LIKE 'i%' ORDER BY id",
+    );
+    assert_eq!(rides, vec!["i1".to_string(), "i2".to_string()]);
+    let kept = distinct_words(
+        &conn,
+        "SELECT activity_id FROM ride_originals ORDER BY activity_id",
+    );
+    assert_eq!(kept, vec!["i1".to_string(), "i2".to_string()]);
+}
+
+fn engine_rows(path: &Path, sql: &str) -> Vec<(String, String)> {
+    Connection::open(path)
+        .unwrap()
+        .prepare(sql)
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// Scenario: a library upgraded past the rewrite gains a ride from a file.
+///
+/// Expected behaviour: the holder it writes under the stored word connects the
+/// files source.
+#[test]
+fn a_files_holder_connects_the_files_source_after_the_upgrade() {
+    let _serial = super::serial_state();
+    let dir = TempDir::new().unwrap();
+    let path = released_library(&dir, "i4242");
+
+    assert_eq!(
+        kinds(&upgrade(&path)),
+        vec![(FfiSourceKind::Intervals, true)]
+    );
+
+    let conn = Connection::open(&path).unwrap();
+    store(&conn, "src-file-fedcba9876543210");
+    conn.execute(
+        "INSERT INTO ride_sources (activity_id, kind, account_ref, upstream_ref, first_seen)
+         VALUES ('src-file-fedcba9876543210', 'files', '', 'fedc', 1)",
+        [],
+    )
+    .unwrap();
+    let sources = library_sources::list(&conn).expect("sources");
+    assert_eq!(
+        kinds(&sources),
+        vec![
+            (FfiSourceKind::Files, true),
+            (FfiSourceKind::Intervals, true)
+        ]
+    );
 }

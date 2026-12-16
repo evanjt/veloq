@@ -33,7 +33,8 @@ if [ -z "$D" ]; then
   echo "measure-activity-open: no handset attached, or none named." >&2
   exit 2
 fi
-PKG=com.veloq.app.dev
+. "$(dirname "$0")/lib/maestro-app-id.sh"
+PKG=${PKG:-$(veloq_maestro_app_id "$(dirname "$0")")}
 # Seconds of capture after the tap, read every half second because a dump
 # holds only the last 120 frames, one second at 120 Hz.
 READS=${READS:-8}

@@ -11,6 +11,11 @@ const mockResumeBackup = jest.fn(async () => '/recording/review');
 const mockRestoreBackup = jest.fn((_backup: unknown) => '/recording/review');
 const mockLibraryHoldsRide = jest.fn((_backup: unknown) => false);
 
+const mockEndSurfaces = jest.fn();
+jest.mock('@/features/recording/lib/strengthSurfaces', () => ({
+  endStrengthSurfaces: () => mockEndSurfaces(),
+}));
+
 jest.mock('@/features/recording/lib/recordingOwner', () =>
   require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
 );
@@ -64,6 +69,11 @@ it('keeps a stopped ride in memory when its backup cannot be written', async () 
   await holdRecordingOnSignOut('i1');
   expect(useRecordingStore.getState().status).toBe('stopped');
   expect(useRecordingStore.getState().athleteId).toBe('i1');
+});
+
+it('takes the strength workout off the lock screen even with no ride', async () => {
+  await holdRecordingOnSignOut(null);
+  expect(mockEndSurfaces).toHaveBeenCalled();
 });
 
 it('does not turn a manual entry into a stopped ride on sign-out', async () => {

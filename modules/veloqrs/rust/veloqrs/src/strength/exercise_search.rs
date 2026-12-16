@@ -3,7 +3,7 @@
 //! A token matches exactly, as a prefix, or within one edit when it has four or more letters.
 //! Results rank by match quality, then by the caller's relevance score, then catalogue order.
 
-use super::catalogue::{self, Exercise};
+use super::catalogue::{self, Equipment, Exercise};
 use std::collections::HashMap;
 
 const EXACT: u32 = 4;
@@ -128,6 +128,104 @@ fn within_one_edit(a: &[char], b: &[char]) -> bool {
     }
 }
 
+/// The most suggestions answered for a name that matched no one exercise.
+const SUGGESTIONS: usize = 5;
+
+/// The last of the profile's categories that name a movement. The ones above it name the
+/// equipment or setting and repeat the labels of these.
+const LAST_MOVEMENT_CATEGORY: u16 = 32;
+
+/// A free-text exercise name set against the catalogue.
+#[derive(Debug, PartialEq)]
+pub enum NameMatch {
+    One(Exercise),
+    /// No one exercise answers the name; the nearest, best first, possibly none.
+    Unmatched(Vec<Exercise>),
+}
+
+/// The exercise a name from another log means. It is matched only when it equals the English
+/// label of one exercise once case, plurals, word order and spellings are set aside, never
+/// guessed. Among exercises sharing the label, `equipment` decides, then the one pair in a
+/// movement category.
+pub fn match_name(name: &str, equipment: Option<Equipment>) -> NameMatch {
+    let wanted = name_words(name);
+    let labelled: Vec<(Vec<String>, Exercise)> = catalogue::all()
+        .map(|e| (name_words(&catalogue::english(e.label_key)), e))
+        .collect();
+    let mut same: Vec<Exercise> = labelled
+        .iter()
+        .filter(|(words, _)| !wanted.is_empty() && *words == wanted)
+        .map(|(_, e)| *e)
+        .collect();
+    narrow(&mut same, |e| Some(e.equipment) == equipment);
+    narrow(&mut same, |e| e.category <= LAST_MOVEMENT_CATEGORY);
+    if let [one] = same[..] {
+        return NameMatch::One(one);
+    }
+
+    // Most words shared first, then the file's equipment, then the fewest words besides.
+    let mut near: Vec<(usize, bool, usize, Exercise)> = labelled
+        .iter()
+        .filter_map(|(words, e)| {
+            let shared = wanted.iter().filter(|w| words.contains(w)).count();
+            let extra = words.len().saturating_sub(shared);
+            (shared > 0).then_some((shared, Some(e.equipment) == equipment, extra, *e))
+        })
+        .collect();
+    near.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
+    NameMatch::Unmatched(near.into_iter().take(SUGGESTIONS).map(|n| n.3).collect())
+}
+
+/// Keep the exercises `keep` takes, unless it takes none.
+fn narrow(exercises: &mut Vec<Exercise>, keep: impl Fn(&Exercise) -> bool) {
+    if exercises.iter().any(&keep) {
+        exercises.retain(keep);
+    }
+}
+
+/// A word without its plural ending.
+fn singular(word: &str) -> &str {
+    let hissed = ["sses", "ches", "shes"];
+    if hissed.iter().any(|ending| word.ends_with(ending)) {
+        return &word[..word.len() - 2];
+    }
+    match word.strip_suffix('s') {
+        Some(stem) if stem.len() >= 2 && !stem.ends_with('s') => stem,
+        _ => word,
+    }
+}
+
+/// A name's words as they are compared: singular, one spelling each, sorted.
+fn name_words(name: &str) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    for token in tokens(name) {
+        let word = singular(&token);
+        let previous = words.last().map(String::as_str);
+        match (previous, word) {
+            (Some("e"), "z") => {
+                words.pop();
+                words.push("ez".into());
+            }
+            (Some("dead"), "lift") => {
+                words.pop();
+                words.push("deadlift".into());
+            }
+            (_, "single") => words.push("one".into()),
+            (_, "stability") => words.push("swiss".into()),
+            (_, "ezbar") => words.extend(["ez".into(), "bar".into()]),
+            (_, "pushup") => words.extend(["push".into(), "up".into()]),
+            (_, "pullup") => words.extend(["pull".into(), "up".into()]),
+            (_, "stepup") => words.extend(["step".into(), "up".into()]),
+            _ => {
+                let full = ABBREVIATIONS.iter().find(|(short, _)| *short == word);
+                words.push(full.map_or(word, |(_, full)| full).to_string());
+            }
+        }
+    }
+    words.sort();
+    words
+}
+
 /// Lowercased alphanumeric words with Latin accents folded.
 fn tokens(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric())
@@ -239,5 +337,44 @@ mod tests {
         let hits = english().search("incline dumbbell", &flye_first);
         assert_eq!(hits[0], "incline_dumbbell_flye");
         assert_eq!(hits.len(), none.len());
+    }
+
+    fn matched(name: &str, equipment: Option<Equipment>) -> (u16, u16) {
+        match match_name(name, equipment) {
+            NameMatch::One(e) => (e.category, e.name),
+            other => panic!("{name}: {other:?}"),
+        }
+    }
+
+    fn suggested(name: &str) -> Vec<(u16, u16)> {
+        match match_name(name, None) {
+            NameMatch::Unmatched(hits) => hits.iter().map(|e| (e.category, e.name)).collect(),
+            other => panic!("{name}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_name_matches_one_label_whatever_its_case_plurals_order_and_spelling() {
+        assert_eq!(matched("Press Bench BARBELL", None), (0, 1));
+        assert_eq!(matched("barbell bench presses", None), (0, 1));
+        assert_eq!(matched("BB Bench Press", None), (0, 1));
+        assert!(matches!(match_name("Crunches", None), NameMatch::One(_)));
+        assert_eq!(matched("Single-Arm Cable Lateral Raise", None), (14, 14));
+    }
+
+    #[test]
+    fn a_label_held_by_several_pairs_takes_the_movement_one_or_stays_unmatched() {
+        assert_eq!(matched("Plank", None), (19, 43));
+        assert_eq!(matched("Planks", Some(Equipment::Bodyweight)), (19, 43));
+        let crawls = suggested("Bear Crawl");
+        assert_eq!(crawls[..2], [(19, 4), (31, 79)]);
+    }
+
+    #[test]
+    fn a_name_no_label_equals_is_answered_with_the_nearest_and_never_guessed() {
+        assert!(!suggested("EZ-Bar Skullcrusher").is_empty());
+        assert!(!suggested("Smith Machine Incline Press").is_empty());
+        assert!(suggested("Zzyzx").is_empty());
+        assert!(suggested("  ").is_empty());
     }
 }

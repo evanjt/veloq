@@ -109,6 +109,7 @@ fn the_section_histogram_bins_only_the_ranged_laps() {
         |_, _| Vec::new(),
         |_| Some(std::sync::Arc::new(None)),
         |_, _, _| None,
+        || None,
         |_| Vec::new(),
         |_, _, _| 0,
         |_, rows| match rows {
@@ -153,6 +154,7 @@ fn a_range_that_ended_earlier_holds_no_lap_after_its_end() {
         |_, _| Vec::new(),
         |_| Some(std::sync::Arc::new(None)),
         |_, _, _| None,
+        || None,
         |_| Vec::new(),
         |_, _, _| 0,
         |_, rows| match rows {
@@ -1649,7 +1651,7 @@ mod beat_intervals {
         crate::persistence::originals::keep_original(
             &engine.db,
             "a1",
-            "upload",
+            crate::persistence::SourceKind::Intervals,
             "fit",
             bytes,
             1_700_000_000,
@@ -3080,6 +3082,374 @@ fn performance_detail(
     )
 }
 
+/// A kilometre heading north on an even `grade`, an elevation on every point,
+/// or on none with no grade.
+fn kilometre(grade: Option<f64>) -> Vec<crate::GpsPoint> {
+    (0..=100)
+        .map(|i| {
+            let along = f64::from(i) * 10.0;
+            crate::GpsPoint {
+                latitude: 46.0 + along / 111_194.926_6,
+                longitude: 7.0,
+                elevation: grade.map(|grade| 500.0 + grade * along),
+            }
+        })
+        .collect()
+}
+
+/// A pass of [`graded_section`]: its direction, its seconds and whether the
+/// athlete excluded it.
+type GradedPass = (&'static str, f64, bool);
+
+const UP_AND_DOWN: [GradedPass; 6] = [
+    ("same", 360.0, false),
+    ("same", 360.0, false),
+    ("same", 360.0, false),
+    ("reverse", 211.0, false),
+    ("reverse", 211.0, false),
+    ("reverse", 211.0, false),
+];
+
+/// The section `auto1` along `line`, cut from the whole track of `pass0`, with
+/// one activity per pass, a day apart and the first the oldest.
+fn graded_section(
+    path: &str,
+    sport: &str,
+    line: &[crate::GpsPoint],
+    passes: &[GradedPass],
+) -> crate::persistence::PersistentEngine {
+    let ids: Vec<String> = (0..passes.len()).map(|i| format!("pass{i}")).collect();
+    let efforts: Vec<Effort> = ids
+        .iter()
+        .enumerate()
+        .map(|(i, id)| (id.as_str(), sport, (passes.len() - i) as i64, &[][..]))
+        .collect();
+    let mut engine = section_detail_engine(path, &efforts);
+    for (id, (direction, seconds, excluded)) in ids.iter().zip(passes) {
+        engine
+            .add_activity(id.clone(), line.to_vec(), sport.to_string())
+            .expect("track");
+        engine
+            .db
+            .execute(
+                "UPDATE activity_metrics SET moving_time = ?2 WHERE activity_id = ?1",
+                rusqlite::params![id, *seconds as i64],
+            )
+            .expect("moving time");
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_activities (section_id, activity_id, direction,
+                     start_index, end_index, distance_meters, lap_time, lap_pace,
+                     coverage, excluded)
+                 VALUES ('auto1', ?1, ?2, 0, ?3, 1000.0, ?4, ?5, 1.0, ?6)",
+                rusqlite::params![
+                    id,
+                    direction,
+                    line.len() as u32,
+                    seconds,
+                    1000.0 / seconds,
+                    excluded
+                ],
+            )
+            .expect("pass");
+    }
+    engine
+        .db
+        .execute(
+            "UPDATE sections SET polyline_json = ?1, distance_meters = 1000.0, sport_type = ?2,
+                    representative_activity_id = 'pass0', rep_start_index = 0,
+                    rep_end_index = ?3
+             WHERE id = 'auto1'",
+            rusqlite::params![
+                serde_json::to_string(line).expect("line"),
+                sport,
+                line.len() as u32
+            ],
+        )
+        .expect("line");
+    engine
+}
+
+/// A read as JSON without its grade-adjusted answer.
+fn without_grade_adjusted(data: &crate::FfiSectionPerformanceData) -> serde_json::Value {
+    let mut json = serde_json::to_value(data).expect("json");
+    let fields = json.as_object_mut().expect("an object");
+    assert!(fields.remove("gradeAdjusted").is_some());
+    assert!(fields.remove("gradeAdjustedWithheld").is_some());
+    json
+}
+
+/// Scenario: a kilometre on an even 5 % climb, run three times up at
+/// 6:00 /km and three times down at 3:31 /km, which cost the same energy.
+///
+/// Expected behaviour: the six attempts read one adjusted speed within half a
+/// per cent, with one trend, one histogram and one range over all six, and
+/// every other field is what the same read gives with no elevation on the line.
+#[test]
+fn both_directions_of_a_climb_read_on_one_grade_adjusted_scale() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let path = dir.path().join("grade_adjusted.db");
+    let line = kilometre(Some(0.05));
+    let mut engine = graded_section(path.to_str().expect("utf-8"), "Run", &line, &UP_AND_DOWN);
+
+    let data = performance_detail(&mut engine, 0, None);
+    assert_eq!(data.grade_adjusted_withheld, None);
+    let adjusted = data.grade_adjusted.as_ref().expect("offered");
+
+    let speeds: Vec<f64> = adjusted.attempts.iter().map(|a| a.speed).collect();
+    assert_eq!(speeds.len(), 6);
+    let slowest = speeds.iter().copied().fold(f64::INFINITY, f64::min);
+    let quickest = speeds.iter().copied().fold(0.0, f64::max);
+    assert!(quickest / slowest < 1.005, "{speeds:?}");
+    // 1000 m in 360 s at C(0.05)/C(0), worked by hand from the published fit.
+    assert!((speeds[0] - 3.6150).abs() < 0.005, "{speeds:?}");
+    let pace = adjusted.attempts[0].speed_pace.as_ref().expect("pace text");
+    assert!(pace.metric_text.starts_with("4:3"), "{pace:?}");
+
+    let trend = adjusted.trend.as_ref().expect("six attempts have a trend");
+    let days = |p: &crate::FfiSectionChartPoint| p.activity_date;
+    assert_eq!(trend[0].time, days(&data.chart_data.points[0]));
+    assert!((trend[trend.len() - 1].time - days(&data.chart_data.points[5])).abs() < 1.0);
+    assert!(
+        trend.iter().all(|p| (p.value - 3.615).abs() < 0.02),
+        "flat through both"
+    );
+    assert_eq!(adjusted.histogram.binned, 6);
+    assert!(
+        speeds
+            .iter()
+            .all(|s| (adjusted.focus.low..=adjusted.focus.high).contains(s))
+    );
+    let drawn: Vec<&str> = data
+        .chart_data
+        .points
+        .iter()
+        .map(|p| p.lap_id.as_str())
+        .collect();
+    let joined: Vec<&str> = adjusted
+        .attempts
+        .iter()
+        .map(|a| a.lap_id.as_str())
+        .collect();
+    assert_eq!(joined, drawn);
+
+    let plain = without_grade_adjusted(&data);
+    engine
+        .db
+        .execute(
+            "UPDATE sections SET polyline_json = ?1 WHERE id = 'auto1'",
+            [serde_json::to_string(&kilometre(None)).expect("line")],
+        )
+        .expect("bare line");
+    let unadjusted = performance_detail(&mut engine, 0, None);
+    assert!(unadjusted.grade_adjusted.is_none());
+    assert_eq!(without_grade_adjusted(&unadjusted), plain);
+}
+
+/// The read of a [`graded_section`] over the whole record, in its own database.
+fn graded_read(
+    sport: &str,
+    line: &[crate::GpsPoint],
+    passes: &[GradedPass],
+) -> crate::FfiSectionPerformanceData {
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let path = dir.path().join("graded.db");
+    let mut engine = graded_section(path.to_str().expect("utf-8"), sport, line, passes);
+    performance_detail(&mut engine, 0, None)
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_read_with_no_grade_adjusted_scale_says_why() {
+    use crate::FfiGradeAdjustedWithheld as Why;
+    let _serial = crate::test_globals::serial_global_state();
+    let climb = kilometre(Some(0.05));
+    let up = ("same", 360.0, false);
+    let down = ("reverse", 211.0, false);
+    let mut sparse = climb.clone();
+    for point in sparse.iter_mut().step_by(2) {
+        point.elevation = None;
+    }
+
+    let cases: [(&str, Vec<crate::GpsPoint>, &[GradedPass], Why); 8] = [
+        ("Ride", climb.clone(), &UP_AND_DOWN, Why::Sport),
+        ("Walk", climb.clone(), &UP_AND_DOWN, Why::Sport),
+        ("Run", climb.clone(), &[up, up, up], Why::OneDirection),
+        ("Run", climb.clone(), &[down, down, down], Why::OneDirection),
+        ("Run", climb, &[up, down], Why::TooFewAttempts),
+        ("Run", kilometre(None), &UP_AND_DOWN, Why::NoElevation),
+        ("Run", sparse, &UP_AND_DOWN, Why::LowCoverage),
+        ("Run", kilometre(Some(0.3)), &UP_AND_DOWN, Why::TooSteep),
+    ];
+    for (sport, line, passes, why) in cases {
+        let data = graded_read(sport, &line, passes);
+        assert_eq!(data.grade_adjusted_withheld, Some(why), "{sport}");
+        assert!(data.grade_adjusted.is_none(), "{sport} {why:?}");
+    }
+}
+
+/// Scenario: six runs and an excluded walk back down, then the three runs the
+/// scale needs, with the only one down counted and then excluded.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn an_excluded_run_is_neither_adjusted_nor_counted_toward_the_scale() {
+    let _serial = crate::test_globals::serial_global_state();
+    let climb = kilometre(Some(0.05));
+    let mut passes = UP_AND_DOWN.to_vec();
+    // A walk back down, so a fit that held it would bend and widen.
+    passes.push(("reverse", 900.0, true));
+    let data = graded_read("Run", &climb, &passes);
+    assert_eq!(data.excluded_points.len(), 1);
+    let adjusted = data.grade_adjusted.expect("offered");
+    assert_eq!(adjusted.attempts.len(), 6);
+    assert_eq!(adjusted.histogram.binned, 6);
+    let trend = adjusted.trend.expect("six counted runs");
+    assert!(trend.iter().all(|p| (p.value - 3.615).abs() < 0.02));
+    assert!(adjusted.focus.low > 3.0, "{:?}", adjusted.focus);
+
+    let up = ("same", 360.0, false);
+    let three = graded_read("Run", &climb, &[up, up, ("reverse", 211.0, false)]);
+    let adjusted = three.grade_adjusted.expect("three runs, one down");
+    assert_eq!(adjusted.attempts.len(), 3);
+    assert!(adjusted.trend.is_none(), "three runs are no trend");
+    let without = graded_read("Run", &climb, &[up, up, ("reverse", 211.0, true)]);
+    assert_eq!(
+        without.grade_adjusted_withheld,
+        Some(crate::FfiGradeAdjustedWithheld::OneDirection)
+    );
+}
+
+/// Scenario: a section line whose track still carries a terrain model's
+/// heights, then one that names no track at all.
+///
+/// Expected behaviour: neither offers the scale, since nothing on the line was
+/// recorded on the ground, and settling the track offers it.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_line_with_no_recorded_elevation_offers_no_grade_adjusted_scale() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let path = dir.path().join("terrain_heights.db");
+    let climb = kilometre(Some(0.05));
+    let mut engine = graded_section(path.to_str().expect("utf-8"), "Run", &climb, &UP_AND_DOWN);
+    let no_elevation = Some(crate::FfiGradeAdjustedWithheld::NoElevation);
+
+    for (source, withheld) in [
+        (crate::persistence::ELEVATION_SOURCE_CORRECTED, no_elevation),
+        (crate::persistence::ELEVATION_SOURCE_DEVICE, None),
+    ] {
+        engine
+            .record_elevation_source(&[("pass0".to_string(), source)])
+            .expect("source");
+        let data = performance_detail(&mut engine, 0, None);
+        assert_eq!(data.grade_adjusted_withheld, withheld, "source {source}");
+    }
+    engine
+        .db
+        .execute("UPDATE sections SET rep_start_index = NULL", [])
+        .expect("no reference");
+    let data = performance_detail(&mut engine, 0, None);
+    assert_eq!(data.grade_adjusted_withheld, no_elevation);
+}
+
+/// Scenario: one performance read of a section run both ways, run one way and
+/// ridden both ways.
+///
+/// Expected behaviour: the line is read once for the first and not at all for
+/// the others, which no line could serve.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_performance_read_takes_the_line_once_and_only_for_the_grade_adjusted_scale() {
+    let _serial = crate::test_globals::serial_global_state();
+    let climb = kilometre(Some(0.05));
+    for (name, sport, passes, reads) in [
+        ("both", "Run", &UP_AND_DOWN[..], 1),
+        ("one_way", "Run", &UP_AND_DOWN[..3], 0),
+        ("ridden", "Ride", &UP_AND_DOWN[..], 0),
+    ] {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let path = dir.path().join(format!("{name}.db"));
+        let mut engine = graded_section(path.to_str().expect("utf-8"), sport, &climb, passes);
+        DETAIL_SQL.lock().unwrap().clear();
+        crate::test_trace::trace_statements!(engine.db, record_detail_sql);
+        performance_detail(&mut engine, 0, None);
+        crate::test_trace::untrace(&mut engine.db);
+        let sql = DETAIL_SQL.lock().unwrap();
+        let lines = sql
+            .iter()
+            .filter(|sql| sql.contains("polyline_blob"))
+            .count();
+        assert_eq!(lines, reads, "{name}: {sql:#?}");
+    }
+}
+
+/// Scenario: a route of six whole runs along the same climb, three each way,
+/// and one that strays outside the route's distance band.
+///
+/// Expected behaviour: the route answers as the section does, with its axis in
+/// time: each attempt's time divided by its factor, the trend and the range in
+/// seconds, and the straying run in none of them.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_route_reads_both_directions_on_one_grade_adjusted_time() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let path = dir.path().join("grade_adjusted_route.db");
+    let climb = kilometre(Some(0.05));
+    let mut passes = UP_AND_DOWN.to_vec();
+    passes.push(("same", 900.0, false));
+    let engine = graded_section(path.to_str().expect("utf-8"), "Run", &climb, &passes);
+    let ids: Vec<String> = (0..passes.len()).map(|i| format!("pass{i}")).collect();
+    let members: Vec<&str> = ids.iter().map(String::as_str).collect();
+    seed_route_group(&engine, "g1", &members);
+    for (id, (direction, _, _)) in ids.iter().zip(&passes) {
+        engine
+            .db
+            .execute(
+                "UPDATE activity_matches SET direction = ?2 WHERE activity_id = ?1",
+                rusqlite::params![id, direction],
+            )
+            .expect("direction");
+    }
+    engine
+        .db
+        .execute(
+            "UPDATE activity_metrics SET distance = 3000.0 WHERE activity_id = 'pass6'",
+            [],
+        )
+        .expect("strays");
+
+    crate::persistence::read_cache::clear();
+    let data = pooled::route_detail_performance(
+        &engine.db,
+        "g1",
+        0,
+        None,
+        None,
+        crate::persistence::sections::lap_curves::pooled::CurveRead::Held,
+    );
+    let adjusted = data.grade_adjusted.as_ref().unwrap_or_else(|| {
+        panic!("withheld for {:?}", data.grade_adjusted_withheld);
+    });
+    let times: Vec<u32> = adjusted
+        .attempts
+        .iter()
+        .filter_map(|a| a.time_secs)
+        .collect();
+    assert_eq!(times.len(), 6, "{:?}", adjusted.attempts);
+    // 360 s up and 211 s down, each over its own factor.
+    assert!(times.iter().all(|t| t.abs_diff(277) <= 1), "{times:?}");
+    let trend = adjusted.trend.as_ref().expect("six counted runs");
+    assert!(trend.iter().all(|p| (p.value - 276.6).abs() < 2.0));
+    assert!((adjusted.focus.low..=adjusted.focus.high).contains(&276.6));
+    assert!(adjusted.focus.low_pace.is_none(), "a time has no pace");
+    assert_eq!(adjusted.histogram.binned, 6);
+    assert_eq!(adjusted.histogram.unbinned_outside_band, 1);
+    crate::persistence::read_cache::close();
+}
+
 /// Scenario: one section ridden twice, run once and hiked once in full,
 /// with a run that covers only a fragment and a hike that covers a third.
 ///
@@ -3435,6 +3805,47 @@ fn the_experimental_examples_name_sections_where_each_feature_shows() {
     assert_eq!(
         experimental_examples(&bare.db),
         crate::FfiExperimentalExamples::default()
+    );
+}
+
+/// Scenario: a section run both ways on a climb, and a busier copy of it with
+/// no elevation on its line.
+///
+/// Expected behaviour: the grade-adjusted example is the one its page offers
+/// the view on, and a library run one way only reads no section for it.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_grade_adjusted_example_is_the_busiest_section_offered_the_view() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let climb = kilometre(Some(0.05));
+    let path = dir.path().join("grade_adjusted_example.db");
+    let engine = graded_section(path.to_str().expect("utf-8"), "Run", &climb, &UP_AND_DOWN);
+    add_sections_ridden_like_auto1(&engine.db, 1);
+    engine
+        .db
+        .execute(
+            "UPDATE sections SET visit_count = 99 WHERE id = 'busy0'",
+            [],
+        )
+        .expect("busier");
+
+    crate::persistence::read_cache::clear();
+    let (examples, reads) = scan_examples(&engine.db);
+    assert_eq!(examples.grade_adjusted_section_id.as_deref(), Some("auto1"));
+    assert_eq!(reads, 2, "the busier one first");
+
+    let path = dir.path().join("grade_adjusted_one_way.db");
+    let one_way = graded_section(
+        path.to_str().expect("utf-8"),
+        "Run",
+        &climb,
+        &UP_AND_DOWN[..3],
+    );
+    crate::persistence::read_cache::clear();
+    assert_eq!(
+        scan_examples(&one_way.db),
+        (crate::FfiExperimentalExamples::default(), 0)
     );
 }
 
@@ -5872,6 +6283,7 @@ fn launch_data_reports_the_held_window_not_the_oldest_stored_ride() {
         10,
         Some(4 * 365),
     );
+    engine.sign_in_for_test("i1").expect("sign in");
     engine
         .set_setting(
             "__record_restore_pending",
@@ -5986,4 +6398,120 @@ fn an_activity_holds_a_record_by_a_section_pr_or_a_route_highlight_only() {
         &[highlight(false)],
         &[indicator("section_trend"), indicator("section_pr")]
     ));
+}
+
+mod figure_origins {
+    use crate::persistence::library_sources::FfiSourceKind;
+    use crate::persistence::ride_parts::{Part, stamp};
+    use crate::persistence::screens::pooled;
+    use crate::persistence::{Origin, PersistentEngine};
+
+    fn holding(id: &str, parts: &[(Part, Origin)]) -> PersistentEngine {
+        let engine = PersistentEngine::in_memory().unwrap();
+        for &(part, origin) in parts {
+            stamp(&engine.db, id, part, origin, 10).unwrap();
+        }
+        engine
+    }
+
+    /// Scenario: a ride recorded on the phone that intervals.icu also holds,
+    /// with a load Veloq worked out.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_held_recording_veloq_scored_reads_as_computed_here() {
+        let id = "local-recording-r1";
+        let engine = holding(
+            id,
+            &[
+                (Part::Figures, Origin::Veloq),
+                (Part::Zones, Origin::Veloq),
+                (Part::Series, Origin::PHONE),
+                (Part::ServerFigures, Origin::INTERVALS),
+            ],
+        );
+        let read = pooled::activity_detail_data(&engine.db, id, 1);
+        assert!(read.figures_computed_here);
+        assert!(read.zones_computed_here);
+        assert_eq!(read.figures_origin, None);
+        assert_eq!(read.series_origin, Some(FfiSourceKind::Phone));
+        assert!(!read.series_computed_here);
+        assert!(read.server_figures);
+    }
+
+    #[test]
+    fn the_insights_read_counts_the_rides_each_side_scored() {
+        let params = super::coverage_params();
+        let recent = params.current_end as i64 - 86_400;
+        let old = recent - i64::from(params.active_window_days) * 86_400;
+        let engine = PersistentEngine::in_memory().unwrap();
+        for (id, date, origin) in [
+            ("src-file-a", recent, Origin::Veloq),
+            ("src-file-b", recent, Origin::Veloq),
+            ("i1", recent, Origin::INTERVALS),
+            ("i2", old, Origin::INTERVALS),
+        ] {
+            engine
+                .db
+                .execute(
+                    "INSERT INTO activity_metrics
+                     (activity_id, name, date, distance, moving_time, elapsed_time,
+                      elevation_gain, sport_type) VALUES (?1, 'Spin', ?2, 0, 0, 0, 0, 'Ride')",
+                    rusqlite::params![id, date],
+                )
+                .unwrap();
+            stamp(&engine.db, id, Part::Figures, origin, 10).unwrap();
+        }
+        let read = pooled::insights_data(&engine.db, &params);
+        assert_eq!((read.veloq_scored_rides, read.served_rides), (2, 1));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_file_ride_with_a_served_load_reads_as_served() {
+        let id = "src-file-0123456789abcdef";
+        let engine = holding(
+            id,
+            &[
+                (Part::Series, Origin::FILES),
+                (Part::Figures, Origin::INTERVALS),
+                (Part::ServerFigures, Origin::INTERVALS),
+            ],
+        );
+        let read = pooled::activity_detail_data(&engine.db, id, 1);
+        assert!(!read.figures_computed_here);
+        assert_eq!(read.figures_origin, Some(FfiSourceKind::Intervals));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_garmin_series_keeps_its_origin_beside_served_figures() {
+        let id = "i100";
+        let engine = holding(
+            id,
+            &[
+                (Part::Series, Origin::GARMIN),
+                (Part::Figures, Origin::INTERVALS),
+                (Part::Zones, Origin::INTERVALS),
+            ],
+        );
+        let read = pooled::activity_detail_data(&engine.db, id, 1);
+        assert_eq!(read.series_origin, Some(FfiSourceKind::Garmin));
+        assert_eq!(read.figures_origin, Some(FfiSourceKind::Intervals));
+        assert_eq!(read.zones_origin, Some(FfiSourceKind::Intervals));
+        assert!(!read.server_figures);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_ride_with_no_parts_reads_no_origin() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        let read = pooled::activity_detail_data(&engine.db, "i1", 1);
+        assert_eq!(read.figures_origin, None);
+        assert_eq!(read.zones_origin, None);
+        assert_eq!(read.series_origin, None);
+        assert!(!read.figures_computed_here);
+        assert!(!read.zones_computed_here);
+        assert!(!read.series_computed_here);
+        assert!(!read.server_figures);
+    }
 }

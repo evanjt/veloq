@@ -35,4 +35,38 @@ function judgeMainGates(runs) {
   return verdict;
 }
 
-module.exports = { GATES, judgeMainGates };
+/** Job conclusions that are not a failure. */
+const NOT_FAILED = new Set(['success', 'skipped', 'neutral']);
+
+/**
+ * The names of the jobs of one run that did not succeed, skip or stay neutral.
+ *
+ * @param {{name: string, conclusion: string | null}[]} jobs
+ * @returns {string[]}
+ */
+function failedJobNames(jobs) {
+  return jobs.filter((job) => !NOT_FAILED.has(job.conclusion)).map((job) => job.name);
+}
+
+/**
+ * The report of a push to main that failed CI: a title naming the head and a
+ * body naming each failing gate run and the jobs of it that failed. Null when
+ * no gate failed. scripts/report-main-failure.mjs prints it for the lead's
+ * poll to file.
+ *
+ * @param {string} sha
+ * @param {{gate: string, url: string, jobs: string[]}[]} failures
+ * @returns {{title: string, body: string} | null}
+ */
+function mainFailureReport(sha, failures) {
+  if (failures.length === 0) return null;
+  const lines = failures.map(
+    ({ gate, url, jobs }) => `- ${gate}: ${url}${jobs.length > 0 ? ` (${jobs.join(', ')})` : ''}`
+  );
+  return {
+    title: `The head ${sha.slice(0, 7)} of main fails CI`,
+    body: `The push of ${sha} to main failed these gate runs:\n\n${lines.join('\n')}`,
+  };
+}
+
+module.exports = { GATES, judgeMainGates, failedJobNames, mainFailureReport };

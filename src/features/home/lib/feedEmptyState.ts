@@ -19,6 +19,8 @@ interface FeedEmptyInput {
   storedCount: number;
   /** The engine's own sync state, or undefined before the first read. */
   syncState: SyncState | undefined;
+  /** Whether any connected source is running, from the library's sum. */
+  running: boolean;
   /** The connected sources whose last run failed, from the library's sum. */
   failed: readonly FfiSourceFailure[];
   /** When the earliest paused source resumes, or null when none is paused. */
@@ -38,7 +40,7 @@ interface FeedEmptyInput {
  * A first launch used to land on "No activities" over a summary card of zeros,
  * because the query resolves empty long before the first sync has stored
  * anything and `isLoading` is false by then. So the empty library plus a
- * running sync is its own case, and it is the one a first launch is in.
+ * running source is its own case, and it is the one a first launch is in.
  *
  * A first sync that stopped short is not an empty account either: the
  * activities are on intervals.icu and the sync did not bring them. A pause, a
@@ -58,6 +60,7 @@ interface FeedEmptyInput {
 export function feedEmptyState({
   storedCount,
   syncState,
+  running,
   failed,
   retryAtMs,
   isError,
@@ -69,7 +72,9 @@ export function feedEmptyState({
   if (storedCount > 0) return 'none';
   if (engine === 'failed') return 'engineUnavailable';
   if (engine === 'closed') return 'skeletons';
-  if (!hasFilter && syncState === SyncState.Syncing) return 'standby';
+  // The sync's own state is heard before the sum is read again when the engine
+  // starts a run itself.
+  if (!hasFilter && (running || syncState === SyncState.Syncing)) return 'standby';
   if (isLoading) return 'skeletons';
   if (hasFilter) return 'empty';
   const refusedLogin = failed.some(

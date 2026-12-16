@@ -6,6 +6,10 @@ fn serial_state() -> MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(|error| error.into_inner())
 }
 
+#[path = "../fixture_support/mod.rs"]
+#[allow(dead_code)]
+mod fixture_support;
+
 #[path = "../migration_support/mod.rs"]
 mod migration_support;
 

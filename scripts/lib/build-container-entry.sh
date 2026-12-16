@@ -101,6 +101,27 @@ if [ -f package-lock.json ]; then
     }
   fi
 fi
+# Gradle runs the SDK's ninja directly, one for each native library and several
+# at once, each as wide as the cores it sees plus two, which no environment
+# variable changes. So each takes the width, and one runs at a time, which makes
+# the width the container's total. A ninja started by a ninja does not wait on
+# its parent.
+if [ -n "${VELOQ_BUILD_NINJA_JOBS:-}" ] && [ -n "${ANDROID_HOME:-}" ]; then
+  for ninja in "$ANDROID_HOME"/cmake/*/bin/ninja; do
+    [ -x "$ninja" ] && [ ! -e "$ninja.real" ] || continue
+    mv "$ninja" "$ninja.real" && cat >"$ninja" <<SHIM && chmod 755 "$ninja" || {
+#!/bin/sh
+if [ -n "\${VELOQ_NINJA_HELD:-}" ]; then
+  exec '$ninja.real' -j $VELOQ_BUILD_NINJA_JOBS "\$@"
+fi
+VELOQ_NINJA_HELD=1 exec flock '$ANDROID_HOME/ninja.lock' '$ninja.real' -j $VELOQ_BUILD_NINJA_JOBS "\$@"
+SHIM
+      echo "build container: could not bound $ninja" >&2
+      exit 72
+    }
+  done
+fi
+
 "$@"
 status=$?
 

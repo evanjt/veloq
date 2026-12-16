@@ -43,8 +43,8 @@ class Engine:
             bufsize=1,
         )
         ready = self.process.stdout.readline().split()
-        assert ready[:1] == ["listening"], ready
-        self.address = ready[1]
+        assert ready[:1] == ["ready"], ready
+        self.address = f"127.0.0.1:{ready[1]}"
 
     def command(self, line: str) -> str:
         self.process.stdin.write(line + "\n")
@@ -52,6 +52,11 @@ class Engine:
         reply = self.process.stdout.readline().strip()
         assert not reply.startswith("error"), f"{line}: {reply}"
         return reply
+
+    def invite(self, text: str) -> None:
+        """Scan an invitation, which opens the listener at the address `ready` named."""
+        opened = self.command(f"invite {text}")
+        assert opened == f"listening {self.address}", opened
 
     def close(self):
         if self.process.poll() is None:
@@ -98,7 +103,7 @@ def test_a_script_pairs_reads_imports_once_and_exports_across_the_phone_leaving(
 
         def scan(kind, text):
             shown.append(kind)
-            engine.command(f"invite {text}")
+            engine.invite(text)
 
         async with await connect(
             by="qr", address=engine.address, scope=("read", "import"), show=scan
@@ -158,7 +163,7 @@ def test_a_kept_pairing_reconnects_with_no_code_shown(engine):
 
     async def twice():
         async with await connect(
-            address=engine.address, show=lambda kind, text: engine.command(f"invite {text}")
+            address=engine.address, show=lambda kind, text: engine.invite(text)
         ) as phone:
             await phone.feed.page(limit=1)
 
@@ -180,7 +185,7 @@ def test_a_dead_kept_address_ahead_of_the_live_one_still_connects_with_no_relay(
 
     async def pair_then_reconnect():
         async with await connect(
-            address=engine.address, show=lambda kind, text: engine.command(f"invite {text}")
+            address=engine.address, show=lambda kind, text: engine.invite(text)
         ) as phone:
             await phone.feed.page(limit=1)
 

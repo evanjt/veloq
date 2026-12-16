@@ -17,8 +17,8 @@
 //! that fails is passed over within a run and met again by the next one.
 
 use crate::net::garmin::ingest::{IngestError, Ingested, Kept, finish_batch, settle};
-use crate::persistence::PersistentEngine;
 use crate::persistence::originals::original_of;
+use crate::persistence::{PersistentEngine, SourceKind};
 
 /// What one batch did.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -143,6 +143,17 @@ fn format_of(conn: &rusqlite::Connection, key: &str) -> String {
     .unwrap_or_else(|_| "fit".to_string())
 }
 
+/// The source the kept original of `key` came from, an imported file when its
+/// row names none this build knows.
+fn source_of(conn: &rusqlite::Connection, key: &str) -> SourceKind {
+    conn.query_row(
+        "SELECT source FROM ride_originals WHERE activity_id = ?1",
+        [key],
+        |r| r.get(0),
+    )
+    .unwrap_or(SourceKind::Files)
+}
+
 /// Prepare the bytes of a kept original of `format`. It stands alone, so no
 /// collection index names it. A health session is parsed as a session, never
 /// by the FIT decoder.
@@ -183,13 +194,19 @@ pub fn rebuild_batch(engine: &mut PersistentEngine, after: &str, limit: usize) -
                 (
                     bytes,
                     Kept::Table {
-                        source: "recording",
+                        source: SourceKind::Phone,
                     },
                     "fit".to_string(),
                 )
             }
             None => match original_of(&engine.db, &key) {
-                Ok(Some(bytes)) => (bytes, Kept::Nowhere, format_of(&engine.db, &key)),
+                Ok(Some(bytes)) => (
+                    bytes,
+                    Kept::Nowhere {
+                        source: source_of(&engine.db, &key),
+                    },
+                    format_of(&engine.db, &key),
+                ),
                 _ => {
                     out.failed.push(key.clone());
                     if let Err(e) = release_sources(&engine.db, &key) {

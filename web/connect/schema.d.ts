@@ -23,6 +23,12 @@ export type AthleteProfile = {
   id: string | null;
   name: string | null;
   /**
+   * Where `name` came from: `athlete` for the athlete's own, `profile` for
+   * the intervals.icu profile, else the source that gave it. Set on the
+   * record the engine answers, absent without a name and on the typed body.
+   */
+  nameSource: FfiThresholdSource | null;
+  /**
    * The URL of the athlete's medium profile photo.
    */
   profileMedium: string | null;
@@ -69,6 +75,11 @@ export type AthleteProfile = {
    * Unit: kilogram.
    */
   weightKg: number | null;
+  /**
+   * Where `weight_kg` came from. Set on the record the engine answers,
+   * absent without a weight and on the typed body.
+   */
+  weightSource: FfiThresholdSource | null;
   /**
    * The athlete's resting heart rate, from `icu_resting_hr`. Absent unless
    * positive.
@@ -230,8 +241,8 @@ export type FfiActivityDetailDataItem = {
    */
   hasGpsTrack: boolean;
   /**
-   * Whether the FIT export has timed samples to write for this activity, with or
-   * without a track. An indoor session holds them and no track.
+   * Whether the FIT export has something to write for this activity: timed samples,
+   * with or without a track, or strength sets.
    */
   hasSamples: boolean;
   /**
@@ -393,9 +404,9 @@ export type FfiActivityDetailDataItem = {
    */
   lostSeries: string[];
   /**
-   * Where the activity's data was filled from, so the screen can say so.
+   * The source the ride's holders name it by, so the screen can say so.
    */
-  provenance: FfiActivityProvenance;
+  provenance: FfiSourceKind;
   /**
    * Whether the athlete hid this activity from the heatmap. It stays in
    * every list, statistic and section and on its own map.
@@ -423,6 +434,36 @@ export type FfiActivityDetailDataItem = {
    * own default lane.
    */
   blocks: FfiLayoutBlock[];
+  /**
+   * The source that gave the load and other scored figures. None when Veloq
+   * worked them out and when the ride holds none.
+   */
+  figuresOrigin: FfiSourceKind | null;
+  /**
+   * Whether Veloq worked out the scored figures.
+   */
+  figuresComputedHere: boolean;
+  /**
+   * The source that gave the time in each zone, as `figures_origin` reads.
+   */
+  zonesOrigin: FfiSourceKind | null;
+  /**
+   * Whether Veloq worked out the time in each zone.
+   */
+  zonesComputedHere: boolean;
+  /**
+   * The source that gave the sample series, as `figures_origin` reads.
+   */
+  seriesOrigin: FfiSourceKind | null;
+  /**
+   * Whether Veloq worked out the sample series.
+   */
+  seriesComputedHere: boolean;
+  /**
+   * Whether intervals.icu has served a body for this ride, which alone
+   * carries strain, heart rate recovery and weather.
+   */
+  serverFigures: boolean;
 };
 
 /**
@@ -794,11 +835,6 @@ export type FfiActivityPreview = {
 };
 
 /**
- * Where an activity's data was filled from, as its screen says it.
- */
-export type FfiActivityProvenance = 'intervals' | 'garminOnPhone' | 'fileOnPhone';
-
-/**
  * The figures of a part of one activity. A figure whose stream the activity
  * lacks over the part is absent.
  */
@@ -935,13 +971,6 @@ export type FfiActivityRecord = {
    */
   decoupling: number | null;
   /**
-   * `veloq` when the load, intensity, normalised power, efficiency factor,
-   * decoupling and zone times above were worked out on the phone from the
-   * activity's streams, `None` when intervals.icu supplied them or none
-   * exist.
-   */
-  metricsSource: string | null;
-  /**
    * Whether the temperatures below include intervals.icu's weather.
    */
   hasWeather: boolean;
@@ -1053,6 +1082,9 @@ export type FfiActivityStreams = {
   cadence: Base64;
   velocitySmooth: Base64;
   distance: Base64;
+  /**
+   * Grade in per cent, worked out from `altitude` over distance.
+   */
   gradeSmooth: Base64;
   temp: Base64;
   /**
@@ -1060,9 +1092,15 @@ export type FfiActivityStreams = {
    */
   wbal: Base64;
   /**
-   * Grade-adjusted pace in minutes per kilometre.
+   * Grade-adjusted pace in minutes per kilometre. Empty unless the elevation
+   * upstream worked it out from is the recorded one.
    */
   gap: Base64;
+  /**
+   * An outdoor activity recorded no elevation, so it has no elevation,
+   * grade or adjusted pace series and the screen says why.
+   */
+  noElevation: boolean;
 };
 
 /**
@@ -1195,6 +1233,11 @@ export type FfiAttemptHistograms = {
   forward: FfiAttemptHistogram | null;
   reverse: FfiAttemptHistogram | null;
 };
+
+/**
+ * Who answers a data kind in a library.
+ */
+export type FfiAvailability = 'supplied' | 'computed' | 'absent';
 
 /**
  * What the background jobs have done and still owe, read once each time a job
@@ -1372,6 +1415,8 @@ export type FfiBackupScreenData = {
    */
   wellnessUnprotected: FfiWellnessUnprotected[];
 };
+
+export type FfiBarKind = 'dumbbellHandle' | 'barbell' | 'ezBar';
 
 export type FfiBestEffort = {
   kind: FfiBestEffortKind;
@@ -1907,8 +1952,7 @@ export type FfiClimbBests = {
    */
   owed: number;
   /**
-   * Activities in the period holding climb rows whose elevation is not the
-   * corrected series, so they are left out of the bests.
+   * Activities in the period whose stored track has no elevation.
    * Unit: count.
    */
   sourceExcluded: number;
@@ -2035,6 +2079,37 @@ export type FfiDailyLimit = {
 };
 
 /**
+ * One data kind and who answers it.
+ */
+export type FfiDataCapability = {
+  kind: FfiDataKind;
+  availability: FfiAvailability;
+};
+
+/**
+ * One kind of data a library can hold or do.
+ */
+export type FfiDataKind =
+  | 'activities'
+  | 'census'
+  | 'detailBodies'
+  | 'intervals'
+  | 'streams'
+  | 'originals'
+  | 'wellness'
+  | 'fitness'
+  | 'profile'
+  | 'sportSettings'
+  | 'calendar'
+  | 'curves'
+  | 'search'
+  | 'rideScoring'
+  | 'hrCurve'
+  | 'writeBack'
+  | 'remotePush'
+  | 'localNotify';
+
+/**
  * One local calendar day's recorded activity training load.
  */
 export type FfiDayLoad = {
@@ -2063,7 +2138,7 @@ export type FfiDayLoadStatus = 'complete' | 'partial' | 'unavailable' | 'rest';
 
 /**
  * The newest cycling activity of half an hour or more with power, heart rate
- * and a finite decoupling stored by intervals.icu, and that value.
+ * and a finite stored decoupling, and that value.
  */
 export type FfiDecouplingSource = {
   activityId: string;
@@ -2073,10 +2148,14 @@ export type FfiDecouplingSource = {
    */
   startDateLocal: string;
   /**
-   * Percentage, as intervals.icu computed it.
+   * Percentage, as intervals.icu or Veloq computed it.
    * Unit: percent.
    */
   decoupling: number;
+  /**
+   * Whether Veloq worked the figure out on this phone.
+   */
+  computedHere: boolean;
 };
 
 /**
@@ -2695,11 +2774,6 @@ export type FfiFeedCard = {
    */
   trainingLoad: number | null;
   /**
-   * `veloq` when `training_load` was worked out on the phone from the
-   * activity's streams, `None` otherwise.
-   */
-  metricsSource: string | null;
-  /**
    * Kilocalories.
    * Unit: kilocalorie.
    */
@@ -2808,6 +2882,16 @@ export type FfiFeedCard = {
    */
   feel: number | null;
   deviceName: string | null;
+  /**
+   * The source that gave the load and the other scored figures. None when
+   * Veloq worked them out, and when the ride holds none.
+   */
+  figuresOrigin: FfiSourceKind | null;
+  /**
+   * Whether Veloq worked the load and the other scored figures out on the
+   * phone from the activity's streams.
+   */
+  computedHere: boolean;
 };
 
 /**
@@ -3215,6 +3299,16 @@ export type FfiFitnessScreenData = {
    * ones included. Each page draws the cards that belong to it, in this order.
    */
   blocks: FfiLayoutBlock[];
+  /**
+   * The rides of the longest span whose load Veloq scored.
+   * Unit: count.
+   */
+  veloqScoredRides: number;
+  /**
+   * The rides of the longest span whose load intervals.icu served.
+   * Unit: count.
+   */
+  servedRides: number;
 };
 
 /**
@@ -3242,7 +3336,57 @@ export type FfiFitnessScreenWindows = {
   nowWallSeconds: number;
 };
 
+export type FfiFixedKind = 'dumbbell' | 'kettlebell';
+
 export type FfiFloat32Array = Base64;
+
+/**
+ * How the set in hand is loaded from the athlete's equipment.
+ */
+export type FfiFocusLoading = {
+  kind: FfiFocusLoadingKind;
+  /**
+   * The bar to load, for plates.
+   */
+  bar: FfiBarKind | null;
+  /**
+   * The piece to pick up, for a fixed weight.
+   */
+  fixed: FfiFixedKind | null;
+  /**
+   * Heaviest first, the order they go on from the middle. Empty unless loaded with plates.
+   */
+  platesPerSide: FfiFocusPlate[];
+  /**
+   * How many dumbbells, bars or bells to get ready: 2 for a two-handed dumbbell lift.
+   * Unit: count.
+   */
+  pieces: number;
+  /**
+   * A fixed piece's weight, in the set's `weight_unit`.
+   * Unit: varies.
+   */
+  weight: number | null;
+  /**
+   * The nearest weight below one that cannot be made, in the set's `weight_unit`.
+   * Unit: varies.
+   */
+  below: number | null;
+  /**
+   * The nearest weight above one that cannot be made, in the set's `weight_unit`.
+   * Unit: varies.
+   */
+  above: number | null;
+  /**
+   * Whether plates are what an unreachable weight would have been made of.
+   */
+  fromPlates: boolean;
+};
+
+/**
+ * What a set's weight is made of.
+ */
+export type FfiFocusLoadingKind = 'plates' | 'fixed' | 'unreachable';
 
 /**
  * A neighbouring exercise, shown small beside the current one.
@@ -3269,7 +3413,26 @@ export type FfiFocusNeighbour = {
 /**
  * Where the session is, as the athlete would say it.
  */
-export type FfiFocusPhase = 'set' | 'rest' | 'finished';
+export type FfiFocusPhase = 'set' | 'rest' | 'empty' | 'finished';
+
+/**
+ * Plates of one size on each side of a bar.
+ */
+export type FfiFocusPlate = {
+  /**
+   * Unit: kilogram.
+   */
+  weightKg: number;
+  /**
+   * The weight as the athlete reads it, in the set's `weight_unit`.
+   * Unit: varies.
+   */
+  displayWeight: number;
+  /**
+   * Unit: count.
+   */
+  count: number;
+};
 
 /**
  * The range a direction's scatter axis draws, in the axis's own unit: metres
@@ -3371,6 +3534,16 @@ export type FfiFocusSet = {
    */
   durationSecs: number | null;
   warmUp: boolean;
+  /**
+   * The muscles the exercise's category works, primary and secondary. Empty
+   * for a category with none, such as cardio.
+   */
+  muscles: FfiMuscleGroup[];
+  /**
+   * How to make the weight from the athlete's equipment. None with no setup, no weight, or
+   * equipment that takes neither plates nor a fixed piece.
+   */
+  loading: FfiFocusLoading | null;
 };
 
 /**
@@ -3378,6 +3551,11 @@ export type FfiFocusSet = {
  */
 export type FfiFocusState = {
   phase: FfiFocusPhase;
+  /**
+   * Epoch seconds the session began; none while it is being prepared.
+   * Unit: epoch_second.
+   */
+  startedAt: number | null;
   current: FfiFocusSet | null;
   previous: FfiFocusNeighbour | null;
   next: FfiFocusNeighbour | null;
@@ -3395,6 +3573,11 @@ export type FfiFocusState = {
    * Unit: epoch_second.
    */
   restEndsAt: number | null;
+  /**
+   * Epoch seconds the workout was stopped; none while it runs.
+   * Unit: epoch_second.
+   */
+  endedAt: number | null;
 };
 
 /**
@@ -3515,6 +3698,76 @@ export type FfiGarminPull = {
  * Where the Garmin pull stands.
  */
 export type FfiGarminPullPhase = 'idle' | 'running' | 'paused' | 'done' | 'stopped';
+
+/**
+ * The counted attempts of both directions at the speed on the flat that costs
+ * the same energy: each attempt's own speed times its direction's factor,
+ * which comes from the line's recorded elevation alone.
+ */
+export type FfiGradeAdjusted = {
+  /**
+   * What a forward attempt's speed is multiplied by.
+   * Unit: ratio.
+   */
+  forwardFactor: number;
+  /**
+   * What a reverse attempt's speed is multiplied by.
+   * Unit: ratio.
+   */
+  reverseFactor: number;
+  /**
+   * One for each chart point the adjusted scatter draws, in the points'
+   * order. An excluded attempt has none.
+   */
+  attempts: FfiGradeAdjustedAttempt[];
+  /**
+   * The trend and band over both directions together, on speed for a
+   * section and time for a route. `None` below the attempts a trend needs.
+   */
+  trend: FfiTrendBandPoint[] | null;
+  /**
+   * Both directions' adjusted times in one set of bins.
+   */
+  histogram: FfiAttemptHistogram;
+  /**
+   * The one range the adjusted scatter axis draws.
+   */
+  focus: FfiFocusRange;
+};
+
+/**
+ * One attempt on the grade-adjusted scale.
+ */
+export type FfiGradeAdjustedAttempt = {
+  /**
+   * Joins the figure to its chart point, which keeps the real one.
+   */
+  lapId: string;
+  /**
+   * Unit: metre_per_second.
+   */
+  speed: number;
+  /**
+   * `speed` as pace text.
+   */
+  speedPace: FfiPaceText | null;
+  /**
+   * The attempt's time divided by its direction's factor. `None` on a
+   * section, whose scatter plots speed.
+   * Unit: second.
+   */
+  timeSecs: number | null;
+  /**
+   * Which side of `focus` the attempt lies past.
+   */
+  offScale: FfiOffScale;
+};
+
+/**
+ * Why a read offers no grade-adjusted scale.
+ */
+export type FfiGradeAdjustedWithheld =
+  'sport' | 'tooFewAttempts' | 'oneDirection' | 'noElevation' | 'lowCoverage' | 'tooSteep';
 
 /**
  * The order the routes list is in. `Nearby` is the engine's own distance
@@ -4044,6 +4297,16 @@ export type FfiInsightsData = {
    * ones `recent_prs` covers
    */
   stalePrOpportunities: FfiStalePrOpportunity[];
+  /**
+   * How many rides of the active window Veloq scored.
+   * Unit: count.
+   */
+  veloqScoredRides: number;
+  /**
+   * How many rides of the active window intervals.icu served the figures of.
+   * Unit: count.
+   */
+  servedRides: number;
 };
 
 /**
@@ -4443,7 +4706,7 @@ export type FfiLibraryLabel = {
  */
 export type FfiLibraryRow = {
   year: number | null;
-  source: FfiLibrarySource | null;
+  source: FfiSourceKind | null;
   /**
    * Unit: count.
    */
@@ -4479,11 +4742,6 @@ export type FfiLibraryRow = {
 };
 
 /**
- * Which kind of source a library row came from, classed by the activity key.
- */
-export type FfiLibrarySource = 'intervals' | 'garmin' | 'file' | 'recording';
-
-/**
  * One source of the library, connected now or removed.
  */
 export type FfiLibrarySourceEntry = {
@@ -4499,6 +4757,14 @@ export type FfiLibrarySourceEntry = {
    * Whether the source is connected now. A removed source keeps its row.
    */
   enabled: boolean;
+  /**
+   * Whether the source can be used now. `enabled` says the library has the
+   * source; this also asks whether the engine holds the credential it signs
+   * in with. A read of the row alone says `Connected` for an enabled row,
+   * and the read that serves the library settles it against the held
+   * credentials.
+   */
+  state: FfiSourceState;
   /**
    * When the source was last added.
    * Unit: epoch_second.
@@ -4526,9 +4792,16 @@ export type FfiLibrarySourceEntry = {
    */
   lastErrorReason: FfiSyncErrorReason | null;
   /**
+   * Whether the phone's own permission for this source is still to be
+   * given on this phone: a health source a restore placed, whose grant
+   * lives with the phone and never travelled. Connecting the source again
+   * clears it.
+   */
+  needsAccess: boolean;
+  /**
    * Whether the source is working now. The row never holds it: the read
-   * that serves the library fills it from the sync service and the Garmin
-   * pull, and a read of the row alone says `Idle`.
+   * that serves the library fills it from the sync service, the Garmin pull
+   * and the health reads the app reports, and a read of the row alone says `Idle`.
    */
   run: FfiSourceRun;
 };
@@ -4556,10 +4829,27 @@ export type FfiLibraryState = {
    */
   failed: FfiSourceFailure[];
   /**
+   * When the newest connected source last answered in full, none while no
+   * connected source has.
+   * Unit: epoch_second.
+   */
+  lastSuccessAt: number | null;
+  /**
+   * Whether the library has had its first answer: a connected source has a
+   * last success, or no connected source is one that is read (files and
+   * the phone alone) and the library holds a ride.
+   */
+  settled: boolean;
+  /**
    * What a wipe does to the rides. `library_state` leaves it zero: the read
    * that has the database fills it from `ride_fates`.
    */
   rides: FfiRideFates;
+  /**
+   * Who answers each kind of data in this library: a connected source,
+   * the phone, or nothing.
+   */
+  capabilities: FfiDataCapability[];
 };
 
 /**
@@ -4780,7 +5070,7 @@ export type FfiLinkActivityPreview = {
    */
   hasGpsTrack: boolean;
   /**
-   * Whether the FIT export has timed samples to write.
+   * Whether the FIT export has timed samples or strength sets to write.
    */
   hasSamples: boolean;
   track: Base64;
@@ -7807,6 +8097,20 @@ export type FfiLinkStrengthAsk = {
 };
 
 /**
+ * One activity's strength session as a document.
+ */
+export type FfiLinkStrengthFile = {
+  /**
+   * `ready`, or `noSets` when the activity holds no strength set.
+   */
+  outcome: string;
+  /**
+   * The file to save, set when the outcome is `ready`.
+   */
+  file: StrengthFile | null;
+};
+
+/**
  * Sessions that did the same exercises, with the sets a new session of them
  * starts from.
  */
@@ -8323,7 +8627,8 @@ export type FfiLinkedDevice = {
  * names a group for its rest. `category` and `name` pick the exercise to add.
  * `value` is the new reps, weight or duration, the rest in seconds, or the
  * direction of a stepper tap (1 up, -1 down); empty clears a value that may
- * be empty. `text` is a side and `flag` a warm-up.
+ * be empty. `text` is a side and `flag` a warm-up, or for a stop, that the workout
+ * ends at its last tick.
  */
 export type FfiLiveEdit = {
   kind: FfiLiveEditKind;
@@ -8364,6 +8669,8 @@ export type FfiLiveEdit = {
  */
 export type FfiLiveEditKind =
   | 'begin'
+  | 'stop'
+  | 'resume'
   | 'addExercise'
   | 'removeExercise'
   | 'moveExercise'
@@ -8386,7 +8693,9 @@ export type FfiLiveEditKind =
   | 'completeSet'
   | 'reopenSet'
   | 'startRest'
-  | 'endRest';
+  | 'endRest'
+  | 'adjustRest'
+  | 'undo';
 
 /**
  * One exercise of the live strength session, named and classed by the catalogue.
@@ -8438,6 +8747,12 @@ export type FfiLiveStrengthExercise = {
    * Unit: second.
    */
   restAfterSecs: number | null;
+  /**
+   * The volume of the done working sets, weight times repetitions, in the session's
+   * `weight_unit`.
+   * Unit: varies.
+   */
+  volume: number;
 };
 
 /**
@@ -8464,6 +8779,10 @@ export type FfiLiveStrengthGroup = {
  */
 export type FfiLiveStrengthOutcome = {
   session: FfiLiveStrengthSession;
+  /**
+   * What the focus view shows of the session after the edit.
+   */
+  focus: FfiFocusState;
   /**
    * For an exercise added with sets from an earlier session, the whole days since it.
    * Unit: day.
@@ -8494,6 +8813,22 @@ export type FfiLiveStrengthSession = {
    * Unit: epoch_second.
    */
   startedAt: number | null;
+  /**
+   * When the workout was stopped; none while it runs.
+   * Unit: epoch_second.
+   */
+  endedAt: number | null;
+  /**
+   * After this time a running workout counts as forgotten; none before it
+   * has begun.
+   * Unit: epoch_second.
+   */
+  staleAfter: number | null;
+  /**
+   * When the latest done set was ticked; none while no set is done.
+   * Unit: epoch_second.
+   */
+  lastTickAt: number | null;
   exercises: FfiLiveStrengthExercise[];
   groups: FfiLiveStrengthGroup[];
   /**
@@ -8515,6 +8850,36 @@ export type FfiLiveStrengthSession = {
    * exercises, as the plan wrote them.
    */
   notes: string[];
+  /**
+   * Sets done, warm-ups included.
+   * Unit: count.
+   */
+  setsDone: number;
+  /**
+   * Every set on the list, done or not.
+   * Unit: count.
+   */
+  setCount: number;
+  /**
+   * Working sets done, warm-ups left out.
+   * Unit: count.
+   */
+  workingSetsDone: number;
+  /**
+   * The volume of the done working sets, in the session's `weight_unit`.
+   * Unit: varies.
+   */
+  volume: number;
+  /**
+   * The mean of the heart rate readings kept, to a whole beat; none with no reading.
+   * Unit: beat_per_minute.
+   */
+  heartRateAvg: number | null;
+  /**
+   * The exercise whose set was done last, by index; none before any set is done.
+   * Unit: index.
+   */
+  lastDoneExercise: number | null;
 };
 
 /**
@@ -11979,6 +12344,16 @@ export type FfiSectionPerformanceData = {
    * Each direction's improvement and record falls over the range.
    */
   progress: FfiSectionProgress;
+  /**
+   * Both directions' attempts on one grade-adjusted scale. `None` where
+   * `grade_adjusted_withheld` says why. No record, rank, gap, progress or
+   * correlation is taken from it.
+   */
+  gradeAdjusted: FfiGradeAdjusted | null;
+  /**
+   * Why `grade_adjusted` is not offered, `None` when it is.
+   */
+  gradeAdjustedWithheld: FfiGradeAdjustedWithheld | null;
 };
 
 /**
@@ -12470,7 +12845,7 @@ export type FfiSourceFailure = {
 };
 
 /**
- * What fills a library.
+ * What fills a library, and where a ride, a file or a figure came from.
  */
 export type FfiSourceKind =
   'intervals' | 'garmin' | 'files' | 'phone' | 'healthConnect' | 'appleHealth';
@@ -12491,6 +12866,11 @@ export type FfiSourceRun =
  * How a source signs in. The credential itself stays in the keychain.
  */
 export type FfiSourceScheme = 'oauth' | 'apiKey' | 'personalKey';
+
+/**
+ * Whether a source of the library can be used now.
+ */
+export type FfiSourceState = 'connected' | 'signInNeeded' | 'removed';
 
 /**
  * The ride the decoupling card names for one span of the range picker.
@@ -14302,6 +14682,14 @@ export type RangeCoverage = 'empty' | 'notFetched' | 'loaded';
 export type RunOutcome = string;
 
 /**
+ * A strength document ready to share: the name to save it under and its text.
+ */
+export type StrengthFile = {
+  filename: string;
+  content: string;
+};
+
+/**
  * A home the athlete can confirm, and how sure the guess is.
  */
 export type SuggestedHome = {
@@ -14941,6 +15329,22 @@ export type Methods = {
     params: FfiLinkActivityAsk;
     result: FfiLinkActivityFit;
     reads: 'activities' | 'series';
+    item: { domain: 'activities'; argument: 'id' };
+    clock: never;
+    hold: 'held';
+  };
+  'export.strengthJson': {
+    params: FfiLinkActivityAsk;
+    result: FfiLinkStrengthFile;
+    reads: 'activities' | 'strength';
+    item: { domain: 'activities'; argument: 'id' };
+    clock: never;
+    hold: 'held';
+  };
+  'export.strengthCsv': {
+    params: FfiLinkActivityAsk;
+    result: FfiLinkStrengthFile;
+    reads: 'activities' | 'strength';
     item: { domain: 'activities'; argument: 'id' };
     clock: never;
     hold: 'held';

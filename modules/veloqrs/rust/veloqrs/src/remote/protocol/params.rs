@@ -750,6 +750,17 @@ pub struct FfiLinkActivityFit {
     pub file: Option<crate::persistence::export::FitCourseFile>,
 }
 
+/// One activity's strength session as a document.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkStrengthFile {
+    /// `ready`, or `noSets` when the activity holds no strength set.
+    pub outcome: String,
+    /// The file to save, set when the outcome is `ready`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<crate::persistence::export::strength::StrengthFile>,
+}
+
 /// One activity's GPX file, with the export privacy trim applied.
 #[derive(Debug, Clone, Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -1232,7 +1243,7 @@ pub struct FfiLinkActivityPreview {
     /// the engine's track encoding. Empty without a track.
     /// Whether the GPX export has a track to write.
     pub has_gps_track: bool,
-    /// Whether the FIT export has timed samples to write.
+    /// Whether the FIT export has timed samples or strength sets to write.
     pub has_samples: bool,
     #[serde(with = "crate::remote::bytes")]
     pub track: Vec<u8>,

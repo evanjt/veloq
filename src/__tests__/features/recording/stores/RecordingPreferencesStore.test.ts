@@ -73,6 +73,70 @@ describe('RecordingPreferencesStore', () => {
    * values, and missing validation in the store.
    */
 
+  describe('a choice the library did not take', () => {
+    beforeAll(() => useVariant('@/shared/storage', 1));
+    afterAll(() => useVariant('@/shared/storage', 0));
+
+    beforeEach(() => {
+      mockStored.clear();
+      useRecordingPreferences.setState({ autoUploadEnabled: true, autoUploadAsked: false });
+    });
+
+    it('leaves auto-upload on its stored value and says the write failed', async () => {
+      jest.mocked(require('@/shared/storage').setSetting).mockResolvedValueOnce(false);
+
+      const saved = await useRecordingPreferences.getState().setAutoUpload(false);
+
+      expect(saved).toBe(false);
+      expect(useRecordingPreferences.getState().autoUploadEnabled).toBe(true);
+      expect(useRecordingPreferences.getState().autoUploadAsked).toBe(false);
+      expect(mockStored.has(STORAGE_KEY)).toBe(false);
+    });
+
+    it('puts every kind of choice back when the library refuses it', async () => {
+      const { setSetting } = require('@/shared/storage');
+      const before = useRecordingPreferences.getState();
+      jest.mocked(setSetting).mockResolvedValue(false);
+
+      before.setKeepAwake(!before.keepAwakeEnabled);
+      before.setMapCollapsed('gps', true);
+      before.setGpsAccuracyMode('balanced');
+      await new Promise((resolve) => setImmediate(resolve));
+
+      const after = useRecordingPreferences.getState();
+      expect(after.keepAwakeEnabled).toBe(before.keepAwakeEnabled);
+      expect(after.mapCollapsed).toEqual(before.mapCollapsed);
+      expect(after.gpsAccuracyMode).toBe(before.gpsAccuracyMode);
+      jest.mocked(setSetting).mockImplementation(async (key: string, value: string) => {
+        mockStored.set(key, value);
+      });
+    });
+
+    it('remembers a raised dialog for this run when the library refuses the flag', async () => {
+      const { setSetting } = require('@/shared/storage');
+      useRecordingPreferences.setState({
+        notificationsAsked: false,
+        alwaysLocationAsked: false,
+      });
+      jest
+        .mocked(setSetting)
+        .mockResolvedValueOnce(false)
+        .mockResolvedValueOnce(false);
+
+      useRecordingPreferences.getState().markNotificationsAsked();
+      useRecordingPreferences.getState().markAlwaysLocationAsked();
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(useRecordingPreferences.getState().notificationsAsked).toBe(true);
+      expect(useRecordingPreferences.getState().alwaysLocationAsked).toBe(true);
+    });
+
+    it('keeps the choice the library took', async () => {
+      await expect(useRecordingPreferences.getState().setAutoUpload(false)).resolves.toBe(true);
+      expect(useRecordingPreferences.getState().autoUploadEnabled).toBe(false);
+    });
+  });
+
   describe('RecordingPreferencesStore', () => {
     beforeEach(async () => {
       resetStore();

@@ -148,21 +148,19 @@ fn storing_both_altitude_forms_after_an_upgrade_leaves_every_older_row_unaltered
 
     let after = rows(&Connection::open(&path).unwrap());
     for old in &before {
-        if old.0 == "lib-ride-1" && old.1 == "altitude" {
-            continue;
-        }
         assert!(after.contains(old), "{} {} is kept as it was", old.0, old.1);
     }
-    let altitude = after
+    let corrected = after
         .iter()
-        .find(|r| r.0 == "lib-ride-1" && r.1 == "altitude")
-        .expect("the recorded altitude is stored");
+        .find(|r| r.0 == "lib-ride-1" && r.1 == "fixed_altitude")
+        .expect("the corrected altitude is stored");
     assert_eq!(
-        decode_series(&altitude.2),
-        Some(vec![Some(93.5), Some(95.5)])
+        decode_series(&corrected.2),
+        Some(vec![Some(100.0), Some(101.0)])
     );
-    assert!(
-        !after.iter().any(|r| r.1 == "fixed_altitude"),
-        "the corrected form stays in the track"
+    assert_eq!(
+        after.iter().filter(|r| r.1 == "altitude").count(),
+        before.iter().filter(|r| r.1 == "altitude").count(),
+        "the recorded form stays in the track"
     );
 }

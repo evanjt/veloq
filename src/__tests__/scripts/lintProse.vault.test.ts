@@ -870,6 +870,10 @@ describe('lintProse', () => {
             'the generated free function in a mock',
             'const m = { default: { initialize: jest.fn() } };',
           ],
+          [
+            'the Health Connect client opened through the optional loader',
+            'return (await library()?.initialize()) ?? false;',
+          ],
           ['the compiler API property', 'const init = node.initializer;'],
           ['the keyboard avoiding prop', "<KeyboardAvoidingView behavior={'padding'} />"],
           ['the notification handler type', 'type H = Notifications.NotificationBehavior;'],

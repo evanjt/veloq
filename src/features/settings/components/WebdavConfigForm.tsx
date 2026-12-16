@@ -19,6 +19,7 @@ import { InfoButton } from '@/shared/ui/InfoButton';
 import { webdavTestMessage } from '../lib/autobackup/webdavTestMessage';
 import { isPlainHttp } from '../lib/autobackup/webdavConfig';
 import type { NextcloudLogin } from '../lib/autobackup/nextcloudLogin';
+import { askHealthBackupNotice } from '@/features/settings/lib/autobackup/healthNotice';
 
 /** What committing the form left stored. `empty` is a form with no field filled in. */
 export type WebdavCommit =
@@ -118,6 +119,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
       setWebdavStored(true);
       // Refresh the offer list since WebDAV is now configured
       onConfigChange();
+      void askHealthBackupNotice(t);
       return { kind: 'stored' };
     },
     [t, onConfigChange, showRefusal]

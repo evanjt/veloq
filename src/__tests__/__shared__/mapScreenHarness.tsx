@@ -463,7 +463,10 @@ const STAND_INS: Record<string, () => Module> = {
     }),
   '@/shared/app/historyRange': () =>
     switched('@/shared/app/historyRange', {
-      librarySummary: () => ({ openHistoryRange: () => mockOpenHistoryRange() }),
+      librarySummary: () => ({
+        ...jest.requireActual('@/shared/app/historyRange'),
+        openHistoryRange: () => mockOpenHistoryRange(),
+      }),
     }),
   '@/features/routes': () =>
     switched('@/features/routes', {

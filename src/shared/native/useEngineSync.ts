@@ -1,17 +1,18 @@
 /**
- * Drive the Rust sync service and wake the readers when it settles.
+ * Drive the library's source pulls and wake the readers when a sync settles.
  *
  * The engine-backed hooks read SQLite, so something has to fill it and
- * something has to tell them it changed. `syncNow` is the first half. The
+ * something has to tell them it changed. `pullSources` is the first half. The
  * second is the transition out of `syncing`: the job finishes on a Rust
  * thread, which cannot reach the TypeScript listener map, so the terminal
  * state observed here is what fans the change out over the engine channel.
  *
- * This hook starts the session's first sync and nothing after it. A return
- * from the background, a sync that failed for the connection, and a start the
- * exclusive slot refused are not asked again from here: the network provider
- * pushes the return and the online edge, the engine keeps the refused and
- * failed runs owed, and Rust decides what each of them starts.
+ * This hook asks for the launch pull, a foreground pull on each return from
+ * the background, a wipe pull when the library is emptied and a connected pull
+ * when the session starts signing in another way. Which sources each reaches is
+ * the engine's to say. A sync that failed for the connection, and a start the
+ * exclusive slot refused, are not asked again from here: the engine keeps those
+ * runs owed and decides what each of them starts.
  *
  * The same transition asks for a fresh snapshot on the home-screen widget once
  * the thread idles.
@@ -20,19 +21,17 @@
  * as its rows land, and that is what the first launch's feed and preview fetch
  * key on: the head window is seconds in, the settle is minutes.
  *
- * Demo mode holds no credential, so it skips the sync entirely and reads the
- * rows `seedDemoEngine` wrote. A Garmin-only session holds no intervals.icu
- * credential either, so it asks for no sync: the root layout starts its Garmin
- * pull once the key is back in the engine, and a wipe starts it again here.
+ * Demo mode holds no credential, so it pulls nothing and reads the rows
+ * `seedDemoEngine` wrote.
  */
 import { useEffect, useRef, useState } from 'react';
-import { hasStarted, sync, SyncState } from 'veloqrs';
+import { FfiPullTrigger, SyncState } from 'veloqrs';
 
-import { readAppleHealthIfEnabled } from '@/features/health/lib/appleHealthSource';
+import { restoreGarminKey } from '@/features/settings/lib/garmin/garminConnector';
 import { useEngineStatus } from './engineStatus';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useNetwork } from '@/shared/app/NetworkContext';
-import { sourceFor } from '@/shared/app/source';
+import { useForeground } from '@/shared/app/useRetryTriggers';
 
 import { scheduleWidgetSnapshot } from '@/features/home/lib/widgetBridge';
 
@@ -40,75 +39,71 @@ import { cancelSyncRefresh } from './syncRefresh';
 
 import { getEngine } from './engine';
 import { subscribeToFallbackTick } from './eventFallback';
-import { pullGarminNow } from './garminPull';
+import { pullSources } from './pullSources';
 import { useSyncState } from './useSyncStatus';
 
 export function useEngineSync(): void {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isDemoMode = useAuthStore((s) => s.isDemoMode);
   const authMethod = useAuthStore((s) => s.authMethod);
-  const garminOnly = sourceFor({ authMethod })?.id === 'garmin';
-  // A library filled from files has no connector to sync from.
-  const filesOnly = sourceFor({ authMethod })?.id === 'files';
   const state = useSyncState();
   const { hasReading } = useNetwork();
   const engineReadyNonce = useEngineStatus((s) => s.readyNonce);
-  const startedRef = useRef(false);
+  // How the session signed in when its pull was asked, or null before it was.
+  const pulledForRef = useRef<string | null>(null);
+  // Which ask is current, so one overtaken while the key was read is dropped.
+  const askRef = useRef(0);
+  const wipedRef = useRef(false);
   const wasSyncingRef = useRef(false);
-  // Bumped by a wipe, the one thing after launch that asks this hook to start
-  // a sync, since it empties the library the latch says is being filled.
+  // Bumped by a wipe, the one thing after launch that empties the library the
+  // latch says is being filled.
   const [resetNonce, setResetNonce] = useState(0);
 
   useEffect(() => {
     // The engine holds no network reading until the provider's first one has
-    // been pushed, and a sync started before it would run believing it is
+    // been pushed, and a pull started before it would run believing it is
     // online. The reading's arrival brings the effect back.
-    if (
-      !isAuthenticated ||
-      isDemoMode ||
-      garminOnly ||
-      filesOnly ||
-      startedRef.current ||
-      !hasReading ||
-      engineReadyNonce === 0
-    ) {
-      return;
-    }
-    const engine = getEngine();
-    if (!engine) return;
     // The nonce is bumped once the launch identity gate has settled, and until
-    // then the library may still belong to another athlete, so a sync started
+    // then the library may still belong to another athlete, so a pull started
     // here, or by a wipe's reset, could write into it.
+    if (!isAuthenticated || isDemoMode || !hasReading || engineReadyNonce === 0) return;
+    const session = authMethod ?? '';
+    const before = pulledForRef.current;
+    if (before === session) return;
     // This hook mounts before the root layout has opened the engine, so the
-    // first call reaches a null handle and refuses without touching Rust.
-    // Latching on the verdict keeps the retry alive until the ready nonce
-    // brings the effect back with a real engine.
-    // The profile is left to the engine's age gate, and a pull to refresh is
-    // what forces it.
-    startedRef.current = hasStarted(sync.syncNow(false));
-  }, [
-    isAuthenticated,
-    isDemoMode,
-    garminOnly,
-    filesOnly,
-    hasReading,
-    engineReadyNonce,
-    resetNonce,
-  ]);
+    // first run can find no handle. The ready nonce brings the effect back.
+    if (!getEngine()) return;
+    const trigger = wipedRef.current
+      ? FfiPullTrigger.Wipe
+      : before === null
+        ? FfiPullTrigger.Launch
+        : FfiPullTrigger.Connected;
+    pulledForRef.current = session;
+    const ask = ++askRef.current;
+    // The Garmin pull needs its key, which the keychain holds and the engine
+    // keeps in memory only.
+    const pull = () => {
+      if (ask !== askRef.current) return;
+      if (pullSources(trigger)) wipedRef.current = false;
+      else pulledForRef.current = before;
+    };
+    void restoreGarminKey().then(pull, pull);
+  }, [isAuthenticated, isDemoMode, authMethod, hasReading, engineReadyNonce, resetNonce]);
 
-  // The library has opened: read the phone's health store when it is a source.
-  // It is independent of the sign-in, since a files library can hold it too.
-  useEffect(() => {
-    if (engineReadyNonce === 0) return;
-    void readAppleHealthIfEnabled();
-  }, [engineReadyNonce]);
+  useForeground(() => {
+    // Before the launch pull there is nothing to bring up to date.
+    if (!isAuthenticated || isDemoMode || pulledForRef.current === null) return;
+    pullSources(FfiPullTrigger.Foreground);
+  });
 
   // Re-arm on logout so the next session syncs again. A pull-to-refresh held
   // for the settle that never came goes with it: the next athlete did not ask
   // for it.
   useEffect(() => {
     if (!isAuthenticated) {
-      startedRef.current = false;
+      pulledForRef.current = null;
+      wipedRef.current = false;
+      askRef.current += 1;
       cancelSyncRefresh();
     }
   }, [isAuthenticated]);
@@ -138,20 +133,21 @@ export function useEngineSync(): void {
 
   // Re-arm when the library is wiped. "Clear & Sync" empties SQLite and
   // announces `syncReset`, but the latch is still set from this same process,
-  // so nothing asked Rust to refill it and the library stayed empty until the
-  // next cold launch. The bump is what brings the start effect back, since
-  // clearing the ref alone changes nothing the effect depends on.
+  // so nothing would ask Rust to refill it until the next cold launch. The bump
+  // is what brings the pull effect back, since clearing the ref alone changes
+  // nothing the effect depends on.
   useEffect(() => {
     const unsubscribe = getEngine()?.subscribe('syncReset', () => {
-      startedRef.current = false;
-      // The wipe is the sync this hook is about to start, so a pull held from
-      // before it has nothing left to refresh.
+      // Before any pull was asked, the launch pull is still the one to make.
+      wipedRef.current = pulledForRef.current !== null;
+      pulledForRef.current = null;
+      // The wipe's pull is about to be asked, so a refresh held from before it
+      // has nothing left to do.
       cancelSyncRefresh();
       setResetNonce((nonce) => nonce + 1);
-      if (garminOnly) pullGarminNow();
     });
     return () => unsubscribe?.();
-  }, [engineReadyNonce, garminOnly]);
+  }, [engineReadyNonce]);
 
   useEffect(() => {
     if (state === SyncState.Syncing) {

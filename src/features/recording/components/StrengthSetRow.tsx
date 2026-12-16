@@ -23,6 +23,7 @@ import {
   strengthSetColumns,
   type StrengthSetColumnKey,
 } from '../lib/strengthSetColumns';
+import { removeWithUndo } from '../lib/strengthRemoval';
 
 const SIDES = ['left', 'right', 'both'] as const;
 
@@ -48,7 +49,7 @@ interface StrengthSetRowProps {
   weightUnit: FfiWeightUnit;
   /** The set the session is at. */
   current: boolean;
-  edit: (change: LiveStrengthEdit) => void;
+  edit: (change: LiveStrengthEdit) => unknown;
   /** Tick or untick the set; the screen decides what follows a tick. */
   toggleDone: () => void;
   /** A tap on a reading: open the set editor on that field. */
@@ -162,7 +163,8 @@ export function StrengthSetRow({
       testID: `${id}-remove`,
       label: t('strength.recorder.removeSet'),
       destructive: true,
-      onPress: () => edit({ kind: 'RemoveSet', ...where }),
+      onPress: () =>
+        removeWithUndo(edit, { kind: 'RemoveSet', ...where }, t('strength.recorder.setRemoved'), t),
     },
   ];
 

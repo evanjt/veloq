@@ -71,6 +71,7 @@ jest.mock('@/shared/native/engine', () =>
         getPlannedEvents: () => mockEvents,
         getNearbyPlaces: () => [],
         getRecordScreenData: () => undefined,
+        getLiveFocusState: () => mockStrengthFocus,
         syncCalendarEvents: jest.fn(),
         subscribe: (event: string, listener: Listener) => {
           (mockListeners[event] ??= []).push(listener);
@@ -373,6 +374,8 @@ function precedes(first: string, second: string): boolean {
 
 const mockGetSetting = jest.fn();
 
+let mockStrengthFocus: object | null = null;
+
 const mockCanRecord = jest.fn();
 
 const mockGate = jest.fn();
@@ -449,6 +452,16 @@ describe('recordEntryScreen', () => {
   });
 
   describe('a session already in the store', () => {
+    afterEach(() => {
+      mockStrengthFocus = null;
+    });
+
+    it('opens the live strength workout rather than offering a new recording', async () => {
+      mockStrengthFocus = { startedAt: 1_800_000_000 };
+      await render(<RecordScreen />);
+      expect(replaceTo).toHaveBeenCalledWith('/recording/WeightTraining');
+    });
+
     it('is returned to for a files library, which has a library id and no athlete', async () => {
       useAuthStore.setState({ athleteId: null, isAuthenticated: true, authMethod: 'files' });
       useRecordingStore.getState().startRecording('Ride', 'gps');

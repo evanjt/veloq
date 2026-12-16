@@ -24,16 +24,16 @@ const total = (source: string, activities: number, lastStart = 1_700_000_000) =>
 describe('sourceRows', () => {
   it('lists the account sources and only the file sources that hold activities', () => {
     const rows = sourceRows({
-      library: { bySource: [total('garmin', 40), total('file', 3, 1_710_000_000)] } as never,
+      library: { bySource: [total('garmin', 40), total('files', 3, 1_710_000_000)] } as never,
       garmin: { status: 'keyNeeded', account: null, pull: null },
       profile: { name: 'Sam' } as never,
     });
-    expect(rows.map((row) => row.id)).toEqual(['intervals', 'garmin', 'file']);
+    expect(rows.map((row) => row.id)).toEqual(['files', 'intervals', 'garmin']);
     expect(rows.find((row) => row.id === 'garmin')).toMatchObject({
       state: { kind: 'connector', status: 'keyNeeded' },
       activities: 40,
     });
-    expect(rows.find((row) => row.id === 'file')).toMatchObject({
+    expect(rows.find((row) => row.id === 'files')).toMatchObject({
       activities: 3,
       newest: 1_710_000_000,
     });
@@ -42,6 +42,18 @@ describe('sourceRows', () => {
       activities: 0,
       newest: null,
     });
+  });
+
+  it('gives health sessions and phone recordings their own rows', () => {
+    const rows = sourceRows({
+      library: { bySource: [total('phone', 2), total('healthConnect', 5)] } as never,
+      garmin: undefined,
+      profile: undefined,
+    });
+    expect(rows.slice(0, 2).map((row) => [row.id, row.activities])).toEqual([
+      ['phone', 2],
+      ['healthConnect', 5],
+    ]);
   });
 
   it('keeps the account rows when no reads have answered', () => {
@@ -65,7 +77,7 @@ describe('sourceRows', () => {
     });
     const rowsOf = (sources: object[]) =>
       sourceRows({
-        library: { bySource: [total('file', 3)], sources } as never,
+        library: { bySource: [total('files', 3)], sources } as never,
         garmin: { status: 'connected', account: '77', pull: null },
         profile: { name: 'Sam' } as never,
       });
@@ -108,7 +120,52 @@ describe('sourceRows', () => {
 
     it('gives a files row no sync state, whatever the other sources are doing', () => {
       const rows = rowsOf([entry('intervals', { run: 'running' }), entry('files')]);
-      expect(state(rows, 'file')).toEqual({ kind: 'imported' });
+      expect(state(rows, 'files')).toEqual({ kind: 'imported' });
+    });
+  });
+
+  describe('the rows the engine lists', () => {
+    const entry = (kind: string, over: object = {}) => ({
+      kind,
+      enabled: true,
+      needsAccess: false,
+      lastErrorReason: null,
+      run: 'idle',
+      ...over,
+    });
+    const rowsOf = (sources: object[], bySource: object[] = []) =>
+      sourceRows({
+        library: { bySource, sources } as never,
+        garmin: undefined,
+        profile: undefined,
+      });
+
+    vaultIt('shows a connected Health Connect row whose read failed, with its reason', () => {
+      const rows = rowsOf([entry('healthConnect', { lastErrorReason: 'internal' })]);
+      expect(rows[0]).toMatchObject({
+        id: 'healthConnect',
+        state: { kind: 'reason', reason: 'internal' },
+        activities: 0,
+      });
+    });
+
+    vaultIt('keeps the engine order, then ride kinds, then the accounts not connected', () => {
+      const rows = rowsOf(
+        [entry('appleHealth'), entry('intervals'), entry('garmin', { enabled: false })],
+        [total('phone', 1)]
+      );
+      expect(rows.map((row) => row.id)).toEqual(['appleHealth', 'intervals', 'phone', 'garmin']);
+    });
+
+    vaultIt('says a health source needs access or was removed', () => {
+      const rows = rowsOf([
+        entry('healthConnect', { needsAccess: true }),
+        entry('appleHealth', { enabled: false }),
+      ]);
+      expect(rows.slice(0, 2).map((row) => row.state)).toEqual([
+        { kind: 'accessNeeded' },
+        { kind: 'removed' },
+      ]);
     });
   });
 });

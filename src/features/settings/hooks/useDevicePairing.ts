@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { remote, type FfiPairingAsk } from 'veloqrs';
+import { remote, type FfiPairingAsk, type FfiPairingRoom } from 'veloqrs';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import type { PairingAnswer } from '../components/PairingAskSheet';
 import { remoteLink } from '../lib/deviceLink/remoteLinkSession';
@@ -21,7 +21,7 @@ const POLL_MS = 500;
 const GIVE_UP_MS = 130_000;
 
 /**
- * Linking a browser: scan its code, wait in its room for it to prove the
+ * Linking a device: scan its code, wait in its room for it to prove the
  * secret, then ask the athlete in the pairing ask sheet with the kind and
  * rights it asks. Only an accept pins it, holding the rights the athlete left
  * on. Dismissing the sheet declines.
@@ -29,6 +29,8 @@ const GIVE_UP_MS = 130_000;
 export function useDevicePairing(onLinked: () => void, inviteCode?: string | undefined) {
   const [phase, setPhase] = useState<PairingPhase>('idle');
   const room = useRef<string | null>(null);
+  // What the invitation in progress says it is, `browser` or `computer`.
+  const [kind, setKind] = useState('browser');
   const openSheet = useSheetOpener();
   // Held while the ask sheet is open, so a poll restarted under it never opens a second one.
   const asking = useRef(false);
@@ -44,15 +46,16 @@ export function useDevicePairing(onLinked: () => void, inviteCode?: string | und
   const scan = useCallback(() => setPhase('scanning'), []);
 
   const read = useCallback((qr: string) => {
-    let opened: string;
+    let opened: FfiPairingRoom;
     try {
       opened = remote.beginPairing(qr);
     } catch {
       return false;
     }
     typed.current = null;
-    room.current = opened;
-    remoteLink.join(opened);
+    room.current = opened.room;
+    setKind(opened.kind);
+    remoteLink.join(opened.room);
     setPhase('waiting');
     return true;
   }, []);
@@ -144,6 +147,7 @@ export function useDevicePairing(onLinked: () => void, inviteCode?: string | und
 
   return {
     phase,
+    kind,
     scan,
     read,
     readTyped,

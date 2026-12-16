@@ -260,7 +260,11 @@ type NoticeFixture = Pick<
   dismissible?: boolean;
 };
 type ErrorStateFixture = Pick<React.ComponentProps<typeof ErrorState>, 'variant' | 'error'>;
-type SegmentedFixture = { value: 'week' | 'month' | 'year'; withCounts?: boolean };
+type SegmentedFixture = {
+  value: 'week' | 'month' | 'year';
+  withCounts?: boolean;
+  withDisabled?: boolean;
+};
 type StepperFixture = { value: number; min: number; max: number };
 type TextFieldFixture = Partial<React.ComponentProps<typeof TextField>>;
 type ShimmerFixture = React.ComponentProps<typeof Shimmer>;
@@ -598,18 +602,23 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
     id: 'segmented-switch',
     title: 'SegmentedSwitch',
     source: 'src/shared/ui/SegmentedSwitch.tsx',
-    render: ({ value, withCounts }) => (
+    render: ({ value, withCounts, withDisabled }) => (
       <SegmentedSwitch
         testID="gallery-segmented"
         value={value}
         onChange={noop}
-        options={SEGMENT_OPTIONS.map((o, i) => (withCounts ? { ...o, count: (i + 1) * 4 } : o))}
+        options={SEGMENT_OPTIONS.map((o, i) => ({
+          ...o,
+          ...(withCounts ? { count: (i + 1) * 4 } : {}),
+          ...(withDisabled && i === SEGMENT_OPTIONS.length - 1 ? { disabled: true } : {}),
+        }))}
       />
     ),
     variants: [
       { name: 'first', props: { value: 'week' } },
       { name: 'last', props: { value: 'year' } },
       { name: 'counts', props: { value: 'month', withCounts: true } },
+      { name: 'disabled', props: { value: 'week', withDisabled: true } },
     ],
   }),
   entry<PeriodFixture>({

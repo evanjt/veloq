@@ -7,9 +7,12 @@ section into its field. Each permission heading names one permission declared in
 ## Data use
 
 Veloq reads these values on the phone, stores them in the athlete's library on
-the phone and shows them there. The data is never sent to a server, transferred
-or sold. Veloq reads in the foreground, when the app opens and when the athlete
-pulls to refresh, and does not read in the background.
+the phone and shows them there. When the athlete turns on a backup that holds
+these rides and accepts the notice Veloq shows, sealed copies go to the storage
+the athlete chose, readable only with the backup key. Nothing goes to intervals.icu
+or to the developer's server, and the data is not sold. Veloq reads in the
+foreground, when the app opens and when the athlete pulls to refresh, and does not
+read in the background.
 
 ## Policy
 
@@ -50,6 +53,16 @@ phone.
 
 Reads the elevation gained during a workout, so the ride's climb shows on this
 phone.
+
+## android.permission.health.READ_CYCLING_PEDALING_CADENCE
+
+Reads the pedalling cadence recorded during a workout, so the ride's cadence shows
+on this phone.
+
+## android.permission.health.READ_STEPS_CADENCE
+
+Reads the step cadence recorded during a workout, so the cadence of a run or walk
+shows on this phone.
 
 ## android.permission.health.READ_HEALTH_DATA_HISTORY
 

@@ -12,7 +12,9 @@ import type {
   FfiPhoneAsk,
   FfiLinkedDevice,
   FfiLinkedDevicesScreen,
+  FfiConnectedClient,
   FfiPairingAsk,
+  FfiPairingRoom,
   FfiRemoteWrite,
   LinkWakePlatform,
 } from '../generated/veloqrs';
@@ -198,10 +200,10 @@ export function setDeviceName(host: DelegateHost, name: string): void {
   host.timed('setDeviceName', () => host.engine.remote().setDeviceName(name));
 }
 
-/** How many linked browsers are connected now. */
-export function connectedCount(host: DelegateHost): number {
-  if (!host.ready) return 0;
-  return host.timed('connectedCount', () => host.engine.remote().connectedCount());
+/** Who is connected now, name and kind. */
+export function connectedClients(host: DelegateHost): FfiConnectedClient[] {
+  if (!host.ready) return [];
+  return host.timed('connectedClients', () => host.engine.remote().connectedClients());
 }
 
 /** Whether a linked device's import or export is under way, kept after its link drops. */
@@ -210,8 +212,8 @@ export function transferUnderWay(host: DelegateHost): boolean {
   return host.timed('transferUnderWay', () => host.engine.remote().transferUnderWay());
 }
 
-/** Open a pairing from a browser's QR code. Returns the room it waits in. */
-export function beginPairing(host: DelegateHost, qr: string): string {
+/** Open a pairing from a client's QR code. Returns its room and kind. */
+export function beginPairing(host: DelegateHost, qr: string): FfiPairingRoom {
   if (!host.ready) throw new Error('Engine not initialised');
   return host.timed('beginPairing', () => host.engine.remote().beginPairing(qr));
 }

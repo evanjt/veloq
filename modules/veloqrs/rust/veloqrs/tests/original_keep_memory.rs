@@ -84,7 +84,15 @@ fn codec_of(conn: &Connection, key: &str) -> String {
 fn a_file_past_the_ceiling_is_kept_as_deflate_and_reads_back() {
     let (_dir, conn) = open();
     let file = chain(MAX_COLUMNS_INPUT_BYTES + 1);
-    keep_original(&conn, "long", "file", "fit", &file, 1).unwrap();
+    keep_original(
+        &conn,
+        "long",
+        veloqrs::persistence::SourceKind::Files,
+        "fit",
+        &file,
+        1,
+    )
+    .unwrap();
     assert_eq!(codec_of(&conn, "long"), "deflate");
     assert_eq!(original_of(&conn, "long").unwrap().unwrap(), file);
 }
@@ -93,7 +101,15 @@ fn a_file_past_the_ceiling_is_kept_as_deflate_and_reads_back() {
 fn a_file_under_the_ceiling_is_kept_as_columns() {
     let (_dir, conn) = open();
     let file = chain(1 << 20);
-    keep_original(&conn, "short", "file", "fit", &file, 1).unwrap();
+    keep_original(
+        &conn,
+        "short",
+        veloqrs::persistence::SourceKind::Files,
+        "fit",
+        &file,
+        1,
+    )
+    .unwrap();
     assert_eq!(codec_of(&conn, "short"), "fit-columns");
     assert_eq!(original_of(&conn, "short").unwrap().unwrap(), file);
 }
@@ -104,7 +120,15 @@ fn keeping_a_file_peaks_at_a_small_multiple_of_it() {
     let (_dir, conn) = open();
     let file = chain(1 << 20);
     let (_, peak) = peak_above_start(|| {
-        keep_original(&conn, "ride", "file", "fit", &file, 1).unwrap();
+        keep_original(
+            &conn,
+            "ride",
+            veloqrs::persistence::SourceKind::Files,
+            "fit",
+            &file,
+            1,
+        )
+        .unwrap();
     });
     assert!(
         peak < 6 * file.len() as isize,
@@ -119,7 +143,15 @@ fn keeping_a_file_at_the_ceiling_stays_under_64_mib() {
     let (_dir, conn) = open();
     let file = chain(MAX_COLUMNS_INPUT_BYTES);
     let (_, peak) = peak_above_start(|| {
-        keep_original(&conn, "ride", "file", "fit", &file, 1).unwrap();
+        keep_original(
+            &conn,
+            "ride",
+            veloqrs::persistence::SourceKind::Files,
+            "fit",
+            &file,
+            1,
+        )
+        .unwrap();
     });
     assert!(peak < 64 << 20, "peak {peak} bytes");
 }

@@ -75,7 +75,7 @@ import { replaceTo, navigateTo } from '@/shared/app/navigation';
 import { formatDuration, formatElevation } from '@/shared/format/format';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { AddSensorChip, SessionSensorList, useEntrySensors } from '@/features/sensors';
-import type { FfiPlannedEvent } from 'veloqrs';
+import { strength, type FfiPlannedEvent } from 'veloqrs';
 import type { ActivityType } from '@/types';
 import { toActivityType } from '@/types';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
@@ -147,15 +147,21 @@ function RecordScreenContent() {
     enabled: mode === 'gps',
   });
 
-  // A session is already in the store (cold navigation, notification tap, FAB
-  // while recording, or a stopped ride not saved yet) - go straight back to it
-  // instead of the entry screen.
+  // A session is already under way (cold navigation, notification tap, FAB
+  // while recording, a stopped ride not saved yet, or a live strength workout):
+  // go straight back to it instead of the entry screen.
   useEffect(() => {
     const auth = useAuthStore.getState();
     const session = useRecordingStore.getState();
     const owner = recordingOwnerId();
-    if (!auth.isAuthenticated || !owner || session.athleteId !== owner) return;
-    const route = sessionReturnRoute(session);
+    if (!auth.isAuthenticated || !owner) return;
+    const ride = session.athleteId === owner ? session : null;
+    const route = sessionReturnRoute({
+      status: ride?.status ?? 'idle',
+      activityType: ride?.activityType ?? null,
+      savedToLibrary: ride?.savedToLibrary ?? false,
+      strengthLive: strength.getLiveFocusState() != null,
+    });
     if (route) replaceTo(route);
   }, []);
 
@@ -439,7 +445,7 @@ function RecordScreenContent() {
             testID="record-start"
             label={t('recording.startSport', { sport: sportLabel })}
             onPress={() => start(sport)}
-            icon={mode === 'manual' ? 'pencil' : 'play'}
+            icon={mode === 'manual' && sport !== 'WeightTraining' ? 'pencil' : 'play'}
             style={styles.startButton}
           />
         </View>
@@ -472,7 +478,11 @@ function SportSurface({
         {t(`activityTypes.${sport}` as never, sport) as string}
       </SectionTitle>
       <Text style={[styles.sportSurfaceCaption, { color: textSecondary }]}>
-        {mode === 'indoor' ? t('recording.entryIndoorCaption') : t('recording.entryManualCaption')}
+        {mode === 'indoor'
+          ? t('recording.entryIndoorCaption')
+          : sport === 'WeightTraining'
+            ? t('recording.entryStrengthCaption')
+            : t('recording.entryManualCaption')}
       </Text>
     </View>
   );

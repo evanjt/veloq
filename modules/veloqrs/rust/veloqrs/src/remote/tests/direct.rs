@@ -701,6 +701,12 @@ mod engine {
         let (phone, _) = library(&dir, &[&client]);
         let address = direct_listen_on(true, loopback).expect("the listener opens");
         let mut connection = dial(&client, &phone, address, &SECRET, WAIT).unwrap();
+        // Tests run one to a process, so a listener in the shared range would
+        // lose its freed port to another's scan.
+        assert!(
+            !(DIRECT_PORT..=DIRECT_PORT + PORT_TRIES).contains(&address.port()),
+            "a test's listener takes a port no scan can take, not {address}"
+        );
 
         close();
 
@@ -806,8 +812,64 @@ mod engine {
 
         assert!(feed(&mut by_direct));
         assert!(feed(&mut by_relay));
-        assert_eq!(crate::remote::service::connected_count(), 2);
+        crate::error::with_engine(|engine| {
+            engine
+                .db
+                .execute(
+                    "UPDATE linked_devices SET name = 'Orchard script', kind = 'computer'
+                     WHERE fingerprint = ?1",
+                    [direct.fingerprint()],
+                )
+                .unwrap();
+        })
+        .unwrap();
+        let mut connected: Vec<_> = crate::remote::service::connected_clients()
+            .into_iter()
+            .map(|client| (client.name, client.kind))
+            .collect();
+        connected.sort();
+        assert_eq!(
+            connected,
+            [
+                ("Laptop".to_owned(), "browser".to_owned()),
+                ("Orchard script".to_owned(), "computer".to_owned()),
+            ]
+        );
         disconnect(None, DisconnectReason::Disconnected);
+    }
+
+    /// Scenario: one linked device holds two connections and closes them one at
+    /// a time, the last by being dropped.
+    /// Expected behaviour: the phone counts the device once, and stops counting
+    /// it as soon as it has closed, well inside the silence timeout.
+    #[test]
+    fn a_client_that_closes_is_no_longer_counted_without_the_timeout() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let client = Identity::generate().unwrap();
+        let (phone, _) = library(&dir, &[&client]);
+        let address = direct_listen_on(true, loopback).expect("opens");
+        let mut first = dial(&client, &phone, address, &SECRET, WAIT).unwrap();
+        let mut second = dial(&client, &phone, address, &SECRET, WAIT).unwrap();
+        assert!(feed(&mut first));
+        assert!(feed(&mut second));
+        assert_eq!(crate::remote::service::connections().len(), 2);
+        assert_eq!(crate::remote::service::connected_clients().len(), 1);
+
+        let settles_at = |count: usize| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while crate::remote::service::connections().len() != count {
+                assert!(Instant::now() < deadline, "still counted after closing");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        drop(first);
+        settles_at(1);
+        assert_eq!(crate::remote::service::connected_clients().len(), 1);
+        drop(second);
+        settles_at(0);
+        assert!(crate::remote::service::connected_clients().is_empty());
+        direct_listen_on(false, loopback);
     }
 
     /// The invitation `client` shows, scanned by the engine, and its secret.
@@ -955,7 +1017,7 @@ mod engine {
                     .unwrap();
             assert!(connection.open(Duration::from_millis(300)).is_err());
         }
-        assert_eq!(crate::remote::service::connected_count(), 0);
+        assert!(crate::remote::service::connected_clients().is_empty());
         direct_listen_on(false, loopback);
     }
 
@@ -984,7 +1046,7 @@ mod engine {
         let opened = dial(&client, &phone, address, &SECRET, Duration::from_secs(3));
 
         assert!(opened.is_err());
-        assert_eq!(crate::remote::service::connected_count(), 0);
+        assert!(crate::remote::service::connected_clients().is_empty());
         direct_listen_on(false, loopback);
         let _ = Value::Null;
     }

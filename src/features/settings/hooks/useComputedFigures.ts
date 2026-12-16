@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getSetting, setSetting } from '@/shared/storage';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 import { queryClient } from '@/shared/query/QueryProvider';
-import { formDisplayChanged } from '@/features/wellness';
+import { formDisplayChanged } from '@/features/wellness/light';
 import { scheduleWidgetSnapshot } from '@/features/home/light';
 
 /** The engine setting that shows Veloq's own fitness, fatigue and form figures; on unless `0`. */
@@ -24,13 +25,20 @@ export function useComputedFigures(): [boolean, (value: boolean) => Promise<void
     };
   }, []);
 
-  const choose = useCallback(async (next: boolean) => {
-    setValue(next);
-    await setSetting(USE_COMPUTED_FIGURES_KEY, next ? '1' : '0');
-    formDisplayChanged();
-    await queryClient.invalidateQueries();
-    scheduleWidgetSnapshot();
-  }, []);
+  const choose = useCallback(
+    async (next: boolean) => {
+      const stored = await showWhileStoring(
+        () => setValue(next),
+        () => setSetting(USE_COMPUTED_FIGURES_KEY, next ? '1' : '0'),
+        () => setValue(value)
+      );
+      if (!stored) return;
+      formDisplayChanged();
+      await queryClient.invalidateQueries();
+      scheduleWidgetSnapshot();
+    },
+    [value]
+  );
 
   return [value, choose];
 }

@@ -8,13 +8,25 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { ReduceMotion } from 'react-native-reanimated';
-import { act, fireEvent, render, within } from '@testing-library/react-native';
+import { act, fireEvent, render, renderHook, within } from '@testing-library/react-native';
 import { DashPathEffect, Line, RoundedRect } from '@shopify/react-native-skia';
 
 import { PerformanceChartPanel } from '@/features/routes/components/section/PerformanceChartPanel';
 import { AttemptHistogramChart } from '@/features/routes/components/section/AttemptHistogramChart';
 import { SectionPerformanceSection } from '@/features/routes/components/section/SectionPerformanceSection';
+import { SectionScatterChart } from '@/features/routes/components/section/SectionScatterChart';
+import { SectionDeltaChart } from '@/features/routes/components/section/SectionDeltaChart';
+import { MapSheetCardContext } from '@/shared/app/MapSheetHost';
+import { hostFocusSeq, hostSelection, selectOnMap } from '@/shared/app/mapSelection';
+import { openHost, useMapSheetHosts } from '@/shared/app/mapSheetHost';
+import {
+  MAP_SHEET_HALF_STOP,
+  MAP_SHEET_PEEK_STOP,
+  useMapSheetStop,
+  useMapSheetStops,
+} from '@/shared/app/mapSheetStop';
 import { SelectButton } from '@/shared/ui';
+import { useDebugStore } from '@/features/settings/light';
 import type { PerformanceDataPoint } from '@/types';
 import type {
   FfiAttemptHistogram,
@@ -22,13 +34,16 @@ import type {
   FfiDirectionDeltas,
   FfiSectionLapCurves,
   FfiSplitSummary,
+  FfiGradeAdjusted,
 } from 'veloqrs';
+import { FfiGradeAdjustedWithheld, FfiOffScale } from 'veloqrs';
 import { colourTokens, duration, PERFORMANCE_PLOT_HEIGHT } from '@/theme';
 import { layoutViews } from '@/__tests__/__shared__/layoutViews';
 import {
   chooseView,
   shownView,
-  viewMenu,
+  shownDirection,
+  swapDirection,
   viewOffered,
 } from '@/__tests__/__shared__/performanceViewMenu';
 
@@ -175,13 +190,13 @@ describe('PerformanceChartPanel', () => {
 
     expect(tree.getByText('sections.legendTrend')).toBeTruthy();
 
-    await fireEvent.press(tree.getByTestId('section-chart-direction'));
+    await swapDirection(tree);
     expect(tree.queryByText('sections.legendTrend')).toBeNull();
   });
 
   vaultIt('names no direction in the legend, the direction switch does', async () => {
     const tree = await render(panel());
-    await fireEvent.press(tree.getByTestId('section-chart-direction'));
+    await swapDirection(tree);
     const legend = within(tree.getByTestId('scatter-legend'));
     expect(legend.queryByText('sections.reverse')).toBeNull();
     expect(legend.queryByText('sections.forward')).toBeNull();
@@ -214,17 +229,26 @@ describe('PerformanceChartPanel', () => {
     expect(tree.queryByTestId('attempt-histogram')).toBeNull();
   });
 
-  it('swaps the direction from one chip naming the direction on show, with no count', async () => {
+  it('draws every view and both directions as tabs, and Reverse draws the reverse attempts', async () => {
     const tree = await render(panel());
 
-    const chip = tree.getByTestId('section-chart-direction');
-    expect(chip).toHaveTextContent('sections.forward');
-    expect(chip).not.toHaveTextContent(/12/);
-    await fireEvent.press(chip);
-    expect(tree.getByTestId('section-chart-direction')).toHaveTextContent('sections.reverse');
+    const views = within(tree.getByTestId('chart-view'));
+    expect(views.getByTestId('chart-view-scatter')).toBeTruthy();
+    expect(views.getByTestId('chart-view-histogram')).toBeTruthy();
+    expect(views.getByTestId('chart-view-delta')).toBeDisabled();
+
+    const directions = within(tree.getByTestId('section-chart-direction'));
+    expect(directions.getByTestId('section-chart-direction-forward')).toBeSelected();
+    expect(directions.getByTestId('section-chart-direction-forward')).toHaveTextContent(/12/);
+    expect(directions.getByTestId('section-chart-direction-reverse')).toHaveTextContent(/4/);
+
+    await fireEvent.press(tree.getByTestId('section-chart-direction-reverse'));
+    expect(tree.getByTestId('section-chart-direction-reverse')).toBeSelected();
+    await fireEvent.press(tree.getByTestId('chart-view-histogram'));
+    expect(tree.getByTestId('attempt-histogram')).toBeTruthy();
   });
 
-  it('holds the direction chip in the controls row, clear of the plot', async () => {
+  it('holds the direction tabs in the controls, clear of the plot', async () => {
     const tree = await render(panel());
 
     const controls = within(tree.getByTestId('performance-controls'));
@@ -244,7 +268,7 @@ describe('PerformanceChartPanel', () => {
     const tree = await render(panel({ onShownDirectionChange }));
     expect(onShownDirectionChange).toHaveBeenLastCalledWith('forward');
 
-    await fireEvent.press(tree.getByTestId('section-chart-direction'));
+    await swapDirection(tree);
     expect(onShownDirectionChange).toHaveBeenLastCalledWith('reverse');
 
     await tree.unmount();
@@ -263,7 +287,7 @@ describe('PerformanceChartPanel', () => {
     const drawn = captureRects();
     const tree = await render(panel());
 
-    await fireEvent.press(tree.getByTestId('section-chart-direction'));
+    await swapDirection(tree);
     drawn.length = 0;
     await chooseView(tree, 'histogram');
     await layoutViews(tree, 400, 300);
@@ -291,30 +315,30 @@ describe('PerformanceChartPanel', () => {
   vaultIt('keeps the chosen direction when the plot changes', async () => {
     const tree = await render(panel());
 
-    await fireEvent.press(tree.getByTestId('section-chart-direction'));
+    await swapDirection(tree);
     await chooseView(tree, 'histogram');
 
-    expect(tree.getByTestId('section-chart-direction')).toHaveTextContent('sections.reverse');
+    expect(shownDirection(tree)).toBe('reverse');
   });
 
-  it('keeps the view menu drawn, disabled, while one view is available, and keeps the choice', async () => {
+  it('keeps Spread drawn, disabled, while it has no bins, and keeps the choice', async () => {
     const tree = await render(panel({ histograms: {} }));
 
-    expect(viewMenu(tree).props.disabled).toBe(true);
+    expect(tree.getByTestId('chart-view-histogram')).toBeDisabled();
     expect(shownView(tree)).toBe('scatter');
     expect(viewOffered(tree, 'histogram')).toBe(false);
 
     await tree.rerender(panel());
-    expect(viewMenu(tree).props.disabled).toBe(false);
+    expect(tree.getByTestId('chart-view-histogram')).toBeEnabled();
     await chooseView(tree, 'histogram');
 
     await tree.rerender(panel({ histograms: {} }));
-    expect(viewMenu(tree).props.disabled).toBe(true);
+    expect(tree.getByTestId('chart-view-histogram')).toBeDisabled();
     expect(shownView(tree)).toBe('scatter');
     expect(tree.queryByTestId('attempt-histogram')).toBeNull();
 
     await tree.rerender(panel());
-    expect(viewMenu(tree).props.disabled).toBe(false);
+    expect(tree.getByTestId('chart-view-histogram')).toBeEnabled();
     expect(shownView(tree)).toBe('histogram');
     expect(tree.getByTestId('attempt-histogram')).toBeTruthy();
   });
@@ -323,7 +347,7 @@ describe('PerformanceChartPanel', () => {
     const tree = await render(panel({ histograms: { reverse: REVERSE } }));
 
     expect(viewOffered(tree, 'histogram')).toBe(false);
-    await fireEvent.press(tree.getByTestId('section-chart-direction'));
+    await swapDirection(tree);
     expect(viewOffered(tree, 'histogram')).toBe(true);
   });
 
@@ -375,6 +399,115 @@ describe('PerformanceChartPanel', () => {
 
     const none = await render(panel());
     expect(none.queryByTestId('performance-progress')).toBeNull();
+  });
+});
+
+/** Both directions of the six attempts on one adjusted scale, at speeds no real attempt has. */
+const ADJUSTED: FfiGradeAdjusted = {
+  forwardFactor: 0.9,
+  reverseFactor: 1.2,
+  attempts: CHART_DATA.map((point, i) => ({
+    lapId: point.id,
+    speed: 3 + i * 0.01,
+    offScale: FfiOffScale.None,
+  })),
+  trend: [
+    { time: 1, value: 3, upper: 3.1, lower: 2.9 },
+    { time: 2, value: 3.1, upper: 3.2, lower: 3 },
+  ],
+  histogram: bins([2, 4], 500, 30),
+  focus: { low: 2.5, high: 3.5 } as FfiGradeAdjusted['focus'],
+};
+
+const switchGradeAdjusted = (on: boolean) =>
+  useDebugStore.setState({ experimentalFeatures: { gradeAdjusted: on } });
+
+describe('PerformanceChartPanel, grade adjusted', () => {
+  beforeEach(() => switchGradeAdjusted(true));
+  afterEach(() => switchGradeAdjusted(false));
+
+  it('draws forward and reverse attempts together at the adjusted values', async () => {
+    const tree = await render(panel({ activityType: 'Run', gradeAdjusted: ADJUSTED }));
+
+    await fireEvent.press(tree.getByTestId('section-chart-direction-adjusted'));
+
+    expect(tree.getByTestId('section-chart-direction-adjusted')).toBeSelected();
+    const scatter = tree.UNSAFE_getByType(SectionScatterChart).props;
+    expect(scatter.bothDirections).toBe(true);
+    expect(scatter.chartData.map((p: PerformanceDataPoint) => [p.direction, p.speed])).toEqual(
+      CHART_DATA.map((p, i) => [p.direction, 3 + i * 0.01])
+    );
+  });
+
+  vaultIt('draws two segments with the switch off', async () => {
+    switchGradeAdjusted(false);
+    const tree = await render(panel({ activityType: 'Run', gradeAdjusted: ADJUSTED }));
+
+    expect(tree.queryByTestId('section-chart-direction-adjusted')).toBeNull();
+    expect(tree.getByTestId('section-chart-direction-forward')).toBeTruthy();
+  });
+
+  vaultIt('draws no segment for a ride', async () => {
+    const tree = await render(panel({ gradeAdjustedWithheld: FfiGradeAdjustedWithheld.Sport }));
+
+    expect(tree.queryByTestId('section-chart-direction-adjusted')).toBeNull();
+  });
+
+  vaultIt('draws the segment disabled while the bundle is withheld', async () => {
+    const forwardOnly = CHART_DATA.filter((p) => p.direction !== 'reverse');
+    const tree = await render(
+      panel({
+        activityType: 'Run',
+        chartData: forwardOnly,
+        gradeAdjustedWithheld: FfiGradeAdjustedWithheld.OneDirection,
+      })
+    );
+
+    expect(tree.getByTestId('section-chart-direction-adjusted')).toBeDisabled();
+    expect(tree.getByTestId('section-chart-direction-reverse')).toBeDisabled();
+    expect(tree.getByTestId('section-chart-direction-forward')).toBeSelected();
+  });
+
+  vaultIt('speaks Beta, disables Ahead or behind and hands the map no direction', async () => {
+    const onShownDirectionChange = jest.fn();
+    const tree = await render(
+      panel({
+        activityType: 'Run',
+        gradeAdjusted: ADJUSTED,
+        curves: forwardCurves(false),
+        onShownDirectionChange,
+      })
+    );
+    const segment = tree.getByTestId('section-chart-direction-adjusted');
+    expect(segment.props.accessibilityLabel).toContain('experimental.beta');
+
+    await chooseView(tree, 'delta');
+    await fireEvent.press(segment);
+
+    expect(tree.getByTestId('chart-view-delta')).toBeDisabled();
+    expect(shownView(tree)).toBe('scatter');
+    expect(onShownDirectionChange).toHaveBeenLastCalledWith(null);
+
+    await fireEvent.press(tree.getByTestId('section-chart-direction-forward'));
+    expect(onShownDirectionChange).toHaveBeenLastCalledWith('forward');
+  });
+
+  vaultIt('keeps the real figure on the card and adds the adjusted one', async () => {
+    const tree = await render(panel({ activityType: 'Run', gradeAdjusted: ADJUSTED }));
+    const real = tree.getByTestId('selected-attempt-value').props.children;
+
+    await fireEvent.press(tree.getByTestId('section-chart-direction-adjusted'));
+
+    expect(tree.getByTestId('selected-attempt-value').props.children).toBe(real);
+    expect(tree.getByTestId('selected-attempt-adjusted')).toBeTruthy();
+  });
+
+  vaultIt('draws the one histogram', async () => {
+    const tree = await render(panel({ activityType: 'Run', gradeAdjusted: ADJUSTED }));
+    await fireEvent.press(tree.getByTestId('section-chart-direction-adjusted'));
+    await chooseView(tree, 'histogram');
+
+    expect(tree.getByTestId('attempt-histogram-caption').props.children).toContain('"attempts":6');
   });
 });
 
@@ -880,5 +1013,121 @@ describe('PerformanceChartPanel height transition', () => {
     await letTransitionEnd();
     await fireEvent.press(tree.getByTestId('selected-attempt-compare'));
     expect(transitionOf(tree)?.reduceMotionV).toBe(ReduceMotion.System);
+  });
+});
+
+describe('PerformanceChartPanel on a map sheet', () => {
+  /**
+   * Scenario: the panel sits on a map sheet resting at Half, and the athlete picks attempts on
+   * its plot, by a scrub that crosses several or by a tap.
+   * Expected behaviour: each pick selects its attempt and the card under the plot follows, while
+   * the sheet stays where it rests and the camera is not refitted.
+   */
+  // The even attempts of CHART_DATA are forward, the ones the plot draws on open.
+  const FORWARD_POINTS = CHART_DATA.filter((_, i) => i % 2 === 0);
+
+  let key: string;
+  let present: jest.Mock;
+  let stop: { current: ReturnType<typeof useMapSheetStop> };
+
+  beforeEach(() => {
+    useMapSheetHosts.setState({ hosts: {} });
+    useMapSheetStops.setState({ sheets: {}, presenters: {} });
+    key = openHost('section', 'harbour-straight');
+    present = jest.fn();
+    stop = renderHook(() => useMapSheetStop(key, present)).result;
+    act(() => stop.current.request(MAP_SHEET_HALF_STOP));
+    present.mockClear();
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  const stopOf = () => stop.current.stop;
+
+  async function drawOnSheet(
+    props: Partial<React.ComponentProps<typeof PerformanceChartPanel>> = {}
+  ) {
+    return render(
+      <MapSheetCardContext.Provider
+        value={{ hostKey: key, index: 0, onTop: true, opens: () => false }}
+      >
+        {panel({ chartData: FORWARD_POINTS, highlightedActivityId: 'act-0', ...props })}
+      </MapSheetCardContext.Provider>
+    );
+  }
+
+  it('keeps the sheet at Half and the camera still while a scrub crosses three attempts', async () => {
+    const onActivitySelect = jest.fn();
+    const tree = await drawOnSheet({ onActivitySelect });
+
+    for (const point of FORWARD_POINTS.slice(0, 3)) {
+      await act(async () => {
+        tree.UNSAFE_getByType(SectionScatterChart).props.onSelectPoint(point);
+      });
+    }
+
+    expect(stopOf()).toBe(MAP_SHEET_HALF_STOP);
+    expect(present).not.toHaveBeenCalled();
+    expect(hostFocusSeq(key, 0)).toBe(0);
+    expect(hostSelection(key, 0)).toEqual({ kind: 'effort', id: 'act-4' });
+    expect(onActivitySelect).toHaveBeenLastCalledWith('act-4', undefined, FORWARD_POINTS[2]!.date);
+  });
+
+  vaultIt('keeps the sheet and the camera still for a tap on a dot', async () => {
+    const tree = await drawOnSheet();
+
+    await act(async () => {
+      tree.UNSAFE_getByType(SectionScatterChart).props.onSelectPoint(FORWARD_POINTS[1]!);
+    });
+
+    expect(stopOf()).toBe(MAP_SHEET_HALF_STOP);
+    expect(present).not.toHaveBeenCalled();
+    expect(hostFocusSeq(key, 0)).toBe(0);
+    expect(hostSelection(key, 0)).toEqual({ kind: 'effort', id: 'act-2' });
+  });
+
+  vaultIt('keeps the sheet and the camera still for each accessibility step', async () => {
+    const tree = await drawOnSheet();
+    const scatter = tree.UNSAFE_getAllByProps({ accessibilityRole: 'adjustable' })[0]!;
+
+    for (let step = 0; step < 3; step++) {
+      await act(async () => {
+        scatter.props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } });
+      });
+    }
+
+    expect(stopOf()).toBe(MAP_SHEET_HALF_STOP);
+    expect(present).not.toHaveBeenCalled();
+    expect(hostFocusSeq(key, 0)).toBe(0);
+    expect(hostSelection(key, 0)).toEqual({ kind: 'effort', id: 'act-4' });
+  });
+
+  vaultIt(
+    'keeps the sheet and the camera still for a lap tapped on the ahead or behind plot',
+    async () => {
+      const tree = await drawOnSheet({ curves: forwardCurves(false) });
+      await chooseView(tree, 'delta');
+
+      await act(async () => {
+        tree.UNSAFE_getByType(SectionDeltaChart).props.onSelectLap('act-2');
+      });
+
+      expect(stopOf()).toBe(MAP_SHEET_HALF_STOP);
+      expect(present).not.toHaveBeenCalled();
+      expect(hostFocusSeq(key, 0)).toBe(0);
+      expect(hostSelection(key, 0)).toEqual({ kind: 'effort', id: 'act-2' });
+    }
+  );
+
+  vaultIt('lowers the sheet to Peek once when Show on map is pressed', async () => {
+    act(() => selectOnMap(key, 0, { kind: 'effort', id: 'act-2' }));
+    const tree = await drawOnSheet();
+
+    await fireEvent.press(tree.getByTestId('selected-attempt-show-on-map'));
+
+    expect(present).toHaveBeenCalledTimes(1);
+    expect(present).toHaveBeenCalledWith(MAP_SHEET_PEEK_STOP);
+    expect(hostFocusSeq(key, 0)).toBe(1);
+    expect(hostSelection(key, 0)).toEqual({ kind: 'effort', id: 'act-2' });
   });
 });

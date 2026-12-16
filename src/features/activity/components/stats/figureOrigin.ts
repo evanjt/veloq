@@ -1,18 +1,11 @@
-import { FfiActivityProvenance } from 'veloqrs';
+import type { FfiActivityDetailData } from 'veloqrs';
 
 /**
- * Whether a ride's figures were worked out on this phone, so its tiles say so.
- * A Garmin original or an imported file is worked out here whatever account
- * the library signs in with; a ride intervals.icu holds carries its own
- * figures. A Garmin-only library has no other source for any ride.
+ * Whether Veloq worked out a ride's figures on this phone, so its tiles say so.
+ * The detail read answers it per ride; before it answers, nothing is claimed.
  */
 export function figuresWorkedOutHere(
-  provenance: FfiActivityProvenance | null | undefined,
-  garminOnlySession: boolean
+  detail: Pick<FfiActivityDetailData, 'figuresComputedHere'> | null | undefined
 ): boolean {
-  if (garminOnlySession) return true;
-  return (
-    provenance === FfiActivityProvenance.FileOnPhone ||
-    provenance === FfiActivityProvenance.GarminOnPhone
-  );
+  return detail?.figuresComputedHere === true;
 }

@@ -9,9 +9,10 @@
 use super::*;
 use crate::fit::synthetic::outdoor_ride;
 use crate::net::garmin::ingest::{Ingested, link_to_row, place_file, prepare_file, settle};
+use crate::persistence::SourceKind;
 use crate::persistence::origin::file_source_key;
 
-const SOURCE: &str = "health";
+const SOURCE: SourceKind = SourceKind::HealthConnect;
 /// The synthetic ride's start, 07:00:00 UTC.
 const START: i64 = 1_773_471_600;
 
@@ -57,20 +58,21 @@ fn import_file(engine: &mut PersistentEngine, fit: &[u8]) -> Ingested {
     let key = file_source_key(fit);
     let prepared = prepare_file(&key, fit);
     let digest = crate::persistence::ride_sources::file_ref(fit);
-    let file = crate::persistence::ride_sources::FILE;
+    let file = crate::persistence::SourceKind::Files;
     if let Placed::Held(row) | Placed::Same(row) = place_file(engine, &prepared, file, &digest, &[])
     {
-        return link_to_row(
-            engine,
-            &row,
-            "file",
-            fit,
-            &prepared,
-            (file, digest.as_str()),
-        )
-        .unwrap();
+        return link_to_row(engine, &row, file, fit, &prepared, (file, digest.as_str())).unwrap();
     }
-    settle(engine, &key, Kept::Table { source: "file" }, fit, prepared).unwrap()
+    settle(
+        engine,
+        &key,
+        Kept::Table {
+            source: crate::persistence::SourceKind::Files,
+        },
+        fit,
+        prepared,
+    )
+    .unwrap()
 }
 
 fn rows(engine: &PersistentEngine) -> i64 {
@@ -140,12 +142,41 @@ fn a_session_with_no_route_and_no_heart_rate_stores() {
     assert_eq!(
         stored,
         Stored::Row {
-            key: "src-health-rec-1".into(),
+            key: "src-health-connect-rec-1".into(),
             tracked: false,
             ambiguous: false,
         }
     );
-    assert!(engine.has_stored_activity("src-health-rec-1"));
+    assert!(engine.has_stored_activity("src-health-connect-rec-1"));
+}
+
+/// Scenario: a session holds power and no route and no distance readings.
+///
+/// Expected behaviour: no distance series is stored, so a chart of the ride
+/// runs on its clock.
+#[test]
+fn a_session_with_no_route_or_distance_stores_no_distance_series() {
+    let mut engine = engine();
+    let read = HealthSession {
+        record_id: "rec-1".into(),
+        kind: "BIKING".into(),
+        start_unix: START,
+        power: (0..30)
+            .map(|i| HealthReading {
+                start_ms: (START + i) * 1000,
+                end_ms: None,
+                value: 200.0,
+            })
+            .collect(),
+        ..HealthSession::default()
+    };
+    let Stored::Row { key, .. } = store_session(&mut engine, SOURCE, &read).unwrap() else {
+        panic!("a session held nothing before it arrives");
+    };
+
+    let kinds = engine.stored_stream_kinds(&key).unwrap();
+    assert!(kinds.iter().any(|k| k == "watts"), "{kinds:?}");
+    assert!(!kinds.iter().any(|k| k == "distance"), "{kinds:?}");
 }
 
 #[test]
@@ -315,9 +346,11 @@ fn a_session_with_series_apart_keeps_its_text_as_the_original() {
 fn a_session_with_series_apart_stores_the_joined_samples() {
     let mut engine = engine();
     let read = apart("rec-1", START);
-    let Stored::Row { key, .. } = store_session(&mut engine, SOURCE, &read).unwrap() else {
+    let Stored::Row { key, tracked, .. } = store_session(&mut engine, SOURCE, &read).unwrap()
+    else {
         panic!("a session held nothing before it arrives");
     };
+    assert!(tracked, "the route is stored as the ride's track");
     let joined = HealthSession {
         route: Vec::new(),
         heart_rate: Vec::new(),
@@ -478,7 +511,7 @@ fn an_unmapped_type_is_stored_as_a_generic_activity() {
     let raw: String = engine
         .db
         .query_row(
-            "SELECT raw FROM activity_bodies WHERE activity_id = 'src-health-rec-1'",
+            "SELECT raw FROM activity_bodies WHERE activity_id = 'src-health-connect-rec-1'",
             [],
             |r| r.get(0),
         )
@@ -555,7 +588,7 @@ fn the_type_start_and_series_are_the_rides() {
     let raw: serde_json::Value = engine
         .db
         .query_row(
-            "SELECT raw FROM activity_bodies WHERE activity_id = 'src-health-rec-1'",
+            "SELECT raw FROM activity_bodies WHERE activity_id = 'src-health-connect-rec-1'",
             [],
             |r| r.get::<_, String>(0),
         )
@@ -612,12 +645,47 @@ fn deleting_a_session_linked_into_a_file_ride_keeps_the_ride() {
 }
 
 #[test]
-fn a_source_the_engine_already_uses_is_refused() {
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_source_that_is_not_a_health_store_is_refused() {
     let mut engine = engine();
-    for source in ["file", "garmin", "", "Health Connect"] {
+    for source in [
+        SourceKind::Files,
+        SourceKind::Garmin,
+        SourceKind::Intervals,
+        SourceKind::Phone,
+    ] {
         assert!(store_session(&mut engine, source, &session("rec-1", START)).is_err());
+        assert!(remove_session(&mut engine, source, "rec-1").is_err());
     }
     assert_eq!(rows(&engine), 0);
+}
+
+#[test]
+fn each_health_store_keys_its_sessions_by_the_word_keys_were_minted_with() {
+    let mut engine = engine();
+    let stored = store_session(
+        &mut engine,
+        SourceKind::AppleHealth,
+        &session("rec-9", START),
+    )
+    .unwrap();
+    assert!(
+        matches!(&stored, Stored::Row { key, .. } if key == "src-apple-health-rec-9"),
+        "{stored:?}"
+    );
+    assert_eq!(
+        key_of(SourceKind::HealthConnect, "rec-1"),
+        "src-health-connect-rec-1"
+    );
+    let kinds: Vec<String> = engine
+        .db
+        .prepare("SELECT kind FROM ride_sources WHERE upstream_ref = 'rec-9'")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(kinds, vec!["apple_health".to_string()]);
 }
 
 #[test]
@@ -664,7 +732,16 @@ fn sync_ride(engine: &mut PersistentEngine, id: &str, offset: i64) {
 /// A recording the phone made and has not uploaded.
 fn store_recording(engine: &mut PersistentEngine, key: &str) {
     let fit = outdoor_ride().to_fit();
-    settle(engine, key, Kept::Nowhere, &fit, prepare_file(key, &fit)).unwrap();
+    settle(
+        engine,
+        key,
+        Kept::Nowhere {
+            source: crate::persistence::SourceKind::Phone,
+        },
+        &fit,
+        prepare_file(key, &fit),
+    )
+    .unwrap();
 }
 
 fn keys(engine: &PersistentEngine) -> Vec<String> {
@@ -727,6 +804,11 @@ fn a_synced_ride_claims_the_health_session_of_the_same_ride() {
     let held = holders(&engine, &key);
     assert!(held.contains(&(SOURCE.to_string(), "rec-1".to_string())));
     assert!(held.contains(&("intervals".to_string(), "i901".to_string())));
+    assert_eq!(
+        crate::persistence::screens::pooled::activity_detail_data(&engine.db, &key, 1).provenance,
+        crate::persistence::SourceKind::HealthConnect,
+        "the ride screen names the store that recorded it"
+    );
 }
 
 /// Expected behaviour: a ride ten minutes from the recording is a ride of its
@@ -849,7 +931,7 @@ fn a_garmin_original_ten_minutes_from_a_session_is_a_ride_of_its_own() {
         keys(&engine),
         vec![
             "src-garmin-4244".to_string(),
-            "src-health-rec-1".to_string()
+            "src-health-connect-rec-1".to_string()
         ]
     );
 }
@@ -901,4 +983,103 @@ fn a_ten_second_session_gives_one_heart_rate_curve_however_it_is_worked_out() {
     crate::persistence::fitness::curves_local::summarise_streamed(&engine.db, &key).unwrap();
 
     assert_eq!(heart_rate_curve(&engine, &key), at_store);
+}
+
+/// A session whose series arrive apart, with a route long enough to draw.
+fn routed(record_id: &str, start_unix: i64) -> HealthSession {
+    let route = (0..30)
+        .map(|i| HealthRoutePoint {
+            time_ms: (start_unix + i) * 1000,
+            lat: 46.5 + i as f64 * 0.0001,
+            lon: 7.25 + i as f64 * 0.00005,
+            ..HealthRoutePoint::default()
+        })
+        .collect();
+    HealthSession {
+        route,
+        ..apart(record_id, start_unix)
+    }
+}
+
+fn routeless(record_id: &str, start_unix: i64) -> HealthSession {
+    HealthSession {
+        route: Vec::new(),
+        ..apart(record_id, start_unix)
+    }
+}
+
+fn has_track(engine: &PersistentEngine, key: &str) -> bool {
+    engine
+        .db
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM gps_tracks WHERE activity_id = ?1)",
+            [key],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_ride_stored_without_a_route_takes_it_on_a_later_read() {
+    let mut engine = engine();
+    let key = key_of(SOURCE, "rec-1");
+    store_session(&mut engine, SOURCE, &routeless("rec-1", START)).unwrap();
+    assert!(!has_track(&engine, &key));
+    engine
+        .db
+        .execute(
+            "UPDATE activity_bodies SET raw = json_set(raw, '$.name', 'Hill loop') WHERE activity_id = ?1",
+            [&key],
+        )
+        .unwrap();
+    crate::persistence::body_check::stamp(&engine.db, &key).unwrap();
+
+    let again = store_session(&mut engine, SOURCE, &routed("rec-1", START)).unwrap();
+
+    assert!(
+        matches!(again, Stored::Row { tracked: true, .. }),
+        "{again:?}"
+    );
+    assert!(has_track(&engine, &key));
+    assert_eq!(rows(&engine), 1);
+    let body: serde_json::Value =
+        serde_json::from_str(&engine.get_activity_body(&key).unwrap()).unwrap();
+    assert_eq!(body["name"], "Hill loop");
+    assert!(
+        body["stream_types"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s == "latlng"),
+        "{body}"
+    );
+    assert!(
+        original_text(&engine, &key).unwrap().contains("46.5029"),
+        "the kept original carries the route"
+    );
+    assert_eq!(
+        store_session(&mut engine, SOURCE, &routed("rec-1", START)).unwrap(),
+        Stored::AlreadyHeld
+    );
+}
+
+#[test]
+fn a_route_is_not_added_to_a_ride_another_source_holds() {
+    let mut engine = engine();
+    let fit = outdoor_ride().to_fit();
+    import_file(&mut engine, &fit);
+    let file_key = file_source_key(&fit);
+    let before: i64 = engine
+        .db
+        .query_row("SELECT COUNT(*) FROM gps_tracks", [], |r| r.get(0))
+        .unwrap();
+
+    store_session(&mut engine, SOURCE, &routed("rec-1", START + 10)).unwrap();
+
+    let after: i64 = engine
+        .db
+        .query_row("SELECT COUNT(*) FROM gps_tracks", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(before, after);
+    assert!(engine.has_stored_activity(&file_key));
 }

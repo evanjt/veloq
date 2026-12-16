@@ -1,11 +1,9 @@
 import * as Notifications from 'expo-notifications';
 
 import { debug } from '@/shared/debug/debug';
+import { REST_ALERT_ID } from '@/shared/app/restAlert';
 
 const log = debug.create('RestAlert');
-
-/** The one identifier every rest alert shares, so scheduling again replaces the earlier one. */
-const REST_ALERT_ID = 'strength-rest-end';
 
 export interface RestAlertPort {
   schedule(id: string, fireAt: number, title: string): Promise<void>;
@@ -64,7 +62,7 @@ export const notificationRestAlertPort: RestAlertPort = {
   async schedule(id, fireAt, title) {
     await Notifications.scheduleNotificationAsync({
       identifier: id,
-      content: { title },
+      content: { title, sound: 'default', data: { restAlert: true } },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(fireAt) },
     });
   },

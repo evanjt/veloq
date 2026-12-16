@@ -69,6 +69,29 @@ function getCurrent(): Notice | null {
   return current;
 }
 
+let raised = 0;
+const raiseListeners = new Set<() => void>();
+
+function subscribeRaise(listener: () => void): () => void {
+  raiseListeners.add(listener);
+  return () => raiseListeners.delete(listener);
+}
+
+function getRaised(): number {
+  return raised;
+}
+
+/**
+ * Lift the notices by `px` above the tab bar line, for a screen that draws its own bar over the
+ * foot of the screen. The screen raises by its bar's height on mount and raises by 0 on leaving,
+ * so a notice shown after it has gone sits on the line again.
+ */
+export function raiseNotices(px: number): void {
+  if (raised === px) return;
+  raised = px;
+  for (const listener of raiseListeners) listener();
+}
+
 /** How long a notice stays: the caller's duration, else longer when it offers an action. */
 export function noticeDuration({ action, duration }: NoticeArgs): number {
   return duration ?? (action ? NOTICE_LONG_MS : NOTICE_DEFAULT_MS);
@@ -92,6 +115,7 @@ export function NoticeHost() {
   const notice = useSyncExternalStore(subscribe, getCurrent, getCurrent);
   const screenReaderOn = useScreenReaderEnabled();
   const tabBarClearance = useTabBarClearance();
+  const raisedBy = useSyncExternalStore(subscribeRaise, getRaised, getRaised);
   // Kept through the hide animation, which runs after the notice has cleared.
   const [shown, setShown] = useState(notice);
   if (notice && notice !== shown) setShown(notice);
@@ -113,7 +137,7 @@ export function NoticeHost() {
       }}
       duration={Number.POSITIVE_INFINITY}
       {...(action && { action: { label: action.label, onPress: action.onPress } })}
-      wrapperStyle={{ bottom: tabBarClearance }}
+      wrapperStyle={{ bottom: tabBarClearance + raisedBy }}
     >
       {shown?.message}
     </Snackbar>

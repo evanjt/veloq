@@ -36,7 +36,8 @@ PLATFORM="${1:-android}"
 if [ "$PLATFORM" = "ios" ] && [ -z "${VELOQ_SIM_LOCK_HELD:-}" ]; then
   exec "$(dirname "$0")/with-simulator-lock.sh" booted "$0" "$@"
 fi
-APP_ID="${APP_ID:-com.veloq.app.dev}"
+. "$(dirname "$0")/lib/maestro-app-id.sh"
+APP_ID=$(veloq_maestro_app_id "$(dirname "$0")")
 MAESTRO="$(dirname "$0")/with-maestro.sh"
 SNAPSHOT_DIR=".maestro/snapshots"
 SCHEME="veloq"

@@ -134,7 +134,7 @@ fn a_splice_is_not_a_mutation_and_a_re_ingest_is() {
 
     assert!(
         engine
-            .splice_track_elevation("spliced", &elevations, ElevationSeries::Corrected)
+            .splice_track_elevation("spliced", &elevations, ElevationSeries::Device)
             .unwrap()
     );
     engine
@@ -162,8 +162,8 @@ fn a_splice_is_not_a_mutation_and_a_re_ingest_is() {
     assert_eq!(loaded[0].elevation, Some(1000.0));
 }
 
-/// Scenario: the elevation backfill splices whichever series upstream chose
-/// onto a stored flat track, and a later splice can bring the other one.
+/// Scenario: the elevation backfill splices the recorded series onto a stored
+/// flat track, and a later splice can bring another one.
 ///
 /// Expected behaviour: each splice records the series it wrote, in the same
 /// write as the points, and a splice that leaves no point elevated claims no
@@ -188,26 +188,26 @@ fn a_splice_records_the_series_it_wrote() {
     );
     assert_eq!(engine.elevation_source_of_track("hill"), Some(2));
 
-    let corrected: Vec<f64> = (0..flat.len()).map(|i| 1000.0 + i as f64).collect();
+    let phone: Vec<f64> = (0..flat.len()).map(|i| 1000.0 + i as f64).collect();
     assert!(
         engine
-            .splice_track_elevation("hill", &corrected, ElevationSeries::Corrected)
+            .splice_track_elevation("hill", &phone, ElevationSeries::Recorded)
             .unwrap()
     );
-    assert_eq!(engine.elevation_source_of_track("hill"), Some(1));
+    assert_eq!(engine.elevation_source_of_track("hill"), Some(3));
 
     drop(engine);
     let engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
     assert_eq!(
         engine.elevation_source_of_track("hill"),
-        Some(1),
+        Some(3),
         "the series survives a reopen"
     );
 
     let unfillable = vec![f64::NAN; flat.len()];
     assert!(
         engine
-            .splice_track_elevation("hill", &unfillable, ElevationSeries::Corrected)
+            .splice_track_elevation("hill", &unfillable, ElevationSeries::Device)
             .unwrap()
     );
     assert_eq!(engine.elevation_source_of_track("hill"), Some(0));
@@ -230,12 +230,12 @@ fn a_series_of_the_wrong_length_writes_nothing() {
     let short: Vec<f64> = (0..flat.len() - 1).map(|i| 1000.0 + i as f64).collect();
     assert!(
         !engine
-            .splice_track_elevation("moved", &short, ElevationSeries::Corrected)
+            .splice_track_elevation("moved", &short, ElevationSeries::Device)
             .unwrap()
     );
     assert!(
         !engine
-            .splice_track_elevation("never-stored", &[1.0, 2.0], ElevationSeries::Corrected)
+            .splice_track_elevation("never-stored", &[1.0, 2.0], ElevationSeries::Device)
             .unwrap()
     );
 
@@ -263,7 +263,7 @@ fn an_unfillable_sample_is_left_without_an_elevation() {
     elevations[7] = f64::NAN;
     assert!(
         engine
-            .splice_track_elevation("gappy", &elevations, ElevationSeries::Corrected)
+            .splice_track_elevation("gappy", &elevations, ElevationSeries::Device)
             .unwrap()
     );
 
@@ -304,7 +304,7 @@ fn splicing_a_legacy_track_moves_no_coordinate() {
     let elevations: Vec<f64> = (0..legacy.len()).map(|i| 500.0 + i as f64).collect();
     assert!(
         engine
-            .splice_track_elevation("legacy", &elevations, ElevationSeries::Corrected)
+            .splice_track_elevation("legacy", &elevations, ElevationSeries::Device)
             .unwrap()
     );
     let after = engine.get_gps_track("legacy").unwrap();

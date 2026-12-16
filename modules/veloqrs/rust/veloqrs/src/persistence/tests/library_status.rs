@@ -5,8 +5,8 @@
 //! and overall, and nothing for an empty library.
 
 use super::library_status;
-use crate::FfiLibrarySource::{File, Garmin, Intervals};
 use crate::persistence::PersistentEngine;
+use crate::persistence::SourceKind::{self, Files, Garmin, HealthConnect, Intervals, Phone};
 use crate::persistence::origin::garmin_source_key;
 use crate::persistence::originals::keep_original;
 
@@ -34,6 +34,10 @@ fn add(engine: &PersistentEngine, id: &str, date: i64) {
         .unwrap();
 }
 
+fn hold(engine: &PersistentEngine, id: &str, kind: SourceKind, upstream: &str) {
+    crate::persistence::ride_sources::record(&engine.db, id, kind, "", upstream, 1).unwrap();
+}
+
 #[test]
 fn the_library_reads_by_year_and_source() {
     let engine = PersistentEngine::in_memory().unwrap();
@@ -45,6 +49,9 @@ fn the_library_reads_by_year_and_source() {
     add(&engine, "i1", Y2024);
     add(&engine, &garmin, Y2024 + 10);
     add(&engine, "src-file-abc", Y2025);
+    hold(&engine, "i1", Intervals, "i1");
+    hold(&engine, &garmin, Garmin, "77");
+    hold(&engine, "src-file-abc", Files, "abc");
     engine
         .db
         .execute(
@@ -60,7 +67,15 @@ fn the_library_reads_by_year_and_source() {
             [],
         )
         .unwrap();
-    keep_original(&engine.db, &garmin, "garmin", "fit", &[1, 2, 3], 1).unwrap();
+    keep_original(
+        &engine.db,
+        &garmin,
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &[1, 2, 3],
+        1,
+    )
+    .unwrap();
 
     let status = library_status(&engine.db).unwrap();
     let cells: Vec<_> = status
@@ -82,7 +97,7 @@ fn the_library_reads_by_year_and_source() {
         vec![
             (Some(2024), Some(Intervals), 1, 1, 1, 0),
             (Some(2024), Some(Garmin), 1, 0, 0, 1),
-            (Some(2025), Some(File), 1, 0, 0, 0),
+            (Some(2025), Some(Files), 1, 0, 0, 0),
         ]
     );
     assert_eq!(status.by_year[0].activities, 2);
@@ -91,7 +106,7 @@ fn the_library_reads_by_year_and_source() {
     let file = status
         .by_source
         .iter()
-        .find(|r| r.source == Some(File))
+        .find(|r| r.source == Some(Files))
         .unwrap();
     assert_eq!(file.activities, 1);
     assert_eq!(status.total.activities, 3);
@@ -108,12 +123,92 @@ fn the_library_reads_by_year_and_source() {
 fn a_file_row_holding_a_garmin_original_counts_under_garmin() {
     let engine = PersistentEngine::in_memory().unwrap();
     add(&engine, "src-file-abc", Y2025);
-    crate::persistence::ride_sources::record(&engine.db, "src-file-abc", "garmin", "", "555", 1)
-        .unwrap();
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        "src-file-abc",
+        crate::persistence::SourceKind::Garmin,
+        "",
+        "555",
+        1,
+    )
+    .unwrap();
 
     let status = library_status(&engine.db).unwrap();
     let cells: Vec<_> = status.rows.iter().map(|r| (r.year, r.source)).collect();
     assert_eq!(cells, vec![(Some(2025), Some(Garmin))]);
+}
+
+/// Scenario: rides whose key and holders disagree, and a health session.
+///
+/// Expected behaviour: each counts under the source that holds it, whatever
+/// its key says.
+#[test]
+fn a_ride_counts_under_its_holders_whatever_its_key_says() {
+    use crate::persistence::ride_sources::depart;
+    let engine = PersistentEngine::in_memory().unwrap();
+    add(&engine, "i5", Y2024);
+    hold(&engine, "i5", Intervals, "i5");
+    hold(&engine, "i5", Files, "digest-5");
+    depart(&engine.db, Intervals, "", "i5", 3).unwrap();
+    add(&engine, "src-health_connect-x", Y2024);
+    hold(&engine, "src-health_connect-x", HealthConnect, "x");
+    add(&engine, "local-ride", Y2024);
+    hold(&engine, "local-ride", Phone, "local-ride");
+    hold(&engine, "local-ride", Intervals, "i7");
+    add(&engine, "i6", Y2024);
+    hold(&engine, "i6", Intervals, "i6");
+
+    let status = library_status(&engine.db).unwrap();
+    let counted: Vec<_> = status
+        .by_source
+        .iter()
+        .map(|r| (r.source, r.activities))
+        .collect();
+    assert_eq!(
+        counted,
+        vec![
+            (Some(Intervals), 1),
+            (Some(Files), 1),
+            (Some(Phone), 1),
+            (Some(HealthConnect), 1),
+        ]
+    );
+}
+
+fn holder_reads(engine: &mut PersistentEngine) -> (usize, usize) {
+    use std::cell::Cell;
+    thread_local! {
+        static STATEMENTS: Cell<usize> = const { Cell::new(0) };
+        static HOLDERS: Cell<usize> = const { Cell::new(0) };
+    }
+    fn count(sql: &str) {
+        STATEMENTS.with(|n| n.set(n.get() + 1));
+        if sql.contains("ride_holders") {
+            HOLDERS.with(|n| n.set(n.get() + 1));
+        }
+    }
+    STATEMENTS.with(|n| n.set(0));
+    HOLDERS.with(|n| n.set(0));
+    crate::test_trace::trace_statements!(engine.db, count);
+    library_status(&engine.db).unwrap();
+    crate::test_trace::untrace(&mut engine.db);
+    (STATEMENTS.with(Cell::get), HOLDERS.with(Cell::get))
+}
+
+#[test]
+fn the_status_reads_every_rides_holders_in_one_query() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    add(&engine, "i0", Y2024);
+    hold(&engine, "i0", Intervals, "i0");
+    let one = holder_reads(&mut engine);
+    for n in 1..500 {
+        let id = format!("i{n}");
+        add(&engine, &id, Y2024);
+        hold(&engine, &id, Intervals, &id);
+    }
+    let many = holder_reads(&mut engine);
+    assert_eq!(many.1, 1);
+    assert_eq!(many.0, one.0);
 }
 
 #[test]

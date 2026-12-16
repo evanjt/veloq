@@ -116,7 +116,7 @@ pub(crate) fn round_pace_ticks(
         .unwrap_or_default()
 }
 
-fn stamp_focus(focus: &mut Option<FfiFocusRange>, sport: &str) {
+pub(super) fn stamp_focus(focus: &mut Option<FfiFocusRange>, sport: &str) {
     if let Some(range) = focus {
         range.low_pace = text_of(range.low, sport);
         range.mid_pace = text_of((range.low + range.high) / 2.0, sport);
@@ -126,7 +126,7 @@ fn stamp_focus(focus: &mut Option<FfiFocusRange>, sport: &str) {
     }
 }
 
-fn stamp_histogram(histogram: &mut Option<FfiAttemptHistogram>, sport: &str) {
+pub(super) fn stamp_histogram(histogram: &mut Option<FfiAttemptHistogram>, sport: &str) {
     if let Some(histogram) = histogram {
         histogram.edge_pace = histogram.edge_speeds.as_ref().and_then(|speeds| {
             crate::sport::reads_as_pace(sport)

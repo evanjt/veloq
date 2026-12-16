@@ -53,6 +53,11 @@ pub struct StrengthSession {
     pub weight_unit: WeightUnit,
 }
 
+/// The FIT timestamp `offset` seconds after `start_unix`.
+fn fit_time(start_unix: i64, offset: u32) -> u32 {
+    (start_unix + i64::from(offset) - FIT_EPOCH_UNIX).clamp(0, i64::from(u32::MAX - 1)) as u32
+}
+
 impl StrengthSession {
     /// Seconds from the start to the last set's end or heart rate sample.
     pub fn elapsed_secs(&self) -> u32 {
@@ -65,8 +70,7 @@ impl StrengthSession {
     }
 
     fn fit_time(&self, offset: u32) -> u32 {
-        (self.start_unix + i64::from(offset) - FIT_EPOCH_UNIX).clamp(0, i64::from(u32::MAX - 1))
-            as u32
+        fit_time(self.start_unix, offset)
     }
 
     /// The FIT file bytes.
@@ -75,7 +79,7 @@ impl StrengthSession {
         self.write_identity(&mut data);
         self.write_event(&mut data, 0, 0);
         self.write_records(&mut data);
-        self.write_sets(&mut data);
+        self.write_sets(&mut data, 4);
         self.write_event(&mut data, self.elapsed_secs(), 4);
         self.write_lap_and_session(&mut data);
         self.write_activity(&mut data);
@@ -117,13 +121,15 @@ impl StrengthSession {
         }
     }
 
-    fn write_sets(&self, out: &mut Vec<u8>) {
+    /// The `set` messages alone, on local message type `local`, for this
+    /// writer and for a recording that holds sets beside its samples.
+    pub(crate) fn write_sets(&self, out: &mut Vec<u8>, local: u8) {
         if self.sets.is_empty() {
             return;
         }
         definition(
             out,
-            4,
+            local,
             MESG_SET,
             &[
                 (254, 4, BASE_UINT32),
@@ -143,7 +149,7 @@ impl StrengthSession {
             let end = set
                 .start_offset_secs
                 .saturating_add(duration.round() as u32);
-            out.push(4);
+            out.push(local);
             out.extend_from_slice(&self.fit_time(end).to_le_bytes());
             out.extend_from_slice(&scaled_u32(duration * 1000.0).to_le_bytes());
             out.extend_from_slice(&set.repetitions.unwrap_or(INVALID_UINT16).to_le_bytes());
@@ -417,6 +423,15 @@ mod tests {
             crate::fit::parse::strength_weight_unit(&metric).unwrap(),
             Some(WeightUnit::Kilogram)
         );
+    }
+
+    /// Scenario: the identity messages are shared with the workout writer.
+    /// Expected behaviour: the activity file's bytes are those it was written with before.
+    #[test]
+    fn the_activity_file_bytes_are_unchanged() {
+        let file = session().to_fit();
+        assert_eq!(file.len(), 726);
+        assert_eq!(file[file.len() - 2..], [0x0a, 0x07]);
     }
 
     #[test]

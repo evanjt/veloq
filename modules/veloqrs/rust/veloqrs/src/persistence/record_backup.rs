@@ -168,6 +168,11 @@ pub(crate) struct RecordGround {
     /// that did not carry it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) milestone: Option<bool>,
+    /// When the library stored the geometry version a row names, which the
+    /// row's own time can follow by a second or more. Left out for a row that
+    /// names no version, and by a build that did not carry it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) version_created_at: Option<String>,
 }
 
 /// The `rep_reversed` column of `table` as a select term, or a forward `0` for a file
@@ -347,10 +352,17 @@ fn geometry_ground(
     } else {
         "NULL"
     };
+    let created_at = if version.is_some()
+        && has_column(db, "section_geometry", "created_at").map_err(|e| e.to_string())?
+    {
+        "created_at"
+    } else {
+        "NULL"
+    };
     let mut statement = db
         .prepare(&format!(
             "SELECT rep_activity_id, rep_start_index, rep_end_index, point_count, blob, {reversed},
-                 {milestone}
+                 {milestone}, {created_at}
          FROM section_geometry WHERE section_id = ?1 AND (?2 IS NULL OR version = ?2)
          ORDER BY version DESC LIMIT 1"
         ))
@@ -372,6 +384,7 @@ fn geometry_ground(
                 polyline_json,
                 activity_ids: None,
                 milestone: row.get(6)?,
+                version_created_at: row.get(7)?,
             })
         })
         .optional()
@@ -465,6 +478,7 @@ fn section_row_ground(db: &Connection, section_id: &str) -> Result<Option<Record
                     polyline_json,
                     activity_ids: None,
                     milestone: None,
+                    version_created_at: None,
                 };
                 Ok((ground, exact_cut))
             },
@@ -503,6 +517,7 @@ fn row_ground(db: &Connection, row: &RecordRow) -> Result<Option<RecordGround>, 
             polyline_json: string(values, "polyline_json").map(str::to_string),
             activity_ids: None,
             milestone: None,
+            version_created_at: None,
         })),
         "section_activities" => {
             string(values, "section_id").map_or(Ok(None), |id| section_ground(db, id, None))
@@ -564,6 +579,7 @@ fn row_ground(db: &Connection, row: &RecordRow) -> Result<Option<RecordGround>, 
                 polyline_json: None,
                 activity_ids: Some(members),
                 milestone: None,
+                version_created_at: None,
             }))
         }
         _ => Ok(None),
@@ -689,6 +705,11 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     ("strength_session_groups", "1 = 1"),
     ("strength_session_rests", "1 = 1"),
     ("strength_session_heart_rate", "1 = 1"),
+    // One setup in three tables, which a restore puts in place whole, the bars
+    // in the athlete's order.
+    ("strength_equipment_bars", "1 = 1 ORDER BY position, id"),
+    ("strength_equipment_plates", "1 = 1"),
+    ("strength_equipment_fixed", "1 = 1"),
     // Keyed on the ride key and the set's order in its file.
     ("exercise_set_corrections", "1 = 1"),
     // Before the recordings, so a manual recording is placed beside its values.
@@ -833,6 +854,7 @@ const DEVICE_SETTINGS: &[&str] = &[
     super::settings_keys::APPLE_HEALTH_ANCHOR,
     super::settings_keys::APPLE_HEALTH_WELLNESS_READ_FROM,
     super::settings_keys::HEALTH_CONNECT_SYNC_STATE,
+    super::settings_keys::HEALTH_CONNECT_WELLNESS_READ_FROM,
     // The Garmin connector's choices belong to this device with its key.
     "veloq-garmin-feed",
     "veloq-garmin-upload",
@@ -1221,6 +1243,7 @@ pub(crate) fn names_setting(row: &RecordRow, keys: &[&str]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::persistence::SourceKind;
     use rusqlite::Connection;
 
     /// Expected behaviour: the Garmin connector's choices stay on the device
@@ -1365,6 +1388,40 @@ mod tests {
         assert!(garmin.enabled);
         assert_eq!(garmin.account_ref.as_deref(), Some("g-77"));
         assert_eq!(garmin.added_at, 100.0);
+    }
+
+    /// Scenario: the athlete connected Apple Health and Health Connect, backs
+    /// up and restores onto a new phone, then backs up again.
+    /// Expected behaviour: the restored sources are connected and each needs
+    /// access on this phone, and no record carries that state.
+    #[test]
+    fn restored_health_sources_need_access_and_the_state_is_not_backed_up() {
+        use crate::persistence::library_sources::{self, FfiSourceKind};
+        let from = crate::persistence::PersistentEngine::in_memory().unwrap();
+        for kind in [FfiSourceKind::AppleHealth, FfiSourceKind::HealthConnect] {
+            library_sources::add(&from.db, kind, None, None, 100).unwrap();
+        }
+        let payload = collect_record_payload(&from.db).unwrap();
+
+        let mut to = crate::persistence::PersistentEngine::in_memory().unwrap();
+        to.restore_record_json(&serde_json::to_string(&payload).unwrap())
+            .unwrap();
+        for kind in [FfiSourceKind::AppleHealth, FfiSourceKind::HealthConnect] {
+            let source = library_sources::get(&to.db, kind)
+                .unwrap()
+                .expect("travels");
+            assert!(source.enabled && source.needs_access, "{}", kind.as_str());
+        }
+
+        let again = collect_record_payload(&to.db).unwrap();
+        let carried: Vec<_> = again
+            .entries
+            .iter()
+            .filter(|row| row.table == "settings")
+            .filter_map(|row| row.values.get("key").and_then(serde_json::Value::as_str))
+            .filter(|key| key.contains("access"))
+            .collect();
+        assert!(carried.is_empty(), "{carried:?}");
     }
 
     /// Scenario: a record an earlier build wrote carries the Garmin connector
@@ -2557,7 +2614,7 @@ mod tests {
         engine: &crate::persistence::PersistentEngine,
         key: &str,
         start: i64,
-        holders: &[(&str, &str, &str)],
+        holders: &[(SourceKind, &str, &str)],
     ) {
         engine
             .db
@@ -2570,7 +2627,7 @@ mod tests {
             crate::persistence::ride_sources::record(
                 &engine.db,
                 key,
-                kind,
+                *kind,
                 account,
                 upstream,
                 10 + index as i64,
@@ -2580,12 +2637,12 @@ mod tests {
     }
 
     fn holder(
-        kind: &str,
+        kind: SourceKind,
         account: &str,
         upstream: &str,
     ) -> crate::persistence::ride_door::HolderRef {
         crate::persistence::ride_door::HolderRef {
-            kind: kind.to_string(),
+            kind,
             account_ref: account.to_string(),
             upstream_ref: upstream.to_string(),
         }
@@ -2599,22 +2656,25 @@ mod tests {
     /// serial of its file.
     #[test]
     fn a_ride_the_record_names_carries_its_holders_start_and_sport() {
+        // Longer than any clock value in the record, so finding its digits
+        // means the serial itself is there.
+        const DEVICE_SERIAL: u64 = 7_770_000_000_000_000_777;
         let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
         stored_ride(
             &engine,
             "i5001",
             1_773_479_000,
             &[
-                ("intervals", "athlete-a", "i5001"),
-                ("file", "", "digest-1"),
-                ("health", "store-1", "session-9"),
+                (SourceKind::Intervals, "athlete-a", "i5001"),
+                (SourceKind::Files, "", "digest-1"),
+                (SourceKind::HealthConnect, "store-1", "session-9"),
             ],
         );
         crate::persistence::ride_identity::record(
             &engine.db,
             "i5001",
             &crate::persistence::ride_identity::RideIdentity {
-                device_serial: Some(777),
+                device_serial: Some(DEVICE_SERIAL),
                 created_unix: Some(1_773_479_100),
                 start_local: 1_773_479_000,
                 start_utc: Some(1_773_475_400),
@@ -2635,9 +2695,9 @@ mod tests {
         assert_eq!(
             reference.holders,
             vec![
-                holder("intervals", "athlete-a", "i5001"),
-                holder("file", "", "digest-1"),
-                holder("health", "store-1", "session-9"),
+                holder(SourceKind::Intervals, "athlete-a", "i5001"),
+                holder(SourceKind::Files, "", "digest-1"),
+                holder(SourceKind::HealthConnect, "store-1", "session-9"),
             ]
         );
         assert_eq!(reference.start_local, Some(1_773_479_000));
@@ -2645,7 +2705,11 @@ mod tests {
         assert_eq!(reference.sport.as_deref(), Some("Ride"));
         assert_eq!(reference.device_serial, None);
         assert_eq!(reference.created_unix, None);
-        assert!(!serde_json::to_string(&payload).unwrap().contains("777"));
+        assert!(
+            !serde_json::to_string(&payload)
+                .unwrap()
+                .contains(&DEVICE_SERIAL.to_string())
+        );
     }
 
     /// Scenario: rides named only inside a ledger row's details and as a
@@ -2659,19 +2723,19 @@ mod tests {
             &engine,
             "i6001",
             1_773_480_000,
-            &[("intervals", "a", "i6001")],
+            &[(SourceKind::Intervals, "a", "i6001")],
         );
         stored_ride(
             &engine,
             "i6002",
             1_773_490_000,
-            &[("intervals", "a", "i6002")],
+            &[(SourceKind::Intervals, "a", "i6002")],
         );
         stored_ride(
             &engine,
             "i6003",
             1_773_500_000,
-            &[("intervals", "a", "i6003")],
+            &[(SourceKind::Intervals, "a", "i6003")],
         );
         engine
             .db
@@ -2718,16 +2782,22 @@ mod tests {
             &engine,
             "phone-1",
             1_773_510_000,
-            &[("phone", "", "device-a")],
+            &[(SourceKind::Phone, "", "device-a")],
         );
         stored_ride(
             &engine,
             "garmin-424242",
             1_773_520_000,
-            &[("garmin", "g-1", "424242")],
+            &[(SourceKind::Garmin, "g-1", "424242")],
         );
-        crate::persistence::ride_sources::depart(&engine.db, "garmin", "g-1", "424242", 99)
-            .unwrap();
+        crate::persistence::ride_sources::depart(
+            &engine.db,
+            crate::persistence::SourceKind::Garmin,
+            "g-1",
+            "424242",
+            99,
+        )
+        .unwrap();
         engine
             .db
             .execute(
@@ -2754,11 +2824,11 @@ mod tests {
         let payload = collect_record_payload(&engine.db).unwrap();
         assert_eq!(
             payload.rides["phone-1"].holders,
-            vec![holder("phone", "", "device-a")]
+            vec![holder(SourceKind::Phone, "", "device-a")]
         );
         assert_eq!(
             payload.rides["garmin-424242"].holders,
-            vec![holder("garmin", "g-1", "424242")]
+            vec![holder(SourceKind::Garmin, "g-1", "424242")]
         );
     }
 

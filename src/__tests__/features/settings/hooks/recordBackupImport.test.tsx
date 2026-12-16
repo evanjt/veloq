@@ -242,3 +242,23 @@ describe("the picker's copy of an imported backup", () => {
     expect(FileSystem.deleteAsync).not.toHaveBeenCalled();
   });
 });
+
+it.each([
+  ['veloq-backup-2026-09-30.sealed', true],
+  ['veloq-backup-2026-09-30.zip', false],
+])('says how to get what sits beside a picked %s: %s', async (name, told) => {
+  mockFileName = name;
+  (restoreRecordBackup as jest.Mock).mockResolvedValue({
+    unplaced: 0,
+    notRestored: 0,
+    namesNotRestored: 0,
+  });
+  const { result } = renderHook(() => useImportDatabaseBackup());
+
+  await act(async () => {
+    await result.current.importDatabaseBackup();
+  });
+
+  const [{ message }] = jest.mocked(Notice.showNotice).mock.calls.at(-1) ?? [{ message: '' }];
+  expect(message.includes('backup.restoreSiblingsHint')).toBe(told);
+});

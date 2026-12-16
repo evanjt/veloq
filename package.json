@@ -225,8 +225,6 @@
   "expo": {
     "autolinking": {
       "exclude": [
-        "react-native-health-connect",
-        "veloq-health"
       ]
     }
   },

@@ -6,6 +6,7 @@ import { debug } from '@/shared/debug/debug';
 import { veloqBackupFolder, veloqSaveDocument, veloqSharedDocuments } from './modules';
 import type { BookmarkedResult } from './modules';
 import { plainPath } from './plainPath';
+import { writeSettingNow, writeSettingsNow } from '@/shared/storage/settingsStorage';
 
 const log = debug.create('BackupFolder');
 
@@ -105,13 +106,13 @@ export function heldBackupFolderName(): string | null {
  * so a run on a later launch reaches the folder only through the bookmark. A
  * folder held before gives back its Android grant.
  */
-export function holdBackupFolder(uri: string, name: string): void {
+export function holdBackupFolder(uri: string, name: string): boolean {
   const reference = Platform.OS === 'ios' ? folderModule().bookmarkFolder(uri) : uri;
   const previous = heldBackupFolder();
-  settings.setSetting(SETTING_FOLDER, reference);
-  settings.setSetting(SETTING_FOLDER_NAME, name);
+  if (!writeSettingsNow({ [SETTING_FOLDER]: reference, [SETTING_FOLDER_NAME]: name })) return false;
   settings.deleteSetting(SETTING_FOLDER_OFF);
   if (previous && previous !== reference) releaseFolderGrant(previous);
+  return true;
 }
 
 /**
@@ -132,9 +133,14 @@ export function forgetBackupFolder(): void {
  * to the shared one either. The zips already written stay, as they are the
  * athlete's. Picking a folder turns the copy on again.
  */
-export function stopBackupFolder(): void {
-  forgetBackupFolder();
-  settings.setSetting(SETTING_FOLDER_OFF, '1');
+export function stopBackupFolder(): boolean {
+  // Refused, the held folder stays: without the mark, runs would go to the shared one.
+  if (!writeSettingNow(SETTING_FOLDER_OFF, '1')) return false;
+  const folder = heldBackupFolder();
+  settings.deleteSetting(SETTING_FOLDER);
+  settings.deleteSetting(SETTING_FOLDER_NAME);
+  if (folder) releaseFolderGrant(folder);
+  return true;
 }
 
 /**
@@ -187,7 +193,7 @@ async function throughBookmark<T extends BookmarkedResult>(
   if (!bookmark) throw new Error('No backup folder chosen');
   const result = await call(bookmark);
   if (result.bookmark && result.bookmark !== bookmark) {
-    settings.setSetting(SETTING_FOLDER, result.bookmark);
+    writeSettingNow(SETTING_FOLDER, result.bookmark);
   }
   return result;
 }

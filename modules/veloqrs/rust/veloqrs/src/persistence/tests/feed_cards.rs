@@ -82,7 +82,6 @@ fn test_feed_cards_carry_every_card_field_from_the_stored_body() {
             avg_hr: Some(143.6),
             avg_power: Some(211.7),
             training_load: Some(96.2),
-            metrics_source: None,
             calories: Some(1234.0),
             has_weather: true,
             average_weather_temp: Some(17.5),
@@ -106,6 +105,8 @@ fn test_feed_cards_carry_every_card_field_from_the_stored_body() {
             effort: None,
             feel: None,
             device_name: None,
+            figures_origin: Some(crate::persistence::library_sources::FfiSourceKind::Intervals),
+            computed_here: false,
         }
     );
 
@@ -304,8 +305,15 @@ fn test_feed_card_stub_takes_its_garmin_id_from_the_linked_holder() {
             ("i702", NOW - DAY, &body("i702")),
         ],
     );
-    crate::persistence::ride_sources::record(&engine.db, "i701", "garmin", "", "4242", 1)
-        .expect("link");
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        "i701",
+        crate::persistence::SourceKind::Garmin,
+        "",
+        "4242",
+        1,
+    )
+    .expect("link");
 
     let cards = pooled::feed_card_page_with_key(&engine.db, &query("", 0, None), true)
         .expect("page")

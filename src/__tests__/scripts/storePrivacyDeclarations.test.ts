@@ -346,6 +346,22 @@ describe('the record in the tree', () => {
     ).toEqual([]);
   });
 
+  it('declares the Apple Health data on the App Store as used for the app, not linked, not tracked', () => {
+    const healthAndFitness = loadPrivacyRecord().appStore.dataTypes.filter(
+      (dataType) => dataType.category === 'Health and Fitness'
+    );
+    expect(healthAndFitness.map((dataType) => dataType.type).sort()).toEqual(['Fitness', 'Health']);
+    for (const dataType of healthAndFitness) {
+      expect(dataType).toEqual(
+        expect.objectContaining({
+          purposes: ['App Functionality'],
+          linked: false,
+          tracking: false,
+        })
+      );
+    }
+  });
+
   vaultIt('declares the Android Drive backup on Play as going to the athlete only', () => {
     const record = loadPrivacyRecord();
     const drive = (entries: StorePrivacyRecord['play']['notCollected']) =>
@@ -356,12 +372,17 @@ describe('the record in the tree', () => {
     expect(drive(record.appStore.notCollected)).toEqual([]);
   });
 
-  vaultIt('says in both halves that the iOS build writes no backup to iCloud Drive', () => {
-    const record = loadPrivacyRecord();
-    const icloud = (entries: StorePrivacyRecord['play']['notCollected']) =>
-      entries.filter((entry) => entry.what === 'iCloud Drive backups');
-    const noWrite = expect.objectContaining({ note: expect.stringMatching(/writes none/) });
-    expect(icloud(record.appStore.notCollected)).toEqual([noWrite]);
-    expect(icloud(record.play.notCollected)).toEqual([noWrite]);
-  });
+  vaultIt(
+    'says in both halves that the iOS build writes only names, sections and settings to iCloud Drive',
+    () => {
+      const record = loadPrivacyRecord();
+      const icloud = (entries: StorePrivacyRecord['play']['notCollected']) =>
+        entries.filter((entry) => entry.what === 'iCloud Drive backups');
+      const metadataOnly = expect.objectContaining({
+        note: expect.stringMatching(/writes names, sections and settings only/),
+      });
+      expect(icloud(record.appStore.notCollected)).toEqual([metadataOnly]);
+      expect(icloud(record.play.notCollected)).toEqual([metadataOnly]);
+    }
+  );
 });

@@ -968,10 +968,24 @@ fn the_library_holds_a_garmin_ride_complete_when_it_is_stored_or_served_in_full(
             )
             .unwrap();
     };
-    crate::persistence::ride_sources::record(&engine.db, "src-garmin-101", "garmin", "", "101", 1)
-        .unwrap();
-    crate::persistence::ride_sources::record(&engine.db, "src-file-ab12", "garmin", "", "505", 1)
-        .unwrap();
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        "src-garmin-101",
+        crate::persistence::SourceKind::Garmin,
+        "",
+        "101",
+        1,
+    )
+    .unwrap();
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        "src-file-ab12",
+        crate::persistence::SourceKind::Garmin,
+        "",
+        "505",
+        1,
+    )
+    .unwrap();
     insert("src-garmin-101", body(json!({"id": "src-garmin-101"})));
     insert("src-file-ab12", body(json!({"id": "src-file-ab12"})));
     insert(
@@ -1144,8 +1158,8 @@ fn a_pull_asks_for_nothing_without_a_key_and_wakes_a_paused_pass() {
     crate::net::garmin_key::GARMIN_KEY.clear();
     set_state(PullState::Idle);
 
-    assert!(!start(install));
-    assert!(!pull_now(install));
+    assert_eq!(start(install), Err(Refused::NoKey));
+    assert_eq!(pull_now(install), Err(Refused::NoKey));
     assert!(!pull_for_webhook(install, "i404"));
     assert_eq!(state(), PullState::Idle);
 
@@ -1153,7 +1167,7 @@ fn a_pull_asks_for_nothing_without_a_key_and_wakes_a_paused_pass() {
     set_state(PullState::Paused {
         until: Utc::now() + Duration::minutes(5),
     });
-    assert!(pull_now(install));
+    assert_eq!(pull_now(install), Ok(()));
     assert!(RESUME_NOW.load(Ordering::SeqCst));
 
     CANCEL.store(false, Ordering::SeqCst);
@@ -1210,7 +1224,7 @@ fn a_pass_that_panics_frees_the_lane_and_stops_reading_as_running() {
 
     let held = Active::take().expect("the lane is free");
     assert!(is_active());
-    assert!(Active::take().is_none(), "a second pass is refused");
+    assert!(Active::take().is_err(), "a second pass is refused");
     drop(held);
     assert!(!is_active());
 
@@ -1512,8 +1526,9 @@ fn a_pass_keeps_its_checkpoints_and_stamps_its_end_in_the_garmin_row() {
 #[test]
 fn the_pull_does_not_start_while_an_import_holds_the_writer_claim() {
     let _serial = crate::test_globals::serial_global_state();
-    let import = crate::net::writer::claim(crate::net::writer::Holder::Import).expect("free");
-    assert!(Active::take().is_none());
+    let import =
+        crate::net::writer::claim(crate::net::writer::FfiWriterHolder::Import).expect("free");
+    assert!(Active::take().is_err());
     assert!(!is_active());
     drop(import);
     let active = Active::take().expect("free once the import ends");

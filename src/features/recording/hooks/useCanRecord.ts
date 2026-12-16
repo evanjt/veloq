@@ -32,7 +32,7 @@ export function useCanRecord(): CanRecordResult {
   // ride has nowhere to go. Every one-tap surface reaches the recording screen
   // directly, so this is the case that matters.
   const source = sourceFor({ authMethod });
-  if (source == null || !source.can.records) {
+  if (source == null) {
     return { canRecord: false, reason: 'not_signed_in' };
   }
 

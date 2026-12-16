@@ -494,6 +494,21 @@ fn each_span_names_the_newest_ride_with_a_finite_stored_decoupling() {
     assert_eq!(source.name, "steady session");
     assert_eq!(source.start_date_local, "2026-08-20T07:00:00");
     assert_eq!(source.decoupling, 4.2);
+    assert!(!source.computed_here);
+}
+
+#[test]
+fn the_decoupling_ride_veloq_scored_says_so() {
+    use crate::persistence::Origin;
+    use crate::persistence::ride_parts::{Part, stamp};
+    let engine = PersistentEngine::in_memory().unwrap();
+    store_session(&engine, &ride("src-file-a", SEP_01_0700, 40, 4.2.into()));
+    stamp(&engine.db, "src-file-a", Part::Figures, Origin::Veloq, 10).unwrap();
+
+    let read = fitness_screen_data(engine.cold_connection(), TODAY, &[30], &windows()).unwrap();
+
+    let source = read.decoupling_sources[0].source.as_ref().unwrap();
+    assert!(source.computed_here);
 }
 
 #[test]
@@ -930,4 +945,31 @@ fn the_fitness_screen_read_carries_the_stored_block_layout() {
             .shown
     );
     assert_eq!(read.blocks.len(), before.len());
+}
+
+/// Expected behaviour: the read counts the rides of the longest span by who
+/// scored them, and a ride older than that span or scored by nobody is not
+/// counted.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_read_counts_the_rides_each_side_scored() {
+    use crate::persistence::Origin;
+    use crate::persistence::ride_parts::{Part, stamp};
+    let engine = PersistentEngine::in_memory().unwrap();
+    for (id, date, origin) in [
+        ("local-a", RECENT, Some(Origin::Veloq)),
+        ("src-file-b", RECENT, Some(Origin::Veloq)),
+        ("i3", RECENT, Some(Origin::INTERVALS)),
+        ("i4", RECENT, None),
+        ("local-old", LONG_AGO, Some(Origin::Veloq)),
+    ] {
+        ride_with_ftp(&engine, id, date, "Ride", None);
+        if let Some(origin) = origin {
+            stamp(&engine.db, id, Part::Figures, origin, 10).unwrap();
+        }
+    }
+
+    let read = fitness_screen_data(engine.cold_connection(), TODAY, &SPANS, &windows()).unwrap();
+
+    assert_eq!((read.veloq_scored_rides, read.served_rides), (2, 1));
 }

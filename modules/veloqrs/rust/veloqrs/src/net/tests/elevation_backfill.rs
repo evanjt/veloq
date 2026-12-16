@@ -37,11 +37,7 @@ fn a_splice_from_the_library_before_a_restore_writes_nothing() {
 
     let (spliced, moved, _) = splice_batch(
         started_against,
-        &[(
-            "a1".to_string(),
-            vec![100.0, 101.0],
-            ElevationSeries::Corrected,
-        )],
+        &[("a1".to_string(), vec![100.0, 101.0])],
         &[],
         &Default::default(),
     );
@@ -68,7 +64,6 @@ fn a_same_length_splice_announces_the_track() {
         &[(
             "a0".to_string(),
             vec![100.0, 101.0, 102.0, 103.0, 104.0, 105.0, 106.0, 107.0],
-            ElevationSeries::Corrected,
         )],
         &[],
         &Default::default(),
@@ -100,7 +95,6 @@ fn a_same_length_wide_answer_announces_the_track() {
             .map(|i| [46.2 + f64::from(i) * 0.001, 7.35])
             .collect(),
         altitude: (0..8).map(|i| 100.0 + f64::from(i)).collect(),
-        series: ElevationSeries::Corrected,
         streams: Vec::new(),
         clock: TrackClock::Absent,
     };
@@ -128,11 +122,7 @@ fn a_splice_into_the_library_it_started_against_still_runs() {
 
     let (spliced, moved, _) = splice_batch(
         engine_install(),
-        &[(
-            "a0".to_string(),
-            vec![100.0, 101.0],
-            ElevationSeries::Corrected,
-        )],
+        &[("a0".to_string(), vec![100.0, 101.0])],
         &[],
         &Default::default(),
     );
@@ -459,7 +449,7 @@ fn a_gap_in_altitude_costs_only_its_own_sample() {
         altitude: vec![500.0, f64::NAN, 520.0],
         ..ParsedStreams::default()
     };
-    let Fetched::Elevated(points, _, _) = reduce(parsed) else {
+    let Fetched::Elevated(points, _) = reduce(parsed) else {
         panic!("a finite sample makes the track elevated");
     };
     assert_eq!(points.len(), 3);

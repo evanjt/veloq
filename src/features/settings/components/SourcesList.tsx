@@ -4,326 +4,360 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
+  FfiProviderAction,
+  FfiProviderState_Tags,
+  FfiPullTrigger,
   FfiSourceKind,
-  FfiSourceRun_Tags,
   FfiSourceScheme,
   settings,
-  type FfiLibrarySourceEntry,
+  type FfiAccountScreenData,
 } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import type { LibrarySourceKind } from '@/shared/app/storedSession';
+import { sourceKindKey } from '@/shared/app/source/sourceKindKey';
 import { setLoginEntrySection } from '@/shared/app/loginEntrySection';
 import { navigateTo } from '@/shared/app/navigation';
+import { openAddSource } from '@/shared/app/openAddSource';
+import { useAccountScreen } from '../hooks/useAccountScreen';
 import { openGarminConnector } from '../lib/openGarminConnector';
+import { providerStateText } from '../lib/providerState';
+import { confirmRemoveSource } from '../lib/sourceRemoval';
+import { askThenRequestHealth } from '../lib/autobackup/healthNotice';
+import { pullSources } from '@/shared/native/pullSources';
 import { useOAuthLogin } from '@/features/auth';
+import { parseScopes } from '@/features/auth/light';
+import { useUploadPermissionStore } from '@/features/recording/light';
 import {
   APPLE_HEALTH_AVAILABLE,
-  HEALTH_CONNECT_AVAILABLE,
   connectAppleHealth,
   disableAppleWellness,
   enableAppleWellness,
-  healthConnectInstalled,
   isAppleWellnessOn,
-  pullHealthConnect,
+  readAppleHealthIfEnabled,
   requestHealthConnectAccess,
 } from '@/features/health';
-import { formatClockOrDate, formatDateTime } from '@/shared/format/format';
+import { formatDateTime } from '@/shared/format/format';
 import { syncErrorLine } from '@/shared/format/syncErrorReason';
-import { Button, InlineNotice } from '@/shared/ui';
-import { confirmAction } from '@/shared/ui/dialog';
-import { RowDivider } from '@/shared/ui/RowGroup';
+import { Button, InlineNotice, NavRow, SectionTitle, type IconName } from '@/shared/ui';
+import { RowGroup } from '@/shared/ui/RowGroup';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { SettingsCard } from './SettingsCard';
+import { settingsStyles } from './settingsStyles';
 
-export const KIND_IDS: Record<FfiSourceKind, LibrarySourceKind> = {
-  [FfiSourceKind.Intervals]: 'intervals',
-  [FfiSourceKind.Garmin]: 'garmin',
-  [FfiSourceKind.Files]: 'files',
-  [FfiSourceKind.Phone]: 'phone',
-  [FfiSourceKind.HealthConnect]: 'healthConnect',
-  [FfiSourceKind.AppleHealth]: 'appleHealth',
-};
+/** A row's second line: the provider's state, then when it last answered. */
+function rowLine(t: TFunction, state: string, lastReadAt: number | undefined): string {
+  if (lastReadAt == null) return state;
+  return t('sources.stateLastAnswered', { state, when: formatDateTime(lastReadAt * 1000) });
+}
 
-// Health Connect is offered only while the build offers it: without its read permissions Android
-// refuses the request, so the source cannot be connected. Apple Health is offered only while the
-// build holds it in its availability constant.
-function addableKinds(): FfiSourceKind[] {
-  return [
-    FfiSourceKind.Intervals,
-    FfiSourceKind.Garmin,
-    FfiSourceKind.Files,
-    ...(HEALTH_CONNECT_AVAILABLE ? [FfiSourceKind.HealthConnect] : []),
-    ...(APPLE_HEALTH_AVAILABLE ? [FfiSourceKind.AppleHealth] : []),
+const SCHEME_KEY = {
+  [FfiSourceScheme.Oauth]: 'sources.scheme.oauth',
+  [FfiSourceScheme.ApiKey]: 'sources.scheme.apiKey',
+  [FfiSourceScheme.PersonalKey]: 'sources.scheme.personalKey',
+} as const satisfies Record<FfiSourceScheme, string>;
+
+const KIND_ICON = {
+  [FfiSourceKind.Intervals]: 'chart-timeline-variant',
+  [FfiSourceKind.Garmin]: 'watch',
+  [FfiSourceKind.Files]: 'file-import-outline',
+  [FfiSourceKind.Phone]: 'cellphone',
+  [FfiSourceKind.HealthConnect]: 'heart-pulse',
+  [FfiSourceKind.AppleHealth]: 'heart-pulse',
+} as const satisfies Record<FfiSourceKind, IconName>;
+
+/** Garmin's screen is its connector; every other provider has a screen of its own. */
+function openProvider(kind: FfiSourceKind): void {
+  if (kind === FfiSourceKind.Garmin) openGarminConnector();
+  else navigateTo({ pathname: '/source/[kind]', params: { kind: sourceKindKey(kind) } });
+}
+
+const EMPTY: FfiAccountScreenData = { providers: [], removed: [], addable: [] };
+
+/** A failure of a source action, shown above the rows that started it. */
+function SourceError({ error }: { error: string | null }) {
+  return error ? (
+    <InlineNotice testID="sources-error" tone="error" icon="alert-circle-outline" title={error} />
+  ) : null;
+}
+
+/**
+ * The library's providers, one row per kind: the ones it reads and the ones it
+ * had, then the row that opens the add-a-source sheet while something can be
+ * added. A row opens the provider's screen. `only` narrows the list to one kind.
+ */
+export function SourcesList({ only }: { only?: FfiSourceKind | undefined }) {
+  const { t } = useTranslation();
+  const { data } = useAccountScreen();
+  const wanted = ({ kind }: { kind: FfiSourceKind }) => only === undefined || kind === only;
+  const { providers, removed, addable } = data ?? EMPTY;
+  const canAdd = addable.some(wanted);
+  // A removed Garmin's screen is its connector, so it is connected again through the sheet.
+  const openRemoved = (kind: FfiSourceKind) => {
+    if (kind === FfiSourceKind.Garmin && addable.some((held) => held.kind === kind))
+      openAddSource();
+    else openProvider(kind);
+  };
+  const rows = [
+    ...providers
+      .filter(wanted)
+      .map((provider) => (
+        <NavRow
+          key={provider.kind}
+          icon={KIND_ICON[provider.kind]}
+          title={t(provider.labelKey as never)}
+          subtitle={rowLine(t, providerStateText(t, provider), provider.lastReadAt)}
+          onPress={() => openProvider(provider.kind)}
+          testID={`source-row-${sourceKindKey(provider.kind)}`}
+        />
+      )),
+    ...removed
+      .filter(wanted)
+      .map((provider) => (
+        <NavRow
+          key={provider.kind}
+          icon={KIND_ICON[provider.kind]}
+          title={t(provider.labelKey as never)}
+          subtitle={rowLine(t, t('sources.removed'), provider.lastReadAt)}
+          onPress={() => openRemoved(provider.kind)}
+          testID={`source-row-${sourceKindKey(provider.kind)}`}
+        />
+      )),
+    ...(canAdd
+      ? [
+          <NavRow
+            key="add"
+            icon="plus"
+            title={t('feed.emptyLibrary.addSource')}
+            onPress={openAddSource}
+            testID="sources-add"
+          />,
+        ]
+      : []),
   ];
-}
 
-export function kindName(t: TFunction, kind: FfiSourceKind): string {
-  switch (kind) {
-    case FfiSourceKind.Intervals:
-      return t('sources.kind.intervals');
-    case FfiSourceKind.Garmin:
-      return t('sources.kind.garmin');
-    case FfiSourceKind.Files:
-      return t('sources.kind.files');
-    case FfiSourceKind.HealthConnect:
-      return t('sources.kind.healthConnect');
-    case FfiSourceKind.AppleHealth:
-      return t('sources.kind.appleHealth');
-    default:
-      return t('sources.kind.phone');
-  }
-}
-
-/**
- * The state a row shows: removed, or the run the engine reports for a connected
- * source. A source that is only idle reads as connected.
- */
-function sourceState(t: TFunction, source: FfiLibrarySourceEntry): string {
-  if (!source.enabled) return t('sources.removed');
-  switch (source.run.tag) {
-    case FfiSourceRun_Tags.Running:
-      return t('sources.syncing');
-    case FfiSourceRun_Tags.Paused:
-      return t('sources.pausedUntil', {
-        time: formatClockOrDate(source.run.inner.resumesAtMs),
-      });
-    default:
-      return t('sources.connected');
-  }
-}
-
-function readSources(): FfiLibrarySourceEntry[] {
-  try {
-    return settings.getLibrarySources() ?? [];
-  } catch {
-    return [];
-  }
+  return (
+    <View testID="sources-screen">
+      {rows.length > 0 ? (
+        <>
+          <SectionTitle level="group" style={settingsStyles.groupLabel}>
+            {t('sources.title')}
+          </SectionTitle>
+          <SettingsCard>
+            <RowGroup>{rows}</RowGroup>
+          </SettingsCard>
+        </>
+      ) : null}
+    </View>
+  );
 }
 
 /**
- * Every source the library has had, with its state, how it signs in, when it last
- * answered and what it last failed with, and the moves each one allows: add,
- * switch how intervals.icu signs in, remove. Removing asks once and keeps every row
- * the source brought, and the session lives on whatever the library still holds.
+ * One provider of the library: its state, how it signs in, when it last answered,
+ * what it last failed with, and the moves it allows. Removing asks once, says how
+ * its rides are held and keeps every one, and the session lives on whatever the library
+ * still holds. Garmin's sign-in is the key field of its connector, so only the
+ * removal of a source waiting for a key is offered here.
  */
-export function SourcesList() {
+export function SourceDetail({ kind }: { kind: FfiSourceKind }) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
   const removeSource = useAuthStore((s) => s.removeSource);
   const exitFilesMode = useAuthStore((s) => s.exitFilesMode);
-  const [sources, setSources] = useState(readSources);
+  const { data, reload } = useAccountScreen();
   const [error, setError] = useState<string | null>(null);
   const { handleOAuthLogin, isLoading } = useOAuthLogin({ setError });
   const muted = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   const [wellnessOn, setWellnessOn] = useState(false);
   useEffect(() => {
-    if (Platform.OS !== 'ios') return;
+    if (Platform.OS !== 'ios' || kind !== FfiSourceKind.AppleHealth) return;
     // empty-on-error: a switch that cannot be read shows off.
     isAppleWellnessOn().then(setWellnessOn, () => undefined);
-  }, []);
+  }, [kind]);
 
-  // Health Connect is offered to add only on a phone that has it. Until the read answers yes, the
-  // row stays out; a connected row is listed whatever the answer.
-  const [healthConnectOnPhone, setHealthConnectOnPhone] = useState(false);
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    // empty-on-error: a phone whose status cannot be read is offered no Health Connect row.
-    healthConnectInstalled().then(setHealthConnectOnPhone, () => undefined);
-  }, []);
+  const toggleWellness = useCallback(
+    (next: boolean) => {
+      const done = next
+        ? askThenRequestHealth(t, FfiSourceKind.AppleHealth, enableAppleWellness)
+        : disableAppleWellness().then(() => true);
+      done
+        .then((ok) => {
+          if (!ok) return;
+          setWellnessOn(next);
+          if (next) void readAppleHealthIfEnabled();
+        })
+        .catch((e: unknown) => setError(String(e)));
+    },
+    [t]
+  );
 
-  const toggleWellness = useCallback((next: boolean) => {
-    const done = next ? enableAppleWellness() : disableAppleWellness().then(() => true);
-    done
-      .then((ok) => {
-        if (ok) setWellnessOn(next);
-      })
-      .catch((e: unknown) => setError(String(e)));
-  }, []);
-
-  const reload = useCallback(() => setSources(readSources()), []);
-
-  const addSource = useCallback(
-    (kind: FfiSourceKind) => {
-      if (kind === FfiSourceKind.Intervals) void handleOAuthLogin();
-      else if (kind === FfiSourceKind.Garmin) openGarminConnector();
-      else if (kind === FfiSourceKind.HealthConnect) {
-        requestHealthConnectAccess()
-          .then((granted) => {
+  const allowAccess = useCallback(() => {
+    const done =
+      kind === FfiSourceKind.HealthConnect
+        ? askThenRequestHealth(t, kind, requestHealthConnectAccess).then((granted) => {
             if (!granted) return;
             settings.addLibrarySource(FfiSourceKind.HealthConnect, null, null);
-            reload();
-            void pullHealthConnect();
+            pullSources(FfiPullTrigger.Connected, { askForRoutes: true });
           })
-          .catch((e: unknown) => setError(String(e)));
-      } else if (kind === FfiSourceKind.AppleHealth) {
-        connectAppleHealth()
-          .then((added) => {
-            if (added) reload();
-          })
-          .catch((e: unknown) => setError(String(e)));
-      } else navigateTo('/import-collection');
-    },
-    [handleOAuthLogin, reload]
-  );
+        : askThenRequestHealth(t, kind, connectAppleHealth).then(() => {
+            pullSources(FfiPullTrigger.Connected);
+          });
+    done.catch((e: unknown) => setError(String(e))).finally(reload);
+  }, [kind, reload, t]);
 
-  const askRemove = useCallback(
-    (kind: FfiSourceKind) => {
-      const name = kindName(t, kind);
-      confirmAction({
-        title: t('sources.removeTitle', { name }),
-        message: t('sources.removeMessage'),
-        confirmLabel: t('sources.remove'),
-        cancelLabel: t('common.cancel'),
-        destructive: true,
-        onConfirm: () => {
-          removeSource(KIND_IDS[kind])
-            .catch((e: unknown) => setError(String(e)))
-            .finally(reload);
-        },
-      });
-    },
-    [removeSource, reload, t]
-  );
-
-  const useApiKey = useCallback(() => {
+  const switchToApiKey = useCallback(() => {
     setLoginEntrySection('apiKey');
     void exitFilesMode();
   }, [exitFilesMode]);
 
-  const connected = sources.filter((s) => s.enabled);
-  const missing = addableKinds().filter(
-    (kind) =>
-      !connected.some((s) => s.kind === kind) &&
-      (kind !== FfiSourceKind.HealthConnect ||
-        (Platform.OS === 'android' && healthConnectOnPhone)) &&
-      (kind !== FfiSourceKind.AppleHealth || Platform.OS === 'ios')
-  );
+  const provider = data?.providers.find((held) => held.kind === kind);
+  const shown = provider ?? data?.removed.find((held) => held.kind === kind);
+  if (!shown) return <SourceError error={error} />;
+
+  const id = sourceKindKey(kind);
+  const garmin = kind === FfiSourceKind.Garmin;
+  const keyNeeded = provider?.state.tag === FfiProviderState_Tags.KeyNeeded;
+  const allows = (action: FfiProviderAction) =>
+    provider?.actions.includes(action) === true && (!garmin || keyNeeded);
+
+  const askRemove = () => {
+    confirmRemoveSource(t, kind, () => {
+      removeSource(kind)
+        .catch((e: unknown) => setError(String(e)))
+        .finally(reload);
+    });
+  };
+
+  const signIn = () => {
+    if (shown.scheme === FfiSourceScheme.ApiKey) switchToApiKey();
+    else void handleOAuthLogin();
+  };
 
   return (
-    <View testID="sources-screen">
-      {error ? (
-        <InlineNotice
-          testID="sources-error"
-          tone="error"
-          icon="alert-circle-outline"
-          title={error}
-        />
-      ) : null}
-      {sources.length > 0 ? (
-        <SettingsCard>
-          {sources.map((source, index) => {
-            const id = KIND_IDS[source.kind];
-            const scheme =
-              source.scheme === FfiSourceScheme.Oauth
-                ? t('sources.scheme.oauth')
-                : source.scheme === FfiSourceScheme.ApiKey
-                  ? t('sources.scheme.apiKey')
-                  : source.scheme === FfiSourceScheme.PersonalKey
-                    ? t('sources.scheme.personalKey')
-                    : null;
-            return (
-              <View key={id}>
-                {index > 0 ? <RowDivider /> : null}
-                <View style={styles.row} testID={`source-row-${id}`}>
-                  <Text
-                    style={[
-                      styles.title,
-                      { color: isDark ? darkColors.textPrimary : colors.textPrimary },
-                    ]}
-                  >
-                    {kindName(t, source.kind)}
-                  </Text>
-                  <Text style={[styles.detail, { color: muted }]} testID={`source-state-${id}`}>
-                    {sourceState(t, source)}
-                  </Text>
-                  {scheme ? (
-                    <Text style={[styles.detail, { color: muted }]} testID={`source-scheme-${id}`}>
-                      {scheme}
-                    </Text>
-                  ) : null}
-                  {source.lastSuccessAt != null ? (
-                    <Text style={[styles.detail, { color: muted }]} testID={`source-success-${id}`}>
-                      {t('sources.lastSuccess', {
-                        when: formatDateTime(source.lastSuccessAt * 1000),
-                      })}
-                    </Text>
-                  ) : null}
-                  {source.enabled && source.lastErrorReason ? (
-                    <Text style={[styles.detail, { color: muted }]} testID={`source-error-${id}`}>
-                      {syncErrorLine(t, source.kind, source.lastErrorReason)}
-                    </Text>
-                  ) : null}
-                  {source.enabled &&
-                  source.kind === FfiSourceKind.AppleHealth &&
-                  APPLE_HEALTH_AVAILABLE ? (
-                    <SwitchRow
-                      title={t('sources.wellnessTitle')}
-                      description={t('sources.wellnessDescription')}
-                      value={wellnessOn}
-                      onValueChange={toggleWellness}
-                      inset="none"
-                      testID="source-wellness-appleHealth"
-                    />
-                  ) : null}
-                  {source.enabled ? (
-                    <View style={styles.actions}>
-                      {source.kind === FfiSourceKind.Intervals ? (
-                        source.scheme === FfiSourceScheme.ApiKey ? (
-                          <Button
-                            label={t('sources.useOAuth')}
-                            variant="secondary"
-                            size="sm"
-                            disabled={isLoading}
-                            onPress={() => void handleOAuthLogin()}
-                            testID="source-use-oauth-intervals"
-                          />
-                        ) : (
-                          <Button
-                            label={t('sources.useApiKey')}
-                            variant="secondary"
-                            size="sm"
-                            onPress={useApiKey}
-                            testID="source-use-key-intervals"
-                          />
-                        )
-                      ) : null}
-                      <Button
-                        label={t('sources.remove')}
-                        variant="destructive"
-                        size="sm"
-                        onPress={() => askRemove(source.kind)}
-                        testID={`source-remove-${id}`}
-                      />
-                    </View>
-                  ) : null}
-                </View>
-              </View>
-            );
-          })}
-        </SettingsCard>
-      ) : null}
-      {missing.length > 0 ? (
-        <SettingsCard>
-          {missing.map((kind, index) => (
-            <View key={kind}>
-              {index > 0 ? <RowDivider /> : null}
-              <View style={styles.row}>
+    <View testID={`source-detail-${id}`}>
+      <SourceError error={error} />
+      <SettingsCard>
+        <View style={styles.row}>
+          <Text
+            style={[styles.title, { color: isDark ? darkColors.textPrimary : colors.textPrimary }]}
+          >
+            {t(shown.labelKey as never)}
+          </Text>
+          <Text style={[styles.detail, { color: muted }]} testID={`source-state-${id}`}>
+            {provider ? providerStateText(t, provider) : t('sources.removed')}
+          </Text>
+          {shown.scheme != null ? (
+            <Text style={[styles.detail, { color: muted }]} testID={`source-scheme-${id}`}>
+              {t(SCHEME_KEY[shown.scheme])}
+            </Text>
+          ) : null}
+          {provider &&
+          kind === FfiSourceKind.Intervals &&
+          shown.scheme === FfiSourceScheme.Oauth ? (
+            <GrantedScopes />
+          ) : null}
+          {shown.lastReadAt != null ? (
+            <Text style={[styles.detail, { color: muted }]} testID={`source-success-${id}`}>
+              {t('sources.lastSuccess', { when: formatDateTime(shown.lastReadAt * 1000) })}
+            </Text>
+          ) : null}
+          {provider?.lastErrorReason ? (
+            <Text style={[styles.detail, { color: muted }]} testID={`source-error-${id}`}>
+              {syncErrorLine(t, kind, provider.lastErrorReason)}
+            </Text>
+          ) : null}
+          {provider && kind === FfiSourceKind.AppleHealth && APPLE_HEALTH_AVAILABLE ? (
+            <SwitchRow
+              title={t('sources.wellnessTitle')}
+              description={t('sources.wellnessDescription')}
+              value={wellnessOn}
+              onValueChange={toggleWellness}
+              inset="none"
+              testID="source-wellness-appleHealth"
+            />
+          ) : null}
+          {provider ? (
+            <View style={styles.actions}>
+              {garmin || !allows(FfiProviderAction.Reconnect) ? null : keyNeeded ? (
                 <Button
-                  label={t('sources.add', { name: kindName(t, kind) })}
+                  label={t('sources.signIn')}
                   variant="secondary"
                   size="sm"
-                  onPress={() => addSource(kind)}
-                  testID={`source-add-${KIND_IDS[kind]}`}
+                  disabled={isLoading}
+                  onPress={signIn}
+                  testID={`source-sign-in-${id}`}
                 />
-              </View>
+              ) : (
+                <Button
+                  label={t('sources.allowAccess')}
+                  variant="primary"
+                  size="sm"
+                  onPress={allowAccess}
+                  testID={`source-allow-${id}`}
+                />
+              )}
+              {allows(FfiProviderAction.UseOauth) ? (
+                <Button
+                  label={t('sources.useOAuth')}
+                  variant="secondary"
+                  size="sm"
+                  disabled={isLoading}
+                  onPress={() => void handleOAuthLogin()}
+                  testID="source-use-oauth-intervals"
+                />
+              ) : null}
+              {allows(FfiProviderAction.UseApiKey) ? (
+                <Button
+                  label={t('sources.useApiKey')}
+                  variant="secondary"
+                  size="sm"
+                  onPress={switchToApiKey}
+                  testID="source-use-key-intervals"
+                />
+              ) : null}
+              {allows(FfiProviderAction.Remove) ? (
+                <Button
+                  label={t('sources.remove')}
+                  variant="destructive"
+                  size="sm"
+                  onPress={askRemove}
+                  testID={`source-remove-${id}`}
+                />
+              ) : null}
             </View>
-          ))}
-        </SettingsCard>
-      ) : null}
+          ) : null}
+        </View>
+      </SettingsCard>
+    </View>
+  );
+}
+
+/** What the OAuth grant allows, one line per category with its level. */
+function GrantedScopes() {
+  const { isDark } = useTheme();
+  const { t } = useTranslation();
+  const grantedScopes = useUploadPermissionStore((s) => s.grantedScopes);
+  if (!grantedScopes) return null;
+  const color = isDark ? darkColors.textSecondary : colors.textSecondary;
+  const categoryNames: Record<string, string> = {
+    ACTIVITY: t('settings.activities', 'Activities'),
+    WELLNESS: t('navigation.wellness', 'Wellness'),
+    CALENDAR: t('navigation.training', 'Calendar'),
+    SETTINGS: t('settings.title', 'Settings'),
+    CHATS: t('settings.scopeChats', 'Chats'),
+    LIBRARY: t('settings.scopeLibrary', 'Library'),
+  };
+  return (
+    <View testID="source-scopes-intervals" style={styles.scopes}>
+      <Text style={[styles.detail, { color }]}>{t('settings.permissions', 'Permissions')}</Text>
+      {[...parseScopes(grantedScopes)].map(([cat, level]) => (
+        <Text key={cat} style={[styles.detail, { color }]}>
+          {categoryNames[cat] ?? cat.charAt(0) + cat.slice(1).toLowerCase()}:{' '}
+          {level === 'WRITE' ? t('settings.scopeWrite', 'Write') : t('settings.scopeRead', 'Read')}
+        </Text>
+      ))}
     </View>
   );
 }
@@ -332,5 +366,6 @@ const styles = StyleSheet.create({
   row: { padding: spacing.md, gap: spacing.xs },
   title: { ...typography.body },
   detail: { ...typography.bodyCompact },
+  scopes: { gap: spacing.xxs },
   actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
 });

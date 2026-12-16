@@ -255,9 +255,9 @@ impl RemoteManager {
         crate::remote::protocol::set_device_name(&name);
     }
 
-    /// How many linked browsers are connected now, for the connected badge.
-    fn connected_count(&self) -> u32 {
-        crate::remote::service::connected_count()
+    /// Who is connected now, name and kind, for the connected banner.
+    fn connected_clients(&self) -> Vec<crate::remote::service::ConnectedClient> {
+        crate::remote::service::connected_clients()
     }
 
     /// Whether a linked device's import or export is under way, kept for a
@@ -266,10 +266,10 @@ impl RemoteManager {
         crate::remote::service::transfer_under_way()
     }
 
-    /// Open a pairing from the QR code a browser shows. Returns the room the
-    /// browser waits in. Refused for a code that is malformed, expired or
+    /// Open a pairing from the QR code a client shows. Returns the room the
+    /// client waits in and its kind. Refused for a code that is malformed, expired or
     /// already used.
-    fn begin_pairing(&self, qr: String) -> Result<String, VeloqError> {
+    fn begin_pairing(&self, qr: String) -> Result<crate::remote::service::PairingRoom, VeloqError> {
         crate::remote::service::begin_pairing(&qr).map_err(|refusal| VeloqError::ParseError {
             msg: format!("pairing refused: {refusal:?}"),
         })

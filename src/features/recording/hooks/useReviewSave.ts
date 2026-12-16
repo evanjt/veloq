@@ -11,7 +11,8 @@ import { requestSyncRefresh } from '@/shared/native/syncRefresh';
 import { isDeviceLowOnSpace } from '@/shared/storage/freeSpace';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { sourceFor } from '@/shared/app/source';
+import { libraryOriginNow } from '@/shared/app/source/useLibraryOrigin';
+import { keptReason } from '@/features/recording/lib/strengthFinish';
 import { returnTo, navigateTo } from '@/shared/app/navigation';
 import { clearRecordingBackup } from '@/features/recording/lib/storage/recordingBackup';
 import {
@@ -26,7 +27,6 @@ import { chooseAction } from '@/shared/ui/dialog';
 import { shareRecordingFit } from '@/features/recording/lib/shareRecordingFit';
 import type { ShareAnchor } from '@/features/settings/light';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
-import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
 import { isOAuthConfigured } from '@/features/auth';
 import { usePermissionUpgrade } from '@/features/recording/hooks/usePermissionUpgrade';
 import { useSwitchToApiKey } from '@/features/recording/hooks/useSwitchToApiKey';
@@ -202,22 +202,15 @@ export function useReviewSave({
           isMounted: () => mountedRef.current,
           savedEntry: savedEntryRef,
           uploadPolicy: () => {
-            const autoUpload = useRecordingPreferences.getState().autoUploadEnabled;
-            // The athlete took this ride past the missing-scope warning, so the upload
-            // it would be queued for cannot succeed. It stays on the device, whatever
-            // auto-upload says, and the flag belongs to this ride alone: the store's
-            // reset when the ride is settled clears it.
-            const withoutScope = useUploadPermissionStore.getState().recordingWithoutScope;
-            // A source with nowhere to send a ride keeps it on the device, whatever
-            // auto-upload says.
-            const { authMethod, isDemoMode, athleteId } = useAuthStore.getState();
-            const source = sourceFor({ authMethod, isDemoMode, athleteId });
-            const staysOnDevice = source?.can.uploads === false;
+            // The engine says where a ride goes, with the one-ride choice to record past the
+            // missing-scope warning applied on top. The store's reset when the ride is settled
+            // clears that choice.
+            const reason = keptReason();
             return {
-              uploadable: autoUpload && !withoutScope && !staysOnDevice,
-              staysOnDevice,
-              withoutScope,
-              sourceId: source?.id ?? null,
+              uploadable: reason === null,
+              staysOnDevice: reason === 'sourceCannotUpload',
+              withoutScope: reason === 'noUploadScope',
+              garmin: libraryOriginNow().garmin,
             };
           },
           autoUploadAsked: () => useRecordingPreferences.getState().autoUploadAsked,

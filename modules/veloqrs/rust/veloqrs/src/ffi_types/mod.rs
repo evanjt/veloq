@@ -26,6 +26,7 @@ pub(crate) fn uint_from_wire(value: f64) -> u64 {
     value.floor() as u64
 }
 
+mod account_screen;
 mod activity_detail_batch;
 mod activity_pattern;
 mod aerobic_efficiency;
@@ -54,6 +55,7 @@ mod strength_training;
 mod unified_section;
 mod widget_snapshot_batch;
 
+pub use account_screen::*;
 pub use activity_detail_batch::*;
 pub use activity_pattern::*;
 pub use aerobic_efficiency::*;

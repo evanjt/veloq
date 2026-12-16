@@ -282,6 +282,13 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         edits,
         labels => |v: &FfiActivityDetailData| v.labels.len(),
         imagery_sharp,
+        figures_origin,
+        figures_computed_here,
+        zones_origin,
+        zones_computed_here,
+        series_origin,
+        series_computed_here,
+        server_figures,
     )
 }
 
@@ -337,6 +344,8 @@ fn performance(v: FfiSectionPerformanceData) -> Lowered {
         preview => |v: &FfiSectionPerformanceData| {
             usize::from(v.preview.best.is_some()) + usize::from(v.preview.latest.is_some())
         },
+        grade_adjusted,
+        grade_adjusted_withheld,
     )
 }
 
@@ -437,6 +446,8 @@ fn fitness(v: FfiFitnessScreenData) -> Lowered {
         counted_imports,
         uncounted_imports,
         figures_withheld,
+        veloq_scored_rides,
+        served_rides,
     )
 }
 

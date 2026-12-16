@@ -34,6 +34,8 @@ jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { push: (...a: unknown[]) => mockPush(...a), back: jest.fn() },
   useLocalSearchParams: () => mockParams,
+  useFocusEffect: () => {},
+  useIsFocused: () => true,
   Stack: { Screen: () => null },
 }));
 jest.mock('@/features/recording/hooks/useLiveStrengthSession', () => ({
@@ -51,6 +53,10 @@ jest.mock('@/features/recording/hooks/useLiveStrengthSession', () => ({
     },
     edit: () => ({}),
   }),
+}));
+jest.mock('@/shared/app/NetworkContext', () => ({
+  ...jest.requireActual('@/shared/app/NetworkContext'),
+  useNetwork: () => ({ isOnline: true }),
 }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('@/shared/app', () => ({
@@ -332,6 +338,10 @@ const SHEETS: Record<
   'sheets/map-override': {
     load: () => require('@/app/sheets/map-override').default,
     params: { family: 'Ride' },
+    dismiss: 'cancel',
+  },
+  'sheets/add-source': {
+    load: () => require('@/app/sheets/add-source').default,
     dismiss: 'cancel',
   },
   'sheets/explore-map-style': {

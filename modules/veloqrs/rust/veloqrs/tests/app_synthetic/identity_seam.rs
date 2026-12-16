@@ -160,6 +160,22 @@ fn dump_table(db_path: &std::path::Path, table: &str, order_by: &str) -> Vec<Str
     rows.filter_map(|r| r.ok()).collect()
 }
 
+/// How many junction rows of the `ids` sections carry a lap time.
+fn timed_junction_rows(db_path: &std::path::Path, ids: &[String]) -> usize {
+    let conn = rusqlite::Connection::open(db_path).expect("open db for count");
+    ids.iter()
+        .map(|id| {
+            conn.query_row(
+                "SELECT COUNT(*) FROM section_activities
+                 WHERE section_id = ?1 AND lap_time IS NOT NULL",
+                [id],
+                |row| row.get::<_, i64>(0),
+            )
+            .expect("count timed rows") as usize
+        })
+        .sum()
+}
+
 fn sections_dump(db_path: &std::path::Path) -> Vec<String> {
     dump_table(db_path, "sections", "id")
 }
@@ -915,10 +931,24 @@ fn durable_rows_never_collide() {
         4,
         "all four durable rows must exist before the resyncs"
     );
-    // Coverage is measured once, here, so a resync that leaves the rows alone
-    // leaves the dump alone.
+    // A 1 s-per-point stream lands once the cold detect has run, so the
+    // durable rows carry lap times for the resyncs to keep.
+    let pool_ids: Vec<String> = pool.iter().map(|a| a.id.clone()).collect();
+    let mut times: Vec<u32> = Vec::new();
+    let mut offsets: Vec<u32> = Vec::new();
+    for a in &pool {
+        offsets.push(times.len() as u32);
+        times.extend(0..a.gps_points.len() as u32);
+    }
+    engine.set_time_streams_flat(&pool_ids, &times, &offsets);
+
+    // Coverage and lap times are measured once, here, so a resync that leaves
+    // the rows alone leaves the dump alone.
     engine.backfill_section_coverage();
+    engine.backfill_section_performance_cache();
     let durable_junction0 = rows_for(&junction_dump(&db), &durable);
+    let timed0 = timed_junction_rows(&db, &durable);
+    assert!(timed0 > 0, "no durable row carries a lap time to keep");
 
     for pass in 1..=2 {
         let filler = filler_act("durable", 90 + pass);
@@ -934,6 +964,11 @@ fn durable_rows_never_collide() {
             rows_for(&junction_dump(&db), &durable),
             durable_junction0,
             "resync {pass} rewrote a durable row's junction rows"
+        );
+        assert_eq!(
+            timed_junction_rows(&db, &durable),
+            timed0,
+            "resync {pass} left a durable row's junction rows without lap times"
         );
 
         let snap = step.snapshot;

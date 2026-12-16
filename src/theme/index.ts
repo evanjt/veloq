@@ -63,7 +63,7 @@ export {
   type SatelliteMapPalette,
 } from './palette';
 export { chartHeight } from './chartConstants';
-export { spacing, controlHeight, sizes, MIN_TAP_TARGET } from './spacing';
+export { spacing, controlHeight, sizes, equipmentSizes, MIN_TAP_TARGET } from './spacing';
 export { layout, SHEET_CORNER_RADIUS } from './layout';
 export { surface, type SurfaceLevel, type SurfaceStyle } from './surface';
 export { iconSize, type IconSize } from './iconSize';

@@ -14,6 +14,8 @@ export type ChartData = {
   distance: readonly number[];
   /** The other series by name, one value per sample. */
   series: Readonly<Record<string, readonly number[]>>;
+  /** The phone's answer that an outdoor activity recorded no elevation. */
+  noElevation?: boolean;
 };
 
 export type Range = { low: number; high: number };

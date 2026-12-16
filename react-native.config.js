@@ -8,14 +8,6 @@ module.exports = {
         android: null,
       },
     },
-    // The Health Connect client is left out of Android builds while
-    // HEALTH_CONNECT_AVAILABLE (src/features/health/lib/healthConnectAvailable) is off.
-    // Its JavaScript loads only when a read or a permission request asks for it.
-    'react-native-health-connect': {
-      platforms: {
-        android: null,
-      },
-    },
     veloqrs: {
       root: path.resolve(__dirname, 'modules/veloqrs'),
       platforms: {

@@ -10,6 +10,7 @@ use std::fmt;
 
 use rusqlite::{Connection, Result as SqlResult};
 
+use crate::fit::workout::{WorkoutFitError, workout_to_fit};
 use crate::persistence::PersistentEngine;
 use crate::persistence::climb_bests::in_connection_write_txn;
 use crate::persistence::strength_live::{LiveError, StartFrom, prepared_from, settle_groups};
@@ -36,6 +37,8 @@ pub enum SavedError {
     },
     /// Starting it was refused.
     Live(LiveError),
+    /// The workout cannot be written as a FIT workout file.
+    Fit(WorkoutFitError),
     Sql(String),
 }
 
@@ -50,6 +53,7 @@ impl fmt::Display for SavedError {
                 write!(f, "no exercise {category}.{name} in the catalogue")
             }
             SavedError::Live(error) => write!(f, "{error}"),
+            SavedError::Fit(error) => write!(f, "{error}"),
             SavedError::Sql(message) => write!(f, "{message}"),
         }
     }
@@ -81,7 +85,7 @@ pub struct RemovedWorkout {
     pub set_count: u32,
 }
 
-fn clean_name(name: &str) -> Result<&str, SavedError> {
+pub(crate) fn clean_name(name: &str) -> Result<&str, SavedError> {
     let name = name.trim();
     if name.is_empty() {
         Err(SavedError::EmptyName)
@@ -106,12 +110,16 @@ fn planned_set(set: SessionSet) -> SessionSet {
     }
 }
 
+/// Whether the catalogue holds this category and name pair.
+pub(crate) fn known_exercise(category: u16, name: u16) -> bool {
+    crate::strength::catalogue::lookup(category, name).is_some()
+}
+
 /// Refuse an exercise whose catalogue name the catalogue does not hold.
 fn known_exercises(exercises: &[SessionExercise]) -> Result<(), SavedError> {
     for exercise in exercises {
         if let Some(exercise_name) = exercise.exercise_name
-            && crate::strength::catalogue::lookup(exercise.exercise_category, exercise_name)
-                .is_none()
+            && !known_exercise(exercise.exercise_category, exercise_name)
         {
             return Err(SavedError::UnknownExercise {
                 category: exercise.exercise_category,
@@ -156,6 +164,7 @@ fn drafted_workout(
         current_exercise: None,
         current_set: None,
         rest_started_at: None,
+        rest_target_secs: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
     }
@@ -226,20 +235,32 @@ impl PersistentEngine {
             let Some(found) = self.get_strength_session(source)? else {
                 return Ok(Err(SavedError::NoSuchSource(source.to_string())));
             };
-            let mut id = format!("saved-{now}");
-            let mut attempt = 1;
-            while self.get_strength_session(&id)?.is_some() {
-                attempt += 1;
-                id = format!("saved-{now}-{attempt}");
-            }
-            let mut workout = prepared_from(&found, id, now);
-            workout.kind = SessionKind::Saved;
-            workout.name = Some(name.to_string());
-            workout.current_exercise = None;
-            workout.current_set = None;
-            self.save_strength_session(&workout)?;
-            Ok(Ok(workout))
+            Ok(Ok(self.write_saved_copy(&found, name, now)?))
         })?
+    }
+
+    /// Write `source` as a new saved workout called `name`, every set planned
+    /// and none done. The caller holds the write transaction and has checked
+    /// `name` with [`clean_name`].
+    pub(crate) fn write_saved_copy(
+        &self,
+        source: &StrengthSession,
+        name: &str,
+        now: i64,
+    ) -> SqlResult<StrengthSession> {
+        let mut id = format!("saved-{now}");
+        let mut attempt = 1;
+        while self.get_strength_session(&id)?.is_some() {
+            attempt += 1;
+            id = format!("saved-{now}-{attempt}");
+        }
+        let mut workout = prepared_from(source, id, now);
+        workout.kind = SessionKind::Saved;
+        workout.name = Some(name.to_string());
+        workout.current_exercise = None;
+        workout.current_set = None;
+        self.save_strength_session(&workout)?;
+        Ok(workout)
     }
 
     /// The saved workouts, last started first, then the ones never started,
@@ -315,6 +336,13 @@ impl PersistentEngine {
             self.save_strength_session(&workout)?;
             Ok(Ok(workout))
         })?
+    }
+
+    /// The saved workout `id` as a FIT workout file, its weights shown in the athlete's
+    /// unit. An id that is not a saved workout and a workout with no set are refused.
+    pub fn export_strength_workout_fit(&self, id: &str) -> Result<Vec<u8>, SavedError> {
+        let workout = self.saved_workout(id)?;
+        workout_to_fit(&workout, self.athlete_weight_unit()?).map_err(SavedError::Fit)
     }
 
     /// Start a live session from the saved workout, which stays as it was, and
@@ -475,6 +503,7 @@ mod tests {
             current_exercise: None,
             current_set: None,
             rest_started_at: None,
+            rest_target_secs: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
         }
@@ -499,6 +528,33 @@ mod tests {
                 ..SessionSet::default()
             }],
         }
+    }
+
+    /// Scenario: the file of a saved workout, of a finished session and of an empty draft.
+    /// Expected behaviour: only the saved workout with a set is written, as a workout file.
+    #[test]
+    fn only_a_saved_workout_with_a_set_is_written_as_a_workout_file() {
+        let dir = TempDir::new().unwrap();
+        let engine = open(&dir, "fit.db");
+        let saved = engine
+            .save_strength_draft(None, "Pull", vec![drafted(None, 28)], Vec::new(), NOW)
+            .unwrap();
+        let file = engine.export_strength_workout_fit(&saved.id).unwrap();
+        assert_eq!(crate::fit::file_type(&file), Some(5));
+
+        assert_eq!(
+            engine.export_strength_workout_fit("absent"),
+            Err(SavedError::NoSuchWorkout("absent".to_string()))
+        );
+        let empty = engine
+            .save_strength_draft(None, "Empty", Vec::new(), Vec::new(), NOW)
+            .unwrap();
+        assert_eq!(
+            engine.export_strength_workout_fit(&empty.id),
+            Err(SavedError::Fit(WorkoutFitError::NoSets))
+        );
+        engine.delete_strength_workout(&saved.id).unwrap();
+        assert!(engine.export_strength_workout_fit(&saved.id).is_err());
     }
 
     #[test]

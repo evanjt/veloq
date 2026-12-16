@@ -44,7 +44,10 @@
     "provenance": {
       "garminOnPhone": "Aangevuld uit je Garmin-bestand",
       "fileOnPhone": "Geïmporteerd uit een bestand op deze telefoon",
-      "veloqNumbers": "Door Veloq op deze telefoon berekend uit je Garmin-bestanden."
+      "veloqNumbers": "Door Veloq op deze telefoon berekend.",
+      "phone": "Op deze telefoon opgenomen",
+      "healthConnect": "Uit Health Connect",
+      "appleHealth": "Uit Apple Health"
     },
     "syncFailed": {
       "title": "Synchroniseren mislukt",
@@ -260,7 +263,8 @@
     "sections": {
       "chart": "Grafiek",
       "stats": "Statistieken"
-    }
+    },
+    "noElevation": "Geen hoogtegegevens beschikbaar"
   },
   "activitySummary": {
     "downloading": "Deze activiteit wordt gedownload…",
@@ -330,10 +334,9 @@
     "clearCacheTitle": "Cache wissen & herladen",
     "clearReload": "Wissen & herladen",
     "signOut": "Uitloggen",
-    "signOutMessage": "Je bibliotheek, namen en instellingen blijven op deze telefoon. Log opnieuw in om te synchroniseren.",
+    "signOutMessage": "Dit logt je uit bij {{name}}. Je bibliotheek, namen en instellingen blijven op deze telefoon. Log opnieuw in om te synchroniseren.",
     "signOutFilesMessage": "Je bibliotheek, ritten en instellingen blijven op deze telefoon. Start zonder account om hem weer te openen.",
-    "signOutKeepsLibraryMessage": "intervals.icu wordt van deze telefoon verwijderd. Je bibliotheek en de andere bronnen blijven open. Voeg intervals.icu opnieuw toe onder Bronnen.",
-    "signOutKeepsLibraryGarminMessage": "Garmin wordt van deze telefoon verwijderd. Je bibliotheek en de andere bronnen blijven open. Voeg Garmin opnieuw toe onder Bronnen.",
+    "signOutKeepsLibraryMessage": "{{name}} wordt van deze telefoon verwijderd. Je bibliotheek en de andere bronnen ({{others}}) blijven open. Voeg {{name}} opnieuw toe onder Bronnen.",
     "disconnectOffline": "Je bent offline. Beide manieren om terug te komen hebben een verbinding nodig, dus je kunt pas weer inloggen als het netwerk terug is.",
     "signOutTitle": "Uitloggen?",
     "leaveDemoTitle": "Demo verlaten?",
@@ -348,9 +351,10 @@
     "unnamedLibraryDelete": "Verwijderen",
     "accountChangeUnknownDemoMessage": "Dit apparaat bevat een bibliotheek van een ander account. Doorgaan naar demo-modus verwijdert deze permanent. Ga terug en log eerst in op dat account om deze te behouden.",
     "accountChangeContinue": "Doorgaan en verwijderen",
-    "disconnectAndClearTitle": "Uitloggen en gegevens verwijderen?",
+    "disconnectAndClearTitle": "Bibliotheek verwijderen?",
     "disconnectAndClearMessage": "Dit logt je uit en verwijdert je bibliotheek op deze telefoon. Dit kan niet ongedaan worden gemaakt.",
-    "disconnectAndClearConfirm": "Verwijderen en uitloggen",
+    "disconnectAndClearSources": "Bronnen die worden verwijderd: {{names}}",
+    "disconnectAndClearConfirm": "Bibliotheek verwijderen",
     "clearFailedTitle": "Cache niet gewist",
     "disconnectFailedTitle": "Account niet losgekoppeld",
     "disconnectAndClearBackUpFirst": "Eerst back-up maken",
@@ -413,7 +417,7 @@
     "checkedSettings": "Instellingen: {{value}}",
     "checkedDecisions": "Sectiebewerkingen, vastzettingen, uitsluitingen en geforceerde overeenkomsten: {{value}}",
     "signInRequired": "Meld je aan voordat je een back-up importeert.",
-    "heldUntilSignIn": "De back-up wordt hersteld zodra je je aanmeldt.",
+    "heldUntilSignIn": "De back-up wordt hersteld zodra je je aanmeldt of zonder account begint.",
     "importError": "Back-up importeren mislukt.",
     "importing": "Importeren…",
     "autoBackup": "Automatische back-up",
@@ -462,12 +466,10 @@
     "discardWaitingMessage": "Ze worden van dit apparaat verwijderd en alles wat al is hersteld blijft. Ze staan nog in het back-upbestand, dus opnieuw importeren brengt ze terug.",
     "discardWaitingError": "De wachtende gegevens konden niet worden verwijderd. Ze wachten nog.",
     "unplacedActivityPending": "Activiteiten waar je back-up naar verwijst worden opgehaald",
-    "autoBackupScope": "Maakt elke dag na de synchronisatie een back-up van wat intervals.icu niet bewaart: je sectienamen, bewerkingen en instellingen.",
+    "autoBackupScope": "Maakt elke dag na de synchronisatie een back-up van je sectienamen, bewerkingen en instellingen.",
     "sectionWhat": "Wat er wordt opgeslagen",
     "scopeMetadata": "Namen, secties en instellingen",
-    "scopeMetadataCaption": "Altijd opgeslagen. Ritten komen na een herstel terug van intervals.icu.",
-    "scopeMetadataCaptionLost_one": "Ritten komen na een herstel terug van intervals.icu, behalve {{count}} rit die het niet heeft.",
-    "scopeMetadataCaptionLost_other": "Ritten komen na een herstel terug van intervals.icu, behalve {{count}} ritten die het niet heeft.",
+    "scopeMetadataCaption": "Altijd opgeslagen.",
     "scopeActivity": "Activiteitsgegevens",
     "scopeActivityCaption": "Ritbestanden, datastromen en de waarden die daaruit volgen.",
     "scopeWellness": "Welzijn",
@@ -602,7 +604,17 @@
     "recoveryKeyConfirm": "Bevestigen",
     "recoveryKeyShowAgain": "Sleutel opnieuw tonen",
     "recoveryKeyFileBody": "Veloq-herstelsleutel\n\n{{key}}\n\nMet deze sleutel open je je Veloq-back-up op een nieuwe telefoon.",
-    "recoveryKeyConsequence": "Back-ups en exports wachten tot je deze sleutel bewaart."
+    "recoveryKeyConsequence": "Back-ups en exports wachten tot je deze sleutel bewaart.",
+    "autoBackupScopeRides": "Maakt elke dag na de synchronisatie een back-up van je ritten, sectienamen, bewerkingen en instellingen.",
+    "autoBackupScopeMetadataLeaves_one": "Maakt elke dag na de synchronisatie een back-up van je sectienamen, bewerkingen en instellingen. {{count}} rit die geen verbonden bron terugstuurt, blijft buiten de back-up. Zet onder Bestemmingen activiteitsgegevens aan om hem mee te nemen.",
+    "autoBackupScopeMetadataLeaves_other": "Maakt elke dag na de synchronisatie een back-up van je sectienamen, bewerkingen en instellingen. {{count}} ritten die geen verbonden bron terugstuurt, blijven buiten de back-up. Zet onder Bestemmingen activiteitsgegevens aan om ze mee te nemen.",
+    "scopeMetadataCaptionFrom": "Altijd opgeslagen. Ritten komen na een herstel terug van {{source}}.",
+    "scopeMetadataCaptionLost_one": "Ritten komen na een herstel terug van {{source}}, behalve {{count}} rit die het niet heeft.",
+    "scopeMetadataCaptionLost_other": "Ritten komen na een herstel terug van {{source}}, behalve {{count}} ritten die het niet heeft.",
+    "scopeMetadataCaptionLostNone_one": "Altijd opgeslagen. {{count}} rit die geen verbonden bron terugstuurt, blijft buiten de back-up zolang activiteitsgegevens uit staan.",
+    "scopeMetadataCaptionLostNone_other": "Altijd opgeslagen. {{count}} ritten die geen verbonden bron terugstuurt, blijven buiten de back-up zolang activiteitsgegevens uit staan.",
+    "recordRestoredNoRides": "Gegevens hersteld.",
+    "restoreSiblingsHint": "Ritten en welzijnsgegevens staan in aparte bestanden naast deze back-up. Herstel vanuit de back-upmap of server onder de geschiedenis op het back-upscherm om ze terug te krijgen."
   },
   "backupDestinations": {
     "device": "dit apparaat",
@@ -623,7 +635,8 @@
     "allTimeSubtitle": "Persoonlijke records uit je gecachte geschiedenis.",
     "powerBests": "Vermogen",
     "climbingBests": "Klimmen",
-    "climbingSourceExcluded": "{{excluded}} weggelaten, omdat hun hoogte van het apparaat kwam en niet van de gecorrigeerde hoogte.",
+    "climbingSourceExcluded_one": "{{count}} activiteit heeft geen hoogtegegevens.",
+    "climbingSourceExcluded_other": "{{count}} activiteiten hebben geen hoogtegegevens.",
     "climbingOwed": "De klimrecords worden nog berekend.",
     "checkpoint": {
       "halfMarathon": "Halve marathon",
@@ -668,6 +681,7 @@
     "wbal": "W'bal"
   },
   "common": {
+    "settingNotSaved": "De instelling kon niet worden opgeslagen. Ze is niet gewijzigd.",
     "newBest": "Nieuwe beste",
     "experimental": "Experimenteel",
     "back": "Terug",
@@ -842,7 +856,6 @@
   },
   "garmin": {
     "title": "Garmin",
-    "rowSubtitle": "Persoonlijke sleutel",
     "keyNeeded": "Sleutel opnieuw nodig",
     "keyNeededHint": "Plak je Garmin-sleutel opnieuw om Garmin-ritten te blijven ophalen.",
     "intro": "Sommige Garmin-activiteiten komen niet via intervals.icu binnen. Voeg je Garmin-sleutel toe en Veloq leest ze direct van Garmin.",
@@ -852,9 +865,7 @@
     "getKeyHint": "Kies één jaar voor de langst geldige sleutel.",
     "keyLabel": "Persoonlijke sleutel",
     "connect": "Koppelen",
-    "disconnect": "Loskoppelen",
-    "disconnectConfirmTitle": "Garmin loskoppelen?",
-    "disconnectConfirmMessage": "De sleutel wordt van dit apparaat verwijderd. Om weer te verbinden heb je een nieuwe sleutel nodig. Al opgehaalde ritten blijven bewaard.",
+    "removeKey": "De Garmin-sleutel wordt van deze telefoon verwijderd. Om weer te verbinden heb je een nieuwe sleutel nodig.",
     "statusConnected": "Gekoppeld",
     "statusConnectedAs": "Gekoppeld als {{name}}",
     "accountFallback": "je Garmin-account",
@@ -974,7 +985,7 @@
     },
     "emptyLibrary": {
       "pausedTitle": "Synchronisatie is gepauzeerd",
-      "pausedBody": "Je activiteiten staan op intervals.icu en worden gedownload zodra de synchronisatie verdergaat.",
+      "pausedBody": "Je activiteiten staan op {{source}} en worden gedownload zodra de synchronisatie verdergaat.",
       "authExpiredTitle": "Log in om je activiteiten te downloaden",
       "signInAgain": "Opnieuw inloggen",
       "failedTitle": "Je activiteiten zijn niet gedownload",
@@ -984,7 +995,9 @@
       "record": "Activiteit opnemen",
       "emptyBodyGarmin": "Activiteiten komen uit je Garmin-account of uit een opname die je hier maakt.",
       "emptyBodyLocal": "Activiteiten komen uit bestanden die je importeert of uit een opname die je hier maakt.",
-      "importFiles": "Bestanden importeren"
+      "emptyBodyHealth": "Activiteiten komen uit {{source}} of uit een opname die je hier maakt.",
+      "emptyBodySources": "Activiteiten komen uit je gekoppelde bronnen of uit een opname die je hier maakt.",
+      "addSource": "Bron toevoegen"
     },
     "noActivitiesFor": "Geen activiteiten voor {{filters}}",
     "searchPlaceholder": "Activiteiten zoeken…",
@@ -1046,12 +1059,14 @@
       "performance": "Prestaties",
       "trends": "Trends"
     },
-    "provenanceGarmin": "Op deze telefoon berekend uit je Garmin-ritten.",
+    "provenanceVeloq": "Bevat ritten waarvan Veloq de belasting op deze telefoon heeft berekend.",
     "importsCounted_one": "Fitheid, vermoeidheid en vorm tellen {{count}} geïmporteerde rit mee die intervals.icu niet heeft, met de belasting op deze telefoon berekend.",
     "importsCounted_other": "Fitheid, vermoeidheid en vorm tellen {{count}} geïmporteerde ritten mee die intervals.icu niet heeft, met de belasting op deze telefoon berekend.",
     "importsNotCounted_one": "{{count}} geïmporteerde rit wordt als rit getoond, maar telt niet mee in fitheid, vermoeidheid, vorm en de curves, die intervals.icu berekent uit wat het zelf heeft.",
     "importsNotCounted_other": "{{count}} geïmporteerde ritten worden als ritten getoond, maar tellen niet mee in fitheid, vermoeidheid, vorm en de curves, die intervals.icu berekent uit wat het zelf heeft.",
-    "methodGarmin": "Garmin-bestanden bevatten geen trainingsbelasting, dus Veloq berekent de belasting van elke rit op deze telefoon, en fitheid, vermoeidheid en vorm worden uit die belastingen berekend.",
+    "methodVeloq": "Veloq berekent de trainingsbelasting van elke rit op deze telefoon, en fitheid, vermoeidheid en vorm worden uit die belastingen berekend.",
+    "methodIntervals": "intervals.icu berekent de trainingsbelasting van elke rit, en fitheid, vermoeidheid en vorm worden uit die belastingen berekend.",
+    "methodBoth": "intervals.icu berekent de trainingsbelasting van de ritten die het levert, en Veloq berekent die op deze telefoon voor de ritten die intervals.icu niet levert. Fitheid, vermoeidheid en vorm worden uit die belastingen berekend.",
     "veloqFiguresLegend": "Door Veloq berekend vanaf {{date}}"
   },
   "formZones": {
@@ -1265,11 +1280,15 @@
         }
       },
       "sourcesLabel": "Bronnen",
-      "sources": "Tijden, hartslag en vermogen komen uit je activiteiten, eFTP, kritische snelheid en HRV van intervals.icu, en de methode en gegevens van elke kaart staan onder ‘{{howCalculated}}’.",
-      "sourcesVeloq": "Tijden, hartslag en vermogen komen uit je activiteiten, eFTP en kritische snelheid worden op de telefoon door Veloq berekend, en de methode en gegevens van elke kaart staan onder ‘{{howCalculated}}’.",
-      "strengthTitle": "Kracht begrijpen",
-      "sourcesGarmin": "Tijden, hartslag en vermogen komen uit je activiteiten, en de HRV is het nachtelijke gemiddelde van Garmin, met de methode en gegevens van elke kaart onder “{{howCalculated}}”.",
-      "sourcesVeloqGarmin": "Tijden, hartslag en vermogen komen uit je activiteiten, eFTP en kritische snelheid worden op de telefoon door Veloq berekend, en de HRV is het nachtelijke gemiddelde van Garmin, met de methode en gegevens van elke kaart onder “{{howCalculated}}”."
+      "sourcesActivities": "Tijden, hartslag en vermogen komen uit je activiteiten.",
+      "sourcesFiguresIntervals": "eFTP en kritische snelheid komen van intervals.icu.",
+      "sourcesFiguresVeloq": "eFTP en kritische snelheid worden op de telefoon door Veloq berekend.",
+      "sourcesFiguresBoth": "eFTP en kritische snelheid komen van intervals.icu, en Veloq berekent ze op de telefoon uit de ritten die intervals.icu niet levert.",
+      "sourcesHrvIntervals": "De HRV komt van intervals.icu.",
+      "sourcesHrvGarmin": "De HRV is het nachtelijke gemiddelde van Garmin.",
+      "sourcesHrvHealth": "De HRV komt uit {{source}}.",
+      "sourcesDetail": "De methode en gegevens van elke kaart staan onder ‘{{howCalculated}}’.",
+      "strengthTitle": "Kracht begrijpen"
     },
     "aboutRanking": "Kaarten staan gesorteerd op hoe recent ze zijn, hoe sterk ze afwijken van je gewoonte, hoeveel ze zijn veranderd en hoe vaak je het onderdeel herhaalt.",
     "efficiencyTrend": {
@@ -1861,6 +1880,7 @@
     "settingsUpload": "Uploaden",
     "autoUpload": "Automatisch uploaden",
     "autoUploadDescription": "Uploadt opnamen naar intervals.icu bij het opslaan. Uitgeschakeld blijven ze op dit apparaat totdat je ze uploadt.",
+    "autoUploadNotSaved": "De instelling voor automatisch uploaden kon niet worden opgeslagen. Ze is niet gewijzigd.",
     "autoUploadQuestionTitle": "Opnames uploaden naar intervals.icu?",
     "autoUploadQuestionMessage": "Aan: elke rit wordt bij het opslaan geüpload naar intervals.icu. Uit: ritten blijven op deze telefoon tot je ze uploadt en worden alleen geback-upt zolang Automatische back-up aanstaat in Back-up en herstel. Je kunt dit later wijzigen in Instellingen.",
     "autoUploadQuestionKeep": "Op dit apparaat houden",
@@ -1946,6 +1966,7 @@
     "startSport": "{{sport}} starten",
     "entryIndoorCaption": "Binnen, geen GPS nodig",
     "entryManualCaption": "Handmatig, Start opent het formulier",
+    "entryStrengthCaption": "Kies een training en vink elke set af als je hem hebt gedaan",
     "fieldModeGps": "GPS",
     "fieldModeIndoor": "Binnen",
     "fieldsSelected": "{{selected}} van {{max}} velden",
@@ -2160,7 +2181,6 @@
     "deltaFlatLine": "Vlakke lijn: {{reference}}, op hetzelfde punt van de sectie",
     "deltaFlatLineDated": "Vlakke lijn: {{reference}}, {{date}}, op hetzelfde punt van de sectie",
     "deltaCompareWith": "Vergelijken met",
-    "performanceView": "Weergave",
     "deltaAhead": "{{time}} voor",
     "deltaBehind": "{{time}} achter",
     "deltaReadoutAhead": "{{distance}}: {{time}} voor",
@@ -2328,7 +2348,18 @@
     "estimated": "Geschat",
     "estimatedValue": "{{value}}, geschat",
     "legendEstimated": "Geschatte tijd",
-    "methodEstimated": "{{method}} Een passage die binnen de sectie start of stopt, dicht bij een poort, wordt met de eigen snelheid tot die poort gemeten. Hij wordt als geschat gemarkeerd wanneer de projectie 10 m of meer is. Een schatting houdt het record alleen als in die richting geen passage op de grond is gemeten."
+    "methodEstimated": "{{method}} Een passage die binnen de sectie start of stopt, dicht bij een poort, wordt met de eigen snelheid tot die poort gemeten. Hij wordt als geschat gemarkeerd wanneer de projectie 10 m of meer is. Een schatting houdt het record alleen als in die richting geen passage op de grond is gemeten.",
+    "gradeAdjusted": "Hellingsgecorrigeerd",
+    "gradeAdjustedMethod": "Hellingsgecorrigeerd toont het tempo op vlak terrein dat evenveel energie zou kosten, op basis van een gepubliceerde loopbandcurve en de hoogte van deze lijn. Wind, ondergrond en daalvaardigheid tellen niet mee.",
+    "gradeAdjustedTooFew": "Hellingsgecorrigeerd heeft minstens drie pogingen in deze periode nodig.",
+    "gradeAdjustedOneDirection": "Hellingsgecorrigeerd heeft in deze periode pogingen in beide richtingen nodig.",
+    "gradeAdjustedNoElevation": "Hellingsgecorrigeerd heeft geregistreerde hoogte nodig, en deze lijn heeft die niet.",
+    "gradeAdjustedLowCoverage": "Hellingsgecorrigeerd heeft geregistreerde hoogte nodig over een groter deel van deze lijn.",
+    "gradeAdjustedTooSteep": "Hellingsgecorrigeerd is hier niet beschikbaar: de lijn is te steil voor de methode.",
+    "gradeAdjustedPace": "Hellingsgecorrigeerd tempo",
+    "gradeAdjustedTime": "Hellingsgecorrigeerde tijd",
+    "gradeAdjustedFigure": "Hellingsgecorrigeerd: {{figure}}",
+    "legendRecordPerDirection": "Record, per richting"
   },
   "thresholds": {
     "title": "Drempels en profiel",
@@ -2544,8 +2575,7 @@
     "heatmapHiddenTitle": "Verborgen op de heatmap",
     "heatmapHiddenShow": "Toon",
     "heatmapHiddenShowLabel": "Toon {{name}} op de heatmap",
-    "disconnectAndClearData": "Uitloggen en alle gegevens verwijderen",
-    "deleteAllData": "Alle gegevens verwijderen",
+    "deleteLibrary": "Bibliotheek verwijderen",
     "sectionProximity": "Nabijheid: {{distance}}",
     "sectionProximityName": "Nabijheid",
     "sectionMinLength": "Min. lengte: {{distance}}",
@@ -2799,11 +2829,8 @@
     "ftpLabelAtWeight": "FTP-instelling {{value}} bij {{weight}}"
   },
   "refresh": {
-    "busy": "Wordt bijgewerkt na de huidige synchronisatie.",
-    "notReady": "Synchronisatie wordt voorbereid. Probeer het zo opnieuw.",
     "offline": "Wordt bijgewerkt zodra er verbinding is.",
-    "notConfigured": "Meld je aan om te synchroniseren.",
-    "failed": "De synchronisatie kon niet worden gestart."
+    "notConfigured": "Meld je aan om te synchroniseren."
   },
   "sync": {
     "ridesDownloaded": "{{completed}} van {{total}} ritten gedownload",
@@ -2917,6 +2944,7 @@
     "trendHint": "Wellness uit intervals.icu (HRV, rusthartslag, slaap, slaapscore, gewicht) verschijnt hier zodra het is gelogd.",
     "sourceGarmin": "Welzijn van Garmin",
     "sourceAppleHealth": "Welzijn van Apple Health",
+    "sourceHealthConnect": "Welzijn van Health Connect",
     "hrvSdnn": "HRV, SDNN-methode",
     "hrvSdnnShort": "HRV volgens SDNN",
     "sourceIntervals": "Welzijn van intervals.icu",
@@ -3068,6 +3096,37 @@
     }
   },
   "strength": {
+    "equipment": {
+      "group": "Kracht",
+      "title": "Materiaal",
+      "off": "Uit",
+      "on": "Ingesteld",
+      "emptyTitle": "Nog geen materiaal",
+      "emptyHint": "Noteer de stangen, schijven en vaste gewichten waarmee je traint, zodat belastingen uit je eigen materiaal worden berekend. Uit tot je iets opslaat.",
+      "add": "Materiaal toevoegen",
+      "bars": "Stangen en grepen",
+      "plates": "Schijven",
+      "fixed": "Vaste dumbbells en kettlebells",
+      "barHandle": "Dumbbellgreep",
+      "barbell": "Halterstang",
+      "ezBar": "EZ-stang",
+      "dumbbell": "Dumbbell",
+      "kettlebell": "Kettlebell",
+      "plate": "Schijf",
+      "weight": "Gewicht ({{unit}})",
+      "count": "Aantal",
+      "plateHint": "Tel alle schijven van dat gewicht.",
+      "fixedHint": "Tel losse stuks, dus een paar is 2.",
+      "addBar": "Stang toevoegen",
+      "addPlate": "Schijf toevoegen",
+      "addFixed": "Vast gewicht toevoegen",
+      "remove": "{{item}} verwijderen",
+      "invalidWeight": "Voer een gewicht boven nul in.",
+      "clear": "Materiaal wissen",
+      "clearTitle": "Materiaal wissen?",
+      "clearMessage": "Alle stangen, schijven en vaste gewichten worden verwijderd.",
+      "notSaved": "Niet opgeslagen. Vermeld elk schijfgewicht, en elk vast gewicht van één soort, maar één keer."
+    },
     "bestSet": "Beste set",
     "bestVolume": "Beste volume",
     "restBetweenSets": "Rust tussen sets",
@@ -3189,7 +3248,6 @@
     },
     "focus": {
       "open": "Focusweergave",
-      "close": "Terug naar de lijst",
       "previous": "Vorige",
       "next": "Volgende",
       "rest": "Rust",
@@ -3199,13 +3257,18 @@
       "progress": "{{done}} van {{total}} klaar",
       "setOf": "Set {{n}} van {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
-      "nextSet": "Volgende: {{set}}"
+      "nextSet": "Volgende: {{set}}",
+      "platesCannotMake": "Met je schijven kun je geen {{weight}} maken",
+      "weightsCannotMake": "Met je gewichten kun je geen {{weight}} maken",
+      "nearestOne": "Dichtstbij: {{weight}}",
+      "nearestTwo": "Dichtstbij: {{below}} of {{above}}",
+      "eachSide": "Per kant: {{plates}}"
     },
     "recorder": {
-      "startEmpty": "Lege sessie starten",
+      "startEmpty": "Lege training starten",
       "logPast": "Een eerdere sessie loggen",
-      "previousSessions": "Eerdere sessies",
-      "savedWorkouts": "Opgeslagen trainingen",
+      "previousSessions": "Start vanuit een eerdere training",
+      "savedWorkouts": "Start een opgeslagen training",
       "removedWorkouts": "Verwijderde trainingen",
       "restoreWorkout": "Herstellen",
       "noHistory": "Sessies die je opneemt of synchroniseert, worden hier aangeboden om mee te beginnen.",
@@ -3214,6 +3277,11 @@
       "addExercise": "Oefening toevoegen",
       "cancel": "Annuleren",
       "finish": "Afronden",
+      "setsOfTotal": "{{done}} van {{total}} sets",
+      "heartRateBpm": "{{bpm}} slagen/min",
+      "changeWorkout": "Training wisselen",
+      "discardWorkout": "Training weggooien",
+      "workoutMenu": "Trainingsmenu",
       "saveWorkout": "Training opslaan",
       "backToWorkout": "Terug naar training",
       "discard": "Sessie verwijderen",
@@ -3226,6 +3294,8 @@
       "moreOnSet": "Meer opties voor set {{n}}",
       "removeSet": "Set verwijderen",
       "removeExercise": "Oefening verwijderen",
+      "setRemoved": "Set verwijderd",
+      "exerciseRemoved": "{{name}} verwijderd",
       "warmUp": "Warming-up",
       "sideLeft": "Links",
       "sideRight": "Rechts",
@@ -3269,6 +3339,8 @@
       "skipRest": "Rust overslaan",
       "refused": "Die wijziging is geweigerd.",
       "reviewName": "Krachttraining",
+      "saveAsWorkout": "Opslaan als training",
+      "saveAsWorkoutHint": "Bewaart de oefeningen en sets van deze sessie om later opnieuw mee te starten.",
       "moveUp": "Omhoog",
       "moveDown": "Omlaag",
       "groupWithPrevious": "Groeperen met de oefening erboven",
@@ -3283,6 +3355,8 @@
       "addSetShort": "+ Set",
       "moreOnExercise": "Meer opties voor {{name}}",
       "groupWithNext": "Groeperen met de oefening eronder",
+      "reorderExercises": "Oefeningen herschikken",
+      "reorder": "Herschikken",
       "restOff": "Rust uit",
       "firstTime": "Eerste keer",
       "lastAgo_zero": "Laatst vandaag",
@@ -3290,7 +3364,30 @@
       "superset": "Superset",
       "circuit": "Circuit",
       "groupHeader": "{{name}} · Rust {{time}} na elke ronde",
-      "captionJoin": "{{last}} · {{rest}}"
+      "captionJoin": "{{last}} · {{rest}}",
+      "keepGoing": "Doorgaan",
+      "untickedTitle": "Afronden met openstaande sets?",
+      "untickedSet": "{{exercise}}, set {{n}}",
+      "untickedWarmUp": "{{exercise}} warming-up",
+      "untickedMore_one": "en nog {{count}}",
+      "untickedMore_other": "en nog {{count}}",
+      "noneTickedTitle": "Nog geen sets gedaan",
+      "noneTickedMessage": "Voer het handmatig in of gooi de training weg.",
+      "logManually": "Handmatig invoeren",
+      "forgottenTitle": "Training afronden vanaf {{time}}?"
+    },
+    "nowBar": {
+      "setOf": "{{exercise}} · Set {{n}} van {{total}}",
+      "grouped": "{{group}} · {{set}}",
+      "weightByReps": "{{weight}} × {{reps}}",
+      "restNext": "Rust · Hierna: {{exercise}}, set {{n}}",
+      "restOver": "Rust voorbij",
+      "allDone": "Alle sets klaar",
+      "totals": "{{sets}} · {{volume}}",
+      "emptyHint": "Voeg een oefening toe om te beginnen",
+      "done": "Klaar",
+      "sets_one": "{{count}} set",
+      "sets_other": "{{count}} sets"
     }
   },
   "support": {
@@ -3696,7 +3793,7 @@
     "faceId": "Veloq vraagt om Face ID voordat de herstelsleutel van je back-up wordt getoond.",
     "motion": "Veloq leest geen bewegingsgegevens.",
     "localNetwork": "Veloq laat een computer of browser op hetzelfde netwerk deze telefoon vinden en ermee verbinden, om daar je activiteiten te tonen.",
-    "healthShare": "Veloq leest je trainingen uit Apple Gezondheid, met hun routes, hartslag, vermogen, cadans, snelheid en afstand, en voegt ze toe aan je bibliotheek op deze telefoon. Kies Alle vastgelegde gegevens om je hele geschiedenis op te halen en niet alleen de laatste 30 dagen."
+    "healthShare": "Veloq leest je trainingen uit Apple Gezondheid, met hun routes, hartslag, vermogen, cadans, snelheid en afstand, en voegt ze toe aan je bibliotheek op deze telefoon. Als je welzijn uit Apple Gezondheid aanzet, leest Veloq ook rusthartslag, HRV, slaap en lichaamsgewicht per dag en toont die op deze telefoon. Kies Alle vastgelegde gegevens om je hele geschiedenis op te halen en niet alleen de laatste 30 dagen."
   },
   "permissionNotice": {
     "notificationsOff": "Meldingen staan uit voor Veloq. Zet ze aan in Instellingen.",
@@ -3804,7 +3901,12 @@
     },
     "climbingBests": {
       "title": "Beste klimprestaties",
-      "blurb": "Je snelste klimsnelheid per tijdvenster, van 15 seconden tot 20 minuten, in meter per uur (VAM) en als W/kg, het vermogen dat nodig is om alleen je lichaamsgewicht te tillen. Veloq berekent dit op je telefoon uit de hoogtegegevens van intervals.icu. intervals.icu levert zelf geen beste klimprestaties. Alleen activiteiten met gecorrigeerde hoogte tellen mee."
+      "blurb": "Je snelste klimsnelheid per tijdvenster, van 15 seconden tot 20 minuten, in meter per uur (VAM) en als W/kg, het vermogen dat nodig is om alleen je lichaamsgewicht te tillen. Veloq berekent dit op je telefoon uit de hoogte die je horloge of telefoon heeft geregistreerd. intervals.icu levert zelf geen beste klimprestaties."
+    },
+    "beta": "Bèta",
+    "gradeAdjusted": {
+      "title": "Hellingsgecorrigeerd",
+      "blurb": "Beide richtingen van een hardloopsectie of -route in één grafiek, als het tempo op vlak terrein dat evenveel energie zou kosten. Een proef: op hellingen kunnen de cijfers er flink naast zitten."
     }
   },
   "remoteLink": {
@@ -3813,7 +3915,7 @@
     "garminAllow": "Toestaan",
     "garminRefuse": "Weigeren",
     "title": "Gekoppelde apparaten",
-    "intro": "Een gekoppelde computer kan deze bibliotheek in de browser bekijken. Je gegevens gaan rechtstreeks van de telefoon naar de browser. Hij kan de telefoon vragen om wijzigingen een paar seconden door te sturen, ook als Veloq niet open is. Het scherm blijft aan zolang er verbinding is.",
+    "intro": "Een gekoppeld apparaat kan deze bibliotheek bekijken. Je gegevens gaan rechtstreeks van de telefoon naar dat apparaat. Het kan de telefoon vragen om wijzigingen een paar seconden door te sturen, ook als Veloq niet open is. Het scherm blijft aan zolang er verbinding is.",
     "directTitle": "Direct verbinden op dit netwerk",
     "directDescription": "Een gekoppeld apparaat op hetzelfde netwerk bereikt deze telefoon zonder de hulpserver van Veloq, zolang Veloq open is.",
     "directAddressHint": "Typ dit één keer in de koppelinstellingen van het apparaat.",
@@ -3841,20 +3943,25 @@
     "codeHint": "Of typ de code die het andere apparaat toont",
     "codeLink": "Koppelen met code",
     "waiting": "Wachten op de browser…",
+    "waitingComputer": "Wachten op de computer…",
     "confirmTitle": "{{name}} koppelen?",
     "confirmMessage": "Het kan je activiteiten in de browser bekijken. Het kan de telefoon vragen om wijzigingen door te sturen, ook als Veloq niet open is. Je kunt het altijd verwijderen in Instellingen. Het scherm blijft aan zolang er verbinding is.",
+    "confirmMessageComputer": "Die kan je activiteiten lezen. Die kan de telefoon vragen om wijzigingen door te sturen, ook als Veloq niet open is. Je kunt hem altijd verwijderen in Instellingen. Het scherm blijft aan zolang er verbinding is.",
     "renewTitle": "{{name}} vernieuwen?",
     "renewMessage": "Deze browser is zijn koppeling kwijt en koppelt opnieuw. Hij neemt de plaats in van {{name}} in je lijst en houdt de geschiedenis daarvan.",
+    "renewMessageComputer": "Deze computer is zijn koppeling kwijt en koppelt opnieuw. Hij neemt de plaats in van {{name}} in je lijst en houdt de geschiedenis daarvan.",
     "confirm": "Koppelen",
     "decline": "Weigeren",
     "expired": "De browser maakte niet op tijd verbinding. Maak een nieuwe code op de pagina en scan die opnieuw.",
-    "connected_one": "Er is een browser verbonden",
-    "connected_other": "Er zijn {{count}} browsers verbonden",
+    "expiredComputer": "De computer maakte niet op tijd verbinding. Maak daar een nieuwe code en scan die opnieuw.",
+    "connected_one": "Er is een apparaat verbonden",
+    "connectedNamed": "{{name}} is verbonden",
+    "connected_other": "Er zijn {{count}} apparaten verbonden",
     "transferUnderWay": "Overdracht bezig. Houd Veloq open op deze telefoon.",
     "disconnect": "Verbinding verbreken",
-    "headerConnected": "Een gekoppelde browser is verbonden",
-    "headerWaiting": "Wachten tot een gekoppelde browser verbinding maakt",
-    "headerUnreachable": "Een gekoppelde browser is niet bereikbaar",
+    "headerConnected": "Een gekoppeld apparaat is verbonden",
+    "headerWaiting": "Wachten tot een gekoppeld apparaat verbinding maakt",
+    "headerUnreachable": "Een gekoppeld apparaat is niet bereikbaar",
     "disconnectAll": "Alles loskoppelen",
     "sheetTitle": "Gekoppelde apparaten",
     "noChanges": "Nog geen wijzigingen",
@@ -3863,12 +3970,12 @@
     "howTitle": "Hoe Connect werkt",
     "howLinked": "Het scannen van de code koppelt een browser eenmalig. Hij bewaart zijn eigen sleutel en maakt zelf opnieuw verbinding zolang Veloq open is, of wanneer de telefoon voor hem wordt gewekt.",
     "howWake": "Een browser bewaart standaard een eigen kopie van de bibliotheek. Hij kan de telefoon vragen om wijzigingen een paar seconden door te sturen, ook als Veloq niet open is. Op een iPhone kan in plaats daarvan een melding verschijnen om op te tikken. Zolang een koppeling bestaat, bewaart de hulpserver een wekkingssleutel en het push-token van de telefoon ervoor.",
-    "howPrivate": "Je gegevens gaan rechtstreeks van deze telefoon naar de browser, end-to-end. Geen server slaat ze op.",
+    "howPrivate": "Je gegevens gaan rechtstreeks van deze telefoon naar het gekoppelde apparaat, end-to-end. Geen server slaat ze op.",
     "howPlace": "Het land dat bij een verbinding staat, wordt op deze telefoon opgezocht in een lijst in de app. Het adres wordt nergens naartoe gestuurd.",
     "howRelay": "Een relay geeft alleen het opzetten van de verbinding door, ook de opzet die een wekking start. Je gegevens gaan er nooit overheen.",
-    "refusedToday_one": "Vandaag is {{count}} verbindingsverzoek van een niet gekoppelde browser geweigerd.",
-    "refusedToday_other": "Vandaag zijn {{count}} verbindingsverzoeken van niet gekoppelde browsers geweigerd.",
-    "howAccess": "Een koppeling blijft bestaan tot je haar verwijdert. Een gekoppelde browser kan je bibliotheek lezen en de wijzigingen doen die op zijn pagina staan.",
+    "refusedToday_one": "Vandaag is {{count}} verbindingsverzoek van een niet gekoppeld apparaat geweigerd.",
+    "refusedToday_other": "Vandaag zijn {{count}} verbindingsverzoeken van niet gekoppelde apparaten geweigerd.",
+    "howAccess": "Een koppeling blijft bestaan tot je haar verwijdert. Een gekoppeld apparaat kan je bibliotheek lezen en de wijzigingen doen die je toestaat.",
     "linkedOn": "Gekoppeld op {{date}}",
     "copyKept": "Bewaart een kopie van je bibliotheek op zijn computer",
     "copyNotKept": "Bewaart geen kopie van je bibliotheek",
@@ -3889,6 +3996,8 @@
     "askKindComputer": "Een computer vraagt om:",
     "allowEdit": "Wijzigingen toestaan",
     "allowImport": "Imports toestaan",
+    "allowDelete": "Verwijderen toestaan",
+    "allowDeleteDetail": "Verwijdert secties, krachttrainingen en labels uit alle activiteiten.",
     "connectionsTitle": "Verbindingen",
     "noConnections": "Nog geen verbindingen",
     "thisNetwork": "Dit netwerk",
@@ -3910,13 +4019,13 @@
     "rename": "Naam wijzigen",
     "renameLabel": "Naam",
     "wakeTitle": "Open Veloq om {{name}} bij te werken",
-    "wakeTitleUnnamed": "Open Veloq om een gekoppelde browser bij te werken",
+    "wakeTitleUnnamed": "Open Veloq om een gekoppeld apparaat bij te werken",
     "wakeBody": "Hij kon een dag lang niet worden bijgewerkt.",
-    "wakeChannelName": "Gekoppelde browsers",
-    "wakeChannelDescription": "Een herinnering om Veloq te openen wanneer een gekoppelde browser niet kon worden bijgewerkt",
+    "wakeChannelName": "Gekoppelde apparaten",
+    "wakeChannelDescription": "Een herinnering om Veloq te openen wanneer een gekoppeld apparaat niet kon worden bijgewerkt",
     "notifyAskTitle": "Meldingen toestaan?",
-    "notifyAsk": "Een gekoppelde browser kan deze telefoon vragen een melding te tonen wanneer hij een dag lang niet kon worden bijgewerkt.",
-    "notificationsOff": "Meldingen staan uit, dus een gekoppelde browser kan deze telefoon niet vragen Veloq te openen.",
+    "notifyAsk": "Een gekoppeld apparaat kan deze telefoon vragen een melding te tonen wanneer het een dag lang niet kon worden bijgewerkt.",
+    "notificationsOff": "Meldingen staan uit, dus een gekoppeld apparaat kan deze telefoon niet vragen Veloq te openen.",
     "copyConfirm": "Deze browser bewaart een verzegelde kopie van je bibliotheek op die computer totdat de koppeling wordt verbroken."
   },
   "connectPage": {
@@ -4385,7 +4494,10 @@
       "provenance": {
         "intervals": "Gesynchroniseerd vanuit intervals.icu",
         "garminOnPhone": "Op de telefoon opgenomen vanaf Garmin",
-        "fileOnPhone": "Geïmporteerd uit een bestand op deze telefoon"
+        "fileOnPhone": "Geïmporteerd uit een bestand op deze telefoon",
+        "phone": "Op deze telefoon opgenomen",
+        "healthConnect": "Uit Health Connect",
+        "appleHealth": "Uit Apple Health"
       },
       "group": {
         "time": "Tijd en afstand",
@@ -4590,7 +4702,8 @@
       },
       "source": {
         "intervals": "intervals.icu-profiel",
-        "phone": "Telefooninstelling"
+        "phone": "Telefooninstelling",
+        "device": "Apparaat"
       },
       "scope": {
         "phone": "{{setting}} op de telefoon",
@@ -5715,7 +5828,9 @@
         "intervals": "intervals.icu",
         "garmin": "Garmin",
         "file": "Geïmporteerde bestanden",
-        "recording": "Opnamen"
+        "recording": "Opnamen",
+        "healthConnect": "Health Connect",
+        "appleHealth": "Apple Health"
       },
       "columns": {
         "source": "Bron",
@@ -5727,7 +5842,9 @@
       "states": {
         "keyNeeded": "Sleutel nodig",
         "imported": "Geïmporteerd",
-        "unknown": "Onbekend"
+        "unknown": "Onbekend",
+        "removed": "Verwijderd",
+        "needsAccess": "Heeft toegang nodig op deze telefoon"
       },
       "close": "Sluiten",
       "signInOnPhone": "Inloggen en uitloggen bij intervals.icu gebeurt op de telefoon.",
@@ -7616,10 +7733,7 @@
   "filesSource": {
     "authLabel": "Alleen bestanden",
     "linkBrowserButton": "Koppel een browser",
-    "caption": "Geen account nodig.",
-    "connectIntervals": "Verbind intervals.icu",
-    "connectGarmin": "Verbind Garmin",
-    "connectHint": "Voeg een account toe aan deze bibliotheek. Alles wat al is geïmporteerd blijft staan."
+    "caption": "Geen account nodig."
   },
   "layout": {
     "editTitle": "Dit scherm bewerken",
@@ -7659,7 +7773,6 @@
   },
   "sources": {
     "title": "Bronnen",
-    "rowSubtitle": "Accounts en bestanden die deze bibliotheek bevat",
     "kind": {
       "intervals": "intervals.icu",
       "garmin": "Garmin",
@@ -7677,12 +7790,25 @@
     "syncing": "Synchroniseren",
     "pausedUntil": "Gepauzeerd tot {{time}}",
     "removed": "Verwijderd",
+    "signInNeeded": "Inloggen vereist",
+    "signIn": "Inloggen",
     "lastSuccess": "Laatst geantwoord {{when}}",
+    "stateLastAnswered": "{{state}} · laatst geantwoord {{when}}",
     "useOAuth": "Gebruik in plaats daarvan OAuth",
     "useApiKey": "Gebruik in plaats daarvan een API-sleutel",
-    "remove": "Verwijderen",
+    "remove": "Deze bron verwijderen",
     "removeTitle": "{{name}} verwijderen?",
     "removeMessage": "Elke rit en elk getal die het heeft gebracht, blijft in de bibliotheek. Er komen geen nieuwe bij.",
+    "removeShared_one": "{{count}} activiteit staat ook in {{name}}",
+    "removeShared_other": "{{count}} activiteiten staan ook in {{name}}",
+    "removeOnlyHere_one": "{{count}} activiteit staat in geen andere bron en blijft op deze telefoon",
+    "removeOnlyHere_other": "{{count}} activiteiten staan in geen andere bron en blijven op deze telefoon",
+    "removeProfile": "Alleen de profielgegevens en drempelwaarden die de bron leverde, worden verwijderd",
+    "needsAccess": "Heeft toegang nodig op deze telefoon",
+    "allowAccess": "Toegang toestaan",
+    "healthBackupTitle": "Back-up van {{name}}-gegevens maken?",
+    "healthBackupMessage": "Verzegelde kopieën van je {{name}}-gegevens gaan naar de back-upopslag die je hebt gekozen. Zonder je back-upsleutel is daar niets leesbaar.",
+    "healthBackupAccept": "Toestaan",
     "add": "{{name}} toevoegen",
     "wellnessTitle": "Welzijn uit Apple Gezondheid",
     "wellnessDescription": "Leest rusthartslag, HRV en slaap in je welzijnsdagen in.",

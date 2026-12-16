@@ -312,14 +312,17 @@ fn non_finite_figures_and_an_empty_batch_write_nothing() {
 fn garmin_over_an_sdnn_day_never_resolves_sdnn() {
     let (_dir, mut engine) = engine();
     engine
-        .upsert_health_platform_wellness(&[HealthPlatformDay {
-            date: "2025-03-04".into(),
-            hrv: Some(41.0),
-            hrv_method: Some("sdnn".into()),
-            resting_hr: None,
-            weight: None,
-            sleep_secs: None,
-        }])
+        .upsert_health_platform_wellness(
+            crate::persistence::library_sources::FfiSourceKind::AppleHealth,
+            &[HealthPlatformDay {
+                date: "2025-03-04".into(),
+                hrv: Some(41.0),
+                hrv_method: Some("sdnn".into()),
+                resting_hr: None,
+                weight: None,
+                sleep_secs: None,
+            }],
+        )
         .unwrap();
 
     engine

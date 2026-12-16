@@ -8,6 +8,8 @@
  * Garmin key leaves the Garmin session, not the login screen.
  */
 
+import { FfiSourceKind } from 'veloqrs';
+
 import { resolveStoredSession } from '@/shared/app/storedSession';
 
 const none = { apiKey: null, accessToken: null, athleteId: null, garminKey: null };
@@ -15,7 +17,9 @@ const none = { apiKey: null, accessToken: null, athleteId: null, garminKey: null
 describe('resolveStoredSession with the library the engine holds', () => {
   it('keeps a Garmin session once intervals.icu is removed beside a Garmin key', () => {
     const stored = { ...none, athleteId: 'i4242', garminKey: 'key' };
-    expect(resolveStoredSession(stored, { connected: ['garmin', 'phone'] })).toEqual({
+    expect(
+      resolveStoredSession(stored, { connected: [FfiSourceKind.Garmin, FfiSourceKind.Phone] })
+    ).toEqual({
       authMethod: 'garmin',
       isAuthenticated: true,
     });
@@ -29,7 +33,7 @@ describe('resolveStoredSession with the library the engine holds', () => {
   });
 
   it('reads a Garmin source whose key is missing as the library alone', () => {
-    expect(resolveStoredSession(none, { connected: ['garmin'] })).toEqual({
+    expect(resolveStoredSession(none, { connected: [FfiSourceKind.Garmin] })).toEqual({
       authMethod: 'files',
       isAuthenticated: true,
     });
@@ -37,7 +41,7 @@ describe('resolveStoredSession with the library the engine holds', () => {
 
   it('leaves a Garmin key the library no longer lists out of the session', () => {
     const stored = { ...none, athleteId: 'i4242', garminKey: 'key' };
-    expect(resolveStoredSession(stored, { connected: ['files'] })).toEqual({
+    expect(resolveStoredSession(stored, { connected: [FfiSourceKind.Files] })).toEqual({
       authMethod: 'files',
       isAuthenticated: true,
     });
@@ -45,7 +49,9 @@ describe('resolveStoredSession with the library the engine holds', () => {
 
   it('lets an intervals.icu credential decide first', () => {
     const stored = { ...none, athleteId: 'i4242', apiKey: 'k', garminKey: 'key' };
-    expect(resolveStoredSession(stored, { connected: ['intervals', 'garmin'] })).toEqual({
+    expect(
+      resolveStoredSession(stored, { connected: [FfiSourceKind.Intervals, FfiSourceKind.Garmin] })
+    ).toEqual({
       authMethod: 'apiKey',
       isAuthenticated: true,
     });
@@ -56,6 +62,8 @@ describe('resolveStoredSession with the library the engine holds', () => {
     expect(resolveStoredSession(stored)).toEqual({ authMethod: null, isAuthenticated: false });
     const launch = resolveStoredSession({ ...stored, filesSource: true });
     expect(launch).toEqual({ authMethod: 'files', isAuthenticated: true });
-    expect(resolveStoredSession(stored, { connected: ['garmin'] }).authMethod).toBe('garmin');
+    expect(resolveStoredSession(stored, { connected: [FfiSourceKind.Garmin] }).authMethod).toBe(
+      'garmin'
+    );
   });
 });

@@ -9,6 +9,11 @@
  * ends, at the stop it found. The stop itself is the last detent the sheet settled at, so a drag
  * the athlete makes is what a tool returns to.
  *
+ * Another screen over the map screen, such as an editor's own sheet, keeps the sheet mounted under
+ * it, and its keyboard can move the sheet with no touch from the athlete. So the stop the sheet had
+ * as it was covered is kept, and the sheet is presented there again if it rests anywhere else when
+ * the cover goes. A stop requested meanwhile replaces the one kept.
+ *
  * The stops are the indices of `sheetStops`, low to high.
  */
 import { useCallback, useEffect } from 'react';
@@ -83,23 +88,34 @@ interface MapSheetStopState {
   stop: number;
   /** The stop a tool found on entry, which leaving it restores, or null outside a tool. */
   toolReturn: number | null;
+  /** The stop the sheet goes back to when the screen over it goes, or null while nothing covers it. */
+  coverReturn: number | null;
 }
 
 type MapSheetStopAction =
   | { type: 'detent'; index: number; isStable: boolean }
   | { type: 'requested'; stop: number }
   | { type: 'toolEntered' }
-  | { type: 'toolLeft' };
+  | { type: 'toolLeft' }
+  | { type: 'covered' }
+  | { type: 'uncovered' };
 
-const OPENED: MapSheetStopState = { stop: OPENING_STOP, toolReturn: null };
+const OPENED: MapSheetStopState = { stop: OPENING_STOP, toolReturn: null, coverReturn: null };
+
+/** The stop the sheet belongs at, wherever a cover or a tool has left it. */
+function belongsAt({ stop, toolReturn, coverReturn }: MapSheetStopState): number {
+  return toolReturn ?? coverReturn ?? stop;
+}
 
 function isStop(index: number): boolean {
   return Number.isInteger(index) && index >= MAP_SHEET_PEEK_STOP && index <= MAP_SHEET_FULL_STOP;
 }
 
 /**
- * A detent still moving is not a stop, so only a settled one is taken. A second tool entry keeps
- * the stop the first recorded, since the sheet may have moved for the tool in between.
+ * A detent still moving is not a stop, so only a settled one is taken, and it is always taken: the
+ * stop is where the sheet is, and a request is compared with that. A second tool entry keeps
+ * the stop the first recorded, since the sheet may have moved for the tool in between, and a
+ * second cover likewise.
  */
 export function mapSheetStopReducer(
   state: MapSheetStopState,
@@ -109,15 +125,26 @@ export function mapSheetStopReducer(
     case 'detent':
       if (!action.isStable || !isStop(action.index) || action.index === state.stop) return state;
       return { ...state, stop: action.index };
-    case 'requested':
-      if (!isStop(action.stop) || action.stop === state.stop) return state;
-      return { ...state, stop: action.stop };
+    case 'requested': {
+      if (!isStop(action.stop)) return state;
+      const coverReturn = state.coverReturn === null ? null : action.stop;
+      if (action.stop === state.stop && coverReturn === state.coverReturn) return state;
+      return { ...state, stop: action.stop, coverReturn };
+    }
     case 'toolEntered':
       if (state.toolReturn !== null) return state;
-      return { ...state, toolReturn: state.stop };
+      return { ...state, toolReturn: belongsAt(state) };
     case 'toolLeft':
       if (state.toolReturn === null) return state;
-      return { stop: state.toolReturn, toolReturn: null };
+      return { ...state, stop: state.toolReturn, toolReturn: null };
+    case 'covered':
+      if (state.coverReturn !== null) return state;
+      return { ...state, coverReturn: belongsAt(state) };
+    case 'uncovered':
+      if (state.coverReturn === null) return state;
+      // Under a tool there is no sheet to move, and leaving the tool presents it.
+      if (state.toolReturn !== null) return { ...state, coverReturn: null };
+      return { ...state, stop: state.coverReturn, coverReturn: null };
   }
   return state;
 }
@@ -148,11 +175,11 @@ function stateOf(key: string): MapSheetStopState {
 }
 
 /**
- * The stop a sheet rests at, or the opening one before it has any. A sheet presented again after
+ * The stop a sheet belongs at, or the opening one before it has any. A sheet presented again after
  * a window change, such as a foldable folding, opens here and not at the opening stop.
  */
 export function restingStop(key: string): number {
-  return stateOf(key).stop;
+  return belongsAt(stateOf(key));
 }
 
 function presenterOf(key: string): MapSheetPresenter | undefined {
@@ -187,6 +214,16 @@ export function requestSheetStop(key: string, stop: number): void {
   dispatch(key, { type: 'requested', stop }, true);
 }
 
+/**
+ * Keeps a sheet's stop while another screen covers its map screen: `covered` as the cover comes
+ * records the stop, and as it goes the sheet is presented there again if it was moved off it.
+ */
+export function useMapSheetCover(key: string, covered: boolean): void {
+  useEffect(() => {
+    dispatch(key, { type: covered ? 'covered' : 'uncovered' }, true);
+  }, [key, covered]);
+}
+
 /** The ways to move a sheet and report it, none of which subscribes to the stop. */
 interface MapSheetStopActions {
   /** The sheet's `onSheetDetentChanged`, taking the stop it settled at. */
@@ -199,6 +236,8 @@ interface MapSheetStopActions {
   pressHandle(): void;
   /** A tap on the handle: one stop up, Full wrapping to Peek. A press the sheet moved under steps nothing. */
   tapHandle(): void;
+  /** Lowers a sheet at Full, which leaves no map in view, to Half. Answers whether it did. */
+  lowerToMap(): boolean;
   /** Records the stop as a tool opens and puts the sheet away. */
   enterTool(): void;
   /** Presents the sheet at the stop the tool recorded, on Cancel or Save alike. */
@@ -241,10 +280,24 @@ export function useMapSheetStopActions(key: string): MapSheetStopActions {
     handlePresses.delete(key);
     if (!dragged) step('next');
   }, [key, step]);
+  const lowerToMap = useCallback(() => {
+    if (stateOf(key).stop !== MAP_SHEET_FULL_STOP) return false;
+    request(MAP_SHEET_HALF_STOP);
+    return true;
+  }, [key, request]);
   const enterTool = useCallback(() => dispatch(key, { type: 'toolEntered' }, true), [key]);
   const leaveTool = useCallback(() => dispatch(key, { type: 'toolLeft' }, true), [key]);
 
-  return { onDetentChanged, request, step, pressHandle, tapHandle, enterTool, leaveTool };
+  return {
+    onDetentChanged,
+    request,
+    step,
+    pressHandle,
+    tapHandle,
+    lowerToMap,
+    enterTool,
+    leaveTool,
+  };
 }
 
 /** Whether a tool runs on a map sheet, which re-renders its reader only when a tool starts or ends. */
@@ -266,9 +319,14 @@ export function useMapSheetStop(key: string, present?: MapSheetPresenter): MapSh
 
   useEffect(() => {
     if (!present) return undefined;
-    useMapSheetStops.setState((store) => ({
-      presenters: { ...store.presenters, [key]: [...(store.presenters[key] ?? []), present] },
-    }));
+    useMapSheetStops.setState((store) => {
+      // The screen taking over the key is in view, whatever covered the one beneath it.
+      const sheet = store.sheets[key];
+      return {
+        presenters: { ...store.presenters, [key]: [...(store.presenters[key] ?? []), present] },
+        ...(sheet && { sheets: { ...store.sheets, [key]: { ...sheet, coverReturn: null } } }),
+      };
+    });
     return () =>
       useMapSheetStops.setState((store) => {
         const left = (store.presenters[key] ?? []).filter((held) => held !== present);

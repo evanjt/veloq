@@ -51,7 +51,8 @@ interface UploadPolicy {
   staysOnDevice: boolean;
   /** The athlete took this ride past the missing-scope warning. */
   withoutScope: boolean;
-  sourceId: string | null;
+  /** The library holds a Garmin account, which words the notice for a ride kept here. */
+  garmin: boolean;
 }
 
 export type ReviewSaveEffects = {
@@ -67,7 +68,9 @@ export type ReviewSaveEffects = {
   autoUploadAsked: () => boolean;
   /** Asks where recordings go and resolves with the answer. */
   askAutoUpload: () => Promise<boolean>;
-  setAutoUpload: (enabled: boolean) => void;
+  /** Resolves once the engine holds the answer, since the destination is read from it. */
+  /** Resolves false when the answer could not be stored. */
+  setAutoUpload: (enabled: boolean) => void | Promise<boolean | void>;
 
   markSavedToLibrary: (owner: string, startTime: number) => void;
   resetSession: () => void;
@@ -213,12 +216,14 @@ export async function saveReviewedRecording(
     // answer governs this ride as well. A library with nowhere to send a ride is never asked.
     if (!policy.staysOnDevice && !effects.autoUploadAsked()) {
       const enabled = await effects.askAutoUpload();
-      effects.setAutoUpload(enabled);
+      const stored = await effects.setAutoUpload(enabled);
       if (!stillCurrent()) return;
       policy = effects.uploadPolicy();
+      // An unstored "keep" leaves the engine answering "upload", and the athlete said no.
+      if (stored === false && !enabled) policy = { ...policy, uploadable: false };
     }
     effects.begin();
-    const { uploadable, staysOnDevice, withoutScope, sourceId } = policy;
+    const { uploadable, staysOnDevice, withoutScope, garmin } = policy;
 
     if (!savedEntry.current && isManual) {
       // A manual entry is a row like any other: saved first, posted second,
@@ -375,11 +380,7 @@ export async function saveReviewedRecording(
       );
       finish(
         staysOnDevice
-          ? t(
-              sourceId === 'garmin'
-                ? 'recording.savedLocallyNoUploadGarmin'
-                : 'recording.savedLocallyNoUpload'
-            )
+          ? t(garmin ? 'recording.savedLocallyNoUploadGarmin' : 'recording.savedLocallyNoUpload')
           : withoutScope
             ? t('recording.savedLocallyNoScope')
             : t('recording.savedLocally', SAVED_LOCALLY_FALLBACK),

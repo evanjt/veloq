@@ -143,11 +143,17 @@ function answer(method: string, backup: object = NEVER_BACKUP) {
       return {
         rows: [],
         byYear: [],
-        bySource: [sourceRow('garmin', 40, 1_700_000_000), sourceRow('file', 3, 1_710_000_000)],
+        bySource: [sourceRow('garmin', 40, 1_700_000_000), sourceRow('files', 3, 1_710_000_000)],
         total: { ...EMPTY_ROW, activities: 43 },
         check: null,
         sources: [],
-        state: { running: false, resumesAtMs: null, resumesKind: null, failed: [] },
+        state: {
+          running: false,
+          resumesAtMs: null,
+          resumesKind: null,
+          failed: [],
+          capabilities: [],
+        },
       };
     }
     case 'status.backgroundJobs':
@@ -421,11 +427,11 @@ describe('connectPageLibrary', () => {
       async () => {
         const root = await render('sources');
         expect(has(root, 'source-row-garmin')).toBe(true);
-        expect(has(root, 'source-row-file')).toBe(true);
-        expect(has(root, 'source-row-recording')).toBe(false);
+        expect(has(root, 'source-row-files')).toBe(true);
+        expect(has(root, 'source-row-phone')).toBe(false);
         const garmin = root.root.findByProps({ id: 'source-count-garmin' });
         expect(garmin.children).toContain('40');
-        expect(root.root.findByProps({ id: 'source-count-file' }).children).toContain('3');
+        expect(root.root.findByProps({ id: 'source-count-files' }).children).toContain('3');
         expect(has(root, 'garmin-pane')).toBe(false);
         root.unmount();
       }
@@ -465,7 +471,7 @@ describe('connectPageLibrary', () => {
       expect(text('garmin')).not.toContain('syncing');
       expect(text('intervals')).toContain('syncing');
       expect(text('intervals')).not.toContain('unauthorized');
-      expect(text('file')).not.toContain('syncing');
+      expect(text('files')).not.toContain('syncing');
       expect(shown(root)).not.toContain('key_rejected');
       root.unmount();
     });
@@ -488,7 +494,7 @@ describe('connectPageLibrary', () => {
     it('links each row to its panel and the panel to the bare table', async () => {
       const root = await render('sources', [['selected', 'garmin']]);
       const hrefs = root.root.findAll((n) => n.type === 'a').map((n) => n.props.href);
-      expect(hrefs).toContain('#/library/sources?selected=file');
+      expect(hrefs).toContain('#/library/sources?selected=files');
       expect(hrefs).toContain('#/library/sources');
       root.unmount();
     });
@@ -544,13 +550,19 @@ describe('connectPageLibrary', () => {
         lastStart: 2,
       });
       const library = {
-        rows: [row(2023, 'garmin', 5), row(2023, 'file', 1), row(2024, 'garmin', 7)],
+        rows: [row(2023, 'garmin', 5), row(2023, 'files', 1), row(2024, 'garmin', 7)],
         byYear: [row(2023, null, 6), row(2024, null, 7)],
-        bySource: [row(null, 'garmin', 12), row(null, 'file', 1)],
+        bySource: [row(null, 'garmin', 12), row(null, 'files', 1)],
         total: row(null, null, 13, 3_000_000),
         check: null,
         sources: [],
-        state: { running: false, resumesAtMs: null, resumesKind: null, failed: [] },
+        state: {
+          running: false,
+          resumesAtMs: null,
+          resumesKind: null,
+          failed: [],
+          capabilities: [],
+        },
       };
       const failing = {
         state: 'idle',

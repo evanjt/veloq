@@ -66,6 +66,8 @@ jest.mock('@/shared/native/engine', () =>
         getSetting: (key: string) => mockSettings.get(key),
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        setSettings: (pairs: { key: string; value: string }[]) =>
+          pairs.forEach((pair) => mockSettings.set(pair.key, pair.value)),
         // Rust holds one backup slot and refuses a second.
         runRecordBackup: (path: string) => {
           mockStartBackup(path);
@@ -83,6 +85,8 @@ jest.mock('@/shared/native/engine', () =>
         getSetting: (key: string) => mockSettings.get(key),
         deleteSetting: (key: string) => mockSettings.delete(key),
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        setSettings: (pairs: { key: string; value: string }[]) =>
+          pairs.forEach((pair) => mockSettings.set(pair.key, pair.value)),
       }),
     }),
     () => ({
@@ -90,6 +94,8 @@ jest.mock('@/shared/native/engine', () =>
       getEngine: () => ({
         getSetting: (key: string) => mockSettings.get(key),
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        setSettings: (pairs: { key: string; value: string }[]) =>
+          pairs.forEach((pair) => mockSettings.set(pair.key, pair.value)),
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
         runRecordBackup: async (path: string, scope: number) => {
@@ -105,6 +111,8 @@ jest.mock('@/shared/native/engine', () =>
       getEngine: () => ({
         getSetting: (key: string) => mockSettings.get(key),
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        setSettings: (pairs: { key: string; value: string }[]) =>
+          pairs.forEach((pair) => mockSettings.set(pair.key, pair.value)),
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
         runRecordBackup: async (path: string) => {
@@ -1035,6 +1043,13 @@ describe('autoBackupInFlight', () => {
           await expect(folderBackend.listBackups()).resolves.toEqual([]);
         });
 
+        it('fetches an object to a plain destination path as the file that path names', async () => {
+          await folderBackend.putObject(PACK, 'file:///cache/pack');
+          await folderBackend.fetchObject(PACK, '/cache/out');
+          expect(mockFiles.get('file:///cache/out')).toEqual(PACK_BYTES);
+          expect(mockFiles.has('/cache/out')).toBe(false);
+        });
+
         it('replaces an object of the same name rather than keeping two', async () => {
           await folderBackend.putObject(PACK, 'file:///cache/pack');
           mockFiles.set('file:///cache/pack', new Uint8Array([1, 2]));
@@ -1473,6 +1488,13 @@ describe('googleDriveBackupCarrier', () => {
         await expect(googleDriveBackend.listObjects('veloq-pack-zzzz-')).resolves.toEqual([]);
         await googleDriveBackend.fetchObject(PACK, 'file:///cache/out');
         expect(mockFiles.get('file:///cache/out')).toEqual(PACK_BYTES);
+      });
+
+      it('fetches an object to a plain destination path as the file that path names', async () => {
+        await googleDriveBackend.putObject(PACK, 'file:///cache/pack');
+        await googleDriveBackend.fetchObject(PACK, '/cache/plain-out');
+        expect(mockFiles.get('file:///cache/plain-out')).toEqual(PACK_BYTES);
+        expect(mockFiles.has('/cache/plain-out')).toBe(false);
       });
 
       it('keeps the object out of the record listing and the record out of the object listing', async () => {

@@ -66,8 +66,12 @@ const EXTENSIONS = ['.ts', '.tsx'];
  * merge, and the merge fails on a file it never touched. The index is the tree
  * the commit or the merge is actually making. The report modes are run by a
  * person on the tree in front of them and read the disk.
+ *
+ * With VELOQ_JOB_GATE=1 the tree is one build's own and its change is not
+ * committed, so the index lacks the callers of an export the disk already
+ * declares. That tree is read off the disk, where both halves of the change are.
  */
-const FROM_INDEX = process.argv.includes('--check');
+const FROM_INDEX = process.argv.includes('--check') && process.env.VELOQ_JOB_GATE !== '1';
 
 /**
  * The tracked sources, by path relative to the repository, or null off-index.

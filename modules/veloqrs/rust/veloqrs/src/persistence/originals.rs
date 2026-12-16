@@ -22,6 +22,7 @@ use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
+use super::source_kind::SourceKind;
 use crate::remote::digest::sha256;
 
 /// Deflate level of the stored body.
@@ -136,7 +137,7 @@ fn io_err(e: std::io::Error) -> rusqlite::Error {
 pub fn keep_original(
     conn: &Connection,
     key: &str,
-    source: &str,
+    source: SourceKind,
     format: &str,
     bytes: &[u8],
     kept_at: i64,
@@ -161,6 +162,22 @@ pub fn keep_original(
     Ok(())
 }
 
+/// Keep the file intervals.icu serves for `key` now as its original. A kept
+/// original with other bytes is held beside it, so a replaced file loses none.
+pub(crate) fn keep_served(
+    conn: &Connection,
+    key: &str,
+    source: SourceKind,
+    format: &str,
+    bytes: &[u8],
+    kept_at: i64,
+) -> SqlResult<()> {
+    if original_of(conn, key)?.is_some_and(|kept| kept != bytes) {
+        move_original_to_extras(conn, key)?;
+    }
+    keep_original(conn, key, source, format, bytes, kept_at)
+}
+
 /// Move the phone recording's original held under `from` to `to`, when `to`
 /// holds no original of its own. A ride settled against another row's copy is
 /// removed with its original, and the recording's file is not kept anywhere
@@ -168,7 +185,7 @@ pub fn keep_original(
 pub(crate) fn move_recording_original(conn: &Connection, from: &str, to: &str) -> SqlResult<bool> {
     let recorded: bool = conn
         .prepare_cached("SELECT 1 FROM ride_originals WHERE activity_id = ?1 AND source = ?2")?
-        .exists(params![from, super::recordings::RECORDING_SOURCE])?;
+        .exists(params![from, SourceKind::Phone])?;
     let held: bool = conn
         .prepare_cached("SELECT 1 FROM ride_originals WHERE activity_id = ?1")?
         .exists(params![to])?;
@@ -179,14 +196,7 @@ pub(crate) fn move_recording_original(conn: &Connection, from: &str, to: &str) -
         return Ok(false);
     };
     let kept_at = original_kept_at(conn, from)?.unwrap_or_default();
-    keep_original(
-        conn,
-        to,
-        super::recordings::RECORDING_SOURCE,
-        "fit",
-        &bytes,
-        kept_at,
-    )?;
+    keep_original(conn, to, SourceKind::Phone, "fit", &bytes, kept_at)?;
     Ok(true)
 }
 
@@ -202,7 +212,7 @@ pub(crate) fn move_recording_original(conn: &Connection, from: &str, to: &str) -
 pub fn keep_fuller(
     conn: &Connection,
     key: &str,
-    source: &str,
+    source: SourceKind,
     format: &str,
     bytes: &[u8],
     kept_at: i64,
@@ -237,10 +247,23 @@ pub fn keep_fuller(
     }
 }
 
+/// Keep `bytes` as `key`'s original, setting the one held aside.
+pub(crate) fn replace_original(
+    conn: &Connection,
+    key: &str,
+    source: SourceKind,
+    format: &str,
+    bytes: &[u8],
+    kept_at: i64,
+) -> SqlResult<()> {
+    move_original_to_extras(conn, key)?;
+    keep_original(conn, key, source, format, bytes, kept_at)
+}
+
 pub(crate) fn set_aside(
     conn: &Connection,
     key: &str,
-    source: &str,
+    source: SourceKind,
     format: &str,
     bytes: &[u8],
     kept_at: i64,
@@ -353,7 +376,7 @@ pub fn extra_stored_originals_of(conn: &Connection, key: &str) -> SqlResult<Vec<
 /// differ.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredOriginal {
-    /// Where the ride came from, as kept.
+    /// Where the ride came from, the word as kept.
     pub source: String,
     /// What the file is: `fit`, `gpx`, `tcx` or `health`.
     pub format: String,

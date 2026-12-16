@@ -14,11 +14,9 @@
 use chrono::{Duration, NaiveDate};
 use rusqlite::{Connection, Result as SqlResult};
 
+use crate::persistence::Origin;
 use crate::persistence::wellness_store::{self, Computed};
 use std::collections::HashMap;
-
-/// The mark on a wellness day Veloq folded from its own loads.
-pub(crate) const SOURCE_VELOQ: &str = "veloq";
 
 /// The `source` of a day whose figures are the server's plus Veloq's share of
 /// the rides intervals.icu does not serve.
@@ -47,7 +45,7 @@ pub(crate) fn hide_veloq_fold(
     atl: &mut Option<f64>,
     ramp_rate: &mut Option<f64>,
 ) -> bool {
-    if show || source.as_deref() != Some(SOURCE_VELOQ) {
+    if show || source.as_deref() != Some(Origin::Veloq.as_str()) {
         return false;
     }
     *source = None;
@@ -92,21 +90,44 @@ struct Load {
     fitness: f64,
 }
 
-/// Every stored activity with a load.
-const ALL_FROM_WHERE: &str = "FROM activity_metrics m
-     WHERE m.training_load >= 0
-       AND EXISTS (SELECT 1 FROM activities a WHERE a.id = m.activity_id)";
+/// SQL for whether the library stores the ride keyed by `$key`. A ride with a
+/// track has an `activities` row; one with none, a session with no route or an
+/// indoor ride, has its body alone.
+macro_rules! stored_ride_sql {
+    ($key:literal) => {
+        concat!(
+            "(EXISTS (SELECT 1 FROM activities a WHERE a.id = ",
+            $key,
+            ") OR EXISTS (SELECT 1 FROM activity_bodies b WHERE b.activity_id = ",
+            $key,
+            "))"
+        )
+    };
+}
+pub(crate) use stored_ride_sql;
 
-/// The rides intervals.icu does not serve whose load Veloq worked out: a row
-/// marked `veloq` that no connected intervals.icu holder names. A served ride
-/// is in the server's figures and never here.
-const UNSERVED_FROM_WHERE: &str = concat!(
+/// Every stored ride with a load.
+const ALL_FROM_WHERE: &str = concat!(
     "FROM activity_metrics m
-     WHERE m.metrics_source = 'veloq' AND m.training_load >= 0
-       AND EXISTS (SELECT 1 FROM activities a WHERE a.id = m.activity_id)
+     WHERE m.training_load >= 0
        AND ",
-    crate::persistence::ride_sources::unserved_sql!("m.activity_id")
+    stored_ride_sql!("m.activity_id")
 );
+
+/// The rides intervals.icu does not serve whose load Veloq worked out: a ride
+/// Veloq scored that no connected intervals.icu holder names. A served ride
+/// is in the server's figures and never here.
+fn unserved_from_where() -> String {
+    format!(
+        "FROM activity_metrics m
+     WHERE {} AND m.training_load >= 0
+       AND {}
+       AND {}",
+        super::ride_metrics::veloq_scored_sql("m.activity_id"),
+        stored_ride_sql!("m.activity_id"),
+        crate::persistence::ride_sources::unserved_sql!("m.activity_id"),
+    )
+}
 
 /// The daily loads of the activities `from_where` selects, by local date.
 fn daily_loads(conn: &Connection, from_where: &str) -> SqlResult<HashMap<NaiveDate, Load>> {
@@ -243,7 +264,7 @@ impl UnservedShare {
         if !use_computed_figures(conn) {
             return Ok(None);
         }
-        let loads = daily_loads(conn, UNSERVED_FROM_WHERE)?;
+        let loads = daily_loads(conn, &unserved_from_where())?;
         let Some(first) = loads.keys().min().copied() else {
             return Ok(None);
         };
@@ -295,7 +316,7 @@ impl UnservedShare {
         atl: &mut Option<f64>,
         ramp_rate: &mut Option<f64>,
     ) -> bool {
-        if source == Some(SOURCE_VELOQ) {
+        if source == Some(Origin::Veloq.as_str()) {
             return false;
         }
         let Some(share) = self.on(date) else {
@@ -320,7 +341,10 @@ impl UnservedShare {
 /// intervals.icu account, whose own fold counts every ride.
 pub(crate) fn rides_in_share(conn: &Connection) -> SqlResult<u32> {
     let rides: u32 = conn.query_row(
-        &format!("SELECT COUNT(DISTINCT m.activity_id) {UNSERVED_FROM_WHERE}"),
+        &format!(
+            "SELECT COUNT(DISTINCT m.activity_id) {}",
+            unserved_from_where()
+        ),
         [],
         |row| row.get(0),
     )?;

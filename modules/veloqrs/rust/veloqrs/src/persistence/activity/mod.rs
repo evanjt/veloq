@@ -44,6 +44,8 @@ use crate::{
 use crate::{LibraryCoverage, RangeCoverage};
 
 use super::origin::{ActivityOrigin, origin_of};
+use super::ride_parts::Part;
+use super::source_kind::Origin;
 
 /// Write one activity's signature row, the one writer of `signatures` rows.
 pub(super) fn write_signature(
@@ -318,7 +320,7 @@ impl PersistentEngine {
     // Activity Management
     // ========================================================================
 
-    /// Add an activity with its GPS coordinates.
+    /// Add an activity with the GPS coordinates intervals.icu sent for it.
     pub fn add_activity(
         &mut self,
         id: String,
@@ -328,7 +330,8 @@ impl PersistentEngine {
         self.add_activities_batch(vec![(id, coords, sport_type)])
     }
 
-    /// Add multiple activities in a single transaction with one R-tree rebuild.
+    /// Add multiple activities intervals.icu sent in a single transaction with
+    /// one R-tree rebuild.
     ///
     /// Reports the ids whose stored track was replaced with a different one.
     /// Everything derived from a track is stale for exactly those, and the
@@ -416,7 +419,7 @@ impl PersistentEngine {
         // first sibling that does roll back discarded everything since.
         crate::persistence::begin_write_txn(&self.db)?;
         let written = self
-            .write_activities_batch(&activities)
+            .write_activities_batch(&activities, Origin::INTERVALS)
             .and_then(|written| {
                 for id in &climb_moved {
                     super::climb_bests::refresh(&self.db, id)?;
@@ -546,13 +549,14 @@ impl PersistentEngine {
             }
         }
         if !series.streams.is_empty() {
-            self.write_activity_streams(id, series.streams, index)?;
+            self.write_activity_streams(id, series.streams, index, Some(series.origin))?;
         }
         Ok(())
     }
 
     /// The write behind every row saved before a sync can hand its own: a
-    /// recording at save time, and with `series` an activity read from a file.
+    /// recording at save time, which the phone gave, and with `series` an
+    /// activity read from a file.
     fn save_provisional_activity_inner(
         &mut self,
         id: &str,
@@ -590,11 +594,10 @@ impl PersistentEngine {
             let written = if coords.is_empty() {
                 Vec::new()
             } else {
-                let written = self.write_activities_batch(&[(
-                    id.to_owned(),
-                    coords.to_vec(),
-                    metrics.sport_type.clone(),
-                )])?;
+                let written = self.write_activities_batch(
+                    &[(id.to_owned(), coords.to_vec(), metrics.sport_type.clone())],
+                    series.map_or(Origin::PHONE, |series| series.origin),
+                )?;
                 // The store resets the series to unknown, so it is recorded
                 // after the points. Unknown while a recording keeps no altitude.
                 self.record_elevation_source(&[(
@@ -607,18 +610,14 @@ impl PersistentEngine {
                 super::climb_bests::refresh(&self.db, id)?;
                 written
             };
+            // With no track the body is what makes the ride stored, and the
+            // figures kept as the series are written ask for a stored ride.
+            self.write_body_rows(id, body, &metrics)?;
             if coords.is_empty()
                 && let Some(series) = series
             {
                 self.write_file_series(id, coords, series)?;
             }
-            self.db.execute(
-                "INSERT INTO activity_bodies (activity_id, date, raw, updated_at) VALUES (?1, ?2, ?3, strftime('%s', 'now'))
-                 ON CONFLICT(activity_id) DO UPDATE SET date=excluded.date, raw=excluded.raw, updated_at=excluded.updated_at",
-                params![id, body.date as i64, body.raw],
-            )?;
-            super::body_check::stamp(&self.db, id)?;
-            self.write_activity_metrics(&[&metrics], true)?;
             crate::persistence::commit_write_txn(&self.db)?;
             Ok::<_, rusqlite::Error>(written)
         })();
@@ -632,6 +631,42 @@ impl PersistentEngine {
         self.cache_metrics(metrics);
         self.publish_written_track(id, coords, series, written, track_replaced);
         Ok(())
+    }
+
+    /// The body and metrics rows of an activity stored on the device.
+    fn write_body_rows(
+        &self,
+        id: &str,
+        body: &crate::FfiActivityBody,
+        metrics: &ActivityMetrics,
+    ) -> SqlResult<()> {
+        self.db.execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw, updated_at) VALUES (?1, ?2, ?3, strftime('%s', 'now'))
+             ON CONFLICT(activity_id) DO UPDATE SET date=excluded.date, raw=excluded.raw, updated_at=excluded.updated_at",
+            params![id, body.date as i64, body.raw],
+        )?;
+        super::body_check::stamp(&self.db, id)?;
+        self.write_activity_metrics(&[metrics], true)?;
+        Ok(())
+    }
+
+    /// Write the rows of an activity with no track inside the caller's
+    /// transaction. Once that commits, the answer goes to
+    /// [`Self::publish_untracked_activity`].
+    pub(crate) fn write_untracked_activity(
+        &self,
+        body: &crate::FfiActivityBody,
+    ) -> SqlResult<ActivityMetrics> {
+        let id = body.activity_id.as_str();
+        let metrics = metrics_from_body(&body.raw, body.date as i64, id)?;
+        self.write_body_rows(id, body, &metrics)?;
+        Ok(metrics)
+    }
+
+    pub(crate) fn publish_untracked_activity(&mut self, metrics: ActivityMetrics) {
+        let id = metrics.activity_id.clone();
+        self.cache_metrics(metrics);
+        self.publish_written_track(&id, &[], None, Vec::new(), false);
     }
 
     /// What a committed write of a track owes the engine's memory and the
@@ -717,8 +752,10 @@ impl PersistentEngine {
             let written = if coords.is_empty() {
                 Vec::new()
             } else {
-                let written =
-                    self.write_activities_batch(&[(id.to_owned(), coords.to_vec(), sport)])?;
+                let written = self.write_activities_batch(
+                    &[(id.to_owned(), coords.to_vec(), sport)],
+                    series.origin,
+                )?;
                 self.record_elevation_source(&[(
                     id.to_owned(),
                     elevation_source_of(coords, ElevationSeries::Recorded),
@@ -743,18 +780,102 @@ impl PersistentEngine {
         Ok(true)
     }
 
+    /// Give a stored ride that has no track the one `coords` make, with the
+    /// series indexed on it. `true` when they were written.
+    ///
+    /// For a source that stored its own ride before it could give the route.
+    /// The series held on the ride's own samples are replaced, and the body
+    /// takes what the new one works out while the name, type and description
+    /// held stay. A ride with a track, or none stored, writes nothing.
+    pub(crate) fn add_route_to_row(
+        &mut self,
+        id: &str,
+        coords: &[GpsPoint],
+        body: &crate::FfiActivityBody,
+        series: &FileSeries<'_>,
+    ) -> SqlResult<bool> {
+        if coords.is_empty() {
+            return Ok(false);
+        }
+        let Some(held) = self.get_activity_body(id) else {
+            return Ok(false);
+        };
+        let tracked: bool = self.db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM gps_tracks WHERE activity_id = ?1)",
+            params![id],
+            |row| row.get(0),
+        )?;
+        if tracked {
+            return Ok(false);
+        }
+        let invalid = |e: serde_json::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(e));
+        let mut raw: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&held).map_err(invalid)?;
+        let worked: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&body.raw).map_err(invalid)?;
+        for (field, value) in worked {
+            if !matches!(field.as_str(), "name" | "type" | "description") {
+                raw.insert(field, value);
+            }
+        }
+        let sport = raw
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(crate::sport::UNKNOWN)
+            .to_string();
+        let raw = serde_json::Value::Object(raw).to_string();
+        let metrics = metrics_from_body(&raw, body.date as i64, id)?;
+        crate::persistence::begin_write_txn(&self.db)?;
+        let result = (|| {
+            self.db.execute(
+                "DELETE FROM activity_streams WHERE activity_id = ?1",
+                params![id],
+            )?;
+            let written = self.write_activities_batch(
+                &[(id.to_owned(), coords.to_vec(), sport)],
+                series.origin,
+            )?;
+            self.record_elevation_source(&[(
+                id.to_owned(),
+                elevation_source_of(coords, ElevationSeries::Recorded),
+            )])?;
+            self.write_file_series(id, coords, series)?;
+            super::climb_bests::refresh(&self.db, id)?;
+            self.db.execute(
+                "UPDATE activity_bodies SET raw = ?2, updated_at = strftime('%s', 'now')
+                 WHERE activity_id = ?1",
+                params![id, raw],
+            )?;
+            super::body_check::stamp(&self.db, id)?;
+            self.write_activity_metrics(&[&metrics], true)?;
+            crate::persistence::commit_write_txn(&self.db)?;
+            Ok::<_, rusqlite::Error>(written)
+        })();
+        let written = match result {
+            Ok(written) => written,
+            Err(error) => {
+                crate::persistence::rollback_write_txn(&self.db);
+                return Err(error);
+            }
+        };
+        self.cache_metrics(metrics);
+        self.publish_written_track(id, coords, Some(series), written, false);
+        Ok(true)
+    }
+
     // ========================================================================
     // Database Storage
     // ========================================================================
 
     /// Write one batch's rows, answering what the in-memory catalogue owes.
     ///
-    /// Takes `&self`, so nothing it returns has touched the catalogue yet: the
-    /// caller applies that after the commit.
+    /// `origin` is what gave the tracks. Takes `&self`, so nothing it returns
+    /// has touched the catalogue yet: the caller applies that after the commit.
     #[allow(clippy::type_complexity)]
     fn write_activities_batch(
         &self,
         activities: &[(String, Vec<GpsPoint>, String)],
+        origin: Origin,
     ) -> SqlResult<Vec<(String, ActivityMetadata, Option<Arc<RouteSignature>>)>> {
         let mut written = Vec::with_capacity(activities.len());
 
@@ -772,7 +893,7 @@ impl PersistentEngine {
             let signature = RouteSignature::from_points(id, coords, &self.match_config);
 
             self.store_activity(id, sport_type, &bounds)?;
-            self.store_gps_track(id, arrived)?;
+            self.store_gps_track(id, arrived, Some(origin))?;
             if let Some(sig) = &signature {
                 self.store_signature(id, sig)?;
             }
@@ -903,7 +1024,15 @@ impl PersistentEngine {
 
     /// Store a track as it arrived: every point is kept, and what is derived
     /// from it is derived from the usable ones.
-    pub(super) fn store_gps_track(&self, id: &str, received: &[GpsPoint]) -> SqlResult<()> {
+    ///
+    /// `origin` is what gave the points. `None` is a repair that puts back the
+    /// track the ride held, which stays known as it was.
+    pub(super) fn store_gps_track(
+        &self,
+        id: &str,
+        received: &[GpsPoint],
+        origin: Option<Origin>,
+    ) -> SqlResult<()> {
         let coords = &codec::as_stored(received);
         let track_data = codec::serialize_track_points(received);
         // What was measured from the track being replaced no longer stands.
@@ -913,6 +1042,9 @@ impl PersistentEngine {
              VALUES (?, ?, ?)",
             params![id, track_data, coords.len() as i64],
         )?;
+        if let Some(origin) = origin {
+            super::ride_parts::stamp_now(&self.db, id, Part::Track, origin)?;
+        }
         // The line the activity is drawn with among others is read from the
         // same track, so it is written with it.
         super::activity_lines::write(&self.db, id, coords)?;
@@ -2156,8 +2288,15 @@ mod tests {
         crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
         crate::persistence::ride_sources::link_intervals(&engine.db, "local-sent", "i99", 0)
             .unwrap();
-        crate::persistence::ride_sources::record(&engine.db, "local-sent", "phone", "", "sent", 1)
-            .unwrap();
+        crate::persistence::ride_sources::record(
+            &engine.db,
+            "local-sent",
+            crate::persistence::SourceKind::Phone,
+            "",
+            "sent",
+            1,
+        )
+        .unwrap();
 
         let cleared = engine.clear_derived().unwrap();
 
@@ -2184,7 +2323,7 @@ mod tests {
         crate::persistence::originals::keep_original(
             &engine.db,
             key,
-            crate::persistence::recordings::RECORDING_SOURCE,
+            crate::persistence::SourceKind::Phone,
             "fit",
             bytes,
             1,
@@ -2204,7 +2343,7 @@ mod tests {
             .collect();
         rows.into_iter()
             .filter(|(id, source)| {
-                source == "recording"
+                source == "phone"
                     && crate::persistence::originals::original_of(&engine.db, id)
                         .unwrap()
                         .as_deref()
@@ -2272,8 +2411,15 @@ mod tests {
         track_of(&mut engine, "i900");
         crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
         keep_recording_original(&engine, "local-recording-r1", b"phone fit");
-        crate::persistence::originals::keep_original(&engine.db, "i900", "file", "fit", b"own", 1)
-            .unwrap();
+        crate::persistence::originals::keep_original(
+            &engine.db,
+            "i900",
+            crate::persistence::SourceKind::Files,
+            "fit",
+            b"own",
+            1,
+        )
+        .unwrap();
 
         assert!(engine.record_upload("local-recording-r1", "i900").unwrap());
 
@@ -3356,6 +3502,7 @@ mod tests {
         ("fit_file_status", "activity_id"),
         ("swim_lengths", "activity_id"),
         ("pool_swims", "activity_id"),
+        ("ride_parts", "activity_id"),
         ("section_forced_matches", "activity_id"),
     ];
 
@@ -3379,6 +3526,8 @@ mod tests {
             "INSERT INTO fit_file_status (activity_id, processed_at) VALUES (?1, 0)",
             "INSERT INTO swim_lengths (activity_id, length_index) VALUES (?1, 0)",
             "INSERT INTO pool_swims (activity_id, pool_length_m) VALUES (?1, 25)",
+            "INSERT INTO ride_parts (activity_id, part, origin, stamped_at)
+             VALUES (?1, 'series', 'intervals', 0)",
             "INSERT INTO section_forced_matches (section_id, activity_id, forced_at)
              VALUES ('s1', ?1, 0)",
             "INSERT INTO section_rank_dirty_activity (activity_id) VALUES (?1) ON CONFLICT DO NOTHING",
@@ -3524,8 +3673,6 @@ mod tests {
             "exercise_set_corrections",
             "activity_edits",
             "activity_labels",
-            "activity_curves",
-            "kept_lap_means",
             "import_entries",
             "ride_uploads",
         ];

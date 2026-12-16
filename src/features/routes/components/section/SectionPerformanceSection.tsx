@@ -9,7 +9,9 @@ import React, { useEffect } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { ExcludedAttemptsLink } from './ExcludedAttemptsLink';
-import { PerformanceControlsRow, PerformanceViewSelect } from './PerformanceControlsRow';
+import { useExperimental } from '@/features/settings/light';
+import { gradeAdjustedInfoKey } from '@/features/routes/lib/gradeAdjusted';
+import { PerformanceControlsRow, PerformanceViewTabs } from './PerformanceControlsRow';
 import { availablePlots } from '@/features/routes/lib/performancePanel';
 import { PerformanceChartPanel, type ShowAttemptRequest } from './PerformanceChartPanel';
 import { SectionStreamsNotice } from './SectionStreamsNotice';
@@ -23,6 +25,8 @@ import { PERIOD_LABEL_KEYS } from '@/shared/app/period';
 import { PERFORMANCE_PLACEHOLDER_HEIGHT, spacing } from '@/theme';
 import type {
   FfiAttemptHistograms,
+  FfiGradeAdjusted,
+  FfiGradeAdjustedWithheld,
   FfiRecordProgressions,
   FfiScatterFocus,
   FfiSectionProgress,
@@ -75,6 +79,10 @@ export interface SectionPerformanceSectionProps {
   trendCurves: FfiSectionTrendCurves;
   /** The engine's attempt-time bins for the range and sport on screen. */
   histograms?: FfiAttemptHistograms | undefined;
+  /** The engine's attempts of both directions on one grade-adjusted scale. */
+  gradeAdjusted?: FfiGradeAdjusted | undefined;
+  /** Why the read offers no grade-adjusted scale. */
+  gradeAdjustedWithheld?: FfiGradeAdjustedWithheld | undefined;
   /** The engine's scatter range per direction, with the attempts past it counted. */
   scatterFocus?: FfiScatterFocus | undefined;
   /** The engine's record progression per direction. */
@@ -135,6 +143,8 @@ export function SectionPerformanceSection({
   chartData,
   trendCurves,
   histograms,
+  gradeAdjusted,
+  gradeAdjustedWithheld,
   scatterFocus,
   recordProgression,
   progress,
@@ -185,6 +195,11 @@ export function SectionPerformanceSection({
         trend: t('sections.legendTrendMethod'),
       })
     : estimatedMethod;
+  const adjustedKey = gradeAdjustedInfoKey(
+    useExperimental('gradeAdjusted'),
+    gradeAdjusted,
+    gradeAdjustedWithheld
+  );
 
   useEffect(() => {
     completeFlowAfterFrame(FLOW_EXPAND);
@@ -221,7 +236,7 @@ export function SectionPerformanceSection({
       <InfoButton
         testID={`${subject}-time-method`}
         title={t('sections.performanceOverTime')}
-        message={methodLine}
+        message={adjustedKey ? `${methodLine}\n\n${t(adjustedKey)}` : methodLine}
       />
     </>
   );
@@ -237,7 +252,7 @@ export function SectionPerformanceSection({
         <PerformanceControlsRow
           sport={sportMenu}
           view={
-            <PerformanceViewSelect
+            <PerformanceViewTabs
               available={availablePlots({ histogram: false, curves: false })}
               value="scatter"
               onChange={keepView}
@@ -255,6 +270,8 @@ export function SectionPerformanceSection({
           chartData={chartData}
           trendCurves={trendCurves}
           histograms={histograms}
+          gradeAdjusted={gradeAdjusted}
+          gradeAdjustedWithheld={gradeAdjustedWithheld}
           scatterFocus={scatterFocus}
           recordProgression={recordProgression}
           progress={progress}

@@ -12,7 +12,7 @@
 use chrono::Datelike;
 use rusqlite::{Connection, params};
 
-use super::fitness::sport_settings::thresholds_for;
+use super::fitness::sport_settings::{ThresholdSource, thresholds_for};
 use super::library_sources::FfiSourceKind;
 use super::settings::{AthleteProfile, intervals_profile};
 
@@ -81,6 +81,18 @@ impl FfiProfileFieldEntry {
         self.athlete_value
             .as_deref()
             .or(self.sourced_value.as_deref())
+    }
+
+    /// Where [`Self::value`] came from, in the words a figure's source takes.
+    fn origin(&self) -> Option<crate::FfiThresholdSource> {
+        if self.athlete_value.is_some() {
+            return Some(crate::FfiThresholdSource::Athlete);
+        }
+        self.sourced_from.map(|kind| match kind {
+            // intervals.icu's values come from its athlete profile.
+            FfiSourceKind::Intervals => crate::FfiThresholdSource::Profile,
+            other => ThresholdSource::of_kind(other).into(),
+        })
     }
 }
 
@@ -214,11 +226,11 @@ pub fn athlete_profile_on(conn: &Connection, today: chrono::NaiveDate) -> Option
     let held = thresholds_for(conn, "Ride", chrono::Utc::now().timestamp());
     // A figure Veloq estimates is not the athlete's own, so the profile does not hold it.
     let given = |figure: Option<super::fitness::sport_settings::Sourced>| {
-        figure
-            .filter(|f| f.source != super::fitness::sport_settings::ThresholdSource::Estimate)
-            .map(|f| f.value)
+        figure.filter(|f| f.source != ThresholdSource::Estimate)
     };
-    let (weight_kg, resting_hr) = (given(held.weight_kg), given(held.resting_hr));
+    let weight = given(held.weight_kg);
+    let weight_kg = weight.map(|f| f.value);
+    let resting_hr = given(held.resting_hr).map(|f| f.value);
     if body.is_none()
         && weight_kg.is_none()
         && resting_hr.is_none()
@@ -228,9 +240,13 @@ pub fn athlete_profile_on(conn: &Connection, today: chrono::NaiveDate) -> Option
     }
     let mut profile = body.unwrap_or_default();
     profile.weight_kg = weight_kg;
+    profile.weight_source = weight.map(|f| f.source.into());
     profile.resting_hr = resting_hr;
     for entry in &entries {
         *entry.field.slot(&mut profile) = entry.value().map(str::to_string);
+        if entry.field == FfiProfileField::Name {
+            profile.name_source = entry.origin();
+        }
     }
     let (system, source) = super::settings::resolve_unit_system(conn);
     profile.unit_system = Some(system.to_string());
@@ -240,6 +256,19 @@ pub fn athlete_profile_on(conn: &Connection, today: chrono::NaiveDate) -> Option
         .as_deref()
         .and_then(|birth| age_on(birth, today));
     Some(profile)
+}
+
+/// [`athlete_profile`] for a reader that draws the units in every library: one
+/// with no body and no field still answers the unit system and what decided it.
+pub fn athlete_profile_or_units(conn: &Connection) -> AthleteProfile {
+    athlete_profile(conn).unwrap_or_else(|| {
+        let (system, source) = super::settings::resolve_unit_system(conn);
+        AthleteProfile {
+            unit_system: Some(system.to_string()),
+            unit_system_source: Some(source.to_string()),
+            ..AthleteProfile::default()
+        }
+    })
 }
 
 /// Store `value` for `field` under `source`, replacing what that source gave
@@ -342,6 +371,15 @@ pub(crate) fn record_source_value(
     };
     upsert(conn, source.as_str(), field, &value, now)?;
     Ok(true)
+}
+
+/// Whether `source` supplied a value `forget_source` would remove.
+pub(crate) fn holds_source(conn: &Connection, source: FfiSourceKind) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM profile_values WHERE source = ?1)",
+        params![source.as_str()],
+        |row| row.get(0),
+    )
 }
 
 /// Remove every value `source` supplied, so the profile answers from what is

@@ -1,11 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { Row, RowDivider, ScreenSafeAreaView, SectionTitle, SwitchRow, NavRow } from '@/shared/ui';
 import { ToggleButton } from '@/shared/ui/Button';
 import { Stepper, type StepperScale } from '@/shared/ui/Stepper';
+import { NOTICE_LONG_MS, showNotice } from '@/shared/ui/Notice';
 import { useTranslation } from 'react-i18next';
+import { settings } from 'veloqrs';
 import { useTheme, useMetricSystem } from '@/shared/app';
+import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import {
   KM_TO_MI,
   MPS_TO_KPH,
@@ -16,7 +19,7 @@ import {
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { SettingsCard, SettingsScreen, settingsStyles } from '@/features/settings';
 import { navigateTo } from '@/shared/app/navigation';
-import { useCanUpload } from '@/shared/app/source/useSource';
+import { useCanWriteBack } from '@/shared/app/source/writeBack';
 import {
   ACCURACY_REJECT_BOUNDS_M,
   AUTO_PAUSE_DURATION_BOUNDS_MS,
@@ -32,6 +35,7 @@ import {
 import { SCREEN_HEADERS, headerTitleOf } from '@/shared/app/screenHeaders';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { getSetting, setSetting } from '@/shared/storage';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 import { DEFAULT_AUTO_PAUSE_KMH, type SportCategory } from '@/features/recording/light';
 
 const GPS_MODES: GpsAccuracyMode[] = ['high', 'balanced', 'batterySaver'];
@@ -82,8 +86,12 @@ function RecordingSettingsScreenContent() {
   const autoPauseThresholds = useRecordingPreferences((s) => s.autoPauseThresholds);
   const autoPauseDurationMs = useRecordingPreferences((s) => s.autoPauseDurationMs);
   const autoUploadEnabled = useRecordingPreferences((s) => s.autoUploadEnabled);
-  const canUpload = useCanUpload();
+  const canUpload = useCanWriteBack();
 
+  const readSettings = useEngineRead(['settings']);
+  const equipment = useMemo(() => readSettings(() => settings.getEquipmentSetup()), [readSettings]);
+  const hasEquipment =
+    !!equipment && equipment.bars.length + equipment.plates.length + equipment.fixed.length > 0;
   const [strengthSummary, setStrengthSummary] = useState(true);
 
   useEffect(() => {
@@ -114,12 +122,19 @@ function RecordingSettingsScreenContent() {
   const handleSetThreshold = useCallback((sport: SportCategory, kmh: number) => {
     useRecordingPreferences.getState().setAutoPauseThreshold(sport, kmh);
   }, []);
-  const handleToggleAutoUpload = useCallback((value: boolean) => {
-    useRecordingPreferences.getState().setAutoUpload(value);
-  }, []);
+  const handleToggleAutoUpload = useCallback(
+    async (value: boolean) => {
+      if (await useRecordingPreferences.getState().setAutoUpload(value)) return;
+      showNotice({ message: t('recording.autoUploadNotSaved'), duration: NOTICE_LONG_MS });
+    },
+    [t]
+  );
   const handleToggleStrengthSummary = useCallback((value: boolean) => {
-    setStrengthSummary(value);
-    void setSetting(STRENGTH_SUMMARY_KEY, value ? '1' : '0');
+    void showWhileStoring(
+      () => setStrengthSummary(value),
+      () => setSetting(STRENGTH_SUMMARY_KEY, value ? '1' : '0'),
+      () => setStrengthSummary(!value)
+    );
   }, []);
 
   const formatAccuracy = useCallback(
@@ -304,6 +319,24 @@ function RecordingSettingsScreenContent() {
               })}
             </View>
           ) : null}
+        </SettingsCard>
+
+        <SectionTitle
+          level="group"
+          style={settingsStyles.groupLabel}
+          testID="recording-group-strength"
+        >
+          {t('strength.equipment.group')}
+        </SectionTitle>
+        <SettingsCard padding="md">
+          <NavRow
+            inset="none"
+            testID="settings-equipment-link"
+            icon="dumbbell"
+            title={headerTitleOf(SCREEN_HEADERS['strength-equipment'], t)}
+            subtitle={t(hasEquipment ? 'strength.equipment.on' : 'strength.equipment.off')}
+            onPress={() => navigateTo('/strength-equipment')}
+          />
         </SettingsCard>
 
         {canUpload ? (

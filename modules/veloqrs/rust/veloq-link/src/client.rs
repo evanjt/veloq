@@ -294,6 +294,19 @@ pub struct Connection {
     phone: Option<String>,
 }
 
+/// Dropping a connection closes it: the phone is told, so it ends its side at
+/// once instead of waiting for the client to fall silent.
+impl Drop for Connection {
+    fn drop(&mut self) {
+        if !self.rtc.is_alive() || self.rtc.close().is_err() {
+            return;
+        }
+        while let Ok(Output::Transmit(out)) = self.rtc.poll_output() {
+            let _ = self.socket.send_to(&out.contents, out.destination);
+        }
+    }
+}
+
 impl Connection {
     /// Make an offer presenting `identity`, from a socket bound on `bind`. With
     /// `stun`, the public address that server reports is offered beside the
@@ -445,6 +458,16 @@ impl Connection {
                 .and_then(|presented| spelled(&presented.to_string()));
         }
         Ok(())
+    }
+
+    /// Answer the phone for `wait` with nothing asked, so an idle connection
+    /// keeps its connectivity checks and is not ended by the phone's timeout.
+    /// Fails with [`Error::Lost`] once the connection has ended.
+    pub fn serve(&mut self, wait: Duration) -> Result<(), Error> {
+        match self.pump(Instant::now() + wait, |_| false) {
+            Err(Error::TimedOut) => Ok(()),
+            other => other,
+        }
     }
 
     /// The reason the phone gave for ending the connection, once it has.

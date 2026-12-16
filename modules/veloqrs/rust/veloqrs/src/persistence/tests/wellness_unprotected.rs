@@ -26,11 +26,11 @@ fn hold(engine: &PersistentEngine, source: Source, age_days: i64, hrv: bool) {
 
 fn seeded() -> PersistentEngine {
     let engine = PersistentEngine::in_memory().unwrap();
-    hold(&engine, Source::HealthConnect, 10, true);
-    hold(&engine, Source::HealthConnect, 40, true);
-    hold(&engine, Source::Garmin, 3 * 365, true);
-    hold(&engine, Source::Files, 5, false);
-    hold(&engine, Source::AppleHealth, 3 * 365, true);
+    hold(&engine, Source::HEALTH_CONNECT, 10, true);
+    hold(&engine, Source::HEALTH_CONNECT, 40, true);
+    hold(&engine, Source::GARMIN, 3 * 365, true);
+    hold(&engine, Source::FILES, 5, false);
+    hold(&engine, Source::APPLE_HEALTH, 3 * 365, true);
     engine
 }
 
@@ -56,10 +56,10 @@ fn each_source_names_the_days_beyond_its_reach() {
 #[test]
 fn a_day_exactly_at_the_reach_is_protected_and_an_empty_row_is_not_counted() {
     let engine = PersistentEngine::in_memory().unwrap();
-    hold(&engine, Source::HealthConnect, 30, true);
+    hold(&engine, Source::HEALTH_CONNECT, 30, true);
     write_upstream_days(
         &engine.db,
-        Source::Files,
+        Source::FILES,
         &[UpstreamDay {
             date: (today() - Duration::days(5)).to_string(),
             ..UpstreamDay::default()

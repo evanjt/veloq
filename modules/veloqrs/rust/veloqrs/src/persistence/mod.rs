@@ -107,6 +107,7 @@ pub mod memory;
 pub mod open_run;
 pub use activity::{edits as activity_edits, labels as activity_labels, lines as activity_lines};
 pub(crate) use memory::release_connection_memory;
+pub mod health_notice;
 pub(crate) mod health_session;
 pub(crate) mod line_simplify;
 #[cfg(feature = "lock-trace")]
@@ -118,13 +119,18 @@ pub(crate) mod read_cache;
 pub mod read_pool;
 pub(crate) mod record_backup;
 pub(crate) mod record_restore;
+pub mod recorded_climbs;
+pub mod recording_destination;
 pub mod recordings;
 pub(crate) mod records;
 pub(crate) mod ride_door;
 pub mod ride_identity;
+pub mod ride_parts;
 pub(crate) mod ride_rows;
 pub mod ride_sources;
 pub mod ride_uploads;
+pub mod source_kind;
+pub use source_kind::{Origin, SourceKind};
 pub mod saved_views;
 pub mod seal;
 pub(crate) mod under_point;
@@ -176,7 +182,9 @@ pub mod exercise_usage;
 pub mod intervals;
 pub(crate) mod strength;
 pub use strength::{FitIntake, FitOutcome};
-pub use strength::{live as strength_live, sessions as strength_sessions};
+pub use strength::{
+    equipment as strength_equipment, live as strength_live, sessions as strength_sessions,
+};
 pub(crate) use strength::{saved as strength_saved, signature as strength_signature};
 pub mod tiles;
 pub mod wellness;
@@ -768,6 +776,9 @@ pub struct PersistentEngine {
     /// wrote before the app launched has its rows in that read already.
     seen_external_write_token: u64,
     pass_recount: Option<std::thread::JoinHandle<sections::pass_rule::PassRecountReport>>,
+
+    /// What the last removal from the live strength session took out.
+    live_undo: std::sync::Mutex<strength::live::LiveUndo>,
 }
 
 /// The pragmas a connection that writes has to set for itself.
@@ -1130,6 +1141,7 @@ impl PersistentEngine {
             perf_computations: 0,
             seen_external_write_token: 0,
             pass_recount: None,
+            live_undo: Default::default(),
         };
 
         // A ride is marked `uploading` before its request goes out, so a kill
@@ -1963,6 +1975,38 @@ where
     with_persistent_engine_at(std::panic::Location::caller(), f)
 }
 
+/// Whether this thread is inside a closure running under the library lock, so
+/// a test that waits on a worker there fails at once: the worker takes the same
+/// lock to finish, and the two would wait on each other.
+#[cfg(test)]
+pub(crate) fn holds_library_lock() -> bool {
+    LIBRARY_LOCK_HELD.get()
+}
+
+#[cfg(test)]
+thread_local! {
+    static LIBRARY_LOCK_HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Marks the thread as holding the library lock until dropped, a panic
+/// included.
+#[cfg(test)]
+struct LibraryLockMark(bool);
+
+#[cfg(test)]
+impl LibraryLockMark {
+    fn set() -> Self {
+        Self(LIBRARY_LOCK_HELD.replace(true))
+    }
+}
+
+#[cfg(test)]
+impl Drop for LibraryLockMark {
+    fn drop(&mut self) {
+        LIBRARY_LOCK_HELD.set(self.0);
+    }
+}
+
 /// The write-lock take itself, keyed by the call site that asked for it.
 ///
 /// `caller` is only read by the `lock-trace` feature, which times the wait
@@ -2000,6 +2044,8 @@ where
     let outcome = guard.as_mut().map(|engine| {
         ENGINE_ACCESS_EPOCH.fetch_add(1, Ordering::AcqRel);
         follow_group_commit_off_engine(engine);
+        #[cfg(test)]
+        let _held = LibraryLockMark::set();
         let result = f(engine);
         publish_for_readers(engine);
         (result, engine.new_ground.take_restart())
@@ -2079,6 +2125,8 @@ where
     guard.as_mut().map(|engine| {
         ENGINE_ACCESS_EPOCH.fetch_add(1, Ordering::AcqRel);
         follow_group_commit_off_engine(engine);
+        #[cfg(test)]
+        let _held = LibraryLockMark::set();
         let result = f(engine);
         publish_for_readers(engine);
         result

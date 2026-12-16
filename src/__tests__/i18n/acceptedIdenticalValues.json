@@ -157,6 +157,9 @@
     "strength.picker.equipment.kettlebell": "Danish word or phrase with the same spelling.",
     "strength.picker.regions.core": "Danish word or phrase with the same spelling.",
     "strength.focus.repsAt": "Placeholders and a unit symbol only; no translatable words.",
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightSpokenKg_one": "The unit name spelt the same in this language, after a count placeholder.",
@@ -272,7 +275,9 @@
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
     "recording.autoUploadQuestionUpload": "The loanword this language uses for the action, spelt the same.",
     "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
-    "strength.recorder.superset": "Loanword for a paired set, spelled the same in this language."
+    "strength.recorder.superset": "Loanword for a paired set, spelled the same in this language.",
+    "strength.equipment.kettlebell": "Danish word or phrase with the same spelling.",
+    "experimental.beta": "The Danish word for a pre-release, spelled as in English."
   },
   "de-CH": {
     "settings.formDisplay": "The German word for training form is spelled the same.",
@@ -421,6 +426,9 @@
     "connectPage.settings.thresholds.zones.zone": "Word or phrase spelled the same in German.",
     "strength.picker.equipment.kettlebell": "German word or phrase with the same spelling.",
     "strength.focus.repsAt": "Placeholders and a unit symbol only; no translatable words.",
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "German word or phrase with the same spelling.",
@@ -494,7 +502,9 @@
     "connectPage.labels.chips": "Word with the same spelling in this language.",
     "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
     "backup.scopeWellness": "The German scope label is the loanword Wellness, spelled the same.",
-    "thresholds.fields.name": "The German word for the field name is spelled the same."
+    "thresholds.fields.name": "The German word for the field name is spelled the same.",
+    "strength.equipment.kettlebell": "German word or phrase with the same spelling.",
+    "experimental.beta": "The German word for a pre-release, spelled as in English."
   },
   "de-DE": {
     "settings.formDisplay": "The German word for training form is spelled the same.",
@@ -668,6 +678,9 @@
     "connectPage.settings.thresholds.zones.zone": "Word or phrase spelled the same in German.",
     "strength.picker.equipment.kettlebell": "German word or phrase with the same spelling.",
     "strength.focus.repsAt": "Placeholders and a unit symbol only; no translatable words.",
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "German word or phrase with the same spelling.",
@@ -743,7 +756,9 @@
     "connectPage.labels.chips": "Word with the same spelling in this language.",
     "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
     "backup.scopeWellness": "The German scope label is the loanword Wellness, spelled the same.",
-    "thresholds.fields.name": "The German word for the field name is spelled the same."
+    "thresholds.fields.name": "The German word for the field name is spelled the same.",
+    "strength.equipment.kettlebell": "German word or phrase with the same spelling.",
+    "experimental.beta": "The German word for a pre-release, spelled as in English."
   },
   "es-419": {
     "settings.formDisplayAuto": "Abbreviation of the Spanish label with the same spelling.",
@@ -842,6 +857,9 @@
     "strength.picker.equipment.kettlebell": "Spanish word or phrase with the same spelling.",
     "strength.picker.regions.core": "Spanish word or phrase with the same spelling.",
     "strength.focus.repsAt": "Placeholders and a unit symbol only; no translatable words.",
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "Spanish word or phrase with the same spelling.",
@@ -888,7 +906,8 @@
     "connectPage.panels.experimental": "Same word in this language.",
     "connectPage.libraryStatus.total": "Same word in this language.",
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
-    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
+    "experimental.beta": "The Spanish word for a pre-release, spelled as in English."
   },
   "es-ES": {
     "settings.formDisplayAuto": "Abbreviation of the Spanish label with the same spelling.",
@@ -992,6 +1011,9 @@
     "strength.picker.equipment.kettlebell": "Spanish word or phrase with the same spelling.",
     "strength.picker.regions.core": "Spanish word or phrase with the same spelling.",
     "strength.focus.repsAt": "Placeholders and a unit symbol only; no translatable words.",
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "Spanish word or phrase with the same spelling.",
@@ -1038,7 +1060,8 @@
     "connectPage.panels.experimental": "Same word in this language.",
     "connectPage.libraryStatus.total": "Same word in this language.",
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
-    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
+    "experimental.beta": "The Spanish word for a pre-release, spelled as in English."
   },
   "es": {
     "settings.formDisplayAuto": "Abbreviation of the Spanish label with the same spelling.",
@@ -1134,6 +1157,9 @@
     "strength.picker.equipment.kettlebell": "Spanish word or phrase with the same spelling.",
     "strength.picker.regions.core": "Spanish word or phrase with the same spelling.",
     "strength.focus.repsAt": "Placeholders and a unit symbol only; no translatable words.",
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "Spanish word or phrase with the same spelling.",
@@ -1180,9 +1206,13 @@
     "connectPage.panels.experimental": "Same word in this language.",
     "connectPage.libraryStatus.total": "Same word in this language.",
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
-    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
+    "experimental.beta": "The Spanish word for a pre-release, spelled as in English."
   },
   "fr": {
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "settings.formDisplayAuto": "Abbreviation of the French label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
@@ -1391,6 +1421,9 @@
     "strength.picker.equipment.kettlebell": "French word or phrase with the same spelling.",
     "strength.picker.equipment.machine": "French word or phrase with the same spelling.",
     "strength.focus.repsAt": "Placeholders and a unit symbol only; no translatable words.",
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "French word or phrase with the same spelling.",
@@ -1487,9 +1520,14 @@
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
     "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
     "strength.recorder.superset": "Loanword for a paired set, spelled the same in this language.",
-    "strength.recorder.circuit": "Loanword for a circuit, spelled the same in this language."
+    "strength.recorder.circuit": "Loanword for a circuit, spelled the same in this language.",
+    "strength.equipment.kettlebell": "French word or phrase with the same spelling.",
+    "strength.recorder.heartRateBpm": "Placeholder and unit symbol only."
   },
   "it": {
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "settings.formDisplayAuto": "Abbreviation of the Italian label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
@@ -1619,6 +1657,9 @@
     "strength.picker.equipment.kettlebell": "Italian word or phrase with the same spelling.",
     "strength.picker.regions.core": "Italian word or phrase with the same spelling.",
     "strength.focus.repsAt": "Placeholders and a unit symbol only; no translatable words.",
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "Italian word or phrase with the same spelling.",
@@ -1724,9 +1765,15 @@
     "connectPage.panels.record": "Same word in this language.",
     "connectPage.volume.chartLabel": "Same word in this language.",
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
-    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
+    "strength.equipment.kettlebell": "Italian word or phrase with the same spelling.",
+    "strength.recorder.heartRateBpm": "Placeholder and unit symbol only.",
+    "experimental.beta": "The Italian word for a pre-release, spelled as in English."
   },
   "ja": {
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
     "settings.storageShareBelow": "A comparison sign before a placeholder, with no word to translate.",
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
@@ -1780,6 +1827,9 @@
     "connectPage.settings.thresholds.fields.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.thresholds.zones.bpm": "Number and unit symbol only.",
     "strength.focus.repsAt": "Placeholders and a unit symbol only; no translatable words.",
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
@@ -1811,9 +1861,15 @@
     "connectPage.settings.thresholds.history.eftp": "Conventional training or recording abbreviation.",
     "connectPage.curves.calendarYear": "Placeholders and punctuation only, no translatable words.",
     "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
-    "strength.recorder.warmUpShort": "One-letter warm-up marker kept as a Latin initial in this language."
+    "strength.recorder.warmUpShort": "One-letter warm-up marker kept as a Latin initial in this language.",
+    "strength.recorder.heartRateBpm": "Placeholder and unit symbol only."
   },
   "nl": {
+    "strength.nowBar.sets_one": "Dutch uses the word set, with the same plural.",
+    "strength.nowBar.sets_other": "Dutch uses the word set, with the same plural.",
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "settings.formDisplayAuto": "Abbreviation of the Dutch label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
@@ -2036,6 +2092,9 @@
     "strength.picker.equipment.kettlebell": "Dutch word or phrase with the same spelling.",
     "strength.picker.regions.core": "Dutch word or phrase with the same spelling.",
     "strength.focus.repsAt": "Placeholders and a unit symbol only; no translatable words.",
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightSpokenKg_one": "The unit name spelt the same in this language, after a count placeholder.",
@@ -2266,8 +2325,9 @@
     "strength.recorder.circuit": "Loanword for a circuit, spelled the same in this language.",
     "strength.recorder.columnSet": "Dutch uses the same word for a set of repetitions.",
     "strength.recorder.setRowLabel": "Dutch uses the same word for a set, and the placeholders are unchanged.",
-    "strength.recorder.addSetShort": "Dutch uses the same word for a set.",
-    "strength.recorder.warmUpShort": "One-letter warm-up marker, the same initial in this language."
+    "strength.recorder.warmUpShort": "One-letter warm-up marker, the same initial in this language.",
+    "strength.equipment.kettlebell": "Dutch word or phrase with the same spelling.",
+    "strength.equipment.dumbbell": "Dutch word or phrase with the same spelling."
   },
   "pl": {
     "settings.formDisplayAuto": "Abbreviation of the Polish label with the same spelling.",
@@ -2375,6 +2435,9 @@
     "strength.picker.equipment.kettlebell": "Polish word or phrase with the same spelling.",
     "strength.picker.regions.core": "Polish word or phrase with the same spelling.",
     "strength.focus.repsAt": "Placeholders and a unit symbol only; no translatable words.",
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightSpokenKg_one": "The unit name spelt the same in this language, after a count placeholder.",
@@ -2438,9 +2501,14 @@
     "connectPage.import.columnStart": "Same word in this language.",
     "connectPage.curves.calendarYear": "Placeholders and punctuation only, no translatable words.",
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
-    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
+    "strength.equipment.kettlebell": "Polish word or phrase with the same spelling.",
+    "experimental.beta": "The Polish word for a pre-release, spelled as in English."
   },
   "pt-BR": {
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "settings.formDisplayAuto": "Abbreviation of the Portuguese label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
@@ -2551,6 +2619,9 @@
     "strength.picker.equipment.kettlebell": "Portuguese word or phrase with the same spelling.",
     "strength.picker.regions.core": "Portuguese word or phrase with the same spelling.",
     "strength.focus.repsAt": "Placeholders and a unit symbol only; no translatable words.",
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "Portuguese word or phrase with the same spelling.",
@@ -2613,9 +2684,15 @@
     "connectPage.panels.experimental": "Same word in this language.",
     "connectPage.libraryStatus.total": "Same word in this language.",
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
-    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
+    "strength.equipment.kettlebell": "Portuguese word or phrase with the same spelling.",
+    "strength.recorder.heartRateBpm": "Placeholder and unit symbol only.",
+    "experimental.beta": "The Portuguese word for a pre-release, spelled as in English."
   },
   "pt": {
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "settings.formDisplayAuto": "Abbreviation of the Portuguese label with the same spelling.",
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
@@ -2729,6 +2806,9 @@
     "strength.picker.equipment.kettlebell": "Portuguese word or phrase with the same spelling.",
     "strength.picker.regions.core": "Portuguese word or phrase with the same spelling.",
     "strength.focus.repsAt": "Placeholders and a unit symbol only; no translatable words.",
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "Portuguese word or phrase with the same spelling.",
@@ -2787,7 +2867,10 @@
     "connectPage.panels.experimental": "Same word in this language.",
     "connectPage.libraryStatus.total": "Same word in this language.",
     "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language.",
-    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language."
+    "strength.recorder.captionJoin": "Two placeholders joined by a middle dot, the same in this language.",
+    "strength.equipment.kettlebell": "Portuguese word or phrase with the same spelling.",
+    "strength.recorder.heartRateBpm": "Placeholder and unit symbol only.",
+    "experimental.beta": "The Portuguese word for a pre-release, spelled as in English."
   },
   "zh-Hans": {
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
@@ -2833,6 +2916,9 @@
     "connectPage.settings.thresholds.fields.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.thresholds.zones.bpm": "Number and unit symbol only.",
     "strength.focus.repsAt": "Placeholders and a unit symbol only; no translatable words.",
+    "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.totals": "Placeholders and separators only; no translatable words.",
+    "strength.nowBar.weightByReps": "Placeholders and separators only; no translatable words.",
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",

@@ -3,7 +3,8 @@ import { Stack } from 'expo-router';
 import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
 import { goBack } from '@/shared/app/navigation';
 import { spacing } from '@/theme';
-import { GarminAccountOnly, GarminConnector } from '@/features/settings';
+import { FfiSourceKind } from 'veloqrs';
+import { GarminAccountOnly, GarminConnector, SourceDetail } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function GarminConnectorScreenContent() {
@@ -13,6 +14,7 @@ function GarminConnectorScreenContent() {
         <ScreenScrollView
           contentContainerStyle={{ paddingTop: spacing.md, paddingBottom: spacing.xl }}
         >
+          <SourceDetail kind={FfiSourceKind.Garmin} />
           <GarminConnector />
         </ScreenScrollView>
       </ScreenSafeAreaView>

@@ -3,8 +3,9 @@
 //!
 //! Expected behaviour: the clock and the marks tables are present, an epoch is
 //! minted and the revision starts at zero, every row of the library is kept,
-//! the only marks are the settings write that mints the library's id and the
-//! activities the calendar rows are rebuilt for, and the first write after
+//! the only marks are the settings write that mints the library's id, the
+//! activities the calendar rows are rebuilt for, the strength sets and the
+//! wellness days whose HRV gains its method, and the first write after
 //! the upgrade is marked under the revision the next read settles.
 
 use super::migration_support;
@@ -74,7 +75,9 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
         assert_eq!(revision, 0, "{}", release.name);
         // The open mints the library's own id, a settings write, and rebuilds
         // the calendar rows the activities domain carries. The library's
-        // strength sets mark the strength domain. Nothing else is marked.
+        // strength sets mark the strength domain. Resolving names the method
+        // of the two days' intervals.icu HRV, which changes those days.
+        // Nothing else is marked.
         let marks: Vec<(String, String)> = conn
             .prepare("SELECT domain, item FROM link_marks ORDER BY domain, item")
             .unwrap()
@@ -87,7 +90,10 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
             [
                 ("activities".to_string(), String::new()),
                 ("settings".to_string(), String::new()),
-                ("strength".to_string(), String::new())
+                ("strength".to_string(), String::new()),
+                ("wellness".to_string(), String::new()),
+                ("wellness".to_string(), "2025-10-21".to_string()),
+                ("wellness".to_string(), "2025-10-22".to_string())
             ],
             "{}",
             release.name
@@ -125,6 +131,7 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
             vec![
                 Domain::Activities,
                 Domain::Routes,
+                Domain::Wellness,
                 Domain::Strength,
                 Domain::Settings
             ],

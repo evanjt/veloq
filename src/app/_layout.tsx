@@ -35,6 +35,7 @@ import { useResolvedColorScheme } from '@/shared/app/ThemeProvider';
 import { NavigationThemeProvider } from '@/shared/app/NavigationThemeProvider';
 import { startMemoryPressureListener } from '@/shared/app/memoryPressure';
 import { startLanguageFollower } from '@/shared/app/LanguageStore';
+import { watchRefusedSettings } from '@/shared/app/refusedSettingNotice';
 import {
   registerEngineReclaimer,
   registerImageCacheReclaimer,
@@ -105,13 +106,11 @@ import {
   remoteLink,
   RemoteLinkBanner,
 } from '@/features/settings';
-import { DEMO_ATHLETE_ID, sourceFor } from '@/shared/app/source';
+import { DEMO_ATHLETE_ID } from '@/shared/app/source';
 import { takePostEntryRoute } from '@/shared/app/postEntryRoute';
 import { getEngine, getRouteDbPath } from '@/shared/native/engine';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { reconsiderFallback } from '@/shared/native/eventFallback';
-import { pullGarminNow } from '@/shared/native/garminPull';
-import { pullHealthConnect } from '@/features/health';
 import {
   runEngineInit,
   startEngineInitRun,
@@ -205,6 +204,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   // The phone's language, and the platform's per-app one, can change while the
   // app is in the background.
   useEffect(() => startLanguageFollower(), []);
+  useEffect(() => watchRefusedSettings(), []);
 
   // A long stay in the background can take the tile listener's sockets.
   useEffect(() => registerTileListenerResume(), []);
@@ -295,21 +295,11 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           // AuthStore.initialise() usually runs before the engine exists, so
           // its credential push was a no-op. Repeat it now the engine is up.
           pushCredentialsToEngine();
-          // An import a kill ended goes on from its next entry, before the Garmin pull below
-          // can take the one importer's place.
+          // An import a kill ended goes on from its next entry, before the launch pull
+          // can start a Garmin pass in the one importer's place.
           resumeImportAtLaunch();
           // The Garmin key lives in the keychain; the engine holds it in memory.
-          // With no intervals.icu sync to end in a Garmin pull, a Garmin-only
-          // session starts its pull here, once the key is held.
-          restoreGarminKey()
-            .then(() => {
-              if (sourceFor({ authMethod: useAuthStore.getState().authMethod })?.id === 'garmin') {
-                pullGarminNow();
-              }
-            })
-            .catch(() => {});
-          // A connected Health Connect source is read on every open.
-          void pullHealthConnect();
+          restoreGarminKey().catch(() => {});
           // A launch that finds nobody signed in writes the sample the engine
           // could not compose while it was closed.
           refreshSampleWidgets();

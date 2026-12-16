@@ -84,6 +84,8 @@ mod migration_climb_bests_spike_remeasure;
 
 mod migration_strength_signatures;
 
+mod migration_strength_equipment;
+
 mod migration_strength_heart_rate;
 
 mod migration_strength_session_notes;
@@ -91,6 +93,8 @@ mod migration_strength_session_notes;
 mod migration_ride_identity;
 
 mod migration_strength_live_position;
+
+mod migration_strength_rest_target;
 
 mod migration_strength_sessions;
 
@@ -143,8 +147,11 @@ mod upgrade_timing;
 
 mod migration_original_absent;
 
+mod migration_recorded_climbs;
+
 mod migration_drop_stream_retention;
 mod migration_recording_accounts;
+mod migration_ride_parts;
 mod migration_ride_sources;
 
 mod migration_ride_uploads;

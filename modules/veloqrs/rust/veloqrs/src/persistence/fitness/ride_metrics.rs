@@ -10,8 +10,9 @@ use super::sport_settings::{POWER_ZONE_OPEN_TOP_PERCENT, SportSettings, threshol
 use super::zone_settings::{
     DEFAULT_POWER_ZONE_PERCENTS, ZoneKind, default_bounds, usable_bounds, zone_bounds,
 };
+use crate::persistence::ride_parts::{self, Part};
 use crate::persistence::start::FfiStartOutcome;
-use crate::persistence::{PersistentEngine, with_persistent_engine_for};
+use crate::persistence::{Origin, PersistentEngine, with_persistent_engine_for};
 
 /// One ride's samples: the second each was taken, and its power and heart rate.
 #[derive(Debug, Clone, Default)]
@@ -314,16 +315,10 @@ pub(crate) fn compute(samples: &Samples, judged: &Judged) -> RideMetrics {
 // Storage
 // ============================================================================
 
-/// The mark on a row whose figures Veloq worked out from its streams.
-pub(crate) const SOURCE_VELOQ: &str = "veloq";
-
-/// The mark on a row that carries the figures intervals.icu served.
-pub(crate) const SOURCE_INTERVALS: &str = "intervals";
-
 /// The body keys a scored ride writes, which are the ones intervals.icu's own
 /// body names these figures by. Every one is cleared before a re-score, so a
 /// figure the streams no longer give does not outlive the others.
-pub(crate) const BODY_KEYS: [&str; 12] = [
+pub(crate) const BODY_KEYS: [&str; 11] = [
     "icu_training_load",
     "icu_intensity",
     "icu_ftp",
@@ -334,7 +329,6 @@ pub(crate) const BODY_KEYS: [&str; 12] = [
     "icu_hr_zone_times",
     "icu_power_zones",
     "icu_hr_zones",
-    "metrics_source",
     FTP_BASIS_KEY,
 ];
 
@@ -345,18 +339,36 @@ pub(crate) const FTP_BASIS_KEY: &str = "veloq_ftp_basis";
 /// The value of [`FTP_BASIS_KEY`] for an estimated FTP.
 pub(crate) const FTP_BASIS_ESTIMATE: &str = "estimate";
 
+/// SQL for whether Veloq worked out the figures of the ride keyed by `$key`.
+pub(crate) fn veloq_scored_sql(key: &str) -> String {
+    figures_origin_sql(key, "=")
+}
+
+/// SQL for whether the figures of the ride keyed by `key` have an origin that
+/// stands in `relation` to Veloq's.
+fn figures_origin_sql(key: &str, relation: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM ride_parts vp
+                  WHERE vp.activity_id = {key} AND vp.part = '{}' AND vp.origin {relation} '{}')",
+        Part::Figures.as_str(),
+        Origin::Veloq.as_str(),
+    )
+}
+
 /// The rows the backfill owes work: a stored row no connected intervals.icu
 /// holder names, other than sample data, that has power or heart rate streams
-/// and carries either no mark or a Veloq mark with no load, which a threshold
+/// and has figures from nobody or from Veloq with no load, which a threshold
 /// set since may now give. A recording waiting for its upload is owed too, so
 /// it has figures until the server's replace them. With `estimates`, also a
-/// Veloq mark whose body says an estimated FTP judged it, which a figure given
+/// ride Veloq scored whose body says an estimated FTP judged it, which a figure given
 /// since may replace.
 fn owed_from_where(estimates: bool) -> String {
+    let ours = veloq_scored_sql("m.activity_id");
+    let others = figures_origin_sql("m.activity_id", "<>");
     let estimated = if estimates {
         format!(
             "
-            OR (m.metrics_source = 'veloq'
+            OR ({ours}
                 AND (SELECT json_extract(b.raw, '$.{FTP_BASIS_KEY}')
                      FROM activity_bodies b WHERE b.activity_id = m.activity_id)
                     = '{FTP_BASIS_ESTIMATE}')"
@@ -368,8 +380,9 @@ fn owed_from_where(estimates: bool) -> String {
         "FROM activity_metrics m
      WHERE NOT {}
        AND m.activity_id NOT LIKE 'demo-%'
-       AND (m.metrics_source IS NULL
-            OR (m.metrics_source = 'veloq' AND m.training_load IS NULL){estimated})
+       AND NOT {others}
+       AND (NOT {ours}
+            OR m.training_load IS NULL{estimated})
        AND EXISTS (SELECT 1 FROM activity_streams s
                    WHERE s.activity_id = m.activity_id
                      AND s.kind IN ('watts', 'heartrate', 'velocity_smooth'))",
@@ -542,7 +555,7 @@ fn has_figures(m: &RideMetrics) -> bool {
 }
 
 /// The body of a scored ride: `body` with the keys intervals.icu names these
-/// figures by set from `m`, and the mark.
+/// figures by set from `m`.
 fn scored_body(mut body: Value, m: &RideMetrics, ftp: Option<f64>, estimated: bool) -> Value {
     let Some(map) = body.as_object_mut() else {
         return body;
@@ -581,7 +594,6 @@ fn scored_body(mut body: Value, m: &RideMetrics, ftp: Option<f64>, estimated: bo
     if let Some(edges) = &m.hr_zone_bpm {
         map.insert("icu_hr_zones".into(), json!(edges));
     }
-    map.insert("metrics_source".into(), json!(SOURCE_VELOQ));
     if estimated && map.contains_key("icu_ftp") {
         map.insert(FTP_BASIS_KEY.into(), json!(FTP_BASIS_ESTIMATE));
     }
@@ -642,17 +654,41 @@ fn serves_load(body: &Value) -> bool {
     body.get("icu_training_load").is_some_and(Value::is_number)
 }
 
-/// The mark a stored body gives its row: Veloq's when the body carries the
-/// mark, intervals.icu's when it serves a load without it, none otherwise.
-pub(crate) fn mark_of_body(raw: Option<&str>) -> Option<&'static str> {
-    let body = serde_json::from_str::<Value>(raw?).ok()?;
-    if body.get("metrics_source").and_then(Value::as_str) == Some(SOURCE_VELOQ) {
-        Some(SOURCE_VELOQ)
-    } else if serves_load(&body) {
-        Some(SOURCE_INTERVALS)
-    } else {
-        None
+/// Record who scored the ride `id`: the origin of its figures and zones, which
+/// are always the same one. `None` is a ride nobody scored.
+pub(crate) fn mark_figures(conn: &Connection, id: &str, mark: Option<Origin>) -> SqlResult<()> {
+    for part in [Part::Figures, Part::Zones] {
+        match mark {
+            Some(origin) => ride_parts::stamp_now(conn, id, part, origin)?,
+            None => ride_parts::clear(conn, id, part)?,
+        }
     }
+    Ok(())
+}
+
+/// intervals.icu's when the stored body of `id` serves a load, else nobody's.
+fn served_mark(conn: &Connection, id: &str) -> Option<Origin> {
+    let raw = crate::persistence::activity::pooled::activity_body(conn, id)
+        .ok()
+        .flatten()?;
+    let body = serde_json::from_str::<Value>(&raw).ok()?;
+    serves_load(&body).then_some(Origin::INTERVALS)
+}
+
+/// intervals.icu's body for `id` has just replaced the stored one, so whatever
+/// figures the ride held give way to what that body serves.
+pub(crate) fn take_served_figures(conn: &Connection, id: &str) -> SqlResult<()> {
+    mark_figures(conn, id, served_mark(conn, id))
+}
+
+/// Settle the origin after a metrics row was written from the stored body.
+/// Veloq's figures stay Veloq's, since only a served body replaces them
+/// ([`take_served_figures`]); otherwise the body says.
+pub(crate) fn settle_written_figures(conn: &Connection, id: &str) -> SqlResult<()> {
+    if ride_parts::origin_of(conn, id, Part::Figures)? == Some(Origin::Veloq) {
+        return Ok(());
+    }
+    take_served_figures(conn, id)
 }
 
 impl PersistentEngine {
@@ -672,31 +708,24 @@ impl PersistentEngine {
         let Ok(body) = serde_json::from_str::<Value>(&raw) else {
             return Ok(false);
         };
-        let Some((sport, date, mark)) = self
+        let Some((sport, date)) = self
             .db
             .query_row(
-                "SELECT sport_type, date, metrics_source FROM activity_metrics
-                 WHERE activity_id = ?",
+                "SELECT sport_type, date FROM activity_metrics WHERE activity_id = ?",
                 params![id],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, Option<String>>(2)?,
-                    ))
-                },
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
             )
             .optional()?
         else {
             return Ok(false);
         };
-        let ours = body.get("metrics_source").and_then(Value::as_str) == Some(SOURCE_VELOQ);
+        let mark = ride_parts::origin_of(&self.db, id, Part::Figures)?;
+        let ours = mark == Some(Origin::Veloq);
         if !ours && serves_load(&body) {
-            if mark.as_deref() != Some(SOURCE_INTERVALS) {
-                self.db.execute(
-                    "UPDATE activity_metrics SET metrics_source = ? WHERE activity_id = ?",
-                    params![SOURCE_INTERVALS, id],
-                )?;
+            if mark != Some(Origin::INTERVALS) {
+                crate::persistence::in_write_txn(&self.db, || {
+                    mark_figures(&self.db, id, Some(Origin::INTERVALS))
+                })?;
             }
             return Ok(false);
         }
@@ -736,7 +765,7 @@ impl PersistentEngine {
         self.settle_lap_metrics(id, &samples, &judged)?;
 
         let scored_value = scored_body(body.clone(), &metrics, judged.ftp, judged.ftp_estimated);
-        if scored_value == body && mark.as_deref() == Some(SOURCE_VELOQ) {
+        if scored_value == body && ours {
             return Ok(false);
         }
         let scored = scored_value.to_string();
@@ -750,11 +779,7 @@ impl PersistentEngine {
             )?;
             crate::persistence::body_check::stamp(&self.db, id)?;
             self.write_activity_metrics(&[&row], true)?;
-            self.db.execute(
-                "UPDATE activity_metrics SET metrics_source = ? WHERE activity_id = ?",
-                params![SOURCE_VELOQ, id],
-            )?;
-            Ok::<_, rusqlite::Error>(())
+            mark_figures(&self.db, id, Some(Origin::Veloq))
         })();
         match written {
             Ok(()) => crate::persistence::commit_write_txn(&self.db)?,

@@ -39,13 +39,18 @@ import {
   type FfiImportPreview,
   type FfiImportScan,
   FfiImportHalt,
+  type FfiPullAll,
+  type FfiPullTrigger,
 } from '../generated/veloqrs';
 import type { DelegateHost } from './host';
 import { hasStarted, startResult } from './start';
 import { NO_FEED_FILTERS } from './activities';
 
-/** Auth scheme passed to `setSyncCredentials` (matches Rust `AuthKind::parse`). */
-export type SyncAuthMethod = 'oauth' | 'api_key';
+/**
+ * Auth scheme passed to `setSyncCredentials` (matches Rust `AuthKind::parse`),
+ * or `none` for a session with no intervals.icu account.
+ */
+export type SyncAuthMethod = 'oauth' | 'api_key' | 'none';
 
 /** The generated record. `state` is the `SyncState` enum, not a word. */
 export type SyncStatus = FfiSyncStatus;
@@ -57,14 +62,18 @@ export function setSyncCredentials(
   secret: string,
   athleteId: string
 ): void {
-  host.write('setSyncCredentials', () =>
-    host.engine.sync().setCredentials(method, secret, athleteId)
-  );
+  host.write('setSyncCredentials', () => {
+    host.engine.sync().setCredentials(method, secret, athleteId);
+    host.notify('settings');
+  });
 }
 
 /** Forget the credential (logout). */
 export function clearSyncCredentials(host: DelegateHost): void {
-  host.write('clearSyncCredentials', () => host.engine.sync().clearCredentials());
+  host.write('clearSyncCredentials', () => {
+    host.engine.sync().clearCredentials();
+    host.notify('settings');
+  });
 }
 
 /**
@@ -80,7 +89,11 @@ export function setBackfillCapLifted(host: DelegateHost, lifted: boolean): void 
  *  nothing is known about the key then. */
 export async function connectGarmin(host: DelegateHost, key: string): Promise<GarminKeyStatus> {
   if (!host.ready) return GarminKeyStatus.Unreachable;
-  return host.timedAsync('connectGarmin', () => host.engine.sync().connectGarmin(key));
+  const status = await host.timedAsync('connectGarmin', () =>
+    host.engine.sync().connectGarmin(key)
+  );
+  host.notify('settings');
+  return status;
 }
 
 /** The account behind the key held in the engine, read after a connect. Unreachable before the engine opens: no key is held then. */
@@ -91,12 +104,18 @@ export async function garminAccount(host: DelegateHost): Promise<GarminAccount |
 
 /** Hand the engine the key the keychain gave back, unchecked. */
 export function holdGarminKey(host: DelegateHost, key: string): void {
-  host.write('holdGarminKey', () => host.engine.sync().holdGarminKey(key));
+  host.write('holdGarminKey', () => {
+    host.engine.sync().holdGarminKey(key);
+    host.notify('settings');
+  });
 }
 
 /** Forget the Garmin key in the engine. Nothing fetched with it is removed. */
 export function clearGarminKey(host: DelegateHost): void {
-  host.write('clearGarminKey', () => host.engine.sync().clearGarminKey());
+  host.write('clearGarminKey', () => {
+    host.engine.sync().clearGarminKey();
+    host.notify('settings');
+  });
 }
 
 /** Retry the Garmin rides the pull gave up on: the next pass lists them again.
@@ -105,15 +124,9 @@ export function clearGarminKey(host: DelegateHost): void {
  *  replayed at open. */
 export function retryGarminGivenUp(host: DelegateHost): boolean {
   if (!host.ready) return false;
-  return host.timed('retryGarminGivenUp', () => host.engine.sync().retryGarminGivenUp());
-}
-
-/** Pull Garmin's rides now: a paused pass goes on at once and a stopped one
- *  starts. False when the engine is not open or no pass is running after. It
- *  refers to the athlete's tap, so it is not held and replayed at open. */
-export function pullGarminNow(host: DelegateHost): boolean {
-  if (!host.ready) return false;
-  return host.timed('pullGarminNow', () => host.engine.sync().pullGarminNow());
+  const running = host.timed('retryGarminGivenUp', () => host.engine.sync().retryGarminGivenUp());
+  if (running) host.notify('sync');
+  return running;
 }
 
 /** Start importing the FIT files at `path`: a file, directory, zip or zip of zips. False when
@@ -275,6 +288,16 @@ export async function garminSwapUndo(
 ): Promise<FfiSwapResult> {
   if (!host.ready) return { outcome: FfiSwapOutcome.Failed };
   return host.timedAsync('garminSwapUndo', () => host.engine.sync().garminSwapUndo(activityId));
+}
+
+/** Start the pull of every source the library has connected, naming the ones
+ *  started, the phone stores the app is to read and the ones refused with why.
+ *  Null when the engine is not open. */
+export function pullAll(host: DelegateHost, trigger: FfiPullTrigger): FfiPullAll | null {
+  if (!host.ready) return null;
+  const pulled = host.timed('pullAll', () => host.engine.sync().pullAll(trigger)) as FfiPullAll;
+  if (pulled.started.length > 0) host.notify('sync');
+  return pulled;
 }
 
 /** Start a sync. Returns instantly, naming why when it refuses so a caller can

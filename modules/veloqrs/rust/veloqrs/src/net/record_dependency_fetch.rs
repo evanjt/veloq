@@ -45,13 +45,12 @@ pub(crate) async fn fetch_one_record_activity(
     if streams.latlng.is_empty() {
         return Ok(FetchedRecordActivity::Missing);
     }
-    let series = ElevationSeries::upstream(streams.altitude_is_fixed);
     let points = crate::net::tracks::run::parsed_points(&streams.latlng, &streams.altitude);
     Ok(FetchedRecordActivity::Found {
         record: Box::new(record),
         body,
         points,
-        series,
+        series: ElevationSeries::Device,
     })
 }
 

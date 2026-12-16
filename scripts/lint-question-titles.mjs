@@ -12,6 +12,7 @@
 
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
+import { flatten } from './lib/localeBundles.mjs';
 
 const ROOT = guardRoot(import.meta.url);
 
@@ -21,30 +22,22 @@ const MAX_WORDS = 6;
 
 const failures = [];
 
-function walk(node, path, file) {
-  for (const [key, value] of Object.entries(node)) {
-    const here = path ? `${path}.${key}` : key;
-    if (value !== null && typeof value === 'object') {
-      walk(value, here, file);
-    } else if (typeof value === 'string') {
-      const text = value.trim();
-      if (
-        QUESTION_WORD.test(text) &&
-        text.split(/\s+/).length <= MAX_WORDS &&
-        !/[.?!:]$/.test(text)
-      ) {
-        failures.push(`${file}  ${here} = "${value}"`);
-      }
-    }
-  }
-}
-
 const sources = treeSources(ROOT, ['src/i18n/locales']);
 refuseEmptyListing(sources, 'Question-title guard');
 
 for (const [file, bytes] of sources) {
   if (!LOCALES.test(file)) continue;
-  walk(JSON.parse(bytes.toString('utf8')), '', file);
+  for (const [path, value] of flatten(JSON.parse(bytes.toString('utf8')))) {
+    if (typeof value !== 'string') continue;
+    const text = value.trim();
+    if (
+      QUESTION_WORD.test(text) &&
+      text.split(/\s+/).length <= MAX_WORDS &&
+      !/[.?!:]$/.test(text)
+    ) {
+      failures.push(`${file}  ${path} = "${value}"`);
+    }
+  }
 }
 
 if (failures.length > 0) {

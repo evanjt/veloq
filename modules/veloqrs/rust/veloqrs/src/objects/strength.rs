@@ -16,8 +16,9 @@ use crate::observer;
 use crate::observer::Announcement;
 use crate::persistence::attempts::JobKey;
 use crate::persistence::strength::{ParsedFit, pooled};
+use crate::persistence::strength_saved::SavedError;
 use crate::persistence::with_persistent_engine_blocking_for;
-use crate::persistence::{FitIntake, FitOutcome};
+use crate::persistence::{FitIntake, FitOutcome, Origin};
 use crate::strength::muscles;
 use crate::strength::volume::set_volume_kg;
 use crate::{
@@ -92,7 +93,7 @@ async fn store_parsed_fit(install: u64, activity_id: &str, data: &[u8]) {
     // whole transaction. The closure is `'static`, so it takes owned data.
     let id = activity_id.to_string();
     let stored = with_persistent_engine_blocking_for(install, move |e| -> Result<(), VeloqError> {
-        e.settle_parsed_fit(&id, parsed.as_ref())
+        e.settle_parsed_fit(&id, parsed.as_ref(), Origin::INTERVALS)
             .map_err(|err| VeloqError::database(format!("{}", err)))
     })
     .await;
@@ -251,7 +252,7 @@ fn settle_demo_fit(activity_id: &str) -> Option<crate::persistence::start::FfiSt
                 .map(|()| true),
             FitIntake::Strength => match crate::strength::demo::demo_sets(activity_id) {
                 Some(sets) => e
-                    .settle_exercise_sets(activity_id, &sets)
+                    .settle_exercise_sets(activity_id, &sets, Origin::INTERVALS)
                     .map_err(to_db)
                     .map(|()| true),
                 None => Ok(false),
@@ -305,7 +306,7 @@ pub(crate) fn import_fit_sets_under(
     );
 
     let store = |e: &mut crate::persistence::PersistentEngine| -> Result<(), VeloqError> {
-        e.settle_exercise_sets(activity_id, &sets)
+        e.settle_exercise_sets(activity_id, &sets, Origin::PHONE)
             .map_err(|err| VeloqError::database(format!("{}", err)))
     };
     crate::persistence::with_persistent_engine_for(install, store)
@@ -339,6 +340,83 @@ impl StrengthManager {
             .into_iter()
             .map(str::to_string)
             .collect()
+    }
+
+    /// An activity's strength session as a JSON file to share. `None` when it
+    /// holds no set.
+    fn strength_session_json(
+        &self,
+        activity_id: String,
+    ) -> Result<Option<crate::persistence::export::strength::StrengthFile>, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::export::strength::strength_session_json(conn, &activity_id)
+                .map_err(VeloqError::database)
+        })?
+    }
+
+    /// An activity's strength session as a CSV file to share, one row a set.
+    /// `None` when it holds no set.
+    fn strength_session_csv(
+        &self,
+        activity_id: String,
+    ) -> Result<Option<crate::persistence::export::strength::StrengthFile>, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::export::strength::strength_session_csv(conn, &activity_id)
+                .map_err(VeloqError::database)
+        })?
+    }
+
+    /// A saved workout as a JSON workout template file to share. An id that is not a saved
+    /// workout, and a workout with no set, are refused.
+    fn strength_workout_json(
+        &self,
+        workout_id: String,
+    ) -> Result<crate::persistence::export::strength::StrengthFile, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::export::strength::strength_workout_json(conn, &workout_id)
+        })?
+    }
+
+    /// What a strength session or workout file (JSON, CSV or a FIT workout) holds. Nothing is stored. A file that
+    /// cannot be imported answers with why, and the row at fault.
+    fn read_strength_document(
+        &self,
+        data: Vec<u8>,
+        file_name: String,
+    ) -> crate::persistence::export::strength::StrengthDocumentRead {
+        crate::persistence::export::strength::preview_strength_document(&data, &file_name)
+    }
+
+    /// Store a strength session or workout file's sets (JSON, CSV or a FIT workout) as a new saved workout, named `name` or else
+    /// after the file. `choices` names the exercise for each name the read answered as
+    /// unmatched. No activity is created and nothing is uploaded. `now` is epoch seconds.
+    fn import_strength_workout(
+        &self,
+        data: Vec<u8>,
+        file_name: String,
+        name: Option<String>,
+        choices: Vec<crate::persistence::export::strength::StrengthNameChoice>,
+        now: f64,
+    ) -> Result<crate::persistence::export::strength::StrengthDocumentImport, VeloqError> {
+        use crate::persistence::export::strength::StrengthDocumentImport;
+        with_engine(|engine| {
+            match engine.import_strength_workout(
+                &data,
+                &file_name,
+                name.as_deref(),
+                &choices,
+                now as i64,
+            ) {
+                Ok(Ok(workout)) => Ok(StrengthDocumentImport::Saved {
+                    workout_id: workout.id,
+                }),
+                Ok(Err(refusal)) => Ok(StrengthDocumentImport::Refused { refusal }),
+                Err(SavedError::EmptyName) => Err(VeloqError::Refused {
+                    msg: SavedError::EmptyName.to_string(),
+                }),
+                Err(error) => Err(VeloqError::database(error.to_string())),
+            }
+        })?
     }
 
     /// One exercise's best set per session and estimated one-rep-max trend.

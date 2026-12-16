@@ -39,20 +39,21 @@ import {
 import {
   MAP_SHEET_HALF_STOP,
   restingStop,
+  useMapSheetCover,
   useMapSheetStop,
   useMapSheetStopActions,
 } from './mapSheetStop';
-import { mapSheetCreditPlacement, mapSheetCreditRoom, useMapSheetCredit } from './mapSheetCredit';
+import { useMapSheetCredit } from './mapSheetCredit';
 import { NativeDismissRefused } from './useBackDismiss';
 import { mapSheetPanelWidth, mapSheetScreenOptions, sheetSurface } from './screenHeaders';
 import { useSheetWindow } from './TopSafeAreaContext';
 import { useTheme } from './useTheme';
 import { BACK_SWIPE_EDGE_WIDTH } from '@/shared/ui/backSwipeEdge';
 import { MapSheetCreditLine } from '@/shared/ui/MapSheetCreditLine';
-import { HANDLE_AREA_HEIGHT, HANDLE_BAR_WIDTH, MapSheetHandle } from '@/shared/ui/MapSheetHandle';
+import { MapSheetHandle } from '@/shared/ui/MapSheetHandle';
 import { SheetPortalHost } from '@/shared/ui/SheetPortalHost';
 import { useHeroHeaderBottom } from '@/shared/ui/useHeroHeaderBottom';
-import { colors, controlHeight, darkColors, spacing, stroke } from '@/theme';
+import { SHEET_CORNER_RADIUS, colors, darkColors, spacing, stroke } from '@/theme';
 
 /** The name of the nested stack's sheet screen, beside its `index` map screen. */
 const MAP_SHEET_SCREEN = 'sheet';
@@ -176,6 +177,7 @@ export function createMapSheetHostLayout(kind: MapSheetKind) {
     const { isDark } = useTheme();
     const sheetWindow = useSheetWindow();
     const { onDetentChanged } = useMapSheetStopActions(key);
+    useMapSheetCover(key, !focused);
     const [mapless, setMapless] = useState(false);
 
     const setHeaderOptions = useCallback(
@@ -341,7 +343,8 @@ function MapSheetHostPanel({ width, children }: { width: number; children: React
  * The host's sheet screen: the sheet's fill, Android's drawn handle, and Android's system back.
  *
  * Android's back on the sheet would close only the sheet and leave the bare map, so while the
- * host is focused and its sheet holds only the root card, back leaves the host route instead.
+ * host is focused and its sheet holds only the root card, back leaves the host route instead, after
+ * lowering a sheet at Full, which hides the map the athlete came from, to Half.
  * Above the root, `MapSheetCards` takes back and pops the top card. It is a plain back handler rather than a hold on the sheet's removal, because a hold there would
  * also hold the host's own pop, which removes the sheet with it. iOS draws the system grabber,
  * which the athlete drags, and its back is the header chip and the edge swipe.
@@ -353,49 +356,24 @@ export function MapSheetHostSheet({ children }: { children: React.ReactNode }) {
   const cardCount = useHostCardCount(host?.key ?? '');
   const leavesHost = Platform.OS === 'android' && !!host?.focused && cardCount <= 1;
   const sheetKey = host?.key ?? '';
+  const { lowerToMap } = useMapSheetStopActions(sheetKey);
   const credit = useMapSheetCredit(sheetKey);
-  const { width: sheetWidth } = useWindowDimensions();
-  const trailingControl =
-    Platform.OS === 'ios' && cardCount > 1 ? controlHeight.buttonSm + spacing.sm : 0;
-  const room = mapSheetCreditRoom({ sheetWidth, barWidth: HANDLE_BAR_WIDTH, trailingControl });
   const [creditHeight, setCreditHeight] = useState(0);
-  // The credit's height laid out in the room beside the grabber, for the text it was measured for.
-  const [measured, setMeasured] = useState<{ key: string; height: number } | null>(null);
-  const measureKey = `${credit}|${room}`;
-  const textHeightBeside = measured?.key === measureKey ? measured.height : null;
-  const placement =
-    textHeightBeside === null
-      ? 'beside'
-      : mapSheetCreditPlacement({ textHeightBeside, rowHeight: HANDLE_AREA_HEIGHT });
-  const onBesideLayout = useCallback(
-    (height: number) => {
-      if (height > 0) setMeasured({ key: measureKey, height });
-    },
-    [measureKey]
-  );
-  const onUnderHeight = useCallback((height: number) => setCreditHeight(height), []);
-  const under = !!credit && placement === 'under';
-  const padding = under ? creditHeight : 0;
+  const onCreditHeight = useCallback((height: number) => setCreditHeight(height), []);
+  const android = Platform.OS === 'android';
+  // On Android the line sits in the padding above the bar, so only the lines past the first add
+  // height to the handle row; on iOS it sits under the system grabber and the cards clear it.
+  const rowGrowth = android && credit ? Math.max(0, creditHeight - spacing.md) : 0;
+  const cardsPadding = !android && credit ? creditHeight : 0;
 
   useEffect(() => {
     if (!leavesHost) return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      navigation.getParent()?.goBack();
+      if (!lowerToMap()) navigation.getParent()?.goBack();
       return true;
     });
     return () => subscription.remove();
-  }, [leavesHost, navigation]);
-
-  const besideCredit =
-    host && credit && !under ? (
-      <View
-        testID="map-sheet-credit"
-        pointerEvents="none"
-        style={[styles.besideCredit, { width: room + 2 * spacing.md, height: HANDLE_AREA_HEIGHT }]}
-      >
-        <MapSheetCreditLine sheetKey={sheetKey} onHeightChange={onBesideLayout} />
-      </View>
-    ) : null;
+  }, [leavesHost, lowerToMap, navigation]);
 
   return (
     <View
@@ -405,25 +383,28 @@ export function MapSheetHostSheet({ children }: { children: React.ReactNode }) {
         { backgroundColor: sheetSurface(Platform.OS, Platform.Version, isDark) },
       ]}
     >
-      {Platform.OS === 'android' && host ? (
-        <View testID="map-sheet-handle-row">
+      {android && host ? (
+        <View testID="map-sheet-handle-row" style={{ paddingTop: rowGrowth }}>
           <MapSheetHandle sheetKey={host.key} drawn />
-          {besideCredit}
+          {credit ? (
+            <View
+              testID="map-sheet-credit"
+              pointerEvents="none"
+              style={[styles.credit, { start: SHEET_CORNER_RADIUS, end: SHEET_CORNER_RADIUS }]}
+            >
+              <MapSheetCreditLine sheetKey={sheetKey} onHeightChange={onCreditHeight} />
+            </View>
+          ) : null}
         </View>
       ) : null}
-      <View testID="map-sheet-cards" style={[styles.fill, { paddingTop: padding }]}>
+      <View testID="map-sheet-cards" style={[styles.fill, { paddingTop: cardsPadding }]}>
         <SheetPortalHost>{children}</SheetPortalHost>
-        {host && under ? (
-          <View testID="map-sheet-credit" pointerEvents="none" style={styles.underCredit}>
-            <MapSheetCreditLine sheetKey={sheetKey} floating onHeightChange={onUnderHeight} />
+        {host && !android && credit ? (
+          <View testID="map-sheet-credit" pointerEvents="none" style={styles.credit}>
+            <MapSheetCreditLine sheetKey={sheetKey} onHeightChange={onCreditHeight} />
           </View>
         ) : null}
       </View>
-      {Platform.OS !== 'android' && besideCredit ? (
-        <View testID="map-sheet-handle-row" pointerEvents="none" style={styles.iosRow}>
-          {besideCredit}
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -432,21 +413,8 @@ const styles = StyleSheet.create({
   fill: {
     flex: 1,
   },
-  // The credit beside the grabber, over the handle row's trailing end and centred on its height.
-  besideCredit: {
-    position: 'absolute',
-    top: 0,
-    end: 0,
-    justifyContent: 'center',
-  },
-  iosRow: {
-    position: 'absolute',
-    top: 0,
-    start: 0,
-    end: 0,
-    height: HANDLE_AREA_HEIGHT,
-  },
-  underCredit: {
+  // The credit over the top of the sheet, out of the flow, with no height of its own.
+  credit: {
     position: 'absolute',
     top: 0,
     start: 0,

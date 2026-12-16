@@ -7,7 +7,7 @@
 import fs from 'fs';
 import path from 'path';
 
-import { HEALTH_CONNECT_AVAILABLE } from '@/features/health/lib/healthConnectAvailable';
+import { HEALTH_CONNECT_PERMISSIONS as READ_REQUEST } from '@/features/health/lib/healthConnectPlatform';
 
 const healthPlugin = require('@/../src/plugins/with-android-health-connect.js');
 
@@ -89,36 +89,59 @@ describe('Health Connect in the app config', () => {
     'react-native-health-connect',
     './src/plugins/with-android-health-connect',
   ];
+  const declared: string[] = healthPlugin.HEALTH_CONNECT_PERMISSIONS;
 
-  it('builds for the Android 9 minimum, API 28, whether or not Health Connect is on', () => {
+  it('builds for the Android 9 minimum, API 28', () => {
     const [, buildProperties] = (app.plugins as unknown[]).find(
       (plugin) => Array.isArray(plugin) && plugin[0] === 'expo-build-properties'
     ) as [string, { android: { minSdkVersion: number } }];
     expect(buildProperties.android.minSdkVersion).toBe(28);
   });
 
-  it('leaves the library out of Android autolinking while Health Connect is off', () => {
-    const android =
-      reactNativeConfig.dependencies['react-native-health-connect']?.platforms?.android;
-    expect(android === null).toBe(!HEALTH_CONNECT_AVAILABLE);
+  it('links the library into the Android build through React Native autolinking', () => {
+    expect(reactNativeConfig.dependencies['react-native-health-connect']).toBeUndefined();
   });
 
-  it('leaves the library out of Expo autolinking too, since its Expo module needs the React Native project', () => {
+  it('keeps the library out of Expo autolinking exclusions', () => {
     const excluded: string[] = require('../../package.json').expo?.autolinking?.exclude ?? [];
-    expect(excluded.includes('react-native-health-connect')).toBe(!HEALTH_CONNECT_AVAILABLE);
+    expect(excluded).not.toContain('react-native-health-connect');
   });
 
-  it('lists neither Health Connect plugin, so the build adds no permission or intent filter', () => {
+  it('lists both Health Connect plugins, so the build adds the permissions and the library', () => {
     const named = (app.plugins as unknown[]).map((plugin) =>
       Array.isArray(plugin) ? plugin[0] : plugin
     );
-    expect(named.filter((name) => HEALTH_CONNECT_PLUGINS.includes(name as string))).toEqual([]);
+    expect(named.filter((name) => HEALTH_CONNECT_PLUGINS.includes(name as string)).sort()).toEqual(
+      [...HEALTH_CONNECT_PLUGINS].sort()
+    );
   });
 
-  it('requests no Health Connect permission', () => {
+  it('requests in app.json exactly the Health Connect permissions the plugin declares', () => {
     const requested = (app.android.permissions as string[]).filter((name) =>
       name.startsWith(PERMISSION_PREFIX)
     );
-    expect(requested).toEqual([]);
+    expect([...requested].sort()).toEqual([...declared].sort());
+  });
+
+  it('declares a permission for every record type the read asks for', () => {
+    const permissionOf: Record<string, string[]> = {
+      ExerciseSession: ['READ_EXERCISE', 'READ_EXERCISE_ROUTES'],
+      HeartRate: ['READ_HEART_RATE'],
+      Power: ['READ_POWER'],
+      Speed: ['READ_SPEED'],
+      CyclingPedalingCadence: ['READ_CYCLING_PEDALING_CADENCE'],
+      StepsCadence: ['READ_STEPS_CADENCE'],
+      Distance: ['READ_DISTANCE'],
+      ElevationGained: ['READ_ELEVATION_GAINED'],
+      RestingHeartRate: ['READ_RESTING_HEART_RATE'],
+      HeartRateVariabilityRmssd: ['READ_HEART_RATE_VARIABILITY'],
+      SleepSession: ['READ_SLEEP'],
+      Weight: ['READ_WEIGHT'],
+      ReadHealthDataHistory: ['READ_HEALTH_DATA_HISTORY'],
+    };
+    const needed = READ_REQUEST.flatMap((request) => permissionOf[request.recordType]).map(
+      (name) => `${PERMISSION_PREFIX}${name}`
+    );
+    expect(needed.filter((name) => !declared.includes(name))).toEqual([]);
   });
 });

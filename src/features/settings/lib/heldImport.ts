@@ -15,6 +15,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 
 import { restoreCopyUri } from '@/shared/storage/cacheFiles';
 import { debug } from '@/shared/debug/debug';
+import { plainPath } from '@/shared/native/plainPath';
 import { markPlatformRecordAnswered } from './autobackup/autoBackup';
 import {
   convertLegacyBackupToRecord,
@@ -42,6 +43,14 @@ const HELD_LEGACY_JSON = 'veloq-held-import.veloq';
 const HELD_RECORD_ZIP = 'veloq-held-import.zip';
 /** A sealed record held as it came, its bytes unread until the engine opens it. */
 const HELD_SEALED_RECORD = 'veloq-held-import.sealed';
+/** Which destination a held backup was downloaded from, so what sits beside it can be offered. */
+const HELD_ORIGIN = 'veloq-held-import.from.json';
+
+/** The destination entry a backup was downloaded from. A picked file has none. */
+export interface HeldOrigin {
+  carrierId: string;
+  entryId: string;
+}
 
 function heldUri(name: string): string | null {
   const docDir = FileSystem.documentDirectory;
@@ -58,7 +67,7 @@ async function exists(uri: string): Promise<boolean> {
  * since a held backup restores into whoever signs in next.
  */
 export async function discardHeldImport(): Promise<void> {
-  for (const name of [HELD_LEGACY_JSON, HELD_RECORD_ZIP, HELD_SEALED_RECORD]) {
+  for (const name of [HELD_LEGACY_JSON, HELD_RECORD_ZIP, HELD_SEALED_RECORD, HELD_ORIGIN]) {
     const uri = heldUri(name);
     if (uri) await FileSystem.deleteAsync(uri, { idempotent: true });
   }
@@ -92,7 +101,8 @@ async function requireRecordMagic(fileUri: string, extension: BackupExtension): 
  */
 export async function holdImportWhileSignedOut(
   fileUri: string,
-  fileName: string
+  fileName: string,
+  origin?: HeldOrigin
 ): Promise<boolean> {
   if (!importWaitsForSignIn() || !isHeldWhileSignedOut(fileName)) return false;
   const extension = backupExtension(fileName);
@@ -126,6 +136,13 @@ export async function holdImportWhileSignedOut(
     }
     await discardHeldImport();
     await FileSystem.moveAsync({ from: recordUri, to: sealed ? sealedUri : zipUri });
+    const originUri = heldUri(HELD_ORIGIN);
+    // Packs open with a sealed record's key, so only a sealed one has anything beside it.
+    if (sealed && origin && originUri) {
+      await FileSystem.writeAsStringAsync(originUri, JSON.stringify(origin), {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+    }
   } finally {
     await FileSystem.deleteAsync(recordUri, { idempotent: true }).catch(() => {});
   }
@@ -164,6 +181,37 @@ function refusesAgain(error: unknown): boolean {
   );
 }
 
+/** Offer what the held sealed record's destination keeps beside it, once it is restored. */
+async function offerBesideHeld(sealedUri: string): Promise<void> {
+  const originUri = heldUri(HELD_ORIGIN);
+  if (!originUri || !(await exists(originUri)) || !(await exists(sealedUri))) return;
+  const stored = await FileSystem.readAsStringAsync(originUri, {
+    encoding: FileSystem.EncodingType.UTF8,
+  });
+  let origin: HeldOrigin;
+  try {
+    origin = JSON.parse(stored) as HeldOrigin;
+  } catch {
+    // empty-on-error: an origin that does not parse names no destination to ask.
+    return;
+  }
+  // Required here: the destinations and the key opener reach native modules.
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { backupCarriers } = require('./autobackup/backends/carriers');
+  const { icloudBackend } = require('./autobackup/backends/icloudBackend');
+  const { offerBesideRestoredRecord } = require('./backup/offerBesideRecord');
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  const carrier = [...backupCarriers, icloudBackend].find(
+    (c: { id: string }) => c.id === origin.carrierId
+  );
+  if (!carrier) return;
+  await offerBesideRestoredRecord({
+    carrier,
+    entryId: origin.entryId,
+    recordPath: plainPath(sealedUri),
+  });
+}
+
 async function applyHeld(t: TFunction): Promise<boolean> {
   if (importWaitsForSignIn()) return false;
   const jsonUri = heldUri(HELD_LEGACY_JSON);
@@ -191,11 +239,15 @@ async function applyHeld(t: TFunction): Promise<boolean> {
     return true;
   }
   if (drops === null) return false;
+  // A sealed record with no origin was picked, so it came alone. Read before the discard.
+  const originUri = heldUri(HELD_ORIGIN);
+  const alone = (await exists(sealedUri)) && !(originUri && (await exists(originUri)));
+  await offerBesideHeld(sealedUri).catch((error) => log.warn('Held import not offered:', error));
   await discardHeldImport().catch((error) => log.warn('Held import not deleted:', error));
   // The athlete chose this backup, which answers the one restore a first
   // signed-in launch offers.
   markPlatformRecordAnswered();
-  showRestoreNotice(drops, t);
+  showRestoreNotice(drops, t, { alone });
   return true;
 }
 

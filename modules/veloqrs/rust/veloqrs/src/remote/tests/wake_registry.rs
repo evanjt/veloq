@@ -436,3 +436,18 @@ fn relay_builds_on_a_thread_with_no_runtime_entered() {
         .expect("building the relay must not panic");
     assert!(built);
 }
+
+/// Sending is the other half of the thread's body: the request's timeout is
+/// armed when the request is created, so a plain thread with no runtime
+/// entered must be able to send, and an unreachable relay is a failed answer.
+#[test]
+fn relay_sends_on_a_thread_with_no_runtime_entered() {
+    let answer = std::thread::spawn(|| {
+        let mut relay = HttpRelay::new();
+        relay.base = "https://127.0.0.1:1/link/wake/".to_owned();
+        relay.remove("some-id", &[7; 32])
+    })
+    .join()
+    .expect("sending to the relay must not panic");
+    assert_eq!(answer, Answer::Failed);
+}

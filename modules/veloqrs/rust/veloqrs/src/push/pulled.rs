@@ -1,4 +1,5 @@
-//! The post-ride notification for a Garmin ride the phone pulled itself.
+//! The post-ride notification for a ride the phone brought in itself: a Garmin
+//! original it pulled, or a session it read from a health store.
 //!
 //! intervals.icu announces a ride through a webhook the worker turns into a
 //! push. A Garmin ride it serves as a stub may never be announced that way, so
@@ -8,7 +9,14 @@
 //! record of one row of the ride stops the other.
 
 use super::{PushRunOutcome, activity_notification_entry, fallback_entry, handler_gate, runs};
+use crate::persistence::SourceKind;
+use crate::persistence::library::capabilities::{
+    FfiAvailability, FfiDataKind, library_capabilities,
+};
+use crate::persistence::library::pull::read_is_unprompted;
+use crate::persistence::library::sources::{self, FfiSourceKind};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
+use std::thread::JoinHandle;
 
 /// How old a ride may be, from its start, and still be announced when the pull
 /// stores it. The backfill and the first window reach back months: those rides
@@ -19,16 +27,66 @@ const ANNOUNCE_WITHIN: Duration = Duration::hours(48);
 /// in UTC) is recent enough to announce at `now`. A start that cannot be read
 /// is not announced.
 pub(crate) fn is_recent(start_gmt: Option<&str>, now: DateTime<Utc>) -> bool {
-    let Some(start) = start_gmt
+    start_gmt
         .and_then(|t| NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M:%S").ok())
-        .map(|t| t.and_utc())
-    else {
-        return false;
-    };
+        .is_some_and(|start| is_news(start.and_utc(), now))
+}
+
+fn is_news(start: DateTime<Utc>, now: DateTime<Utc>) -> bool {
     start <= now && now - start <= ANNOUNCE_WITHIN
 }
 
-/// Announce the stored Garmin ride `key`, once. Returns whether an entry was
+/// Announce the ride `key`, newly placed by a read of the health store `store`,
+/// when a launch or a return to the foreground asked for the read, the ride is
+/// recent and the library can notify. The work runs on its own thread, since
+/// the read stores each session on the app's thread; the handle is that thread.
+pub(crate) fn announce_read_ride(
+    install: u64,
+    store: SourceKind,
+    key: &str,
+    start_unix: i64,
+) -> Option<JoinHandle<()>> {
+    let kind = match store {
+        SourceKind::HealthConnect => FfiSourceKind::HealthConnect,
+        SourceKind::AppleHealth => FfiSourceKind::AppleHealth,
+        _ => return None,
+    };
+    let recent = DateTime::from_timestamp(start_unix, 0).is_some_and(|at| is_news(at, Utc::now()));
+    if !recent || !read_is_unprompted(install, kind) || !library_notifies() {
+        return None;
+    }
+    let key = key.to_string();
+    std::thread::Builder::new()
+        .name("veloq-announce".to_string())
+        .spawn(move || {
+            super::ready_stored_ride(install, &key);
+            let name = crate::persistence::read_pool::with_read_conn(|conn| {
+                conn.query_row(
+                    "SELECT name FROM activity_metrics WHERE activity_id = ?1",
+                    [&key],
+                    |row| row.get::<_, String>(0),
+                )
+                .ok()
+            })
+            .flatten();
+            announce_pulled_ride(install, &key, name.as_deref().unwrap_or_default());
+        })
+        .map_err(|e| log::warn!("[push] no thread to announce a ride: {e}"))
+        .ok()
+}
+
+/// Whether a connected source lets the phone tell the athlete of a change.
+fn library_notifies() -> bool {
+    let Ok(Ok(mut sources)) = crate::error::with_reader(sources::list) else {
+        return false;
+    };
+    crate::objects::settings::fill_runs(&mut sources);
+    library_capabilities(&sources)
+        .iter()
+        .any(|c| c.kind == FfiDataKind::LocalNotify && c.availability == FfiAvailability::Supplied)
+}
+
+/// Announce the stored ride `key`, once. Returns whether an entry was
 /// put forward for the app to post: false when notifications are off, or when
 /// a run for any row of this ride already put an entry in the tray.
 pub(crate) fn announce_pulled_ride(install: u64, key: &str, name: &str) -> bool {
@@ -163,6 +221,16 @@ mod tests {
                     ],
                 )
                 .expect("the stub");
+        })
+        .expect("the engine");
+    }
+
+    /// The holder the pull records for the ride before it is announced.
+    fn hold_garmin_original() {
+        use crate::persistence::ride_sources::record;
+        use crate::persistence::source_kind::SourceKind;
+        crate::persistence::with_persistent_engine(|engine| {
+            record(&engine.db, KEY, SourceKind::Garmin, "", "7001", 1).expect("the holder");
         })
         .expect("the engine");
     }
@@ -360,6 +428,7 @@ mod tests {
         let _tmp = engine_with(r#"{"enabled":true}"#);
         let install = crate::persistence::engine_install();
         store_stub("i900", "7001");
+        hold_garmin_original();
 
         let answer = webhook_for("i900").expect("the push is answered");
         assert_eq!(answer.get("repeat"), None, "{answer}");
@@ -380,6 +449,7 @@ mod tests {
         let _tmp = engine_with(r#"{"enabled":true}"#);
         let install = crate::persistence::engine_install();
         store_stub("i900", "7001");
+        hold_garmin_original();
 
         let json = super::super::settle_with(
             false,

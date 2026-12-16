@@ -63,6 +63,12 @@ pub fn display_weight(kg: f64, unit: WeightUnit) -> f64 {
     (weight_in_unit(kg, unit) * 10.0).round() / 10.0
 }
 
+/// A plate or fixed piece in the athlete's unit, to two decimals so a 1.25 kg plate keeps its
+/// name.
+pub fn display_plate_weight(kg: f64, unit: WeightUnit) -> f64 {
+    (weight_in_unit(kg, unit) * 100.0).round() / 100.0
+}
+
 /// What the athlete typed, in their unit, to the kilograms that are stored.
 pub fn stored_weight_kg(entered: f64, unit: WeightUnit) -> f64 {
     match unit {
@@ -86,6 +92,7 @@ pub struct StepSizes {
     pub weight: f64,
     pub reps: u32,
     pub duration_secs: u32,
+    pub rest_secs: u32,
 }
 
 pub fn step_sizes(equipment: Equipment, unit: WeightUnit) -> StepSizes {
@@ -98,6 +105,7 @@ pub fn step_sizes(equipment: Equipment, unit: WeightUnit) -> StepSizes {
         weight,
         reps: 1,
         duration_secs: 5,
+        rest_secs: 15,
     }
 }
 

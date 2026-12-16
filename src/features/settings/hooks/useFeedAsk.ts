@@ -13,6 +13,7 @@ import {
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useSupportStore } from '@/shared/app/SupportStore';
 import { sourceFor } from '@/shared/app/source';
+import { useCanNotify } from '@/shared/app/source/sessionNotify';
 
 import { useSurfaceShown } from '../lib/experimental';
 import { setupSlidesAnswerable, tourOffer, type TourOffer } from '../lib/tour/tourOffer';
@@ -37,6 +38,7 @@ export function useTourOffer(): TourOffer | null {
   const quiet = useQuietPeriod();
   const usesGarmin = useUsesGarmin();
   const shown = useSurfaceShown();
+  const canAnnounce = useCanNotify(sourceFor({ authMethod, isDemoMode }));
 
   return isLoaded
     ? tourOffer({
@@ -46,7 +48,7 @@ export function useTourOffer(): TourOffer | null {
         record,
         settledThisSession,
         tourSetupSlides: setupSlidesAnswerable(getTutorialSetupSlides(shown), {
-          push: sourceFor({ authMethod, isDemoMode })?.can.localNotify === true,
+          push: canAnnounce,
           garmin: usesGarmin,
         }),
         unavailableSlides: usesGarmin ? [] : ['garmin'],
@@ -79,10 +81,10 @@ export function useNotificationsEligible(): boolean {
   const promptLoaded = useNotificationPrompt((s) => s.isLoaded);
   const dismissed = useNotificationPrompt((s) => s.dismissed);
   const tourAnswer = useWhatsNewStore((s) => s.tourOffer.answers.notifications);
-  const canNotify =
-    isAuthenticated && sourceFor({ authMethod, isDemoMode })?.can.localNotify === true;
+  const canAnnounce = useCanNotify(sourceFor({ authMethod, isDemoMode }));
   return (
-    canNotify &&
+    isAuthenticated &&
+    canAnnounce &&
     preferencesLoaded &&
     promptLoaded &&
     !enabled &&

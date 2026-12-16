@@ -1503,6 +1503,8 @@ fn the_newest_few_are_asked_for_before_the_span_they_sit_in() {
 fn assert_first_use_across_windows(label: &str, offsets: &[i64]) {
     let _serial = crate::test_globals::serial_global_state();
     let _engine_dir = crate::test_globals::init_global_engine("sync_first_use_rest_days.db");
+    crate::persistence::with_persistent_engine(|engine| engine.sign_in_for_test("i1").unwrap())
+        .unwrap();
     let today = chrono::Local::now().date_naive();
     let days: Vec<String> = offsets
         .iter()
@@ -1649,6 +1651,8 @@ fn first_use_readies_five_with_a_collapsed_head() {
 fn a_first_launch_readies_the_five_before_any_bulk_request() {
     let _guard = crate::test_globals::serial_global_state();
     let _dir = crate::test_globals::init_global_engine("sync_first_use_bodies.db");
+    crate::persistence::with_persistent_engine(|engine| engine.sign_in_for_test("i1").unwrap())
+        .unwrap();
     let today = chrono::Local::now().date_naive();
     let days: Vec<String> = (0..20)
         .map(|i| (today - chrono::Duration::days(i)).to_string())

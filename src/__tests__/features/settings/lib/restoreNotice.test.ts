@@ -7,6 +7,7 @@
 
 import type { TFunction } from 'i18next';
 import { Alert } from 'react-native';
+import { FfiSourceKind } from 'veloqrs';
 
 import { showRestoreNotice } from '@/features/settings/lib/backup/restoreNotice';
 import { showNotice } from '@/shared/ui/Notice';
@@ -36,9 +37,13 @@ function shownMessage(): string {
 }
 
 const mockDisregard = jest.fn();
+let mockSources: unknown[] | undefined;
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/veloqrsStub').withOverrides({
-    settings: { disregardExportHome: () => mockDisregard() },
+    settings: {
+      disregardExportHome: () => mockDisregard(),
+      getLibrarySources: () => mockSources,
+    },
   })
 );
 
@@ -48,6 +53,7 @@ beforeEach(() => {
   alertSpy.mockClear();
   mockDisregard.mockClear();
   useAuthStore.setState({ authMethod: 'apiKey' });
+  mockSources = undefined;
   (showNotice as jest.Mock).mockClear();
   mockNavigate.mockClear();
 });
@@ -115,6 +121,29 @@ it('says a held backup waits for sign-in', () => {
 
 it('says a Garmin-only library gets its rides back from Garmin, not intervals.icu', () => {
   useAuthStore.setState({ authMethod: 'garmin' });
+  showRestoreNotice({ notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false }, t);
+  expect(shownMessage()).toBe('backup.recordRestoredGarmin');
+});
+
+const connected = (kind: FfiSourceKind) => ({ kind, enabled: true });
+
+it('promises no download to a library that holds no intervals.icu or Garmin source', () => {
+  mockSources = [connected(FfiSourceKind.Files)];
+  showRestoreNotice({ notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false }, t);
+  expect(shownMessage()).toBe('backup.recordRestoredNoRides');
+});
+
+it('takes the intervals.icu line when the library holds both intervals.icu and Garmin', () => {
+  mockSources = [connected(FfiSourceKind.Garmin), connected(FfiSourceKind.Intervals)];
+  showRestoreNotice({ notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false }, t);
+  expect(shownMessage()).toBe('backup.recordRestored');
+});
+
+it('ignores a removed intervals.icu source', () => {
+  mockSources = [
+    { kind: FfiSourceKind.Intervals, enabled: false },
+    connected(FfiSourceKind.Garmin),
+  ];
   showRestoreNotice({ notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false }, t);
   expect(shownMessage()).toBe('backup.recordRestoredGarmin');
 });

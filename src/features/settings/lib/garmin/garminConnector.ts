@@ -7,6 +7,7 @@
  */
 
 import {
+  FfiPullTrigger,
   FfiSourceKind,
   FfiSourceScheme,
   GarminKeyStatus,
@@ -23,6 +24,7 @@ import {
   type CredentialKeychainIo,
 } from '@/shared/app/credentialKeychain';
 import * as engineKey from '@/shared/native/garminKey';
+import { pullSources } from '@/shared/native/pullSources';
 import { GARMIN_KEY_PAGE } from '@/shared/net/garminKeyPage';
 import { getSetting, removeSetting, setSetting } from '@/shared/storage';
 
@@ -85,10 +87,10 @@ export async function readGarminChoices(): Promise<GarminChoices> {
   };
 }
 
-export const saveGarminFeed = (on: boolean): Promise<void> =>
+export const saveGarminFeed = (on: boolean): Promise<boolean> =>
   setSetting(GARMIN_SETTING_KEYS.feed, String(on));
 
-export const saveGarminUpload = (on: boolean): Promise<void> =>
+export const saveGarminUpload = (on: boolean): Promise<boolean> =>
   setSetting(GARMIN_SETTING_KEYS.upload, String(on));
 
 /**
@@ -96,13 +98,12 @@ export const saveGarminUpload = (on: boolean): Promise<void> =>
  * leave every ride imported before it alone. Turning it on clears the reason
  * an earlier pass switched it off.
  */
-export async function saveGarminAutoSwap(on: boolean): Promise<void> {
+export async function saveGarminAutoSwap(on: boolean): Promise<boolean> {
   if (on) {
     await removeSetting(GARMIN_SETTING_KEYS.autoSwapStopped);
-    await setSetting(GARMIN_SETTING_KEYS.autoSwap, new Date().toISOString());
-  } else {
-    await setSetting(GARMIN_SETTING_KEYS.autoSwap, 'false');
+    return setSetting(GARMIN_SETTING_KEYS.autoSwap, new Date().toISOString());
   }
+  return setSetting(GARMIN_SETTING_KEYS.autoSwap, 'false');
 }
 
 /**
@@ -130,6 +131,10 @@ async function readEnabled(): Promise<string | null> {
   return garmin ? String(garmin.enabled) : null;
 }
 
+function pullConnected(): void {
+  pullSources(FfiPullTrigger.Connected);
+}
+
 const listeners = new Set<() => void>();
 
 /** Tell every mounted reader that the connection changed in this process. */
@@ -137,7 +142,10 @@ function changed(): void {
   for (const listener of listeners) listener();
 }
 
-/** Called on each connect or disconnect, so a reader already on screen reads again. Returns the unsubscribe. */
+/**
+ * Called on each connect or disconnect, and when a launch gives the engine the kept key, so a
+ * reader already on screen reads again. Returns the unsubscribe.
+ */
 export function onGarminConnectorChange(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
@@ -152,6 +160,8 @@ interface Deps {
   io?: CredentialKeychainIo;
   engine?: GarminEngine;
   setEnabled?: (on: boolean) => void | Promise<void>;
+  /** Asks for the sources' first pull once Garmin is connected. */
+  pull?: () => void;
   readEnabled?: () => Promise<string | null>;
 }
 
@@ -197,6 +207,7 @@ export async function connectGarminKey(pasted: string, deps: Deps = {}): Promise
     }
     await (deps.setEnabled ?? saveEnabled)(true);
     changed();
+    (deps.pull ?? pullConnected)();
   }
   return status;
 }
@@ -249,7 +260,7 @@ export async function readGarminOfferDeclinedAt(): Promise<number | null> {
   return parseGarminOfferRecord(await getSetting(GARMIN_SETTING_KEYS.offerDeclinedAt));
 }
 
-export const saveGarminOfferDeclinedAt = (count: number): Promise<void> =>
+export const saveGarminOfferDeclinedAt = (count: number): Promise<boolean> =>
   setSetting(GARMIN_SETTING_KEYS.offerDeclinedAt, String(count));
 
 /** Give the engine the kept key at launch. Garmin is not asked until a pass needs a token. */
@@ -262,6 +273,7 @@ export async function restoreGarminKey(deps: Deps = {}): Promise<void> {
   (deps.engine ?? engineKey).holdGarminKey(key);
   // A kept key is a connected source, whatever an earlier build wrote.
   await (deps.setEnabled ?? saveEnabled)(true);
+  changed();
 }
 
 /**

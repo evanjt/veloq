@@ -1,37 +1,51 @@
 /**
- * The performance panel's view menu, driven as a pick from its list is: the
- * menu is a `SelectButton`, so a test reads its options and calls its change.
+ * The performance panel's view tabs, driven as a press on a segment is: a
+ * test reads which views are drawn and enabled, and presses one.
  */
 
-import { act, type render } from '@testing-library/react-native';
-import { SelectButton } from '@/shared/ui';
+import { fireEvent, type render } from '@testing-library/react-native';
 
 type Tree = Awaited<ReturnType<typeof render>>;
 
-export const VIEW_MENU_ID = 'chart-view';
+export const VIEW_TABS_ID = 'chart-view';
 
-export function viewMenu(tree: Tree) {
-  const menu = tree.UNSAFE_getAllByType(SelectButton).find((b) => b.props.testID === VIEW_MENU_ID);
-  if (!menu) throw new Error('no view menu');
-  return menu;
-}
+const VIEWS = ['scatter', 'histogram', 'delta'] as const;
 
-/** Whether the menu is drawn and lists the view. */
+/** Whether the tab for the view is drawn and can be chosen. */
 export function viewOffered(tree: Tree, view: string): boolean {
-  const menu = tree
-    .UNSAFE_queryAllByType(SelectButton)
-    .find((b) => b.props.testID === VIEW_MENU_ID);
-  return !!menu && (menu.props.options as { value: string }[]).some((o) => o.value === view);
+  const tab = tree.queryByTestId(`${VIEW_TABS_ID}-${view}`);
+  return tab !== null && tab.props.accessibilityState?.disabled !== true;
 }
 
-/** The view the menu reads. */
+/** The view the tabs read as selected. */
 export function shownView(tree: Tree): string {
-  return viewMenu(tree).props.value as string;
+  const shown = VIEWS.find(
+    (view) =>
+      tree.queryByTestId(`${VIEW_TABS_ID}-${view}`)?.props.accessibilityState?.selected === true
+  );
+  if (!shown) throw new Error('no view tab is selected');
+  return shown;
 }
 
 export async function chooseView(tree: Tree, view: string) {
-  if (!viewOffered(tree, view)) throw new Error(`the view menu offers no ${view}`);
-  await act(async () => {
-    viewMenu(tree).props.onChange(view);
-  });
+  if (!viewOffered(tree, view)) throw new Error(`the view tabs offer no ${view}`);
+  await fireEvent.press(tree.getByTestId(`${VIEW_TABS_ID}-${view}`));
+}
+
+export const DIRECTION_TABS_ID = 'section-chart-direction';
+
+/** The direction the tabs read as selected. */
+export function shownDirection(tree: Tree): string {
+  const shown = (['forward', 'reverse'] as const).find(
+    (d) =>
+      tree.queryByTestId(`${DIRECTION_TABS_ID}-${d}`)?.props.accessibilityState?.selected === true
+  );
+  if (!shown) throw new Error('no direction tab is selected');
+  return shown;
+}
+
+/** Presses the direction that is not on show. */
+export async function swapDirection(tree: Tree) {
+  const other = shownDirection(tree) === 'forward' ? 'reverse' : 'forward';
+  await fireEvent.press(tree.getByTestId(`${DIRECTION_TABS_ID}-${other}`));
 }

@@ -16,6 +16,20 @@ function healthReadReason(error: unknown): FfiSyncErrorReason {
 }
 
 /**
+ * Tell the engine a read of the source started, so the library answers running
+ * until the stamp. A report the engine cannot take is dropped, as a stamp is.
+ */
+export function reportHealthReadStarted(
+  kind: FfiSourceKind.HealthConnect | FfiSourceKind.AppleHealth
+): void {
+  try {
+    settings.beginSourceRead(kind);
+  } catch {
+    // empty-on-error: the report only draws the feed's standby.
+  }
+}
+
+/**
  * Record on the source's row how its read ended: a success when `error` is
  * absent, the reason the error maps to otherwise. A stamp the engine cannot take
  * is dropped, since it must never fail the read it reports.

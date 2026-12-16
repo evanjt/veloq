@@ -108,7 +108,7 @@ describe('the record zip a device backup brings back, on a signed-in launch', ()
     const found = offer();
     expect(found).not.toBeNull();
 
-    await restoreFoundBackup(found!, t);
+    await restoreFoundBackup(found!, t, jest.fn());
     answerRestorePrompt();
 
     expect(restore).toHaveBeenCalledTimes(1);

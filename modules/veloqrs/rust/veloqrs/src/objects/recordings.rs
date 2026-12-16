@@ -2,8 +2,13 @@ use crate::error::{VeloqError, with_engine, with_reader};
 use crate::net::upload_recording::{
     FfiUploadOutcome, FfiUploadResult, Live, set_files_root, upload_ride,
 };
+use crate::observer::{self, Announcement};
 use crate::persistence::FfiRecordingEntry;
+use crate::persistence::export::strength::{StrengthDocumentRefusal, StrengthNameChoice};
 use crate::persistence::manual_entries::FfiManualEntry;
+use crate::persistence::recording_destination::{
+    FfiRecordingDestination, recording_destination_from,
+};
 use crate::persistence::recordings::pooled;
 use std::sync::Arc;
 
@@ -21,6 +26,30 @@ pub enum FfiStrengthFinish {
     Finished { entry: FfiRecordingEntry },
     /// No set was done: nothing was written and the session is still live.
     NoSets,
+}
+
+/// How importing a strength session file ended. Only `Imported` stores anything.
+#[derive(uniffi::Enum)]
+// An exported enum cannot box its payload: uniffi has no `Box` converter.
+#[allow(clippy::large_enum_variant)]
+pub enum FfiStrengthImport {
+    Imported {
+        entry: FfiRecordingEntry,
+    },
+    /// The file holds no working set.
+    NoSets,
+    Refused {
+        refusal: StrengthDocumentRefusal,
+    },
+    /// The library already holds the session, as this activity.
+    AlreadyHeld {
+        activity_id: String,
+    },
+    /// Neither the file nor the caller gave a start.
+    MissingStart,
+    /// The file holds no set times and neither it nor the caller gave a length.
+    MissingLength,
+    FutureStart,
 }
 
 /// The recording index's FFI surface.
@@ -149,7 +178,8 @@ impl RecordingManager {
     /// the FIT of its done sets under `files_root`, finish the session under
     /// the recording's key and add the row, or answer `NoSets` and change
     /// nothing. `now` is Unix seconds and `rpe` the athlete's effort, 1 to 10, and
-    /// `keep_on_device` leaves the row out of the upload queue.
+    /// `keep_on_device` leaves the row out of the upload queue. `save_as_workout`
+    /// also keeps a copy of the session as a saved workout called `name`.
     // The FFI signature, which takes each field as its own argument.
     #[allow(clippy::too_many_arguments)]
     fn finish_strength_recording(
@@ -161,6 +191,7 @@ impl RecordingManager {
         rpe: Option<u32>,
         keep_on_device: bool,
         files_root: String,
+        save_as_workout: bool,
     ) -> Result<FfiStrengthFinish, VeloqError> {
         use crate::strength::recording::{FinishError, FinishRecording, StrengthFinish};
         let files_root = crate::net::transport::strip_file_scheme(&files_root).to_string();
@@ -173,6 +204,7 @@ impl RecordingManager {
                 rpe,
                 keep_on_device,
                 files_root: std::path::Path::new(&files_root),
+                save_as_workout,
             })
         })?;
         match answer {
@@ -186,8 +218,73 @@ impl RecordingManager {
             Err(error @ FinishError::RecordingExists) => Err(VeloqError::Busy {
                 msg: error.to_string(),
             }),
+            Err(error @ FinishError::EmptyName) => Err(VeloqError::Refused {
+                msg: error.to_string(),
+            }),
             Err(error) => Err(VeloqError::database(error.to_string())),
         }
+    }
+
+    /// Store a strength session file, JSON or CSV, as finished training: the session, its
+    /// FIT under `files_root`, the recording row and the activity row, or nothing. `now` and
+    /// `start` are Unix seconds. `start` and `length_secs` are read only for a file that
+    /// holds none. `choices` names the exercise for each name a log did not match.
+    /// `keep_on_device` leaves the row out of the upload queue.
+    // The FFI signature, which takes each field as its own argument.
+    #[allow(clippy::too_many_arguments)]
+    fn import_strength_recording(
+        &self,
+        data: Vec<u8>,
+        file_name: String,
+        name: Option<String>,
+        choices: Vec<StrengthNameChoice>,
+        athlete_id: Option<String>,
+        now: f64,
+        start: Option<f64>,
+        length_secs: Option<u32>,
+        keep_on_device: bool,
+        files_root: String,
+    ) -> Result<FfiStrengthImport, VeloqError> {
+        use crate::strength::recording::{ImportRecording, StrengthImport};
+        let files_root = crate::net::transport::strip_file_scheme(&files_root).to_string();
+        let answer = with_engine(|e| {
+            e.import_strength_recording(&ImportRecording {
+                data: &data,
+                file_name: &file_name,
+                choices: &choices,
+                name: name.as_deref(),
+                athlete_id: athlete_id.as_deref(),
+                now: now as i64,
+                keep_on_device,
+                files_root: std::path::Path::new(&files_root),
+                start: start.map(|at| at as i64),
+                length_secs,
+            })
+        })?;
+        Ok(
+            match answer.map_err(|error| VeloqError::database(error.to_string()))? {
+                StrengthImport::Imported(entry) => {
+                    observer::notify(Announcement::ActivitiesStored);
+                    observer::notify(Announcement::RecordingsChanged);
+                    FfiStrengthImport::Imported { entry: *entry }
+                }
+                StrengthImport::NoSets => FfiStrengthImport::NoSets,
+                StrengthImport::Refused(refusal) => FfiStrengthImport::Refused { refusal },
+                StrengthImport::AlreadyHeld { activity_id } => {
+                    FfiStrengthImport::AlreadyHeld { activity_id }
+                }
+                StrengthImport::MissingStart => FfiStrengthImport::MissingStart,
+                StrengthImport::MissingLength => FfiStrengthImport::MissingLength,
+                StrengthImport::FutureStart => FfiStrengthImport::FutureStart,
+            },
+        )
+    }
+
+    /// Where a recording finished now goes: queued for upload, or kept on the
+    /// device with the reason. Read from the held credential and the stored
+    /// settings, so the caller passes nothing.
+    fn recording_destination(&self) -> Result<FfiRecordingDestination, VeloqError> {
+        with_reader(recording_destination_from)
     }
 
     /// The FIT file of a recorded activity, written from the streams and laps

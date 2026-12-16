@@ -27,6 +27,7 @@ import {
   isGoogleDriveSupported,
 } from '@/shared/native/googleDrive';
 import { safeGetTime } from '@/shared/format/format';
+import { fileUri } from '@/shared/native/plainPath';
 import { debug } from '@/shared/debug/debug';
 import {
   clearGoogleDriveAccount,
@@ -335,7 +336,7 @@ async function fetchContent(operation: string, name: string, destPath: string): 
   try {
     result = await FileSystem.downloadAsync(
       `${DRIVE}/files/${encodeURIComponent(id)}?alt=media`,
-      destPath,
+      fileUri(destPath),
       { headers: { Authorization: `Bearer ${token}` } }
     );
   } catch (error) {

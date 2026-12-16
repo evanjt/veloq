@@ -245,6 +245,10 @@ pub struct FfiLiveStrengthExercise {
     /// else its own; none when the rest is off.
     /// Unit: second.
     pub rest_after_secs: Option<u32>,
+    /// The volume of the done working sets, weight times repetitions, in the session's
+    /// `weight_unit`.
+    /// Unit: varies.
+    pub volume: f64,
 }
 
 /// The rest planned after a group of exercises.
@@ -271,6 +275,16 @@ pub struct FfiLiveStrengthSession {
     pub begun: bool,
     /// Unit: epoch_second.
     pub started_at: Option<f64>,
+    /// When the workout was stopped; none while it runs.
+    /// Unit: epoch_second.
+    pub ended_at: Option<f64>,
+    /// After this time a running workout counts as forgotten; none before it
+    /// has begun.
+    /// Unit: epoch_second.
+    pub stale_after: Option<f64>,
+    /// When the latest done set was ticked; none while no set is done.
+    /// Unit: epoch_second.
+    pub last_tick_at: Option<f64>,
     pub exercises: Vec<FfiLiveStrengthExercise>,
     pub groups: Vec<FfiLiveStrengthGroup>,
     /// The set the session is at, by exercise and set index.
@@ -284,6 +298,24 @@ pub struct FfiLiveStrengthSession {
     /// The lines of the plan this session was started from that are not
     /// exercises, as the plan wrote them.
     pub notes: Vec<String>,
+    /// Sets done, warm-ups included.
+    /// Unit: count.
+    pub sets_done: u32,
+    /// Every set on the list, done or not.
+    /// Unit: count.
+    pub set_count: u32,
+    /// Working sets done, warm-ups left out.
+    /// Unit: count.
+    pub working_sets_done: u32,
+    /// The volume of the done working sets, in the session's `weight_unit`.
+    /// Unit: varies.
+    pub volume: f64,
+    /// The mean of the heart rate readings kept, to a whole beat; none with no reading.
+    /// Unit: beat_per_minute.
+    pub heart_rate_avg: Option<u32>,
+    /// The exercise whose set was done last, by index; none before any set is done.
+    /// Unit: index.
+    pub last_done_exercise: Option<u32>,
 }
 
 /// What the focus view and the lock screen show of the live session.
@@ -291,6 +323,9 @@ pub struct FfiLiveStrengthSession {
 #[serde(rename_all = "camelCase")]
 pub struct FfiFocusState {
     pub phase: crate::strength::focus::FocusPhase,
+    /// Epoch seconds the session began; none while it is being prepared.
+    /// Unit: epoch_second.
+    pub started_at: Option<f64>,
     pub current: Option<crate::strength::focus::FocusSet>,
     pub previous: Option<crate::strength::focus::FocusNeighbour>,
     pub next: Option<crate::strength::focus::FocusNeighbour>,
@@ -302,6 +337,9 @@ pub struct FfiFocusState {
     /// Epoch seconds the running rest ends.
     /// Unit: epoch_second.
     pub rest_ends_at: Option<f64>,
+    /// Epoch seconds the workout was stopped; none while it runs.
+    /// Unit: epoch_second.
+    pub ended_at: Option<f64>,
 }
 
 /// The live session after an edit.
@@ -309,6 +347,8 @@ pub struct FfiFocusState {
 #[serde(rename_all = "camelCase")]
 pub struct FfiLiveStrengthOutcome {
     pub session: FfiLiveStrengthSession,
+    /// What the focus view shows of the session after the edit.
+    pub focus: FfiFocusState,
     /// For an exercise added with sets from an earlier session, the whole days since it.
     /// Unit: day.
     pub prefilled_days_ago: Option<u32>,
@@ -323,6 +363,10 @@ pub struct FfiLiveStrengthOutcome {
 #[serde(rename_all = "camelCase")]
 pub enum FfiLiveEditKind {
     Begin,
+    /// Stop the workout now, or at its last tick when `flag` is true.
+    Stop,
+    /// Carry on with a stopped workout.
+    Resume,
     AddExercise,
     RemoveExercise,
     MoveExercise,
@@ -347,6 +391,10 @@ pub enum FfiLiveEditKind {
     ReopenSet,
     StartRest,
     EndRest,
+    /// Move the end of the running timed rest; `value` is 1 or -1.
+    AdjustRest,
+    /// Put back what the last removal took out. Refused once another edit is made.
+    Undo,
 }
 
 /// One change to the live session: its kind and the fields that kind reads.
@@ -356,7 +404,8 @@ pub enum FfiLiveEditKind {
 /// names a group for its rest. `category` and `name` pick the exercise to add.
 /// `value` is the new reps, weight or duration, the rest in seconds, or the
 /// direction of a stepper tap (1 up, -1 down); empty clears a value that may
-/// be empty. `text` is a side and `flag` a warm-up.
+/// be empty. `text` is a side and `flag` a warm-up, or for a stop, that the workout
+/// ends at its last tick.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLiveEdit {
@@ -460,7 +509,7 @@ pub struct FfiExerciseSession {
 }
 
 /// A muscle group activation, matching react-native-body-highlighter slug format.
-#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiMuscleGroup {
     /// Slug matching react-native-body-highlighter (e.g., "biceps", "chest")

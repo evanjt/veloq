@@ -232,8 +232,6 @@ async function flush() {
   });
 }
 
-const exact = { normalizer: (text: string) => text };
-
 afterAll(settleVariants);
 
 describe('NotificationSection', () => {
@@ -673,25 +671,24 @@ vaultDescribe('sourceScreens', () => {
   });
 
   /**
-   * Scenario: the notification switch and both account badges read the auth
-   * state to say which source the athlete is signed in to.
+   * Scenario: the notification switch and the account card read the auth state
+   * to say which source the athlete is signed in to.
    *
-   * Expected behaviour: each says what it said before those reads shared one
-   * owner, including the two badges' disagreement over a session with no
-   * method: the hub row names no sign-in while the profile says `intervals.icu · `.
+   * Expected behaviour: the switch is live for an OAuth session alone, and the
+   * card names a demo and no other sign-in method.
    */
 
   beforeEach(() => {
     useNotificationPreferences.setState({ enabled: false, isLoaded: true });
   });
 
-  describe.each<[AuthMethod, boolean, boolean, string]>([
-    ['oauth', false, true, 'settings.authOAuth'],
-    ['apiKey', false, false, 'intervals.icu · settings.authApiKey'],
+  describe.each<[AuthMethod, boolean, boolean, string | null]>([
+    ['oauth', false, true, null],
+    ['apiKey', false, false, null],
     ['demo', true, false, 'settings.authDemo'],
-    [null, false, false, 'intervals.icu · '],
-    ['oauth', true, false, 'settings.authOAuth'],
-  ])('%s, demo flag %s', (authMethod, isDemoMode, toggleEnabled, profileBadge) => {
+    [null, false, false, null],
+    ['oauth', true, false, null],
+  ])('%s, demo flag %s', (authMethod, isDemoMode, toggleEnabled, cardLine) => {
     beforeEach(() => {
       useAuthStore.setState({ authMethod, isDemoMode, athleteId: 'i1' });
     });
@@ -703,9 +700,10 @@ vaultDescribe('sourceScreens', () => {
       else expect(toggle).toBeDisabled();
     });
 
-    it('badges the profile with the source and the scheme', async () => {
+    it('names no sign-in method on the profile card', async () => {
       const tree = await render(<ProfileAccountSection athlete={{ name: 'Rider' }} />);
-      expect(tree.getByText(profileBadge, exact)).toBeTruthy();
+      if (cardLine) expect(tree.getByText(cardLine)).toBeTruthy();
+      else expect(tree.queryByText(/settings\.auth|intervals\.icu/)).toBeNull();
     });
   });
 });
@@ -772,10 +770,36 @@ describe('local notifications without a push token', () => {
     expect(
       notificationAvailability({
         source: sourceFor({ authMethod: 'files' }),
+        canEnable: false,
         enabled: false,
         intervalsOrigin: false,
       }).notice
     ).toBe('notifications.settings.requiresRideSource');
+  });
+
+  it('turns an API key switch on where another source announces rides', async () => {
+    const registration = require('@/features/settings/lib/notifications/pushTokenRegistration');
+    const register = jest.spyOn(registration, 'registerPushToken').mockResolvedValue(true);
+    const { settings, FfiDataKind, FfiAvailability } = require('veloqrs');
+    const read = jest.spyOn(settings, 'getLibraryState').mockReturnValue({
+      capabilities: [{ kind: FfiDataKind.LocalNotify, availability: FfiAvailability.Supplied }],
+      failed: [],
+    });
+    const engine = require('@/shared/native/engine');
+    jest.spyOn(engine, 'getEngine').mockReturnValue({ subscribe: () => () => {} });
+    useAuthStore.setState({ authMethod: 'apiKey', isDemoMode: false, athleteId: 'i1' });
+    const { getByTestId, queryByTestId } = await render(<NotificationSection />);
+    expect(getByTestId('settings-notifications-toggle')).toBeEnabled();
+    expect(queryByTestId('settings-notifications-unavailable')).toBeNull();
+
+    await act(async () => {
+      fireEvent(getByTestId('settings-notifications-toggle'), 'valueChange', true);
+    });
+    await flush();
+
+    expect(useNotificationPreferences.getState().enabled).toBe(true);
+    expect(register).not.toHaveBeenCalled();
+    read.mockRestore();
   });
 
   it('still registers a token for an OAuth session', async () => {
@@ -808,6 +832,7 @@ vaultDescribe('notificationAvailability', () => {
     expect(
       notificationAvailability({
         source: sourceFor({ authMethod: null, isDemoMode: true }),
+        canEnable: false,
         enabled: false,
         intervalsOrigin: true,
       })
@@ -822,6 +847,7 @@ vaultDescribe('notificationAvailability', () => {
     expect(
       notificationAvailability({
         source: sourceFor({ authMethod: 'apiKey' }),
+        canEnable: false,
         enabled: true,
         intervalsOrigin: true,
       })
@@ -836,6 +862,7 @@ vaultDescribe('notificationAvailability', () => {
     expect(
       notificationAvailability({
         source: sourceFor({ authMethod: 'apiKey' }),
+        canEnable: false,
         enabled: false,
         intervalsOrigin: false,
       })
@@ -845,7 +872,8 @@ vaultDescribe('notificationAvailability', () => {
   vaultIt('says a library with no intervals.icu account needs one to be connected', () => {
     expect(
       notificationAvailability({
-        source: sourceFor({ authMethod: 'apiKey' }),
+        source: sourceFor({ authMethod: null }),
+        canEnable: false,
         enabled: false,
         intervalsOrigin: false,
       })
@@ -860,6 +888,7 @@ vaultDescribe('notificationAvailability', () => {
     expect(
       notificationAvailability({
         source: sourceFor({ authMethod: 'oauth' }),
+        canEnable: true,
         enabled: false,
         intervalsOrigin: true,
       })
@@ -870,6 +899,7 @@ vaultDescribe('notificationAvailability', () => {
     expect(
       notificationAvailability({
         source: sourceFor({ authMethod: 'oauth' }),
+        canEnable: true,
         enabled: true,
         intervalsOrigin: true,
       })

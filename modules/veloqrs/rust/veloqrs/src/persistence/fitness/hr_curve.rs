@@ -24,6 +24,7 @@ use super::curves_local::{
 use crate::net::offline_prefetch::ALL_TIME_CURVE_DAYS;
 use crate::net::types::StreamDto;
 use crate::persistence::curves::FfiCurveActivity;
+use crate::persistence::fitness::fitness_series::stored_ride_sql;
 
 /// The `activity_curves.kind` of an activity's heart-rate figures.
 pub(crate) const KIND: &str = "hr";
@@ -158,11 +159,12 @@ fn owed_in(conn: &Connection, sport: &str, from: Option<i64>, end: i64) -> SqlRe
             "SELECT COUNT(*) FROM activity_metrics m
               WHERE m.sport_type IN ({family})
                 AND m.date <= ?1 AND (?2 IS NULL OR m.date >= ?2)
-                AND EXISTS (SELECT 1 FROM activities a WHERE a.id = m.activity_id)
+                AND {stored}
                 AND EXISTS (SELECT 1 FROM activity_streams s
                              WHERE s.activity_id = m.activity_id AND s.kind = 'heartrate')
                 AND NOT EXISTS (SELECT 1 FROM activity_curves c
-                                 WHERE c.activity_id = m.activity_id AND c.kind = '{KIND}')"
+                                 WHERE c.activity_id = m.activity_id AND c.kind = '{KIND}')",
+            stored = stored_ride_sql!("m.activity_id")
         ),
         rusqlite::params![end, from],
         |row| row.get(0),

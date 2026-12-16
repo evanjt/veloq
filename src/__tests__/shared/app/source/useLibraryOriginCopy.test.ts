@@ -6,7 +6,7 @@
  * Expected behaviour: copy and figure labels follow the sources the library
  * holds and where the ride's figures were worked out, not the sign-in method.
  */
-import { FfiActivityProvenance, FfiSourceKind } from 'veloqrs';
+import { FfiSourceKind } from 'veloqrs';
 
 import { libraryOriginOf } from '@/shared/app/source/useLibraryOrigin';
 import { figuresWorkedOutHere } from '@/features/activity/components/stats/figureOrigin';
@@ -23,7 +23,12 @@ describe('libraryOriginOf', () => {
       [entry(FfiSourceKind.Files), entry(FfiSourceKind.Phone)],
       'files'
     );
-    expect(origin).toEqual({ intervals: false, garmin: false });
+    expect(origin).toEqual({
+      intervals: false,
+      garmin: false,
+      healthConnect: false,
+      appleHealth: false,
+    });
   });
 
   it('keeps an intervals.icu account listed beside imported files', () => {
@@ -31,33 +36,51 @@ describe('libraryOriginOf', () => {
       [entry(FfiSourceKind.Intervals), entry(FfiSourceKind.Files)],
       'intervals'
     );
-    expect(origin).toEqual({ intervals: true, garmin: false });
+    expect(origin).toEqual({
+      intervals: true,
+      garmin: false,
+      healthConnect: false,
+      appleHealth: false,
+    });
   });
 
   it('ignores a removed source', () => {
     const origin = libraryOriginOf([entry(FfiSourceKind.Garmin, false)], 'garmin');
-    expect(origin).toEqual({ intervals: false, garmin: false });
+    expect(origin).toEqual({
+      intervals: false,
+      garmin: false,
+      healthConnect: false,
+      appleHealth: false,
+    });
   });
 
   it('falls back on the session source while the engine gives no list', () => {
-    expect(libraryOriginOf(null, 'garmin')).toEqual({ intervals: false, garmin: true });
-    expect(libraryOriginOf(undefined, 'intervals')).toEqual({ intervals: true, garmin: false });
-    expect(libraryOriginOf(undefined, null)).toEqual({ intervals: false, garmin: false });
+    expect(libraryOriginOf(null, 'garmin')).toEqual({
+      intervals: false,
+      garmin: true,
+      healthConnect: false,
+      appleHealth: false,
+    });
+    expect(libraryOriginOf(undefined, 'intervals')).toEqual({
+      intervals: true,
+      garmin: false,
+      healthConnect: false,
+      appleHealth: false,
+    });
+    expect(libraryOriginOf(undefined, null)).toEqual({
+      intervals: false,
+      garmin: false,
+      healthConnect: false,
+      appleHealth: false,
+    });
   });
 });
 
 describe('figuresWorkedOutHere', () => {
-  it('labels an imported ride in an intervals.icu library', () => {
-    expect(figuresWorkedOutHere(FfiActivityProvenance.FileOnPhone, false)).toBe(true);
-    expect(figuresWorkedOutHere(FfiActivityProvenance.GarminOnPhone, false)).toBe(true);
-  });
-
-  it('leaves an intervals.icu ride unlabelled', () => {
-    expect(figuresWorkedOutHere(FfiActivityProvenance.Intervals, false)).toBe(false);
-    expect(figuresWorkedOutHere(null, false)).toBe(false);
-  });
-
-  it('labels every ride of a Garmin-only library', () => {
-    expect(figuresWorkedOutHere(null, true)).toBe(true);
+  it('follows the detail read and names nothing before it answers', () => {
+    expect(figuresWorkedOutHere({ figuresComputedHere: true })).toBe(true);
+    expect(figuresWorkedOutHere({ figuresComputedHere: false })).toBe(false);
+    expect(figuresWorkedOutHere(null)).toBe(false);
+    expect(figuresWorkedOutHere(undefined)).toBe(false);
   });
 });

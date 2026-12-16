@@ -2,7 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, within, act, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactTestInstance } from 'react-test-renderer';
-import { RangeCoverage, type FitnessScreenWindows } from 'veloqrs';
+import { FfiSourceKind, FfiSourceState, RangeCoverage, type FitnessScreenWindows } from 'veloqrs';
 import FitnessScreen from '@/app/(tabs)/fitness';
 import { getEngine } from '@/shared/native/engine';
 import {
@@ -855,6 +855,7 @@ const engineFitness = {
     return () => set.delete(cb);
   }),
   rangeCoverage: jest.fn(() => RangeCoverage.Loaded),
+  getLibrarySources: () => [{ kind: FfiSourceKind.Intervals, state: FfiSourceState.Connected }],
   getFitnessScreenData: fitnessScreenRead({
     heatmap: (_first, last) => [
       { date: last, intensity: 3, maxDuration: 6000, totalDuration: 6000, activityCount: 2 },

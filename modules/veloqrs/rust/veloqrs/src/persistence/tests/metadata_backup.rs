@@ -23,7 +23,7 @@ use super::PersistentEngine;
 use super::archive_import::{ArchiveKey, prepare};
 use super::full_backup_tests::{
     ATHLETE, Allowed, DAY, DETECTED_HERE, Difference, HANDSET, ROAD_RIDES, ROWS, STORED_HERE,
-    STRENGTH, SWIM, WIDE_RIDE, athlete_work, derive, every_kept_table_holds_a_row, files_read,
+    STRENGTH, SWIM, WIDE_RIDE, athlete_work, derive_now, every_kept_table_holds_a_row, files_read,
     keep_lap_means, road, row_differences, shown_numbers, wide_road,
 };
 use super::origin::rides_intervals_does_not_hold;
@@ -279,6 +279,9 @@ pub(super) fn sync(server: &MockServer) {
 /// so none is waited for while the lock is held.
 pub(super) fn settled() {
     crate::test_globals::drain_backfill();
+    // A driver starts the next run when its own ends, so no chain is left
+    // once every driver has gone.
+    crate::test_globals::wait_for_slot_drivers();
     crate::test_globals::wait_for_detection_workers();
     crate::test_globals::wait_for_regroup_workers();
 }
@@ -287,8 +290,20 @@ pub(super) fn settled() {
 /// on it.
 fn derived() {
     settled();
-    with_engine(derive);
+    with_engine(derive_now);
     settled();
+}
+
+/// Measure every line of the old-versus-new map that is still owed. Otherwise a
+/// library holds the lines only as far as its last background level reached,
+/// which depends on what that level raced.
+fn level_ground_pairs() {
+    let path = with_engine(|engine| engine.db.path().unwrap().to_owned());
+    crate::persistence::sections::retired_map::level_at(
+        crate::persistence::engine_install(),
+        &path,
+    )
+    .expect("the ground pairs level");
 }
 
 fn with_engine<R>(f: impl FnOnce(&mut PersistentEngine) -> R) -> R {
@@ -425,6 +440,9 @@ fn library(server: &MockServer, dir: &Path) -> PathBuf {
     )
     .expect("the import finished");
     with_engine(|engine| kept_beside_the_import(engine));
+    // The save is one attempt that refuses a held lock, so the workers the
+    // import started run out first.
+    settled();
     with_engine(record_ride);
     derived();
     with_engine(|engine| {
@@ -459,6 +477,7 @@ fn library(server: &MockServer, dir: &Path) -> PathBuf {
     ));
     derived();
     with_engine(|engine| keep_lap_means(engine));
+    level_ground_pairs();
     path
 }
 
@@ -468,7 +487,7 @@ fn kept_beside_the_import(engine: &PersistentEngine) {
     super::originals::keep_fuller(
         &engine.db,
         &imported_key(),
-        "garmin",
+        crate::persistence::SourceKind::Garmin,
         "fit",
         &crate::fit::synthetic::outdoor_ride().to_fit(),
         start_unix(39),
@@ -505,6 +524,7 @@ fn restore(archive: &Path, server: &MockServer, dir: &Path) -> PathBuf {
     with_engine(platform_read);
     with_engine(|engine| refillable_wellness(engine));
     derived();
+    level_ground_pairs();
     path
 }
 
@@ -513,14 +533,17 @@ fn restore(archive: &Path, server: &MockServer, dir: &Path) -> PathBuf {
 /// library, as it does on every launch.
 fn platform_read(engine: &mut PersistentEngine) {
     engine
-        .upsert_health_platform_wellness(&[super::wellness::HealthPlatformDay {
-            date: day(3).to_string(),
-            hrv: Some(58.5),
-            hrv_method: Some("rmssd".to_string()),
-            resting_hr: Some(47.0),
-            weight: None,
-            sleep_secs: Some(crate::WholeNumber(26_100)),
-        }])
+        .upsert_health_platform_wellness(
+            crate::persistence::library_sources::FfiSourceKind::AppleHealth,
+            &[super::wellness::HealthPlatformDay {
+                date: day(3).to_string(),
+                hrv: Some(58.5),
+                hrv_method: Some("rmssd".to_string()),
+                resting_hr: Some(47.0),
+                weight: None,
+                sleep_secs: Some(crate::WholeNumber(26_100)),
+            }],
+        )
         .unwrap();
 }
 
@@ -549,17 +572,17 @@ fn upstream_day(
 /// Connect within its reach, and Garmin and Apple Health, which hold every day.
 fn refillable_wellness(engine: &PersistentEngine) {
     use super::wellness_resolve::Source;
-    upstream_day(engine, Source::HealthConnect, 10, 60.5);
-    upstream_day(engine, Source::Garmin, 400, 62.5);
-    upstream_day(engine, Source::AppleHealth, 500, 63.5);
+    upstream_day(engine, Source::HEALTH_CONNECT, 10, 60.5);
+    upstream_day(engine, Source::GARMIN, 400, 62.5);
+    upstream_day(engine, Source::APPLE_HEALTH, 500, 63.5);
 }
 
 /// The upstream days only this library holds: a Health Connect day past its
 /// reach and a day read from a file.
 fn unrefillable_wellness(engine: &PersistentEngine) {
     use super::wellness_resolve::Source;
-    upstream_day(engine, Source::HealthConnect, 40, 64.5);
-    upstream_day(engine, Source::Files, 20, 65.5);
+    upstream_day(engine, Source::HEALTH_CONNECT, 40, 64.5);
+    upstream_day(engine, Source::FILES, 20, 65.5);
 }
 
 /// The upstream wellness rows of `conn` by source, as date and source.
@@ -590,18 +613,15 @@ const SIGNED_IN_HERE: &str = "how the athlete signs in is a fact of this device'
 const REFILLED_BY_SYNC: &str = "the means a lap averaged before an earlier build pruned its series: \
     the library keeps every series now, so the sync after the restore fetches it and the \
     lap means are worked out from it again";
-const MEASURED_LATER: &str = "the old-versus-new map measures a line's shared ground when it is \
-    next read or a detect saves the catalogue, so a hand-cut section the library made after \
-    its last measure is still owed there and is measured on the restored library";
 
 /// A difference a metadata restore makes today beyond the loss of the rides
 /// intervals.icu does not hold: the table, the column or `ROWS`, and the
 /// behaviour behind it. A line goes when its behaviour is fixed, and the test
 /// fails until it does.
 const ALLOWED: &[Allowed] = &[
-    ("retired_ground_lines", ROWS, MEASURED_LATER),
     ("activities", "created_at", SYNCED_HERE),
     ("ride_sources", "first_seen", SYNCED_HERE),
+    ("ride_parts", "stamped_at", SYNCED_HERE),
     ("activity_bodies", "updated_at", SYNCED_HERE),
     ("activity_streams", "updated_at", SYNCED_HERE),
     ("interval_bodies", "updated_at", SYNCED_HERE),
@@ -624,7 +644,6 @@ const ALLOWED: &[Allowed] = &[
     ("evidence_cache", "updated_at", DETECTED_HERE),
     ("job_runs", "finished_at", DETECTED_HERE),
     ("job_runs", "handled", DETECTED_HERE),
-    ("route_line_layer", "generation", DETECTED_HERE),
     ("remote_identity", ROWS, HANDSET),
     ("remote_spent", ROWS, HANDSET),
     ("link_wakes", ROWS, HANDSET),
@@ -756,6 +775,13 @@ fn round_trip(replayed: &[Upstream]) {
                     && (difference.difference.table == "wellness"
                         || difference.line.contains(&format!("\"{source}\"")))
             })
+        {
+            continue;
+        }
+        // A count of each library's own group writes, so the two are equal or
+        // not by how many each happened to make.
+        if difference.difference.table == "route_line_layer"
+            && difference.difference.column == "generation"
         {
             continue;
         }

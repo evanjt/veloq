@@ -9,8 +9,9 @@
  * watts); the library reports in the unit each record was written with, so the
  * `in...` fields are read.
  *
- * A route comes with its record and a type: only `DATA` carries positions, and
- * `CONSENT_REQUIRED` (the athlete has not shared that route) reads as no route.
+ * A route comes with its record and a type: only `DATA` carries positions.
+ * `CONSENT_REQUIRED` (the athlete has not shared that route) marks the session
+ * as withheld, and `requestRoute` shows the platform's dialog for it.
  * A series whose read is refused leaves the session without it, never without
  * the session.
  */
@@ -89,6 +90,9 @@ export interface HealthConnectApi {
   ExerciseType: Record<string, number>;
   getGrantedPermissions(): Promise<Granted[]>;
   requestPermission(permissions: { accessType: 'read'; recordType: string }[]): Promise<Granted[]>;
+  /** Rejects when the athlete does not allow the route. */
+  requestExerciseRoute(recordId: string): Promise<unknown[]>;
+  readRecord(recordType: string, recordId: string): Promise<unknown>;
   readRecords(
     recordType: string,
     options: {
@@ -109,7 +113,10 @@ export interface HealthConnectApi {
   }>;
 }
 
-/** What the first slice reads: sessions and the series recorded inside them. */
+/**
+ * Sessions, the series recorded inside them, the daily vitals, and the history
+ * read, without which the platform gives only the 30 days before the grant.
+ */
 export const HEALTH_CONNECT_PERMISSIONS = [
   'ExerciseSession',
   'HeartRate',
@@ -119,6 +126,11 @@ export const HEALTH_CONNECT_PERMISSIONS = [
   'StepsCadence',
   'Distance',
   'ElevationGained',
+  'RestingHeartRate',
+  'HeartRateVariabilityRmssd',
+  'SleepSession',
+  'Weight',
+  'ReadHealthDataHistory',
 ].map((recordType) => ({ accessType: 'read' as const, recordType }));
 
 /** Ask for the permissions; true when sessions themselves may be read. */
@@ -181,7 +193,11 @@ function distanceIntervals(records: unknown[]): DistanceInterval[] {
 
 function routeOf(record: LibrarySession, includeRoute: boolean): RoutePoint[] {
   if (!includeRoute || record.exerciseRoute?.type !== 'DATA') return [];
-  return record.exerciseRoute.route.map((p) => {
+  return pointsOf(record.exerciseRoute.route);
+}
+
+function pointsOf(route: LibraryRoutePoint[]): RoutePoint[] {
+  return route.map((p) => {
     const point: RoutePoint = {
       timeMs: millisOf(p.time),
       lat: p.latitude,
@@ -303,6 +319,9 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
       distance: distanceIntervals(distance),
       laps: lapsOf(record),
     };
+    if (includeRoute && record.exerciseRoute?.type === 'CONSENT_REQUIRED') {
+      session.routeWithheld = true;
+    }
     if (record.startZoneOffset) session.utcOffsetSecs = record.startZoneOffset.totalSeconds;
     if (record.endZoneOffset) session.endUtcOffsetSecs = record.endZoneOffset.totalSeconds;
     if (record.metadata?.dataOrigin) session.writingApp = record.metadata.dataOrigin;
@@ -322,6 +341,21 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
   return {
     async routeGranted() {
       return healthConnectSessionsGranted(api);
+    },
+
+    async requestRoute(recordId: string) {
+      try {
+        const route = pointsOf((await api.requestExerciseRoute(recordId)) as LibraryRoutePoint[]);
+        return route.length > 0 ? route : null;
+      } catch {
+        // empty-on-error: a route not shared is a route the athlete declined.
+        return null;
+      }
+    },
+
+    async readSession(recordId: string) {
+      const record = (await api.readRecord('ExerciseSession', recordId)) as LibrarySession;
+      return toSession({ ...record, recordType: 'ExerciseSession' }, true);
     },
 
     async changesToken() {

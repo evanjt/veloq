@@ -401,6 +401,8 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
               chartData: combinedChartData,
               trendCurves: performance?.trendCurves ?? NO_TREND_CURVES,
               histograms: performance?.histograms ?? NO_HISTOGRAMS,
+              gradeAdjusted: performance?.gradeAdjusted,
+              gradeAdjustedWithheld: performance?.gradeAdjustedWithheld,
               scatterFocus: performance?.scatterFocus,
               recordProgression: performance?.recordProgression,
               curves: performance?.curves,

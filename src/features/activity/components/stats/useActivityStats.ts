@@ -31,14 +31,12 @@ import {
   FfiMaxHrSource,
   type ActivityFitnessImpact,
   type FfiActivityHeldBack,
-  type FfiActivityProvenance,
   type ActivityRecord,
   type ActivitySummary,
 } from 'veloqrs';
 import type { StatDetail } from './types';
 import type { ActivityNewGround } from '../../hooks/useActivitySectionHighlights';
 import { FEELS_LIKE_THRESHOLD } from '../../lib/weather';
-import { useSource } from '@/shared/app/source/useSource';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { formatDecimal, formatPercent } from '@/shared/format';
 
@@ -86,15 +84,13 @@ interface UseActivityStatsOptions {
    * training load tile is then left out, never drawn as a zero or as not shared.
    */
   heldBack?: FfiActivityHeldBack | null | undefined;
-  /** Where the ride's data was filled from. A ride worked out on this phone says so. */
-  provenance?: FfiActivityProvenance | null | undefined;
   /**
-   * The intervals.icu page the detail read names: null for a ride with none, and
-   * undefined until the read answers. Strain, heart rate recovery and weather come
-   * only from intervals.icu, so a ride with no page is named as missing them, on
-   * any source. Nothing is named before the read says whether there is a page.
+   * Who worked the ride's figures out, from the detail screen read; undefined until it
+   * answers. A ride Veloq scored says so. Strain, heart rate recovery and weather come
+   * only from intervals.icu, so a ride it has served nothing for is named as missing
+   * them, whichever source is signed in.
    */
-  intervalsId?: string | null | undefined;
+  origins?: { figuresComputedHere: boolean; serverFigures: boolean } | null | undefined;
   /**
    * The FTP Veloq estimated, when that estimate judged the ride's load. The load
    * explanation names it; a ride a set figure judged carries none.
@@ -116,17 +112,16 @@ export function useActivityStats({
   newGround,
   summary,
   heldBack,
-  provenance,
-  intervalsId,
+  origins,
   estimatedFtp,
 }: UseActivityStatsOptions): UseActivityStatsResult {
   const { t } = useTranslation();
-  // A Garmin-only library's rides are worked out on the phone, whatever their link.
-  const fromGarmin = useSource()?.id === 'garmin';
-  const workedOutHere = figuresWorkedOutHere(provenance, fromGarmin);
-  // An intervals.icu line credits intervals.icu only in a library that holds its rows.
-  const intervalsServed = useLibraryOrigin().intervals;
-  const unlinked = intervalsId === null;
+  const workedOutHere = figuresWorkedOutHere(origins);
+  // The load explanation follows who scored the ride. A ride with no server figures
+  // that Veloq did not score is intervals.icu's only in a library connected to it.
+  const intervalsConnected = useLibraryOrigin().intervals;
+  const loadFromIntervals = !workedOutHere && (origins?.serverFigures || intervalsConnected);
+  const unserved = origins?.serverFigures === false;
 
   // Build insightful stats (memoized to prevent rebuild on every render)
   const stats = useMemo(() => {
@@ -154,7 +149,7 @@ export function useActivityStats({
             : t('activity.stats.intensityContext', { percent: formatPercent(intensity, 0) }),
         explanation: [
           t(
-            (intervalsServed
+            (loadFromIntervals
               ? METRIC_EXPLANATION_KEYS['Training Load']
               : 'activity.explanations.trainingLoadVeloq') as never
           ),
@@ -173,7 +168,7 @@ export function useActivityStats({
             fitnessImpact,
             trimp: activity.trimp,
             strainScore: activity.strainScore,
-            unlinkedRide: unlinked,
+            unservedRide: unserved,
           },
           t
         ),
@@ -315,7 +310,7 @@ export function useActivityStats({
                   value: activity.hrRecovery,
                 }),
               }
-            : unlinked
+            : unserved
               ? { label: t('activity.stats.hrRecovery'), value: needsIntervals }
               : null,
           wellness?.restingHR
@@ -441,15 +436,15 @@ export function useActivityStats({
                 label: t('activity.stats.wind'),
                 value: formatSpeed(activity.windSpeed, isMetric),
               }
-            : unlinked && !activity.hasWeather
+            : unserved && !activity.hasWeather
               ? { label: t('activity.stats.conditions'), value: needsIntervals }
               : null,
         ].filter(Boolean) as { label: string; value: string }[],
       });
     }
 
-    // A ride with no intervals.icu page carries no weather, so the card names where it comes from.
-    if (unlinked && temp == null && !activity.hasWeather) {
+    // A ride intervals.icu served nothing for carries no weather, so the card names where it comes from.
+    if (unserved && temp == null && !activity.hasWeather) {
       result.push({
         title: t('activity.stats.conditions'),
         kind: 'conditions',
@@ -534,9 +529,9 @@ export function useActivityStats({
     isMetric,
     maxHR,
     maxHrSource,
-    unlinked,
+    unserved,
     workedOutHere,
-    intervalsServed,
+    loadFromIntervals,
     estimatedFtp,
   ]);
 

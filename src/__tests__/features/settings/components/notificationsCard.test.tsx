@@ -10,6 +10,7 @@
  */
 
 import React from 'react';
+import Constants from 'expo-constants';
 import { act, fireEvent, render, renderHook } from '@testing-library/react-native';
 
 import { NotificationsCard } from '@/features/settings/components/NotificationsCard';
@@ -128,7 +129,11 @@ describe('NotificationsCard', () => {
   vaultIt('is absent on the first launch', async () => {
     const askedWith = async (launches: number) => {
       openLaunchSession();
-      useWhatsNewStore.setState({ launches, eligibleAsks: ['notifications'] });
+      useWhatsNewStore.setState({
+        launches,
+        lastSeenVersion: Constants.expoConfig?.version ?? '',
+        eligibleAsks: ['notifications'],
+      });
       const { result, unmount } = await renderHook(() => useLaunchSurfaces());
       const { ask } = result.current;
       await unmount();

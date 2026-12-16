@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use pyo3::create_exception;
@@ -122,19 +122,26 @@ struct Reach {
     name: String,
 }
 
-/// How to reach the phone, from what was chosen and the address a pairing
+/// Whether the phone is on this computer: the address the athlete gave decides,
+/// else any kept address that is on loopback, since a dead address kept ahead
+/// of it says nothing about where the phone is.
+fn on_this_computer(address: Option<SocketAddr>, kept: &[SocketAddr]) -> bool {
+    match address {
+        Some(address) => address.ip().is_loopback(),
+        None => kept.iter().any(|address| address.ip().is_loopback()),
+    }
+}
+
+/// How to reach the phone, from what was chosen and the addresses a pairing
 /// kept. Resolving the STUN server waits on the network.
-fn settings(reach: &Reach, kept: Option<SocketAddr>) -> Result<Settings, String> {
+fn settings(reach: &Reach, kept: &[SocketAddr]) -> Result<Settings, String> {
     let env = Endpoints::from_env().map_err(|e| e.to_string())?;
     let endpoints = Endpoints::checked(
         reach.relay.as_deref().or(env.relay.as_deref()),
         reach.stun.as_deref().or(env.stun.as_deref()),
     )
     .map_err(|e| e.to_string())?;
-    let loopback = reach
-        .address
-        .or(kept)
-        .is_some_and(|address| address.ip().is_loopback());
+    let loopback = on_this_computer(reach.address, kept);
     // A phone on this computer answers on loopback, where no STUN server is
     // needed or reachable.
     let (bind, stun) = if loopback {
@@ -163,7 +170,45 @@ fn settings(reach: &Reach, kept: Option<SocketAddr>) -> Result<Settings, String>
 /// comes back after leaving the front.
 #[pyclass(module = "veloq_link._native")]
 struct Link {
-    inner: Mutex<Option<Opened>>,
+    inner: Arc<Mutex<Option<Opened>>>,
+}
+
+/// How long the idle service holds the link for one turn.
+const SERVE_SLICE: Duration = Duration::from_millis(20);
+
+/// Whether a connection is put back after an ask. One that was lost, or that
+/// timed out and so may be dead, is dropped and the next ask dials again.
+fn keeps<T>(answer: &Result<T, Error>) -> bool {
+    !matches!(answer, Err(Error::Lost(_) | Error::TimedOut))
+}
+
+/// Answer the phone for as long as `inner` is alive, so an open link that no
+/// one is asking on is not ended by the phone's timeout. A connection that
+/// ends meanwhile is dropped, and the next ask opens a new one.
+fn serve_idle(inner: &std::sync::Weak<Mutex<Option<Opened>>>) {
+    while let Some(inner) = inner.upgrade() {
+        let served = match inner.lock() {
+            Ok(mut guard) => match guard.as_mut() {
+                Some(opened) => match opened.link.open.as_mut() {
+                    Some(open) => {
+                        if open.serve(SERVE_SLICE).is_err() {
+                            opened.link.open = None;
+                        }
+                        true
+                    }
+                    None => false,
+                },
+                None => false,
+            },
+            Err(_) => return,
+        };
+        drop(inner);
+        if served {
+            std::thread::yield_now();
+        } else {
+            std::thread::sleep(SERVE_SLICE);
+        }
+    }
 }
 
 impl Link {
@@ -212,7 +257,7 @@ impl Link {
             self.with(|opened| {
                 let mut open = connection(opened)?;
                 let answer = open.ask(&method, &params, WAIT);
-                if !matches!(answer, Err(Error::Lost(_))) {
+                if keeps(&answer) {
                     opened.link.open = Some(open);
                 }
                 answer
@@ -283,6 +328,12 @@ impl Link {
             })
         })?;
         callbacks.finish(outcome).map(|summary| summary.to_string())
+    }
+
+    /// Whether a connection to the phone is open now. False between a loss
+    /// and the next ask, which opens a new one.
+    fn is_open(&self) -> PyResult<bool> {
+        self.with(|opened| opened.link.open.is_some())
     }
 
     /// Close the connection. A later call reconnects.
@@ -408,7 +459,7 @@ fn open(
             &reach,
             saved
                 .as_ref()
-                .and_then(|saved| saved.phone_addresses.first().copied()),
+                .map_or(&[], |saved| saved.phone_addresses.as_slice()),
         )?;
         let mut relay = WsRelay {
             base: settings.endpoints.relay_base().into(),
@@ -445,7 +496,12 @@ fn open(
                             call_show("qr", text);
                         })
                     }
-                    "code" => pair_by_code(&mut relay, &settings, |code| call_show("code", code)),
+                    "code" => {
+                        let scope: Vec<&str> = scope.iter().map(String::as_str).collect();
+                        pair_by_code(&mut relay, &settings, &scope, |code| {
+                            call_show("code", code);
+                        })
+                    }
                     other => return Err(format!("pair by qr or code, not {other}")),
                 };
                 let (saved, connection, hello) = paired.map_err(|e| e.to_string())?;
@@ -465,9 +521,10 @@ fn open(
     if let Some(error) = shown {
         return Err(error);
     }
-    Ok(Link {
-        inner: Mutex::new(Some(opened.map_err(failed)?)),
-    })
+    let inner = Arc::new(Mutex::new(Some(opened.map_err(failed)?)));
+    let weak = Arc::downgrade(&inner);
+    std::thread::spawn(move || serve_idle(&weak));
+    Ok(Link { inner })
 }
 
 fn now() -> i64 {
@@ -520,4 +577,55 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(protocol_range, module)?)?;
     module.add_function(wrap_pyfunction!(render_qr, module)?)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn address(text: &str) -> SocketAddr {
+        text.parse().unwrap()
+    }
+
+    #[test]
+    fn a_kept_loopback_address_behind_a_dead_one_decides_loopback() {
+        let kept = [address("192.0.2.1:9"), address("127.0.0.1:29170")];
+        assert!(on_this_computer(None, &kept));
+    }
+
+    #[test]
+    fn kept_addresses_on_the_network_are_not_on_this_computer() {
+        assert!(!on_this_computer(
+            None,
+            &[address("192.0.2.1:9"), address("192.0.2.20:29170")]
+        ));
+    }
+
+    #[test]
+    fn the_address_given_decides_over_the_kept_ones() {
+        assert!(!on_this_computer(
+            Some(address("192.0.2.20:29170")),
+            &[address("127.0.0.1:29170")]
+        ));
+        assert!(on_this_computer(
+            Some(address("127.0.0.1:29170")),
+            &[address("192.0.2.1:9")]
+        ));
+    }
+
+    #[test]
+    fn no_address_given_or_kept_is_not_on_this_computer() {
+        assert!(!on_this_computer(None, &[]));
+    }
+
+    /// Scenario: an ask on a connection the phone stopped answering ends in a
+    /// timeout. Expected behaviour: that connection is dropped, as a lost one
+    /// is, so the next ask dials again; an answered or refused ask keeps it.
+    #[test]
+    fn a_connection_that_timed_out_or_was_lost_is_not_kept() {
+        assert!(!keeps::<Value>(&Err(Error::TimedOut)));
+        assert!(!keeps::<Value>(&Err(Error::Lost(None))));
+        assert!(keeps::<Value>(&Ok(Value::Null)));
+        assert!(keeps::<Value>(&Err(Error::Remote("no such method".into()))));
+    }
 }

@@ -65,9 +65,8 @@ jest.mock('@/features/settings', () =>
         '@/features/settings/stores/NotificationPreferencesStore'
       ).useNotificationPreferences,
       useLastBackupTimestamp: () => null,
-      useGarminConnectorState: () => null,
+      useAccountScreen: () => ({ data: undefined, reload: () => undefined }),
       useExperimental: () => false,
-      useGarminAccountShown: () => false,
       useAutoBackupEnabled: () => true,
       useBackupPausedForKey: () => false,
       ActivityHistoryRow: () => null,
@@ -100,9 +99,8 @@ jest.mock('@/features/settings', () =>
         '@/features/settings/stores/NotificationPreferencesStore'
       ).useNotificationPreferences,
       useLastBackupTimestamp: () => null,
-      useGarminConnectorState: () => null,
+      useAccountScreen: () => ({ data: undefined, reload: () => undefined }),
       useExperimental: () => false,
-      useGarminAccountShown: () => false,
       useAutoBackupEnabled: () => true,
       useBackupPausedForKey: () => false,
       ActivityHistoryRow: () => null,

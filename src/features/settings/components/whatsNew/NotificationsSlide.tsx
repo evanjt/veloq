@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
+import { useCanNotify } from '@/shared/app/source/sessionNotify';
 import { openExternal } from '@/shared/app/openExternal';
 import { VELOQ_PRIVACY_URL } from '@/shared/app/supportLinks';
 import { Card, PermissionNotice, TextLink } from '@/shared/ui';
@@ -81,7 +82,7 @@ export function NotificationsSlide() {
   const [blocked, setBlocked] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
-  const canNotify = sourceFor({ authMethod, isDemoMode })?.can.localNotify === true;
+  const canNotify = useCanNotify(sourceFor({ authMethod, isDemoMode }));
   const palette = isDark ? darkColors : colors;
 
   // Turning on registers the athlete id and a push token on our server, so the

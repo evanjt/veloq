@@ -45,6 +45,7 @@ const TYPESCRIPT = [
   /\bsetItemAsync\(/g,
   /\bAsyncStorage\.(?:setItem|multiSet|mergeItem)\(/g,
   /\bsetSetting(?:\?\.)?\(/g,
+  /\bwriteSettings?Now\(/g,
   /\b(?:scheduleNotificationAsync|presentNotificationAsync|setNotificationChannelAsync)\(/g,
   /\bregisterTaskAsync\(/g,
   /\bFileSystem\.(?:writeAsStringAsync|copyAsync|moveAsync|downloadAsync|makeDirectoryAsync)\(/g,

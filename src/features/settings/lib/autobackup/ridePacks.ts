@@ -16,13 +16,14 @@
 
 import * as FileSystem from 'expo-file-system/legacy';
 import { File } from 'expo-file-system';
-import { settings, type FfiSeal } from 'veloqrs';
+import { settings, type FfiSeal, type FfiSourceKind } from 'veloqrs';
 import { debug } from '@/shared/debug/debug';
 import { errorMessage } from '@/shared/format/errorMessage';
 import { getEngine } from '@/shared/native/engine';
 import { excludeFromBackup } from '@/shared/native/backupExclusion';
 import { readBackCopyUri } from '@/shared/storage/cacheFiles';
 import type { BackupCarrier } from './backends/types';
+import { writeSettingNow } from '@/shared/storage/settingsStorage';
 
 const log = debug.create('RidePacks');
 
@@ -67,7 +68,7 @@ function readOwed(): OwedByCarrier {
 function writeOwed(owed: OwedByCarrier): void {
   const value = Object.keys(owed).length === 0 ? '' : JSON.stringify(owed);
   if ((settings.getSetting(SETTING_OWED_OBJECTS) ?? '') === value) return;
-  settings.setSetting(SETTING_OWED_OBJECTS, value);
+  writeSettingNow(SETTING_OWED_OBJECTS, value);
 }
 
 /**
@@ -78,6 +79,25 @@ function writeOwed(owed: OwedByCarrier): void {
  */
 export function holdsObjects(carrier: BackupCarrier): boolean {
   return carrier.putObject !== undefined && carrier.takes({ activity: true, wellness: true });
+}
+
+/**
+ * Whether the engine holds a health platform's backup notice as owed for
+ * `outside` destinations. An engine that cannot answer holds objects back.
+ */
+function healthNoticeOwed(outside: number): boolean {
+  if (outside === 0) return false;
+  try {
+    return settings.healthBackupNoticeOwed(outside, undefined).length > 0;
+  } catch (error) {
+    log.warn('Reading the health backup notice failed:', errorMessage(error));
+    return true;
+  }
+}
+
+/** Record that the athlete accepted the backup notice for a health platform, then the held objects may be carried. */
+export function acceptHealthBackupNotice(kind: FfiSourceKind): void {
+  settings.acceptHealthBackupNotice(kind);
 }
 
 /** The carrier ids that still owe objects, for the triggers that retry them. */
@@ -286,12 +306,18 @@ async function putVerified(carrier: BackupCarrier, dir: string, name: string) {
 async function carry(
   dir: string,
   allRecipients: BackupCarrier[],
-  absent: string[],
+  absentIds: string[],
   newPacks: string[],
   newManifest: string | null,
   stillCurrent: () => boolean
 ): Promise<void> {
-  const recipients = allRecipients.filter(holdsObjects);
+  let absent = absentIds;
+  const holding = allRecipients.filter(holdsObjects);
+  // While a health platform's notice is owed, no outside carrier takes an
+  // object: every one of them is owed it, and no ride is left out of a pack.
+  const held = healthNoticeOwed(new Set([...holding.map((c) => c.id), ...absent]).size);
+  const recipients = held ? [] : holding;
+  if (held) absent = [...new Set([...holding.map((c) => c.id), ...absent])];
   const owed = readOwed();
   // A carrier not reached keeps what it was owed, and a new object is owed to
   // every carrier a run staged it for, so an absent one is sent it later.

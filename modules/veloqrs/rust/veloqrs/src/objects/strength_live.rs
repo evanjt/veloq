@@ -10,6 +10,7 @@ use super::strength::StrengthManager;
 use crate::error::{VeloqError, with_engine, with_reader};
 use crate::persistence::PersistentEngine;
 use crate::persistence::exercise_usage::{LastTime, last_time};
+use crate::persistence::strength_equipment;
 use crate::persistence::strength_live::{LiveEdit, LiveError, LiveOutcome, StartFrom, read_live};
 use crate::persistence::strength_saved::{
     SavedError, SavedWorkout, removed_workouts, saved_workouts,
@@ -19,7 +20,8 @@ use crate::persistence::strength_sessions::athlete_weight_unit_on;
 use crate::persistence::strength_signature::exercises_of;
 use crate::persistence::strength_signature::{RECENT_GROUP_LIMIT, recent};
 use crate::strength::catalogue;
-use crate::strength::focus::FocusState;
+use crate::strength::focus::{FocusState, last_done_exercise};
+use crate::strength::volume::set_volume_kg;
 use crate::strength::weight::{WeightUnit, display_weight, stored_weight_kg};
 use crate::{
     FfiFocusState, FfiLiveEdit, FfiLiveEditKind, FfiLiveStrengthExercise, FfiLiveStrengthGroup,
@@ -47,9 +49,11 @@ impl From<LiveError> for VeloqError {
             LiveError::LiveSessionExists => VeloqError::Busy {
                 msg: error.to_string(),
             },
-            LiveError::SetDone => VeloqError::Refused {
-                msg: error.to_string(),
-            },
+            LiveError::SetDone | LiveError::Stopped | LiveError::NothingToUndo => {
+                VeloqError::Refused {
+                    msg: error.to_string(),
+                }
+            }
             LiveError::InvalidValue | LiveError::NothingToRecord => VeloqError::ParseError {
                 msg: error.to_string(),
             },
@@ -61,25 +65,40 @@ impl From<LiveError> for VeloqError {
 pub(crate) fn focus_to_ffi(state: FocusState) -> FfiFocusState {
     FfiFocusState {
         phase: state.phase,
+        started_at: state.started_at.map(|at| at as f64),
         current: state.current,
         previous: state.previous,
         next: state.next,
         rest_started_at: state.rest_started_at.map(|at| at as f64),
         rest_secs: state.rest_secs,
         rest_ends_at: state.rest_ends_at.map(|at| at as f64),
+        ended_at: state.ended_at.map(|at| at as f64),
     }
 }
 
-/// The volume of an exercise over its done sets, weight times repetitions, in the athlete's unit.
-/// A set with no weight or no repetitions adds nothing.
-pub(crate) fn done_volume(exercise: &FfiLiveStrengthExercise, unit: WeightUnit) -> f64 {
-    let kilograms: f64 = exercise
-        .sets
+/// The volume of a list of sets over its done working sets, weight times repetitions, in the
+/// athlete's unit. A warm-up adds none, as in the library and the exported file.
+fn done_working_volume(
+    sets: &[crate::persistence::strength_sessions::SessionSet],
+    unit: WeightUnit,
+) -> f64 {
+    let kilograms: f64 = sets
         .iter()
-        .filter(|set| set.done)
-        .map(|set| set.weight_kg.unwrap_or(0.0) * f64::from(set.reps.unwrap_or(0)))
+        .filter(|set| set.done && !set.warm_up)
+        .map(|set| {
+            set_volume_kg(
+                set.weight_kg,
+                set.reps.map(|reps| u16::try_from(reps).unwrap_or(u16::MAX)),
+            )
+        })
         .sum();
     display_weight(kilograms, unit)
+}
+
+fn count<'a>(
+    sets: impl Iterator<Item = &'a crate::persistence::strength_sessions::SessionSet>,
+) -> u32 {
+    sets.count() as u32
 }
 
 /// The live session as a screen reads it. Each distinct exercise asks `last_time` once, with
@@ -154,6 +173,7 @@ pub(crate) fn session_to_ffi(
                 one_sided: entry.is_some_and(|e| e.one_sided),
                 group_no: exercise.group_no,
                 rest_secs: exercise.rest_secs,
+                volume: done_working_volume(&exercise.sets, unit),
                 sets,
                 last_days_ago: last.map(|last| last.days_ago),
                 weighted: any_weight
@@ -170,6 +190,9 @@ pub(crate) fn session_to_ffi(
         weight_unit: unit,
         begun: session.started_at.is_some(),
         started_at: session.started_at.map(|at| at as f64),
+        ended_at: session.ended_at.map(|at| at as f64),
+        stale_after: session.stale_after().map(|at| at as f64),
+        last_tick_at: session.last_tick().map(|at| at as f64),
         exercises,
         groups: session
             .groups
@@ -190,6 +213,28 @@ pub(crate) fn session_to_ffi(
         current_set: session.current_set,
         rest_started_at: session.rest_started_at.map(|at| at as f64),
         notes: session.notes.clone(),
+        sets_done: count(
+            session
+                .exercises
+                .iter()
+                .flat_map(|e| &e.sets)
+                .filter(|s| s.done),
+        ),
+        set_count: count(session.exercises.iter().flat_map(|e| &e.sets)),
+        working_sets_done: count(
+            session
+                .exercises
+                .iter()
+                .flat_map(|e| &e.sets)
+                .filter(|s| s.done && !s.warm_up),
+        ),
+        volume: session
+            .exercises
+            .iter()
+            .map(|e| done_working_volume(&e.sets, unit))
+            .sum(),
+        heart_rate_avg: session.average_heart_rate().map(u32::from),
+        last_done_exercise: last_done_exercise(session),
     })
 }
 
@@ -200,6 +245,11 @@ fn outcome_to_ffi(
 ) -> rusqlite::Result<FfiLiveStrengthOutcome> {
     Ok(FfiLiveStrengthOutcome {
         session: session_to_ffi(&outcome.session, unit, conn)?,
+        focus: focus_to_ffi(
+            outcome
+                .session
+                .focus_state(unit, &strength_equipment::read(conn)?),
+        ),
         prefilled_days_ago: outcome.prefilled_days_ago,
         carried_to: outcome.carried_to,
     })
@@ -241,6 +291,10 @@ fn live_edit(edit: &FfiLiveEdit, unit: WeightUnit) -> Result<LiveEdit, VeloqErro
     let direction = || whole(kind, "a direction", edit.value);
     Ok(match kind {
         Kind::Begin => LiveEdit::Begin,
+        Kind::Stop => LiveEdit::Stop {
+            at_last_set: edit.flag.unwrap_or(false),
+        },
+        Kind::Resume => LiveEdit::Resume,
         Kind::AddExercise => LiveEdit::AddExercise {
             category: edit
                 .category
@@ -340,6 +394,10 @@ fn live_edit(edit: &FfiLiveEdit, unit: WeightUnit) -> Result<LiveEdit, VeloqErro
         },
         Kind::StartRest => LiveEdit::StartRest,
         Kind::EndRest => LiveEdit::EndRest,
+        Kind::AdjustRest => LiveEdit::AdjustRest {
+            direction: direction()?,
+        },
+        Kind::Undo => LiveEdit::Undo,
     })
 }
 
@@ -498,8 +556,9 @@ impl StrengthManager {
     fn get_live_focus_state(&self) -> Result<Option<FfiFocusState>, VeloqError> {
         with_reader(|conn| {
             let unit = athlete_weight_unit_on(conn).map_err(database)?;
+            let setup = strength_equipment::read(conn).map_err(database)?;
             read_live(conn)
-                .map(|found| found.map(|session| focus_to_ffi(session.focus_state(unit))))
+                .map(|found| found.map(|session| focus_to_ffi(session.focus_state(unit, &setup))))
                 .map_err(database)
         })?
     }
@@ -657,6 +716,74 @@ mod tests {
                 },
             );
         }
+    }
+
+    #[test]
+    fn the_read_counts_sets_and_the_volume_of_done_working_sets() {
+        let (_dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        add_exercise(&engine, BENCH);
+        for _ in 0..2 {
+            apply(
+                &engine,
+                LiveEdit::AddSet {
+                    exercise: 0,
+                    after: None,
+                },
+            );
+        }
+        for (set, reps, weight) in [(0, 10, 20.0), (1, 5, 100.0), (2, 5, 100.0)] {
+            apply(
+                &engine,
+                LiveEdit::SetReps {
+                    exercise: 0,
+                    set,
+                    value: Some(reps),
+                },
+            );
+            apply(
+                &engine,
+                LiveEdit::SetWeight {
+                    exercise: 0,
+                    set,
+                    value: Some(weight),
+                },
+            );
+        }
+        apply(
+            &engine,
+            LiveEdit::SetWarmUp {
+                exercise: 0,
+                set: 0,
+                warm_up: true,
+            },
+        );
+        apply(
+            &engine,
+            LiveEdit::CompleteSet {
+                exercise: 0,
+                set: 0,
+            },
+        );
+        apply(
+            &engine,
+            LiveEdit::CompleteSet {
+                exercise: 0,
+                set: 1,
+            },
+        );
+
+        let read = live_read(&engine);
+        assert_eq!(read.set_count, 3);
+        assert_eq!(read.sets_done, 2);
+        assert_eq!(read.working_sets_done, 1);
+        assert!(read.last_tick_at.is_some());
+        assert_eq!(read.volume, 500.0);
+        assert_eq!(read.exercises[0].volume, 500.0);
+        assert_eq!(read.last_done_exercise, Some(0));
+        assert_eq!(read.heart_rate_avg, None);
     }
 
     #[test]
@@ -920,7 +1047,7 @@ mod tests {
                 secs: None,
             },
         );
-        assert_eq!(live_read(&engine).exercises[2].rest_after_secs, Some(90));
+        assert_eq!(live_read(&engine).exercises[2].rest_after_secs, None);
     }
 
     #[test]
@@ -1192,6 +1319,7 @@ mod tests {
                 rpe: None,
                 keep_on_device: true,
                 files_root: dir.path(),
+                save_as_workout: false,
             })
             .unwrap();
         let stored = engine.get_strength_session(&session_id).unwrap().unwrap();

@@ -1,0 +1,68 @@
+# Apple Health declaration
+
+Text for the App Store Connect App Privacy answers and the App Review notes for
+the Apple Health source. The owner pastes each section into its field. A heading
+that names an entitlement or an Info.plist key names one the iOS build declares,
+and `src/__tests__/plugins/withIosHealth.test.ts` keeps those headings in step
+with `src/plugins/with-ios-health.js` and `src/plugins/nativeStrings.js`.
+
+## Data use
+
+Veloq reads these values on the iPhone, stores them in the athlete's library on
+the iPhone and shows them there. Rows read from Apple Health are never placed in
+iCloud: the device backup leaves out the library database, and no backup of
+Veloq's goes to iCloud Drive. When the athlete turns on a backup to a folder or a
+WebDAV server and accepts the notice shown before it starts, sealed copies of
+those rows go to that storage, readable only with the backup key. Nothing goes to
+intervals.icu or to the developer's server.
+
+## Policy
+
+Veloq is a fitness and training app. Apple Health data is used only to show the
+athlete's own workouts and daily wellness figures in the app, and, when the
+athlete has turned on a backup that carries them, to keep them in that backup.
+
+## App Store Connect answers
+
+Set by the owner in App Store Connect on 2026-12-14, and mirrored in
+`config/fastlane/metadata/store-privacy-declarations.json`:
+
+- Data type: Health and Fitness, as the types Health (wellness: resting heart
+  rate, heart rate variability, sleep and body weight) and Fitness (workouts with
+  their routes, heart rate, power, cadence, speed and distance).
+- Purpose: App Functionality.
+- Linked to the user's identity: no.
+- Used for tracking: no.
+
+## App Review notes
+
+Veloq is a training log. Its one use of Apple Health is to show the athlete's own
+workouts, with their routes, heart rate and power, in the library on the iPhone.
+If the athlete turns on Wellness from Apple Health, Veloq also reads each day's
+resting heart rate, heart rate variability, sleep and body weight, and shows them
+on the iPhone with that day's wellness figures.
+
+Veloq asks Apple Health for read access only. It writes nothing to Apple Health,
+so the build states no update purpose, and it requests no clinical records.
+
+Rows read from Apple Health are kept on the device and are never placed in iCloud.
+When the athlete turns on a backup to a folder or a WebDAV server and accepts the
+notice shown before it starts, sealed copies of those rows go to that storage,
+readable only with the athlete's backup key. Nothing goes to intervals.icu or to
+the developer's server.
+
+To reach the read, open Sources from Settings, add Apple Health and allow the
+Health sheet. The sheet asks for each type the source reads.
+
+## com.apple.developer.healthkit
+
+The HealthKit capability, granted to the main app only. It lets the app read the
+workouts, their routes and the wellness values named under the read purpose.
+
+## com.apple.developer.healthkit.access
+
+An empty list. Veloq requests no clinical record types.
+
+## NSHealthShareUsageDescription
+
+Veloq reads your workouts from Apple Health, with their routes, heart rate, power, cadence, speed and distance, and adds them to your library on this phone. If you turn on wellness from Apple Health, it also reads your resting heart rate, heart rate variability, sleep and body weight for each day, and shows them on this phone. Choose All Recorded Data to bring in your full history rather than only the last 30 days.

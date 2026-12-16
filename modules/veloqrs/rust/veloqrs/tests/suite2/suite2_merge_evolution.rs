@@ -159,8 +159,10 @@ fn merge_leaves_no_orphaned_junction_rows() {
 /// fact, not as a coincidence. A naive id-present check would pass even if the
 /// id merely reappeared as a fresh auto section, so this asserts the honest
 /// signal: the surviving section must be user-defined and still hold the
-/// primary's rides, with no ride from outside the two members. That is the merge being recorded as durable user intent and
-/// stable identity stopping the wipe from undoing it.
+/// primary's rides, with no ride the library already held outside the two
+/// members. The rides the resync brings do join it, as they join any section
+/// the athlete made. That is the merge being recorded as durable user intent
+/// and stable identity stopping the wipe from undoing it.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn merge_survives_resync() {
@@ -182,6 +184,13 @@ fn merge_survives_resync() {
         .cloned()
         .collect();
 
+    let arrived: BTreeSet<String> = corpus
+        .bucket_d_delta
+        .iter()
+        .map(|ride| ride.id.clone())
+        .collect();
+    let allowed: BTreeSet<String> = union.union(&arrived).cloned().collect();
+
     let merged_id = engine
         .merge_user_sections(&primary_id, &secondary_id)
         .expect("merge_user_sections");
@@ -195,12 +204,12 @@ fn merge_survives_resync() {
         Some(kept) => assert!(
             kept.is_user_defined
                 && primary.activity_ids.is_subset(&kept.activity_ids)
-                && kept.activity_ids.is_subset(&union),
+                && kept.activity_ids.is_subset(&allowed),
             "merge not durable: id {merged_id} reappeared as a fresh auto section \
              (is_user_defined={}, primary_rides_kept={}, only_merged_rides={}). The merge was undone, not honoured",
             kept.is_user_defined,
             primary.activity_ids.is_subset(&kept.activity_ids),
-            kept.activity_ids.is_subset(&union),
+            kept.activity_ids.is_subset(&allowed),
         ),
     }
 }

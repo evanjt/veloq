@@ -654,7 +654,7 @@ interface DeviceWrite {
   /** Where it is written. */
   where: string;
   /**
-   * The lines of the Sign out and delete data confirm it falls under, or none
+   * The lines of the Delete library confirm it falls under, or none
    * for a copy, cache, log or id the athlete would not know by name.
    */
   confirm: WipeLine[];
@@ -897,11 +897,15 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where:
-      'Documents/veloq-held-import.veloq or .zip, a backup picked or downloaded while signed out',
+      'Documents/veloq-held-import.veloq, .zip or .sealed, a backup picked or downloaded while signed out, and .from.json naming where it came from',
     writers: ['src/features/settings/lib/heldImport.ts'],
     holds: "a backup's record or an older backup's names and settings, waiting for a sign-in",
     wiped: {
-      files: ['file:///docs/veloq-held-import.veloq', 'file:///docs/veloq-held-import.zip'],
+      files: [
+        'file:///docs/veloq-held-import.veloq',
+        'file:///docs/veloq-held-import.zip',
+        'file:///docs/veloq-held-import.from.json',
+      ],
     },
   },
   {
@@ -1128,15 +1132,15 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where:
-      'the recording foreground notification, the Android channel it posts on, and the iOS Live Activity',
+      'the recording and workout notifications, the Android channels they post on, and the iOS Live Activity',
     writers: [
       'modules/veloq-recording-notification/android/src/main/java/com/veloq/recording/VeloqRecordingNotificationModule.kt',
       'modules/veloq-recording-notification/android/src/main/java/com/veloq/recording/IndoorRecordingService.kt',
       'modules/veloq-live-activity/ios/VeloqLiveActivityModule.swift',
     ],
     holds:
-      "the ride in progress, its time, distance and trace, and the channel's translated name and description",
-    kept: 'the notification belongs to a recording in progress and ends with it, and the channel holds no athlete data',
+      "the ride in progress, its time, distance and trace, the workout's set in hand and rest, and the channels' translated names",
+    kept: 'a notification belongs to a recording or workout in progress and ends with it or at sign-out, and a channel holds no athlete data',
   },
   {
     confirm: [],
@@ -1176,10 +1180,11 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: [],
-    where: 'health_connect_sync_state',
+    where: 'health_connect_sync_state and health_connect.wellness_read_from',
     writers: ['src/features/health/lib/healthConnectSyncState.ts'],
-    holds: 'the changes token and the last stored session start of the Health Connect read',
-    wiped: { settings: ['health_connect_sync_state'] },
+    holds:
+      'the changes token, the last stored session start and the first wellness day not yet read',
+    wiped: { settings: ['health_connect_sync_state', 'health_connect.wellness_read_from'] },
   },
   {
     confirm: [],
@@ -1938,7 +1943,7 @@ describe('backup.wipeLibraryForgetsTheBackupCarrier', () => {
    * part way, leaving its copy in the cache, and a launch moved a corrupt database
    * aside as a quarantined copy, and a record export was still writing when its
    * foreground wait ran out. The library then goes to athlete B through any of the
-   * three wipes, Sign out and delete data, Clear & Sync, or the launch wipe, and
+   * three wipes, Delete library, Clear & Sync, or the launch wipe, and
    * all three run `wipeLibrary`.
    *
    * Expected behaviour: nothing of A's survives it. B's first sync would

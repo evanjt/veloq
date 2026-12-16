@@ -23,12 +23,14 @@ function newestRemoteWrite(): { browser: string; write: FfiRemoteWrite } | null 
 }
 
 /**
- * Says while a linked browser is reading the library, names each change one
- * makes as it lands, and ends the connection on tap.
+ * Says while a linked device is reading the library, naming it when it is the
+ * only one, names each change one makes as it lands, and ends the connection
+ * on tap.
  */
 export function RemoteLinkBanner() {
   const { t } = useTranslation();
   const connected = useRemoteLinkStatus((state) => state.connected);
+  const clients = useRemoteLinkStatus((state) => state.clients);
   const transferUnderWay = useRemoteLinkStatus((state) => state.transferUnderWay);
   const ready = useEngineReady();
   const [named, setNamed] = useState<string | null>(null);
@@ -52,17 +54,21 @@ export function RemoteLinkBanner() {
 
   if (connected === 0 && !transferUnderWay) return null;
 
+  // A client with no link yet has no name, and is counted like the rest.
+  const only = connected === 1 ? clients[0]?.name : undefined;
+  const status =
+    connected === 0
+      ? t('remoteLink.transferUnderWay')
+      : only
+        ? t('remoteLink.connectedNamed', { name: only })
+        : t('remoteLink.connected', { count: connected });
+
   return (
     <NoticeBanner
       slot="remoteLink"
       tone="info"
       icon="laptop"
-      title={
-        named ??
-        (connected === 0
-          ? t('remoteLink.transferUnderWay')
-          : t('remoteLink.connected', { count: connected }))
-      }
+      title={named ?? status}
       actions={[
         {
           label: t('remoteLink.disconnect'),

@@ -6,14 +6,46 @@
  */
 
 import React from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import type { FfiLiveStrengthSession, FfiStrengthStartData } from 'veloqrs';
+import { AccessibilityInfo, AppState, PixelRatio, ScrollView, StyleSheet } from 'react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import {
+  FfiFocusPhase,
+  type FfiFocusState,
+  type FfiLiveStrengthSession,
+  type FfiStrengthStartData,
+} from 'veloqrs';
 
 import { StrengthRecorder } from '@/features/recording/components/StrengthRecorder';
+import { STRENGTH_NOW_BAR_HEIGHT } from '@/features/recording/components/StrengthNowBar';
 import { KeyboardClearance } from '@/shared/ui/KeyboardClearance';
 import { formKeyboardProps } from '@/shared/ui/ScreenScrollView';
 import { colors, typography } from '@/theme';
+import { stubHardwareBack } from '@/__tests__/__shared__/hardwareBack';
+
+jest.mock('expo-router', () => {
+  const actual = jest.requireActual('expo-router');
+  const { View } = require('react-native');
+  function Stack() {
+    return null;
+  }
+  // The header the live screen sets is drawn here, so a test reads its title and its actions.
+  Stack.Screen = function Screen({
+    options,
+  }: {
+    options?: {
+      headerTitle?: string | (() => React.ReactNode);
+      headerRight?: () => React.ReactNode;
+    };
+  }) {
+    return (
+      <View>
+        {typeof options?.headerTitle === 'function' ? options.headerTitle() : null}
+        {options?.headerRight?.()}
+      </View>
+    );
+  };
+  return { ...actual, Stack };
+});
 
 jest.mock('@/features/recording/lib/recordingOwner', () =>
   require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
@@ -40,9 +72,11 @@ jest.mock('react-i18next', () => ({
 }));
 
 const mockConfirm = jest.fn();
+const mockChoose = jest.fn();
 jest.mock('@/shared/ui/dialog', () => ({
   ...jest.requireActual('@/shared/ui/dialog'),
   confirmAction: (options: unknown) => mockConfirm(options),
+  chooseAction: (options: unknown) => mockChoose(options),
 }));
 
 jest.mock('@/shared/ui/ContextMenu', () => {
@@ -97,7 +131,11 @@ jest.mock('@/features/strength', () => {
 
 jest.mock('@/features/recording/components/ManualEntry', () => {
   const { View } = require('react-native');
-  return { ManualEntry: () => <View testID="review-form" /> };
+  return {
+    ManualEntry: ({ prefill }: { prefill?: unknown }) => (
+      <View testID="review-form" accessibilityHint={JSON.stringify(prefill)} />
+    ),
+  };
 });
 
 jest.mock('@/features/recording/components/RpeSlider', () => ({ RpeSlider: () => null }));
@@ -125,9 +163,17 @@ jest.mock('@/shared/app/sheetRequest', () => ({
 }));
 
 const mockShowNotice = jest.fn();
+const mockRaiseNotices = jest.fn();
 jest.mock('@/shared/ui/Notice', () => ({
   NOTICE_LONG_MS: 8000,
   showNotice: (options: unknown) => mockShowNotice(options),
+  raiseNotices: (px: number) => mockRaiseNotices(px),
+}));
+
+const mockMedium = jest.fn();
+jest.mock('@/shared/ui/haptics', () => ({
+  ...jest.requireActual('@/shared/ui/haptics'),
+  medium: () => mockMedium(),
 }));
 
 const mockRequestSyncRefresh = jest.fn();
@@ -183,11 +229,19 @@ function session(exercises: ReturnType<typeof exercise>[], extra = {}): FfiLiveS
   return {
     id: 'live-1',
     weightUnit: 0,
-    begun: false,
-    exercises,
+    begun: true,
+    startedAt: 1_700_000_000,
+    exercises: exercises.map((e) => {
+      let working = 0;
+      return { ...e, sets: e.sets.map((s) => (s.warmUp ? s : { ...s, workingNo: ++working })) };
+    }),
     groups: [],
     currentExercise: 0,
     currentSet: 0,
+    setsDone: exercises.flatMap((e) => e.sets).filter((s) => s.done).length,
+    setCount: exercises.flatMap((e) => e.sets).length,
+    workingSetsDone: exercises.flatMap((e) => e.sets).filter((s) => s.done && !s.warmUp).length,
+    volume: 0,
     ...extra,
   } as unknown as FfiLiveStrengthSession;
 }
@@ -209,8 +263,13 @@ const START: FfiStrengthStartData = {
   removed: [],
 };
 
-const BENCH_AND_ROW = session([
+const BENCH_AND_ROW_EXERCISES = [
   exercise('Bench Press', [set(20, 40), set(20, 40), set(10, 40)]),
+  exercise('Bent Over Row', [set(12, 30)]),
+];
+const BENCH_AND_ROW = session(BENCH_AND_ROW_EXERCISES);
+const ONE_TICKED = session([
+  exercise('Bench Press', [set(20, 40, true), set(20, 40), set(10, 40)]),
   exercise('Bent Over Row', [set(12, 30)]),
 ]);
 
@@ -218,12 +277,75 @@ function editsSent() {
   return strength.editLiveStrengthSession.mock.calls.map((call) => call[0]);
 }
 
+/** The focus the engine would read from a session: the set in hand, or why there is none. */
+function focusOf(next: FfiLiveStrengthSession | null | undefined): FfiFocusState {
+  const at = next?.currentExercise;
+  const row = next?.currentSet;
+  const lift = at == null ? undefined : next?.exercises[at];
+  const found = row == null ? undefined : lift?.sets[row];
+  const listed = next?.exercises.some((e) => e.sets.length > 0) ?? false;
+  const resting = found != null && next?.restStartedAt != null;
+  return {
+    phase: !found
+      ? listed
+        ? FfiFocusPhase.Finished
+        : FfiFocusPhase.Empty
+      : resting
+        ? FfiFocusPhase.Rest
+        : FfiFocusPhase.Set,
+    current: found
+      ? {
+          setNumber: (row as number) + 1,
+          setCount: lift!.sets.length,
+          reps: found.reps,
+          weightKg: found.weightKg,
+          displayWeight: found.displayWeight,
+          durationSecs: found.durationSecs,
+          weightUnit: 0,
+        }
+      : undefined,
+    restStartedAt: resting ? next!.restStartedAt : undefined,
+    restSecs: resting ? (next as unknown as { restSecs?: number }).restSecs : undefined,
+    restEndsAt:
+      resting && (next as unknown as { restSecs?: number }).restSecs != null
+        ? next!.restStartedAt! + (next as unknown as { restSecs: number }).restSecs
+        : undefined,
+  } as unknown as FfiFocusState;
+}
+
 function answerNextEditWith(next: FfiLiveStrengthSession, prefilledDaysAgo?: number) {
   strength.editLiveStrengthSession.mockReturnValueOnce({
     session: next,
+    focus: focusOf(next),
     prefilledDaysAgo,
     carriedTo: [],
   });
+}
+
+/** The engine answers a Stop with the session stopped at `endedAt`, and a Resume with it running. */
+function engineStops(running: FfiLiveStrengthSession, endedAt = 1_700_002_712) {
+  strength.editLiveStrengthSession.mockImplementation((edit: { kind: string }) => {
+    const next = edit.kind === 'Stop' ? { ...running, endedAt } : running;
+    return { session: next, focus: focusOf(next), carriedTo: [] };
+  });
+}
+
+interface Choice {
+  title: string;
+  message?: string;
+  cancelLabel?: string;
+  onCancel?: () => void;
+  actions?: { label: string; destructive?: boolean; onPress: () => void }[];
+  confirmLabel?: string;
+  onConfirm?: () => void;
+}
+
+const asked = (mock: jest.Mock): Choice => mock.mock.calls.at(-1)![0] as Choice;
+
+/** Press Finish and take Finish in the alert that names the unticked sets. */
+function finishUnticked() {
+  fireEvent.press(screen.getByTestId('strength-finish'));
+  act(() => asked(mockConfirm).onConfirm!());
 }
 
 beforeEach(() => {
@@ -231,6 +353,9 @@ beforeEach(() => {
   Object.values(strength).forEach((mock) => mock.mockReset());
   strength.getStrengthStartData.mockReturnValue(START);
   strength.getLiveStrengthSession.mockReturnValue(null);
+  strength.getLiveFocusState.mockImplementation(() =>
+    focusOf(strength.getLiveStrengthSession() as FfiLiveStrengthSession | null)
+  );
 });
 
 function renderRecorder() {
@@ -578,6 +703,8 @@ describe('the session screen', () => {
       ])
     );
 
+    fireEvent.press(screen.getByTestId('strength-exercise-1-menu'));
+    fireEvent.press(screen.getByTestId('strength-exercise-1-reorder'));
     act(() => {
       screen.getByTestId('strength-exercise-1-handle').props.onAccessibilityAction({
         nativeEvent: { actionName: 'groupWithPrevious' },
@@ -585,13 +712,21 @@ describe('the session screen', () => {
     });
 
     expect(editsSent()).toEqual([{ kind: 'Group', exercise: 1, to: 0 }]);
+    fireEvent.press(screen.getByTestId('strength-reorder-done'));
     expect(screen.getAllByTestId('strength-group-1-rest')).toHaveLength(1);
   });
 
-  it('moves an exercise up or down by the accessibility actions on its handle', () => {
+  it('moves an exercise by the accessibility actions on its reorder handle, then shows the sets', () => {
     renderRecorder();
+    expect(screen.queryByTestId('strength-exercise-0-handle')).toBeNull();
     answerNextEditWith(BENCH_AND_ROW);
     answerNextEditWith(BENCH_AND_ROW);
+
+    fireEvent.press(screen.getByTestId('strength-header-menu'));
+    fireEvent.press(screen.getByTestId('strength-menu-reorder'));
+    expect(screen.queryByTestId('strength-set-0-0')).toBeNull();
+    expect(screen.queryByTestId('strength-now-bar')).toBeNull();
+    expect(screen.getByText('strength.setsCount:3')).toBeTruthy();
 
     act(() => {
       screen.getByTestId('strength-exercise-1-handle').props.onAccessibilityAction({
@@ -606,19 +741,38 @@ describe('the session screen', () => {
       { kind: 'MoveExercise', exercise: 1, to: 0 },
       { kind: 'MoveExercise', exercise: 0, to: 1 },
     ]);
+    fireEvent.press(screen.getByTestId('strength-reorder-done'));
+    expect(screen.queryByTestId('strength-reorder-done')).toBeNull();
+    expect(screen.getByTestId('strength-set-0-0')).toBeTruthy();
+    expect(screen.getByTestId('strength-now-bar')).toBeTruthy();
   });
 
-  it('ticks a set done and starts the rest after it', () => {
+  vaultIt('leaves reorder mode on back without leaving the screen', () => {
+    const back = stubHardwareBack();
     renderRecorder();
-    answerNextEditWith(BENCH_AND_ROW);
+    fireEvent.press(screen.getByTestId('strength-header-menu'));
+    fireEvent.press(screen.getByTestId('strength-menu-reorder'));
+
+    let handled = false;
+    act(() => {
+      handled = back.press();
+    });
+
+    expect(handled).toBe(true);
+    expect(screen.queryByTestId('strength-reorder-done')).toBeNull();
+    expect(screen.getByTestId('strength-set-0-0')).toBeTruthy();
+    back.restore();
+  });
+
+  it('ticks a set done in one engine call and draws the rest the engine started', () => {
+    renderRecorder();
     answerNextEditWith(session(BENCH_AND_ROW.exercises as never, { restStartedAt: 100 }));
+    const focusReads = strength.getLiveFocusState.mock.calls.length;
 
     fireEvent.press(screen.getByTestId('strength-set-0-0-done'));
 
-    expect(editsSent()).toEqual([
-      { kind: 'CompleteSet', exercise: 0, set: 0 },
-      { kind: 'StartRest' },
-    ]);
+    expect(editsSent()).toEqual([{ kind: 'CompleteSet', exercise: 0, set: 0 }]);
+    expect(strength.getLiveFocusState.mock.calls.length).toBe(focusReads);
     expect(screen.getByTestId('strength-rest-skip')).toBeTruthy();
   });
 
@@ -736,6 +890,66 @@ describe('the session screen', () => {
     ]);
   });
 
+  it('removing a lift shows Undo, and Undo sends one Undo edit', () => {
+    renderRecorder();
+    answerNextEditWith(BENCH_AND_ROW);
+
+    fireEvent.press(screen.getByTestId('strength-exercise-1-menu'));
+    fireEvent.press(screen.getByTestId('strength-exercise-1-remove'));
+
+    expect(mockMedium).toHaveBeenCalledTimes(1);
+    const notice = mockShowNotice.mock.calls.at(-1)![0];
+    expect(notice.message).toBe('strength.recorder.exerciseRemoved:Bent Over Row');
+    expect(notice.action.label).toBe('common.undo');
+
+    act(() => notice.action.onPress());
+
+    expect(editsSent()).toEqual([{ kind: 'RemoveExercise', exercise: 1 }, { kind: 'Undo' }]);
+  });
+
+  it('removing a set shows Undo, and a refused removal shows the refusal without Undo', () => {
+    renderRecorder();
+    strength.editLiveStrengthSession.mockImplementationOnce(() => {
+      throw new Error('no set 9 of exercise 0');
+    });
+
+    fireEvent.press(screen.getByTestId('strength-set-0-0-chip'));
+    fireEvent.press(screen.getByTestId('strength-set-0-0-remove'));
+
+    expect(mockMedium).not.toHaveBeenCalled();
+    expect(mockShowNotice).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: expect.anything() })
+    );
+    expect(mockShowNotice).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: 'strength.recorder.refused' })
+    );
+
+    answerNextEditWith(BENCH_AND_ROW);
+    fireEvent.press(screen.getByTestId('strength-set-0-1-chip'));
+    fireEvent.press(screen.getByTestId('strength-set-0-1-remove'));
+
+    expect(mockMedium).toHaveBeenCalledTimes(1);
+    expect(mockShowNotice).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        message: 'strength.recorder.setRemoved',
+        action: expect.objectContaining({ label: 'common.undo' }),
+      })
+    );
+  });
+
+  vaultIt(
+    'the live screen lifts notices over its now bar and sets them back when it leaves',
+    () => {
+      const { unmount } = renderRecorder();
+
+      expect(mockRaiseNotices).toHaveBeenLastCalledWith(STRENGTH_NOW_BAR_HEIGHT);
+
+      unmount();
+
+      expect(mockRaiseNotices).toHaveBeenLastCalledWith(0);
+    }
+  );
+
   it('adds a set after the last one from the header', () => {
     renderRecorder();
     answerNextEditWith(BENCH_AND_ROW);
@@ -801,21 +1015,82 @@ describe('the session screen', () => {
     expect(screen.queryByText(/setRest/)).toBeNull();
   });
 
-  it('adds an exercise from the picker', () => {
-    renderRecorder();
+  it('Add exercise asks the picker for what follows the lift done last and adds the pick', async () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session(
+        [
+          exercise('Bench Press', [set(20, 40, true)], { category: 3, name: 5 }),
+          exercise('Bent Over Row', [set(12, 30)], { category: 4, name: 6 }),
+        ],
+        { lastDoneExercise: 0 }
+      )
+    );
+    mockOpenSheet.mockResolvedValueOnce({
+      kind: 'selected',
+      value: { category: 7, name: 4, displayName: 'Curl' },
+    });
     answerNextEditWith(
       session([
-        ...(BENCH_AND_ROW.exercises as never[]),
+        exercise('Bench Press', [set(20, 40, true)], { category: 3, name: 5 }),
+        exercise('Bent Over Row', [set(12, 30)], { category: 4, name: 6 }),
         exercise('Curl', [set(10, 15)], { category: 7, name: 4 }),
-      ]),
-      3
+      ])
     );
+    renderRecorder();
 
-    fireEvent.press(screen.getByTestId('strength-add-exercise'));
-    fireEvent.press(screen.getByTestId('picker-row-curl'));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-add-exercise'));
+    });
 
+    expect(mockOpenSheet).toHaveBeenCalledWith('sheets/exercise-picker', {
+      gender: 'male',
+      after: { category: 3, name: 5 },
+    });
     expect(editsSent()).toEqual([{ kind: 'AddExercise', category: 7, name: 4 }]);
     expect(screen.getByTestId('strength-set-2-0')).toBeTruthy();
+  });
+
+  it('Add exercise follows the last lift on the list when none is done yet, and a cancel adds nothing', async () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([
+        exercise('Bench Press', [set(20, 40)], { category: 3, name: 5 }),
+        exercise('Bent Over Row', [set(12, 30)], { category: 4, name: 6 }),
+      ])
+    );
+    mockOpenSheet.mockResolvedValueOnce({ kind: 'cancelled' });
+    renderRecorder();
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-add-exercise'));
+    });
+
+    expect(mockOpenSheet).toHaveBeenCalledWith('sheets/exercise-picker', {
+      gender: 'male',
+      after: { category: 4, name: 6 },
+    });
+    expect(editsSent()).toEqual([]);
+  });
+
+  vaultIt('shows plan notes above the first lift', () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([exercise('Bench Press', [set(20, 40)])], { notes: 'Pause the reps' })
+    );
+    renderRecorder();
+
+    expect(screen.getByText('Pause the reps')).toBeTruthy();
+  });
+
+  vaultIt('shows a refused edit as a notice', () => {
+    renderRecorder();
+    strength.editLiveStrengthSession.mockImplementationOnce(() => {
+      throw new Error('no set 9 of exercise 0');
+    });
+
+    fireEvent.press(screen.getByTestId('strength-set-0-0-done'));
+
+    expect(mockShowNotice).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'strength.recorder.refused' })
+    );
   });
 
   it('keeps the session as it was when the engine refuses a change', () => {
@@ -827,13 +1102,49 @@ describe('the session screen', () => {
     fireEvent.press(screen.getByTestId('strength-set-0-0-done'));
 
     expect(screen.getByTestId('strength-set-0-2')).toBeTruthy();
-    expect(screen.getByText('strength.recorder.refused')).toBeTruthy();
+    expect(mockShowNotice).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'strength.recorder.refused' })
+    );
   });
 
-  it('discards the session after a confirmation and returns to the start screen', () => {
+  it('a workout the engine reads as not begun is begun once when the screen opens', () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session(BENCH_AND_ROW_EXERCISES, { begun: false, startedAt: undefined })
+    );
+    answerNextEditWith(BENCH_AND_ROW);
+
+    const view = renderRecorder();
+    view.rerender(<StrengthRecorder activityType="WeightTraining" />);
+
+    expect(editsSent()).toEqual([{ kind: 'Begin' }]);
+  });
+
+  it('sends no Begin for a workout the engine already reads as begun', () => {
     renderRecorder();
 
-    fireEvent.press(screen.getByTestId('strength-discard'));
+    expect(editsSent()).toEqual([]);
+  });
+
+  it('Change workout before any tick discards with no dialog and returns to the start screen', () => {
+    renderRecorder();
+
+    fireEvent.press(screen.getByTestId('strength-header-menu'));
+    fireEvent.press(screen.getByTestId('strength-menu-change-workout'));
+
+    expect(mockConfirm).not.toHaveBeenCalled();
+    expect(strength.discardLiveStrengthSession).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('strength-start-blank')).toBeTruthy();
+  });
+
+  it('Discard workout after a tick asks first, and discards on confirm', () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([exercise('Bench Press', [set(20, 40, true), set(20, 40)])])
+    );
+    renderRecorder();
+
+    fireEvent.press(screen.getByTestId('strength-header-menu'));
+    expect(screen.queryByTestId('strength-menu-change-workout')).toBeNull();
+    fireEvent.press(screen.getByTestId('strength-menu-discard'));
     expect(strength.discardLiveStrengthSession).not.toHaveBeenCalled();
     act(() => (mockConfirm.mock.calls[0]![0] as { onConfirm: () => void }).onConfirm());
 
@@ -841,10 +1152,79 @@ describe('the session screen', () => {
     expect(screen.getByTestId('strength-start-blank')).toBeTruthy();
   });
 
+  it('opens the focus view from the header menu, and the old button bar is gone', () => {
+    renderRecorder();
+
+    expect(screen.queryByTestId('strength-discard')).toBeNull();
+    expect(screen.queryByTestId('strength-focus-open')).toBeNull();
+    fireEvent.press(screen.getByTestId('strength-header-menu'));
+    expect(screen.getByTestId('strength-menu-focus')).toBeTruthy();
+  });
+
+  it('Back closes the focus view and keeps the workout screen', () => {
+    const back = stubHardwareBack();
+    strength.getLiveStrengthSession.mockReturnValue(BENCH_AND_ROW);
+    renderRecorder();
+    fireEvent.press(screen.getByTestId('strength-now-focus'));
+
+    let handled: unknown;
+    act(() => {
+      handled = back.press();
+    });
+
+    expect(handled).toBe(true);
+    expect(screen.queryByTestId('strength-focus')).toBeNull();
+    expect(screen.getByTestId('strength-session')).toBeTruthy();
+    back.restore();
+  });
+
+  vaultIt("the focus view's weight stepper sends StepWeight for the set in hand", () => {
+    strength.getLiveStrengthSession.mockReturnValue(BENCH_AND_ROW);
+    answerNextEditWith(BENCH_AND_ROW);
+    renderRecorder();
+    fireEvent.press(screen.getByTestId('strength-now-focus'));
+
+    fireEvent.press(screen.getByTestId('strength-focus-weight-plus'));
+
+    expect(editsSent()).toEqual([{ kind: 'StepWeight', exercise: 0, set: 0, value: 1 }]);
+  });
+
+  vaultIt('Done in the focus view opens the set editor on a set that needs a value', () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([exercise('Bench Press', [{ ...set(20, 40), needsValue: true }])])
+    );
+    mockOpenSheet.mockResolvedValueOnce(undefined);
+    renderRecorder();
+    fireEvent.press(screen.getByTestId('strength-now-focus'));
+
+    fireEvent.press(screen.getByTestId('strength-focus-advance'));
+
+    expect(mockOpenSheet).toHaveBeenCalledWith('sheets/strength-set', {
+      exercise: 0,
+      set: 0,
+      field: 'reps',
+    });
+    expect(editsSent()).toEqual([]);
+  });
+
+  vaultIt("the header title renders the engine's set totals", () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([exercise('Bench Press', [set(20, 40, true), set(20, 40), set(10, 40)])])
+    );
+    renderRecorder();
+
+    expect(screen.getByTestId('strength-header-sets').props.children).toBe(
+      'strength.recorder.setsOfTotal:1,3'
+    );
+    expect(screen.getByTestId('strength-header-clock')).toBeTruthy();
+  });
+
   it('leaving the review returns to the workout with every set, and nothing is discarded', () => {
+    strength.getLiveStrengthSession.mockReturnValue(ONE_TICKED);
+    engineStops(ONE_TICKED);
     const view = renderRecorder();
 
-    fireEvent.press(screen.getByTestId('strength-finish'));
+    finishUnticked();
     expect(screen.getByTestId('strength-review-save')).toBeTruthy();
 
     fireEvent.press(screen.getByTestId('strength-review-back'));
@@ -853,7 +1233,7 @@ describe('the session screen', () => {
     expect(screen.getByTestId('strength-set-0-2')).toBeTruthy();
     expect(screen.getByTestId('strength-set-1-0')).toBeTruthy();
     expect(screen.getByTestId('strength-finish')).toBeTruthy();
-    expect(mockConfirm).not.toHaveBeenCalled();
+    expect(editsSent()).toEqual([{ kind: 'Stop' }, { kind: 'Resume' }]);
     expect(strength.discardLiveStrengthSession).not.toHaveBeenCalled();
 
     view.unmount();
@@ -871,12 +1251,211 @@ describe('the session screen', () => {
   );
 });
 
+describe('the now bar', () => {
+  const NOW = 1_700_000_100;
+
+  beforeEach(() => jest.useFakeTimers({ now: NOW * 1000 }));
+  afterEach(() => jest.useRealTimers());
+
+  const resting = (restStartedAt: number, restSecs?: number) =>
+    session(BENCH_AND_ROW_EXERCISES, { currentSet: 1, restStartedAt, restSecs });
+
+  it('Done in the bar completes the set in hand with one edit', () => {
+    strength.getLiveStrengthSession.mockReturnValue(BENCH_AND_ROW);
+    renderRecorder();
+    answerNextEditWith(BENCH_AND_ROW);
+
+    expect(screen.getByTestId('strength-now-caption').props.children).toBe(
+      'strength.nowBar.setOf:Bench Press,1,3'
+    );
+    expect(screen.getByTestId('strength-now-figure').props.children).toBe(
+      'strength.nowBar.weightByReps:strength.recorder.weightKg:40,20'
+    );
+    fireEvent.press(screen.getByTestId('strength-now-done'));
+
+    expect(editsSent()).toEqual([{ kind: 'CompleteSet', exercise: 0, set: 0 }]);
+  });
+
+  it('with every set done the bar offers Finish', () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([exercise('Bench Press', [set(20, 40, true)])], {
+        currentExercise: undefined,
+        currentSet: undefined,
+        volume: 4250,
+      })
+    );
+    engineStops(strength.getLiveStrengthSession() as FfiLiveStrengthSession);
+    renderRecorder();
+
+    expect(screen.getByTestId('strength-now-caption').props.children).toBe(
+      'strength.nowBar.allDone'
+    );
+    expect(screen.getByTestId('strength-now-figure').props.children).toBe(
+      'strength.nowBar.totals:strength.nowBar.sets:1,strength.recorder.weightKg:4,250'
+    );
+    fireEvent.press(screen.getByTestId('strength-now-finish'));
+
+    expect(mockConfirm).not.toHaveBeenCalled();
+    expect(editsSent()).toEqual([{ kind: 'Stop' }]);
+    expect(screen.getByTestId('strength-review-save')).toBeTruthy();
+  });
+
+  it("an empty workout's bar offers Add exercise", async () => {
+    mockOpenSheet.mockReturnValue(Promise.resolve({ kind: 'dismissed' }));
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([], { currentExercise: undefined, currentSet: undefined })
+    );
+    renderRecorder();
+
+    expect(screen.getByTestId('strength-now-caption').props.children).toBe(
+      'strength.nowBar.emptyHint'
+    );
+    expect(screen.getByTestId('strength-now-figure').props.children).toBe(
+      'strength.recorder.noSets'
+    );
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-now-add'));
+    });
+
+    expect(mockOpenSheet).toHaveBeenCalledWith('sheets/exercise-picker', {
+      gender: 'male',
+      after: null,
+    });
+  });
+
+  it('past the rest end the bar counts overtime, and Skip rest sends EndRest', () => {
+    strength.getLiveStrengthSession.mockReturnValue(resting(NOW - 80, 90));
+    renderRecorder();
+    answerNextEditWith(BENCH_AND_ROW);
+
+    expect(screen.getByTestId('strength-rest-elapsed').props.children).toBe('0:10');
+    act(() => jest.advanceTimersByTime(22_000));
+    expect(screen.getByTestId('strength-rest-elapsed').props.children).toBe('+0:12');
+    fireEvent.press(screen.getByTestId('strength-rest-skip'));
+
+    expect(editsSent()).toEqual([{ kind: 'EndRest' }]);
+  });
+
+  it("+15 s in the bar sends one AdjustRest of 1 and the countdown takes the engine's new end", () => {
+    strength.getLiveStrengthSession.mockReturnValue(resting(NOW - 30, 90));
+    renderRecorder();
+    answerNextEditWith(
+      session(BENCH_AND_ROW_EXERCISES, { currentSet: 1, restStartedAt: NOW - 30, restSecs: 105 })
+    );
+
+    expect(screen.getByTestId('strength-rest-elapsed').props.children).toBe('1:00');
+    fireEvent.press(screen.getByTestId('strength-now-rest-longer'));
+
+    expect(editsSent()).toEqual([{ kind: 'AdjustRest', value: 1 }]);
+    expect(screen.getByTestId('strength-rest-elapsed').props.children).toBe('1:15');
+  });
+
+  vaultIt('counts up with no drain line and no rest controls when the rest is off', () => {
+    strength.getLiveStrengthSession.mockReturnValue(resting(NOW - 65));
+    renderRecorder();
+
+    expect(screen.getByTestId('strength-rest-elapsed').props.children).toBe('1:05');
+    expect(screen.queryByTestId('strength-now-drain')).toBeNull();
+    expect(screen.queryByTestId('strength-now-rest-longer')).toBeNull();
+    expect(screen.queryByTestId('strength-now-rest-shorter')).toBeNull();
+  });
+
+  vaultIt('opens the editor from Done for a set with no value, and from the text', () => {
+    mockOpenSheet.mockReturnValue(Promise.resolve());
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([exercise('Bench Press', [{ warmUp: false, done: false, needsValue: true }])])
+    );
+    renderRecorder();
+
+    fireEvent.press(screen.getByTestId('strength-now-done'));
+    fireEvent.press(screen.getByTestId('strength-now-text'));
+
+    expect(mockOpenSheet.mock.calls).toEqual([
+      ['sheets/strength-set', { exercise: 0, set: 0, field: 'reps' }],
+      ['sheets/strength-set', { exercise: 0, set: 0, field: 'reps' }],
+    ]);
+    expect(editsSent()).toEqual([]);
+  });
+
+  vaultIt('names the group before a grouped lift', () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([
+        exercise('Bench Press', [set(20, 40)], { groupNo: 1 }),
+        exercise('Curl', [set(10, 15)], { groupNo: 1 }),
+      ])
+    );
+    renderRecorder();
+
+    expect(screen.getByTestId('strength-now-caption').props.children).toBe(
+      'strength.nowBar.grouped:strength.recorder.superset,strength.nowBar.setOf:Bench Press,1,1'
+    );
+  });
+
+  vaultIt('announces the start and the end of a rest once each', () => {
+    const announce = jest
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => {});
+    strength.getLiveStrengthSession.mockReturnValue(BENCH_AND_ROW);
+    renderRecorder();
+    answerNextEditWith(resting(NOW, 30));
+    answerNextEditWith(BENCH_AND_ROW);
+
+    fireEvent.press(screen.getByTestId('strength-now-done'));
+    act(() => jest.advanceTimersByTime(45_000));
+    fireEvent.press(screen.getByTestId('strength-rest-skip'));
+
+    expect(announce.mock.calls.map(([message]) => message)).toEqual([
+      'strength.nowBar.restNext:Bench Press,2',
+      'strength.nowBar.restOver',
+    ]);
+    announce.mockRestore();
+  });
+
+  vaultIt('gives the rest countdown its own width at font scale 2, clear of the next set', () => {
+    const scale = jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(2);
+    strength.getLiveStrengthSession.mockReturnValue(resting(NOW - 30, 90));
+    renderRecorder();
+
+    const row = within(screen.getByTestId('strength-now-row'));
+    expect(screen.getByTestId('strength-now-caption')).toBeTruthy();
+    expect(row.queryByTestId('strength-now-caption')).toBeNull();
+    expect(row.getByTestId('strength-rest-elapsed')).toBeTruthy();
+    expect(
+      StyleSheet.flatten(row.getByTestId('strength-now-figure-column').props.style).flexShrink
+    ).toBe(0);
+    expect(row.getByTestId('strength-rest-skip')).toBeTruthy();
+    expect(screen.queryByText('strength.recorder.skipRest')).toBeNull();
+    scale.mockRestore();
+  });
+
+  vaultIt('keeps the slot at 80 dp in every phase at a font scale of 1 and 2', () => {
+    const phases = [
+      BENCH_AND_ROW,
+      resting(NOW, 90),
+      session([exercise('Bench Press', [set(20, 40, true)])], { currentExercise: undefined }),
+      session([], { currentExercise: undefined }),
+    ];
+    for (const fontScale of [1, 2]) {
+      const scale = jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(fontScale);
+      for (const phase of phases) {
+        strength.getLiveStrengthSession.mockReturnValue(phase);
+        const view = renderRecorder();
+        expect(StyleSheet.flatten(screen.getByTestId('strength-now-bar').props.style).height).toBe(
+          80
+        );
+        view.unmount();
+      }
+      scale.mockRestore();
+    }
+  });
+});
+
 describe('saving the review', () => {
   const entry = { id: 'r-1' };
 
   async function saveReview() {
     const view = renderRecorder();
-    fireEvent.press(screen.getByTestId('strength-finish'));
+    finishUnticked();
     fireEvent.changeText(screen.getByTestId('strength-review-name'), 'Leg day');
     await act(async () => {
       fireEvent.press(screen.getByTestId('strength-review-save'));
@@ -890,7 +1469,8 @@ describe('saving the review', () => {
     mockReturnTo.mockReset();
     mockShowNotice.mockReset();
     mockRequestSyncRefresh.mockReset();
-    strength.getLiveStrengthSession.mockReturnValue(BENCH_AND_ROW);
+    strength.getLiveStrengthSession.mockReturnValue(ONE_TICKED);
+    engineStops(ONE_TICKED);
   });
 
   it('finishes the session through the engine under the signed-in athlete, not the manual form', async () => {
@@ -903,6 +1483,7 @@ describe('saving the review', () => {
       name: 'Leg day',
       rpe: null,
       ownerId: 'i42',
+      saveAsWorkout: false,
     });
     expect(screen.queryByTestId('review-form')).toBeNull();
     expect(mockRequestSyncRefresh).toHaveBeenCalledTimes(1);
@@ -910,6 +1491,24 @@ describe('saving the review', () => {
     expect(mockReturnTo).toHaveBeenCalledWith('/');
     view.unmount();
     expect(strength.discardLiveStrengthSession).not.toHaveBeenCalled();
+  });
+
+  it('saves the session as a workout only once the save-as-workout switch is turned on', async () => {
+    mockFinishSession.mockResolvedValue({ kind: 'saved', entry, kept: null, upload: null });
+    mockSavedNoticeKey.mockReturnValue(null);
+
+    const view = renderRecorder();
+    finishUnticked();
+    fireEvent.changeText(screen.getByTestId('strength-review-name'), 'Leg day');
+    fireEvent.press(screen.getByTestId('strength-review-save-as-workout'));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-review-save'));
+    });
+
+    expect(mockFinishSession).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Leg day', saveAsWorkout: true })
+    );
+    view.unmount();
   });
 
   it('says where a session waits when it did not upload', async () => {
@@ -944,5 +1543,219 @@ describe('saving the review', () => {
     expect(mockReturnTo).not.toHaveBeenCalled();
     expect(strength.discardLiveStrengthSession).not.toHaveBeenCalled();
     view.unmount();
+  });
+});
+
+describe('finishing', () => {
+  it('Finish with unticked sets asks first, and Keep going stays on the workout', () => {
+    strength.getLiveStrengthSession.mockReturnValue(ONE_TICKED);
+    renderRecorder();
+
+    fireEvent.press(screen.getByTestId('strength-finish'));
+
+    expect(screen.queryByTestId('strength-review-save')).toBeNull();
+    const choice = asked(mockConfirm);
+    expect(choice.cancelLabel).toBe('strength.recorder.keepGoing');
+    expect(choice.message).toBe(
+      [
+        'strength.recorder.untickedSet:Bench Press,2',
+        'strength.recorder.untickedSet:Bench Press,3',
+        'strength.recorder.untickedSet:Bent Over Row,1',
+      ].join('\n')
+    );
+    act(() => choice.onCancel?.());
+    expect(editsSent()).toEqual([]);
+    expect(screen.getByTestId('strength-set-0-1')).toBeTruthy();
+  });
+
+  vaultIt('Keep going scrolls to the lift with the first unticked set', () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo');
+    strength.getLiveStrengthSession.mockReturnValue(
+      session(
+        [exercise('Bench Press', [set(20, 40, true)]), exercise('Bent Over Row', [set(12, 30)])],
+        { currentExercise: undefined }
+      )
+    );
+    renderRecorder();
+    fireEvent(screen.getByTestId('strength-set-1-0'), 'layout', {
+      nativeEvent: { layout: { y: 300, height: 100 } },
+    });
+
+    fireEvent.press(screen.getByTestId('strength-finish'));
+    act(() => asked(mockConfirm).onCancel?.());
+
+    expect(scrollTo).toHaveBeenCalledWith({ y: 300, animated: true });
+  });
+
+  vaultIt('Keep going from reorder mode leaves it and scrolls once the cards are back', () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo');
+    strength.getLiveStrengthSession.mockReturnValue(ONE_TICKED);
+    renderRecorder();
+    fireEvent.press(screen.getByTestId('strength-header-menu'));
+    fireEvent.press(screen.getByTestId('strength-menu-reorder'));
+    scrollTo.mockClear();
+
+    fireEvent.press(screen.getByTestId('strength-finish'));
+    act(() => asked(mockConfirm).onCancel?.());
+    fireEvent(screen.getByTestId('strength-set-0-1'), 'layout', {
+      nativeEvent: { layout: { y: 120, height: 100 } },
+    });
+
+    expect(screen.queryByTestId('strength-reorder-done')).toBeNull();
+    expect(scrollTo).toHaveBeenCalledWith({ y: 120, animated: true });
+  });
+
+  vaultIt('names three unticked sets, a warm-up by its kind, then a count', () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([
+        exercise('Bench Press', [{ ...set(20, 20), warmUp: true }, set(20, 40, true)]),
+        exercise('Curl', [set(10, 15), set(10, 15), set(10, 15), set(10, 15)]),
+      ])
+    );
+    renderRecorder();
+
+    fireEvent.press(screen.getByTestId('strength-finish'));
+
+    expect(asked(mockConfirm).message).toBe(
+      [
+        'strength.recorder.untickedWarmUp:Bench Press',
+        'strength.recorder.untickedSet:Curl,1',
+        'strength.recorder.untickedSet:Curl,2',
+        'strength.recorder.untickedMore:2',
+      ].join('\n')
+    );
+  });
+
+  it('with no working set ticked offers a manual entry, prefilled, and drops the session', () => {
+    strength.getLiveStrengthSession.mockReturnValue(BENCH_AND_ROW);
+    renderRecorder();
+
+    fireEvent.press(screen.getByTestId('strength-finish'));
+    const choice = asked(mockChoose);
+    expect(choice.cancelLabel).toBe('strength.recorder.keepGoing');
+    expect(choice.actions!.map((a) => a.label)).toEqual([
+      'strength.recorder.discardWorkout',
+      'strength.recorder.logManually',
+    ]);
+    act(() => choice.actions![1]!.onPress());
+
+    expect(screen.getByTestId('review-form').props.accessibilityHint).toContain(
+      'strength.recorder.reviewName'
+    );
+    expect(strength.discardLiveStrengthSession).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt('with no working set ticked can discard the workout', () => {
+    strength.getLiveStrengthSession.mockReturnValue(BENCH_AND_ROW);
+    renderRecorder();
+
+    fireEvent.press(screen.getByTestId('strength-finish'));
+    act(() => asked(mockChoose).actions![0]!.onPress());
+
+    expect(strength.discardLiveStrengthSession).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('strength-start-blank')).toBeTruthy();
+  });
+
+  it('a workout the engine reads as stopped opens on the review', () => {
+    strength.getLiveStrengthSession.mockReturnValue({ ...ONE_TICKED, endedAt: 1_700_000_500 });
+
+    renderRecorder();
+
+    expect(screen.getByTestId('strength-review-save')).toBeTruthy();
+    expect(screen.queryByTestId('strength-set-0-0')).toBeNull();
+  });
+
+  vaultIt('the review sums up the workout from the engine read', () => {
+    strength.getLiveStrengthSession.mockReturnValue({
+      ...ONE_TICKED,
+      endedAt: 1_700_002_712,
+      volume: 800,
+      heartRateAvg: 132,
+    });
+
+    renderRecorder();
+
+    expect(screen.getByTestId('strength-review-duration')).toHaveTextContent(/45:12/);
+    expect(screen.getByTestId('strength-review-sets')).toHaveTextContent(/1$/);
+    expect(screen.getByTestId('strength-review-volume')).toHaveTextContent(
+      /strength\.recorder\.weightKg:800/
+    );
+    expect(screen.getByTestId('strength-review-heart-rate')).toHaveTextContent(/132/);
+  });
+
+  vaultIt('leaves out volume and heart rate the workout has none of', () => {
+    strength.getLiveStrengthSession.mockReturnValue({ ...ONE_TICKED, endedAt: 1_700_000_500 });
+
+    renderRecorder();
+
+    expect(screen.queryByTestId('strength-review-volume')).toBeNull();
+    expect(screen.queryByTestId('strength-review-heart-rate')).toBeNull();
+  });
+});
+
+describe('a forgotten workout', () => {
+  const STALE = 1_700_011_400;
+  const forgotten = { ...ONE_TICKED, lastTickAt: STALE - 10_800, staleAfter: STALE };
+
+  beforeEach(() => jest.useFakeTimers({ now: (STALE + 60) * 1000 }));
+  afterEach(() => jest.useRealTimers());
+
+  vaultIt('asks on open, and Finish stops it at the last tick and opens the review', () => {
+    strength.getLiveStrengthSession.mockReturnValue(forgotten);
+    engineStops(forgotten as unknown as FfiLiveStrengthSession);
+    renderRecorder();
+
+    const choice = asked(mockChoose);
+    expect(choice.title).toMatch(/^strength\.recorder\.forgottenTitle:/);
+    expect(choice.cancelLabel).toBe('strength.recorder.keepGoing');
+    act(() => choice.actions![1]!.onPress());
+
+    expect(editsSent()).toEqual([{ kind: 'Stop', flag: true }]);
+    expect(screen.getByTestId('strength-review-save')).toBeTruthy();
+  });
+
+  vaultIt('Keep going leaves it running and Discard drops it', () => {
+    strength.getLiveStrengthSession.mockReturnValue(forgotten);
+    renderRecorder();
+
+    act(() => asked(mockChoose).onCancel?.());
+    expect(editsSent()).toEqual([]);
+    expect(screen.getByTestId('strength-set-0-0')).toBeTruthy();
+
+    act(() => asked(mockChoose).actions![0]!.onPress());
+    expect(strength.discardLiveStrengthSession).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt('asks when the app comes back to the front past that time, once', () => {
+    const listen = jest.spyOn(AppState, 'addEventListener');
+    strength.getLiveStrengthSession.mockReturnValue({ ...forgotten, staleAfter: STALE + 120 });
+    renderRecorder();
+    expect(mockChoose).not.toHaveBeenCalled();
+
+    const listeners = listen.mock.calls.map(([, run]) => run as (state: string) => void);
+    jest.setSystemTime((STALE + 180) * 1000);
+    act(() => listeners.forEach((run) => run('active')));
+    act(() => listeners.forEach((run) => run('active')));
+
+    expect(mockChoose).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt('does not ask before the time the engine gives', () => {
+    strength.getLiveStrengthSession.mockReturnValue({ ...forgotten, staleAfter: STALE + 120 });
+
+    renderRecorder();
+
+    expect(mockChoose).not.toHaveBeenCalled();
+  });
+
+  vaultIt('with nothing ticked offers the manual entry instead of a finish time', () => {
+    strength.getLiveStrengthSession.mockReturnValue({ ...BENCH_AND_ROW, staleAfter: STALE });
+
+    renderRecorder();
+
+    expect(asked(mockChoose).actions!.map((a) => a.label)).toEqual([
+      'strength.recorder.discardWorkout',
+      'strength.recorder.logManually',
+    ]);
   });
 });

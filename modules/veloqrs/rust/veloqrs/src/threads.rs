@@ -96,6 +96,9 @@ where
     // refuses the thread, so this is the call it replaces and not a new risk.
     Builder::new().name(name.to_string()).spawn(move || {
         crate::persistence::suspension::mark_engine_thread();
+        // Anything an engine thread calls may touch a timer or the reactor,
+        // which panics on a thread with no runtime entered.
+        let _runtime = crate::runtime::ASYNC_RUNTIME.enter();
         work()
     })
 }

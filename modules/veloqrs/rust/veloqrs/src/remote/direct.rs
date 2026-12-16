@@ -49,6 +49,19 @@ const QUEUED_PACKETS: usize = 64;
 /// How many ports from [`DIRECT_PORT`] the listener tries before it gives up.
 const PORT_TRIES: u16 = 32;
 
+/// The ports [`Listener::open`] tries. In the crate's own tests it is one the
+/// system picks: each test runs in a process of its own, and a scan of the
+/// shared range takes the port another test has just freed.
+fn scanned_ports() -> Vec<u16> {
+    if cfg!(test) {
+        vec![0]
+    } else {
+        (0..=PORT_TRIES)
+            .map(|offset| DIRECT_PORT + offset)
+            .collect()
+    }
+}
+
 /// The password an ICE-lite agent holds for the other side. It sends no
 /// checks, so the value is never used.
 const UNUSED_PASSWORD: &str = "unused-by-an-ice-lite-agent";
@@ -292,8 +305,7 @@ impl Listener {
         links: Arc<dyn DirectLinks>,
         setup: Duration,
     ) -> std::io::Result<Self> {
-        let ports = (0..=PORT_TRIES).map(|offset| DIRECT_PORT + offset);
-        Self::open_on_ports(ip, ports, cert, gate, links, setup)
+        Self::open_on_ports(ip, scanned_ports(), cert, gate, links, setup)
     }
 
     /// Bind a socket to `ip` on the first of `ports` that is free, and listen

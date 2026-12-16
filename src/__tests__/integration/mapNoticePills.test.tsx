@@ -189,6 +189,21 @@ describe('the empty map', () => {
     expect(showAllTime).toHaveBeenCalledTimes(1);
   });
 
+  it('offers no range and no range hint where no history is fetched over one', async () => {
+    const view = await render(
+      <MapEmptyState
+        reason={{ tag: FfiMapEmptyReason_Tags.NoActivities } as FfiMapEmptyReason}
+        allTime
+        onShowAllTime={jest.fn()}
+        onClearFilters={jest.fn()}
+      />
+    );
+
+    expect(view.getByText('mapScreen.emptyNoActivities')).toBeTruthy();
+    expect(view.queryByTestId(`${MAP_EMPTY_STATE_TEST_ID}-action`)).toBeNull();
+    expect(view.queryByText('mapScreen.emptyNoActivitiesAllTimeHint')).toBeNull();
+  });
+
   it('clears the filters that hide every track', async () => {
     const clearFilters = jest.fn();
     const view = await render(

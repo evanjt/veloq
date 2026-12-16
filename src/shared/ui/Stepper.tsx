@@ -14,7 +14,7 @@ import { StyleSheet, View, type AccessibilityActionEvent } from 'react-native';
 import { Text } from 'react-native-paper';
 
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
+import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 
 import { Button } from './Button';
 import { Icon } from './Icon';
@@ -93,6 +93,8 @@ export interface StepperControlProps {
   atMax?: boolean | undefined;
   /** Smaller buttons and a tighter reading, for a stepper inside a dense row. */
   compact?: boolean | undefined;
+  /** 56 dp buttons and a headline reading, for a stepper read and pressed at arm's length. */
+  large?: boolean | undefined;
   /** Base id: the reading is `-value`, the buttons `-minus` and `-plus`, the keypad `-open-keypad`. */
   testID?: string | undefined;
 }
@@ -112,6 +114,7 @@ export function StepperControl({
   atMin,
   atMax,
   compact,
+  large,
   testID,
 }: StepperControlProps) {
   const { isDark } = useTheme();
@@ -128,6 +131,9 @@ export function StepperControl({
     [onStep, onReadingPress]
   );
 
+  const round = large ? { round: layout.largeControl } : {};
+  const glyph = large ? iconSize.md : iconSize.sm;
+
   return (
     <Stack row gap={compact ? 'xs' : 'sm'}>
       <IconButton
@@ -136,9 +142,10 @@ export function StepperControl({
         accessibilityLabel={decrementLabel}
         variant="secondary"
         compact={!!compact}
+        {...round}
         disabled={!!atMin}
       >
-        <Icon name="minus" size={iconSize.sm} color={textSecondary} />
+        <Icon name="minus" size={glyph} color={textSecondary} />
       </IconButton>
       <View
         {...id('value')}
@@ -160,7 +167,12 @@ export function StepperControl({
             onPress={onReadingPress}
           />
         ) : (
-          <Text style={[compact ? styles.compactText : styles.value, { color: textPrimary }]}>
+          <Text
+            style={[
+              compact ? styles.compactText : large ? styles.largeText : styles.value,
+              { color: textPrimary },
+            ]}
+          >
             {reading}
           </Text>
         )}
@@ -171,9 +183,10 @@ export function StepperControl({
         accessibilityLabel={incrementLabel}
         variant="secondary"
         compact={!!compact}
+        {...round}
         disabled={!!atMax}
       >
-        <Icon name="plus" size={iconSize.sm} color={textSecondary} />
+        <Icon name="plus" size={glyph} color={textSecondary} />
       </IconButton>
     </Stack>
   );
@@ -220,6 +233,12 @@ const styles = StyleSheet.create({
     ...typography.bodyBold,
     fontVariant: ['tabular-nums'],
     minWidth: 60,
+    textAlign: 'center',
+  },
+  largeText: {
+    ...typography.headlineNumber,
+    fontVariant: ['tabular-nums'],
+    minWidth: spacing.xxl * 3,
     textAlign: 'center',
   },
   compactValue: { minWidth: spacing.xxl, alignItems: 'center' },

@@ -234,6 +234,8 @@ function FitnessScreenContent() {
     wellnessHeld,
     loadDots,
     countedImports,
+    veloqScoredRides,
+    servedRides,
     uncountedImports,
     figuresWithheld,
     dailyLoads,
@@ -428,6 +430,8 @@ function FitnessScreenContent() {
             loadDots={loadDots}
             countedImports={countedImports}
             uncountedImports={uncountedImports}
+            veloqScoredRides={veloqScoredRides}
+            servedRides={servedRides}
             figuresWithheld={figuresWithheld}
             dailyLoads={dailyLoads}
             eftpChanges={eftpChanges}

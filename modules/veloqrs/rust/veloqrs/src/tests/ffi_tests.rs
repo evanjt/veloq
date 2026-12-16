@@ -48,7 +48,6 @@ mod usable_track {
             activity_id: "a1".to_string(),
             latlngs,
             elevations: None,
-            elevation_corrected: false,
             body_bytes: 0,
             streams: Vec::new(),
             times: Vec::new(),
@@ -197,12 +196,12 @@ fn stored_source(id: &str) -> Option<u8> {
 }
 
 /// Scenario: the bulk ingest, the single fetch and the first-use step all
-/// store through here, from a response whose elevation is the corrected
-/// series, the device one, or neither.
+/// store through here, from a response whose elevation the device recorded, or
+/// that carried none, and the phone's own recording stores its own.
 ///
-/// Expected behaviour: each track records the series its points carry, a
+/// Expected behaviour: each track names the series its points carry, a
 /// track with no elevation claims none, and storing the same activity again
-/// records it again rather than leaving the reset of the replace.
+/// names it again rather than leaving the reset of the replace.
 #[test]
 fn a_stored_track_records_the_series_its_elevation_came_from() {
     let _serial = serial_global_state();
@@ -217,7 +216,7 @@ fn a_stored_track_records_the_series_its_elevation_came_from() {
     assert!(store(
         "ridge",
         elevated_track(0.0),
-        ElevationSeries::Corrected
+        ElevationSeries::Recorded
     ));
     assert!(store(
         "valley",
@@ -227,12 +226,12 @@ fn a_stored_track_records_the_series_its_elevation_came_from() {
     assert!(store(
         "flat",
         downloaded_track(0.2),
-        ElevationSeries::Corrected
+        ElevationSeries::Device
     ));
 
     assert_eq!(
         stored_source("ridge"),
-        Some(crate::persistence::ELEVATION_SOURCE_CORRECTED)
+        Some(crate::persistence::ELEVATION_SOURCE_RECORDED)
     );
     assert_eq!(
         stored_source("valley"),
@@ -246,21 +245,21 @@ fn a_stored_track_records_the_series_its_elevation_came_from() {
     assert!(store(
         "ridge",
         elevated_track(0.0),
-        ElevationSeries::Corrected
+        ElevationSeries::Recorded
     ));
     assert_eq!(
         stored_source("ridge"),
-        Some(crate::persistence::ELEVATION_SOURCE_CORRECTED),
+        Some(crate::persistence::ELEVATION_SOURCE_RECORDED),
         "a re-ingest keeps the series"
     );
     assert!(store(
         "valley",
         elevated_track(0.1),
-        ElevationSeries::Corrected
+        ElevationSeries::Recorded
     ));
     assert_eq!(
         stored_source("valley"),
-        Some(crate::persistence::ELEVATION_SOURCE_CORRECTED),
+        Some(crate::persistence::ELEVATION_SOURCE_RECORDED),
         "a re-ingest from the other series records that one"
     );
 }
@@ -280,7 +279,7 @@ fn a_store_without_attach_leaves_the_junction_rows_to_the_index() {
             install,
             id,
             downloaded_track(0.0),
-            ElevationSeries::Corrected,
+            ElevationSeries::Device,
             "Ride".into(),
             &[],
             &[],
@@ -299,7 +298,7 @@ fn a_store_without_attach_leaves_the_junction_rows_to_the_index() {
         install,
         "pushed",
         downloaded_track(0.0),
-        ElevationSeries::Corrected,
+        ElevationSeries::Device,
         "Ride".into(),
         &[],
         &[],
@@ -340,7 +339,7 @@ fn a_track_from_a_closed_install_does_not_enter_the_new_library() {
         install,
         "old-athlete",
         downloaded_track(0.0),
-        ElevationSeries::Corrected,
+        ElevationSeries::Device,
         "Ride".into(),
         &[],
         &[],
@@ -367,7 +366,7 @@ fn a_downloaded_track_is_announced_with_the_lock_released() {
         crate::persistence::engine_install(),
         "a1",
         downloaded_track(0.0),
-        ElevationSeries::Corrected,
+        ElevationSeries::Device,
         "Ride".into(),
         &[],
         &[],
@@ -445,7 +444,7 @@ fn a_widened_track_stores_its_time_series_with_the_points() {
         crate::persistence::engine_install(),
         "a1",
         downloaded_track(0.0),
-        ElevationSeries::Corrected,
+        ElevationSeries::Device,
         "Ride".into(),
         &[],
         &times,
@@ -475,7 +474,7 @@ fn a_narrow_track_still_owes_its_time_series() {
         crate::persistence::engine_install(),
         "a1",
         downloaded_track(0.0),
-        ElevationSeries::Corrected,
+        ElevationSeries::Device,
         "Ride".into(),
         &[],
         &[],
@@ -507,7 +506,7 @@ fn a_stream_that_is_not_the_track_length_is_owed_again() {
         crate::persistence::engine_install(),
         "a1",
         track,
-        ElevationSeries::Corrected,
+        ElevationSeries::Device,
         "Ride".into(),
         &[],
         &long,
@@ -542,7 +541,7 @@ fn a_re_ingested_track_is_announced_again() {
             install,
             "a1",
             downloaded_track(0.0),
-            ElevationSeries::Corrected,
+            ElevationSeries::Device,
             "Ride".into(),
             &[],
             &[],
@@ -557,7 +556,7 @@ fn a_re_ingested_track_is_announced_again() {
             install,
             "a1",
             downloaded_track(0.5),
-            ElevationSeries::Corrected,
+            ElevationSeries::Device,
             "Ride".into(),
             &[],
             &[],

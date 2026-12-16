@@ -18,6 +18,7 @@ const DIR = 'file:///docs/veloq-ride-packs/';
 const mockFiles = new Map<string, string>();
 const mockSettings = new Map<string, string>();
 const mockMarkPackCarried = jest.fn();
+const mockNoticeOwed = jest.fn((_outside: number, _connecting?: unknown): string[] => []);
 
 jest.mock('expo-file-system/legacy', () => ({
   ...jest.requireActual('expo-file-system/legacy'),
@@ -54,6 +55,8 @@ jest.mock('veloqrs', () =>
       getSetting: (key: string) => mockSettings.get(key) ?? null,
       setSetting: (key: string, value: string) => mockSettings.set(key, value),
       deleteSetting: (key: string) => mockSettings.delete(key),
+      healthBackupNoticeOwed: (outside: number, connecting?: unknown) =>
+        mockNoticeOwed(outside, connecting),
     },
   })
 );
@@ -80,6 +83,8 @@ beforeEach(() => {
   mockFiles.clear();
   mockSettings.clear();
   mockMarkPackCarried.mockClear();
+  mockNoticeOwed.mockReset();
+  mockNoticeOwed.mockReturnValue([]);
   mockFiles.set(`${DIR}${PACK}`, 'pack-bytes-0123456789');
   mockFiles.set(`${DIR}${MANIFEST}`, 'manifest-bytes');
 });
@@ -121,5 +126,43 @@ describe('carrying staged packs', () => {
 
     expect(mockMarkPackCarried).not.toHaveBeenCalled();
     expect(mockFiles.has(`${DIR}${PACK}`)).toBe(true);
+  });
+
+  it('sends no object to an outside carrier while the health notice is owed, and owes it all', async () => {
+    mockNoticeOwed.mockReturnValue(['health_connect']);
+    const put = jest.fn();
+    const outside = { ...carrier('outside', { fraction: 1 }), putObject: put } as BackupBackend;
+    await carryStagedPacks(stage, {} as never, [outside], ['absent'], () => true);
+
+    expect(mockNoticeOwed).toHaveBeenCalledWith(2, undefined);
+    expect(put).not.toHaveBeenCalled();
+    expect(mockMarkPackCarried).not.toHaveBeenCalled();
+    const owed = JSON.parse(mockSettings.get('__backup_owed_objects') ?? '{}');
+    expect(owed.outside).toEqual({ packs: [PACK], manifest: MANIFEST });
+    expect(owed.absent).toEqual({ packs: [PACK], manifest: MANIFEST });
+    expect(mockFiles.has(`${DIR}${PACK}`)).toBe(true);
+  });
+
+  it('carries what was held back once the notice is accepted', async () => {
+    mockNoticeOwed.mockReturnValue(['health_connect']);
+    const outside = carrier('outside', { fraction: 1 });
+    await carryStagedPacks(stage, {} as never, [outside], [], () => true);
+
+    mockNoticeOwed.mockReturnValue([]);
+    await carryOwedObjects([outside], () => true);
+
+    expect(mockMarkPackCarried).toHaveBeenCalledWith(PACK, ['outside'], []);
+    expect(mockSettings.get('__backup_owed_objects')).toBe('');
+  });
+
+  it('holds objects back when the engine cannot say whether the notice is owed', async () => {
+    mockNoticeOwed.mockImplementation(() => {
+      throw new Error('closed');
+    });
+    const put = jest.fn();
+    const outside = { ...carrier('outside', { fraction: 1 }), putObject: put } as BackupBackend;
+    await carryStagedPacks(stage, {} as never, [outside], [], () => true);
+
+    expect(put).not.toHaveBeenCalled();
   });
 });

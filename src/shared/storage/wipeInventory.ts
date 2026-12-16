@@ -27,7 +27,7 @@ export interface WipeRides {
 /**
  * Every kind of data the athlete would know by name, and its fate at the wipe:
  * synced again at the next sign-in, deleted for good, or left on the phone. The
- * confirm of Sign out and delete data is built from this, so consent is given
+ * confirm of Delete library is built from this, so consent is given
  * on the list the wipe actually carries out.
  *
  * Wellness and detected sections have a fate that depends on the library's
@@ -141,13 +141,20 @@ export function wipeListText(
 }
 
 /**
- * The message of the Sign out and delete data confirm: what it does, then each
+ * The message of the Delete library confirm: what it does, then each
  * fate under its heading with every line of it, for the library's `sources`
  * and the engine's counts of `rides`. Without counts no activity line is shown.
+ * `names` are the connected sources, named as the ones the wipe removes.
  */
-export function wipeConfirmMessage(t: TFunction, sources?: WipeSources, rides?: WipeRides): string {
+export function wipeConfirmMessage(
+  t: TFunction,
+  sources?: WipeSources,
+  rides?: WipeRides,
+  names?: string
+): string {
   return [
     t('alerts.disconnectAndClearMessage'),
+    ...(names ? [t('alerts.disconnectAndClearSources', { names })] : []),
     ...FATES.map((fate) => wipeListText(fate, t, sources, rides)),
   ].join('\n\n');
 }

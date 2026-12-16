@@ -13,7 +13,7 @@ use crate::fit::synthetic::outdoor_ride;
 use crate::net::garmin::ingest::ingest_into;
 use crate::net::garmin::wire::ListedActivity;
 use crate::persistence::activity_held_back;
-use crate::persistence::origin::{ActivityProvenance, garmin_source_key};
+use crate::persistence::origin::garmin_source_key;
 use crate::persistence::screens::pooled::activity_detail_data;
 use serde_json::json;
 use tempfile::TempDir;
@@ -235,7 +235,7 @@ fn a_linked_original_reads_as_filled_from_the_phone_and_an_upstream_ride_as_inte
 
         assert_eq!(
             activity_detail_data(&engine.db, &key, 1).provenance,
-            ActivityProvenance::GarminOnPhone,
+            crate::persistence::SourceKind::Garmin,
             "{at}"
         );
     }
@@ -248,7 +248,7 @@ fn a_linked_original_reads_as_filled_from_the_phone_and_an_upstream_ride_as_inte
     sync_page(&mut engine, &page);
     assert_eq!(
         activity_detail_data(&engine.db, "i900", 1).provenance,
-        ActivityProvenance::Intervals
+        crate::persistence::SourceKind::Intervals
     );
 }
 
@@ -323,7 +323,16 @@ fn file_row_holding_the_original(engine: &mut PersistentEngine, garmin_id: i64) 
     use crate::persistence::origin::file_source_key;
     let fit = outdoor_ride().to_fit();
     let key = file_source_key(&fit);
-    settle(engine, &key, Kept::Nowhere, &fit, prepare_file(&key, &fit)).expect("file stored");
+    settle(
+        engine,
+        &key,
+        Kept::Nowhere {
+            source: crate::persistence::SourceKind::Files,
+        },
+        &fit,
+        prepare_file(&key, &fit),
+    )
+    .expect("file stored");
     ingest_into(engine, false, &listed(garmin_id), &fit).expect("original placed");
     key
 }
@@ -732,12 +741,37 @@ fn file_row_with_its_garmin_original(engine: &mut PersistentEngine, garmin_id: i
     use crate::net::garmin::ingest::{Kept, prepare_file, settle};
     use crate::persistence::origin::file_source_key;
     use crate::persistence::originals::keep_original;
-    use crate::persistence::ride_sources::{GARMIN, record};
+    use crate::persistence::ride_sources::record;
     let fit = outdoor_ride().to_fit();
     let key = file_source_key(&fit);
-    settle(engine, &key, Kept::Nowhere, &fit, prepare_file(&key, &fit)).expect("file stored");
-    keep_original(&engine.db, &key, GARMIN, "fit", &fit, 1).expect("original kept");
-    record(&engine.db, &key, GARMIN, "", &garmin_id.to_string(), 1).expect("holder noted");
+    settle(
+        engine,
+        &key,
+        Kept::Nowhere {
+            source: crate::persistence::SourceKind::Files,
+        },
+        &fit,
+        prepare_file(&key, &fit),
+    )
+    .expect("file stored");
+    keep_original(
+        &engine.db,
+        &key,
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &fit,
+        1,
+    )
+    .expect("original kept");
+    record(
+        &engine.db,
+        &key,
+        crate::persistence::SourceKind::Garmin,
+        "",
+        &garmin_id.to_string(),
+        1,
+    )
+    .expect("holder noted");
     key
 }
 

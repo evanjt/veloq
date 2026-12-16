@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, within } from '@testing-library/react-native';
-import { RangeCoverage } from 'veloqrs';
+import { FfiSourceKind, RangeCoverage } from 'veloqrs';
+import { holdSources } from '../../../__shared__/librarySources';
 import { ZoneDistributionChart } from '@/features/stats/components/ZoneDistributionChart';
 import type { ZoneDistribution } from '@/types';
 import { ZoneTimeCard } from '@/features/activity/components/ZoneTimeCard';
@@ -37,6 +38,8 @@ function allText(view: Awaited<ReturnType<typeof render>>): string[] {
  */
 
 describe('ZoneDistributionChart over a range never downloaded', () => {
+  beforeEach(() => holdSources(FfiSourceKind.Intervals));
+
   it('says the range is not downloaded rather than holding no zone data', async () => {
     const view = await render(
       <ZoneDistributionChart data={undefined} coverage={RangeCoverage.NotFetched} />

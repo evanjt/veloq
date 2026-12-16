@@ -17,15 +17,17 @@ use std::time::Duration;
 /// only names it has accepted.
 pub const DEFAULT_STREAM_TYPES: &str = "time,distance,latlng,velocity_smooth,heartrate,watts,altitude,fixed_altitude,cadence,grade_smooth,temp,w_bal,ga_velocity,raw_watts,fixed_watts,raw_heartrate,fixed_heartrate,bearing,stride_length,strain,flight_time,moving,vertical_speed,dfa_a1,artifacts,yaw,wind_speed,wind_gust,wind_deg,weather_temp,feels_like";
 
-/// Series the bulk track ingest asks for: the coordinates, both altitude
-/// forms so `parse_streams` can prefer the corrected one, and the clock the
-/// section lap times are read off, which would otherwise cost a second
-/// `time,latlng` request per activity.
-pub const TRACK_STREAM_TYPES: &str = "latlng,fixed_altitude,altitude,time";
+/// Series the bulk track ingest asks for: the coordinates, the altitude the
+/// device recorded, and the clock the section lap times are read off, which
+/// would otherwise cost a second `time,latlng` request per activity.
+pub const TRACK_STREAM_TYPES: &str = "latlng,altitude,time";
 
 /// Series the elevation backfill asks for. The coordinates of every row in
 /// its queue are already on the device, so asking for them again costs about
-/// five times the bytes and buys nothing.
+/// five times the bytes and buys nothing. The corrected series is asked for
+/// beside the recorded one because its presence, with no recorded one, is the
+/// answer that the device recorded none; without it that answer would be empty
+/// and cost a second request.
 pub const ELEVATION_STREAM_TYPES: &str = "fixed_altitude,altitude";
 
 /// `GET /athlete/{id}` as the untyped body. `AthleteRecord` models three
@@ -228,12 +230,13 @@ pub async fn fetch_streams(
     Ok(parsed)
 }
 
-/// The altitude series for one activity, in the index space upstream holds,
-/// with `altitude_is_fixed` saying which of the two it is.
+/// The altitude series the device recorded for one activity, in the index
+/// space upstream holds.
 ///
 /// `None` is a response that carried no altitude series at all, which is
-/// upstream saying nothing yet rather than saying there is none. A series that
-/// arrived and cannot be filled comes back as `Some`, and that is final.
+/// upstream saying nothing yet rather than saying there is none. A recorded
+/// series that cannot be filled, or a corrected one with none beside it, comes
+/// back as `Some` with no sample, and that is final.
 pub async fn fetch_altitude(
     t: &Transport,
     activity_id: &str,
@@ -246,8 +249,8 @@ pub async fn fetch_altitude(
     {
         return Ok(None);
     }
-    // `parse_streams` prefers the corrected series over the raw one, which is
-    // the same preference the full track ingest gets.
+    // `parse_streams` owns which of the two is the elevation, here as in the
+    // full track ingest.
     Ok(Some(parse_streams(raw)))
 }
 

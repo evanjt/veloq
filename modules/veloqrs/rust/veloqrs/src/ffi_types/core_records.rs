@@ -76,6 +76,7 @@ pub struct FfiActivityStreams {
     pub velocity_smooth: Vec<u8>,
     #[serde(with = "crate::remote::bytes")]
     pub distance: Vec<u8>,
+    /// Grade in per cent, worked out from `altitude` over distance.
     #[serde(with = "crate::remote::bytes")]
     pub grade_smooth: Vec<u8>,
     #[serde(with = "crate::remote::bytes")]
@@ -83,9 +84,13 @@ pub struct FfiActivityStreams {
     /// W' balance in joules remaining.
     #[serde(with = "crate::remote::bytes")]
     pub wbal: Vec<u8>,
-    /// Grade-adjusted pace in minutes per kilometre.
+    /// Grade-adjusted pace in minutes per kilometre. Empty unless the elevation
+    /// upstream worked it out from is the recorded one.
     #[serde(with = "crate::remote::bytes")]
     pub gap: Vec<u8>,
+    /// An outdoor activity recorded no elevation, so it has no elevation,
+    /// grade or adjusted pace series and the screen says why.
+    pub no_elevation: bool,
 }
 
 /// Lightweight map signature for rendering activity traces on the map.

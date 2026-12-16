@@ -493,10 +493,12 @@ describe('recordingNotification', () => {
           running: true,
           countdown: true,
           chronometerBase: 1_090_000,
-          vibrateAt: 1_090_000,
+          ownChannel: 'Weight Training',
           actions: [],
           session: 7,
         });
+        // The end of the rest is the scheduled alert's, so no pulse is asked of the module.
+        expect(payload).not.toHaveProperty('vibrateAt');
         expect(payload?.body).toBe('Next: Squat · Set 2 of 3 · 8 × 40 kg');
       });
 
@@ -510,7 +512,6 @@ describe('recordingNotification', () => {
           running: true,
           countdown: false,
           chronometerBase: 1_000_000,
-          vibrateAt: null,
         });
       });
 
@@ -525,7 +526,6 @@ describe('recordingNotification', () => {
           body: 'Set 2 of 3 · 8 × 40 kg',
           running: false,
           countdown: false,
-          vibrateAt: null,
         });
       });
 

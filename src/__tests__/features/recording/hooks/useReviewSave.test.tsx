@@ -1,8 +1,9 @@
 import { renderHook, act } from '@testing-library/react-native';
 import * as FileSystem from 'expo-file-system/legacy';
-import { FfiUploadOutcome } from 'veloqrs';
+import { FfiUploadOutcome, recordings } from 'veloqrs';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { sourceFor } from '@/shared/app/source';
 import type { RecordingLibraryEntry } from '@/types';
 import { useReviewSave } from '@/features/recording/hooks/useReviewSave';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
@@ -38,6 +39,21 @@ import {
 import { promptInterruptedRecording } from '@/features/recording/lib/interruptedRecording';
 import { resumeRecordingBackup } from '@/features/recording/lib/restoreRecordingBackup';
 import { sessionReturnRoute } from '@/features/recording/lib/sessionReturnRoute';
+
+/**
+ * The engine decides where a ride goes from the credential and the stored settings. These tests
+ * drive those through the stores, so the stand-in engine reads them the same way.
+ */
+beforeEach(() => {
+  (recordings.recordingDestination as jest.Mock).mockImplementation(() => {
+    const { authMethod, isDemoMode, athleteId } = useAuthStore.getState();
+    const id = sourceFor({ authMethod, isDemoMode, athleteId })?.id;
+    if (id && id !== 'intervals') {
+      return 'sourceCannotUpload';
+    }
+    return useRecordingPreferences.getState().autoUploadEnabled ? null : 'autoUploadOff';
+  });
+});
 
 jest.mock('@/features/recording/lib/recordingOwner', () =>
   require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
@@ -460,6 +476,20 @@ describe('useReviewSave', () => {
 
         expect(mockSaveRecording).not.toHaveBeenCalled();
         expect(mockWriteFit).not.toHaveBeenCalled();
+      });
+
+      vaultIt('names the missing scope when the engine keeps a ride for it', async () => {
+        (recordings.recordingDestination as jest.Mock).mockReturnValue('noUploadScope');
+
+        const { result } = await renderHook(() => useReviewSave(makeArgs()));
+        await act(() => result.current.handleSave());
+
+        expect(mockSaveRecording).toHaveBeenCalledWith(
+          expect.objectContaining({ uploadStatus: 'localOnly' })
+        );
+        expect(showNotice).toHaveBeenCalledWith(
+          expect.objectContaining({ message: 'recording.savedLocallyNoScope' })
+        );
       });
 
       it('asks the first save where recordings go, and Keep stores that answer', async () => {

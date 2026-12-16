@@ -78,6 +78,8 @@ function fakeApi(overrides: Partial<HealthConnectApi> = {}) {
       { accessType: 'read', recordType: 'ExerciseSession' },
     ]),
     requestPermission: jest.fn(async (wanted) => wanted),
+    requestExerciseRoute: jest.fn(async () => sessionRecord().exerciseRoute.route),
+    readRecord: jest.fn(async () => sessionRecord()),
     readRecords: jest.fn(async (type: string) => ({ records: series[type] ?? [] })),
     getChanges: jest.fn(async () => ({
       upsertionChanges: [],
@@ -234,6 +236,47 @@ describe('readSessions', () => {
   });
 });
 
+describe('a route the athlete has not shared', () => {
+  const unshared = () => sessionRecord({ exerciseRoute: { type: 'CONSENT_REQUIRED', route: [] } });
+
+  it('is marked withheld, only when routes are read', async () => {
+    const { api, series } = fakeApi();
+    series.ExerciseSession = [unshared()];
+    const platform = createHealthConnectPlatform(api);
+    const [s] = (await platform.readSessions({ includeRoute: true })).sessions;
+    expect(s?.routeWithheld).toBe(true);
+    const [bare] = (await platform.readSessions({ includeRoute: false })).sessions;
+    expect(bare?.routeWithheld).toBeUndefined();
+  });
+
+  it('is asked for by session id and mapped like a route that came with the record', async () => {
+    const { api } = fakeApi();
+    const route = await createHealthConnectPlatform(api).requestRoute('hc-1');
+    expect(api.requestExerciseRoute).toHaveBeenCalledWith('hc-1');
+    expect(route).toEqual([
+      { timeMs: START_MS, lat: 46.5, lon: 7.25, altitude: 500 },
+      { timeMs: START_MS + 5_000, lat: 46.6, lon: 7.26 },
+    ]);
+  });
+
+  it('answers null when the athlete declines', async () => {
+    const { api } = fakeApi({
+      requestExerciseRoute: jest.fn(async () => {
+        throw new Error('Exercise route access denied');
+      }),
+    });
+    expect(await createHealthConnectPlatform(api).requestRoute('hc-1')).toBeNull();
+  });
+
+  it('reads one session again by id', async () => {
+    const { api } = fakeApi();
+    const s = await createHealthConnectPlatform(api).readSession('hc-1');
+    expect(api.readRecord).toHaveBeenCalledWith('ExerciseSession', 'hc-1');
+    expect(s?.route).toHaveLength(2);
+    expect(s?.heartRate).toHaveLength(1);
+  });
+});
+
 describe('readChanges', () => {
   it('hands upserted sessions and deleted ids on with the next token', async () => {
     const { api } = fakeApi({
@@ -313,5 +356,13 @@ describe('changesToken and permissions', () => {
     );
     (api.requestPermission as jest.Mock).mockResolvedValueOnce([]);
     expect(await requestHealthConnectPermissions(api)).toBe(false);
+  });
+
+  it('asks for the history read, without which only the last 30 days are read', async () => {
+    const { api } = fakeApi();
+    await requestHealthConnectPermissions(api);
+    expect(api.requestPermission).toHaveBeenCalledWith(
+      expect.arrayContaining([{ accessType: 'read', recordType: 'ReadHealthDataHistory' }])
+    );
   });
 });

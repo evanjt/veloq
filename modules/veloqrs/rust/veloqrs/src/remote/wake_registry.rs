@@ -132,8 +132,16 @@ pub fn kick() {
                     }
                     *owed = false;
                 }
-                if let Err(error) = reconcile_with(&relay, now()) {
-                    log::warn!("veloqrs: [link wakes] reconcile failed: {error}");
+                // A background reconcile that panics is retried on the next kick
+                // and never takes the process down.
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    reconcile_with(&relay, now())
+                })) {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => {
+                        log::warn!("veloqrs: [link wakes] reconcile failed: {error}");
+                    }
+                    Err(_) => log::warn!("veloqrs: [link wakes] reconcile panicked"),
                 }
             }
         });
@@ -252,6 +260,7 @@ fn hex(bytes: &[u8]) -> String {
 /// The relay over HTTPS.
 struct HttpRelay {
     client: Option<reqwest::Client>,
+    base: String,
 }
 
 impl HttpRelay {
@@ -263,17 +272,25 @@ impl HttpRelay {
                 .build()
                 .ok()
         });
-        Self { client }
+        Self {
+            client,
+            base: RELAY_WAKE_URL.to_owned(),
+        }
     }
 
     fn send(&self, method: reqwest::Method, id: &str, body: serde_json::Value) -> Answer {
         let Some(client) = &self.client else {
             return Answer::Failed;
         };
-        let request = client
-            .request(method, format!("{RELAY_WAKE_URL}{id}"))
-            .json(&body)
-            .send();
+        // The request arms its timeout when it is created, so it is created
+        // inside the runtime's own block and never on this plain thread.
+        let request = async {
+            client
+                .request(method, format!("{}{id}", self.base))
+                .json(&body)
+                .send()
+                .await
+        };
         match crate::runtime::block_on(request) {
             Ok(response) if response.status().is_success() => Answer::Done,
             Ok(response) if response.status() == reqwest::StatusCode::NOT_FOUND => Answer::Absent,

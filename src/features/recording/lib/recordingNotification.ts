@@ -68,8 +68,11 @@ export interface RecordingNotificationPayload {
    * Absent on a ride, which counts up.
    */
   countdown?: boolean;
-  /** Epoch ms the phone vibrates once at, or null. Absent on a ride. */
-  vibrateAt?: number | null;
+  /**
+   * The name of the channel this posts on when no foreground service holds a notification to
+   * replace. Absent on a ride, which waits for its service's.
+   */
+  ownChannel?: string;
   actions: { id: RecordingNotificationAction; label: string }[];
   /** The followed route's off-route line, or null when the ride has none. */
   guidance: string | null;
@@ -298,7 +301,7 @@ export function buildStrengthNotificationPayload(
     elapsedText: '',
     running: resting,
     countdown: endsAtMs != null,
-    vibrateAt: endsAtMs,
+    ownChannel: translate('activityTypes.WeightTraining', 'Weight Training'),
     actions: [],
     guidance: null,
     vibrate: false,

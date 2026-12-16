@@ -25,7 +25,8 @@ private const val MAX_RETRIES = 6
 private const val VIBRATION_MS = 400L
 
 /**
- * Re-posts the ride's foreground-service notification with the ride on it.
+ * Re-posts the ride's foreground-service notification with the ride on it, and posts a
+ * standalone one for a workout that runs with no service.
  *
  * A GPS ride's service is expo-location's and nothing here owns it. Android
  * identifies a notification by its id and channel, so posting the same pair
@@ -84,7 +85,6 @@ class VeloqRecordingNotificationModule : Module() {
         armInterruptedRide(payload)
         post(payload, 0)
         if (payload.optBoolean("vibrate")) vibrateOnce()
-        scheduleRestEndVibration(payload)
       }
     }
 
@@ -95,7 +95,6 @@ class VeloqRecordingNotificationModule : Module() {
       LiveRide.reported = false
       onWorker {
         cancelRetry()
-        cancelRestEndVibration()
         cancelNotification()
         InterruptedRideNotifier.of(context).disarmed()
       }
@@ -166,6 +165,7 @@ class VeloqRecordingNotificationModule : Module() {
 
   private fun cancelNotification() {
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
+    manager.cancel(STRENGTH_NOTIFICATION_ID)
     val target = serviceNotification() ?: return
     manager.cancel(target.id)
   }
@@ -212,28 +212,11 @@ class VeloqRecordingNotificationModule : Module() {
     )
   }
 
-  // The one pulse at the end of a rest. The worker is a scheduled executor and the process is held
-  // by the session's foreground service, so it fires with the screen off. Each update replaces the
-  // earlier one, so a skipped or lengthened rest leaves no stale pulse behind.
-  private var pendingRestEnd: java.util.concurrent.ScheduledFuture<*>? = null
-
-  private fun cancelRestEndVibration() {
-    pendingRestEnd?.cancel(false)
-    pendingRestEnd = null
-  }
-
-  private fun scheduleRestEndVibration(payload: JSONObject) {
-    cancelRestEndVibration()
-    if (payload.isNull("vibrateAt")) return
-    val delay = payload.optLong("vibrateAt") - System.currentTimeMillis()
-    if (delay <= 0) return
-    pendingRestEnd = worker.schedule({ vibrateOnce() }, delay, TimeUnit.MILLISECONDS)
-  }
-
   private fun post(payload: JSONObject, attempt: Int) {
     cancelRetry()
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
-    val target = serviceNotification()
+    val service = serviceNotification()?.let { PostTarget(it.id, it.notification.channelId) }
+    val target = postTarget(service, ownChannel(payload))
     if (target == null) {
       if (attempt >= MAX_RETRIES) return
       pendingRetry = worker.schedule(
@@ -243,7 +226,24 @@ class VeloqRecordingNotificationModule : Module() {
       )
       return
     }
-    manager.notify(target.id, build(payload, target.notification.channelId))
+    manager.notify(target.id, build(payload, target.channelId))
+  }
+
+  /**
+   * The channel a payload posts on when no service holds one, made or renamed here, or null for
+   * a payload that waits for its service's notification.
+   */
+  private fun ownChannel(payload: JSONObject): String? {
+    val spec = RecordingChannel.workoutSpec(context.packageName, payload.optString("ownChannel"))
+      ?: return null
+    val manager = context.getSystemService(NotificationManager::class.java) ?: return null
+    manager.createNotificationChannel(
+      NotificationChannel(spec.id, spec.name, spec.importance).apply {
+        setSound(null, null)
+        enableVibration(false)
+      }
+    )
+    return spec.id
   }
 
   private fun build(payload: JSONObject, channelId: String): android.app.Notification {
@@ -256,7 +256,9 @@ class VeloqRecordingNotificationModule : Module() {
       .setVisibility(RecordingChannel.LOCK_SCREEN_VISIBILITY)
       .setOngoing(true)
       .setOnlyAlertOnce(true)
-      .setSilent(true)
+      // A silent builder groups the notification with the silent ones; the workout's channel
+      // already makes no sound.
+      .setSilent(!payload.has("ownChannel"))
       .setColorized(true)
       .setColor(accent)
 

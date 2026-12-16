@@ -77,6 +77,7 @@ pub fn methods_json() -> String {
                 "params": method.params,
                 "result": method.result,
                 "write": method.is_write(),
+                "scope": method.scope.word(),
                 "reads": method.read.map_or_else(Vec::new, |read| {
                     read.reads.iter().map(|domain| domain.name()).collect()
                 }),
@@ -404,6 +405,32 @@ pub(super) fn export_activity_fit(conn: &Connection, ask: Value) -> Result<Value
         ActivityFit::TrimmedAway => ("trimmedAway", None),
     };
     to_result(&FfiLinkActivityFit {
+        outcome: outcome.to_string(),
+        file,
+    })
+}
+
+/// One activity's strength session as the JSON file the phone's share writes.
+pub(super) fn export_strength_json(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkActivityAsk = params(ask)?;
+    strength_file(crate::persistence::export::strength::strength_session_json(
+        conn, &ask.id,
+    )?)
+}
+
+/// One activity's strength session as the CSV file the phone's share writes.
+pub(super) fn export_strength_csv(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkActivityAsk = params(ask)?;
+    strength_file(crate::persistence::export::strength::strength_session_csv(
+        conn, &ask.id,
+    )?)
+}
+
+fn strength_file(
+    file: Option<crate::persistence::export::strength::StrengthFile>,
+) -> Result<Value, String> {
+    let outcome = if file.is_some() { "ready" } else { "noSets" };
+    to_result(&FfiLinkStrengthFile {
         outcome: outcome.to_string(),
         file,
     })
@@ -1152,7 +1179,7 @@ pub(super) fn activity_preview(conn: &Connection, ask: Value) -> Result<Value, S
         MIN_ROUTE_ACTIVITIES,
     );
     let points =
-        crate::persistence::activities::pooled::gps_track(conn, &ask.id).unwrap_or_default();
+        crate::persistence::activities::pooled::recorded_track(conn, &ask.id).unwrap_or_default();
     let track: Vec<crate::GpsPoint> = thinned_indices(points.len(), PREVIEW_TRACK_POINTS)
         .into_iter()
         .map(|i| points[i])
@@ -1967,14 +1994,16 @@ pub(super) fn strength_live(conn: &Connection, _ask: Value) -> Result<Value, Str
             session
                 .exercises
                 .iter()
-                .map(|exercise| crate::objects::strength_live::done_volume(exercise, unit))
+                .map(|exercise| exercise.volume)
                 .collect()
         })
         .unwrap_or_default();
+    let setup = crate::persistence::strength_equipment::read(conn).map_err(|e| e.to_string())?;
     to_result(&FfiLinkLiveAnswer {
         session,
-        focus: live
-            .map(|session| crate::objects::strength_live::focus_to_ffi(session.focus_state(unit))),
+        focus: live.map(|session| {
+            crate::objects::strength_live::focus_to_ffi(session.focus_state(unit, &setup))
+        }),
         weight_symbol: unit.symbol().to_string(),
         exercise_volumes,
     })
@@ -2316,7 +2345,7 @@ pub(super) fn settings_preferences(conn: &Connection, _ask: Value) -> Result<Val
 }
 
 pub(super) fn settings_profile(conn: &Connection, _ask: Value) -> Result<Value, String> {
-    to_result(&crate::persistence::profile::athlete_profile(conn))
+    to_result(&crate::persistence::profile::athlete_profile_or_units(conn))
 }
 
 pub(super) fn settings_thresholds(conn: &Connection, _ask: Value) -> Result<Value, String> {

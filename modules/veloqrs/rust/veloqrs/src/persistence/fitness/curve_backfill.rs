@@ -29,7 +29,7 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 pub(crate) fn owed_ids(conn: &Connection) -> SqlResult<Vec<String>> {
     let server = !holds_no_server_figures(conn)?;
     let mut stmt = conn.prepare(
-        "SELECT a.id, COALESCE(am.sport_type, a.sport_type),
+        "SELECT a.id, COALESCE(am.sport_type, t.sport_type),
                 EXISTS (SELECT 1 FROM activity_streams s
                          WHERE s.activity_id = a.id AND s.kind = 'watts'),
                 EXISTS (SELECT 1 FROM activity_streams s
@@ -37,8 +37,10 @@ pub(crate) fn owed_ids(conn: &Connection) -> SqlResult<Vec<String>> {
                            AND s.kind IN ('distance', 'velocity_smooth')),
                 EXISTS (SELECT 1 FROM activity_streams s
                          WHERE s.activity_id = a.id AND s.kind = 'heartrate')
-           FROM activities a LEFT JOIN activity_metrics am ON am.activity_id = a.id
-          ORDER BY a.start_date DESC",
+           FROM (SELECT id FROM activities UNION SELECT activity_id FROM activity_bodies) a
+           LEFT JOIN activities t ON t.id = a.id
+           LEFT JOIN activity_metrics am ON am.activity_id = a.id
+          ORDER BY COALESCE(t.start_date, am.date) DESC",
     )?;
     let rows = stmt
         .query_map([], |row| {

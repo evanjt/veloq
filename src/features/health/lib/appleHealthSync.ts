@@ -11,14 +11,16 @@
  * leaves the anchor where the last good page put it, so the next read starts
  * at the failure. A session the engine already holds is a repeat it absorbs.
  */
+import { FfiSourceKind } from 'veloqrs';
+
 import type { AppleNativePage } from '@/shared/native/appleHealthTypes';
 
 import type { HealthEngine } from './healthConnectSync';
 
 export type { AppleNativePage };
 
-/** The source name the engine files these workouts under. */
-export const APPLE_HEALTH_SOURCE = 'apple-health';
+/** The source the engine files these workouts under. */
+export const APPLE_HEALTH_SOURCE = FfiSourceKind.AppleHealth;
 
 /** Workouts a page holds at most, so one page's join stays small. */
 export const APPLE_HEALTH_PAGE_SIZE = 25;
@@ -29,7 +31,7 @@ export interface AppleNativePlatform {
 
 export interface AppleAnchorStore {
   load(): Promise<string | null>;
-  save(anchor: string): Promise<void>;
+  save(anchor: string): Promise<unknown>;
 }
 
 /**

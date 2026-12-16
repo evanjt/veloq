@@ -174,6 +174,9 @@ fn rides_waiting_on_elevation_read_as_held_with_the_tracks_owed_while_the_cut_is
     engine
         .add_activity("ride-c".into(), track(14), "Ride".into())
         .expect("add ride");
+    crate::fixture_support::hold_synced_rows_for_intervals(
+        &rusqlite::Connection::open(dir.path().join("routes.db")).expect("open directly"),
+    );
 
     engine
         .set_setting("__detector_cutover", "unified-1-inflight")

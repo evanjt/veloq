@@ -1889,8 +1889,16 @@ impl PersistentEngine {
                         .cloned()
                         .collect();
                     taken_in.sort();
-                    self.attach_new_rides_to_user_sections(&taken_in);
-                    self.attach_new_rides_to_removed_sections(&taken_in);
+                    let joined_user = self.attach_new_rides_to_user_sections(&taken_in);
+                    let joined_removed = self.attach_new_rides_to_removed_sections(&taken_in);
+                    // The attach rewrites the rows of every ride it joins, and a
+                    // rewritten row carries no coverage until it is measured. A
+                    // visit count reads coverage, and the indicator pass that
+                    // follows this apply reads visit counts, so the rows are
+                    // measured here, as the attach tier does.
+                    if joined_user > 0 || joined_removed > 0 {
+                        self.backfill_section_coverage();
+                    }
                     self.section_evidence_cache = Arc::new(u.cache);
                     self.cache_folded_ids = Arc::new(u.folded_ids);
                     self.evidence_cache_restored = true;

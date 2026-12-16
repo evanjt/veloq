@@ -14,7 +14,7 @@ use crate::{FfiAttemptHistogram, FfiAttemptHistograms, FfiSectionChartPoint};
 const MAX_BINS: usize = 20;
 
 /// Fewest counted attempts a direction needs for a distribution.
-const MIN_ATTEMPTS: usize = 3;
+pub(crate) const MIN_ATTEMPTS: usize = 3;
 
 /// Readable bin widths in seconds, ascending: 1, 2, 3, 4, 5, 10, 15, 20, 30,
 /// 45, 60, 90, 120, 180, 240, 300, 600, 900, 1800 and 3600.

@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Pressable } from 'react-native';
-import { FfiStartOutcome } from 'veloqrs';
 import { useSyncRefreshNotice } from '@/shared/native/useSyncRefreshNotice';
 import { requestSyncRefresh } from '@/shared/native/syncRefresh';
 import { NoticeHost } from '@/shared/ui/Notice';
@@ -54,36 +53,30 @@ describe('pull to refresh notice', () => {
     jest.restoreAllMocks();
   });
 
-  it.each([
-    [FfiStartOutcome.Busy, 'refresh.busy'],
-    [FfiStartOutcome.Held, 'refresh.busy'],
-    [FfiStartOutcome.NotReady, 'refresh.notReady'],
-    [FfiStartOutcome.Offline, 'refresh.offline'],
-    [FfiStartOutcome.NotConfigured, 'refresh.notConfigured'],
-    [FfiStartOutcome.Failed, 'refresh.failed'],
-  ])('shows and announces the refusal %s, then clears it', async (outcome, key) => {
-    request.mockReturnValue(outcome);
+  it('shows and announces a source that needs signing in to, then clears it', async () => {
+    request.mockReturnValue(true);
     await render(<PulledScreen />);
 
     await pull();
 
-    expect(screen.getByText(key)).toBeTruthy();
-    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(key);
+    expect(screen.getByText('refresh.notConfigured')).toBeTruthy();
+    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(
+      'refresh.notConfigured'
+    );
+    expect(request).toHaveBeenCalledWith({ askForRoutes: true });
     await runOut();
-    expect(screen.queryByText(key)).toBeNull();
+    expect(screen.queryByText('refresh.notConfigured')).toBeNull();
   });
 
   it('clears an earlier refusal when the next pull starts', async () => {
-    request
-      .mockReturnValueOnce(FfiStartOutcome.Offline)
-      .mockReturnValueOnce(FfiStartOutcome.Started);
+    request.mockReturnValueOnce(true).mockReturnValueOnce(false);
     await render(<PulledScreen />);
 
     await pull();
-    expect(screen.getByText('refresh.offline')).toBeTruthy();
+    expect(screen.getByText('refresh.notConfigured')).toBeTruthy();
     await pull();
     await act(() => jest.advanceTimersByTime(300));
-    expect(screen.queryByText('refresh.offline')).toBeNull();
+    expect(screen.queryByText('refresh.notConfigured')).toBeNull();
   });
 });
 
@@ -97,25 +90,22 @@ describe('pull to refresh snackbar', () => {
 
   afterEach(() => jest.useRealTimers());
 
-  it.each([
-    [FfiStartOutcome.Busy, 'refresh.busy'],
-    [FfiStartOutcome.Offline, 'refresh.offline'],
-  ])('shows the refusal %s in the snackbar for three seconds', async (outcome, key) => {
-    request.mockReturnValue(outcome);
+  it('shows the refusal in the snackbar for three seconds', async () => {
+    request.mockReturnValue(true);
     await renderScreen();
 
     await pull();
     await advance(2900);
-    expect(screen.getByTestId('notice-snackbar')).toHaveTextContent(key);
+    expect(screen.getByTestId('notice-snackbar')).toHaveTextContent('refresh.notConfigured');
 
     await advance(100);
     await finishHiding();
     expect(screen.queryByTestId('notice-snackbar')).toBeNull();
-    expect(screen.queryByText(key)).toBeNull();
+    expect(screen.queryByText('refresh.notConfigured')).toBeNull();
   });
 
   it('restarts its time on a second pull rather than stacking', async () => {
-    request.mockReturnValue(FfiStartOutcome.Busy);
+    request.mockReturnValue(true);
     await renderScreen();
 
     await pull();
@@ -123,15 +113,15 @@ describe('pull to refresh snackbar', () => {
     await pull();
     await advance(2000);
     expect(screen.getAllByTestId('notice-snackbar')).toHaveLength(1);
-    expect(screen.getAllByText('refresh.busy')).toHaveLength(1);
+    expect(screen.getAllByText('refresh.notConfigured')).toHaveLength(1);
 
     await advance(1000);
     await finishHiding();
     expect(screen.queryByTestId('notice-snackbar')).toBeNull();
   });
 
-  it('shows nothing when the pull starts a sync', async () => {
-    request.mockReturnValue(FfiStartOutcome.Started);
+  it('shows nothing when no source needs signing in to', async () => {
+    request.mockReturnValue(false);
     await renderScreen();
 
     await pull();

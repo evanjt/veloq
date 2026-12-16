@@ -71,16 +71,21 @@ fn zip_of(rides: &[(&str, Vec<u8>)]) -> Vec<u8> {
     out.into_inner()
 }
 
-/// The athlete accepts the next pairing prompt, granting `scope`.
-fn athlete_accepts(scope: &'static [&'static str]) -> std::thread::JoinHandle<()> {
+/// The athlete accepts the next pairing prompt, granting `scope`, and the
+/// prompt is answered back.
+fn athlete_accepts(scope: &'static [&'static str]) -> std::thread::JoinHandle<PairingAsk> {
     std::thread::spawn(move || {
         let deadline = Instant::now() + WAIT;
-        while pairing_ask().is_none() {
+        let ask = loop {
+            if let Some(ask) = pairing_ask() {
+                break ask;
+            }
             assert!(Instant::now() < deadline, "the phone never asked");
             std::thread::sleep(Duration::from_millis(10));
-        }
+        };
         let granted: Vec<String> = scope.iter().map(|word| (*word).to_owned()).collect();
         assert_eq!(confirm_pairing_granting(true, &granted), Ok(true));
+        ask
     })
 }
 
@@ -250,6 +255,15 @@ fn quick() -> Options {
 /// An engine with the link on, a client paired for import, and the phone in
 /// front.
 fn paired_client(dir: &std::path::Path) -> Reconnecting {
+    paired_client_holding(dir, &["import"], &["read", "import"])
+}
+
+/// [`paired_client`] with the rights the client asks and the athlete grants.
+fn paired_client_holding(
+    dir: &std::path::Path,
+    granted: &'static [&'static str],
+    asked: &[&str],
+) -> Reconnecting {
     let path = dir.join("transfer.db");
     assert!(
         crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
@@ -269,12 +283,11 @@ fn paired_client(dir: &std::path::Path) -> Reconnecting {
         direct_wait: Duration::from_secs(3),
         endpoints: veloq_link::endpoints::Endpoints::default(),
     };
-    let athlete = athlete_accepts(&["import"]);
-    let (saved, _first, _) =
-        pair_asking(&mut ToEngine, &settings, now(), &["read", "import"], |qr| {
-            begin_pairing(qr).expect("the invitation opens a pairing");
-        })
-        .expect("the client pairs");
+    let athlete = athlete_accepts(granted);
+    let (saved, _first, _) = pair_asking(&mut ToEngine, &settings, now(), asked, |qr| {
+        begin_pairing(qr).expect("the invitation opens a pairing");
+    })
+    .expect("the client pairs");
     athlete.join().unwrap();
     Reconnecting { saved, settings }
 }
@@ -517,7 +530,7 @@ fn a_client_pairs_by_a_typed_code_and_reads() {
     let athlete = athlete_accepts(&[]);
     let mut shown = String::new();
     let (saved, mut connection, hello) =
-        veloq_link_example::flow::pair_by_code(&mut ToEngine, &settings, |code| {
+        veloq_link_example::flow::pair_by_code(&mut ToEngine, &settings, &["read"], |code| {
             shown = code.to_owned();
             begin_pairing(code).expect("the typed code opens a pairing");
         })
@@ -532,6 +545,50 @@ fn a_client_pairs_by_a_typed_code_and_reads() {
         .ask("feed.page", &json!({ "limit": 1 }), WAIT)
         .expect("the linked client reads");
     assert!(page["cards"].is_array(), "{page}");
+    disconnect(None, DisconnectReason::Disconnected);
+}
+
+#[test]
+fn a_client_pairing_by_code_holds_the_import_right_it_asked() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("code.db");
+    assert!(
+        crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+            path.to_str().unwrap().to_string()
+        )
+    );
+    set_in_front(true);
+    let settings = Settings {
+        bind: IpAddr::from([127, 0, 0, 1]),
+        stun: None,
+        wait: WAIT,
+        name: "Code test".into(),
+        version: "test".into(),
+        phone_address: None,
+        discover_wait: Duration::ZERO,
+        direct_only: false,
+        direct_wait: Duration::from_secs(3),
+        endpoints: veloq_link::endpoints::Endpoints::default(),
+    };
+    let athlete = athlete_accepts(&["import"]);
+    let (_saved, mut connection, _) = veloq_link_example::flow::pair_by_code(
+        &mut ToEngine,
+        &settings,
+        &["read", "import"],
+        |code| {
+            begin_pairing(code).expect("the typed code opens a pairing");
+        },
+    )
+    .expect("the client pairs by code");
+    let ask = athlete.join().unwrap();
+
+    assert_eq!(ask.scope, ["read", "import"]);
+    let archive = two_rides();
+    let file = dir.path().join("rides.zip");
+    std::fs::write(&file, &archive).unwrap();
+    transfer::import_file(&mut connection, &file, WAIT, |_, _| {})
+        .expect("the granted right sends rides");
     disconnect(None, DisconnectReason::Disconnected);
 }
 
@@ -702,4 +759,93 @@ fn the_export_command_writes_one_fit_file_a_ride() {
         .collect();
     assert!(left.is_empty(), "{left:?}");
     disconnect(None, DisconnectReason::Disconnected);
+}
+
+/// A connector for a command that must end before anything reaches the phone.
+struct NeverConnects;
+
+impl Connector for NeverConnects {
+    fn connect(&mut self) -> Result<Connection, Error> {
+        panic!("the command reached for the phone");
+    }
+}
+
+/// Scenario: a write handed to `veloq get`, which is for reads.
+/// Expected behaviour: it is refused naming `veloq call`, before the command
+/// connects.
+#[test]
+fn the_get_command_refuses_a_write_before_anything_is_sent() {
+    let refused = veloq_cli::commands::get(
+        &mut Driver::new(NeverConnects, quick()),
+        "section.rename",
+        &json!({ "id": "s_a", "name": "Col" }),
+        &mut watching(),
+    )
+    .expect_err("get refuses a write");
+    assert!(refused.contains("veloq call section.rename"), "{refused}");
+}
+
+/// Add one section named `Climb 1` to the phone's library.
+fn stock_section() {
+    crate::error::with_engine(|engine| {
+        engine
+            .db
+            .execute(
+                "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                    distance_meters, is_user_defined, version, created_at,
+                    bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng)
+                 VALUES ('s_a', 'auto', 'Climb 1', 'Ride', '[[46.2,7.3],[46.21,7.3]]', 400.0,
+                    0, 1, '2026-01-01T00:00:00Z', 46.2, 46.21, 7.3, 7.31)",
+                [],
+            )
+            .expect("insert the section");
+    })
+    .expect("the engine");
+}
+
+fn section_name() -> Option<String> {
+    crate::error::with_engine(|engine| {
+        crate::persistence::sections::naming::pooled::all_section_names(&engine.db).remove("s_a")
+    })
+    .expect("the engine")
+}
+
+/// Run `veloq call section.rename` as a client granted `granted`.
+fn renamed_by_call(
+    granted: &'static [&'static str],
+    asked: &[&str],
+) -> (Result<veloq_cli::commands::Answer, String>, Option<String>) {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut driver = command_driver(paired_client_holding(dir.path(), granted, asked));
+    stock_section();
+    let answer = veloq_cli::commands::call(
+        &mut driver,
+        "section.rename",
+        &json!({ "id": "s_a", "name": "Col" }),
+        &mut watching(),
+    );
+    let name = section_name();
+    disconnect(None, DisconnectReason::Disconnected);
+    (answer, name)
+}
+
+#[test]
+fn the_call_command_writes_when_the_right_is_held() {
+    let (answer, name) = renamed_by_call(&["edit"], &["read", "edit"]);
+    assert_eq!(
+        answer,
+        Ok(veloq_cli::commands::Answer::Json(json!({ "ok": true })))
+    );
+    assert_eq!(name.as_deref(), Some("Col"));
+}
+
+#[test]
+fn the_call_command_names_the_missing_right_and_where_to_grant_it() {
+    let (answer, name) = renamed_by_call(&["import"], &["read", "import"]);
+    let refused = answer.expect_err("edit is not held");
+    assert!(refused.contains("no edit scope"), "{refused}");
+    assert!(refused.contains("Linked devices"), "{refused}");
+    assert!(refused.contains("Allow changes"), "{refused}");
+    assert_eq!(name.as_deref(), Some("Climb 1"));
 }

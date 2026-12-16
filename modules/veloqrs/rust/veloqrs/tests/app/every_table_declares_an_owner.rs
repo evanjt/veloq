@@ -122,6 +122,7 @@ fn every_class_is_used_and_the_record_set_is_named() {
     assert_eq!(
         record,
         vec![
+            "manual_entries",
             "heatmap_hidden_activities",
             "activity_edits",
             "activity_labels",
@@ -144,6 +145,9 @@ fn every_class_is_used_and_the_record_set_is_named() {
             "strength_session_groups",
             "strength_session_rests",
             "strength_session_heart_rate",
+            "strength_equipment_bars",
+            "strength_equipment_plates",
+            "strength_equipment_fixed",
         ],
         "the record set changed, which changes what a backup has to carry"
     );

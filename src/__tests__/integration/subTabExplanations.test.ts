@@ -91,43 +91,39 @@ describe('subTabExplanations', () => {
       const byKey = new Map(explanation.rows.map((row) => [row.key, row]));
       expect(byKey.has('order')).toBe(false);
       expect(explanation.rows.map((row) => row.text)).not.toContain('insights.aboutRanking');
-      expect(byKey.get('sources')).toEqual({
-        key: 'sources',
-        label: 'insights.explanation.sourcesLabel',
-        text: 'insights.explanation.sources:{"howCalculated":"insights.howCalculated"}',
-      });
+      expect(byKey.get('sources')?.label).toBe('insights.explanation.sourcesLabel');
     });
 
-    vaultIt(
-      'credits Veloq, not intervals.icu, for eFTP and critical speed in a library with no intervals.icu rows',
-      () => {
-        const sources = (
-          wellness: Parameters<typeof insightsExplanation>[1],
-          intervalsServed: boolean
-        ) =>
-          insightsExplanation(t, wellness, intervalsServed).rows.find(
-            (row) => row.key === 'sources'
-          )?.text;
+    const sourcesText = (
+      wellness: Parameters<typeof insightsExplanation>[1],
+      origins: Parameters<typeof insightsExplanation>[2]
+    ) =>
+      insightsExplanation(t, wellness, origins).rows.find((row) => row.key === 'sources')?.text ??
+      '';
 
-        expect(sources(null, false)).toBe(
-          'insights.explanation.sourcesVeloq:{"howCalculated":"insights.howCalculated"}'
-        );
-        expect(sources('garmin', false)).toBe(
-          'insights.explanation.sourcesVeloqGarmin:{"howCalculated":"insights.howCalculated"}'
-        );
-      }
-    );
+    it.each([
+      [{ intervals: true, veloq: true }, 'sourcesFiguresBoth'],
+      [{ intervals: true, veloq: false }, 'sourcesFiguresIntervals'],
+      [{ intervals: false, veloq: true }, 'sourcesFiguresVeloq'],
+    ])('names each figure origin the library holds: %o', (origins, key) => {
+      const text = sourcesText('garmin', origins);
 
-    vaultIt('keeps the intervals.icu credit in a library with an intervals.icu account', () => {
-      const sources = (wellness: Parameters<typeof insightsExplanation>[1]) =>
-        insightsExplanation(t, wellness, true).rows.find((row) => row.key === 'sources')?.text;
+      expect(text).toContain(`insights.explanation.${key}`);
+      expect(text.match(/sourcesFigures/g)).toHaveLength(1);
+      expect(text).toContain('insights.explanation.sourcesHrvGarmin');
+    });
 
-      expect(sources(null)).toBe(
-        'insights.explanation.sources:{"howCalculated":"insights.howCalculated"}'
+    it('follows the rides the library holds over the connected account', () => {
+      const text = JSON.stringify(
+        aboutInsights(t, 'insights', null, true, { scored: 3, served: 0 }).rows
       );
-      expect(sources('garmin')).toBe(
-        'insights.explanation.sourcesGarmin:{"howCalculated":"insights.howCalculated"}'
-      );
+
+      expect(text).toContain('insights.explanation.sourcesFiguresVeloq');
+      expect(text).not.toContain('sourcesFiguresIntervals');
+    });
+
+    vaultIt('names no HRV source when the library holds no wellness', () => {
+      expect(sourcesText(null, { intervals: false, veloq: true })).not.toContain('sourcesHrv');
     });
   });
 

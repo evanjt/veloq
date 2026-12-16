@@ -34,7 +34,7 @@
   "backup": {
     "exportError": "Couldn't export the backup.",
     "signInRequired": "Sign in first, then import the backup.",
-    "heldUntilSignIn": "This backup gets restored once you sign in.",
+    "heldUntilSignIn": "This backup gets restored once you sign in or start without an account.",
     "importError": "Couldn't import the backup.",
     "lastBackupNever": "No backup made yet",
     "wellnessUnprotected": "Wellness days from {{sources}} before {{date}} can't be read again from there and aren't backed up.",
@@ -73,7 +73,8 @@
     "fillAllFields": "Fill in all the fields, please",
     "fillField": "Fill in the {{field}} field, please",
     "webdavInvalidUrl": "That's not a valid server address",
-    "webdavSaveFailed": "Couldn't save the server details on this device"
+    "webdavSaveFailed": "Couldn't save the server details on this device",
+    "recordRestoredNoRides": "Your names, sections and routes are back."
   },
   "bestEffortsScreen": {
     "climbingOwed": "Climbing bests are still being worked out."
@@ -160,7 +161,7 @@
     "firstSyncTitle": "Fetching your activities, hang tight",
     "emptyLibrary": {
       "pausedTitle": "Sync's having a breather",
-      "pausedBody": "Your activities are safe on intervals.icu and come down once sync gets going again.",
+      "pausedBody": "Your activities are safe on {{source}} and come down once sync gets going again.",
       "authExpiredTitle": "Sign in to grab your activities",
       "failedTitle": "Your activities haven't come through",
       "failedBody": "The last sync pulled up before any arrived.",
@@ -336,11 +337,8 @@
     "noEffortData": "No best effort data yet"
   },
   "refresh": {
-    "busy": "Refreshes once this sync is done.",
-    "notReady": "Sync's still opening. Try again in a tick.",
     "offline": "Refreshes once you're back online.",
-    "notConfigured": "Sign in first to sync.",
-    "failed": "The sync couldn't get going."
+    "notConfigured": "Sign in first to sync."
   },
   "wellness": {
     "noTrendData": "No trend data yet",

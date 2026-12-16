@@ -32,6 +32,9 @@ beforeEach(async () => {
   });
 });
 
+/** A setter returns before its write has reached storage. */
+const written = () => new Promise((resolve) => setImmediate(resolve));
+
 describe('the heatmap preference', () => {
   vaultIt('is on by default, which is what the routes store defaulted to', async () => {
     await initialiseHeatmapPreference();
@@ -99,7 +102,7 @@ describe('the routes visibility', () => {
     expect(useHeatmapPreference.getState().routesVisible).toBe(false);
 
     useHeatmapPreference.getState().setRoutesVisible(true);
-    await Promise.resolve();
+    await written();
     useHeatmapPreference.setState({ routesVisible: false, isLoaded: false });
 
     await initialiseHeatmapPreference();
@@ -120,7 +123,7 @@ describe('the heatmap and activities layer checks', () => {
 
     useHeatmapPreference.getState().setHeatmapVisible(false);
     useHeatmapPreference.getState().setActivitiesVisible(false);
-    await Promise.resolve();
+    await written();
     useHeatmapPreference.setState({
       heatmapVisible: true,
       activitiesVisible: true,
@@ -137,7 +140,7 @@ describe('the heatmap and activities layer checks', () => {
 
     useHeatmapPreference.getState().setHeatmapVisible(false);
     useHeatmapPreference.getState().setHeatmapVisible(true);
-    await Promise.resolve();
+    await written();
     useHeatmapPreference.setState({ heatmapVisible: false, isLoaded: false });
 
     await initialiseHeatmapPreference();
@@ -148,7 +151,7 @@ describe('the heatmap and activities layer checks', () => {
     await initialiseHeatmapPreference();
 
     useHeatmapPreference.getState().setHeatmapVisible(false);
-    await Promise.resolve();
+    await written();
 
     expect(isHeatmapEnabled()).toBe(true);
     expect(await AsyncStorage.getItem(HEATMAP_KEY)).toBe('true');
@@ -169,7 +172,7 @@ describe('the heatmap on the detail maps', () => {
   it('is remembered per map kind, leaving the others and the global map alone', async () => {
     await initialiseHeatmapPreference();
     useHeatmapPreference.getState().setDetailHeatmap('section', true);
-    await Promise.resolve();
+    await written();
 
     useHeatmapPreference.setState({
       detailHeatmap: { activity: false, section: false, route: false },
@@ -200,7 +203,7 @@ describe('the library layers on the detail maps', () => {
   it('are remembered per layer and map kind, leaving the other layer and the heatmap alone', async () => {
     await initialiseHeatmapPreference();
     useHeatmapPreference.getState().setDetailContext('routes', 'section', true);
-    await Promise.resolve();
+    await written();
 
     useHeatmapPreference.setState({ detailContext: allOff });
     await initialiseHeatmapPreference();

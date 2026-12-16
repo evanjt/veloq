@@ -575,21 +575,21 @@ impl ActivityManager {
     }
 
     /// Store an exercise session a health platform handed over, or link it to
-    /// the ride the library already holds. `source` names the platform and
+    /// the ride the library already holds. `source` is the health store and
     /// `session_json` is the session with its series joined by time
     /// (`persistence::health_session::HealthSession`).
     fn store_health_session(
         &self,
-        source: String,
+        source: crate::persistence::SourceKind,
         session_json: String,
     ) -> Result<crate::FfiHealthSessionOutcome, VeloqError> {
-        use crate::persistence::health_session::{HealthSession, Stored, store_session};
+        use crate::persistence::health_session::{HealthSession, Stored};
         let session: HealthSession =
             serde_json::from_str(&session_json).map_err(|e| VeloqError::ParseError {
                 msg: format!("the session did not parse: {e}"),
             })?;
-        let stored = with_engine(|e| store_session(e, &source, &session))?
-            .map_err(|e| VeloqError::database(e.to_string()))?;
+        // The announcement runs on its own thread, which nothing waits for.
+        let (stored, _announcing) = store_read_session(source, &session)?;
         Ok(match stored {
             Stored::Row {
                 key,
@@ -610,9 +610,13 @@ impl ActivityManager {
     /// Take a session the platform deleted out of the library. The ride the
     /// session made goes unless another source also holds it. `true` when a
     /// ride was removed.
-    fn remove_health_session(&self, source: String, record_id: String) -> Result<bool, VeloqError> {
+    fn remove_health_session(
+        &self,
+        source: crate::persistence::SourceKind,
+        record_id: String,
+    ) -> Result<bool, VeloqError> {
         use crate::persistence::health_session::{Removed, remove_session};
-        let removed = with_engine(|e| remove_session(e, &source, &record_id))?
+        let removed = with_engine(|e| remove_session(e, source, &record_id))?
             .map_err(|e| VeloqError::database(e.to_string()))?;
         Ok(removed == Removed::Row)
     }
@@ -688,8 +692,8 @@ fn join_stored_ride(
     fit: &[u8],
 ) -> Result<Option<String>, VeloqError> {
     use crate::net::garmin::ingest::{link_to_row, place_file, prepare_file};
+    use crate::persistence::SourceKind;
     use crate::persistence::ride_door::Placed;
-    use crate::persistence::ride_sources::PHONE;
 
     let Some(recording_id) = crate::persistence::recordings::recording_id_of(activity_id) else {
         return Ok(None);
@@ -702,14 +706,14 @@ fn join_stored_ride(
         {
             return Ok(None);
         }
-        let row = match place_file(engine, &prepared, PHONE, recording_id, &[]) {
+        let row = match place_file(engine, &prepared, SourceKind::Phone, recording_id, &[]) {
             Placed::Held(row) | Placed::Declared(row) | Placed::Same(row) if row != activity_id => {
                 row
             }
             _ => return Ok(None),
         };
-        let source = crate::persistence::recordings::RECORDING_SOURCE;
-        link_to_row(engine, &row, source, fit, &prepared, (PHONE, recording_id))
+        let known_as = (SourceKind::Phone, recording_id);
+        link_to_row(engine, &row, SourceKind::Phone, fit, &prepared, known_as)
             .map_err(|e| VeloqError::database(e.to_string()))?;
         Ok(Some(row))
     });
@@ -815,9 +819,12 @@ fn save_provisional_for(
             let saved = engine
                 .try_save_provisional_activity(activity_id, &points, body)
                 .and_then(|()| match &laps {
-                    Some((laps, file_records)) => {
-                        engine.store_file_laps(activity_id, laps, *file_records)
-                    }
+                    Some((laps, file_records)) => engine.store_file_laps(
+                        activity_id,
+                        laps,
+                        *file_records,
+                        crate::persistence::Origin::PHONE,
+                    ),
                     None => Ok(()),
                 });
             saved.map(|()| !existed)
@@ -892,6 +899,39 @@ fn pause_provisional_worker() {
         started.send(()).unwrap();
         release.recv().unwrap();
     }
+}
+
+/// Store a session a health store's read handed over, and announce the ride
+/// when the session placed a new one that is news. The handle is the
+/// announcement's thread.
+pub(crate) fn store_read_session(
+    source: crate::persistence::SourceKind,
+    session: &crate::persistence::health_session::HealthSession,
+) -> Result<
+    (
+        crate::persistence::health_session::Stored,
+        Option<std::thread::JoinHandle<()>>,
+    ),
+    VeloqError,
+> {
+    use crate::persistence::health_session::{Stored, key_of, store_session};
+    let own_key = key_of(source, &session.record_id);
+    let (held, stored) = with_engine(|e| {
+        // A held ride gaining its route also answers with its row.
+        let held = e.has_stored_activity(&own_key);
+        (held, store_session(e, source, session))
+    })?;
+    let stored = stored.map_err(|e| VeloqError::database(e.to_string()))?;
+    let announcing = match &stored {
+        Stored::Row { key, .. } if !held => crate::push::announce_read_ride(
+            crate::persistence::engine_install(),
+            source,
+            key,
+            session.start_unix,
+        ),
+        _ => None,
+    };
+    Ok((stored, announcing))
 }
 
 #[cfg(test)]

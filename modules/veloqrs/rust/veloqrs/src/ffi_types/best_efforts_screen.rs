@@ -87,8 +87,7 @@ pub struct FfiClimbBests {
     /// Activities in the period whose climb rows are still being computed.
     /// Unit: count.
     pub owed: u32,
-    /// Activities in the period holding climb rows whose elevation is not the
-    /// corrected series, so they are left out of the bests.
+    /// Activities in the period whose stored track has no elevation.
     /// Unit: count.
     pub source_excluded: u32,
     /// One per stored window length, shortest first.

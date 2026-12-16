@@ -15,14 +15,10 @@
 //! the ride.
 
 use rusqlite::{Connection, Result as SqlResult, params};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use super::source_kind::SourceKind;
 use crate::remote::digest::sha256;
-
-pub const GARMIN: &str = "garmin";
-pub const INTERVALS: &str = "intervals";
-pub const FILE: &str = "file";
-pub const PHONE: &str = "phone";
 
 /// SQL for the intervals.icu id a ride is linked to, the first one it was
 /// named by, as a scalar subquery over the ride key written in `$key` (a
@@ -181,9 +177,9 @@ pub fn file_ref(bytes: &[u8]) -> String {
 /// library's source of that kind names for intervals.icu and Garmin, and the
 /// empty string for a file, the phone and a health store, which hold a ride
 /// under no account, or where the source names none.
-pub fn account_for(conn: &Connection, kind: &str) -> SqlResult<String> {
+pub fn account_for(conn: &Connection, kind: SourceKind) -> SqlResult<String> {
     use rusqlite::OptionalExtension;
-    if !matches!(kind, INTERVALS | GARMIN) {
+    if !matches!(kind, SourceKind::Intervals | SourceKind::Garmin) {
         return Ok(String::new());
     }
     Ok(conn
@@ -200,7 +196,7 @@ pub fn account_for(conn: &Connection, kind: &str) -> SqlResult<String> {
 pub fn record(
     conn: &Connection,
     activity_id: &str,
-    kind: &str,
+    kind: SourceKind,
     account_ref: &str,
     upstream_ref: &str,
     now: i64,
@@ -220,7 +216,7 @@ pub fn record(
 /// already gone keeps its first stamp. Returns whether a holder was stamped.
 pub fn depart(
     conn: &Connection,
-    kind: &str,
+    kind: SourceKind,
     account_ref: &str,
     upstream_ref: &str,
     now: i64,
@@ -236,7 +232,7 @@ pub fn depart(
 /// One source that holds or held a ride, as the `ride_holders` view reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Holder {
-    pub kind: String,
+    pub kind: SourceKind,
     /// The account the source holds the ride under, empty for a source that
     /// has none.
     pub account_ref: String,
@@ -247,24 +243,86 @@ pub struct Holder {
     /// When the source stopped serving the ride, none while it holds it.
     /// Unit: epoch_second.
     pub gone_at: Option<i64>,
+    /// Whether the ride's original stored on the phone is the one this kind of
+    /// source gave.
+    pub kept: bool,
+}
+
+/// The columns [`holder_of_row`] reads, over `ride_holders h`, after the ride's
+/// key.
+const HOLDER_COLUMNS: &str = "h.activity_id, h.kind, h.account_ref, h.upstream_ref, h.connected,
+    h.gone_at,
+    EXISTS (SELECT 1 FROM ride_originals o
+             WHERE o.activity_id = h.activity_id AND o.source = h.kind)";
+
+fn holder_of_row(row: &rusqlite::Row<'_>) -> SqlResult<Holder> {
+    Ok(Holder {
+        kind: row.get(1)?,
+        account_ref: row.get(2)?,
+        upstream_ref: row.get(3)?,
+        connected: row.get(4)?,
+        gone_at: row.get(5)?,
+        kept: row.get(6)?,
+    })
 }
 
 /// Every source that holds or held `activity_id`, connected or not.
 pub fn holders_of(conn: &Connection, activity_id: &str) -> SqlResult<Vec<Holder>> {
-    conn.prepare_cached(
-        "SELECT kind, account_ref, upstream_ref, connected, gone_at FROM ride_holders
-         WHERE activity_id = ?1 ORDER BY kind, account_ref, upstream_ref",
-    )?
-    .query_map(params![activity_id], |row| {
-        Ok(Holder {
-            kind: row.get(0)?,
-            account_ref: row.get(1)?,
-            upstream_ref: row.get(2)?,
-            connected: row.get(3)?,
-            gone_at: row.get(4)?,
-        })
-    })?
+    conn.prepare_cached(&format!(
+        "SELECT {HOLDER_COLUMNS} FROM ride_holders h
+         WHERE h.activity_id = ?1 ORDER BY h.kind, h.account_ref, h.upstream_ref"
+    ))?
+    .query_map(params![activity_id], holder_of_row)?
     .collect()
+}
+
+/// [`holders_of`] for every ride at once, in one query, for the reads that
+/// label a whole library. A row naming a kind this build does not know is left
+/// out, so it cannot fail the read of every other ride.
+pub fn holders_by_ride(conn: &Connection) -> SqlResult<HashMap<String, Vec<Holder>>> {
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT {HOLDER_COLUMNS} FROM ride_holders h
+         ORDER BY h.activity_id, h.kind, h.account_ref, h.upstream_ref"
+    ))?;
+    let mut rows = statement.query([])?;
+    let mut holders: HashMap<String, Vec<Holder>> = HashMap::new();
+    while let Some(row) = rows.next()? {
+        if SourceKind::parse(&row.get::<_, String>(1)?).is_none() {
+            continue;
+        }
+        holders
+            .entry(row.get(0)?)
+            .or_default()
+            .push(holder_of_row(row)?);
+    }
+    Ok(holders)
+}
+
+/// The order a ride's source is named in when no original decides it.
+const LABEL_ORDER: [SourceKind; 6] = [
+    SourceKind::Garmin,
+    SourceKind::Files,
+    SourceKind::Phone,
+    SourceKind::HealthConnect,
+    SourceKind::AppleHealth,
+    SourceKind::Intervals,
+];
+
+/// The source a ride is named by, on its screen, in the library's status rows
+/// and in an export. Among the holders that still hold it, the one whose
+/// original is kept comes first, then [`LABEL_ORDER`]. A ride every holder has
+/// left is named from the ones that held it, and a ride with no holder reads as
+/// intervals.icu's, which screens mark with nothing.
+pub fn label_of(holders: &[Holder]) -> SourceKind {
+    let live = holders.iter().any(|holder| holder.gone_at.is_none());
+    holders
+        .iter()
+        .filter(|holder| !live || holder.gone_at.is_none())
+        .min_by_key(|holder| {
+            let rank = LABEL_ORDER.iter().position(|kind| *kind == holder.kind);
+            (!holder.kept, rank)
+        })
+        .map_or(SourceKind::Intervals, |holder| holder.kind)
 }
 
 /// Whether a source of `kind` sends a whole ride again, track, series and
@@ -272,8 +330,8 @@ pub fn holders_of(conn: &Connection, activity_id: &str) -> SqlResult<Vec<Holder>
 /// does: a Garmin re-pull refills one ride's original on repair and is not a
 /// refill for a clear, and a file, the phone and a health store hold the only
 /// copy of what they gave.
-pub fn refills_whole_ride(kind: &str) -> bool {
-    kind == INTERVALS
+pub fn refills_whole_ride(kind: SourceKind) -> bool {
+    kind == SourceKind::Intervals
 }
 
 /// Link `activity_id` to the intervals.icu id `upstream_ref`, under the
@@ -285,9 +343,16 @@ pub fn link_intervals(
     upstream_ref: &str,
     now: i64,
 ) -> SqlResult<bool> {
-    let account = account_for(conn, INTERVALS)?;
-    let held = holds(conn, INTERVALS, &account, upstream_ref)?;
-    record(conn, activity_id, INTERVALS, &account, upstream_ref, now)?;
+    let account = account_for(conn, SourceKind::Intervals)?;
+    let held = holds(conn, SourceKind::Intervals, &account, upstream_ref)?;
+    record(
+        conn,
+        activity_id,
+        SourceKind::Intervals,
+        &account,
+        upstream_ref,
+        now,
+    )?;
     Ok(!held)
 }
 
@@ -300,8 +365,10 @@ pub fn intervals_ref_of(conn: &Connection, activity_id: &str) -> Option<String> 
          ORDER BY first_seen, rowid LIMIT 1",
     )
     .and_then(|mut stmt| {
-        stmt.query_row(params![activity_id, INTERVALS], |row| row.get(0))
-            .optional()
+        stmt.query_row(params![activity_id, SourceKind::Intervals], |row| {
+            row.get(0)
+        })
+        .optional()
     })
     .ok()
     .flatten()
@@ -333,8 +400,10 @@ pub fn garmin_id_of(conn: &Connection, activity_id: &str) -> Option<i64> {
          WHERE activity_id = ?1 AND kind = ?2 AND gone_at IS NULL",
     )
     .and_then(|mut stmt| {
-        stmt.query_row(params![activity_id, GARMIN], |row| row.get::<_, String>(0))
-            .optional()
+        stmt.query_row(params![activity_id, SourceKind::Garmin], |row| {
+            row.get::<_, String>(0)
+        })
+        .optional()
     })
     .ok()
     .flatten()
@@ -348,7 +417,9 @@ pub fn intervals_holder(conn: &Connection, upstream_ref: &str) -> SqlResult<Opti
     conn.prepare_cached(
         "SELECT activity_id FROM ride_sources WHERE kind = ?1 AND upstream_ref = ?2",
     )?
-    .query_row(params![INTERVALS, upstream_ref], |row| row.get(0))
+    .query_row(params![SourceKind::Intervals, upstream_ref], |row| {
+        row.get(0)
+    })
     .optional()
 }
 
@@ -357,7 +428,7 @@ pub fn intervals_holder(conn: &Connection, upstream_ref: &str) -> SqlResult<Opti
 pub fn unlink_intervals(conn: &Connection, activity_id: &str, upstream_ref: &str) -> SqlResult<()> {
     conn.execute(
         "DELETE FROM ride_sources WHERE activity_id = ?1 AND kind = ?2 AND upstream_ref = ?3",
-        params![activity_id, INTERVALS, upstream_ref],
+        params![activity_id, SourceKind::Intervals, upstream_ref],
     )?;
     Ok(())
 }
@@ -387,13 +458,13 @@ pub(crate) const CLEAR_DROPPABLE_SQL: &str = concat!(
     " AND NOT EXISTS (SELECT 1 FROM ride_sources ns
                       WHERE ns.activity_id = a.id AND ns.kind <> 'intervals')
       AND NOT EXISTS (SELECT 1 FROM ride_originals o
-                       WHERE o.activity_id = a.id AND o.source IN ('file', 'recording')))"
+                       WHERE o.activity_id = a.id AND o.source IN ('files', 'phone')))"
 );
 
 /// Whether the ride `activity_id` is held by something other than a holder of
 /// `kind`: a live holder of another kind, or a kept original. A source
 /// dropping a ride must not drop the ride then.
-pub fn held_by_another(conn: &Connection, activity_id: &str, kind: &str) -> SqlResult<bool> {
+pub fn held_by_another(conn: &Connection, activity_id: &str, kind: SourceKind) -> SqlResult<bool> {
     conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM ride_sources hs
                          WHERE hs.activity_id = ?1 AND hs.kind <> ?2 AND hs.gone_at IS NULL)
@@ -411,7 +482,9 @@ pub fn held_by_another(conn: &Connection, activity_id: &str, kind: &str) -> SqlR
 /// comparison is against the holder's id, never the key. Sample data under the
 /// seeded `demo-` keys is out whatever holder it carries: the ingest records a
 /// demo key as its own id, and no census names one, so comparing it would
-/// delete it.
+/// delete it. A ride uploaded in demo mode holds a `demo-` id upstream for the
+/// same reason, so that id is out as well, whatever key the ride is stored
+/// under.
 pub(crate) const CENSUS_CANDIDATES_SQL: &str = "
     SELECT rh.activity_id, rh.upstream_ref FROM ride_holders rh
     LEFT JOIN activities a ON a.id = rh.activity_id
@@ -419,6 +492,7 @@ pub(crate) const CENSUS_CANDIDATES_SQL: &str = "
     LEFT JOIN activity_metrics m ON m.activity_id = rh.activity_id
     WHERE rh.kind = 'intervals' AND rh.connected = 1
       AND rh.activity_id NOT LIKE 'demo-%'
+      AND rh.upstream_ref NOT LIKE 'demo-%'
       AND (COALESCE(a.start_date, b.date, m.date) IS NULL
            OR date(COALESCE(a.start_date, b.date, m.date), 'unixepoch') <= date(?1))";
 
@@ -429,7 +503,7 @@ pub fn depart_intervals_claim(conn: &Connection, activity_id: &str, now: i64) ->
     conn.execute(
         "UPDATE ride_sources SET gone_at = ?3
          WHERE activity_id = ?1 AND kind = ?2 AND gone_at IS NULL",
-        params![activity_id, INTERVALS, now],
+        params![activity_id, SourceKind::Intervals, now],
     )?;
     Ok(())
 }
@@ -438,7 +512,7 @@ pub fn depart_intervals_claim(conn: &Connection, activity_id: &str, now: i64) ->
 /// `upstream_ref` under `account_ref`.
 pub fn holds(
     conn: &Connection,
-    kind: &str,
+    kind: SourceKind,
     account_ref: &str,
     upstream_ref: &str,
 ) -> SqlResult<bool> {
@@ -449,7 +523,7 @@ pub fn holds(
 }
 
 /// Every reference of one kind the library holds.
-pub fn refs_of(conn: &Connection, kind: &str) -> SqlResult<HashSet<String>> {
+pub fn refs_of(conn: &Connection, kind: SourceKind) -> SqlResult<HashSet<String>> {
     conn.prepare_cached("SELECT upstream_ref FROM ride_sources WHERE kind = ?1")?
         .query_map(params![kind], |row| row.get(0))?
         .collect()
@@ -466,7 +540,7 @@ pub fn file_is_settled(conn: &Connection, digest: &str) -> SqlResult<bool> {
            AND NOT EXISTS (SELECT 1 FROM file_track_checks c
                            WHERE c.activity_id = s.activity_id AND c.supplied = 0)",
     )?
-    .exists(params![FILE, digest])
+    .exists(params![SourceKind::Files, digest])
 }
 
 /// The row a file of this digest was read into, when the file need not be read
@@ -480,7 +554,7 @@ pub fn settled_file_row(conn: &Connection, digest: &str) -> SqlResult<Option<Str
                            WHERE c.activity_id = s.activity_id AND c.supplied = 0)
          LIMIT 1",
     )?
-    .query_row(params![FILE, digest], |row| row.get(0))
+    .query_row(params![SourceKind::Files, digest], |row| row.get(0))
     .optional()
 }
 
@@ -494,7 +568,15 @@ pub(crate) fn hold_for_test(conn: &Connection, activity_id: &str, upstream_ref: 
         [],
     )
     .unwrap();
-    record(conn, activity_id, INTERVALS, "", upstream_ref, 0).unwrap();
+    record(
+        conn,
+        activity_id,
+        SourceKind::Intervals,
+        "",
+        upstream_ref,
+        0,
+    )
+    .unwrap();
 }
 
 /// Give every ride a test stored under a key intervals.icu names the connected

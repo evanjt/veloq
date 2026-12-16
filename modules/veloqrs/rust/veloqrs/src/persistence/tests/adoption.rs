@@ -147,8 +147,11 @@ fn figures(engine: &PersistentEngine, key: &str) -> Figures {
     engine
         .db
         .query_row(
-            "SELECT training_load, metrics_source, power_z4 FROM activity_metrics
-             WHERE activity_id = ?",
+            "SELECT training_load,
+                    (SELECT origin FROM ride_parts p
+                     WHERE p.activity_id = m.activity_id AND p.part = 'figures'),
+                    power_z4
+             FROM activity_metrics m WHERE activity_id = ?",
             [key],
             |r| {
                 Ok(Figures {
@@ -167,6 +170,88 @@ fn body_of(engine: &PersistentEngine, key: &str) -> Value {
 
 fn count(engine: &PersistentEngine, sql: &str) -> i64 {
     engine.db.query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+fn origin(engine: &PersistentEngine, key: &str, part: &str) -> Option<String> {
+    use rusqlite::OptionalExtension;
+    engine
+        .db
+        .query_row(
+            "SELECT origin FROM ride_parts WHERE activity_id = ?1 AND part = ?2",
+            [key, part],
+            |r| r.get(0),
+        )
+        .optional()
+        .unwrap()
+}
+
+/// Scenario: intervals.icu holds a ride it imported from Garmin, and the
+/// athlete's own key then fills it from Garmin's original.
+///
+/// Expected behaviour: the track and the series are Garmin's, the body is
+/// known as one intervals.icu served, and a later sync that writes the same
+/// body again moves neither.
+#[test]
+fn a_ride_filled_from_its_original_names_the_source_of_each_part() {
+    let (_dir, mut engine) = engine();
+    let copy = json!({
+        "id": "i501",
+        "start_date_local": "2026-03-14T09:00:00",
+        "type": "Ride",
+        "name": "Long ride",
+        "moving_time": 3600,
+        "elapsed_time": 3600,
+        "distance": 40_000.0,
+        "icu_training_load": 61.0,
+        "source": "GARMIN_CONNECT",
+        "external_id": RIDES[0].to_string(),
+    })
+    .to_string();
+    let page = [("i501".to_owned(), copy)];
+    sync_page(&mut engine, &page);
+    assert_eq!(
+        origin(&engine, "i501", "server_figures").as_deref(),
+        Some("intervals")
+    );
+    assert_eq!(
+        origin(&engine, "i501", "series"),
+        None,
+        "no series is stored"
+    );
+
+    ingest_into(
+        &mut engine,
+        false,
+        &listed(RIDES[0]),
+        &hour_at_ftp(0).to_fit(),
+    )
+    .expect("stored");
+    let key = garmin_source_key(RIDES[0]);
+    assert_eq!(
+        engine.intervals_id(&key).as_deref(),
+        Some("i501"),
+        "the original took the copy's place"
+    );
+
+    let named = |engine: &PersistentEngine, when: &str| {
+        for (part, source) in [
+            ("track", "garmin"),
+            ("series", "garmin"),
+            ("server_figures", "intervals"),
+            ("figures", "intervals"),
+            ("zones", "intervals"),
+        ] {
+            assert_eq!(
+                origin(engine, &key, part).as_deref(),
+                Some(source),
+                "{part} {when}"
+            );
+        }
+        assert_eq!(origin(engine, "i501", "server_figures"), None, "{when}");
+    };
+    named(&engine, "after the original is stored");
+    sync_page(&mut engine, &page);
+    named(&engine, "after the body is served again");
 }
 
 #[test]

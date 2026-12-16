@@ -3,6 +3,7 @@ use tempfile::TempDir;
 use tracematch::GpsPoint;
 
 use super::PersistentEngine;
+use crate::persistence::library_sources::{self as sources, FfiSourceKind};
 
 fn ride() -> Vec<GpsPoint> {
     (0..80)
@@ -612,6 +613,58 @@ fn test_restored_versions_keep_the_milestone_mark_the_library_held() {
         .unwrap();
     assert_eq!(marks, [(1, false), (2, true), (3, true)]);
     assert_eq!(version_line(&engine, &id, 1), stored[10..41]);
+}
+
+/// Scenario: a version is stored a second before the ledger row that names it
+/// is written.
+///
+/// Expected behaviour: the restored version is dated when the library stored
+/// it, not when the row was written.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn test_restored_versions_keep_the_time_the_library_stored_them() {
+    let dir = TempDir::new().unwrap();
+    let mut source = PersistentEngine::new(dir.path().join("source.db").to_str().unwrap()).unwrap();
+    source
+        .add_activity("old-ride".to_string(), ride(), "Ride".to_string())
+        .unwrap();
+    let line = source.get_gps_track("old-ride").unwrap()[10..40].to_vec();
+    let version = source
+        .record_section_geometry("foreign-id", &line, true, Some(("old-ride", 10, 40, false)))
+        .unwrap();
+    source
+        .append_section_history_at(
+            "foreign-id",
+            "formed",
+            None,
+            Some(version),
+            "2025-01-01 10:00:01",
+        )
+        .unwrap();
+    source
+        .db
+        .execute(
+            "UPDATE section_geometry SET created_at = '2025-01-01 10:00:00'",
+            [],
+        )
+        .unwrap();
+    let payload = crate::persistence::record_backup::collect_record_payload(&source.db).unwrap();
+
+    let mut engine =
+        PersistentEngine::new(dir.path().join("restored.db").to_str().unwrap()).unwrap();
+    engine
+        .add_activity("old-ride".to_string(), ride(), "Ride".to_string())
+        .unwrap();
+    assert_eq!(engine.restore_record_payload(payload).unwrap().unplaced, 0);
+    let dated: Vec<String> = engine
+        .db
+        .prepare("SELECT created_at FROM section_geometry")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(dated, ["2025-01-01 10:00:00"]);
 }
 
 #[test]
@@ -2056,6 +2109,7 @@ fn test_payload_read_from_a_zip_places_a_route_name_by_its_members() {
                 polyline_json: None,
                 activity_ids: Some(vec!["ride-a".to_string(), "ride-b".to_string()]),
                 milestone: None,
+                version_created_at: None,
             }),
         }],
         upstream_ids: Default::default(),
@@ -3993,4 +4047,115 @@ fn test_no_intervals_source_owes_no_ride() {
     assert!(engine.owed_record_activities().unwrap().is_empty());
     engine.settle_record_restore().unwrap();
     assert_eq!(unavailable_ids(&engine), vec!["i77".to_string()]);
+}
+
+/// A record naming `intervals` as its intervals.icu account and `garmin` as
+/// its Garmin account, carrying one setting.
+fn record_of(intervals: Option<&str>, garmin: Option<&str>) -> String {
+    let mut entries = vec![json!({"table": "settings",
+        "values": {"key": "veloq-unit-preference", "value": "imperial"}})];
+    for (kind, account) in [("intervals", intervals), ("garmin", garmin)] {
+        if let Some(account) = account {
+            entries.push(json!({"table": "library_sources",
+                "values": {"kind": kind, "account_ref": account, "enabled": 1, "added_at": 1}}));
+        }
+    }
+    json!({"version": 1, "athlete_id": intervals, "entries": entries}).to_string()
+}
+
+fn library_of(dir: &TempDir, intervals: Option<&str>, garmin: Option<&str>) -> PersistentEngine {
+    let engine = PersistentEngine::new(dir.path().join("owner.db").to_str().unwrap()).unwrap();
+    for (kind, account) in [
+        (FfiSourceKind::Intervals, intervals),
+        (FfiSourceKind::Garmin, garmin),
+    ] {
+        if account.is_some() {
+            sources::add(&engine.db, kind, None, account, 1).unwrap();
+        }
+    }
+    engine
+}
+
+fn units_of(engine: &PersistentEngine) -> Option<String> {
+    engine.get_setting("veloq-unit-preference").unwrap()
+}
+
+/// Expected behaviour: another Garmin account's backup is refused before
+/// anything is written.
+#[test]
+fn test_restore_refuses_another_garmin_account() {
+    let dir = TempDir::new().unwrap();
+    let mut engine = library_of(&dir, None, Some("g1"));
+    let error = engine
+        .restore_record_json(&record_of(None, Some("g2")))
+        .unwrap_err();
+    assert_eq!(error, "Record belongs to another athlete");
+    assert_eq!(units_of(&engine), None);
+    assert!(!paused(&engine));
+}
+
+/// Scenario: the athlete changed their intervals.icu account and kept their
+/// Garmin account.
+#[test]
+fn test_restore_takes_a_backup_sharing_the_garmin_account() {
+    let dir = TempDir::new().unwrap();
+    let mut engine = library_of(&dir, Some("a2"), Some("g1"));
+    engine
+        .restore_record_json(&record_of(Some("a1"), Some("g1")))
+        .unwrap();
+    assert_eq!(units_of(&engine).as_deref(), Some("imperial"));
+}
+
+/// Expected behaviour: accounts of different kinds do not conflict, and a
+/// side naming none lands.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn test_restore_takes_backups_with_nothing_in_conflict() {
+    for (library, backup) in [
+        ((Some("a1"), None), (None, Some("g1"))),
+        ((None, Some("g1")), (Some("a1"), None)),
+        ((Some("a1"), Some("g1")), (None, None)),
+        ((None, None), (Some("a1"), Some("g1"))),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let mut engine = library_of(&dir, library.0, library.1);
+        engine
+            .restore_record_json(&record_of(backup.0, backup.1))
+            .unwrap_or_else(|e| panic!("{library:?} refused {backup:?}: {e}"));
+        assert_eq!(units_of(&engine).as_deref(), Some("imperial"));
+    }
+}
+
+/// Scenario: a backup written before the source rows existed.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn test_restore_judges_an_older_backup_on_its_athlete() {
+    let dir = TempDir::new().unwrap();
+    let mut engine = library_of(&dir, Some("a2"), Some("g1"));
+    let older = json!({"version": 1, "athlete_id": "a1", "entries": []}).to_string();
+    assert!(engine.restore_record_json(&older).is_err());
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn test_paused_import_is_judged_by_every_account() {
+    for (first, second, carried) in [
+        ((None, Some("g1")), (None, Some("g2")), false),
+        ((Some("a1"), Some("g1")), (Some("a2"), Some("g1")), true),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let mut engine = library_of(&dir, None, None);
+        fail_progress_writes(&engine);
+        assert!(
+            engine
+                .restore_record_json(&record_of(first.0, first.1))
+                .is_err()
+        );
+        engine
+            .db
+            .execute_batch("DROP TRIGGER temp.refuse_progress")
+            .unwrap();
+        let result = engine.restore_record_json(&record_of(second.0, second.1));
+        assert_eq!(result.is_ok(), carried, "{first:?} then {second:?}");
+    }
 }

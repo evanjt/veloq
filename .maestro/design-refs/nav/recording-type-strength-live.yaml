@@ -27,14 +27,15 @@ appId: ${APP_ID}
 - runFlow:
     file: shot.yaml
     env: { NAME: "recording-type-strength-live", ID: "strength-session" }
-- tapOn: { id: "strength-focus-open", optional: true }
+- tapOn: { id: "strength-header-menu", optional: true }
+- tapOn: { id: "strength-menu-focus", optional: true }
 - runFlow:
     file: shot.yaml
     env: { NAME: "recording-type-strength-focus", ID: "strength-focus" }
 - runFlow:
     when:
-      visible: { id: "strength-focus-close" }
+      visible: { id: "strength-focus" }
     commands:
-      - tapOn: { id: "strength-focus-close" }
+      - back
 - runFlow:
     file: end-ride.yaml

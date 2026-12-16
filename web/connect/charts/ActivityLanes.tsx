@@ -307,6 +307,7 @@ export function ActivityLanes(props: {
           </Chip>
         ))}
       </ChipGroup>
+      {data.noElevation ? <p className="note">{t('activityDetail.noElevation')}</p> : null}
       <div id="activity-lanes">
         {lanes.length === 0 ? (
           <EmptyState title={t('connectPage.activity.noStreamsShown')} />

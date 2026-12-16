@@ -20,7 +20,7 @@ import {
 import { formatPercent } from '@/shared/format';
 import { EmptyState } from '@/shared/ui';
 import { navigateTo } from '@/shared/app/navigation';
-import { openHistoryRange } from '@/shared/app/historyRange';
+import { openHistoryRange, useHistoryRangeOffered } from '@/shared/app/historyRange';
 import { getPhaseDisplayKey } from '@/features/routes/lib/detectionProgress';
 import { detectionHoldText } from '@/features/routes/lib/detectionHoldText';
 
@@ -35,24 +35,30 @@ interface EmptyCopy {
   icon: ComponentProps<typeof MaterialCommunityIcons>['name'];
   title: string;
   description: string;
-  action?: EmptyAction;
+  action?: EmptyAction | undefined;
 }
 
-function expandRange(t: TFunction): EmptyAction {
+function expandRange(t: TFunction, offered: boolean): EmptyAction | undefined {
+  if (!offered) return undefined;
   return {
     label: t('mapScreen.expandRange') as string,
     onPress: () => openHistoryRange(),
   };
 }
 
-function emptyCopy(reason: FfiCatalogueEmptyReason, kind: CatalogueKind, t: TFunction): EmptyCopy {
+function emptyCopy(
+  reason: FfiCatalogueEmptyReason,
+  kind: CatalogueKind,
+  t: TFunction,
+  rangeOffered: boolean
+): EmptyCopy {
   switch (reason.tag) {
     case FfiCatalogueEmptyReason_Tags.NoGpsActivities:
       return {
         icon: 'map-marker-off-outline',
         title: t('routes.emptyNoGpsTitle') as string,
         description: t('routes.emptyNoGps') as string,
-        action: expandRange(t),
+        action: expandRange(t, rangeOffered),
       };
     case FfiCatalogueEmptyReason_Tags.NotYetRun:
       return {
@@ -91,7 +97,7 @@ function emptyCopy(reason: FfiCatalogueEmptyReason, kind: CatalogueKind, t: TFun
             icon: 'map-marker-path',
             title: t('routes.noRoutesYet') as string,
             description: t('routes.emptyNoRoutes', { count: reason.inner.minActivities }) as string,
-            action: expandRange(t),
+            action: expandRange(t, rangeOffered),
           }
         : {
             icon: 'road-variant',
@@ -99,7 +105,7 @@ function emptyCopy(reason: FfiCatalogueEmptyReason, kind: CatalogueKind, t: TFun
             description: t('routes.emptyNoSections', {
               count: reason.inner.minActivities,
             }) as string,
-            action: expandRange(t),
+            action: expandRange(t, rangeOffered),
           };
     default: {
       const unhandled: never = reason;
@@ -116,7 +122,8 @@ export function CatalogueEmptyState({
   kind: CatalogueKind;
 }) {
   const { t } = useTranslation();
-  const copy = emptyCopy(reason, kind, t);
+  const rangeOffered = useHistoryRangeOffered();
+  const copy = emptyCopy(reason, kind, t, rangeOffered);
   return (
     <EmptyState
       icon={copy.icon}

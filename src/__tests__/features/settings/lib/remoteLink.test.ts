@@ -59,6 +59,9 @@ class FakeSocket implements RelaySocket {
   }
 }
 
+const up = (count: number) =>
+  Array.from({ length: count }, (_, at) => ({ name: `Laptop ${at + 1}`, kind: 'browser' }));
+
 const flush = () =>
   new Promise<void>((resolve) => jest.requireActual('timers').setImmediate(resolve));
 
@@ -81,7 +84,7 @@ function harness(
     }),
     disconnectAll: jest.fn(),
     setInFront: jest.fn(),
-    connectedCount: jest.fn(() => 0),
+    connectedClients: jest.fn(() => []),
     transferUnderWay: jest.fn(() => false),
     directListen: jest.fn(),
     setWakeToken: jest.fn(),
@@ -394,15 +397,15 @@ describe('remote link', () => {
     const { engine, link } = harness([ROOM_A]);
     const seen: number[] = [];
     link.subscribe(({ connected }) => seen.push(connected));
-    (engine.connectedCount as jest.Mock).mockReturnValue(1);
+    (engine.connectedClients as jest.Mock).mockReturnValue(up(1));
     link.foreground();
     jest.advanceTimersByTime(5_000);
     expect(seen.at(-1)).toBe(1);
     link.background();
     expect(seen.at(-1)).toBe(0);
-    const polls = (engine.connectedCount as jest.Mock).mock.calls.length;
+    const polls = (engine.connectedClients as jest.Mock).mock.calls.length;
     jest.advanceTimersByTime(60_000);
-    expect((engine.connectedCount as jest.Mock).mock.calls.length).toBe(polls);
+    expect((engine.connectedClients as jest.Mock).mock.calls.length).toBe(polls);
   });
 
   vaultIt('reports the rooms it waits in as each opens, closes and reopens', () => {
@@ -410,11 +413,26 @@ describe('remote link', () => {
     const seen: { connected: number; rooms: number }[] = [];
     link.subscribe((state) => seen.push(state));
     link.foreground();
-    expect(seen.at(-1)).toEqual({ connected: 0, transferUnderWay: false, rooms: 1 });
+    expect(seen.at(-1)).toEqual({
+      connected: 0,
+      clients: up(0),
+      transferUnderWay: false,
+      rooms: 1,
+    });
     opened[0].drop();
-    expect(seen.at(-1)).toEqual({ connected: 0, transferUnderWay: false, rooms: 0 });
+    expect(seen.at(-1)).toEqual({
+      connected: 0,
+      clients: up(0),
+      transferUnderWay: false,
+      rooms: 0,
+    });
     jest.advanceTimersByTime(5_000);
-    expect(seen.at(-1)).toEqual({ connected: 0, transferUnderWay: false, rooms: 1 });
+    expect(seen.at(-1)).toEqual({
+      connected: 0,
+      clients: up(0),
+      transferUnderWay: false,
+      rooms: 1,
+    });
   });
 
   vaultIt('reports no open room once the app leaves the foreground', () => {
@@ -423,24 +441,29 @@ describe('remote link', () => {
     link.foreground();
     link.subscribe((state) => seen.push(state));
     link.background();
-    expect(seen.at(-1)).toEqual({ connected: 0, transferUnderWay: false, rooms: 0 });
+    expect(seen.at(-1)).toEqual({
+      connected: 0,
+      clients: up(0),
+      transferUnderWay: false,
+      rooms: 0,
+    });
   });
 
   it('keeps the screen awake from the first connected browser until the last one leaves', () => {
     const { engine, keepAwake, link } = harness([ROOM_A, ROOM_B]);
-    const count = engine.connectedCount as jest.Mock;
+    const count = engine.connectedClients as jest.Mock;
     link.foreground();
 
-    count.mockReturnValue(1);
+    count.mockReturnValue(up(1));
     jest.advanceTimersByTime(2_000);
     expect(keepAwake.on).toHaveBeenCalledTimes(1);
 
-    count.mockReturnValue(2);
+    count.mockReturnValue(up(2));
     jest.advanceTimersByTime(2_000);
     expect(keepAwake.on).toHaveBeenCalledTimes(1);
     expect(keepAwake.off).not.toHaveBeenCalled();
 
-    count.mockReturnValue(0);
+    count.mockReturnValue(up(0));
     jest.advanceTimersByTime(2_000);
     expect(keepAwake.off).toHaveBeenCalledTimes(1);
     expect(keepAwake.on).toHaveBeenCalledTimes(1);
@@ -448,16 +471,16 @@ describe('remote link', () => {
 
   it('keeps the screen awake through a dropped link while a transfer is under way', () => {
     const { engine, keepAwake, link } = harness([ROOM_A]);
-    const count = engine.connectedCount as jest.Mock;
+    const count = engine.connectedClients as jest.Mock;
     const transfer = engine.transferUnderWay as jest.Mock;
     link.foreground();
 
-    count.mockReturnValue(1);
+    count.mockReturnValue(up(1));
     transfer.mockReturnValue(true);
     jest.advanceTimersByTime(2_000);
     expect(keepAwake.on).toHaveBeenCalledTimes(1);
 
-    count.mockReturnValue(0);
+    count.mockReturnValue(up(0));
     jest.advanceTimersByTime(2_000);
     expect(keepAwake.off).not.toHaveBeenCalled();
 
@@ -486,7 +509,7 @@ describe('remote link', () => {
 
   it('lets the screen sleep when the app leaves the foreground with a browser connected', () => {
     const { engine, keepAwake, link } = harness([ROOM_A]);
-    (engine.connectedCount as jest.Mock).mockReturnValue(1);
+    (engine.connectedClients as jest.Mock).mockReturnValue(up(1));
     link.foreground();
     jest.advanceTimersByTime(2_000);
     expect(keepAwake.on).toHaveBeenCalledTimes(1);
@@ -499,31 +522,41 @@ describe('remote link', () => {
 
   it('holds the screen awake while a connected browser outlives its room closing and reopening', () => {
     const { engine, keepAwake, link, opened } = harness([ROOM_A]);
-    (engine.connectedCount as jest.Mock).mockReturnValue(1);
+    (engine.connectedClients as jest.Mock).mockReturnValue(up(1));
     link.foreground();
     jest.advanceTimersByTime(2_000);
     const seen: { connected: number; rooms: number }[] = [];
     link.subscribe((state) => seen.push(state));
 
     opened[0].drop();
-    expect(seen.at(-1)).toEqual({ connected: 1, transferUnderWay: false, rooms: 0 });
+    expect(seen.at(-1)).toEqual({
+      connected: 1,
+      clients: up(1),
+      transferUnderWay: false,
+      rooms: 0,
+    });
     jest.advanceTimersByTime(5_000);
-    expect(seen.at(-1)).toEqual({ connected: 1, transferUnderWay: false, rooms: 1 });
+    expect(seen.at(-1)).toEqual({
+      connected: 1,
+      clients: up(1),
+      transferUnderWay: false,
+      rooms: 1,
+    });
     expect(keepAwake.on).toHaveBeenCalledTimes(1);
     expect(keepAwake.off).not.toHaveBeenCalled();
   });
 
   it('lets the screen sleep when the last linked browser is removed while connected', () => {
     const { engine, keepAwake, link } = harness([ROOM_A]);
-    const count = engine.connectedCount as jest.Mock;
-    count.mockReturnValue(1);
+    const count = engine.connectedClients as jest.Mock;
+    count.mockReturnValue(up(1));
     link.foreground();
     jest.advanceTimersByTime(2_000);
     expect(keepAwake.on).toHaveBeenCalledTimes(1);
 
     engine.rooms = [];
     link.refresh();
-    count.mockReturnValue(0);
+    count.mockReturnValue(up(0));
     jest.advanceTimersByTime(2_000);
     expect(keepAwake.off).toHaveBeenCalledTimes(1);
   });
@@ -544,7 +577,7 @@ describe('serving a wake out of front', () => {
 
   it('sits in that one room, answers an offer, leaves the relay once the channel opens and ends at the deadline', async () => {
     const { engine, link, opened, live } = harness([ROOM_A, ROOM_B]);
-    const count = engine.connectedCount as jest.Mock;
+    const count = engine.connectedClients as jest.Mock;
     let settled = false;
     const served = link.serveWake(ROOM_A, Date.now() + WAKE_WINDOW_MS).then((connected) => {
       settled = true;
@@ -559,7 +592,7 @@ describe('serving a wake out of front', () => {
     await flush();
     expect(socket.sent).toContain(ANSWER);
 
-    count.mockReturnValue(1);
+    count.mockReturnValue(up(1));
     jest.advanceTimersByTime(2_000);
     expect(socket.closed).toBe(true);
     expect(live()).toHaveLength(0);
@@ -600,13 +633,13 @@ describe('serving a wake out of front', () => {
 
   it('ends early, with no farewell to give, once the browser that connected has gone', async () => {
     const { engine, link, opened } = harness([ROOM_A]);
-    const count = engine.connectedCount as jest.Mock;
+    const count = engine.connectedClients as jest.Mock;
     const served = link.serveWake(ROOM_A, Date.now() + WAKE_WINDOW_MS);
     opened[0].receive(OFFER);
     await flush();
-    count.mockReturnValue(1);
+    count.mockReturnValue(up(1));
     jest.advanceTimersByTime(2_000);
-    count.mockReturnValue(0);
+    count.mockReturnValue(up(0));
     jest.advanceTimersByTime(2_000);
     await expect(served).resolves.toBe(true);
     expect(engine.disconnectAll).not.toHaveBeenCalled();
@@ -633,12 +666,12 @@ describe('serving a wake out of front', () => {
 
   it('ends every wake at once with the window-closed farewell when the window is closed early', async () => {
     const { engine, link, opened } = harness([ROOM_A, ROOM_B]);
-    const count = engine.connectedCount as jest.Mock;
+    const count = engine.connectedClients as jest.Mock;
     const first = link.serveWake(ROOM_A, Date.now() + WAKE_WINDOW_MS);
     const second = link.serveWake(ROOM_B, Date.now() + WAKE_WINDOW_MS);
     opened[0].receive(OFFER);
     await flush();
-    count.mockReturnValue(1);
+    count.mockReturnValue(up(1));
     jest.advanceTimersByTime(2_000);
 
     link.closeWakes();
@@ -655,11 +688,11 @@ describe('serving a wake out of front', () => {
 
   it('hands the room to the front without ending the connection when Veloq comes to the front', async () => {
     const { engine, link, opened, live } = harness([ROOM_A, ROOM_B]);
-    const count = engine.connectedCount as jest.Mock;
+    const count = engine.connectedClients as jest.Mock;
     const served = link.serveWake(ROOM_A, Date.now() + WAKE_WINDOW_MS);
     opened[0].receive(OFFER);
     await flush();
-    count.mockReturnValue(1);
+    count.mockReturnValue(up(1));
     jest.advanceTimersByTime(2_000);
 
     link.foreground();
@@ -763,7 +796,7 @@ describe("the app's remote link", () => {
       close: jest.fn(),
     })) as unknown as typeof WebSocket;
     (remote.linkedRooms as jest.Mock).mockReturnValue([ROOM_A]);
-    (remote.connectedCount as jest.Mock).mockReturnValue(1);
+    (remote.connectedClients as jest.Mock).mockReturnValue(up(1));
 
     remoteLink.foreground();
     jest.advanceTimersByTime(2_000);
@@ -773,7 +806,7 @@ describe("the app's remote link", () => {
     expect(deactivateKeepAwake).toHaveBeenCalledWith('veloq-remote-link');
 
     (remote.linkedRooms as jest.Mock).mockReturnValue([]);
-    (remote.connectedCount as jest.Mock).mockReturnValue(0);
+    (remote.connectedClients as jest.Mock).mockReturnValue(up(0));
   });
 });
 

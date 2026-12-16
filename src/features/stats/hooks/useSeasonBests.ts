@@ -11,7 +11,7 @@ import type { TFunction } from 'i18next';
 export interface ClimbStatus {
   /** Activities whose climb rows are still being computed. */
   owed: number;
-  /** Activities left out because their elevation is not the corrected series. */
+  /** Activities whose track has no elevation. */
   sourceExcluded: number;
 }
 

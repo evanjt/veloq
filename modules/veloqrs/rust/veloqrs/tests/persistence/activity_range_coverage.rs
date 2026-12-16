@@ -176,16 +176,34 @@ fn both_ends_of_the_range_are_inside_it() {
     );
 }
 
-/// An empty athlete id is no athlete, and answering `Empty` there would tell a
-/// signed-out screen the account holds nothing.
+/// An empty athlete id is no athlete, and answering `Empty` over a library that
+/// holds nothing would tell a signed-out screen the account holds nothing.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn no_athlete_id_owes_the_range() {
+fn no_athlete_id_owes_the_range_of_a_library_holding_nothing() {
     let dir = TempDir::new().expect("tempdir");
-    let engine = fetched_march(&dir);
+    let engine = engine(&dir);
 
     assert_eq!(
         engine.range_coverage("", "2026-03-01", "2026-03-31"),
         RangeCoverage::NotFetched
+    );
+}
+
+/// With no athlete nothing is owed a download, so the rides held answer for
+/// themselves. The fixture's bodies start on 2 February.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn no_athlete_id_answers_from_the_rides_the_library_holds() {
+    let dir = TempDir::new().expect("tempdir");
+    let engine = fetched_march(&dir);
+
+    assert_eq!(
+        engine.range_coverage("", "2026-02-01", "2026-02-28"),
+        RangeCoverage::Loaded
+    );
+    assert_eq!(
+        engine.range_coverage("", "2026-03-01", "2026-03-31"),
+        RangeCoverage::Empty
     );
 }

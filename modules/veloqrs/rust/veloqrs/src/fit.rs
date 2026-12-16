@@ -26,6 +26,8 @@ pub(crate) mod strength;
 /// Activity FIT files built to the profile, for tests.
 #[cfg(test)]
 pub(crate) mod synthetic;
+/// A saved strength workout written as a FIT workout file.
+pub(crate) mod workout;
 /// The binary layer shared by the FIT writers.
 pub(crate) mod write;
 

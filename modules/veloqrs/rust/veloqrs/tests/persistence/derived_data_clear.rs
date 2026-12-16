@@ -474,6 +474,10 @@ fn activity_keyed_seeds() -> Vec<(&'static str, &'static str)> {
             "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, 0, '{}')",
         ),
         (
+            "recorded_climbs",
+            "INSERT INTO recorded_climbs (activity_id, gain, settled_at) VALUES (?1, 1.0, 0)",
+        ),
+        (
             "activity_metrics",
             "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
                  elapsed_time, elevation_gain, sport_type)
@@ -540,6 +544,10 @@ fn activity_keyed_seeds() -> Vec<(&'static str, &'static str)> {
              VALUES (?1, 'import', 'fit', 0, x'00', x'00', 0)",
         ),
         (
+            "original_absent",
+            "INSERT INTO original_absent (activity_id, checked_at) VALUES (?1, 0)",
+        ),
+        (
             "file_track_checks",
             "INSERT INTO file_track_checks (activity_id, file_records) VALUES (?1, 10)",
         ),
@@ -602,7 +610,18 @@ fn activity_keyed_seeds() -> Vec<(&'static str, &'static str)> {
         (
             "ride_sources",
             "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
-             VALUES (?1, 'file', 'ref-' || ?1, 0)",
+             VALUES (?1, 'intervals', 'ref-' || ?1, 0)",
+        ),
+        (
+            "ride_parts",
+            "INSERT INTO ride_parts (activity_id, part, origin, stamped_at)
+             VALUES (?1, 'series', 'intervals', 0)",
+        ),
+        (
+            "manual_entries",
+            "INSERT INTO manual_entries
+                 (activity_id, sport, name, start_time, elapsed_s, created_at)
+             VALUES (?1, 'Ride', 'n', 0, 60, 0)",
         ),
         (
             "ride_uploads",
@@ -613,7 +632,7 @@ fn activity_keyed_seeds() -> Vec<(&'static str, &'static str)> {
             "ride_original_extras",
             "INSERT INTO ride_original_extras
                  (activity_id, sha256, source, format, raw_len, body, kept_at)
-             VALUES (?1, x'01', 'file', 'fit', 0, x'00', 0)",
+             VALUES (?1, x'01', 'files', 'fit', 0, x'00', 0)",
         ),
         (
             "import_entries",
@@ -637,6 +656,7 @@ const REACHED_OTHERWISE: &[&str] = &[
     "activity_curves",
     "activity_new_ground",
     "gps_tracks",
+    "kept_lap_means",
     "signatures",
     "time_streams",
     "section_activities",
@@ -665,6 +685,7 @@ const ATHLETE_DECISIONS: &[&str] = &[
     "import_entries",
     "activity_edits",
     "activity_labels",
+    "manual_entries",
 ];
 
 fn keyed_rows(db: &Connection, table: &str, id: &str) -> i64 {
@@ -721,12 +742,14 @@ fn a_clear_takes_every_row_keyed_on_a_removed_activity() {
     // take the seeded rows before the clear could.
     let mut engine = open(&path);
     let db = Connection::open(&path).expect("raw open");
-    // The kept activity's only ride_sources row is the seeded one counted below.
+    // The kept activity's only ride_sources and ride_parts rows are the seeded ones counted below.
     db.execute(
         "DELETE FROM ride_sources WHERE kind = 'intervals' AND activity_id = 'rep'",
         [],
     )
     .expect("drop the holder the seed added to the kept activity");
+    db.execute("DELETE FROM ride_parts WHERE activity_id = 'rep'", [])
+        .expect("drop the track's source the seed stamped on the kept activity");
     db.execute(
         "INSERT INTO import_runs (id, origin, state, started_at) VALUES (1, 'picker', 'done', 0)",
         [],
@@ -788,7 +811,7 @@ fn a_clear_keeps_an_original_only_an_imported_file_supplied() {
         [],
     )
     .expect("age the activities");
-    for (id, source) in [("plain", "file"), ("served", "garmin")] {
+    for (id, source) in [("plain", "files"), ("served", "garmin")] {
         db.execute(
             "INSERT INTO ride_originals (activity_id, source, format, raw_len, sha256, body, kept_at)
              VALUES (?1, ?2, 'fit', 0, x'00', x'00', 0)",
@@ -1455,7 +1478,7 @@ fn a_clear_keeps_a_linked_file_and_recording_with_their_tracks() {
     .expect("the phone holds what it recorded");
     db.execute(
         "INSERT INTO ride_originals (activity_id, source, format, raw_len, sha256, body, kept_at)
-         VALUES ('src-file-0a1b2c3d4e5f6071', 'file', 'fit', 0, x'00', x'00', 0)",
+         VALUES ('src-file-0a1b2c3d4e5f6071', 'files', 'fit', 0, x'00', x'00', 0)",
         [],
     )
     .expect("seed original");

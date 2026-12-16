@@ -607,7 +607,11 @@ impl PersistentEngine {
         self.refresh_section_badges(&[section_id]);
     }
 
-    /// Rewrite the badges of every section a writer touched.
+    /// Measure the rows a writer left and rewrite the badges of every section
+    /// it touched.
+    ///
+    /// A traversal counts only once its coverage is known, so the rows an edit
+    /// writes are measured here, as the detection save measures its own.
     ///
     /// `activity_indicators` has no cascade from `sections` and the feed reads
     /// it raw, so a writer that changes a section's laps, removes it, or hides
@@ -615,7 +619,10 @@ impl PersistentEngine {
     /// edited, and any section whose supersession it set or cleared. Scoped
     /// per section: the whole-table pass costs 31 to 39 ms on a 589-activity
     /// library, and a badge is earned inside one section.
-    pub(super) fn refresh_section_badges<S: AsRef<str>>(&self, section_ids: &[S]) {
+    pub(super) fn refresh_section_badges<S: AsRef<str>>(&mut self, section_ids: &[S]) {
+        if !section_ids.is_empty() {
+            self.backfill_section_coverage();
+        }
         for id in section_ids {
             let id = id.as_ref();
             if let Err(e) = self.recompute_indicators_for_section(id) {
@@ -1236,7 +1243,7 @@ impl PersistentEngine {
 
     /// Rewrite the badges of every section `custom_id` hides, once the
     /// supersession has committed.
-    pub(super) fn refresh_badges_of_superseded(&self, custom_id: &str) {
+    pub(super) fn refresh_badges_of_superseded(&mut self, custom_id: &str) {
         let hidden: Vec<String> = self
             .db
             .prepare("SELECT id FROM sections WHERE superseded_by = ?")

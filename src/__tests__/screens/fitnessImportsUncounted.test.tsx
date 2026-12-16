@@ -22,7 +22,8 @@ jest.mock('@/shared/app/explainer', () => ({
 function card(
   countedImports: number,
   uncountedImports: number,
-  days: { fitnessDays?: number | null; fatigueDays?: number | null } = {}
+  days: { fitnessDays?: number | null; fatigueDays?: number | null } = {},
+  veloqScoredRides = 0
 ) {
   return (
     <FitnessChartCard
@@ -38,6 +39,7 @@ function card(
       onInteractionChange={() => {}}
       countedImports={countedImports}
       uncountedImports={uncountedImports}
+      veloqScoredRides={veloqScoredRides}
       {...days}
     />
   );
@@ -58,7 +60,8 @@ describe('fitnessImportsUncounted', () => {
    *
    * Expected behaviour: the card says how many imported rides the figures
    * include, worked out on this phone, and names the ones left out in a second
-   * clause only while there are any. The Garmin provenance line stays its own.
+   * clause only while there are any. The Veloq provenance line stays its own and
+   * follows the count of rides Veloq scored.
    */
 
   beforeAll(async () => {
@@ -101,11 +104,18 @@ describe('fitnessImportsUncounted', () => {
     expect(tree.queryByTestId('fitness-imports')).toBeNull();
   });
 
-  it('leaves a Garmin library with only its own provenance line', async () => {
-    mockSource = { id: 'garmin' };
-    const tree = await render(card(0, 0));
+  vaultIt('shows the Veloq line in an intervals.icu library with rides Veloq scored', async () => {
+    mockSource = { id: 'oauth' };
+    const tree = await render(card(0, 0, {}, 3));
     expect(tree.getByTestId('fitness-provenance')).toBeTruthy();
     expect(tree.queryByTestId('fitness-imports')).toBeNull();
+  });
+
+  vaultIt('shows no Veloq line when Veloq scored no ride, whatever the sign-in', async () => {
+    mockSource = { id: 'oauth' };
+    expect((await render(card(0, 0))).queryByTestId('fitness-provenance')).toBeNull();
+    mockSource = { id: 'garmin' };
+    expect((await render(card(0, 0))).queryByTestId('fitness-provenance')).toBeNull();
   });
 
   it('opens the explanation from the header button with the days in effect', async () => {

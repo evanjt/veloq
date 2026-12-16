@@ -9,6 +9,8 @@
 //! loaded from, and the engine methods above are the same query on the write
 //! connection.
 
+use crate::persistence::ride_parts::Part as RidePart;
+use crate::persistence::{Origin, SourceKind};
 use rusqlite::Connection;
 
 mod calendar;
@@ -71,6 +73,7 @@ pub fn fitness_screen_data(
         crate::clock::summary_period_bounds(now_wall_seconds)
             .map(|bounds| super::summary_comparison(conn, bounds));
     let dots = load_dots(conn, today_date, span_days);
+    let (veloq_scored_rides, served_rides) = scored_rides(conn, today_date, span_days)?;
     Ok(crate::FfiFitnessScreenData {
         has_new_best_efforts: crate::persistence::fitness::bests_seen::read(conn).has_fresh(),
         blocks: crate::persistence::screen_layout::read(
@@ -124,6 +127,8 @@ pub fn fitness_screen_data(
         uncounted_imports:
             crate::persistence::fitness::curves_local::imports_outside_server_figures(conn)?,
         figures_withheld: crate::persistence::fitness::fitness_series::fold_withheld(conn)?,
+        veloq_scored_rides,
+        served_rides,
     })
 }
 
@@ -238,10 +243,9 @@ fn newest_decoupling_ride(
     start: i64,
     end: i64,
 ) -> Option<(i64, crate::FfiDecouplingSource)> {
-    let rows: Vec<(String, String, i64, String, f64)> = conn
-        .prepare_cached(
-            "SELECT m.activity_id, m.name, m.date, m.sport_type,
-                    json_extract(b.raw, '$.decoupling')
+    let sql = format!(
+        "SELECT m.activity_id, m.name, m.date, m.sport_type,
+                    json_extract(b.raw, '$.decoupling'), {}
              FROM activity_metrics m
              JOIN activity_bodies b ON b.activity_id = m.activity_id
              WHERE m.date BETWEEN ?1 AND ?2
@@ -250,7 +254,10 @@ fn newest_decoupling_ride(
                AND json_valid(b.raw)
                AND json_type(b.raw, '$.decoupling') IN ('integer', 'real')
              ORDER BY m.date DESC",
-        )
+        crate::persistence::fitness::ride_metrics::veloq_scored_sql("m.activity_id"),
+    );
+    let rows: Vec<(String, String, i64, String, f64, bool)> = conn
+        .prepare_cached(&sql)
         .and_then(|mut stmt| {
             stmt.query_map(
                 rusqlite::params![start, end, DECOUPLING_MIN_MOVING_SECONDS],
@@ -261,6 +268,7 @@ fn newest_decoupling_ride(
                         row.get(2)?,
                         row.get(3)?,
                         row.get(4)?,
+                        row.get(5)?,
                     ))
                 },
             )?
@@ -269,8 +277,8 @@ fn newest_decoupling_ride(
         .map_err(|e| log::warn!("veloqrs: [fitness] decoupling read failed: {e}"))
         .unwrap_or_default();
     rows.into_iter()
-        .find(|(_, _, _, sport, value)| crate::sport::is_cycling(sport) && value.is_finite())
-        .map(|(activity_id, name, date, _, decoupling)| {
+        .find(|(_, _, _, sport, value, _)| crate::sport::is_cycling(sport) && value.is_finite())
+        .map(|(activity_id, name, date, _, decoupling, computed_here)| {
             (
                 date,
                 crate::FfiDecouplingSource {
@@ -278,6 +286,7 @@ fn newest_decoupling_ride(
                     name,
                     start_date_local: wall_clock(date),
                     decoupling,
+                    computed_here,
                 },
             )
         })
@@ -317,6 +326,41 @@ fn load_dots(
     })
     .map_err(|e| log::warn!("veloqrs: [fitness] load dots read failed: {e}"))
     .unwrap_or_default()
+}
+
+/// How many rides of the longest span Veloq scored, and how many
+/// intervals.icu served the figures of.
+fn scored_rides(
+    conn: &Connection,
+    today: Option<chrono::NaiveDate>,
+    span_days: &[u32],
+) -> rusqlite::Result<(u32, u32)> {
+    let (Some(today), Some(&longest)) = (today, span_days.iter().max()) else {
+        return Ok((0, 0));
+    };
+    let (start, end) = span_bounds(today, longest);
+    scored_rides_between(conn, start, end)
+}
+
+/// The same two counts over the rides starting from `start` to `end`.
+fn scored_rides_between(conn: &Connection, start: i64, end: i64) -> rusqlite::Result<(u32, u32)> {
+    conn.prepare_cached(
+        "SELECT COUNT(CASE WHEN p.origin = ?3 THEN 1 END),
+                COUNT(CASE WHEN p.origin = ?4 THEN 1 END)
+         FROM activity_metrics m
+         JOIN ride_parts p ON p.activity_id = m.activity_id AND p.part = ?5
+         WHERE m.date BETWEEN ?1 AND ?2",
+    )?
+    .query_row(
+        rusqlite::params![
+            start,
+            end,
+            Origin::Veloq.as_str(),
+            Origin::INTERVALS.as_str(),
+            RidePart::Figures.as_str(),
+        ],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
 }
 
 /// The least-squares line of the dots' loads by whole days from the first
@@ -692,6 +736,7 @@ pub fn section_detail_performance_to(
                 crate::persistence::sections::named::pooled::overlay_names_for(conn, &[section_id]);
             section_efficiency_trend_of(conn, section_id, sport, &names, since, until)
         },
+        || crate::persistence::sections::geometry::recorded_line(conn, section_id),
         |sport| pooled::untimed_section_passes(conn, section_id, sport),
         |sport, since, until| laps::untimed_traversals(conn, section_id, sport, since, until),
         |sport, rows| match rows {
@@ -1086,6 +1131,10 @@ pub fn route_detail_performance_to(
                 .unwrap_or("Route");
             efficiency_trend(group_id, sport, name, &efforts)
         },
+        || {
+            let representative = &group.as_ref()?.representative_id;
+            activities::recorded_track(conn, representative)
+        },
         |_| Vec::new(),
         |_, _, _| 0,
         |sport, rows| std::sync::Arc::new(attempts_of(sport, rows)),
@@ -1190,6 +1239,17 @@ pub(crate) fn activity_detail_data_with_key(
     let power_zones = super::activity_power_zones(body.as_deref()).unwrap_or_default();
     let lost =
         crate::persistence::part_repairs::unreadable_parts(conn, activity_id).unwrap_or_default();
+    let parts = crate::persistence::ride_parts::origins_of(conn, activity_id).unwrap_or_default();
+    let part = |wanted| {
+        parts
+            .iter()
+            .find(|stamped| stamped.part == wanted)
+            .map(|stamped| stamped.origin)
+    };
+    let (figures_origin, figures_computed_here) = split_origin(part(RidePart::Figures));
+    let (zones_origin, zones_computed_here) = split_origin(part(RidePart::Zones));
+    let (series_origin, series_computed_here) = split_origin(part(RidePart::Series));
+    let server_figures = part(RidePart::ServerFigures).is_some();
     crate::FfiActivityDetailData {
         exercise_groups: crate::persistence::strength::pooled::exercise_sets(conn, activity_id)
             .map(|sets| {
@@ -1287,7 +1347,9 @@ pub(crate) fn activity_detail_data_with_key(
                 | crate::persistence::part_repairs::Part::Original => None,
             })
             .collect(),
-        provenance: crate::persistence::origin::provenance_in(conn, activity_id),
+        provenance: crate::persistence::ride_sources::label_of(
+            &crate::persistence::ride_sources::holders_of(conn, activity_id).unwrap_or_default(),
+        ),
         heatmap_hidden: crate::persistence::tiles::is_heatmap_hidden(conn, activity_id),
         edits: crate::persistence::activity_edits::of(conn, activity_id).unwrap_or_default(),
         labels: crate::persistence::activity_labels::of(conn, activity_id).unwrap_or_default(),
@@ -1296,6 +1358,22 @@ pub(crate) fn activity_detail_data_with_key(
             conn,
             crate::persistence::screen_layout::Screen::Activity,
         ),
+        figures_origin,
+        figures_computed_here,
+        zones_origin,
+        zones_computed_here,
+        series_origin,
+        series_computed_here,
+        server_figures,
+    }
+}
+
+/// An origin as the source that gave a part, or that Veloq computed it.
+fn split_origin(origin: Option<Origin>) -> (Option<SourceKind>, bool) {
+    match origin {
+        Some(Origin::Source(kind)) => (Some(kind), false),
+        Some(Origin::Veloq) => (None, true),
+        None => (None, false),
     }
 }
 
@@ -1679,6 +1757,15 @@ pub(super) fn insights_data_at(
     let route_record_count = route_insights.iter().filter(|r| r.is_recent_record).count() as u32;
     let route_faster_count = route_insights.iter().filter(|r| r.trend > 0).count() as u32;
     let route_slower_count = route_insights.iter().filter(|r| r.trend < 0).count() as u32;
+    let (veloq_scored_rides, served_rides) = scored_rides_between(
+        conn,
+        p.current_end as i64 - i64::from(p.active_window_days) * 86_400,
+        p.current_end as i64,
+    )
+    .unwrap_or_else(|e| {
+        log::warn!("veloqrs: [insights] scored ride counts failed: {e}");
+        (0, 0)
+    });
 
     crate::FfiInsightsData {
         blocks: crate::persistence::screen_layout::read(
@@ -1717,6 +1804,8 @@ pub(super) fn insights_data_at(
         hrv_withheld_since,
         recent_section_changes,
         stale_pr_opportunities,
+        veloq_scored_rides,
+        served_rides,
     }
 }
 

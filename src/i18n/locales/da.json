@@ -44,7 +44,10 @@
     "provenance": {
       "garminOnPhone": "Udfyldt fra din Garmin-fil",
       "fileOnPhone": "Importeret fra en fil på denne telefon",
-      "veloqNumbers": "Beregnet af Veloq på denne telefon ud fra dine Garmin-filer."
+      "veloqNumbers": "Beregnet af Veloq på denne telefon.",
+      "phone": "Optaget på denne telefon",
+      "healthConnect": "Fra Health Connect",
+      "appleHealth": "Fra Apple Health"
     },
     "syncFailed": {
       "title": "Kunne ikke synkronisere",
@@ -260,7 +263,8 @@
     "sections": {
       "chart": "Diagram",
       "stats": "Statistik"
-    }
+    },
+    "noElevation": "Ingen højdedata tilgængelig"
   },
   "activitySummary": {
     "downloading": "Henter denne aktivitet…",
@@ -330,10 +334,9 @@
     "clearCacheTitle": "Ryd og genindlæs cache",
     "clearReload": "Ryd og genindlæs",
     "signOut": "Log ud",
-    "signOutMessage": "Dit bibliotek, navne og indstillinger bliver på denne telefon. Log ind igen for at synkronisere.",
+    "signOutMessage": "Dette logger dig ud af {{name}}. Dit bibliotek, navne og indstillinger bliver på denne telefon. Log ind igen for at synkronisere.",
     "signOutFilesMessage": "Dit bibliotek, ture og indstillinger bliver på denne telefon. Start uden konto for at åbne det igen.",
-    "signOutKeepsLibraryMessage": "intervals.icu fjernes fra denne telefon. Dit bibliotek og dets andre kilder forbliver åbne. Tilføj intervals.icu igen under Kilder.",
-    "signOutKeepsLibraryGarminMessage": "Garmin fjernes fra denne telefon. Dit bibliotek og dets andre kilder forbliver åbne. Tilføj Garmin igen under Kilder.",
+    "signOutKeepsLibraryMessage": "{{name}} fjernes fra denne telefon. Dit bibliotek og dets andre kilder ({{others}}) forbliver åbne. Tilføj {{name}} igen under Kilder.",
     "disconnectOffline": "Du er offline. Begge login-metoder kræver en forbindelse, så du kan ikke logge ind igen, før radioen er tilbage.",
     "signOutTitle": "Log ud?",
     "leaveDemoTitle": "Forlad demo?",
@@ -348,9 +351,10 @@
     "unnamedLibraryDelete": "Slet det",
     "accountChangeUnknownDemoMessage": "Denne enhed har et bibliotek fra en anden konto. Fortsætter du til demotilstand, slettes det permanent. Gå tilbage og log ind på den konto først for at beholde det.",
     "accountChangeContinue": "Fortsæt og slet",
-    "disconnectAndClearTitle": "Log ud og slet data?",
+    "disconnectAndClearTitle": "Slet bibliotek?",
     "disconnectAndClearMessage": "Dette logger dig ud og sletter dit bibliotek på denne telefon. Dette kan ikke fortrydes.",
-    "disconnectAndClearConfirm": "Slet og log ud",
+    "disconnectAndClearSources": "Kilder, der fjernes: {{names}}",
+    "disconnectAndClearConfirm": "Slet bibliotek",
     "clearFailedTitle": "Cache ikke ryddet",
     "disconnectFailedTitle": "Konto ikke afbrudt",
     "disconnectAndClearBackUpFirst": "Tag backup først",
@@ -413,7 +417,7 @@
     "checkedSettings": "Indstillinger: {{value}}",
     "checkedDecisions": "Sektionsredigeringer, fastgørelser, udelukkelser og tvungne matches: {{value}}",
     "signInRequired": "Log ind, før du importerer en sikkerhedskopi.",
-    "heldUntilSignIn": "Sikkerhedskopien gendannes, når du logger ind.",
+    "heldUntilSignIn": "Sikkerhedskopien gendannes, når du logger ind eller starter uden en konto.",
     "importError": "Kunne ikke importere sikkerhedskopi.",
     "importing": "Importerer…",
     "autoBackup": "Automatisk sikkerhedskopi",
@@ -462,12 +466,10 @@
     "discardWaitingMessage": "De fjernes fra denne enhed, og alt, der allerede er gendannet, bliver. De ligger stadig i sikkerhedskopien, så de kommer tilbage, hvis du importerer den igen.",
     "discardWaitingError": "De ventende poster kunne ikke kasseres. De venter stadig.",
     "unplacedActivityPending": "Henter de aktiviteter, din sikkerhedskopi henviser til",
-    "autoBackupScope": "Sikkerhedskopierer alt, som intervals.icu ikke gemmer: dine sektionsnavne, redigeringer og indstillinger, hver dag efter synkronisering.",
+    "autoBackupScope": "Sikkerhedskopierer dine sektionsnavne, redigeringer og indstillinger, hver dag efter synkronisering.",
     "sectionWhat": "Hvad der sikkerhedskopieres",
     "scopeMetadata": "Navne, sektioner og indstillinger",
-    "scopeMetadataCaption": "Sikkerhedskopieres altid. Ture kommer tilbage fra intervals.icu efter en gendannelse.",
-    "scopeMetadataCaptionLost_one": "Ture kommer tilbage fra intervals.icu efter en gendannelse, undtagen {{count}} tur, som det ikke har.",
-    "scopeMetadataCaptionLost_other": "Ture kommer tilbage fra intervals.icu efter en gendannelse, undtagen {{count}} ture, som det ikke har.",
+    "scopeMetadataCaption": "Sikkerhedskopieres altid.",
     "scopeActivity": "Aktivitetsdata",
     "scopeActivityCaption": "Turfiler, datastrømme og de tal, der beregnes ud fra dem.",
     "scopeWellness": "Velvære",
@@ -602,7 +604,17 @@
     "recoveryKeyConfirm": "Bekræft",
     "recoveryKeyShowAgain": "Vis nøglen igen",
     "recoveryKeyFileBody": "Veloq-gendannelsesnøgle\n\n{{key}}\n\nDenne nøgle åbner din Veloq-sikkerhedskopi på en ny telefon.",
-    "recoveryKeyConsequence": "Sikkerhedskopier og eksporter venter, til du gemmer denne nøgle."
+    "recoveryKeyConsequence": "Sikkerhedskopier og eksporter venter, til du gemmer denne nøgle.",
+    "autoBackupScopeRides": "Sikkerhedskopierer dine ture, sektionsnavne, redigeringer og indstillinger, hver dag efter synkronisering.",
+    "autoBackupScopeMetadataLeaves_one": "Sikkerhedskopierer dine sektionsnavne, redigeringer og indstillinger, hver dag efter synkronisering. {{count}} tur, som ingen tilsluttet kilde sender igen, udelades. Slå aktivitetsdata til under Placeringer for at tage den med.",
+    "autoBackupScopeMetadataLeaves_other": "Sikkerhedskopierer dine sektionsnavne, redigeringer og indstillinger, hver dag efter synkronisering. {{count}} ture, som ingen tilsluttet kilde sender igen, udelades. Slå aktivitetsdata til under Placeringer for at tage dem med.",
+    "scopeMetadataCaptionFrom": "Sikkerhedskopieres altid. Ture kommer tilbage fra {{source}} efter en gendannelse.",
+    "scopeMetadataCaptionLost_one": "Ture kommer tilbage fra {{source}} efter en gendannelse, undtagen {{count}} tur, som kilden ikke har.",
+    "scopeMetadataCaptionLost_other": "Ture kommer tilbage fra {{source}} efter en gendannelse, undtagen {{count}} ture, som kilden ikke har.",
+    "scopeMetadataCaptionLostNone_one": "Sikkerhedskopieres altid. {{count}} tur, som ingen tilsluttet kilde sender igen, udelades, mens aktivitetsdata er slået fra.",
+    "scopeMetadataCaptionLostNone_other": "Sikkerhedskopieres altid. {{count}} ture, som ingen tilsluttet kilde sender igen, udelades, mens aktivitetsdata er slået fra.",
+    "recordRestoredNoRides": "Data gendannet.",
+    "restoreSiblingsHint": "Ture og velværedata ligger i separate filer ved siden af denne sikkerhedskopi. Gendan fra sikkerhedskopimappen eller serveren under historikken på skærmen Sikkerhedskopiering for at få dem tilbage."
   },
   "backupDestinations": {
     "device": "denne enhed",
@@ -623,7 +635,8 @@
     "allTimeSubtitle": "Personlige rekorder på tværs af din lokalt gemte historik.",
     "powerBests": "Watt",
     "climbingBests": "Klatring",
-    "climbingSourceExcluded": "{{excluded}} udeladt, da deres højde kom fra enheden og ikke fra den korrigerede højde.",
+    "climbingSourceExcluded_one": "{{count}} aktivitet har ingen højdedata.",
+    "climbingSourceExcluded_other": "{{count}} aktiviteter har ingen højdedata.",
     "climbingOwed": "Klatrebedste beregnes stadig.",
     "checkpoint": {
       "halfMarathon": "Halvmaraton",
@@ -668,6 +681,7 @@
     "wbal": "W'bal"
   },
   "common": {
+    "settingNotSaved": "Indstillingen kunne ikke gemmes. Den er ikke ændret.",
     "newBest": "Ny bedste",
     "experimental": "Eksperimentel",
     "back": "Tilbage",
@@ -842,7 +856,6 @@
   },
   "garmin": {
     "title": "Garmin",
-    "rowSubtitle": "Personlig nøgle",
     "keyNeeded": "Nøgle skal indtastes igen",
     "keyNeededHint": "Indsæt din Garmin-nøgle igen for fortsat at hente Garmin-ture.",
     "intro": "Nogle Garmin-aktiviteter kommer ikke igennem intervals.icu. Indsæt din Garmin-nøgle, så læser Veloq dem direkte fra Garmin.",
@@ -852,9 +865,7 @@
     "getKeyHint": "Vælg et år for den nøgle, der holder længst.",
     "keyLabel": "Personlig nøgle",
     "connect": "Forbind",
-    "disconnect": "Afbryd",
-    "disconnectConfirmTitle": "Afbryd Garmin?",
-    "disconnectConfirmMessage": "Nøglen fjernes fra denne enhed, og du skal lave en ny for at oprette forbindelsen igen. Ture, der allerede er hentet, beholdes.",
+    "removeKey": "Garmin-nøglen slettes fra denne telefon, og du skal lave en ny for at oprette forbindelsen igen.",
     "statusConnected": "Forbundet",
     "statusConnectedAs": "Forbundet som {{name}}",
     "accountFallback": "din Garmin-konto",
@@ -974,7 +985,7 @@
     },
     "emptyLibrary": {
       "pausedTitle": "Synkroniseringen er sat på pause",
-      "pausedBody": "Dine aktiviteter ligger på intervals.icu og hentes, når synkroniseringen fortsætter.",
+      "pausedBody": "Dine aktiviteter ligger på {{source}} og hentes, når synkroniseringen fortsætter.",
       "authExpiredTitle": "Log ind for at hente dine aktiviteter",
       "signInAgain": "Log ind igen",
       "failedTitle": "Dine aktiviteter er ikke blevet hentet",
@@ -984,7 +995,9 @@
       "record": "Optag en aktivitet",
       "emptyBodyGarmin": "Aktiviteter kommer fra din Garmin-konto eller fra en optagelse her.",
       "emptyBodyLocal": "Aktiviteter kommer fra filer, du importerer, eller fra en optagelse her.",
-      "importFiles": "Importér filer"
+      "emptyBodyHealth": "Aktiviteter kommer fra {{source}} eller fra en optagelse her.",
+      "emptyBodySources": "Aktiviteter kommer fra dine tilsluttede kilder eller fra en optagelse her.",
+      "addSource": "Tilføj en kilde"
     },
     "noActivitiesFor": "Ingen aktiviteter for {{filters}}",
     "searchPlaceholder": "Søg i aktiviteter…",
@@ -1046,12 +1059,14 @@
       "performance": "Præstation",
       "trends": "Tendenser"
     },
-    "provenanceGarmin": "Beregnet på denne telefon ud fra dine Garmin-ture.",
+    "provenanceVeloq": "Omfatter ture, hvis belastning Veloq har beregnet på denne telefon.",
     "importsCounted_one": "Fitness, træthed og form medregner {{count}} importeret tur, som intervals.icu ikke har, med belastningen beregnet på denne telefon.",
     "importsCounted_other": "Fitness, træthed og form medregner {{count}} importerede ture, som intervals.icu ikke har, med belastningen beregnet på denne telefon.",
     "importsNotCounted_one": "{{count}} importeret tur vises som en tur, men indgår ikke i fitness, træthed, form og kurverne, som intervals.icu beregner ud fra det, den selv har.",
     "importsNotCounted_other": "{{count}} importerede ture vises som ture, men indgår ikke i fitness, træthed, form og kurverne, som intervals.icu beregner ud fra det, den selv har.",
-    "methodGarmin": "Garmin-filer indeholder ingen træningsbelastning, så Veloq beregner hver turs belastning på denne telefon, og form, træthed og balance udledes af disse belastninger.",
+    "methodVeloq": "Veloq beregner hver turs træningsbelastning på denne telefon, og form, træthed og balance udledes af disse belastninger.",
+    "methodIntervals": "intervals.icu beregner hver turs træningsbelastning, og form, træthed og balance udledes af disse belastninger.",
+    "methodBoth": "intervals.icu beregner træningsbelastningen for de ture, den leverer, og Veloq beregner den på denne telefon for de ture, intervals.icu ikke leverer. Form, træthed og balance udledes af disse belastninger.",
     "veloqFiguresLegend": "Beregnet af Veloq ud fra {{date}}"
   },
   "formZones": {
@@ -1265,11 +1280,15 @@
         }
       },
       "sourcesLabel": "Kilder",
-      "sources": "Tider, puls og watt kommer fra dine aktiviteter, og eFTP, kritisk fart og HRV fra intervals.icu, med hvert korts metode og data under “{{howCalculated}}”.",
-      "sourcesVeloq": "Tider, puls og watt kommer fra dine aktiviteter, og eFTP og kritisk fart beregnes af Veloq på telefonen, med hvert korts metode og data under “{{howCalculated}}”.",
-      "strengthTitle": "Forstå styrke",
-      "sourcesGarmin": "Tider, puls og watt kommer fra dine aktiviteter, og HRV er Garmins gennemsnit for natten, med hvert korts metode og data under “{{howCalculated}}”.",
-      "sourcesVeloqGarmin": "Tider, puls og watt kommer fra dine aktiviteter, eFTP og kritisk fart beregnes af Veloq på telefonen, og HRV er Garmins gennemsnit for natten, med hvert korts metode og data under “{{howCalculated}}”."
+      "sourcesActivities": "Tider, puls og watt kommer fra dine aktiviteter.",
+      "sourcesFiguresIntervals": "eFTP og kritisk fart kommer fra intervals.icu.",
+      "sourcesFiguresVeloq": "eFTP og kritisk fart beregnes af Veloq på telefonen.",
+      "sourcesFiguresBoth": "eFTP og kritisk fart kommer fra intervals.icu, og Veloq beregner dem på telefonen ud fra de ture, intervals.icu ikke leverer.",
+      "sourcesHrvIntervals": "HRV kommer fra intervals.icu.",
+      "sourcesHrvGarmin": "HRV er Garmins gennemsnit for natten.",
+      "sourcesHrvHealth": "HRV kommer fra {{source}}.",
+      "sourcesDetail": "Hvert korts metode og data står under “{{howCalculated}}”.",
+      "strengthTitle": "Forstå styrke"
     },
     "aboutRanking": "Kortene sorteres efter, hvor nyt hvert af dem er, hvor meget det skiller sig ud fra dit sædvanlige, hvor meget det har ændret sig, og hvor ofte du gentager afsnittet.",
     "efficiencyTrend": {
@@ -1861,6 +1880,7 @@
     "settingsUpload": "Upload",
     "autoUpload": "Automatisk upload",
     "autoUploadDescription": "Uploader optagelser til intervals.icu, når du gemmer dem. Når funktionen er slået fra, bliver de på denne enhed, indtil du uploader dem.",
+    "autoUploadNotSaved": "Indstillingen for automatisk upload kunne ikke gemmes. Den er ikke ændret.",
     "autoUploadQuestionTitle": "Upload optagelser til intervals.icu?",
     "autoUploadQuestionMessage": "Til: hver tur uploades til intervals.icu, når du gemmer den. Fra: ture bliver på denne telefon, indtil du uploader dem, og de sikkerhedskopieres kun, mens Automatisk sikkerhedskopi er slået til i Sikkerhedskopi og gendannelse. Du kan ændre det senere i Indstillinger.",
     "autoUploadQuestionKeep": "Behold på denne enhed",
@@ -1946,6 +1966,7 @@
     "startSport": "Start {{sport}}",
     "entryIndoorCaption": "Indendørs, ingen GPS nødvendig",
     "entryManualCaption": "Manuel registrering, Start åbner formularen",
+    "entryStrengthCaption": "Vælg en træning, og sæt hak ved hvert sæt, når du er færdig med det",
     "fieldModeGps": "GPS",
     "fieldModeIndoor": "Indendørs",
     "fieldsSelected": "{{selected}} af {{max}} felter",
@@ -2160,7 +2181,6 @@
     "deltaFlatLine": "Flad linje: {{reference}}, på samme sted på strækningen",
     "deltaFlatLineDated": "Flad linje: {{reference}}, {{date}}, på samme sted på strækningen",
     "deltaCompareWith": "Sammenlign med",
-    "performanceView": "Visning",
     "deltaAhead": "{{time}} foran",
     "deltaBehind": "{{time}} bagud",
     "deltaReadoutAhead": "{{distance}}: {{time}} foran",
@@ -2328,7 +2348,18 @@
     "estimated": "Estimeret",
     "estimatedValue": "{{value}}, estimeret",
     "legendEstimated": "Estimeret tid",
-    "methodEstimated": "{{method}} En passage, der starter eller stopper inde i sektionen, tæt på en port, tidsmåles til porten med sin egen hastighed. Den markeres som estimeret, når projektionen er 10 m eller mere. Et estimat holder kun rekorden, hvis ingen passage i den retning blev tidsmålt på jorden."
+    "methodEstimated": "{{method}} En passage, der starter eller stopper inde i sektionen, tæt på en port, tidsmåles til porten med sin egen hastighed. Den markeres som estimeret, når projektionen er 10 m eller mere. Et estimat holder kun rekorden, hvis ingen passage i den retning blev tidsmålt på jorden.",
+    "gradeAdjusted": "Stigningsjusteret",
+    "gradeAdjustedMethod": "Stigningsjusteret viser det tempo på fladt terræn, der ville koste samme energi, ud fra en offentliggjort løbebåndskurve og denne linjes højdeprofil. Vind, underlag og hvor godt man løber ned ad bakke indgår ikke.",
+    "gradeAdjustedTooFew": "Stigningsjusteret kræver mindst tre forsøg i denne periode.",
+    "gradeAdjustedOneDirection": "Stigningsjusteret kræver forsøg i begge retninger i denne periode.",
+    "gradeAdjustedNoElevation": "Stigningsjusteret kræver registreret højde, og denne linje har ingen.",
+    "gradeAdjustedLowCoverage": "Stigningsjusteret kræver registreret højde langs en større del af linjen.",
+    "gradeAdjustedTooSteep": "Stigningsjusteret er slået fra her: linjen er for stejl til metoden.",
+    "gradeAdjustedPace": "Stigningsjusteret tempo",
+    "gradeAdjustedTime": "Stigningsjusteret tid",
+    "gradeAdjustedFigure": "Stigningsjusteret: {{figure}}",
+    "legendRecordPerDirection": "Rekord, pr. retning"
   },
   "thresholds": {
     "title": "Tærskler og profil",
@@ -2544,8 +2575,7 @@
     "heatmapHiddenTitle": "Skjult fra varmekortet",
     "heatmapHiddenShow": "Vis",
     "heatmapHiddenShowLabel": "Vis {{name}} på varmekortet",
-    "disconnectAndClearData": "Log ud og slet alle data",
-    "deleteAllData": "Slet alle data",
+    "deleteLibrary": "Slet bibliotek",
     "sectionProximity": "Nærhed: {{distance}}",
     "sectionProximityName": "Nærhed",
     "sectionMinLength": "Min. længde: {{distance}}",
@@ -2799,11 +2829,8 @@
     "ftpLabelAtWeight": "FTP-indstilling {{value}} ved {{weight}}"
   },
   "refresh": {
-    "busy": "Opdateres efter den igangværende synkronisering.",
-    "notReady": "Synkronisering gøres klar. Prøv igen om lidt.",
     "offline": "Opdateres, når forbindelsen er tilbage.",
-    "notConfigured": "Log ind for at synkronisere.",
-    "failed": "Synkroniseringen kunne ikke starte."
+    "notConfigured": "Log ind for at synkronisere."
   },
   "sync": {
     "ridesDownloaded": "{{completed}} af {{total}} ture hentet",
@@ -2917,6 +2944,7 @@
     "trendHint": "Wellness fra intervals.icu (HRV, hvilepuls, søvn, søvnscore, vægt) vises her, når det er logget.",
     "sourceGarmin": "Wellness fra Garmin",
     "sourceAppleHealth": "Wellness fra Apple Health",
+    "sourceHealthConnect": "Wellness fra Health Connect",
     "hrvSdnn": "HRV, SDNN-metode",
     "hrvSdnnShort": "HRV efter SDNN",
     "sourceIntervals": "Wellness fra intervals.icu",
@@ -3068,6 +3096,37 @@
     }
   },
   "strength": {
+    "equipment": {
+      "group": "Styrke",
+      "title": "Udstyr",
+      "off": "Fra",
+      "on": "Indstillet",
+      "emptyTitle": "Intet udstyr endnu",
+      "emptyHint": "Skriv de stænger, vægtskiver og faste vægte, du træner med, så belastninger kan beregnes ud fra det, du ejer. Det er slået fra, indtil du gemmer noget.",
+      "add": "Tilføj udstyr",
+      "bars": "Stænger og håndtag",
+      "plates": "Vægtskiver",
+      "fixed": "Faste håndvægte og kettlebells",
+      "barHandle": "Håndvægtsstang",
+      "barbell": "Vægtstang",
+      "ezBar": "EZ-stang",
+      "dumbbell": "Håndvægt",
+      "kettlebell": "Kettlebell",
+      "plate": "Vægtskive",
+      "weight": "Vægt ({{unit}})",
+      "count": "Antal",
+      "plateHint": "Tæl alle skiver med den vægt.",
+      "fixedHint": "Tæl enkelte stykker, så et par er 2.",
+      "addBar": "Tilføj stang",
+      "addPlate": "Tilføj vægtskive",
+      "addFixed": "Tilføj fast vægt",
+      "remove": "Fjern {{item}}",
+      "invalidWeight": "Angiv en vægt over nul.",
+      "clear": "Ryd udstyr",
+      "clearTitle": "Ryd udstyr?",
+      "clearMessage": "Alle stænger, vægtskiver og faste vægte fjernes.",
+      "notSaved": "Ikke gemt. Angiv hver skivevægt, og hver fast vægt af samme slags, kun én gang."
+    },
     "bestSet": "Bedste sæt",
     "bestVolume": "Bedste volumen",
     "restBetweenSets": "Pause mellem sæt",
@@ -3189,7 +3248,6 @@
     },
     "focus": {
       "open": "Fokusvisning",
-      "close": "Tilbage til listen",
       "previous": "Forrige",
       "next": "Næste",
       "rest": "Pause",
@@ -3199,13 +3257,18 @@
       "progress": "{{done}} af {{total}} udført",
       "setOf": "Sæt {{n}} af {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
-      "nextSet": "Næste: {{set}}"
+      "nextSet": "Næste: {{set}}",
+      "platesCannotMake": "Dine vægtskiver kan ikke give {{weight}}",
+      "weightsCannotMake": "Dine vægte kan ikke give {{weight}}",
+      "nearestOne": "Nærmeste: {{weight}}",
+      "nearestTwo": "Nærmeste: {{below}} eller {{above}}",
+      "eachSide": "Hver side: {{plates}}"
     },
     "recorder": {
-      "startEmpty": "Start en tom session",
+      "startEmpty": "Start tom træning",
       "logPast": "Log en tidligere session",
-      "previousSessions": "Tidligere sessioner",
-      "savedWorkouts": "Gemte træninger",
+      "previousSessions": "Start fra en tidligere træning",
+      "savedWorkouts": "Start en gemt træning",
       "removedWorkouts": "Slettede træninger",
       "restoreWorkout": "Gendan",
       "noHistory": "Sessioner, du optager eller synkroniserer, tilbydes her som udgangspunkt.",
@@ -3214,6 +3277,11 @@
       "addExercise": "Tilføj øvelse",
       "cancel": "Annuller",
       "finish": "Afslut",
+      "setsOfTotal": "{{done}} af {{total}} sæt",
+      "heartRateBpm": "{{bpm}} slag/min",
+      "changeWorkout": "Skift træning",
+      "discardWorkout": "Kassér træning",
+      "workoutMenu": "Træningsmenu",
       "saveWorkout": "Gem træning",
       "backToWorkout": "Tilbage til træningen",
       "discard": "Kassér session",
@@ -3226,6 +3294,8 @@
       "moreOnSet": "Flere valg for sæt {{n}}",
       "removeSet": "Fjern sæt",
       "removeExercise": "Fjern øvelse",
+      "setRemoved": "Sæt fjernet",
+      "exerciseRemoved": "{{name}} fjernet",
       "warmUp": "Opvarmning",
       "sideLeft": "Venstre",
       "sideRight": "Højre",
@@ -3269,6 +3339,8 @@
       "skipRest": "Spring pausen over",
       "refused": "Ændringen blev afvist.",
       "reviewName": "Styrkesession",
+      "saveAsWorkout": "Gem som træning",
+      "saveAsWorkoutHint": "Gemmer denne sessions øvelser og sæt, så du kan starte forfra med dem.",
       "moveUp": "Flyt op",
       "moveDown": "Flyt ned",
       "groupWithPrevious": "Gruppér med øvelsen ovenfor",
@@ -3283,6 +3355,8 @@
       "addSetShort": "+ Sæt",
       "moreOnExercise": "Flere valgmuligheder for {{name}}",
       "groupWithNext": "Gruppér med øvelsen nedenfor",
+      "reorderExercises": "Omarranger øvelser",
+      "reorder": "Omarranger",
       "restOff": "Hvile fra",
       "firstTime": "Første gang",
       "lastAgo_zero": "Sidst i dag",
@@ -3290,7 +3364,30 @@
       "superset": "Superset",
       "circuit": "Cirkeltræning",
       "groupHeader": "{{name}} · Hvile {{time}} efter hver runde",
-      "captionJoin": "{{last}} · {{rest}}"
+      "captionJoin": "{{last}} · {{rest}}",
+      "keepGoing": "Fortsæt",
+      "untickedTitle": "Afslut med sæt, der mangler?",
+      "untickedSet": "{{exercise}} sæt {{n}}",
+      "untickedWarmUp": "{{exercise}} opvarmning",
+      "untickedMore_one": "og {{count}} mere",
+      "untickedMore_other": "og {{count}} mere",
+      "noneTickedTitle": "Ingen sæt udført endnu",
+      "noneTickedMessage": "Registrer det manuelt, eller kassér træningen.",
+      "logManually": "Registrer manuelt",
+      "forgottenTitle": "Afslut træningen fra {{time}}?"
+    },
+    "nowBar": {
+      "setOf": "{{exercise}} · Sæt {{n}} af {{total}}",
+      "grouped": "{{group}} · {{set}}",
+      "weightByReps": "{{weight}} × {{reps}}",
+      "restNext": "Pause · Næste: {{exercise}}, sæt {{n}}",
+      "restOver": "Pausen er slut",
+      "allDone": "Alle sæt udført",
+      "totals": "{{sets}} · {{volume}}",
+      "emptyHint": "Tilføj en øvelse for at begynde",
+      "done": "Udført",
+      "sets_one": "{{count}} sæt",
+      "sets_other": "{{count}} sæt"
     }
   },
   "support": {
@@ -3696,7 +3793,7 @@
     "faceId": "Veloq beder om Face ID, før den viser gendannelsesnøglen til din sikkerhedskopi.",
     "motion": "Veloq læser ikke bevægelsesdata.",
     "localNetwork": "Veloq lader en computer eller browser på samme netværk finde denne telefon og forbinde til den for at vise dine aktiviteter der.",
-    "healthShare": "Veloq læser dine træninger fra Apple Sundhed med ruter, puls, kraft, kadence, hastighed og distance og føjer dem til dit bibliotek på denne telefon. Vælg Alle registrerede data for at hente hele din historik og ikke kun de seneste 30 dage."
+    "healthShare": "Veloq læser dine træninger fra Apple Sundhed med ruter, puls, kraft, kadence, hastighed og distance og føjer dem til dit bibliotek på denne telefon. Hvis du slår velvære fra Apple Health til, læser Veloq desuden hvilepuls, HRV, søvn og kropsvægt for hver dag og viser dem på denne telefon. Vælg Alle registrerede data for at hente hele din historik og ikke kun de seneste 30 dage."
   },
   "permissionNotice": {
     "notificationsOff": "Notifikationer er slået fra for Veloq. Slå dem til i Indstillinger.",
@@ -3804,7 +3901,12 @@
     },
     "climbingBests": {
       "title": "Bedste stigninger",
-      "blurb": "Din hurtigste stigningshastighed for hvert tidsvindue, fra 15 sekunder til 20 minutter, i meter i timen (VAM) og som W/kg, den effekt der skal til for at løfte din egen kropsvægt alene. Veloq beregner det på din telefon ud fra intervals.icu's højdedata. intervals.icu leverer ikke selv bedste stigninger. Kun aktiviteter med korrigeret højde tæller."
+      "blurb": "Din hurtigste stigningshastighed for hvert tidsvindue, fra 15 sekunder til 20 minutter, i meter i timen (VAM) og som W/kg, den effekt der skal til for at løfte din egen kropsvægt alene. Veloq beregner det på din telefon ud fra den højde, dit ur eller din telefon har registreret. intervals.icu leverer ikke selv bedste stigninger."
+    },
+    "beta": "Beta",
+    "gradeAdjusted": {
+      "title": "Stigningsjusteret",
+      "blurb": "Begge retninger på en løbestrækning eller -rute i samme graf, som det tempo på fladt terræn, der ville koste samme energi. En prøveversion: tallene kan ramme langt ved siden af i bakker."
     }
   },
   "remoteLink": {
@@ -3813,7 +3915,7 @@
     "garminAllow": "Tillad",
     "garminRefuse": "Afvis",
     "title": "Tilknyttede enheder",
-    "intro": "En tilknyttet computer kan gennemse dette bibliotek i sin browser. Dine data går direkte fra telefonen til browseren. Den kan bede telefonen om at sende det, der er ændret, i nogle sekunder, også når Veloq ikke er åben. Skærmen forbliver tændt, mens den er forbundet.",
+    "intro": "En tilknyttet enhed kan gennemse dette bibliotek. Dine data går direkte fra telefonen til enheden. Den kan bede telefonen om at sende det, der er ændret, i nogle sekunder, også når Veloq ikke er åben. Skærmen forbliver tændt, mens den er forbundet.",
     "directTitle": "Forbind direkte på dette netværk",
     "directDescription": "En tilknyttet enhed på samme netværk når denne telefon uden Veloqs hjælpeserver, mens Veloq er åben.",
     "directAddressHint": "Skriv dette én gang i enhedens indstillinger for tilknytning.",
@@ -3841,20 +3943,25 @@
     "codeHint": "Eller skriv den kode, den anden enhed viser",
     "codeLink": "Tilknyt med kode",
     "waiting": "Venter på browseren…",
+    "waitingComputer": "Venter på computeren…",
     "confirmTitle": "Tilknyt {{name}}?",
     "confirmMessage": "Den kan gennemse dine aktiviteter i sin browser. Den kan bede telefonen om at sende ændringerne, også når Veloq ikke er åben. Du kan altid fjerne den under Indstillinger. Skærmen forbliver tændt, mens den er forbundet.",
+    "confirmMessageComputer": "Den kan læse dine aktiviteter. Den kan bede telefonen om at sende ændringerne, også når Veloq ikke er åben. Du kan altid fjerne den under Indstillinger. Skærmen forbliver tændt, mens den er forbundet.",
     "renewTitle": "Forny {{name}}?",
     "renewMessage": "Denne browser mistede sin tilknytning og tilknyttes igen. Den træder i stedet for {{name}} på din liste og beholder dens historik.",
+    "renewMessageComputer": "Denne computer mistede sin tilknytning og tilknyttes igen. Den træder i stedet for {{name}} på din liste og beholder dens historik.",
     "confirm": "Tilknyt",
     "decline": "Afvis",
     "expired": "Browseren forbandt ikke i tide. Lav en ny kode på siden, og scan den igen.",
-    "connected_one": "En browser er forbundet",
-    "connected_other": "{{count}} browsere er forbundet",
+    "expiredComputer": "Computeren forbandt ikke i tide. Lav en ny kode på den, og scan den igen.",
+    "connected_one": "En enhed er forbundet",
+    "connectedNamed": "{{name}} er forbundet",
+    "connected_other": "{{count}} enheder er forbundet",
     "transferUnderWay": "Overførsel i gang. Hold Veloq åben på denne telefon.",
     "disconnect": "Afbryd",
-    "headerConnected": "En tilknyttet browser er forbundet",
-    "headerWaiting": "Venter på, at en tilknyttet browser forbinder",
-    "headerUnreachable": "En tilknyttet browser kan ikke nås",
+    "headerConnected": "En tilknyttet enhed er forbundet",
+    "headerWaiting": "Venter på, at en tilknyttet enhed forbinder",
+    "headerUnreachable": "En tilknyttet enhed kan ikke nås",
     "disconnectAll": "Afbryd alle",
     "sheetTitle": "Tilknyttede enheder",
     "noChanges": "Ingen ændringer endnu",
@@ -3863,12 +3970,12 @@
     "howTitle": "Sådan virker Connect",
     "howLinked": "Scanning af koden tilknytter en browser én gang. Den beholder sin egen nøgle og forbinder sig selv igen, mens Veloq er åben, eller når telefonen vækkes for den.",
     "howWake": "En browser beholder som standard sin egen kopi af biblioteket. Den kan bede telefonen om at sende det, der er ændret, i nogle sekunder, også når Veloq ikke er åben. På en iPhone kan telefonen i stedet vise en notifikation, du skal trykke på. Mens forbindelsen er aktiv, gemmer serveren en vækningsnøgle og telefonens push-token for den.",
-    "howPrivate": "Dine data går direkte fra denne telefon til browseren, ende til ende. Ingen server gemmer dem.",
+    "howPrivate": "Dine data går direkte fra denne telefon til den tilknyttede enhed, ende til ende. Ingen server gemmer dem.",
     "howPlace": "Det land, der vises for en forbindelse, slås op på denne telefon i en liste i appen. Adressen sendes ingen steder hen.",
     "howRelay": "Et relæ videresender kun opsætningen af forbindelsen, også den opsætning en vækning starter. Det bærer aldrig dine data.",
-    "refusedToday_one": "{{count}} forbindelsesforespørgsel fra en browser, der ikke er forbundet, blev afvist i dag.",
-    "refusedToday_other": "{{count}} forbindelsesforespørgsler fra browsere, der ikke er forbundet, blev afvist i dag.",
-    "howAccess": "En kobling varer, til du fjerner den. En koblet browser kan læse dit bibliotek og foretage de ændringer, der står på dens side.",
+    "refusedToday_one": "{{count}} forbindelsesforespørgsel fra en enhed, der ikke er forbundet, blev afvist i dag.",
+    "refusedToday_other": "{{count}} forbindelsesforespørgsler fra enheder, der ikke er forbundet, blev afvist i dag.",
+    "howAccess": "En kobling varer, til du fjerner den. En koblet enhed kan læse dit bibliotek og foretage de ændringer, du tillader.",
     "linkedOn": "Koblet {{date}}",
     "copyKept": "Gemmer en kopi af dit bibliotek på sin computer",
     "copyNotKept": "Gemmer ingen kopi af dit bibliotek",
@@ -3889,6 +3996,8 @@
     "askKindComputer": "En computer beder om:",
     "allowEdit": "Tillad ændringer",
     "allowImport": "Tillad import",
+    "allowDelete": "Tillad sletning",
+    "allowDeleteDetail": "Fjerner sektioner, styrketræninger og labels fra alle aktiviteter.",
     "connectionsTitle": "Forbindelser",
     "noConnections": "Ingen forbindelser endnu",
     "thisNetwork": "Dette netværk",
@@ -3910,13 +4019,13 @@
     "rename": "Omdøb",
     "renameLabel": "Navn",
     "wakeTitle": "Åbn Veloq for at opdatere {{name}}",
-    "wakeTitleUnnamed": "Åbn Veloq for at opdatere en tilknyttet browser",
+    "wakeTitleUnnamed": "Åbn Veloq for at opdatere en tilknyttet enhed",
     "wakeBody": "Den har ikke kunnet opdatere i et døgn.",
-    "wakeChannelName": "Tilknyttede browsere",
-    "wakeChannelDescription": "En påmindelse om at åbne Veloq, når en tilknyttet browser ikke har kunnet opdatere",
+    "wakeChannelName": "Tilknyttede enheder",
+    "wakeChannelDescription": "En påmindelse om at åbne Veloq, når en tilknyttet enhed ikke har kunnet opdatere",
     "notifyAskTitle": "Tillad notifikationer?",
-    "notifyAsk": "En tilknyttet browser kan bede denne telefon om at vise en notifikation, når den ikke har kunnet opdatere i et døgn.",
-    "notificationsOff": "Notifikationer er slået fra, så en tilknyttet browser kan ikke bede denne telefon om at åbne Veloq.",
+    "notifyAsk": "En tilknyttet enhed kan bede denne telefon om at vise en notifikation, når den ikke har kunnet opdatere i et døgn.",
+    "notificationsOff": "Notifikationer er slået fra, så en tilknyttet enhed kan ikke bede denne telefon om at åbne Veloq.",
     "copyConfirm": "Denne browser gemmer en forseglet kopi af dit bibliotek på den computer, indtil forbindelsen fjernes."
   },
   "connectPage": {
@@ -4385,7 +4494,10 @@
       "provenance": {
         "intervals": "Synkroniseret fra intervals.icu",
         "garminOnPhone": "Optaget på telefonen fra Garmin",
-        "fileOnPhone": "Importeret fra en fil på denne telefon"
+        "fileOnPhone": "Importeret fra en fil på denne telefon",
+        "phone": "Optaget på denne telefon",
+        "healthConnect": "Fra Health Connect",
+        "appleHealth": "Fra Apple Health"
       },
       "group": {
         "time": "Tid og distance",
@@ -4590,7 +4702,8 @@
       },
       "source": {
         "intervals": "intervals.icu-profil",
-        "phone": "Indstilling på telefonen"
+        "phone": "Indstilling på telefonen",
+        "device": "Enhed"
       },
       "scope": {
         "phone": "{{setting}} på telefonen",
@@ -5715,7 +5828,9 @@
         "intervals": "intervals.icu",
         "garmin": "Garmin",
         "file": "Importerede filer",
-        "recording": "Optagelser"
+        "recording": "Optagelser",
+        "healthConnect": "Health Connect",
+        "appleHealth": "Apple Health"
       },
       "columns": {
         "source": "Kilde",
@@ -5727,7 +5842,9 @@
       "states": {
         "keyNeeded": "Nøgle påkrævet",
         "imported": "Importeret",
-        "unknown": "Ukendt"
+        "unknown": "Ukendt",
+        "removed": "Fjernet",
+        "needsAccess": "Kræver adgang på denne telefon"
       },
       "close": "Luk",
       "signInOnPhone": "Log ind og ud af intervals.icu sker på telefonen.",
@@ -7616,10 +7733,7 @@
   "filesSource": {
     "authLabel": "Kun filer",
     "linkBrowserButton": "Tilknyt en browser",
-    "caption": "Ingen konto nødvendig.",
-    "connectIntervals": "Forbind intervals.icu",
-    "connectGarmin": "Forbind Garmin",
-    "connectHint": "Tilføj en konto til dette bibliotek. Alt, der allerede er importeret, bliver."
+    "caption": "Ingen konto nødvendig."
   },
   "layout": {
     "editTitle": "Rediger denne skærm",
@@ -7659,7 +7773,6 @@
   },
   "sources": {
     "title": "Kilder",
-    "rowSubtitle": "Konti og filer, som biblioteket holder",
     "kind": {
       "intervals": "intervals.icu",
       "garmin": "Garmin",
@@ -7677,12 +7790,25 @@
     "syncing": "Synkroniserer",
     "pausedUntil": "Sat på pause indtil {{time}}",
     "removed": "Fjernet",
+    "signInNeeded": "Log ind påkrævet",
+    "signIn": "Log ind",
     "lastSuccess": "Sidst svaret {{when}}",
+    "stateLastAnswered": "{{state}} · sidst svaret {{when}}",
     "useOAuth": "Brug OAuth i stedet",
     "useApiKey": "Brug en API-nøgle i stedet",
-    "remove": "Fjern",
+    "remove": "Fjern denne kilde",
     "removeTitle": "Fjerne {{name}}?",
     "removeMessage": "Hver tur og alle tal, den har bragt med sig, bliver i biblioteket. Den tilføjer ikke flere.",
+    "removeShared_one": "{{count}} aktivitet er også i {{name}}",
+    "removeShared_other": "{{count}} aktiviteter er også i {{name}}",
+    "removeOnlyHere_one": "{{count}} aktivitet er ikke i nogen anden kilde og bliver på denne telefon",
+    "removeOnlyHere_other": "{{count}} aktiviteter er ikke i nogen anden kilde og bliver på denne telefon",
+    "removeProfile": "Kun de profiloplysninger og tærskler, den har leveret, slettes",
+    "needsAccess": "Kræver adgang på denne telefon",
+    "allowAccess": "Giv adgang",
+    "healthBackupTitle": "Sikkerhedskopiér data fra {{name}}?",
+    "healthBackupMessage": "Forseglede kopier af dine data fra {{name}} sendes til det lager til sikkerhedskopier, du har valgt. Intet dér kan læses uden din sikkerhedskopinøgle.",
+    "healthBackupAccept": "Tillad",
     "add": "Tilføj {{name}}",
     "wellnessTitle": "Velvære fra Apple Health",
     "wellnessDescription": "Læser hvilepuls, HRV og søvn ind i dine velværedage.",

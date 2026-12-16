@@ -8,6 +8,11 @@ import {
   type StrengthStart,
 } from 'veloqrs';
 
+import {
+  discardStrengthSession,
+  endStrengthSurfaces,
+} from '@/features/recording/lib/strengthSurfaces';
+
 const nowSeconds = () => Date.now() / 1000;
 
 export interface LiveStrengthSessionHandle {
@@ -46,9 +51,9 @@ export function useLiveStrengthSession(): LiveStrengthSessionHandle {
   const [prefilledDaysAgo, setPrefilledDaysAgo] = useState<number | null>(null);
   const [refused, setRefused] = useState(false);
 
-  const answer = useCallback((next: FfiLiveStrengthSession | null) => {
+  const answer = useCallback((next: FfiLiveStrengthSession | null, nextFocus?: FfiFocusState) => {
     setSession(next);
-    setFocus(next ? strength.getLiveFocusState() : null);
+    setFocus(next ? (nextFocus ?? strength.getLiveFocusState()) : null);
   }, []);
 
   const begin = useCallback(
@@ -85,7 +90,9 @@ export function useLiveStrengthSession(): LiveStrengthSessionHandle {
         if (!outcome) return null;
         setRefused(false);
         setPrefilledDaysAgo(outcome.prefilledDaysAgo ?? null);
-        answer(outcome.session);
+        answer(outcome.session, outcome.focus);
+        // A stopped workout neither counts nor alerts. Carrying on draws the surfaces again.
+        if (outcome.session.endedAt != null) endStrengthSurfaces();
         return outcome.session;
       } catch {
         setRefused(true);
@@ -96,7 +103,7 @@ export function useLiveStrengthSession(): LiveStrengthSessionHandle {
   );
 
   const discard = useCallback(() => {
-    strength.discardLiveStrengthSession();
+    discardStrengthSession();
     answer(null);
     setPrefilledDaysAgo(null);
     setRefused(false);

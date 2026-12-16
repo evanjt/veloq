@@ -12,7 +12,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { useEffect } from 'react';
 import { AccessibilityInfo } from 'react-native';
-import { FfiUploadOutcome } from 'veloqrs';
+import { FfiUploadOutcome, recordings } from 'veloqrs';
 
 import { useReviewSave } from '@/features/recording/hooks/useReviewSave';
 import { saveRecording } from '@/features/recording/lib/storage/recordingLibrary';
@@ -129,6 +129,10 @@ beforeEach(() => {
   (saveRecording as jest.Mock).mockResolvedValue({ id: 'rec-1', uploadStatus: 'pending' });
   useRecordingPreferences.setState({ autoUploadEnabled: true, autoUploadAsked: true });
   useUploadPermissionStore.setState({ hasWritePermission: null, recordingWithoutScope: false });
+  // The engine decides where a ride goes from the stored preference, which the store writes.
+  (recordings.recordingDestination as jest.Mock).mockImplementation(() =>
+    useRecordingPreferences.getState().autoUploadEnabled ? null : 'autoUploadOff'
+  );
 });
 
 afterEach(() => {

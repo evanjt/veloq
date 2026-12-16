@@ -1,0 +1,127 @@
+//! What the account page reads: the library's providers and the kinds to add.
+
+use crate::net::sync::FfiSyncErrorReason;
+use crate::persistence::library_sources::{FfiSourceKind, FfiSourceScheme};
+
+/// The account page's providers, read in one go.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiAccountScreenData {
+    /// Every connected provider once, in the library's order.
+    pub providers: Vec<FfiProvider>,
+    /// The providers the library had and no longer reads, in the same order.
+    pub removed: Vec<FfiRemovedProvider>,
+    /// The kinds this build offers that are not connected, in kind order.
+    pub addable: Vec<FfiAddableProvider>,
+}
+
+/// One connected provider of the library.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiProvider {
+    pub kind: FfiSourceKind,
+    /// The i18next key of the provider's name.
+    pub label_key: String,
+    /// How the provider signs in. `None` for one with no credential.
+    pub scheme: Option<FfiSourceScheme>,
+    pub state: FfiProviderState,
+    /// When the provider last answered in full. `None` before it has.
+    /// Unit: epoch_second.
+    pub last_read_at: Option<f64>,
+    /// What the provider last failed with. `None` since it last answered.
+    pub last_error_reason: Option<FfiSyncErrorReason>,
+    /// What the athlete can do with the provider now, in the order a row
+    /// offers it.
+    pub actions: Vec<FfiProviderAction>,
+    /// What removing the provider leaves and deletes, read before it is asked.
+    pub removal: FfiProviderRemoval,
+}
+
+/// What removing a connected provider would do. Every ride it brought stays in
+/// the library, whichever count it falls under.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiProviderRemoval {
+    /// The provider's rides another connected provider holds too, by that
+    /// provider. A ride two others hold counts under both.
+    pub shared: Vec<FfiSharedRides>,
+    /// The provider's rides no other connected provider holds. They stay in the
+    /// library with no connected provider left to send them again.
+    /// Unit: count.
+    pub only_here: u32,
+    /// Whether the removal deletes profile details or thresholds the provider
+    /// supplied.
+    pub forgets_profile: bool,
+}
+
+/// Rides of one provider that another connected provider holds too.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSharedRides {
+    /// The other provider.
+    pub kind: FfiSourceKind,
+    /// The i18next key of the other provider's name.
+    pub label_key: String,
+    /// Unit: count.
+    pub rides: u32,
+}
+
+/// A provider the athlete removed. What it brought stays in the library.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiRemovedProvider {
+    pub kind: FfiSourceKind,
+    /// The i18next key of the provider's name.
+    pub label_key: String,
+    /// How the provider signed in. `None` for one with no credential.
+    pub scheme: Option<FfiSourceScheme>,
+    /// When the provider last answered in full. `None` when it never did.
+    /// Unit: epoch_second.
+    pub last_read_at: Option<f64>,
+}
+
+/// A provider the athlete can add to the library.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiAddableProvider {
+    pub kind: FfiSourceKind,
+    /// The i18next key of the provider's name.
+    pub label_key: String,
+}
+
+/// Where a connected provider stands.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum FfiProviderState {
+    Connected,
+    /// The provider reads nothing until its key or sign-in is given again: no
+    /// credential is held for it, or the one held was refused.
+    KeyNeeded,
+    /// The provider reads nothing until the athlete allows it on this phone: a
+    /// health source a restore placed, whose permission did not travel.
+    AccessNeeded,
+    /// The provider's run is held back and resumes by itself.
+    Paused {
+        /// Unit: epoch_millisecond.
+        resumes_at_ms: f64,
+    },
+    /// The provider is being read now.
+    Reading,
+}
+
+/// A thing the athlete can do with a connected provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+#[repr(u8)]
+pub enum FfiProviderAction {
+    /// Read the provider now.
+    PullNow = 1,
+    /// Give the key, the sign-in or the phone's permission again.
+    Reconnect = 2,
+    /// Sign in to intervals.icu with OAuth in place of the API key.
+    UseOauth = 3,
+    /// Sign in to intervals.icu with an API key in place of OAuth.
+    UseApiKey = 4,
+    /// Disconnect the provider and keep what it brought.
+    Remove = 5,
+}

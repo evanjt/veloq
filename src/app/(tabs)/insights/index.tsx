@@ -77,8 +77,16 @@ function InsightsScreenContent() {
     period?: string;
   }>();
   const setParams = useSetOwnParams();
-  const { insights, failed, retry, form, recentPrCounts, markAsSeen, hrvWithheldSince } =
-    useInsights();
+  const {
+    insights,
+    failed,
+    retry,
+    form,
+    recentPrCounts,
+    markAsSeen,
+    hrvWithheldSince,
+    scoredRides,
+  } = useInsights();
   const strengthTab = useStrengthTabState();
   const hasStrength = strengthTab !== 'hidden';
   const { location: userLocation, requestPermission } = useUserLocation();
@@ -509,12 +517,12 @@ function InsightsScreenContent() {
           <InfoButton
             testID="insights-about-button"
             title={t('insights.aboutTitle')}
-            explanation={aboutInsights(t, activeTab, wellnessKind, intervalsServed)}
+            explanation={aboutInsights(t, activeTab, wellnessKind, intervalsServed, scoredRides)}
           />
         </UiStack>
       ),
     }),
-    [isDark, t, activeTab, wellnessKind, intervalsServed]
+    [isDark, t, activeTab, wellnessKind, intervalsServed, scoredRides]
   );
 
   // One page per tab, in the tabs' own order. The strip renders page N for

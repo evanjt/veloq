@@ -125,3 +125,46 @@ describe('healthConnectInstalled with the library linked', () => {
     expect(getSdkStatus).not.toHaveBeenCalled();
   });
 });
+
+describe('asking for routes on a read the athlete did not start', () => {
+  // Once every route is shared the platform answers the request with no dialog, while a
+  // plain read still withholds the route.
+  async function askedWith(allRoutesShared: boolean, askForRoutes?: boolean) {
+    const sync = jest.fn(async (..._args: unknown[]) => undefined);
+    jest.resetModules();
+    jest.doMock('react-native-health-connect', () => ({
+      SdkAvailabilityStatus: { SDK_AVAILABLE: 3 },
+      getSdkStatus: async () => 3,
+      initialize: async () => true,
+      getGrantedPermissions: async () => [{ accessType: 'read', recordType: 'ExerciseSession' }],
+      ExerciseType: {},
+    }));
+    jest.doMock('@/features/health/lib/healthConnectSync', () => ({
+      syncHealthConnect: sync,
+      syncHealthConnectWellness: async () => undefined,
+    }));
+    const fresh = require('react-native') as typeof import('react-native');
+    Object.defineProperty(fresh.Platform, 'OS', { configurable: true, get: () => 'android' });
+    jest.spyOn(fresh.TurboModuleRegistry, 'get').mockImplementation(() => ({}) as never);
+    const check = jest.spyOn(fresh.PermissionsAndroid, 'check').mockResolvedValue(allRoutesShared);
+    const { readHealthConnect } =
+      require('@/features/health/lib/healthConnectRead') as typeof import('@/features/health/lib/healthConnectRead');
+    await readHealthConnect(askForRoutes === undefined ? {} : { askForRoutes });
+    if (!askForRoutes) {
+      expect(check).toHaveBeenCalledWith('android.permission.health.READ_EXERCISE_ROUTES');
+    }
+    return sync.mock.calls[0]?.[3];
+  }
+
+  it('asks when every route is already shared', async () => {
+    await expect(askedWith(true)).resolves.toEqual({ askForRoutes: true });
+  });
+
+  it('does not ask when routes are not shared', async () => {
+    await expect(askedWith(false)).resolves.toEqual({ askForRoutes: false });
+  });
+
+  it('asks on a read the athlete started whatever is shared', async () => {
+    await expect(askedWith(false, true)).resolves.toEqual({ askForRoutes: true });
+  });
+});

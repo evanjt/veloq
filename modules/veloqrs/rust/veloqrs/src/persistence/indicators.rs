@@ -460,9 +460,13 @@ impl PersistentEngine {
     /// Missing lap times remain eligible for later streams. Missing sensor means
     /// are eligible when their series exists. Returns the number of rows updated.
     fn backfill_null_lap_times(&self) -> SqlResult<usize> {
+        // One commit for the pass: each row on its own is its own fsync under
+        // the engine write lock, and a library has thousands of them. A pass
+        // that changes nothing drops the transaction instead.
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         // A lap whose series a retention prune removed takes the means kept
         // before it.
-        self.db.execute(
+        let restored = tx.execute(
             "UPDATE section_activities SET
                 avg_hr = COALESCE(avg_hr, (SELECT k.avg_hr FROM kept_lap_means k
                     WHERE k.activity_id = section_activities.activity_id
@@ -532,6 +536,9 @@ impl PersistentEngine {
             .collect();
 
         if portions.is_empty() {
+            if restored > 0 {
+                tx.commit()?;
+            }
             return Ok(0);
         }
 
@@ -589,12 +596,12 @@ impl PersistentEngine {
         }
 
         if time_streams.is_empty() && heart_rates.is_empty() && power_series.is_empty() {
+            if restored > 0 {
+                tx.commit()?;
+            }
             return Ok(0);
         }
 
-        // One commit for the pass: each row on its own is its own fsync under
-        // the engine write lock, and a library has thousands of them.
-        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         let mut updated = 0usize;
         {
             // COALESCE so a column already filled is never rewritten: the row

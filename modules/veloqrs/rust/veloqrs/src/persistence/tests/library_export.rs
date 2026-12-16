@@ -99,7 +99,15 @@ pub(super) fn seeded() -> PersistentEngine {
     seed_ride(&engine.db, SYNCED, Some(SYNCED), SYNCED_START);
     seed_detail(&engine.db, SYNCED);
     seed_ride(&engine.db, IMPORTED, None, IMPORTED_START);
-    keep_original(&engine.db, IMPORTED, "import", "fit", &fit_file(), 1).unwrap();
+    keep_original(
+        &engine.db,
+        IMPORTED,
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit_file(),
+        1,
+    )
+    .unwrap();
 
     engine
         .db
@@ -297,7 +305,15 @@ fn the_original_is_copied_from_the_stored_body_not_compressed_again() {
 fn a_columnar_original_is_exported_as_the_file_that_was_kept() {
     let engine = seeded();
     let fit = crate::fit::recorded_ride_fit().repeat(40);
-    keep_original(&engine.db, IMPORTED, "import", "fit", &fit, 1).unwrap();
+    keep_original(
+        &engine.db,
+        IMPORTED,
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        1,
+    )
+    .unwrap();
     let codec: String = engine
         .db
         .query_row(
@@ -778,11 +794,27 @@ fn a_file_held_beside_the_original_is_exported_and_estimated() {
     let dir = tempfile::tempdir().unwrap();
     let engine = sampled();
     let (first, second) = two_complementary_files();
-    keep_fuller(&engine.db, "ride-a", "import", "fit", &first, 1).unwrap();
+    keep_fuller(
+        &engine.db,
+        "ride-a",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &first,
+        1,
+    )
+    .unwrap();
     let before = estimate_library_export(&engine.db, all(), &RideNarrowing::default())
         .unwrap()
         .bytes;
-    keep_fuller(&engine.db, "ride-a", "garmin", "fit", &second, 2).unwrap();
+    keep_fuller(
+        &engine.db,
+        "ride-a",
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &second,
+        2,
+    )
+    .unwrap();
     let after = estimate_library_export(&engine.db, all(), &RideNarrowing::default())
         .unwrap()
         .bytes;
@@ -917,7 +949,15 @@ fn a_decrypted_export_holds_a_fit_for_every_ride_with_no_original() {
 fn a_kept_original_and_the_built_fit_sit_side_by_side_and_a_rowless_ride_has_no_fit() {
     let dir = tempfile::tempdir().unwrap();
     let engine = sampled();
-    keep_original(&engine.db, "ride-a", "import", "fit", &fit_file(), 1).unwrap();
+    keep_original(
+        &engine.db,
+        "ride-a",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit_file(),
+        1,
+    )
+    .unwrap();
     seed_ride(&engine.db, "bare", None, NOVEMBER + 100);
     let path = export(&engine, dir.path(), "all.zip", all());
 
@@ -942,8 +982,24 @@ fn a_kept_original_and_the_built_fit_sit_side_by_side_and_a_rowless_ride_has_no_
 fn a_damaged_original_is_named_in_the_outcome_and_left_out_of_the_archive() {
     let dir = tempfile::tempdir().unwrap();
     let engine = sampled();
-    keep_original(&engine.db, "ride-a", "import", "fit", &fit_file(), 1).unwrap();
-    keep_original(&engine.db, "ride-b", "import", "fit", &fit_file(), 1).unwrap();
+    keep_original(
+        &engine.db,
+        "ride-a",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit_file(),
+        1,
+    )
+    .unwrap();
+    keep_original(
+        &engine.db,
+        "ride-b",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit_file(),
+        1,
+    )
+    .unwrap();
     let damaged = crate::persistence::originals::deflate(&[7u8; 64]).unwrap();
     engine
         .db
@@ -965,7 +1021,7 @@ fn a_damaged_original_is_named_in_the_outcome_and_left_out_of_the_archive() {
 
     assert_eq!(outcome.unreadable_originals.len(), 1);
     assert_eq!(outcome.unreadable_originals[0].key, "ride-a");
-    assert_eq!(outcome.unreadable_originals[0].source, "import");
+    assert_eq!(outcome.unreadable_originals[0].source, "files");
     assert_eq!(outcome.originals, 1);
     let entries = names(&path);
     assert!(!entries.contains(&"rides/ride-a/original.fit".to_string()));
@@ -981,8 +1037,24 @@ fn the_ride_screen_read_names_a_damaged_original() {
     use crate::persistence::screens::pooled::activity_detail_data;
 
     let engine = sampled();
-    keep_original(&engine.db, "ride-a", "import", "fit", &fit_file(), 1).unwrap();
-    keep_original(&engine.db, "ride-b", "import", "fit", &fit_file(), 1).unwrap();
+    keep_original(
+        &engine.db,
+        "ride-a",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit_file(),
+        1,
+    )
+    .unwrap();
+    keep_original(
+        &engine.db,
+        "ride-b",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit_file(),
+        1,
+    )
+    .unwrap();
     let damaged = crate::persistence::originals::deflate(&[7u8; 64]).unwrap();
     engine
         .db
@@ -1004,7 +1076,15 @@ fn the_ride_screen_read_names_a_damaged_original() {
 fn a_damaged_original_is_named_in_the_sealed_outcome() {
     let dir = tempfile::tempdir().unwrap();
     let engine = sampled();
-    keep_original(&engine.db, "ride-a", "import", "fit", &fit_file(), 1).unwrap();
+    keep_original(
+        &engine.db,
+        "ride-a",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit_file(),
+        1,
+    )
+    .unwrap();
     let damaged = crate::persistence::originals::deflate(&[7u8; 64]).unwrap();
     engine
         .db
@@ -1038,7 +1118,15 @@ fn an_original_is_named_by_its_format() {
     let dir = tempfile::tempdir().unwrap();
     let engine = sampled();
     let gpx = b"<gpx version=\"1.1\"></gpx>".to_vec();
-    keep_original(&engine.db, "ride-a", "import", "gpx", &gpx, 1).unwrap();
+    keep_original(
+        &engine.db,
+        "ride-a",
+        crate::persistence::SourceKind::Files,
+        "gpx",
+        &gpx,
+        1,
+    )
+    .unwrap();
     let path = export(&engine, dir.path(), "all.zip", all());
 
     let entries = names(&path);
@@ -1644,7 +1732,15 @@ fn a_decrypted_export_keeps_every_record_and_the_original_whole_under_a_privacy_
     let dir = tempfile::tempdir().unwrap();
     let engine = sampled();
     let original = fit_file();
-    keep_original(&engine.db, "ride-a", "import", "fit", &original, 1).unwrap();
+    keep_original(
+        &engine.db,
+        "ride-a",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &original,
+        1,
+    )
+    .unwrap();
     set_privacy_home(&engine);
     let path = export(&engine, dir.path(), "all.zip", all());
 
@@ -1784,8 +1880,24 @@ fn an_export_that_finds_a_lost_original_marks_the_ride_until_the_file_is_back() 
     let engine = PersistentEngine::new(db_path.to_str().unwrap()).unwrap();
     seed_sampled_ride(&engine.db, "ride-a", NOVEMBER, 40);
     seed_sampled_ride(&engine.db, "ride-b", DECEMBER, 25);
-    keep_original(&engine.db, "ride-a", "import", "fit", &fit_file(), 1).unwrap();
-    keep_original(&engine.db, "ride-b", "import", "fit", &fit_file(), 1).unwrap();
+    keep_original(
+        &engine.db,
+        "ride-a",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit_file(),
+        1,
+    )
+    .unwrap();
+    keep_original(
+        &engine.db,
+        "ride-b",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit_file(),
+        1,
+    )
+    .unwrap();
     let damaged = crate::persistence::originals::deflate(&[7u8; 64]).unwrap();
     engine
         .db
@@ -1836,7 +1948,15 @@ fn an_export_that_finds_a_lost_original_marks_the_ride_until_the_file_is_back() 
         Some(since)
     );
 
-    keep_original(&engine.db, "ride-a", "import", "fit", &fit_file(), 2).unwrap();
+    keep_original(
+        &engine.db,
+        "ride-a",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit_file(),
+        2,
+    )
+    .unwrap();
     let (third, outcome) = run("third.zip");
     assert!(outcome.unreadable_originals.is_empty());
     assert!(names(&third).contains(&"rides/ride-a/original.fit".to_string()));
@@ -1857,7 +1977,15 @@ fn reading_the_format_of_kept_files_compresses_nothing() {
 
     let engine = seeded();
     let gpx = b"<gpx><trk/></gpx>".to_vec();
-    keep_fuller(&engine.db, IMPORTED, "import", "gpx", &gpx, 2).unwrap();
+    keep_fuller(
+        &engine.db,
+        IMPORTED,
+        crate::persistence::SourceKind::Files,
+        "gpx",
+        &gpx,
+        2,
+    )
+    .unwrap();
 
     let before = deflate_calls();
     let entries = packed_entries(&engine.db, IMPORTED).unwrap();

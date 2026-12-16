@@ -1278,7 +1278,7 @@ pub(crate) mod pooled {
             athlete_set.as_deref(),
             |id| {
                 count(&DECODES);
-                crate::persistence::activities::pooled::gps_track(conn, id)
+                crate::persistence::activities::pooled::recorded_track(conn, id)
             },
             |id| {
                 count(&DECODES);
@@ -1307,7 +1307,7 @@ pub(crate) mod pooled {
             athlete_set.as_deref(),
             |id| {
                 count(&DECODES);
-                crate::persistence::activities::pooled::gps_track(conn, id)
+                crate::persistence::activities::pooled::recorded_track(conn, id)
             },
             |id| {
                 count(&DECODES);
@@ -1340,7 +1340,7 @@ pub(crate) mod pooled {
 
     fn decode_track(conn: &Connection, id: &str) -> Option<Vec<tracematch::GpsPoint>> {
         count(&DECODES);
-        crate::persistence::activities::pooled::gps_track(conn, id)
+        crate::persistence::activities::pooled::recorded_track(conn, id)
     }
 
     fn decode_times(conn: &Connection, id: &str) -> Option<Vec<u32>> {

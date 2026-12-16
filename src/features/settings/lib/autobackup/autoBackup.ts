@@ -34,6 +34,7 @@ import { backupCarriers } from './backends/carriers';
 import { removePlainBackups } from './backends/plainBackups';
 import { resumeConsentedOwedPacks } from './owedPackTrigger';
 import { forgetOwedPackOffer } from '@/features/settings/lib/backup/owedPackLedger';
+import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { forgetBackupFolder } from './backends/folderBackend';
 import { forgetGoogleDrive } from './backends/googleDriveBackend';
 import {
@@ -84,6 +85,7 @@ import {
   writeOwedCarriers,
   writeWaitingOnKey,
 } from './backupLedger';
+import { writeSettingNow } from '@/shared/storage/settingsStorage';
 
 export {
   getBackupFailures,
@@ -106,9 +108,10 @@ const MIN_INTERVAL_MS = TIME.DAY; // 24 hours
 const STALE_INTERVAL_MS = 7 * TIME.DAY; // 7 days
 
 /** Enable or disable auto-backup. */
-export function setAutoBackupEnabled(enabled: boolean): void {
-  settings.setSetting(SETTING_AUTO_BACKUP_ENABLED, enabled ? '1' : '0');
+export function setAutoBackupEnabled(enabled: boolean): boolean {
+  const stored = writeSettingNow(SETTING_AUTO_BACKUP_ENABLED, enabled ? '1' : '0');
   notifyPausedForKey();
+  return stored;
 }
 
 /**
@@ -157,6 +160,7 @@ export function forgetBackupCarrier(): void {
   forgetOwedObjects();
   forgetBackupScopes();
   forgetOwedPackOffer();
+  useWhatsNewStore.getState().clearPackOffer();
   forgetBackupFolder();
   void forgetGoogleDrive();
 }
@@ -168,7 +172,7 @@ export function isPlatformRecordAnswered(): boolean {
 
 /** Record that the zip in the documents directory needs no offer. */
 export function markPlatformRecordAnswered(): void {
-  settings.setSetting(SETTING_PLATFORM_RECORD_ANSWERED, '1');
+  writeSettingNow(SETTING_PLATFORM_RECORD_ANSWERED, '1');
 }
 
 /** Read records awaiting a matching activity or ground for the backup screen. */
@@ -433,7 +437,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     // passingly stay in the owed list and are retried alone, so the zip is not
     // rewritten and re-sent to carriers that already hold it.
     if (anyWritten || (!anyOwedPassing && !anyFailed))
-      settings.setSetting(SETTING_LAST_BACKUP, String(Date.now()));
+      writeSettingNow(SETTING_LAST_BACKUP, String(Date.now()));
     if (libraryMoved()) return NOTHING_WRITTEN;
     log.log(`Record backup complete: ${entry.sizeBytes} bytes`);
     await carryRidePacks(engine, seal, carriers, libraryMoved, scopes);
@@ -526,6 +530,16 @@ async function sendOwedObjects(libraryMoved: () => boolean, scopes: BackupScopes
   } catch (error) {
     log.warn('Carrying the owed ride packs failed:', errorMessage(error));
   }
+}
+
+/**
+ * Send what carriers were held back from, once nothing holds it. A run already
+ * going may have passed the hold, so this waits for it and then starts its own.
+ */
+export async function sendHeldObjects(): Promise<void> {
+  if (inFlight) await inFlight.run.catch(() => undefined);
+  // A failure is recorded by the run, and the objects stay owed.
+  await performBackup().catch(() => undefined);
 }
 
 /**

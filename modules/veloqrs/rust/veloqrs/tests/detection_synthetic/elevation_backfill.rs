@@ -56,7 +56,7 @@ fn elevated_streams(seed: f64) -> serde_json::Value {
     let alts: Vec<f64> = (0..8).map(|i| 1000.0 + f64::from(i) * 12.0).collect();
     json!([
         {"type": "latlng", "data": lats, "data2": lngs},
-        {"type": "fixed_altitude", "data": alts}
+        {"type": "altitude", "data": alts}
     ])
 }
 
@@ -815,7 +815,7 @@ fn overlapping_elevated_streams(jitter: f64) -> serde_json::Value {
     let alts: Vec<f64> = (0..200).map(|i| 1000.0 + f64::from(i) * 2.0).collect();
     json!([
         {"type": "latlng", "data": lats, "data2": lngs},
-        {"type": "fixed_altitude", "data": alts}
+        {"type": "altitude", "data": alts}
     ])
 }
 
@@ -1829,7 +1829,7 @@ fn a_second_rejected_pass_parks_again() {
 /// holds. This is all the pass asks for.
 fn altitude_only(count: usize) -> serde_json::Value {
     let alts: Vec<f64> = (0..count).map(|i| 1000.0 + i as f64 * 12.0).collect();
-    json!([{"type": "fixed_altitude", "data": alts}])
+    json!([{"type": "altitude", "data": alts}])
 }
 
 /// A full-track response whose coordinates are nowhere near the stored ones,
@@ -1841,7 +1841,7 @@ fn moved_streams(count: usize) -> serde_json::Value {
     let alts: Vec<f64> = (0..count).map(|i| 500.0 + i as f64).collect();
     json!([
         {"type": "latlng", "data": lats, "data2": lngs},
-        {"type": "fixed_altitude", "data": alts}
+        {"type": "altitude", "data": alts}
     ])
 }
 
@@ -1881,7 +1881,7 @@ fn elevation_is_spliced_onto_the_stored_track_and_the_coordinates_do_not_move() 
     });
     let whole_track = server.mock(|when, then| {
         when.path("/activity/a1/streams.json")
-            .query_param("types", "latlng,fixed_altitude,altitude,time");
+            .query_param("types", "latlng,altitude,time");
         then.status(200).json_body(moved_streams(before.len()));
     });
 
@@ -1937,7 +1937,7 @@ fn a_track_whose_sample_count_moved_upstream_is_fetched_whole() {
     });
     let whole_track = server.mock(|when, then| {
         when.path("/activity/a1/streams.json")
-            .query_param("types", "latlng,fixed_altitude,altitude,time");
+            .query_param("types", "latlng,altitude,time");
         then.status(200).json_body(moved_streams(moved));
     });
 
@@ -1975,12 +1975,12 @@ fn an_altitude_series_upstream_cannot_fill_leaves_the_track_alone() {
         when.path("/activity/a1/streams.json")
             .query_param("types", "fixed_altitude,altitude");
         then.status(200).json_body(json!([
-            {"type": "fixed_altitude", "data": [null, null, null, null, null, null, null, null]}
+            {"type": "altitude", "data": [null, null, null, null, null, null, null, null]}
         ]));
     });
     let whole_track = server.mock(|when, then| {
         when.path("/activity/a1/streams.json")
-            .query_param("types", "latlng,fixed_altitude,altitude,time");
+            .query_param("types", "latlng,altitude,time");
         then.status(200).json_body(moved_streams(before.len()));
     });
 
@@ -2027,13 +2027,13 @@ fn an_answer_with_no_altitude_series_is_settled_by_the_whole_track() {
     // Coordinates and no altitude: upstream has answered, permanently.
     let bare = server.mock(|when, then| {
         when.path("/activity/bare/streams.json")
-            .query_param("types", "latlng,fixed_altitude,altitude,time");
+            .query_param("types", "latlng,altitude,time");
         then.status(200).json_body(flat_streams(0.0));
     });
     // Nothing at all: upstream has nothing for the activity, also settled.
     let gone = server.mock(|when, then| {
         when.path("/activity/gone/streams.json")
-            .query_param("types", "latlng,fixed_altitude,altitude,time");
+            .query_param("types", "latlng,altitude,time");
         then.status(200).json_body(json!([]));
     });
 

@@ -6,12 +6,16 @@
 //! not left.
 
 use super::{
-    FILE, Holder, INTERVALS, PHONE, account_for, depart, garmin_id_of, holders_of, holds,
-    link_intervals, named_upstream, record, refills_whole_ride,
+    Holder, account_for, depart, garmin_id_of, holders_of, holds, label_of, link_intervals,
+    named_upstream, record, refills_whole_ride,
 };
-use crate::persistence::PersistentEngine;
 use crate::persistence::library_sources::{self, FfiSourceKind};
+use crate::persistence::{PersistentEngine, SourceKind};
 use rusqlite::Connection;
+
+const INTERVALS: SourceKind = SourceKind::Intervals;
+const FILE: SourceKind = SourceKind::Files;
+const PHONE: SourceKind = SourceKind::Phone;
 
 fn holder_rows(db: &Connection) -> i64 {
     db.query_row("SELECT count(*) FROM ride_sources", [], |row| row.get(0))
@@ -22,15 +26,15 @@ fn connected(db: &Connection, activity_id: &str) -> Vec<(String, String, bool)> 
     holders_of(db, activity_id)
         .unwrap()
         .into_iter()
-        .map(|h| (h.kind, h.account_ref, h.connected))
+        .map(|h| (h.kind.to_string(), h.account_ref, h.connected))
         .collect()
 }
 
-fn view_connected(db: &Connection, kind: &str, account_ref: &str, upstream_ref: &str) -> i64 {
+fn view_connected(db: &Connection, kind: SourceKind, account_ref: &str, upstream_ref: &str) -> i64 {
     db.query_row(
         "SELECT connected FROM ride_holders
          WHERE kind = ?1 AND account_ref = ?2 AND upstream_ref = ?3",
-        [kind, account_ref, upstream_ref],
+        rusqlite::params![kind, account_ref, upstream_ref],
         |row| row.get(0),
     )
     .unwrap()
@@ -92,9 +96,9 @@ fn a_holder_is_connected_only_under_its_own_enabled_account() {
 fn a_holder_of_a_source_the_library_never_had_is_not_connected() {
     let engine = PersistentEngine::in_memory().unwrap();
     let db = &engine.db;
-    record(db, "ride-a", "garmin", "", "4242", 1).unwrap();
+    record(db, "ride-a", SourceKind::Garmin, "", "4242", 1).unwrap();
 
-    assert_eq!(view_connected(db, "garmin", "", "4242"), 0);
+    assert_eq!(view_connected(db, SourceKind::Garmin, "", "4242"), 0);
 }
 
 #[test]
@@ -138,8 +142,8 @@ fn each_holder_reads_the_source_of_its_own_kind() {
     let db = &engine.db;
     library_sources::add(db, FfiSourceKind::HealthConnect, None, None, 10).unwrap();
     library_sources::add(db, FfiSourceKind::AppleHealth, None, None, 10).unwrap();
-    record(db, "ride-a", "health-connect", "", "hc-1", 1).unwrap();
-    record(db, "ride-a", "apple-health", "", "ah-1", 1).unwrap();
+    record(db, "ride-a", SourceKind::HealthConnect, "", "hc-1", 1).unwrap();
+    record(db, "ride-a", SourceKind::AppleHealth, "", "ah-1", 1).unwrap();
     record(db, "ride-a", FILE, "", "c0ffee", 1).unwrap();
 
     let words: Vec<(String, String)> = db
@@ -152,13 +156,13 @@ fn each_holder_reads_the_source_of_its_own_kind() {
     assert_eq!(
         words,
         vec![
-            ("apple-health".to_string(), "apple_health".to_string()),
-            ("file".to_string(), "files".to_string()),
-            ("health-connect".to_string(), "health_connect".to_string()),
+            ("apple_health".to_string(), "apple_health".to_string()),
+            ("files".to_string(), "files".to_string()),
+            ("health_connect".to_string(), "health_connect".to_string()),
         ]
     );
-    assert_eq!(view_connected(db, "health-connect", "", "hc-1"), 1);
-    assert_eq!(view_connected(db, "apple-health", "", "ah-1"), 1);
+    assert_eq!(view_connected(db, SourceKind::HealthConnect, "", "hc-1"), 1);
+    assert_eq!(view_connected(db, SourceKind::AppleHealth, "", "ah-1"), 1);
     assert_eq!(
         view_connected(db, FILE, "", "c0ffee"),
         1,
@@ -180,10 +184,10 @@ fn a_holder_takes_the_account_its_source_names() {
     library_sources::add(db, FfiSourceKind::Phone, None, None, 10).unwrap();
 
     assert_eq!(account_for(db, INTERVALS).unwrap(), "a1");
-    assert_eq!(account_for(db, "garmin").unwrap(), "g9");
+    assert_eq!(account_for(db, SourceKind::Garmin).unwrap(), "g9");
     assert_eq!(account_for(db, FILE).unwrap(), "");
     assert_eq!(account_for(db, PHONE).unwrap(), "");
-    assert_eq!(account_for(db, "health-connect").unwrap(), "");
+    assert_eq!(account_for(db, SourceKind::HealthConnect).unwrap(), "");
 
     library_sources::remove(db, FfiSourceKind::Intervals, 20).unwrap();
     assert_eq!(
@@ -209,7 +213,7 @@ fn a_synced_link_is_held_under_the_intervals_account() {
     assert_eq!(
         connected(db, "local-up")
             .into_iter()
-            .filter(|(kind, _, _)| kind == INTERVALS)
+            .filter(|(kind, _, _)| kind == INTERVALS.as_str())
             .collect::<Vec<_>>(),
         vec![(INTERVALS.to_string(), "a1".to_string(), true)]
     );
@@ -218,7 +222,13 @@ fn a_synced_link_is_held_under_the_intervals_account() {
 #[test]
 fn only_intervals_refills_a_whole_ride() {
     assert!(refills_whole_ride(INTERVALS));
-    for kind in ["garmin", FILE, PHONE, "health-connect", "apple-health"] {
+    for kind in [
+        SourceKind::Garmin,
+        FILE,
+        PHONE,
+        SourceKind::HealthConnect,
+        SourceKind::AppleHealth,
+    ] {
         assert!(!refills_whole_ride(kind), "{kind}");
     }
 }
@@ -233,9 +243,25 @@ fn only_intervals_refills_a_whole_ride() {
 fn the_garmin_id_is_the_live_garmin_holders_whatever_the_key() {
     let engine = PersistentEngine::in_memory().unwrap();
     let db = &engine.db;
-    record(db, "src-file-ab12", "garmin", "", "555", 1).unwrap();
-    record(db, "src-garmin-666", "garmin", "", "666", 1).unwrap();
-    depart(db, "garmin", "", "666", 100).unwrap();
+    record(
+        db,
+        "src-file-ab12",
+        crate::persistence::SourceKind::Garmin,
+        "",
+        "555",
+        1,
+    )
+    .unwrap();
+    record(
+        db,
+        "src-garmin-666",
+        crate::persistence::SourceKind::Garmin,
+        "",
+        "666",
+        1,
+    )
+    .unwrap();
+    depart(db, crate::persistence::SourceKind::Garmin, "", "666", 100).unwrap();
     record(db, "local-ride", FILE, "", "c0ffee", 1).unwrap();
 
     assert_eq!(garmin_id_of(db, "src-file-ab12"), Some(555));
@@ -329,4 +355,87 @@ fn a_ride_is_asked_for_only_through_a_connected_intervals_holder() {
     library_sources::add(db, FfiSourceKind::Intervals, None, Some("a1"), 30).unwrap();
     assert_eq!(named_upstream(db, "local-6").as_deref(), Some("i6"));
     assert_eq!(queues_naming(&engine, "local-6").len(), 2);
+}
+
+fn held(kind: SourceKind, gone_at: Option<i64>, kept: bool) -> Holder {
+    Holder {
+        kind,
+        account_ref: String::new(),
+        upstream_ref: "r".to_string(),
+        connected: false,
+        gone_at,
+        kept,
+    }
+}
+
+/// Expected behaviour: a kept original names the ride first, then the order of
+/// sources, and intervals.icu comes last.
+#[test]
+fn a_ride_is_named_by_the_holder_that_keeps_it() {
+    use SourceKind::{AppleHealth, Files, Garmin, HealthConnect, Intervals, Phone};
+    let cases: [(&[(SourceKind, bool)], SourceKind); 7] = [
+        (&[(Intervals, false)], Intervals),
+        (&[(Intervals, false), (Phone, false)], Phone),
+        (&[(Phone, false), (Files, false), (Garmin, false)], Garmin),
+        (&[(Garmin, false), (Files, true)], Files),
+        (&[(Intervals, false), (HealthConnect, false)], HealthConnect),
+        (&[(Intervals, false), (AppleHealth, false)], AppleHealth),
+        (&[], Intervals),
+    ];
+    for (holders, expected) in cases {
+        let holders: Vec<_> = holders
+            .iter()
+            .map(|(kind, kept)| held(*kind, None, *kept))
+            .collect();
+        assert_eq!(label_of(&holders), expected, "{holders:?}");
+    }
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_departed_holder_names_a_ride_only_when_every_holder_left() {
+    use SourceKind::{Files, Garmin, Intervals};
+    assert_eq!(
+        label_of(&[held(Garmin, Some(3), true), held(Intervals, None, false)]),
+        Intervals
+    );
+    assert_eq!(
+        label_of(&[held(Intervals, Some(3), false), held(Files, Some(2), false)]),
+        Files
+    );
+}
+
+#[test]
+fn a_kept_original_marks_its_holder_in_both_holder_reads() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let db = &engine.db;
+    record(db, "ride-a", PHONE, "", "device", 1).unwrap();
+    record(db, "ride-a", FILE, "", "digest", 1).unwrap();
+    crate::persistence::originals::keep_original(db, "ride-a", PHONE, "fit", &[1, 2], 1).unwrap();
+
+    let kept: Vec<_> = holders_of(db, "ride-a")
+        .unwrap()
+        .into_iter()
+        .map(|h| (h.kind, h.kept))
+        .collect();
+    assert_eq!(kept, vec![(FILE, false), (PHONE, true)]);
+    assert_eq!(
+        super::holders_by_ride(db).unwrap()["ride-a"],
+        holders_of(db, "ride-a").unwrap()
+    );
+    assert_eq!(label_of(&holders_of(db, "ride-a").unwrap()), PHONE);
+}
+
+/// Expected behaviour: an export names a ride by its kept original, else by its
+/// holders, and a ride no source holds is `unknown`.
+#[test]
+fn an_export_names_a_ride_by_its_holders() {
+    use crate::persistence::library_export::ride_source;
+    use SourceKind::{HealthConnect, Intervals};
+    let health = vec![held(HealthConnect, None, false)];
+    let account = vec![held(Intervals, None, false)];
+    assert_eq!(ride_source(None, Some(&health)), "health_connect");
+    assert_eq!(ride_source(None, Some(&account)), "intervals.icu");
+    assert_eq!(ride_source(Some("files".into()), Some(&account)), "files");
+    assert_eq!(ride_source(None, None), "unknown");
 }

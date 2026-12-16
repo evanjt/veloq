@@ -33,6 +33,7 @@ import {
   type RestorePointCandidate,
   type RestorePointGroup,
 } from '@/features/settings/lib/backup/restorePoints';
+import { useRestoredPacks } from '@/features/settings/hooks/useRestoredPacks';
 import { restoreBackendEntry } from '@/features/settings/lib/backup/restoreBackendEntry';
 import { showRestoreNotice } from '@/features/settings/lib/backup/restoreNotice';
 import { BackupEntryRow } from './BackupEntryRow';
@@ -50,6 +51,7 @@ export function BackupHistoryScreen() {
   const [restoringEntry, setRestoringEntry] = useState<string | null>(null);
   const [restoreGeneration, setRestoreGeneration] = useState(0);
   const restoreRunning = useRef(false);
+  const { packCard, onPackOffer } = useRestoredPacks();
   const { importDatabaseBackup, importing: dbImporting } = useImportDatabaseBackup();
 
   const describeBackupError = useCallback(
@@ -99,7 +101,7 @@ export function BackupHistoryScreen() {
       restoreRunning.current = true;
       setRestoringEntry(entry.id);
       try {
-        const outcome = await restoreBackendEntry(backend, entry, t);
+        const outcome = await restoreBackendEntry(backend, entry, t, onPackOffer);
         if (outcome !== 'declined') showRestoreNotice(outcome, t);
       } catch (error) {
         inform({ title: t('backup.notRestoredTitle'), message: describeBackupError(error) });
@@ -109,7 +111,7 @@ export function BackupHistoryScreen() {
         setRestoreGeneration((generation) => generation + 1);
       }
     },
-    [describeBackupError, t]
+    [describeBackupError, t, onPackOffer]
   );
 
   const handleImportBackup = useCallback(async () => {
@@ -125,6 +127,7 @@ export function BackupHistoryScreen() {
 
   return (
     <Card variant="flat" padding="none">
+      {packCard ? <Row>{packCard}</Row> : null}
       {groups === null ? (
         <Row>
           <Spinner label={t('common.loading')} testID="backup-history-loading" />

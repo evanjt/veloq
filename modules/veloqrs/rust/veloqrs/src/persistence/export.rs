@@ -12,7 +12,14 @@ use rusqlite::{OpenFlags, OptionalExtension, Result as SqlResult};
 
 use super::PersistentEngine;
 use crate::GpsPoint;
+use crate::fit::recording::{FfiRecordingFit, reading};
+use crate::fit::strength::{HeartRateSample, SetKind, StrengthSession, WrittenSet};
 use crate::persistence::line_simplify::METRES_PER_DEGREE;
+use crate::persistence::seal::ride_fit::body_utc_offset_secs;
+use crate::persistence::strength::pooled::exercise_sets;
+use crate::persistence::strength::sessions::{athlete_weight_unit_on, finished_session_claiming};
+
+pub(crate) mod strength;
 
 /// A stored start as the athlete's wall clock, with no zone.
 ///
@@ -294,7 +301,8 @@ pub(crate) fn activity_gpx_file_from(
     conn: &rusqlite::Connection,
     activity_id: &str,
 ) -> Result<ActivityGpx, String> {
-    let Some(points) = crate::persistence::activities::pooled::gps_track(conn, activity_id) else {
+    let Some(points) = crate::persistence::activities::pooled::recorded_track(conn, activity_id)
+    else {
         return Ok(ActivityGpx::NoTrack);
     };
     if !points.iter().any(is_finite_point) {
@@ -403,6 +411,16 @@ fn sample_has_fix(lat: f64, lng: f64) -> bool {
     lat.is_finite() && lng.is_finite() && lat != 0.0 && lng != 0.0
 }
 
+/// Whether any sample of the recording has a position.
+fn has_fix(recording: &FfiRecordingFit) -> bool {
+    let streams = &recording.streams;
+    streams
+        .latitude
+        .iter()
+        .zip(&streams.longitude)
+        .any(|(&lat, &lng)| sample_has_fix(lat, lng))
+}
+
 /// The recording shortened at both ends by the privacy trim, or `None` when too
 /// little of its track is left. The cut is by sample, the first and the last
 /// that lie outside the radius, so the file keeps every sensor reading of the
@@ -474,23 +492,130 @@ fn trim_recording(
     Some((recording, true))
 }
 
+/// The sets `activity_id` holds, as the strength writer takes them, or `None` when it holds
+/// none. A finished phone session that claims the activity is the source, so its rests are
+/// written; otherwise the stored sets are, with the athlete's corrected exercise. A stored set
+/// with no start time follows the one before it, by duration.
+fn activity_strength(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+) -> Result<Option<StrengthSession>, String> {
+    let failed = |e: rusqlite::Error| format!("Query failed: {}", e);
+    let unit = athlete_weight_unit_on(conn).map_err(failed)?;
+    if let Some(session) = finished_session_claiming(conn, activity_id).map_err(failed)? {
+        let written = session.fit_session(unit);
+        if !written.sets.is_empty() {
+            return Ok(Some(written));
+        }
+    }
+    let stored = exercise_sets(conn, activity_id).map_err(failed)?;
+    let Some(start) = activity_start_unix(conn, activity_id)
+        .map_err(failed)?
+        .or_else(|| stored.iter().find_map(|s| s.start_time))
+    else {
+        return Ok(None);
+    };
+    let mut next = 0u32;
+    let sets: Vec<WrittenSet> = stored
+        .into_iter()
+        .map(|set| {
+            let start_offset_secs = set.start_time.map_or(next, |at| {
+                u32::try_from((at - start).max(0)).unwrap_or(u32::MAX)
+            });
+            let duration_secs = set.duration_secs.unwrap_or(0.0).max(0.0);
+            next = start_offset_secs.saturating_add(duration_secs.round() as u32);
+            let rest = set.set_type == crate::fit::STORED_REST;
+            WrittenSet {
+                kind: if rest { SetKind::Rest } else { SetKind::Active },
+                category: (!rest).then_some(set.exercise_category),
+                name: set.exercise_name,
+                repetitions: set.repetitions,
+                weight_kg: set.weight_kg,
+                start_offset_secs,
+                duration_secs,
+            }
+        })
+        .collect();
+    Ok((!sets.is_empty()).then_some(StrengthSession {
+        start_unix: start,
+        sets,
+        heart_rate: Vec::new(),
+        weight_unit: unit,
+    }))
+}
+
+/// The activity's start in UTC, from its activities row or else its metrics row. Both store
+/// the wall clock read as UTC, which the body's offset takes back.
+fn activity_start_unix(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+) -> rusqlite::Result<Option<i64>> {
+    let mut start = None;
+    for sql in [
+        "SELECT start_date FROM activities WHERE id = ?1",
+        "SELECT date FROM activity_metrics WHERE activity_id = ?1",
+    ] {
+        start = conn
+            .query_row(sql, [activity_id], |row| row.get::<_, Option<i64>>(0))
+            .optional()?
+            .flatten();
+        if start.is_some() {
+            break;
+        }
+    }
+    let body: Option<String> = conn
+        .query_row(
+            "SELECT raw FROM activity_bodies WHERE activity_id = ?1",
+            [activity_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let offset = body.as_deref().and_then(body_utc_offset_secs).unwrap_or(0);
+    Ok(start.map(|start| start - offset))
+}
+
+/// The strength file of an activity with no track. The recording's heart rate stream is the
+/// file's when it holds a reading; a session's own readings stand in until then.
+fn trackless_strength_fit(mut strength: StrengthSession, recording: &FfiRecordingFit) -> Vec<u8> {
+    let began = (recording.start_unix_millis / 1000.0).floor() as i64 - strength.start_unix;
+    let streams = &recording.streams;
+    let heart_rate: Vec<HeartRateSample> = streams
+        .time
+        .iter()
+        .zip(&streams.heartrate)
+        .filter_map(|(time, bpm)| {
+            let bpm = reading(Some(bpm))?.round().clamp(1.0, 254.0) as u8;
+            let offset = (began + time.floor() as i64).max(0);
+            Some(HeartRateSample {
+                offset_secs: u32::try_from(offset).unwrap_or(u32::MAX),
+                bpm,
+            })
+        })
+        .collect();
+    if !heart_rate.is_empty() {
+        strength.heart_rate = heart_rate;
+    }
+    strength.to_fit()
+}
+
 /// The FIT file for one stored activity, written from the same rows and the
 /// same writer as the file a sealed pack carries, through the same export
-/// privacy trim as the GPX file. `NoRows` for a key the library holds no
-/// samples for.
+/// privacy trim as the GPX file. An activity with sets carries them: in its
+/// recording's file when that holds a track, else in a strength file. `NoRows`
+/// for a key the library holds neither samples nor sets for.
 pub(crate) fn activity_fit_file_from(
     conn: &rusqlite::Connection,
     activity_id: &str,
 ) -> Result<ActivityFit, String> {
     let recording = crate::persistence::seal::ride_bytes::activity_recording_of(conn, activity_id)
         .map_err(|e| format!("Query failed: {}", e))?;
-    let Some(recording) = recording else {
-        return Ok(ActivityFit::NoRows);
-    };
-    let (recording, cut) = match PrivacyTrim::from_connection(conn)? {
-        None => (recording, false),
-        Some(trim) => match trim_recording(&trim, recording) {
-            Some(trimmed) => trimmed,
+    let strength = activity_strength(conn, activity_id)?;
+    let (recording, cut) = match (recording, PrivacyTrim::from_connection(conn)?) {
+        (None, _) if strength.is_none() => return Ok(ActivityFit::NoRows),
+        (None, _) => (None, false),
+        (Some(recording), None) => (Some(recording), false),
+        (Some(recording), Some(trim)) => match trim_recording(&trim, recording) {
+            Some((recording, cut)) => (Some(recording), cut),
             None => return Ok(ActivityFit::TrimmedAway),
         },
     };
@@ -499,7 +624,14 @@ pub(crate) fn activity_fit_file_from(
     // privacy trim cut the track, and then only the rebuilt, trimmed file is safe to hand out.
     let content = match kept_fit_original(conn, activity_id) {
         Some(original) if !cut => original,
-        _ => recording.to_fit(),
+        _ => match (recording, strength) {
+            (Some(recording), Some(strength)) if !has_fix(&recording) => {
+                trackless_strength_fit(strength, &recording)
+            }
+            (Some(recording), strength) => recording.to_fit_with_sets(strength.as_ref()),
+            (None, Some(strength)) => strength.to_fit(),
+            (None, None) => return Ok(ActivityFit::NoRows),
+        },
     };
     Ok(ActivityFit::Ready(FitCourseFile {
         filename: format!("{}.fit", gpx_file_stem(&name)),
@@ -531,7 +663,7 @@ fn kept_fit_original(conn: &rusqlite::Connection, activity_id: &str) -> Option<V
 pub(crate) struct ExportSources {
     /// The GPX writer has a finite point to write.
     pub has_gps_track: bool,
-    /// The FIT writer has a start and timed samples to write, with or without a track.
+    /// The FIT writer has something to write: timed samples, with or without a track, or sets.
     pub has_samples: bool,
 }
 
@@ -547,7 +679,11 @@ pub(crate) fn activity_export_sources(
         has_samples: crate::persistence::seal::ride_bytes::activity_recording_of(conn, activity_id)
             .ok()
             .flatten()
-            .is_some(),
+            .is_some()
+            || activity_strength(conn, activity_id)
+                .ok()
+                .flatten()
+                .is_some(),
     }
 }
 

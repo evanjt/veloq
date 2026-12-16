@@ -5,7 +5,7 @@ edition.workspace = true
 authors = ["Evan Thomas <evan@evanjt.com>"]
 license.workspace = true
 publish = false
-description = "The veloq command: pair a computer with the phone, find phones, import ride files with a local scan, export the library, ask any read and run a relay"
+description = "The veloq command: pair a computer with the phone, find phones, import ride files with a local scan, export the library, call any method and run a relay"
 
 [[bin]]
 name = "veloq"

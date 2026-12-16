@@ -12,6 +12,7 @@ import {
   GarminOfferCard,
   NotificationsCard,
   RestoreOfferCard,
+  RestoredPacksCard,
   SectionsChangedCard,
   StreamConsentCard,
   TourOfferCard,
@@ -29,7 +30,8 @@ export function FeedOffers() {
 
   return (
     <>
-      {ask === 'restore' ? <RestoreOfferCard /> : null}
+      {/* What a restore found is not an ask. The restore offer draws it while it holds the slot. */}
+      {ask === 'restore' ? <RestoreOfferCard /> : <RestoredPacksCard />}
       {ask === 'sectionsChanged' ? <SectionsChangedCard /> : null}
       {ask === 'seriesConsent' ? <StreamConsentCard /> : null}
       {ask === 'tourOffer' ? <TourOfferCard /> : null}

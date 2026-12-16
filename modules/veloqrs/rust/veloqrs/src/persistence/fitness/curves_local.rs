@@ -31,6 +31,7 @@ use crate::persistence::curves::{
 };
 use crate::persistence::{bodies::CurveKind, codec};
 
+use super::fitness_series::stored_ride_sql;
 use super::hr_curve;
 use crate::clock::Clock;
 
@@ -513,8 +514,10 @@ pub(crate) fn pace_body(rides: &[&RideCurve], window: Window) -> Option<String> 
 pub(crate) fn holds_no_server_figures(conn: &Connection) -> SqlResult<bool> {
     let holds: bool = conn.query_row(
         concat!(
-            "SELECT EXISTS (SELECT 1 FROM activities WHERE ",
-            crate::persistence::ride_sources::served_figures_sql!("activities.id"),
+            "SELECT EXISTS (SELECT 1
+               FROM (SELECT id FROM activities UNION SELECT activity_id FROM activity_bodies) a
+              WHERE ",
+            crate::persistence::ride_sources::served_figures_sql!("a.id"),
             ")"
         ),
         [],
@@ -535,14 +538,15 @@ pub(crate) fn imports_outside_server_figures(conn: &Connection) -> SqlResult<u32
         return Ok(0);
     }
     conn.query_row(
-        concat!(
-            "SELECT COUNT(*) FROM activities a
-          WHERE ",
-            crate::persistence::ride_sources::unserved_sql!("a.id"),
-            "
+        &format!(
+            "SELECT COUNT(*)
+           FROM (SELECT id FROM activities UNION SELECT activity_id FROM activity_bodies) a
+          WHERE {}
             AND NOT EXISTS (SELECT 1 FROM activity_metrics m
                             WHERE m.activity_id = a.id AND m.training_load IS NOT NULL
-                              AND m.metrics_source = 'veloq')"
+                              AND {})",
+            crate::persistence::ride_sources::unserved_sql!("a.id"),
+            super::ride_metrics::veloq_scored_sql("m.activity_id"),
         ),
         [],
         |row| row.get(0),
@@ -706,10 +710,11 @@ fn store_ride_curve(conn: &Connection, id: &str, kind: &str, points: &[f32]) -> 
 /// Summarise every activity that has no curve row yet. Returns the dates of
 /// those summarised, which are the days a trailing window now reads differently.
 fn summarise_new_rides(conn: &Connection) -> SqlResult<Vec<i64>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(concat!(
         "SELECT m.activity_id, m.sport_type, m.date FROM activity_metrics m
-          WHERE EXISTS (SELECT 1 FROM activities a WHERE a.id = m.activity_id)",
-    )?;
+          WHERE ",
+        stored_ride_sql!("m.activity_id")
+    ))?;
     let rides: Vec<(String, String, i64)> = stmt
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
         .collect::<SqlResult<_>>()?;
@@ -1098,13 +1103,18 @@ pub(crate) fn pace_curve_ending(
 pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<bool> {
     let sport: Option<String> = conn
         .query_row(
-            "SELECT COALESCE(am.sport_type, a.sport_type)
-               FROM activities a LEFT JOIN activity_metrics am ON am.activity_id = a.id
-              WHERE a.id = ?1",
+            concat!(
+                "SELECT COALESCE(
+                    (SELECT sport_type FROM activity_metrics WHERE activity_id = ?1),
+                    (SELECT sport_type FROM activities WHERE id = ?1))
+                  WHERE ",
+                stored_ride_sql!("?1")
+            ),
             params![id],
-            |row| row.get(0),
+            |row| row.get::<_, Option<String>>(0),
         )
-        .optional()?;
+        .optional()?
+        .flatten();
     let Some(sport) = sport else {
         return Ok(false);
     };

@@ -1,18 +1,10 @@
 import React from 'react';
-import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
-import { spacing } from '@/theme';
-import { SourcesList, WellnessConnectorOrder } from '@/features/settings';
+import { Redirect } from 'expo-router';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
-function SourcesScreenContent() {
-  return (
-    <ScreenSafeAreaView>
-      <ScreenScrollView contentContainerStyle={{ paddingBottom: spacing.xl }}>
-        <SourcesList />
-        <WellnessConnectorOrder />
-      </ScreenScrollView>
-    </ScreenSafeAreaView>
-  );
+/** Links to the sources land on the account page, which lists them. */
+function SourcesRedirectScreenContent() {
+  return <Redirect href="/account" />;
 }
 
-export default withScreenBoundary(SourcesScreenContent, 'Sources');
+export default withScreenBoundary(SourcesRedirectScreenContent, 'Sources');

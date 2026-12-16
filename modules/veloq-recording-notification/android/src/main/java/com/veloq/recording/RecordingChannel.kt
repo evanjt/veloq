@@ -31,6 +31,19 @@ object RecordingChannel {
    */
   fun id(packageName: String) = "$packageName:$LOCATION_TASK_NAME"
 
+  /** The channel of a workout that runs with no foreground service. */
+  fun workoutId(packageName: String) = "$packageName:veloq-workout"
+
+  /**
+   * Default importance, since no service vouches for the notification and a lock screen leaves
+   * out the silent ones. The channel is made with no sound and no vibration. Null for a blank
+   * name.
+   */
+  fun workoutSpec(packageName: String, name: String?): RecordingChannelSpec? {
+    if (name.isNullOrBlank()) return null
+    return RecordingChannelSpec(workoutId(packageName), name, "", NotificationManager.IMPORTANCE_DEFAULT)
+  }
+
   /**
    * How the ride's notification shows on a lock screen that hides sensitive content: in full,
    * figures, clock and buttons, since the phone stays locked for the whole ride and a distance

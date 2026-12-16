@@ -11,6 +11,10 @@ import {
 import { useAuthStore, type AuthMethod } from '@/shared/app/AuthStore';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
+import { FfiSourceKind } from 'veloqrs';
+import { holdSources } from '../__shared__/librarySources';
+
+jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKey());
 
@@ -82,16 +86,16 @@ jest.mock('@/features/settings', () =>
       ).useNotificationPreferences,
       // The hook reads on focus; here the read itself is what the subtitle is
       // being tested against, so it stands in as the read.
-      useGarminConnectorState: () => null,
+      useAccountScreen: () => ({ data: undefined, reload: () => undefined }),
       useExperimental: () => false,
-      useGarminAccountShown: () => false,
       useLastBackupTimestamp: () =>
         jest.requireMock('@/features/settings/lib/autobackup').getLastBackupTimestamp(),
       useAutoBackupEnabled: () =>
         jest.requireMock('@/features/settings/lib/autobackup').isAutoBackupEnabled(),
       useBackupPausedForKey: () =>
         jest.requireMock('@/features/settings/lib/autobackup').isBackupPausedForRecoveryKey(),
-      ActivityHistoryRow: () => null,
+      ActivityHistoryRow: () =>
+        jest.requireActual('react').createElement('View', { testID: 'history-row-stub' }),
       EditScreensRow: () => null,
       RecordingPermissionSection: jest.requireActual(
         '@/features/settings/components/RecordingPermissionSection'
@@ -122,12 +126,12 @@ jest.mock('@/features/settings', () =>
         '@/features/settings/stores/NotificationPreferencesStore'
       ).useNotificationPreferences,
       useLastBackupTimestamp: () => null,
-      useGarminConnectorState: () => null,
+      useAccountScreen: () => ({ data: undefined, reload: () => undefined }),
       useExperimental: () => false,
-      useGarminAccountShown: () => false,
       useAutoBackupEnabled: () => true,
       useBackupPausedForKey: () => false,
-      ActivityHistoryRow: () => null,
+      ActivityHistoryRow: () =>
+        jest.requireActual('react').createElement('View', { testID: 'history-row-stub' }),
       EditScreensRow: () => null,
       RecordingPermissionSection: jest.requireActual(
         '@/features/settings/components/RecordingPermissionSection'
@@ -159,11 +163,11 @@ jest.mock('@/features/settings', () =>
       ).useNotificationPreferences,
       useLastBackupTimestamp: () => null,
       useBackupPausedForKey: () => false,
-      useGarminConnectorState: () => null,
+      useAccountScreen: () => ({ data: undefined, reload: () => undefined }),
       useExperimental: () => false,
-      useGarminAccountShown: () => false,
       useAutoBackupEnabled: () => true,
-      ActivityHistoryRow: () => null,
+      ActivityHistoryRow: () =>
+        jest.requireActual('react').createElement('View', { testID: 'history-row-stub' }),
       EditScreensRow: () => null,
       RecordingPermissionSection: jest.requireActual(
         '@/features/settings/components/RecordingPermissionSection'
@@ -413,27 +417,18 @@ describe('sourceHubBadge', () => {
   });
 
   /**
-   * Scenario: the settings hub's account row names the sign-in scheme.
+   * Scenario: the settings hub's account row on a session with no provider.
    *
-   * Expected behaviour: OAuth or the API key is named. A demo session, or one with
-   * no method, has no subtitle, because the banner already says Demo mode.
+   * Expected behaviour: a demo session, or one with no method, has no subtitle, because
+   * the banner already says Demo mode.
    */
 
   // The binding registers a TurboModule at import time. A hook on this screen's
   // import path compares against one of its generated enums, so the stub is the
   // module here.
 
-  it.each<[AuthMethod, string]>([
-    ['oauth', 'settings.authOAuth'],
-    ['apiKey', 'settings.authApiKey'],
-  ])('names a %s session as %s', async (authMethod, label) => {
-    useAuthStore.setState({ authMethod });
-    const tree = await render(<SettingsScreen />);
-    expect(tree.getByText(label)).toBeTruthy();
-  });
-
   it.each<AuthMethod>(['demo', null])(
-    'has no sign-in subtitle on the account row for a %s session',
+    'does not name demo mode on the account row for a %s session',
     async (authMethod) => {
       useAuthStore.setState({ authMethod });
       const tree = await render(<SettingsScreen />);
@@ -477,4 +472,26 @@ describe('settings spacing', () => {
       expect(label.marginBottom).toBe(spacing.md);
     }
   );
+});
+
+describe('the activity history row', () => {
+  beforeAll(() => {
+    useVariant('@/i18n', 1);
+    useVariant('@/features/settings/lib/autobackup', 1);
+    useVariant('@/features/settings', 1);
+    useVariant('@/shared/app/navigation', 1);
+  });
+
+  it.each([
+    ['intervals.icu', [FfiSourceKind.Intervals], true],
+    ['intervals.icu beside Garmin', [FfiSourceKind.Intervals, FfiSourceKind.Garmin], true],
+    ['Garmin alone', [FfiSourceKind.Garmin], false],
+    ['files alone', [FfiSourceKind.Files], false],
+  ])('is drawn for %s only where history is fetched over a range', async (_n, kinds, drawn) => {
+    holdSources(...kinds);
+
+    const tree = await render(<SettingsScreen />);
+
+    expect(tree.queryByTestId('history-row-stub') !== null).toBe(drawn);
+  });
 });

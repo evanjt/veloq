@@ -10,14 +10,20 @@
 //
 // Usage: node scripts/check-connect-root-scale.mjs [--root <repo>]
 
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
+
+import { trackedText } from './lib/indexedSources.mjs';
 
 const rootFlag = process.argv.indexOf('--root');
 const root = resolve(rootFlag === -1 ? '.' : process.argv[rootFlag + 1]);
-const connect = join(root, 'web/connect');
-const css = readFileSync(join(connect, 'connect.css'), 'utf8');
-const tokens = readFileSync(join(connect, 'tokens.generated.css'), 'utf8');
+const css = trackedText(root, 'web/connect/connect.css');
+const tokens = trackedText(root, 'web/connect/tokens.generated.css');
+if (css === undefined || tokens === undefined) {
+  console.error(
+    'check-connect-root-scale: web/connect/connect.css or tokens.generated.css is not tracked'
+  );
+  process.exit(1);
+}
 
 const failures = [];
 

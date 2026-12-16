@@ -137,6 +137,34 @@ impl SettingsManager {
         })
     }
 
+    /// The health platforms whose backup notice is owed: connected ones, and
+    /// `connecting` when about to be, not yet accepted, while
+    /// `outside_destinations` destinations outside the phone are set up and the
+    /// backup scopes carry activity data or wellness.
+    fn health_backup_notice_owed(
+        &self,
+        outside_destinations: u32,
+        connecting: Option<crate::persistence::library_sources::FfiSourceKind>,
+    ) -> Result<Vec<crate::persistence::library_sources::FfiSourceKind>, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::health_notice::owed(
+                conn,
+                outside_destinations,
+                connecting,
+                cfg!(target_os = "ios"),
+            )
+            .map_err(|error| VeloqError::database(error.to_string()))
+        })?
+    }
+
+    /// Record that the athlete accepted the backup notice for a health platform.
+    fn accept_health_backup_notice(
+        &self,
+        kind: crate::persistence::library_sources::FfiSourceKind,
+    ) -> Result<(), VeloqError> {
+        with_settings_writer(|conn| crate::persistence::health_notice::accept(conn, kind))
+    }
+
     /// The sports the record screen offers as chips, from the library.
     fn record_screen_data(&self) -> Result<crate::FfiRecordScreenData, VeloqError> {
         with_reader(crate::persistence::screens::record_screen_data)?
@@ -145,6 +173,16 @@ impl SettingsManager {
     /// The stream history readout shown when cache settings opens.
     fn cache_screen_data(&self) -> Result<crate::FfiCacheScreenData, VeloqError> {
         with_reader(crate::persistence::screens::cache_screen_data)?
+    }
+
+    /// The account page's providers: each connected one once with its state
+    /// and actions, the removed ones, and which of the kinds in `offers` can
+    /// be added. `offers` is what this build and phone can connect.
+    fn account_screen_data(
+        &self,
+        offers: Vec<FfiSourceKind>,
+    ) -> Result<crate::FfiAccountScreenData, VeloqError> {
+        with_reader(|conn| crate::persistence::screens::account_screen_data(conn, &offers))?
     }
 
     /// Every source the library has had, connected ones first. The session
@@ -161,8 +199,10 @@ impl SettingsManager {
     fn library_state(
         &self,
     ) -> Result<crate::persistence::library_sources::FfiLibraryState, VeloqError> {
-        use crate::persistence::library_sources::{library_state, ride_fates};
-        let mut state = library_state(&sources_with_runs()?);
+        use crate::persistence::library_sources::{library_state_in, ride_fates};
+        let sources = sources_with_runs()?;
+        let mut state = with_reader(|conn| library_state_in(conn, &sources))?
+            .map_err(|e| VeloqError::database(format!("{e}")))?;
         state.rides = with_reader(ride_fates)?.map_err(|e| VeloqError::database(format!("{e}")))?;
         Ok(state)
     }
@@ -198,6 +238,16 @@ impl SettingsManager {
         })
     }
 
+    /// Say that the app started reading a phone health store, so the library
+    /// answers running until `stamp_source` reports how the read ended. A
+    /// source the engine pulls is refused.
+    fn begin_source_read(
+        &self,
+        kind: crate::persistence::library_sources::FfiSourceKind,
+    ) -> Result<(), VeloqError> {
+        crate::persistence::library_sources::PLATFORM_READS.begin(kind)
+    }
+
     /// Stamp a source the phone's own health store feeds with how its read
     /// ended: no reason is a success, a reason is a failure. A source the
     /// engine pulls is refused.
@@ -206,10 +256,13 @@ impl SettingsManager {
         kind: crate::persistence::library_sources::FfiSourceKind,
         reason: Option<crate::net::sync::FfiSyncErrorReason>,
     ) -> Result<(), VeloqError> {
+        use crate::persistence::library_sources::PLATFORM_READS;
         let now = chrono::Utc::now().timestamp();
-        with_settings_writer_checked(|conn| {
-            crate::persistence::library_sources::stamp_platform_source(conn, kind, reason, now)
-        })
+        with_settings_writer_checked(|conn| PLATFORM_READS.finish(conn, kind, reason, now))
+            // A writer that refused never reached the stamp, and the read is over.
+            .inspect_err(|_| PLATFORM_READS.end(kind))?;
+        crate::observer::notify(crate::observer::Announcement::SyncSettled);
+        Ok(())
     }
 
     /// Disconnect a source from the library. The source is stopped first: the
@@ -327,6 +380,46 @@ impl SettingsManager {
             ))
         })?
         .map_err(|msg| VeloqError::ParseError { msg })
+    }
+
+    /// The bars, plates and fixed-weight pieces the athlete owns, in kilograms.
+    /// Every list is empty when no setup is stored. Bars come in the order they
+    /// were stored, plates and fixed pieces heaviest first.
+    fn equipment_setup(&self) -> Result<crate::strength::loading::EquipmentSetup, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::strength_equipment::read(conn)
+                .map_err(|e| VeloqError::database(format!("{}", e)))
+        })?
+    }
+
+    /// The stored equipment setup as a JSON document to share.
+    fn equipment_setup_json(&self) -> Result<String, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::export::strength::equipment_setup_json(conn)
+                .map_err(VeloqError::database)
+        })?
+    }
+
+    /// The setup an equipment document holds, under the rules a stored one is
+    /// held to. A refusal names the field at fault. Nothing is stored.
+    fn parse_equipment_setup_json(
+        &self,
+        json: String,
+    ) -> Result<crate::strength::loading::EquipmentSetup, VeloqError> {
+        crate::persistence::export::strength::parse_equipment_setup_json(&json)
+    }
+
+    /// Store `setup`, in kilograms, in place of the one held. An empty setup
+    /// clears it. A weight or count that is not positive, a plate weight listed
+    /// twice, or a fixed piece of one kind and weight listed twice is refused
+    /// and changes nothing.
+    fn replace_equipment_setup(
+        &self,
+        setup: crate::strength::loading::EquipmentSetup,
+    ) -> Result<(), VeloqError> {
+        with_settings_writer_checked(|conn| {
+            crate::persistence::strength_equipment::replace(conn, &setup)
+        })
     }
 
     /// How many activities widening the library's start from `from` to `to`
@@ -1142,17 +1235,25 @@ fn sources_with_runs()
     Ok(sources)
 }
 
-/// Sets each source's run from the sync service and the Garmin pull.
+/// Sets each source's state from the credentials held and its run from the
+/// sync service, the Garmin pull and the health reads the app reports.
 pub(crate) fn fill_runs(
     sources: &mut [crate::persistence::library_sources::FfiLibrarySourceEntry],
 ) {
     let intervals = crate::net::sync::sync_status();
     let garmin = crate::net::garmin::pull::state();
+    crate::persistence::library::capabilities::apply_credentials(
+        sources,
+        crate::persistence::library::capabilities::HeldCredentials {
+            intervals: crate::net::sync::credentials_held(),
+            garmin: crate::net::garmin_key::GARMIN_KEY.client().is_some(),
+        },
+    );
     for source in sources {
         source.run = match source.kind {
             FfiSourceKind::Intervals => intervals_run(&intervals),
             FfiSourceKind::Garmin => garmin_run(&garmin),
-            _ => FfiSourceRun::Idle,
+            kind => crate::persistence::library_sources::PLATFORM_READS.run(kind),
         };
     }
 }

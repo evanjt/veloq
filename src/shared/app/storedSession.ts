@@ -12,6 +12,8 @@
  * what opens it.
  */
 
+import { FfiSourceKind } from 'veloqrs';
+
 import { type AuthMethod } from '@/shared/app/source';
 
 /** What names a library that belongs to a Garmin account rather than an intervals.icu athlete. */
@@ -49,14 +51,10 @@ interface StoredSession {
   isAuthenticated: boolean;
 }
 
-/** A source the engine lists for the library. */
-export type LibrarySourceKind =
-  'intervals' | 'garmin' | 'files' | 'phone' | 'healthConnect' | 'appleHealth';
-
 /** The library the engine holds, read once it is open. */
 export interface StoredLibrary {
   /** The sources connected now; a removed one is not listed. */
-  connected: readonly LibrarySourceKind[];
+  connected: readonly FfiSourceKind[];
 }
 
 /**
@@ -73,7 +71,7 @@ export function resolveStoredSession(
   }
   if (present(stored.garminKey)) {
     const listed = library
-      ? library.connected.includes('garmin')
+      ? library.connected.includes(FfiSourceKind.Garmin)
       : present(stored.athleteId) && isGarminAthleteId(stored.athleteId.trim());
     if (listed) return { authMethod: 'garmin', isAuthenticated: true };
   }

@@ -7,7 +7,7 @@ import {
 } from '@/features/settings/components/WebdavConfigForm';
 import { ApiKeyLoginForm } from '@/features/auth/components/ApiKeyLoginForm';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { AccessibilityInfo, Platform, Modal, TextInput } from 'react-native';
+import { AccessibilityInfo, Alert, Platform, Modal, TextInput } from 'react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { ManualEntryForm } from '@/features/recording/components/ManualEntryForm';
 
@@ -160,6 +160,15 @@ jest.mock('@/shared/app/navigation', () =>
     1
   )
 );
+
+jest.mock('@/features/settings/lib/autobackup/backends/carriers', () => ({
+  backupCarriers: [
+    { id: 'alpha', takes: () => true, isAvailable: async () => true, putObject: async () => {} },
+  ],
+}));
+jest.mock('@/features/settings/lib/autobackup/autoBackup', () => ({
+  sendHeldObjects: jest.fn(),
+}));
 
 type StoredConfig = { url: string; username: string; password: string; plainLan: boolean };
 
@@ -476,6 +485,21 @@ describe('WebdavConfigForm', () => {
         );
         expect(mockSave).toHaveBeenCalledTimes(1);
         expect(onConfigChange).toHaveBeenCalledTimes(1);
+      });
+
+      it('shows the health backup notice once the server is stored', async () => {
+        const { settings, FfiSourceKind } = jest.requireMock('veloqrs');
+        const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+        settings.healthBackupNoticeOwed.mockImplementation(() => [FfiSourceKind.HealthConnect]);
+        render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
+        typeDraft();
+        expect(alert).not.toHaveBeenCalled();
+        fireEvent.press(screen.getByTestId('backup-webdav-done'));
+
+        await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+        expect(alert.mock.calls[0]?.[0]).toBe('sources.healthBackupTitle');
+        settings.healthBackupNoticeOwed.mockImplementation(() => []);
+        alert.mockRestore();
       });
 
       it('writes the typed server through the sheet and leaves it on close', async () => {

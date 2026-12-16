@@ -52,6 +52,7 @@ function decodeStreams(buffers: ActivityStreamBuffers): ActivityStreams {
     const values = series(named[key]);
     if (values) streams[key] = values;
   }
+  if (buffers.noElevation) streams.noElevation = true;
   return streams;
 }
 

@@ -16,6 +16,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { activities, hasStarted, cutover, detection, sections, settings } from 'veloqrs';
 import { getEngine } from '@/shared/native/engine';
 import { isRouteMatchingEnabled } from '@/features/routes/stores/RouteSettingsStore';
+import { writeSettingNow } from '@/shared/storage/settingsStorage';
 
 /** Whether this library has spent its one-shot redetect. Engine-owned: a clear removes it. */
 export const SECTION_HEALTH_CHECK_SETTING = '__section_health_check_done';
@@ -38,7 +39,7 @@ export function useSectionHealthCheck(syncComplete: boolean): void {
 
         const legacy = await AsyncStorage.getItem(LEGACY_SECTION_HEALTH_CHECK_KEY);
         if (legacy !== null) {
-          if (legacy === 'done') settings.setSetting(SECTION_HEALTH_CHECK_SETTING, '1');
+          if (legacy === 'done') writeSettingNow(SECTION_HEALTH_CHECK_SETTING, '1');
           await AsyncStorage.removeItem(LEGACY_SECTION_HEALTH_CHECK_KEY);
         }
         if (settings.getSetting(SECTION_HEALTH_CHECK_SETTING)) return;
@@ -48,7 +49,7 @@ export function useSectionHealthCheck(syncComplete: boolean): void {
 
         const sectionCount = sections.getSectionCount();
         if (sectionCount > 0) {
-          settings.setSetting(SECTION_HEALTH_CHECK_SETTING, '1');
+          writeSettingNow(SECTION_HEALTH_CHECK_SETTING, '1');
           return;
         }
 
@@ -60,7 +61,7 @@ export function useSectionHealthCheck(syncComplete: boolean): void {
         // Stamp only on a redetect the engine actually accepted. A refusal
         // means detection is suspended, and the check is owed a later launch.
         if (hasStarted(detection.forceRedetectSections())) {
-          settings.setSetting(SECTION_HEALTH_CHECK_SETTING, '1');
+          writeSettingNow(SECTION_HEALTH_CHECK_SETTING, '1');
         }
       } catch {
         // best-effort

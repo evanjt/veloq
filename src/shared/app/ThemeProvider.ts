@@ -7,6 +7,7 @@ import {
 } from 'react-native';
 import { create } from 'zustand';
 import { getSetting, setSetting } from '@/shared/storage';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 const STORAGE_KEY = 'veloq-theme-preference';
@@ -60,9 +61,16 @@ export async function initialiseTheme(): Promise<void> {
  * Updates immediately via Appearance.setColorScheme().
  */
 export async function setThemePreference(preference: ThemePreference): Promise<void> {
-  useThemePreferenceStore.getState().setPreference(preference);
-  applyThemePreference(preference);
-  await setSetting(STORAGE_KEY, preference);
+  const before = useThemePreferenceStore.getState().preference;
+  const show = (choice: ThemePreference) => {
+    useThemePreferenceStore.getState().setPreference(choice);
+    applyThemePreference(choice);
+  };
+  await showWhileStoring(
+    () => show(preference),
+    () => setSetting(STORAGE_KEY, preference),
+    () => show(before)
+  );
 }
 
 export function useResolvedColorScheme(): NonNullable<ColorSchemeName> {

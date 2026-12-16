@@ -9,8 +9,9 @@ use std::time::Duration;
 use clap::Parser;
 use serde_json::{Value, json};
 use veloq_cli::args::{Cli, Command, Global, moment};
-use veloq_cli::commands::{self, ExportAsk};
+use veloq_cli::commands::{self, Answer, ExportAsk};
 use veloq_cli::link::{self, Link};
+use veloq_cli::methods;
 use veloq_cli::report::Printer;
 use veloq_cli::serve::{DEFAULT_PORT, Phones, Site, bind, serve};
 use veloq_cli::watch::{self, Linked, Watch, notifier};
@@ -110,19 +111,25 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Get { method, params } => {
-            let params: Value = match params {
-                Some(text) => serde_json::from_str(&text)
-                    .map_err(|e| format!("the params are not JSON: {e}"))?,
-                None => json!({}),
-            };
+            let params = object(params)?;
             let mut driver = driver(global, None)?;
             let answer = commands::get(&mut driver, &method, &params, &mut printer(global))?;
-            let text = if global.json {
-                answer.to_string()
-            } else {
-                serde_json::to_string_pretty(&answer).unwrap_or_default()
-            };
-            println!("{text}");
+            print_answer(global, &answer);
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Call { method, params } => {
+            let params = object(params)?;
+            let mut driver = driver(global, None)?;
+            match commands::call(&mut driver, &method, &params, &mut printer(global))? {
+                Answer::Json(answer) => print_answer(global, &answer),
+                Answer::Bytes(bytes) => std::io::stdout()
+                    .write_all(&bytes)
+                    .map_err(|e| e.to_string())?,
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Methods => {
+            list_methods(global.json);
             Ok(ExitCode::SUCCESS)
         }
         Command::Connect { port, no_open } => connect(port, no_open),
@@ -135,6 +142,38 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             );
             veloq_link::relay::serve_forever(listener).map_err(|e| e.to_string())?;
             Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+/// The params a command was given, an empty object when it was given none.
+fn object(params: Option<String>) -> Result<Value, String> {
+    match params {
+        Some(text) => {
+            serde_json::from_str(&text).map_err(|e| format!("the params are not JSON: {e}"))
+        }
+        None => Ok(json!({})),
+    }
+}
+
+fn print_answer(global: &Global, answer: &Value) {
+    let text = if global.json {
+        answer.to_string()
+    } else {
+        serde_json::to_string_pretty(answer).unwrap_or_default()
+    };
+    println!("{text}");
+}
+
+fn list_methods(json: bool) {
+    for method in methods::METHODS.iter() {
+        if json {
+            println!(
+                "{}",
+                json!({ "name": method.name, "right": method.scope, "write": method.write, "doc": method.doc })
+            );
+        } else {
+            println!("{}  [{}]\n    {}", method.name, method.scope, method.doc);
         }
     }
 }

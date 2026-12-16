@@ -7,6 +7,7 @@
 
 import { indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
+import { flatten } from './lib/localeBundles.mjs';
 
 const LOCALES = /^src\/i18n\/locales\/[^/]+\.json$/;
 const THREE_DOTS = '...';
@@ -18,21 +19,13 @@ refuseEmptyListing(tracked, 'Locale ellipsis guard');
 
 const failures = [];
 
-function walk(file, path, value) {
-  if (typeof value === 'string') {
-    if (value.includes(THREE_DOTS)) failures.push(`${file}  ${path}: ${value}`);
-    return;
-  }
-  if (value && typeof value === 'object') {
-    for (const [key, child] of Object.entries(value)) {
-      walk(file, path ? `${path}.${key}` : key, child);
-    }
-  }
-}
-
 for (const [file, bytes] of tracked) {
   if (!LOCALES.test(file)) continue;
-  walk(file, '', JSON.parse(bytes.toString('utf8')));
+  for (const [path, value] of flatten(JSON.parse(bytes.toString('utf8')))) {
+    if (typeof value === 'string' && value.includes(THREE_DOTS)) {
+      failures.push(`${file}  ${path}: ${value}`);
+    }
+  }
 }
 
 if (failures.length > 0) {

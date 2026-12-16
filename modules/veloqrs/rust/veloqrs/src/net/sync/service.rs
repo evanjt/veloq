@@ -5,6 +5,9 @@ use super::*;
 pub struct SyncService {
     pub(super) inner: Mutex<SyncInner>,
     pub(super) creds: Mutex<Option<Credentials>>,
+    /// Set while the app is in a session that has no intervals.icu account,
+    /// which holds no credential and is not signed out.
+    pub(super) accountless: AtomicBool,
     /// Bumped each time the held credential is set or cleared, inside the
     /// credentials lock. A session carries the value it was built under, so
     /// a refusal on a replaced token is told from one on the held token.
@@ -42,6 +45,7 @@ impl SyncService {
         SyncService {
             inner: Mutex::new(SyncInner::default()),
             creds: Mutex::new(None),
+            accountless: AtomicBool::new(false),
             generation: AtomicU64::new(0),
             base_url: Mutex::new(crate::net::LIVE_BASE_URL.to_string()),
             start_full: Box::new(start_full),
@@ -57,6 +61,7 @@ impl SyncService {
                 secret,
                 athlete_id,
             });
+            self.accountless.store(false, Ordering::SeqCst);
             self.generation.fetch_add(1, Ordering::SeqCst);
         }
         // A credential the athlete just gave is not the one that was
@@ -64,10 +69,22 @@ impl SyncService {
         self.release_auth_park();
     }
 
+    /// Enter a session with no account: the credential goes, as on a sign-out,
+    /// and the service remembers that somebody is still using the library.
+    pub(super) fn enter_accountless(&self) {
+        self.clear_credentials();
+        self.accountless.store(true, Ordering::SeqCst);
+    }
+
+    pub(super) fn is_accountless(&self) -> bool {
+        self.accountless.load(Ordering::SeqCst)
+    }
+
     pub(super) fn clear_credentials(&self) {
         {
             let mut g = self.creds.lock_recover();
             *g = None;
+            self.accountless.store(false, Ordering::SeqCst);
             self.generation.fetch_add(1, Ordering::SeqCst);
         }
         // A sign-out leaves nothing to be rejected, and the next sign-in must

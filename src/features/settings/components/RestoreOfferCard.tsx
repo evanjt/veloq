@@ -6,14 +6,16 @@
  * where and when, and restores that one. Only a finished restore or a tap on the
  * dismiss answers it for good: leaving the feed mid-restore does not.
  */
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
+import { Card } from '@/shared/ui';
 import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
 
 import { inform } from '@/shared/ui/dialog';
 
+import { markPlatformRecordAnswered } from '../lib/autobackup/autoBackup';
 import { backupEntryLabel } from '../lib/backup/backupEntryLabel';
 import { describeBackupFailure } from '../lib/backup/backupFailure';
 import {
@@ -23,6 +25,7 @@ import {
   type FoundBackup,
 } from '../lib/backup/restorePrompt';
 import { showRestoreNotice } from '../lib/backup/restoreNotice';
+import { useRestoredPacks } from '../hooks/useRestoredPacks';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
 
 const FOUND_KEYS = {
@@ -47,17 +50,31 @@ export function RestoreOfferCard() {
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const found = useWhatsNewStore((s) => s.restoreOffer);
+  const { packCard, onPackOffer } = useRestoredPacks();
+  // Answering the prompt unmounts this card, so it waits while the rides are still on offer,
+  // wherever that offer is then answered.
+  const answerAfterPacks = useRef(false);
+  const onOffer = packCard !== null;
+  useEffect(() => {
+    if (answerAfterPacks.current && !onOffer) answerRestorePrompt();
+  }, [onOffer]);
 
   const handleRestore = useCallback(async () => {
     if (!found || running.current) return;
     running.current = true;
     try {
       setBusy(true);
-      const outcome = await restoreFoundBackup(found, t);
+      let offered = false;
+      const outcome = await restoreFoundBackup(found, t, (offer) => {
+        offered = true;
+        onPackOffer(offer);
+        answerAfterPacks.current = true;
+      });
       if (outcome === 'declined') return;
       // Answered here rather than by the card, which the athlete may have left.
       showRestoreNotice(outcome, t);
-      answerRestorePrompt();
+      if (offered) markPlatformRecordAnswered();
+      else answerRestorePrompt();
     } catch (error) {
       const described = describeBackupFailure(error);
       inform({
@@ -68,8 +85,9 @@ export function RestoreOfferCard() {
       running.current = false;
       setBusy(false);
     }
-  }, [found, t]);
+  }, [found, t, onPackOffer]);
 
+  if (packCard) return <Card variant="flat">{packCard}</Card>;
   if (!found) return null;
 
   return <RestoreOfferCardView found={found} busy={busy} onRestore={handleRestore} />;

@@ -26,8 +26,24 @@ fn the_storage_read_carries_the_bytes_the_originals_take() {
     let body: Vec<u8> = (0..4096u32)
         .map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8)
         .collect();
-    keep_original(&engine.db, "src-a", "import", "fit", &body, 1).unwrap();
-    keep_original(&engine.db, "src-b", "import", "fit", &body, 2).unwrap();
+    keep_original(
+        &engine.db,
+        "src-a",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &body,
+        1,
+    )
+    .unwrap();
+    keep_original(
+        &engine.db,
+        "src-b",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &body,
+        2,
+    )
+    .unwrap();
 
     let both = originals_bytes(&engine.db).unwrap();
     assert!(both > 0);

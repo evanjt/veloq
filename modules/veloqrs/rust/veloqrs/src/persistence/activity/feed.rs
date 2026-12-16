@@ -1,6 +1,7 @@
 //! Feed cards and activity records built from stored bodies.
 
 use super::*;
+use crate::persistence::Origin;
 use rusqlite::Connection;
 
 /// A stored body typed under the key it is stored by. The payload's own id
@@ -36,6 +37,7 @@ pub(crate) fn feed_card(
     intervals_web_id: Option<String>,
     raw: &str,
     key_held: bool,
+    figures: Option<Origin>,
 ) -> Option<crate::FfiFeedCard> {
     let body = stored_record(key, raw)?;
     let has_stream = |kind: &str| {
@@ -60,7 +62,6 @@ pub(crate) fn feed_card(
         avg_hr: body.average_heartrate,
         avg_power: body.icu_average_watts,
         training_load: body.icu_training_load,
-        metrics_source: body.metrics_source,
         calories: body.calories,
         has_weather: body.has_weather.unwrap_or(false),
         average_weather_temp: body.average_weather_temp,
@@ -83,6 +84,11 @@ pub(crate) fn feed_card(
         feel: body.feel,
         device_name: body.device_name,
         id: body.id,
+        figures_origin: match figures {
+            Some(Origin::Source(kind)) => Some(kind),
+            Some(Origin::Veloq) | None => None,
+        },
+        computed_here: figures == Some(Origin::Veloq),
     })
 }
 
@@ -128,7 +134,6 @@ pub(crate) fn activity_record(key: &str, raw: &str) -> Option<crate::FfiActivity
         trimp: body.trimp,
         strain_score: body.strain_score,
         efficiency_factor: body.icu_efficiency_factor,
-        metrics_source: body.metrics_source,
         weather_temp: body.average_weather_temp,
         sensor_temp: body.average_temp,
         wind_speed: body.average_wind_speed,

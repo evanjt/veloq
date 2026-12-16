@@ -3,7 +3,7 @@ import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { FfiStubVerdict } from 'veloqrs';
 import { Button, InlineNotice } from '@/shared/ui';
-import { navigateTo } from '@/shared/app/navigation';
+import { openAddSource } from '@/shared/app/openAddSource';
 import { useExperimental, useGarminAccountShown } from '@/features/settings/light';
 import { spacing } from '@/theme';
 
@@ -48,7 +48,7 @@ export function ActivityHeldBackNotice({ activityId, stub }: Props) {
               label={t('activity.heldBack.connectGarmin')}
               variant="secondary"
               size="sm"
-              onPress={() => navigateTo('/garmin-connector')}
+              onPress={openAddSource}
               testID={`activity-${activityId}-held-back-connect-garmin`}
             />
           ) : undefined

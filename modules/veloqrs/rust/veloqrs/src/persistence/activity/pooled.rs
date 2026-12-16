@@ -845,6 +845,12 @@ pub(crate) fn feed_card_page_with_key(
             web_id,
             &raw,
             key_held,
+            crate::persistence::ride_parts::origin_of(
+                conn,
+                &key,
+                crate::persistence::ride_parts::Part::Figures,
+            )
+            .unwrap_or_default(),
         ) {
             Some(mut card) => {
                 card.sync_failure =
@@ -1363,6 +1369,28 @@ fn map_signatures(
 /// was never synced.
 pub(crate) fn gps_track(conn: &Connection, activity_id: &str) -> Option<Vec<GpsPoint>> {
     super::codec::read_track(conn, activity_id).into_option("gps_track", activity_id)
+}
+
+/// One activity's stored GPS track with the elevation its device recorded, the
+/// read for anything that shows, exports or computes from elevation.
+///
+/// A track still carrying the corrected series answers with none on any point.
+/// The matcher and the detector read [`gps_track`]: what they cut from has to
+/// stay as stored until the recorded series has settled, or a catalogue would
+/// move for tracks nothing new was learnt about.
+pub(crate) fn recorded_track(conn: &Connection, activity_id: &str) -> Option<Vec<GpsPoint>> {
+    // Read before the points, so a settle landing between the two reads hides
+    // an elevation rather than showing the corrected one.
+    let owed = super::elevation_is_owed(conn, activity_id).unwrap_or_else(|e| {
+        log::warn!("[recorded_track] activity {activity_id}: source not read: {e}");
+        true
+    });
+    let points = gps_track(conn, activity_id)?;
+    Some(if owed {
+        super::without_elevation(points)
+    } else {
+        points
+    })
 }
 
 /// Load a stored signature. A corrupt points blob names itself in the log

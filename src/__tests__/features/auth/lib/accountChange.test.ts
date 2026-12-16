@@ -454,8 +454,7 @@ describe('accountChange', () => {
      * and the confirm has to name them with the other data deleted for good.
      *
      * Expected behaviour: the demo confirm carries every line of the
-     * wipe's deleted list under its heading, the same list Sign out and delete
-     * data reads.
+     * wipe's deleted list under its heading, the same list Delete library reads.
      */
 
     describe('accountChangeWipeList', () => {

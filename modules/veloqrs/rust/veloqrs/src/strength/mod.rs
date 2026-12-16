@@ -8,6 +8,7 @@ pub mod exercise_search;
 pub mod focus;
 pub mod labels;
 pub mod live_edit;
+pub mod loading;
 pub mod muscles;
 pub mod plan_line;
 pub mod recording;

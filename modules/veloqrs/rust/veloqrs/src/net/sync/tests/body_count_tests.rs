@@ -2493,7 +2493,7 @@ mod curves {
             crate::persistence::ride_sources::record(
                 &engine.db,
                 "trainer",
-                crate::persistence::ride_sources::INTERVALS,
+                crate::persistence::SourceKind::Intervals,
                 "",
                 "trainer",
                 1,

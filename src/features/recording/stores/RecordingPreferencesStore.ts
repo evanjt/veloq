@@ -6,6 +6,7 @@ import {
 } from '@/features/recording/lib/lastRecordingType';
 import { DEFAULT_AUTO_PAUSE_KMH } from '@/features/recording/lib/sportCategoryDetector';
 import { getSetting, setSetting } from '@/shared/storage';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 import type { DataFieldType } from '../types';
 import type { ActivityType } from '@/types';
 
@@ -83,7 +84,8 @@ interface RecordingPreferencesState {
   ) => void;
   setMapCollapsed: (mode: string, collapsed: boolean) => void;
   /** Sets the upload default and marks the first-ride question answered. */
-  setAutoUpload: (enabled: boolean) => void;
+  /** False when the choice could not be stored, and the stored one is shown again. */
+  setAutoUpload: (enabled: boolean) => Promise<boolean>;
   setGpsAccuracyMode: (mode: GpsAccuracyMode) => void;
   setAccuracyRejectThreshold: (metres: number) => void;
   setAutoPauseDuration: (ms: number) => void;
@@ -112,229 +114,212 @@ function collapsedModes(stored: unknown): Record<string, boolean> {
   );
 }
 
-export const useRecordingPreferences = create<RecordingPreferencesState>((set) => ({
-  recentActivityTypes: [],
-  recordedActivityTypes: [],
-  alwaysLocationAsked: false,
-  notificationsAsked: false,
-  autoPauseEnabled: true,
-  autoPauseThresholds: { ...DEFAULT_AUTO_PAUSE_THRESHOLDS },
-  dataFields: {},
-  mapCollapsed: {},
-  autoUploadEnabled: true,
-  autoUploadAsked: false,
-  gpsAccuracyMode: 'high',
-  accuracyRejectThreshold: DEFAULT_ACCURACY_REJECT_THRESHOLD_M,
-  autoPauseDurationMs: DEFAULT_AUTO_PAUSE_DURATION_MS,
-  keepAwakeEnabled: true,
-  batteryOptDismissed: false,
-  isLoaded: false,
+export const useRecordingPreferences = create<RecordingPreferencesState>((set, get) => {
+  /**
+   * Show a change and store it. A refused write puts the stored values back,
+   * and `restored` puts back whatever else followed them.
+   */
+  const keep = (
+    change: Partial<RecordingPreferencesState>,
+    restored?: (before: RecordingPreferencesState) => void
+  ): Promise<boolean> => {
+    const before = get();
+    const keys = Object.keys(change) as (keyof RecordingPreferencesState)[];
+    return showWhileStoring(
+      () => set(change),
+      () => persistPreferences(get()),
+      () => {
+        set(Object.fromEntries(keys.map((key) => [key, before[key]])));
+        restored?.(before);
+      }
+    );
+  };
 
-  initialise: async () => {
-    try {
-      const stored = await getSetting(STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored) as Partial<RecordingPreferencesState>;
-        const recentActivityTypes = knownSports(parsed.recentActivityTypes);
-        const storedRecorded = knownSports(parsed.recordedActivityTypes);
-        const recordedActivityTypes = [
-          ...storedRecorded,
-          ...recentActivityTypes.filter((t) => !storedRecorded.includes(t)),
-        ];
-        setRecentRecordingTypes(recentActivityTypes);
-        setRecordedRecordingTypes(recordedActivityTypes);
-        set({
-          recentActivityTypes,
-          recordedActivityTypes,
-          autoPauseEnabled:
-            typeof parsed.autoPauseEnabled === 'boolean' ? parsed.autoPauseEnabled : true,
-          autoPauseThresholds:
-            parsed.autoPauseThresholds &&
-            typeof parsed.autoPauseThresholds === 'object' &&
-            !Array.isArray(parsed.autoPauseThresholds)
-              ? parsed.autoPauseThresholds
-              : { ...DEFAULT_AUTO_PAUSE_THRESHOLDS },
-          dataFields:
-            parsed.dataFields &&
-            typeof parsed.dataFields === 'object' &&
-            !Array.isArray(parsed.dataFields)
-              ? chosenLayouts(parsed.dataFields)
-              : {},
-          mapCollapsed: collapsedModes(parsed.mapCollapsed),
-          autoUploadEnabled:
-            typeof parsed.autoUploadEnabled === 'boolean' ? parsed.autoUploadEnabled : true,
-          autoUploadAsked:
-            typeof parsed.autoUploadAsked === 'boolean' ? parsed.autoUploadAsked : false,
-          gpsAccuracyMode:
-            parsed.gpsAccuracyMode === 'balanced' || parsed.gpsAccuracyMode === 'batterySaver'
-              ? parsed.gpsAccuracyMode
-              : 'high',
-          accuracyRejectThreshold:
-            typeof parsed.accuracyRejectThreshold === 'number' &&
-            Number.isFinite(parsed.accuracyRejectThreshold)
-              ? parsed.accuracyRejectThreshold
-              : DEFAULT_ACCURACY_REJECT_THRESHOLD_M,
-          autoPauseDurationMs:
-            typeof parsed.autoPauseDurationMs === 'number' &&
-            Number.isFinite(parsed.autoPauseDurationMs)
-              ? parsed.autoPauseDurationMs
-              : DEFAULT_AUTO_PAUSE_DURATION_MS,
-          keepAwakeEnabled:
-            typeof parsed.keepAwakeEnabled === 'boolean' ? parsed.keepAwakeEnabled : true,
-          batteryOptDismissed:
-            typeof parsed.batteryOptDismissed === 'boolean' ? parsed.batteryOptDismissed : false,
-          alwaysLocationAsked:
-            typeof parsed.alwaysLocationAsked === 'boolean' ? parsed.alwaysLocationAsked : false,
-          notificationsAsked:
-            typeof parsed.notificationsAsked === 'boolean' ? parsed.notificationsAsked : false,
-          isLoaded: true,
-        });
-      } else {
+  /**
+   * A dialog that was raised stays raised: a refused write does not take the
+   * flag back, or the screen that asks would raise it again at once.
+   */
+  const record = (change: Partial<RecordingPreferencesState>): void => {
+    set(change);
+    void persistPreferences(get());
+  };
+
+  return {
+    recentActivityTypes: [],
+    recordedActivityTypes: [],
+    alwaysLocationAsked: false,
+    notificationsAsked: false,
+    autoPauseEnabled: true,
+    autoPauseThresholds: { ...DEFAULT_AUTO_PAUSE_THRESHOLDS },
+    dataFields: {},
+    mapCollapsed: {},
+    autoUploadEnabled: true,
+    autoUploadAsked: false,
+    gpsAccuracyMode: 'high',
+    accuracyRejectThreshold: DEFAULT_ACCURACY_REJECT_THRESHOLD_M,
+    autoPauseDurationMs: DEFAULT_AUTO_PAUSE_DURATION_MS,
+    keepAwakeEnabled: true,
+    batteryOptDismissed: false,
+    isLoaded: false,
+
+    initialise: async () => {
+      try {
+        const stored = await getSetting(STORAGE_KEY);
+        if (stored) {
+          const parsed = JSON.parse(stored) as Partial<RecordingPreferencesState>;
+          const recentActivityTypes = knownSports(parsed.recentActivityTypes);
+          const storedRecorded = knownSports(parsed.recordedActivityTypes);
+          const recordedActivityTypes = [
+            ...storedRecorded,
+            ...recentActivityTypes.filter((t) => !storedRecorded.includes(t)),
+          ];
+          setRecentRecordingTypes(recentActivityTypes);
+          setRecordedRecordingTypes(recordedActivityTypes);
+          set({
+            recentActivityTypes,
+            recordedActivityTypes,
+            autoPauseEnabled:
+              typeof parsed.autoPauseEnabled === 'boolean' ? parsed.autoPauseEnabled : true,
+            autoPauseThresholds:
+              parsed.autoPauseThresholds &&
+              typeof parsed.autoPauseThresholds === 'object' &&
+              !Array.isArray(parsed.autoPauseThresholds)
+                ? parsed.autoPauseThresholds
+                : { ...DEFAULT_AUTO_PAUSE_THRESHOLDS },
+            dataFields:
+              parsed.dataFields &&
+              typeof parsed.dataFields === 'object' &&
+              !Array.isArray(parsed.dataFields)
+                ? chosenLayouts(parsed.dataFields)
+                : {},
+            mapCollapsed: collapsedModes(parsed.mapCollapsed),
+            autoUploadEnabled:
+              typeof parsed.autoUploadEnabled === 'boolean' ? parsed.autoUploadEnabled : true,
+            autoUploadAsked:
+              typeof parsed.autoUploadAsked === 'boolean' ? parsed.autoUploadAsked : false,
+            gpsAccuracyMode:
+              parsed.gpsAccuracyMode === 'balanced' || parsed.gpsAccuracyMode === 'batterySaver'
+                ? parsed.gpsAccuracyMode
+                : 'high',
+            accuracyRejectThreshold:
+              typeof parsed.accuracyRejectThreshold === 'number' &&
+              Number.isFinite(parsed.accuracyRejectThreshold)
+                ? parsed.accuracyRejectThreshold
+                : DEFAULT_ACCURACY_REJECT_THRESHOLD_M,
+            autoPauseDurationMs:
+              typeof parsed.autoPauseDurationMs === 'number' &&
+              Number.isFinite(parsed.autoPauseDurationMs)
+                ? parsed.autoPauseDurationMs
+                : DEFAULT_AUTO_PAUSE_DURATION_MS,
+            keepAwakeEnabled:
+              typeof parsed.keepAwakeEnabled === 'boolean' ? parsed.keepAwakeEnabled : true,
+            batteryOptDismissed:
+              typeof parsed.batteryOptDismissed === 'boolean' ? parsed.batteryOptDismissed : false,
+            alwaysLocationAsked:
+              typeof parsed.alwaysLocationAsked === 'boolean' ? parsed.alwaysLocationAsked : false,
+            notificationsAsked:
+              typeof parsed.notificationsAsked === 'boolean' ? parsed.notificationsAsked : false,
+            isLoaded: true,
+          });
+        } else {
+          set({ isLoaded: true });
+        }
+      } catch {
+        if (__DEV__) {
+          console.warn('[RecordingPreferences] Failed to initialise');
+        }
         set({ isLoaded: true });
       }
-    } catch {
-      if (__DEV__) {
-        console.warn('[RecordingPreferences] Failed to initialise');
-      }
-      set({ isLoaded: true });
-    }
-  },
+    },
 
-  addRecentType: (type) => {
-    if (parseRecordingType(type) === null) return;
-    set((state) => {
+    addRecentType: (type) => {
+      if (parseRecordingType(type) === null) return;
+      const state = get();
       const filtered = state.recentActivityTypes.filter((t) => t !== type);
       const updated = [type, ...filtered].slice(0, 4);
       const recorded = [type, ...state.recordedActivityTypes.filter((t) => t !== type)];
-      persistPreferences({
-        ...state,
-        recentActivityTypes: updated,
-        recordedActivityTypes: recorded,
-      });
       setRecentRecordingTypes(updated);
       setRecordedRecordingTypes(recorded);
-      return { recentActivityTypes: updated, recordedActivityTypes: recorded };
-    });
-  },
+      void keep({ recentActivityTypes: updated, recordedActivityTypes: recorded }, (before) => {
+        setRecentRecordingTypes(before.recentActivityTypes);
+        setRecordedRecordingTypes(before.recordedActivityTypes);
+      });
+    },
 
-  markAlwaysLocationAsked: () => {
-    set((state) => {
-      if (state.alwaysLocationAsked) return state;
-      persistPreferences({ ...state, alwaysLocationAsked: true });
-      return { alwaysLocationAsked: true };
-    });
-  },
+    markAlwaysLocationAsked: () => {
+      if (!get().alwaysLocationAsked) record({ alwaysLocationAsked: true });
+    },
 
-  markNotificationsAsked: () => {
-    set((state) => {
-      if (state.notificationsAsked) return state;
-      persistPreferences({ ...state, notificationsAsked: true });
-      return { notificationsAsked: true };
-    });
-  },
+    markNotificationsAsked: () => {
+      if (!get().notificationsAsked) record({ notificationsAsked: true });
+    },
 
-  setAutoPause: (enabled) => {
-    set((state) => {
-      persistPreferences({ ...state, autoPauseEnabled: enabled });
-      return { autoPauseEnabled: enabled };
-    });
-  },
+    setAutoPause: (enabled) => {
+      void keep({ autoPauseEnabled: enabled });
+    },
 
-  setAutoPauseThreshold: (sport, kmh) => {
-    if (!Number.isFinite(kmh) || kmh < 0) return;
-    set((state) => {
-      const updated = { ...state.autoPauseThresholds, [sport]: kmh };
-      persistPreferences({ ...state, autoPauseThresholds: updated });
-      return { autoPauseThresholds: updated };
-    });
-  },
+    setAutoPauseThreshold: (sport, kmh) => {
+      if (!Number.isFinite(kmh) || kmh < 0) return;
+      void keep({ autoPauseThresholds: { ...get().autoPauseThresholds, [sport]: kmh } });
+    },
 
-  setDataFields: (mode, fields) => {
-    set((state) => {
-      const updated = { ...state.dataFields, [mode]: capFields(fields) };
-      persistPreferences({ ...state, dataFields: updated });
-      return { dataFields: updated };
-    });
-  },
+    setDataFields: (mode, fields) => {
+      void keep({ dataFields: { ...get().dataFields, [mode]: capFields(fields) } });
+    },
 
-  setSlotField: (mode, index, field, sport) => {
-    set((state) => {
-      const current = fieldsForMode(state.dataFields, mode, sport);
+    setSlotField: (mode, index, field, sport) => {
+      const { dataFields } = get();
+      const current = fieldsForMode(dataFields, mode, sport);
       const next = placeFieldInSlot(current, index, field);
-      if (next === current) return state;
-      const updated = { ...state.dataFields, [mode]: next };
-      persistPreferences({ ...state, dataFields: updated });
-      return { dataFields: updated };
-    });
-  },
+      if (next !== current) void keep({ dataFields: { ...dataFields, [mode]: next } });
+    },
 
-  setMapCollapsed: (mode, collapsed) => {
-    set((state) => {
-      if ((state.mapCollapsed[mode] ?? false) === collapsed) return state;
-      const updated = { ...state.mapCollapsed, [mode]: collapsed };
-      persistPreferences({ ...state, mapCollapsed: updated });
-      return { mapCollapsed: updated };
-    });
-  },
+    setMapCollapsed: (mode, collapsed) => {
+      const { mapCollapsed } = get();
+      if ((mapCollapsed[mode] ?? false) === collapsed) return;
+      void keep({ mapCollapsed: { ...mapCollapsed, [mode]: collapsed } });
+    },
 
-  setAutoUpload: (enabled) => {
-    set((state) => {
-      persistPreferences({ ...state, autoUploadEnabled: enabled, autoUploadAsked: true });
-      return { autoUploadEnabled: enabled, autoUploadAsked: true };
-    });
-  },
+    // The engine decides where a ride goes from the stored value, so a refusal shows that one.
+    setAutoUpload: (enabled) => keep({ autoUploadEnabled: enabled, autoUploadAsked: true }),
 
-  setGpsAccuracyMode: (mode) => {
-    set((state) => {
-      persistPreferences({ ...state, gpsAccuracyMode: mode });
-      return { gpsAccuracyMode: mode };
-    });
-  },
+    setGpsAccuracyMode: (mode) => {
+      void keep({ gpsAccuracyMode: mode });
+    },
 
-  setAccuracyRejectThreshold: (metres) => {
-    if (
-      !Number.isFinite(metres) ||
-      metres < ACCURACY_REJECT_BOUNDS_M.min ||
-      metres > ACCURACY_REJECT_BOUNDS_M.max
-    ) {
-      return;
-    }
-    set((state) => {
-      persistPreferences({ ...state, accuracyRejectThreshold: metres });
-      return { accuracyRejectThreshold: metres };
-    });
-  },
+    setAccuracyRejectThreshold: (metres) => {
+      if (
+        !Number.isFinite(metres) ||
+        metres < ACCURACY_REJECT_BOUNDS_M.min ||
+        metres > ACCURACY_REJECT_BOUNDS_M.max
+      ) {
+        return;
+      }
+      void keep({ accuracyRejectThreshold: metres });
+    },
 
-  setAutoPauseDuration: (ms) => {
-    if (
-      !Number.isFinite(ms) ||
-      ms < AUTO_PAUSE_DURATION_BOUNDS_MS.min ||
-      ms > AUTO_PAUSE_DURATION_BOUNDS_MS.max
-    ) {
-      return;
-    }
-    set((state) => {
-      persistPreferences({ ...state, autoPauseDurationMs: ms });
-      return { autoPauseDurationMs: ms };
-    });
-  },
+    setAutoPauseDuration: (ms) => {
+      if (
+        !Number.isFinite(ms) ||
+        ms < AUTO_PAUSE_DURATION_BOUNDS_MS.min ||
+        ms > AUTO_PAUSE_DURATION_BOUNDS_MS.max
+      ) {
+        return;
+      }
+      void keep({ autoPauseDurationMs: ms });
+    },
 
-  setKeepAwake: (enabled) => {
-    set((state) => {
-      persistPreferences({ ...state, keepAwakeEnabled: enabled });
-      return { keepAwakeEnabled: enabled };
-    });
-  },
+    setKeepAwake: (enabled) => {
+      void keep({ keepAwakeEnabled: enabled });
+    },
 
-  dismissBatteryOptNudge: () => {
-    set((state) => {
-      persistPreferences({ ...state, batteryOptDismissed: true });
-      return { batteryOptDismissed: true };
-    });
-  },
-}));
+    dismissBatteryOptNudge: () => {
+      void keep({ batteryOptDismissed: true });
+    },
+  };
+});
 
-async function persistPreferences(state: Partial<RecordingPreferencesState>): Promise<void> {
+async function persistPreferences(state: Partial<RecordingPreferencesState>): Promise<boolean> {
   try {
     const data = {
       recentActivityTypes: state.recentActivityTypes,
@@ -353,11 +338,12 @@ async function persistPreferences(state: Partial<RecordingPreferencesState>): Pr
       alwaysLocationAsked: state.alwaysLocationAsked,
       notificationsAsked: state.notificationsAsked,
     };
-    await setSetting(STORAGE_KEY, JSON.stringify(data));
+    return (await setSetting(STORAGE_KEY, JSON.stringify(data))) !== false;
   } catch {
     if (__DEV__) {
       console.warn('[RecordingPreferences] Failed to persist');
     }
+    return false;
   }
 }
 

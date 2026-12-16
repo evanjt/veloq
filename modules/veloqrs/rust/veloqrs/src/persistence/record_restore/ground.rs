@@ -302,8 +302,9 @@ pub(super) fn ground_line(
 /// when none does, and returned. A version this library already stores that
 /// draws the line over the record's range is the one, `imported_version` first;
 /// a new one takes `imported_version` while it is free. Either is a milestone,
-/// so retention keeps what a record names, and is dated no later than
-/// `named_at`, the time of the record that names it.
+/// so retention keeps what a record names, and is dated no later than the time
+/// the record carries for it, or `named_at`, the time of the row that names it,
+/// when it carries none.
 pub(super) fn store_restored_geometry(
     conn: &rusqlite::Connection,
     section_id: &str,
@@ -314,6 +315,7 @@ pub(super) fn store_restored_geometry(
     own: bool,
 ) -> Result<i64, String> {
     let reference = ground_reference(ground);
+    let dated = ground.version_created_at.as_deref().or(named_at);
     let occupied: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM section_geometry WHERE section_id = ?1 AND version = ?2)",
@@ -344,7 +346,7 @@ pub(super) fn store_restored_geometry(
                  created_at = CASE WHEN ?3 IS NOT NULL AND ?3 < created_at THEN ?3
                                    ELSE created_at END
              WHERE section_id = ?1 AND version = ?2",
-            params![section_id, version, named_at, milestone],
+            params![section_id, version, dated, milestone],
         )
         .map_err(|e| e.to_string())?;
         return Ok(version);
@@ -384,7 +386,7 @@ pub(super) fn store_restored_geometry(
             reference.is_some_and(|r| r.3),
             source,
             ground.point_count,
-            named_at,
+            dated,
             milestone
         ],
     )

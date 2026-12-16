@@ -81,3 +81,45 @@ describe('Apple Health in the app config', () => {
     expect(config.entitlements[HEALTHKIT_ACCESS]).toEqual(['health-records']);
   });
 });
+
+const DECLARATION_FILE = path.join(ROOT, 'config/fastlane/apple-health-declaration.txt');
+const KEY_HEADING = /^(com\.apple\.|NS)/;
+
+/** Each `## heading` of the declaration file, with the text under it. */
+function declarationSections(): Map<string, string> {
+  const sections = new Map<string, string>();
+  let current: string | null = null;
+  for (const line of fs.readFileSync(DECLARATION_FILE, 'utf8').split('\n')) {
+    const heading = /^##\s+(\S.*?)\s*$/.exec(line);
+    if (heading) {
+      current = heading[1] ?? null;
+      sections.set(current ?? '', '');
+    } else if (current !== null) {
+      sections.set(current, `${sections.get(current)}${line}\n`);
+    }
+  }
+  return sections;
+}
+
+describe('Apple Health declaration for the store consoles', () => {
+  it('names every capability and Info.plist key the build declares, and no other', () => {
+    const plugin = require(path.join(ROOT, CAPABILITY_PLUGIN));
+    const strings = require(path.join(ROOT, 'src/plugins/nativeStrings.js'));
+    const infoKeys: string[] = strings.INFO_PLIST_STRINGS.map(
+      (entry: { key: string }) => entry.key
+    );
+    const declared = [
+      ...Object.keys(plugin({ entitlements: {} }).entitlements),
+      ...infoKeys.filter((key) => key.startsWith('NSHealth')),
+    ].sort();
+    const named = [...declarationSections().keys()]
+      .filter((heading) => KEY_HEADING.test(heading))
+      .sort();
+    expect(named).toEqual(declared);
+  });
+
+  it('gives the read purpose the same words the athlete reads in the app', () => {
+    const copy = require(path.join(ROOT, 'src/i18n/locales/en-GB.json')).permissions.healthShare;
+    expect(declarationSections().get('NSHealthShareUsageDescription')?.trim()).toBe(copy);
+  });
+});

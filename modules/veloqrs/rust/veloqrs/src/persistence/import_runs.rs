@@ -493,28 +493,35 @@ fn listed_of(row: &rusqlite::Row<'_>) -> SqlResult<ListedEntry> {
 
 /// The first `limit` entries of run `run_id` with one of `outcomes`, in walk
 /// order, with the row each stored or linked to.
+///
+/// Each outcome is read on its own, in walk order from the
+/// `(run_id, outcome, idx)` index, and the reads are merged: one query over
+/// all the outcomes is planned as a walk of the whole run, which costs a poll
+/// the size of the collection.
 pub fn entries_with(
     conn: &Connection,
     run_id: i64,
     outcomes: &[Outcome],
     limit: usize,
 ) -> SqlResult<Vec<ListedEntry>> {
-    let tokens: Vec<String> = outcomes
-        .iter()
-        .map(|o| format!("'{}'", o.token()))
-        .collect();
-    let mut stmt = conn.prepare_cached(&format!(
+    let mut stmt = conn.prepare_cached(
         "SELECT e.idx, e.path, e.sha256, e.outcome, s.activity_id, e.reason
-         FROM import_entries e LEFT JOIN import_seen s ON s.sha256 = e.sha256
-         WHERE e.run_id = ?1 AND e.outcome IN ({})
-         ORDER BY e.idx LIMIT ?2",
-        tokens.join(", ")
-    ))?;
-    let rows = stmt.query_map(
-        params![run_id, i64::try_from(limit).unwrap_or(i64::MAX)],
-        listed_of,
+         FROM import_entries e INDEXED BY import_entries_by_outcome
+         LEFT JOIN import_seen s ON s.sha256 = e.sha256
+         WHERE e.run_id = ?1 AND e.outcome = ?2
+         ORDER BY e.idx LIMIT ?3",
     )?;
-    rows.collect()
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let mut listed = Vec::new();
+    for outcome in outcomes {
+        let rows = stmt.query_map(params![run_id, outcome.token(), limit], listed_of)?;
+        for row in rows {
+            listed.push(row?);
+        }
+    }
+    listed.sort_by_key(|entry| entry.idx);
+    listed.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+    Ok(listed)
 }
 
 /// The entry of run `run_id` recorded last, `None` before its first.

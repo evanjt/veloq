@@ -888,6 +888,9 @@ fn test_open_with_the_cutover_owed_leaves_the_regroup_to_it() {
                 ))],
             )
             .expect("a catalogue another detector cut");
+        // Elevation is owed only for a ride intervals.icu holds, and it is
+        // what keeps the cutover from starting its own detect on this open.
+        crate::persistence::ride_sources::hold_stored_rides(&engine.db);
         assert!(engine.cutover_is_owed());
     })
     .expect("engine");

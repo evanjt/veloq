@@ -1,7 +1,7 @@
 /**
  * A single-choice segmented track: a grey track with one segment per option,
- * each its word and, when the caller gives one, its count, the chosen option
- * raised on the track.
+ * each its word and, when the caller gives one, its count or a badge, the chosen
+ * option raised on the track.
  *
  * It is not a row of selector chips, so it never reads as a second row of the
  * chips above or below it. An option may carry the colour it is keyed by, drawn
@@ -22,12 +22,14 @@ import {
   controlHeight,
   darkColors,
   layout,
+  opacity,
   slopToMinTapTarget,
   spacing,
   stroke,
   typography,
 } from '@/theme';
 import { elevatedGround } from './elevatedGround';
+import { Badge } from './Badge';
 import { composeAccessibilityLabel } from './accessibilityLabel';
 import { DENSE_TEXT_SCALE } from './DenseText';
 import { FitText } from './FitText';
@@ -38,6 +40,8 @@ export interface SegmentedSwitchOption<T extends string> {
   label: string;
   /** Shown after the label, and spoken with it. */
   count?: number;
+  /** A status word drawn as a neutral badge after the label, and spoken with it. */
+  badge?: string;
   /** The colour the segment is keyed by, drawn as a mark before its label. */
   mark?: string;
   /**
@@ -45,6 +49,8 @@ export interface SegmentedSwitchOption<T extends string> {
    * new best.
    */
   highlight?: boolean;
+  /** The segment stays drawn but cannot be chosen, and is spoken as disabled. */
+  disabled?: boolean;
 }
 
 export interface SegmentedSwitchProps<T extends string> {
@@ -87,6 +93,7 @@ export function SegmentedSwitch<T extends string>({
     >
       {options.map((option) => {
         const selected = option.value === value;
+        const disabled = option.disabled === true;
         const ink = selected ? palette.textPrimary : palette.textSecondary;
         const content = (
           <>
@@ -107,6 +114,9 @@ export function SegmentedSwitch<T extends string>({
                 {option.count}
               </Text>
             ) : null}
+            {option.badge !== undefined ? (
+              <Badge tone="neutral" size="sm" text={option.badge} isDark={isDark} />
+            ) : null}
           </>
         );
         return (
@@ -117,9 +127,11 @@ export function SegmentedSwitch<T extends string>({
             accessibilityLabel={composeAccessibilityLabel(
               option.label,
               option.count,
+              option.badge,
               option.highlight === true && t('common.newBest')
             )}
             accessibilityState={{ selected }}
+            {...(disabled ? { disabled } : {})}
             hitSlop={SEGMENT_SLOP}
             fade={false}
             onPress={() => {
@@ -130,7 +142,7 @@ export function SegmentedSwitch<T extends string>({
             style={({ pressed }) => [
               styles.segment,
               selected ? elevatedGround('card', isDark, palette.surface) : null,
-              { opacity: pressedOpacity(pressed) },
+              { opacity: disabled ? DISABLED_OPACITY : pressedOpacity(pressed) },
             ]}
           >
             {option.highlight === true ? (
@@ -146,6 +158,8 @@ export function SegmentedSwitch<T extends string>({
     </View>
   );
 }
+
+const DISABLED_OPACITY = opacity.disabled;
 
 const SEGMENT_SLOP = slopToMinTapTarget(controlHeight.chip);
 

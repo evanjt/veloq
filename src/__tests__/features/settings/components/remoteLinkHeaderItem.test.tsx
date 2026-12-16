@@ -42,26 +42,26 @@ describe('RemoteLinkHeaderItem', () => {
     expect(tree.queryByTestId('remote-link-header-item')).toBeNull();
   });
 
-  vaultIt('shows a connected dot while a linked browser is connected', () => {
+  vaultIt('shows a connected dot while a linked device is connected', () => {
     setStatus(1, 1, 1);
     const tree = render(<RemoteLinkHeaderItem />);
-    expect(tree.getByLabelText('A linked browser is connected')).toBeTruthy();
+    expect(tree.getByLabelText('A linked device is connected')).toBeTruthy();
     expect(tree.getByTestId('remote-link-header-connected')).toBeTruthy();
     expect(tree.queryByTestId('remote-link-header-waiting')).toBeNull();
     expect(tree.queryByTestId('remote-link-header-unreachable')).toBeNull();
   });
 
-  vaultIt('shows a waiting dot while the phone is in a room and no browser has connected', () => {
+  vaultIt('shows a waiting dot while the phone is in a room and no device has connected', () => {
     setStatus(0, 2, 2);
     const tree = render(<RemoteLinkHeaderItem />);
-    expect(tree.getByLabelText('Waiting for a linked browser to connect')).toBeTruthy();
+    expect(tree.getByLabelText('Waiting for a linked device to connect')).toBeTruthy();
     expect(tree.getByTestId('remote-link-header-waiting')).toBeTruthy();
   });
 
   vaultIt('shows an unreachable dot when no room is open on the relay', () => {
     setStatus(0, 1, 0);
     const tree = render(<RemoteLinkHeaderItem />);
-    expect(tree.getByLabelText('A linked browser cannot be reached')).toBeTruthy();
+    expect(tree.getByLabelText('A linked device cannot be reached')).toBeTruthy();
     expect(tree.getByTestId('remote-link-header-unreachable')).toBeTruthy();
   });
 

@@ -2,9 +2,6 @@
 
 import { type FfiGarminPull, settings, sync } from 'veloqrs';
 
-/** Pull Garmin's rides now: a paused pass goes on and a stopped one starts. */
-export const pullGarminNow = (): boolean => sync.pullGarminNow();
-
 /** Try the rides the pull gave up on again, from a fresh walk of the history. */
 export const retryGarminGivenUp = (): boolean => sync.retryGarminGivenUp();
 

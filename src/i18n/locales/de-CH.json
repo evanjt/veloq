@@ -43,7 +43,10 @@
     },
     "provenance": {
       "garminOnPhone": "Aus deiner Garmin-Datei ergänzt",
-      "fileOnPhone": "Aus einer Datei auf diesem Handy importiert"
+      "fileOnPhone": "Aus einer Datei auf diesem Handy importiert",
+      "phone": "Uf däm Handy ufzeichnet",
+      "healthConnect": "Vo Health Connect",
+      "appleHealth": "Vo Apple Health"
     },
     "syncFailed": {
       "title": "Synchronisierung fehlgeschlagen",
@@ -240,7 +243,8 @@
     "sections": {
       "chart": "Diagramm",
       "stats": "Statistik"
-    }
+    },
+    "noElevation": "Kei Höhedate da"
   },
   "activitySummary": {
     "downloading": "Die Aktivität am lade…",
@@ -310,10 +314,9 @@
     "clearCacheTitle": "Cache lösche und nöi lade?",
     "clearReload": "Lösche und nöi lade",
     "signOut": "Usmälde",
-    "signOutMessage": "Dini Bibliothek, Näme und Iistellige bliibed uf däm Handy. Mäld di wieder aa, zum z synchronisiere.",
+    "signOutMessage": "Das mäldet dich vo {{name}} ab. Dini Bibliothek, Näme und Iistellige bliibed uf däm Handy. Mäld di wieder aa, zum z synchronisiere.",
     "signOutFilesMessage": "Dini Bibliothek, Fahrte und Iistellige bliibed uf däm Handy. Fang ohne Konto aa, zum sie wieder z öffne.",
-    "signOutKeepsLibraryMessage": "intervals.icu wird von diesem Handy entfernt. Deine Bibliothek und ihre anderen Quellen bleiben geöffnet. Füge intervals.icu unter Quellen wieder hinzu.",
-    "signOutKeepsLibraryGarminMessage": "Garmin wird von diesem Handy entfernt. Deine Bibliothek und ihre anderen Quellen bleiben geöffnet. Füge Garmin unter Quellen wieder hinzu.",
+    "signOutKeepsLibraryMessage": "{{name}} wird von diesem Handy entfernt. Deine Bibliothek und ihre anderen Quellen ({{others}}) bleiben geöffnet. Füge {{name}} unter Quellen wieder hinzu.",
     "disconnectOffline": "Du bist offline. Beide Anmeldewege brauchen eine Verbindung, du kannst dich also erst wieder anmelden, wenn das Netz zurück ist.",
     "signOutTitle": "Usmälde?",
     "leaveDemoTitle": "Demo verlah?",
@@ -328,9 +331,9 @@
     "unnamedLibraryDelete": "Löschen",
     "accountChangeUnknownDemoMessage": "Uf dem Grät isch es Bibliothek vunere andere Konto. Wennd zum Demo wächslisch, wird sie permanent glöscht. Gang zrugg und mäld dich zerscht bi dem Konto aa, wenn dus bhalte wotsch.",
     "accountChangeContinue": "Wiiterfahre und lösche",
-    "disconnectAndClearTitle": "Usmälde und Date lösche?",
+    "disconnectAndClearTitle": "Bibliothek lösche?",
     "disconnectAndClearMessage": "Das mäldet dich ab und löscht dini Bibliothek uf dem Telefon. Das chan nöd rückgängig gmacht werde.",
-    "disconnectAndClearConfirm": "Lösche und usmälde",
+    "disconnectAndClearConfirm": "Bibliothek lösche",
     "clearFailedTitle": "Cache nöd glöscht, Gopferteckel",
     "disconnectFailedTitle": "Konto nöd trennt, Heiterefahne",
     "disconnectAndClearBackUpFirst": "Zerscht sichere",
@@ -393,7 +396,7 @@
     "checkedSettings": "Iistellige: {{value}}",
     "checkedDecisions": "Abschnittsänderige, Pins, Usschlüss und erzwungeni Zuordnige: {{value}}",
     "signInRequired": "Meld di aa, bevor du es Backup importiersch.",
-    "heldUntilSignIn": "S Backup wird wiederhergstellt, sobald du di aagmeldet hesch.",
+    "heldUntilSignIn": "S Backup wird wiederhergstellt, sobald du di aagmeldet hesch oder ohni Konto gstartet hesch.",
     "importError": "Sicherig importiere hät nöd klappet.",
     "importing": "Am Importiere…",
     "autoBackup": "Automatische Sicherung",
@@ -442,12 +445,10 @@
     "discardWaitingMessage": "Sie werden von diesem Gerät entfernt, alles bereits Wiederhergestellte bleibt. Sie sind weiterhin in der Sicherungsdatei, ein erneuter Import bringt sie zurück.",
     "discardWaitingError": "Die wartenden Einträge konnten nicht verworfen werden. Sie warten weiterhin.",
     "unplacedActivityPending": "Aktivitäte, wo dis Backup bruucht, werded ghollet",
-    "autoBackupScope": "Sichert alles, was intervals.icu nöd behaltet: dini Abschnittsnamen, Änderige und Istellige, jede Tag nach em Sync.",
+    "autoBackupScope": "Sichert dini Abschnittsnamen, Änderige und Istellige, jede Tag nach em Sync.",
     "sectionWhat": "Was gsicheret wird",
     "scopeMetadata": "Name, Abschnitt und Istellige",
-    "scopeMetadataCaption": "Wird immer gsicheret. Fahrte chömed nachere Wiederherstellig vo intervals.icu zrugg.",
-    "scopeMetadataCaptionLost_one": "Fahrte chömed nachere Wiederherstellig vo intervals.icu zrugg, usser {{count}} Fahrt, wo det nöd isch.",
-    "scopeMetadataCaptionLost_other": "Fahrte chömed nachere Wiederherstellig vo intervals.icu zrugg, usser {{count}} Fahrte, wo det nöd sind.",
+    "scopeMetadataCaption": "Wird immer gsicheret.",
     "scopeActivity": "Aktivitätsdate",
     "scopeActivityCaption": "Fahrtdateie, Datenströme und d'Wärt, wo drus brechnet werded.",
     "scopeWellness": "Wellness",
@@ -582,7 +583,17 @@
     "recoveryKeyConfirm": "Bestätige",
     "recoveryKeyShowAgain": "Schlüssel nomal zeige",
     "recoveryKeyFileBody": "Veloq-Wiederherstelligsschlüssel\n\n{{key}}\n\nMit dem Schlüssel gaht dis Veloq-Backup uf emne neue Handy uf.",
-    "recoveryKeyConsequence": "Backups und Exporte warted, bis du de Schlüssel gspeicheret häsch."
+    "recoveryKeyConsequence": "Backups und Exporte warted, bis du de Schlüssel gspeicheret häsch.",
+    "autoBackupScopeRides": "Sichert dini Fahrte, Abschnittsnamen, Änderige und Istellige, jede Tag nach em Sync.",
+    "autoBackupScopeMetadataLeaves_one": "Sichert dini Abschnittsnamen, Änderige und Istellige, jede Tag nach em Sync. {{count}} Fahrt, wo kei verbundeni Quelle zrugglieferet, blibt usse. Schalt under Ziele d Aktivitätsdate ii, zum sie ufznäh.",
+    "autoBackupScopeMetadataLeaves_other": "Sichert dini Abschnittsnamen, Änderige und Istellige, jede Tag nach em Sync. {{count}} Fahrte, wo kei verbundeni Quelle zrugglieferet, blibed usse. Schalt under Ziele d Aktivitätsdate ii, zum sie ufznäh.",
+    "scopeMetadataCaptionFrom": "Wird immer gsicheret. Fahrte chömed nachere Wiederherstellig vo {{source}} zrugg.",
+    "scopeMetadataCaptionLost_one": "Fahrte chömed nachere Wiederherstellig vo {{source}} zrugg, usser {{count}} Fahrt, wo det nöd isch.",
+    "scopeMetadataCaptionLost_other": "Fahrte chömed nachere Wiederherstellig vo {{source}} zrugg, usser {{count}} Fahrte, wo det nöd sind.",
+    "scopeMetadataCaptionLostNone_one": "Wird immer gsicheret. {{count}} Fahrt, wo kei verbundeni Quelle zrugglieferet, blibt usse, solang d Aktivitätsdate us sind.",
+    "scopeMetadataCaptionLostNone_other": "Wird immer gsicheret. {{count}} Fahrte, wo kei verbundeni Quelle zrugglieferet, blibed usse, solang d Aktivitätsdate us sind.",
+    "recordRestoredNoRides": "Datensicherung wiederhergestellt.",
+    "restoreSiblingsHint": "Fahrte und Gsundheitsdate sind i eigene Dateie näbe dere Sicherig. Zum sie zrugghole, stell uf de Sicherigssiite under „Verlauf“ us em Sicherigsordner oder vom Server wieder här."
   },
   "backupDestinations": {
     "device": "das Gerät",
@@ -600,7 +611,8 @@
     "allTimeSubtitle": "Persönlichi Rekord us dinere ganze gspicherete Gschicht.",
     "powerBests": "Leistig",
     "climbingBests": "Klettern",
-    "climbingSourceExcluded": "{{excluded}} usgelah, will d Höhe vom Gerät chunt und nöd vo de korrigierte Höhe.",
+    "climbingSourceExcluded_one": "{{count}} Aktivität het kei Höhedate.",
+    "climbingSourceExcluded_other": "{{count}} Aktivitäte händ kei Höhedate.",
     "climbingOwed": "Die Kletter-Bestwerte werden noch berechnet.",
     "checkpoint": {
       "halfMarathon": "Halbmarathon",
@@ -645,6 +657,7 @@
     "wbal": "W-bal"
   },
   "common": {
+    "settingNotSaved": "Die Einstellung konnte nicht gespeichert werden. Sie wurde nicht geändert.",
     "newBest": "Neui Bescht",
     "experimental": "Experimentell",
     "back": "Zrugg",
@@ -818,7 +831,6 @@
   },
   "garmin": {
     "title": "Garmin",
-    "rowSubtitle": "Persönlicher Schlüssel",
     "keyNeeded": "Schlüssel fehlt",
     "keyNeededHint": "Füge deinen Garmin-Schlüssel erneut ein, damit weiterhin Garmin-Fahrten geladen werden.",
     "intro": "Es paar Garmin-Aktivitäte chömed nöd über intervals.icu. Füeg ddin Garmin-Schlüssel dezue, dänn list Veloq sie direkt vo Garmin.",
@@ -828,9 +840,6 @@
     "getKeyHint": "Wähl es Jahr für de Schlüssel, wo am längschte gültig isch.",
     "keyLabel": "Persönlicher Schlüssel",
     "connect": "Verbinden",
-    "disconnect": "Trennen",
-    "disconnectConfirmTitle": "Garmin trennen?",
-    "disconnectConfirmMessage": "Der Schlüssel wird von diesem Gerät entfernt, und zum erneuten Verbinden braucht es einen neuen. Bereits geladene Fahrten bleiben erhalten.",
     "statusConnected": "Verbunden",
     "statusConnectedAs": "Verbunden als {{name}}",
     "accountFallback": "dein Garmin-Konto",
@@ -943,7 +952,9 @@
       "emptyTitle": "Nonig nüüt da, gäll",
       "emptyBodyGarmin": "Aktivitäten kommen aus deinem Garmin-Konto oder aus einer Aufzeichnung hier.",
       "emptyBodyLocal": "Aktivitäten kommen aus importierte Dateie oder aus ere Aufzeichnig da.",
-      "importFiles": "Dateie importiere"
+      "emptyBodyHealth": "Aktivitäte chömed us {{source}} oder us ere Ufzeichnig da.",
+      "emptyBodySources": "Aktivitäte chömed us dine verbundene Quelle oder us ere Ufzeichnig da.",
+      "addSource": "Quelle hinzuefüege"
     },
     "noActivitiesFor": "Kei Aktivitäte für {{filters}}",
     "searchPlaceholder": "Sueche…",
@@ -1216,11 +1227,15 @@
         }
       },
       "sourcesLabel": "Quälle",
-      "sources": "Ziite, Herzfrequänz und Leischtig chömed us dine Aktivitäte, eFTP, kritischi Gschwindigkeit und HRV vo intervals.icu, und Methode und Date vo jeder Charte stönd under «{{howCalculated}}».",
-      "sourcesVeloq": "Ziite, Herzfrequänz und Leischtig chömed us dine Aktivitäte, eFTP und kritischi Gschwindigkeit werded vo Veloq uf em Telefon berächnet, und Methode und Date vo jeder Charte stönd under «{{howCalculated}}».",
-      "strengthTitle": "Chraft verstaa",
-      "sourcesGarmin": "Zeiten, Herzfrequenz und Leistung stammen aus deinen Aktivitäten, und die HRV ist der Durchschnitt der Nacht von Garmin. Methode und Daten jeder Karte stehen unter «{{howCalculated}}».",
-      "sourcesVeloqGarmin": "Ziite, Herzfrequänz und Leischtig chömed us dine Aktivitäte, eFTP und kritischi Gschwindigkeit werded vo Veloq uf em Telefon berächnet, und d HRV isch der Nacht-Durchschnitt vo Garmin. Methode und Date vo jeder Charte stönd under «{{howCalculated}}»."
+      "sourcesActivities": "Ziite, Herzfrequänz und Leischtig chömed us dine Aktivitäte.",
+      "sourcesFiguresIntervals": "eFTP und kritischi Gschwindigkeit chömed vo intervals.icu.",
+      "sourcesFiguresVeloq": "eFTP und kritischi Gschwindigkeit werded vo Veloq uf em Telefon berächnet.",
+      "sourcesFiguresBoth": "eFTP und kritischi Gschwindigkeit chömed vo intervals.icu, und Veloq berächnet si uf em Telefon us de Fahrte, wo intervals.icu nöd liferet.",
+      "sourcesHrvIntervals": "D HRV chunnt vo intervals.icu.",
+      "sourcesHrvGarmin": "D HRV isch der Nacht-Durchschnitt vo Garmin.",
+      "sourcesHrvHealth": "D HRV chunnt us {{source}}.",
+      "sourcesDetail": "Methode und Date vo jeder Charte stönd under «{{howCalculated}}».",
+      "strengthTitle": "Chraft verstaa"
     },
     "aboutRanking": "Die Karten sind danach sortiert, wie aktuell sie sind, wie stark sie von deinem Üblichen abweichen, wie stark sie sich verändert haben und wie oft du den Abschnitt wiederholst.",
     "efficiencyTrend": {
@@ -1781,6 +1796,7 @@
     "settingsUpload": "Hochladen",
     "autoUpload": "Automatisch hochladen",
     "autoUploadDescription": "Lädt Aufzeichnungen beim Speichern zu intervals.icu hoch. Wenn deaktiviert, bleiben sie auf diesem Gerät, bis du sie hochlädst.",
+    "autoUploadNotSaved": "Die Einstellung zum automatischen Hochladen konnte nicht gespeichert werden. Sie wurde nicht geändert.",
     "library": {
       "title": "Meine Aufzeichnungen",
       "empty": "Noch keine Aufzeichnungen",
@@ -1852,6 +1868,7 @@
     "startSport": "{{sport}} starte",
     "entryIndoorCaption": "Dinne, kei GPS nötig",
     "entryManualCaption": "Vo Hand erfasst, Start macht s Formular uf",
+    "entryStrengthCaption": "Wähl es Training us und hök jede Satz ab, wänn du fertig bisch",
     "fieldModeGps": "GPS",
     "fieldModeIndoor": "Indoor",
     "fieldsSelected": "{{selected}} vo {{max}} Fälder",
@@ -2181,7 +2198,8 @@
     "changeFailedTitle": "Abschnitt nöd gänderet",
     "bestValue": "Bescht {{value}}",
     "directionAvgValue": "Ø {{value}}",
-    "maxGradeValue": "Steilste Stelle {{grade}}"
+    "maxGradeValue": "Steilste Stelle {{grade}}",
+    "gradeAdjustedLowCoverage": "Steigungsbereinigt braucht aufgezeichnete Höhendaten auf einem grösseren Teil dieser Linie."
   },
   "settings": {
     "offlineRow": {
@@ -2317,8 +2335,7 @@
     "heatmapHiddenTitle": "Vo der Wärmecharte versteckt",
     "heatmapHiddenShow": "Zeige",
     "heatmapHiddenShowLabel": "{{name}} uf der Wärmecharte zeige",
-    "disconnectAndClearData": "Usmälde und alli Date lösche",
-    "deleteAllData": "Alli Date lösche",
+    "deleteLibrary": "Bibliothek lösche",
     "sectionProximity": "Nähe: {{distance}}",
     "sectionProximityName": "Nähe",
     "sectionMinLength": "Min. Länge: {{distance}}",
@@ -2627,6 +2644,7 @@
     "trendHint": "Wellness us intervals.icu (HRV, Ruhepuls, Schlaf, Schlafwert, Gwicht) chunnt da, sobald si erfasst isch.",
     "sourceGarmin": "Wellness von Garmin",
     "sourceAppleHealth": "Wellness von Apple Health",
+    "sourceHealthConnect": "Wellness von Health Connect",
     "hrvSdnn": "HRV, SDNN-Methode",
     "hrvSdnnShort": "HRV nach SDNN",
     "sourceIntervals": "Wellness von intervals.icu",
@@ -3252,7 +3270,7 @@
     "faceId": "Veloq frogt nach Face ID, bevor's de Wiederherstelligsschlüssel vo dim Backup aazeigt.",
     "motion": "Veloq liist kei Bewegigsdate.",
     "localNetwork": "Veloq lat en Computer oder Browser im gliiche Netzwerk das Telefon finde und sich dermit verbinde, zum det dini Aktivitäte aazeige.",
-    "healthShare": "Veloq liest dini Trainings us Apple Health mit Route, Herzfrequenz, Leistig, Trittfrequenz, Gschwindigkeit und Distanz und füegt sie dinere Bibliothek uf däm Telefon dezue. Wähl «Alle erfassten Daten», zum dini ganzi Gschicht z übernäh und nöd nur di letschte 30 Täg."
+    "healthShare": "Veloq liest dini Trainings us Apple Health mit Route, Herzfrequenz, Leistig, Trittfrequenz, Gschwindigkeit und Distanz und füegt sie dinere Bibliothek uf däm Telefon dezue. Wänn du Wellness us Apple Health aschaltest, liest Veloq au Ruhepuls, HRV, Schlaf und Körpergewicht für jede Tag und zeigt sie uf däm Telefon. Wähl «Alle erfassten Daten», zum dini ganzi Gschicht z übernäh und nöd nur di letschte 30 Täg."
   },
   "permissionNotice": {
     "notificationsOff": "Benachrichtigunge sind für Veloq us. Schalt sie i de Iistellige ii.",
@@ -3350,7 +3368,7 @@
   },
   "remoteLink": {
     "title": "Verchnüpfti Grät",
-    "intro": "En verchnüpfte Computer cha die Bibliothek im Browser aaluege. Dini Date gönd diräkt vom Handy zum Browser. Er cha s Handy bitte, Änderige für es paar Sekunde z schicke, au wenn Veloq nöd offe isch.",
+    "intro": "Es verchnüpfts Grät cha die Bibliothek aaluege. Dini Date gönd diräkt vom Handy zum Grät. Es cha s Handy bitte, Änderige für es paar Sekunde z schicke, au wenn Veloq nöd offe isch.",
     "directTitle": "Uf dem Netzwerk direkt verbinde",
     "directDescription": "Es verchnüpfts Gerät im gliiche Netzwerk erreicht das Telefon ohni de Hilfsserver vo Veloq, solangs Veloq offe isch.",
     "directAddressHint": "Gib das einisch i de Verchnüpfigsiistellige vom Gerät ii.",
@@ -3377,20 +3395,25 @@
     "codeHint": "Oder tipp de Code, wo s anderi Grät zeigt",
     "codeLink": "Mit Code verchnüpfe",
     "waiting": "Warte uf de Browser…",
+    "waitingComputer": "Warte uf de Computer…",
     "confirmTitle": "{{name}} verchnüpfe?",
     "confirmMessage": "Es cha dini Aktivitäte im Browser aaluege. Es cha s Handy bitte, Änderige z schicke, au wenn Veloq nöd offe isch. Du chasch es jederziit i de Iistellige entferne.",
+    "confirmMessageComputer": "Er cha dini Aktivitäte läse. Er cha s Handy bitte, Änderige z schicke, au wenn Veloq nöd offe isch. Du chasch en jederziit i de Iistellige entferne.",
     "renewTitle": "{{name}} erneuere?",
     "renewMessage": "Dä Browser het sini Verchnüpfig verlore und wird nomal verchnüpft. Er nimmt dr Platz vo {{name}} i dinere Lischte ii und bhaltet dä si Verlauf.",
+    "renewMessageComputer": "Dä Computer het sini Verchnüpfig verlore und wird nomal verchnüpft. Er nimmt dr Platz vo {{name}} i dinere Lischte ii und bhaltet dä si Verlauf.",
     "confirm": "Verchnüpfe",
     "decline": "Ablehne",
     "expired": "De Browser het sich nöd rächtziitig verbunde. Mach uf de Siite en neue Code und scann en nomal.",
-    "connected_one": "En Browser isch verbunde",
-    "connected_other": "{{count}} Browser sind verbunde",
+    "expiredComputer": "De Computer het sich nöd rächtziitig verbunde. Mach dört en neue Code und scann en nomal.",
+    "connected_one": "Es Grät isch verbunde",
+    "connectedNamed": "{{name}} isch verbunde",
+    "connected_other": "{{count}} Grät sind verbunde",
     "transferUnderWay": "Übertragung läuft. Lass Veloq auf diesem Telefon geöffnet.",
     "disconnect": "Trenne",
-    "headerConnected": "En verchnüpfte Browser isch verbunde",
-    "headerWaiting": "Wartet uf en verchnüpfte Browser",
-    "headerUnreachable": "En verchnüpfte Browser isch nid erreichbar",
+    "headerConnected": "Es verchnüpfts Grät isch verbunde",
+    "headerWaiting": "Wartet uf es verchnüpfts Grät",
+    "headerUnreachable": "Es verchnüpfts Grät isch nid erreichbar",
     "disconnectAll": "Alli trenne",
     "sheetTitle": "Verchnüpfti Grät",
     "noChanges": "Noch keine Änderungen",
@@ -3399,12 +3422,12 @@
     "howTitle": "So funktioniert Connect",
     "howLinked": "S Scanne vom Code verbindet en Browser eimalig. Er behaltet sin eigene Schlüssel und verbindet sich sälber wieder, solang Veloq offe isch oder wänn s Handy für ihn gweckt wird.",
     "howWake": "En Browser behaltet standardmässig sini eigeni Kopie vo de Bibliothek. Er cha s Handy bitte, Änderige für es paar Sekunde z schicke, au wenn Veloq nöd offe isch. Uf em iPhone cha stattdesse e Mitteilig erschiine, won du antippe muesch. Solang d Verbindig aktiv isch, speichert de Hilfsserver e Weckschlüssel und s Push-Token vo dim Handy dafür.",
-    "howPrivate": "Dini Date gönd diräkt vom Handy zum Browser, Ändi zu Ändi. Kei Server speicheret si.",
+    "howPrivate": "Dini Date gönd diräkt vom Handy zum verchnüpfte Grät, Ändi zu Ändi. Kei Server speicheret si.",
     "howPlace": "S Land vo ere Verbindig wird uf em Handy us ere Liste i de App gsuecht. D Adrässe wird nöd gschickt.",
     "howRelay": "Es Relay vermittlet nume de Verbindigsufbau, au de, wo ne Weckig startet. Dini Date laufed nie dadruf.",
     "refusedToday_one": "Heute wurde {{count}} Verbindungsanfrage eines nicht verknüpften Browsers abgelehnt.",
     "refusedToday_other": "Heute wurden {{count}} Verbindungsanfragen nicht verknüpfter Browser abgelehnt.",
-    "howAccess": "E Verchnüpfig blibt, bis du si entfernsch. En verchnüpfte Browser cha dini Bibliothek läse und d Änderige mache, wo uf siner Siite ufgfüehrt sind.",
+    "howAccess": "E Verchnüpfig blibt, bis du si entfernsch. Es verchnüpfts Grät cha dini Bibliothek läse und d Änderige mache, wo du erlaubsch.",
     "linkedOn": "Verchnüpft am {{date}}",
     "copyKept": "Speichert eine Kopie deiner Bibliothek auf ihrem Computer",
     "copyNotKept": "Speichert keine Kopie deiner Bibliothek",
@@ -3425,6 +3448,8 @@
     "askKindComputer": "En Computer fragt a:",
     "allowEdit": "Änderige erlaube",
     "allowImport": "Importe erlaube",
+    "allowDelete": "Lösche erlaube",
+    "allowDeleteDetail": "Entfernt Abschnitt, Chraftträinings und Labels us allne Aktivitäte.",
     "connectionsTitle": "Verbindige",
     "noConnections": "No kei Verbindige",
     "thisNetwork": "Das Netzwärk",
@@ -3444,7 +3469,7 @@
     "rename": "Umbenennen",
     "renameLabel": "Name",
     "wakeTitle": "Mach Veloq uf, zum {{name}} aktualisiere",
-    "wakeTitleUnnamed": "Mach Veloq uf, zum en verchnüpfte Browser aktualisiere",
+    "wakeTitleUnnamed": "Mach Veloq uf, zum es verchnüpfts Grät aktualisiere",
     "wakeBody": "Er het sit eme Tag nöd chöne aktualisiert werde.",
     "copyConfirm": "Dieser Browser behält eine versiegelte Kopie deiner Bibliothek auf diesem Computer, bis die Verknüpfung gelöst wird."
   },
@@ -3787,7 +3812,10 @@
       "provenance": {
         "intervals": "Vo intervals.icu synchronisiert",
         "garminOnPhone": "Uf em Handy vo Garmin ufzeichnet",
-        "fileOnPhone": "Aus einer Datei auf diesem Handy importiert"
+        "fileOnPhone": "Aus einer Datei auf diesem Handy importiert",
+        "phone": "Uf däm Handy ufzeichnet",
+        "healthConnect": "Vo Health Connect",
+        "appleHealth": "Vo Apple Health"
       },
       "group": {
         "time": "Ziit und Distanz",
@@ -3957,7 +3985,8 @@
         "source": "Quelle"
       },
       "source": {
-        "intervals": "intervals.icu-Profil"
+        "intervals": "intervals.icu-Profil",
+        "device": "Gerät"
       },
       "syncState": {
         "idle": "Inaktiv",
@@ -4805,10 +4834,7 @@
   "filesSource": {
     "authLabel": "Nur Dateie",
     "linkBrowserButton": "Browser verchnüpfe",
-    "caption": "Kei Konto nötig.",
-    "connectIntervals": "intervals.icu verbinde",
-    "connectGarmin": "Garmin verbinde",
-    "connectHint": "Füeg däre Bibliothek es Konto hinzue. Alles, was scho importiert isch, blibt."
+    "caption": "Kei Konto nötig."
   },
   "layout": {
     "editTitle": "Dä Bildschirm bearbeite",

@@ -15,9 +15,9 @@
 # Usage: scripts/land-gate.sh [--canary] [--list-lanes [BASE]]
 #   (none)         the gate lanes: types, the commit guards, and cargo check when Rust changed
 #   --canary       the whole-suite lanes: `tsc -b`, the core Jest suites once in each CI zone, the
-#                  engine tests of every binary but the synthetic ones, `cargo audit`, the bitwise
+#                  engine tests of every binary including the synthetic ones and the doctests, `cargo audit`, the bitwise
 #                  goldens when the tracematch pin moved since the last pin the canary judged, and
-#                  the commit guards with `cargo fmt --check`. The zones are ZONES in
+#                  every guard with `cargo fmt --check`. The zones are ZONES in
 #                  scripts/ci-required.mjs. The first zone also runs the tooling project. Each
 #                  failing lane prints `--- gate: <lane> failed`. Each lane's wall and CPU seconds
 #                  are printed as a table with the verdict on config/suite-budget.json, which
@@ -217,33 +217,51 @@ LANE_ENV="$PWD/scripts/gate-lane-env.sh"
 types() { step 'the type check' 900 ./scripts/typecheck.sh; }
 rust_check() {
   cd modules/veloqrs/rust
-  cargo check -p veloqrs
+  cargo check -p veloqrs --tests --features synthetic
 }
 jest_zone() {
   zone=$1
   shift
   step "the core Jest suites in $zone" "$jest_bound" env "TZ=$zone" "$LANE_ENV" scripts/land-jest.sh "$@"
 }
-# Every engine test binary but the synthetic ones, which CI runs, then the migration tests with the
-# synthetic fixtures. The lane runs inside `lane_time`, where errexit is off, so each run's status is
-# kept by hand: a failing run fails the lane whatever the runs after it do.
+# Every engine test binary with the synthetic ones, as CI runs them, then the doctests and the empty
+# target check. The lane runs inside `lane_time`, where errexit is off, so each run's status is kept
+# by hand: a failing run fails the lane whatever the runs after it do.
+# Only the end of a failing lane's output is kept, so nextest runs last and repeats there what each
+# failing test printed.
 rust_tests() {
   cd modules/veloqrs/rust || return 1
   rt_status=0
-  "$LANE_ENV" cargo nextest run -p veloqrs --no-fail-fast -E 'not binary_id(veloqrs::migration)' || rt_status=1
-  "$LANE_ENV" cargo nextest run -p veloqrs --features synthetic --test migration || rt_status=1
+  "$LANE_ENV" cargo test -p veloqrs --features synthetic --doc || rt_status=1
+  (cd ../../.. && node scripts/lint-empty-test-binaries.js -p veloqrs --features synthetic) || rt_status=1
+  "$LANE_ENV" cargo nextest run -p veloqrs --features synthetic --no-fail-fast \
+    --failure-output immediate-final || rt_status=1
   return "$rt_status"
 }
 goldens() { "$LANE_ENV" scripts/canary-goldens.sh; }
 # The commit guards are what the pre-commit hook runs, and a landing commits with no hook, so the
-# gate runs them on every landing and a batch that breaks one is refused. rustfmt runs in the canary
-# only: the gate formats the batch's files itself. The format check covers the package list CI's
-# Rust Lint checks.
+# gate runs them on every landing and a batch that breaks one is refused. The gate formats the batch's
+# files itself, and rustfmt runs in the sweep.
 guards() {
-  node scripts/run-guards.mjs --set commit || return 1
-  if [ -n "$canary" ] && [ -d modules/veloqrs/rust ]; then
-    (cd modules/veloqrs/rust && cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-example -p veloq-cli -p veloq-python -p veloq-unseal --check) || return 1
+  # A build's change is not committed when its gate runs, and several guards read the index. The
+  # change is staged while they run, so they judge what would land, and the tree's index is put
+  # back afterwards. They drop GIT_INDEX_FILE, so a second index would not reach them.
+  index=
+  if [ "${VELOQ_JOB_GATE:-}" = 1 ]; then
+    index=$(git rev-parse --git-path index)
+    cp "$index" "$logs/index" || return 1
+    git add -A || return 1
   fi
+  guards_status=0
+  if [ -n "$canary" ]; then
+    # Style guards and rustfmt run in the daily sweep, whose failure files a normal item and does
+    # not turn the head red.
+    node scripts/run-guards.mjs --set canary || guards_status=1
+  else
+    node scripts/run-guards.mjs --set commit || guards_status=1
+  fi
+  [ -z "$index" ] || cp "$logs/index" "$index" || return 1
+  return "$guards_status"
 }
 cargo_audit() { "$LANE_ENV" scripts/gate-cargo-audit.sh cargo audit --deny warnings; }
 

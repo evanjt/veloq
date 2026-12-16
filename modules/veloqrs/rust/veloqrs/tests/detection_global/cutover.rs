@@ -336,6 +336,9 @@ fn elevation_owed_holds_the_native_cutover_start() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("routes.db");
     seed_older_build_engine(&path);
+    crate::fixture_support::hold_synced_rows_for_intervals(
+        &rusqlite::Connection::open(&path).expect("open"),
+    );
     let remaining = with_persistent_engine(|e| e.elevation_backfill_remaining())
         .unwrap()
         .expect("remaining");
@@ -373,6 +376,7 @@ fn a_decided_newest_slice_lets_the_native_cutover_start() {
     })
     .unwrap();
     let db = rusqlite::Connection::open(&path).expect("open");
+    crate::fixture_support::hold_synced_rows_for_intervals(&db);
     db.execute(
         "UPDATE gps_tracks SET elevation_state = 1 WHERE activity_id <> 'ride_old'",
         [],

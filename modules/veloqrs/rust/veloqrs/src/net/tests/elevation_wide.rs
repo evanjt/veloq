@@ -12,7 +12,7 @@ use crate::net::governor::{AuthMethod, Governor, NoopPolicy};
 use crate::net::intervals::endpoints::{DEFAULT_STREAM_TYPES, ELEVATION_STREAM_TYPES};
 use crate::net::stream_backfill::{STREAM_ATTEMPT_LIMIT, STREAM_CONSENT_KEY};
 use crate::persistence::{
-    ELEVATION_SOURCE_CORRECTED, ELEVATION_STATE_FETCHED, with_persistent_engine,
+    ELEVATION_SOURCE_DEVICE, ELEVATION_STATE_FETCHED, with_persistent_engine,
 };
 use crate::test_globals::{drain_detection, init_global_engine, serial_global_state};
 use httpmock::prelude::*;
@@ -85,20 +85,20 @@ fn wide_body(points: &[GpsPoint], time_len: usize) -> serde_json::Value {
     ])
 }
 
-/// Coordinates and both altitudes and nothing else: an answer that settles
+/// Coordinates and the recorded altitude and nothing else: an answer that settles
 /// the elevation and carries no series the store keeps.
 fn bare_body(points: &[GpsPoint]) -> serde_json::Value {
     serde_json::json!([
         {"type": "latlng",
          "data": points.iter().map(|p| p.latitude).collect::<Vec<f64>>(),
          "data2": points.iter().map(|p| p.longitude).collect::<Vec<f64>>()},
-        {"type": "fixed_altitude", "data": (0..points.len()).map(|i| 1000.0 + i as f64).collect::<Vec<f64>>()}
+        {"type": "altitude", "data": (0..points.len()).map(|i| 1000.0 + i as f64).collect::<Vec<f64>>()}
     ])
 }
 
 fn altitude_only(n: usize) -> serde_json::Value {
     serde_json::json!([
-        {"type": "fixed_altitude", "data": (0..n).map(|i| 1000.0 + i as f64 * 12.0).collect::<Vec<f64>>()}
+        {"type": "altitude", "data": (0..n).map(|i| 1000.0 + i as f64 * 12.0).collect::<Vec<f64>>()}
     ])
 }
 
@@ -187,9 +187,9 @@ fn owed_time(ids: &[&str]) -> Vec<String> {
 use rusqlite::OptionalExtension;
 
 const STOCKED: [&str; 10] = [
-    "altitude",
     "cadence",
     "distance",
+    "fixed_altitude",
     "ga_velocity",
     "grade_smooth",
     "heartrate",
@@ -238,10 +238,10 @@ fn one_wide_answer_per_track_stocks_elevation_series_and_time() {
         assert_eq!(track.len(), POINTS);
         for (k, (was, now)) in flat.iter().zip(&track).enumerate() {
             assert_eq!((was.latitude, was.longitude), (now.latitude, now.longitude));
-            assert_eq!(now.elevation, Some(1000.0 + k as f64 * 12.0));
+            assert_eq!(now.elevation, Some(900.0 + k as f64));
         }
         assert_eq!(state(id), ELEVATION_STATE_FETCHED);
-        assert_eq!(source(id), ELEVATION_SOURCE_CORRECTED);
+        assert_eq!(source(id), ELEVATION_SOURCE_DEVICE);
         assert_eq!(series_kinds(id), STOCKED);
         assert_eq!(time_points(id), Some(POINTS as i64));
     }
@@ -465,7 +465,7 @@ mod equivalence {
                     series("time", some(n, |i| i as f64 * 2.0)),
                     coords(0.04, n, None),
                     series("watts", some(n, |i| 220.0 + i as f64)),
-                    series("fixed_altitude", some(n, |i| 800.0 + i as f64)),
+                    series("altitude", some(n, |i| 800.0 + i as f64)),
                 ],
             },
             Recorded {
@@ -474,7 +474,7 @@ mod equivalence {
                 body: vec![
                     coords(0.06, n, None),
                     series("heartrate", some(n, |i| 110.0 + i as f64)),
-                    series("fixed_altitude", some(n, |i| 300.0 + i as f64)),
+                    series("altitude", some(n, |i| 300.0 + i as f64)),
                 ],
             },
             Recorded {
@@ -484,7 +484,7 @@ mod equivalence {
                     series("time", some(n - 2, |i| i as f64)),
                     coords(0.08, n, None),
                     series("watts", some(n, |i| 150.0 + i as f64)),
-                    series("fixed_altitude", some(n, |i| 500.0 + i as f64)),
+                    series("altitude", some(n, |i| 500.0 + i as f64)),
                 ],
             },
         ]

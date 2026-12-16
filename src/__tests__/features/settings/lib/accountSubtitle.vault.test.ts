@@ -1,62 +1,91 @@
 /**
- * Scenario: the settings hub's account card names the sign-in beside the Garmin key's state.
+ * Scenario: the settings hub's account card sums up the library's providers.
  *
- * Expected behaviour: a demo session names itself only when the demo banner is hidden, since the
- * banner already says Demo mode while it shows; any other sign-in is named; Garmin is added when
- * its key is kept or needed.
+ * Expected behaviour: every connected provider is named; the first one needing attention is
+ * shown with its state in place of the list; a demo session names itself only when the demo
+ * banner is hidden, since the banner already says Demo mode while it shows.
  */
 import type { TFunction } from 'i18next';
+
+import { FfiProviderState, FfiSourceKind } from 'veloqrs';
 
 import { accountSubtitle } from '@/features/settings/lib/accountSubtitle';
 
 const t = ((key: string) => key) as unknown as TFunction;
 
-describe('accountSubtitle', () => {
-  it.each([null, 'off'] as const)(
-    'is absent for a demo session with the banner shown and Garmin %s',
-    (garminState) => {
-      expect(accountSubtitle({ scheme: 'demo', demoBannerShown: true, garminState }, t)).toBeNull();
-    }
-  );
+const provider = (
+  kind: FfiSourceKind,
+  name: string,
+  state: FfiProviderState = FfiProviderState.Connected.new()
+) => ({
+  kind,
+  labelKey: `sources.kind.${name}`,
+  state,
+});
 
-  it.each([null, 'off'] as const)(
-    'names the demo session once the banner is hidden, with Garmin %s',
-    (garminState) => {
-      expect(accountSubtitle({ scheme: 'demo', demoBannerShown: false, garminState }, t)).toBe(
-        'settings.authDemo'
-      );
-    }
-  );
+const intervals = provider(FfiSourceKind.Intervals, 'intervals');
+const health = provider(FfiSourceKind.HealthConnect, 'healthConnect');
+const garmin = (state?: FfiProviderState) => provider(FfiSourceKind.Garmin, 'garmin', state);
+
+const subtitle = (
+  providers: Parameters<typeof accountSubtitle>[0]['providers'],
+  demo = false,
+  demoBannerShown = true
+) => accountSubtitle({ demo, demoBannerShown, providers }, t);
+
+describe('accountSubtitle', () => {
+  it('names every connected provider in the order given', () => {
+    expect(subtitle([intervals, health])).toBe(
+      'sources.kind.intervals, sources.kind.healthConnect'
+    );
+  });
+
+  it('keeps a provider being read in the list', () => {
+    expect(subtitle([intervals, garmin(FfiProviderState.Reading.new())])).toBe(
+      'sources.kind.intervals, sources.kind.garmin'
+    );
+  });
 
   it.each([
-    ['oauth', 'settings.authOAuth'],
-    ['apiKey', 'settings.authApiKey'],
-  ] as const)('names a %s sign-in', (scheme, label) => {
-    expect(accountSubtitle({ scheme, demoBannerShown: true, garminState: null }, t)).toBe(label);
-    expect(accountSubtitle({ scheme, demoBannerShown: true, garminState: 'off' }, t)).toBe(label);
+    ['a Garmin key', garmin(FfiProviderState.KeyNeeded.new()), 'garmin: garmin.keyNeeded'],
+    [
+      'a sign-in',
+      provider(FfiSourceKind.Intervals, 'intervals', FfiProviderState.KeyNeeded.new()),
+      'intervals: sources.signInNeeded',
+    ],
+    [
+      'a phone permission',
+      provider(FfiSourceKind.HealthConnect, 'healthConnect', FfiProviderState.AccessNeeded.new()),
+      'healthConnect: sources.needsAccess',
+    ],
+    [
+      'a pause',
+      garmin(FfiProviderState.Paused.new({ resumesAtMs: 0 })),
+      'garmin: sources.pausedUntil',
+    ],
+  ])('reads %s owed in place of the list', (_name, owing, expected) => {
+    expect(subtitle([health, owing])).toBe(`sources.kind.${expected}`);
   });
 
-  it('adds Garmin after the sign-in when its key is kept', () => {
+  it('reads the first of two providers needing attention', () => {
     expect(
-      accountSubtitle({ scheme: 'oauth', demoBannerShown: true, garminState: 'connected' }, t)
-    ).toBe('settings.authOAuth, garmin.title');
+      subtitle([
+        provider(FfiSourceKind.Intervals, 'intervals', FfiProviderState.KeyNeeded.new()),
+        garmin(FfiProviderState.KeyNeeded.new()),
+      ])
+    ).toBe('sources.kind.intervals: sources.signInNeeded');
   });
 
-  it('adds Garmin and the key-needed note after the sign-in when its key is needed', () => {
-    expect(
-      accountSubtitle({ scheme: 'oauth', demoBannerShown: true, garminState: 'keyNeeded' }, t)
-    ).toBe('settings.authOAuth, garmin.title: garmin.keyNeeded');
+  it.each([undefined, []])('is absent with providers %p', (providers) => {
+    expect(subtitle(providers)).toBeNull();
   });
 
-  it('names only Garmin for a demo session whose key is kept and whose banner shows', () => {
-    expect(
-      accountSubtitle({ scheme: 'demo', demoBannerShown: true, garminState: 'connected' }, t)
-    ).toBe('garmin.title');
+  it('is absent for a demo session with the banner shown and no provider', () => {
+    expect(subtitle([], true)).toBeNull();
   });
 
-  it('names the demo session and Garmin for a demo session with the banner hidden', () => {
-    expect(
-      accountSubtitle({ scheme: 'demo', demoBannerShown: false, garminState: 'connected' }, t)
-    ).toBe('settings.authDemo, garmin.title');
+  it('names a demo session once the banner is hidden, before its providers', () => {
+    expect(subtitle([], true, false)).toBe('settings.authDemo');
+    expect(subtitle([garmin()], true, false)).toBe('settings.authDemo, sources.kind.garmin');
   });
 });

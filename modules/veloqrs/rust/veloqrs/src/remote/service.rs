@@ -469,9 +469,19 @@ fn pairing_answer(presented: &str, local: &str, request: &serde_json::Value) -> 
     .to_string()
 }
 
+/// An opened pairing: where the client waits and what its invitation says it is.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiPairingRoom")]
+pub struct PairingRoom {
+    pub room: String,
+    /// `browser` or `computer`.
+    pub kind: String,
+}
+
 /// Open a pairing from a scanned QR code, replacing any open one. Returns the
-/// room the browser waits in.
-pub fn begin_pairing(qr: &str) -> Result<String, PairingRefusal> {
+/// room the client waits in and its kind.
+pub fn begin_pairing(qr: &str) -> Result<PairingRoom, PairingRefusal> {
     let invitation = Invitation::parse(qr, now())?;
     // An unreadable record refuses the secret: whether it was spent is unknown.
     let spent = read_pool::with_read_conn(|conn| {
@@ -482,9 +492,12 @@ pub fn begin_pairing(qr: &str) -> Result<String, PairingRefusal> {
     if spent {
         return Err(PairingRefusal::Spent);
     }
-    let room = invitation.room.clone();
+    let opened = PairingRoom {
+        room: invitation.room.clone(),
+        kind: invitation.kind.clone(),
+    };
     *PAIRING.lock_recover() = Some(Pairing::new(invitation));
-    Ok(room)
+    Ok(opened)
 }
 
 /// The name of a proved browser waiting for the athlete's answer.
@@ -1217,9 +1230,45 @@ pub fn disconnect(fingerprint: Option<&str>, reason: DisconnectReason) {
     }
 }
 
-/// How many linked browsers are connected now.
-pub fn connected_count() -> u32 {
-    CONNECTED.lock_recover().len() as u32
+/// A client that is connected now.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiConnectedClient")]
+pub struct ConnectedClient {
+    /// The name it is listed under, empty while it has no link to name it.
+    pub name: String,
+    /// `browser` or `computer`, empty while it has no link to say.
+    pub kind: String,
+}
+
+/// Who is connected now, each client once however many connections it holds,
+/// in the order they came up.
+pub fn connected_clients() -> Vec<ConnectedClient> {
+    let mut fingerprints: Vec<String> = Vec::new();
+    for (fingerprint, _) in connections() {
+        if !fingerprints.contains(&fingerprint) {
+            fingerprints.push(fingerprint);
+        }
+    }
+    if fingerprints.is_empty() {
+        return Vec::new();
+    }
+    let named = read_pool::with_read_conn(|conn| {
+        fingerprints
+            .iter()
+            .map(|fingerprint| linked_devices::name_and_kind_of(conn, fingerprint))
+            .collect::<rusqlite::Result<Vec<_>>>()
+    })
+    .and_then(Result::ok)
+    .unwrap_or_default();
+    let mut named = named.into_iter();
+    fingerprints
+        .iter()
+        .map(|_| {
+            let (name, kind) = named.next().flatten().unwrap_or_default();
+            ConnectedClient { name, kind }
+        })
+        .collect()
 }
 
 /// How long after a linked device last wrote an import spool or asked about,

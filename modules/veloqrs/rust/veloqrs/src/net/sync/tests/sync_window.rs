@@ -467,6 +467,12 @@ fn test_launch_plans_old_changed_rows_without_old_never_fetched_rows() {
     })
     .collect();
     crate::persistence::with_persistent_engine(|engine| {
+        // The athlete holds the default window, so the stored rides before it
+        // do not widen the span the census owes.
+        let held = chrono::Local::now().date_naive() - chrono::Duration::days(ACTIVITY_DAYS);
+        engine
+            .record_activity_window("i1", &held.to_string())
+            .unwrap();
         engine
             .record_activity_census("i1", &entries)
             .expect("census");
@@ -712,6 +718,12 @@ fn test_scattered_old_changes_keep_unchanged_days_outside_windows() {
         });
     }
     crate::persistence::with_persistent_engine(|engine| {
+        // The athlete holds the default window, so the stored rides before it
+        // do not widen the span the census owes.
+        let held = chrono::Local::now().date_naive() - chrono::Duration::days(ACTIVITY_DAYS);
+        engine
+            .record_activity_window("i1", &held.to_string())
+            .unwrap();
         engine
             .record_activity_census("i1", &entries)
             .expect("census");
@@ -818,6 +830,12 @@ fn test_many_scattered_old_changes_use_one_request_per_changed_day() {
         })
         .collect();
     crate::persistence::with_persistent_engine(|engine| {
+        // The athlete holds the default window, so the stored rides before it
+        // do not widen the span the census owes.
+        let held = chrono::Local::now().date_naive() - chrono::Duration::days(ACTIVITY_DAYS);
+        engine
+            .record_activity_window("i1", &held.to_string())
+            .unwrap();
         engine
             .record_activity_census("i1", &entries)
             .expect("census");

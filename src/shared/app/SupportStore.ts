@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { getSetting, setSetting } from '@/shared/storage';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 import { calendarDaysBetween } from '@/shared/format/format';
 import { formatLocalDate } from '@/shared/time/localDay';
 
@@ -60,105 +61,97 @@ interface PersistedData {
 type PersistedFields =
   'lastActionDate' | 'permanentlyDismissed' | 'isLegacyPurchaser' | 'dismissCount';
 
-function persist(state: Pick<SupportState, PersistedFields>): void {
+function persist(state: Pick<SupportState, PersistedFields>): Promise<boolean | void> {
   const data: PersistedData = {
     lastActionDate: state.lastActionDate,
     permanentlyDismissed: state.permanentlyDismissed,
     isLegacyPurchaser: state.isLegacyPurchaser,
     dismissCount: state.dismissCount,
   };
-  setSetting(STORAGE_KEY, JSON.stringify(data)).catch((e) => {
+  return setSetting(STORAGE_KEY, JSON.stringify(data)).catch((e) => {
     if (__DEV__) console.warn('[SupportStore] persist failed:', e);
+    return false;
   });
 }
 
-export const useSupportStore = create<SupportState>((set, get) => ({
-  lastActionDate: null,
-  permanentlyDismissed: false,
-  isLegacyPurchaser: false,
-  dismissCount: 0,
-  isLoaded: false,
+export const useSupportStore = create<SupportState>((set, get) => {
+  /** Show an answer to the card, and the stored one again if it cannot be stored. */
+  const keep = (change: Partial<PersistedData>): void => {
+    const { lastActionDate, permanentlyDismissed, isLegacyPurchaser, dismissCount } = get();
+    void showWhileStoring(
+      () => set(change),
+      () => persist(get()),
+      () => set({ lastActionDate, permanentlyDismissed, isLegacyPurchaser, dismissCount })
+    );
+  };
 
-  getIntervalDays: () => {
-    const s = get();
-    return intervalForCount(s.dismissCount);
-  },
+  return {
+    lastActionDate: null,
+    permanentlyDismissed: false,
+    isLegacyPurchaser: false,
+    dismissCount: 0,
+    isLoaded: false,
 
-  shouldShow: (usage) => {
-    const s = get();
-    if (!s.isLoaded) return false;
-    if (s.permanentlyDismissed) return false;
-    if (s.isLegacyPurchaser) return false;
-    if (s.lastActionDate === null) return false;
-    if (s.dismissCount === 0) {
-      if (usage.firstUseDate === null) return false;
-      if (usage.useDays < FIRST_SHOW_USE_DAYS) return false;
-      if (daysSince(usage.firstUseDate) < FIRST_SHOW_MIN_DAYS) return false;
-    }
-    return daysSince(s.lastActionDate) >= intervalForCount(s.dismissCount);
-  },
+    getIntervalDays: () => {
+      const s = get();
+      return intervalForCount(s.dismissCount);
+    },
 
-  remindLater: () => {
-    set((s) => {
-      const next = {
-        ...s,
+    shouldShow: (usage) => {
+      const s = get();
+      if (!s.isLoaded) return false;
+      if (s.permanentlyDismissed) return false;
+      if (s.isLegacyPurchaser) return false;
+      if (s.lastActionDate === null) return false;
+      if (s.dismissCount === 0) {
+        if (usage.firstUseDate === null) return false;
+        if (usage.useDays < FIRST_SHOW_USE_DAYS) return false;
+        if (daysSince(usage.firstUseDate) < FIRST_SHOW_MIN_DAYS) return false;
+      }
+      return daysSince(s.lastActionDate) >= intervalForCount(s.dismissCount);
+    },
+
+    remindLater: () => {
+      keep({
         lastActionDate: formatLocalDate(new Date()),
-        dismissCount: s.dismissCount + 1,
-      };
-      persist(next);
-      return next;
-    });
-  },
+        dismissCount: get().dismissCount + 1,
+      });
+    },
 
-  neverShowAgain: () => {
-    set((s) => {
+    neverShowAgain: () => {
+      keep({ permanentlyDismissed: true, lastActionDate: formatLocalDate(new Date()) });
+    },
+
+    recordAction: () => {
+      keep({ lastActionDate: formatLocalDate(new Date()), dismissCount: 0 });
+    },
+
+    _debugOverride: (partial: Partial<PersistedData>) => {
+      keep(partial);
+    },
+
+    initialise: async () => {
+      const today = formatLocalDate(new Date());
+      let data: PersistedData | null = null;
+      try {
+        const stored = await getSetting(STORAGE_KEY);
+        if (stored) data = JSON.parse(stored);
+      } catch {
+        // Ignore parse errors
+      }
       const next = {
-        ...s,
-        permanentlyDismissed: true,
-        lastActionDate: formatLocalDate(new Date()),
+        lastActionDate: data?.lastActionDate ?? today,
+        permanentlyDismissed: data?.permanentlyDismissed ?? false,
+        isLegacyPurchaser: data?.isLegacyPurchaser ?? false,
+        dismissCount: data?.dismissCount ?? 0,
       };
-      persist(next);
-      return next;
-    });
-  },
-
-  recordAction: () => {
-    set((s) => {
-      const next = { ...s, lastActionDate: formatLocalDate(new Date()), dismissCount: 0 };
-      persist(next);
-      return next;
-    });
-  },
-
-  _debugOverride: (partial: Partial<PersistedData>) => {
-    set((s) => {
-      const next = { ...s, ...partial };
-      persist(next);
-      return next;
-    });
-  },
-
-  initialise: async () => {
-    const today = formatLocalDate(new Date());
-    let data: PersistedData | null = null;
-    try {
-      const stored = await getSetting(STORAGE_KEY);
-      if (stored) data = JSON.parse(stored);
-    } catch {
-      // Ignore parse errors
-    }
-    const next = {
-      lastActionDate: data?.lastActionDate ?? today,
-      permanentlyDismissed: data?.permanentlyDismissed ?? false,
-      isLegacyPurchaser: data?.isLegacyPurchaser ?? false,
-      dismissCount: data?.dismissCount ?? 0,
-    };
-    set({ ...next, isLoaded: true });
-    // Only a new row is written here. An older one still carries the day count the
-    // usage record is first read from, and an answer on the card rewrites it later.
-    if (data === null) persist(next);
-  },
-}));
+      set({ ...next, isLoaded: true });
+      // Only a new row is written here. An older one still carries the day count the
+      // usage record is first read from, and an answer on the card rewrites it later.
+      if (data === null) void persist(next);
+    },
+  };
+});
 
 export async function initialiseSupportStore(): Promise<void> {
   await useSupportStore.getState().initialise();

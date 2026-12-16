@@ -1838,6 +1838,7 @@ fn a_recorded_strength_session_keeps_its_own_sets_when_the_upload_lands() {
             current_exercise: None,
             current_set: None,
             rest_started_at: None,
+            rest_target_secs: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
         })
@@ -2427,7 +2428,7 @@ fn only_a_ride_no_recording_names_is_sent_under_the_garmin_form() {
         crate::persistence::ride_sources::record(
             &e.db,
             "src-file-ab12",
-            crate::persistence::ride_sources::GARMIN,
+            crate::persistence::SourceKind::Garmin,
             "",
             "555",
             1,
@@ -2496,6 +2497,7 @@ fn finished_strength_session(key: &str) -> crate::persistence::strength_sessions
         current_exercise: None,
         current_set: None,
         rest_started_at: None,
+        rest_target_secs: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
     }
@@ -2608,7 +2610,7 @@ fn a_restored_recording_with_no_file_is_sent_from_its_kept_original() {
         crate::persistence::originals::keep_original(
             &e.db,
             "local-recording-restored",
-            "recording",
+            crate::persistence::SourceKind::Phone,
             "fit",
             &bytes,
             1,
@@ -2771,11 +2773,20 @@ fn an_original_joined_into_a_file_row_uploads_once_under_its_garmin_id() {
     let fit = crate::fit::synthetic::outdoor_ride().to_fit();
     let row = file_source_key(&fit);
     with_persistent_engine(|e| {
-        settle(e, &row, Kept::Nowhere, &fit, prepare_file(&row, &fit)).expect("file stored");
+        settle(
+            e,
+            &row,
+            Kept::Nowhere {
+                source: crate::persistence::SourceKind::Files,
+            },
+            &fit,
+            prepare_file(&row, &fit),
+        )
+        .expect("file stored");
         crate::persistence::originals::keep_original(
             &e.db,
             &row,
-            crate::persistence::ride_sources::GARMIN,
+            crate::persistence::SourceKind::Garmin,
             "fit",
             &fit,
             1,
@@ -2784,7 +2795,7 @@ fn an_original_joined_into_a_file_row_uploads_once_under_its_garmin_id() {
         crate::persistence::ride_sources::record(
             &e.db,
             &row,
-            crate::persistence::ride_sources::GARMIN,
+            crate::persistence::SourceKind::Garmin,
             "",
             &garmin_id.to_string(),
             1,

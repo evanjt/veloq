@@ -3,8 +3,8 @@
  *
  * The record's seal holds the key the packs open with, so it is read from the record the restore
  * came from, with the platform key held for its key id. The athlete sees the ride count and size
- * before anything is fetched. An offer the carrier could not answer, or a run it stopped part
- * way, stays owed and is picked up again when the carrier answers.
+ * before anything is fetched. An offer the carrier could not answer, one whose key was not
+ * given, or a run stopped part way, stays owed and is picked up again.
  */
 
 import type { FfiSeal } from 'veloqrs';
@@ -47,7 +47,10 @@ export interface PendingPackOffer {
   offer: PackOffer;
 }
 
-/** The seal of a sealed record at `path`, or undefined for a plain one or a key nothing here opens. */
+/**
+ * The seal of a sealed record at `path`, or undefined for a plain one. Rejects when the key is
+ * not opened, which says nothing about the packs, so a caller must not take it for none.
+ */
 async function sealOfRecord(
   engine: PackOfferEngine,
   path: string,
@@ -55,26 +58,21 @@ async function sealOfRecord(
   recovery: RecoveryKeyOpener
 ): Promise<FfiSeal | undefined> {
   const keyId = await engine.sealedKeyId(path);
-  try {
-    return await openSealedRecord(
-      keyId,
-      { platformKey: opener, recovery },
-      {
-        plain: async () => undefined,
-        withPlatformKey: (key) => engine.readRecordSeal(path, undefined, key),
-        withSecret: (secret) => engine.readRecordSeal(path, secret),
-      }
-    );
-  } catch {
-    // empty-on-error: a key nothing here opens leaves the packs unreadable, so none are offered.
-    return undefined;
-  }
+  return openSealedRecord(
+    keyId,
+    { platformKey: opener, recovery },
+    {
+      plain: async () => undefined,
+      withPlatformKey: (key) => engine.readRecordSeal(path, undefined, key),
+      withSecret: (secret) => engine.readRecordSeal(path, secret),
+    }
+  );
 }
 
 /**
  * The offer the carrier makes for the sealed record at `recordPath`, or null when the record is
- * plain, the carrier holds no manifest, or the key does not open it. A carrier that cannot be
- * reached leaves the offer owed.
+ * plain or the carrier holds no manifest. A key that is not opened, or a carrier that cannot be
+ * reached, leaves the offer owed.
  */
 export async function offerRestoredPacks(args: {
   engine: PackOfferEngine;
@@ -87,19 +85,19 @@ export async function offerRestoredPacks(args: {
   owed?: OwedPackLedger;
 }): Promise<PendingPackOffer | null> {
   const { engine, carrier, entryId, recordPath, files, owed = deviceOwedLedger } = args;
-  const seal = await sealOfRecord(
-    engine,
-    recordPath,
-    args.platformKey ?? deviceOpener,
-    args.recoveryKey ?? backupKey
-  );
-  if (!seal) return null;
   try {
+    const seal = await sealOfRecord(
+      engine,
+      recordPath,
+      args.platformKey ?? deviceOpener,
+      args.recoveryKey ?? backupKey
+    );
+    if (!seal) return null;
     const offer = await findPackOffer(engine, carrier, seal, files);
     return offer ? { seal, offer } : null;
   } catch {
     owed.write({ carrierId: carrier.id, entryId, consented: false });
-    // empty-on-error: the carrier did not answer, and the offer is owed to it until it does.
+    // empty-on-error: the key or the carrier did not answer, and the offer is owed until both do.
     return null;
   }
 }
@@ -133,8 +131,9 @@ export type ResumedPackOffer =
   | { kind: 'summary'; summary: PackRestoreSummary };
 
 /**
- * Pick up the owed offer. Null when nothing is owed, the carrier is not known, it still does not
- * answer (the offer stays owed), or it holds nothing to offer any more (the debt is cleared).
+ * Pick up the owed offer. Null when nothing is owed, the carrier is not known, it or the record's
+ * key still does not answer (the offer stays owed), or there is nothing to offer any more (the
+ * debt is cleared).
  */
 export async function resumeOwedPackOffer(args: {
   engine: PackOfferEngine;
@@ -177,7 +176,7 @@ export async function resumeOwedPackOffer(args: {
     });
     return { kind: 'summary', summary };
   } catch {
-    // empty-on-error: the carrier did not answer, and the owed offer stays for the next try.
+    // empty-on-error: the key or the carrier did not answer, and the offer stays for the next try.
     return null;
   } finally {
     await args.remove?.(uri).catch(() => {});

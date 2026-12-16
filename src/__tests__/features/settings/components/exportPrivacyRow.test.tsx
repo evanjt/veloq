@@ -112,6 +112,9 @@ function engineWith(over: Record<string, unknown> = {}) {
     ),
     getSetting: jest.fn((key: string) => settings.get(key)),
     setSetting: jest.fn((key: string, value: string) => settings.set(key, value)),
+    setSettings: jest.fn((pairs: { key: string; value: string }[]) =>
+      pairs.forEach((pair) => engine.setSetting(pair.key, pair.value))
+    ),
     getBackupScreenData: jest.fn(() => {
       const homeLat = settings.get('__export_home_lat');
       const homeLng = settings.get('__export_home_lng');

@@ -224,17 +224,49 @@ fn a_day_intervals_served_keeps_its_figures_and_the_library_is_not_folded() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_day_holding_only_a_body_is_filled_in_and_keeps_the_body() {
+fn a_day_another_source_gave_is_filled_in_and_keeps_its_figures() {
+    use crate::persistence::wellness_resolve::Source;
+    use crate::persistence::wellness_store::{UpstreamDay, write_upstream_days};
+    let (_dir, engine) = engine();
+    ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
+    let given = UpstreamDay {
+        date: day(0),
+        resting_hr: Some(48.0),
+        ..Default::default()
+    };
+    write_upstream_days(&engine.db, Source::GARMIN, &[given]).unwrap();
+
+    refresh(&engine.db, &day(0)).unwrap();
+
+    let held = row(&engine, &day(0)).unwrap();
+    assert_eq!(held.source.as_deref(), Some("veloq"));
+    assert!((held.ctl.unwrap() - 100.0 * weight(42.0)).abs() < 1e-9);
+    let resting_hr: f64 = engine
+        .db
+        .query_row(
+            "SELECT resting_hr FROM wellness WHERE date = ?1",
+            params![day(0)],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(resting_hr, 48.0);
+}
+
+/// Scenario: intervals.icu served a day with a body and no load, beside a ride
+/// of the athlete's own.
+///
+/// Expected behaviour: the library is the server's to fold, so no load is
+/// written, and the body stands.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_served_day_holding_only_a_body_keeps_the_body_and_is_not_folded() {
     let (_dir, engine) = engine();
     ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
     served(&engine, &day(0), None, Some("{\"sportInfo\":[]}"));
 
-    refresh(&engine.db, &day(0)).unwrap();
+    assert_eq!(refresh(&engine.db, &day(0)).unwrap(), 0);
 
-    assert_eq!(
-        row(&engine, &day(0)).unwrap().source.as_deref(),
-        Some("veloq")
-    );
+    assert_eq!(row(&engine, &day(0)).unwrap().ctl, None);
     let raw: String = engine
         .db
         .query_row(
@@ -338,11 +370,19 @@ fn scored(
         .execute(
             "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
                                            elapsed_time, elevation_gain, sport_type,
-                                           training_load, metrics_source)
-             VALUES (?1, ?1, ?2, 0, 0, 0, 0, 'Ride', ?3, ?4)",
-            params![id, at, load, mark],
+                                           training_load)
+             VALUES (?1, ?1, ?2, 0, 0, 0, 0, 'Ride', ?3)",
+            params![id, at, load],
         )
         .unwrap();
+    crate::persistence::ride_parts::stamp(
+        &engine.db,
+        id,
+        crate::persistence::ride_parts::Part::Figures,
+        crate::persistence::Origin::parse(mark).expect("an origin word"),
+        at,
+    )
+    .unwrap();
 }
 
 /// Days 0 to `days - 1` as intervals.icu serves them: fitness 50, fatigue 40,
@@ -577,6 +617,82 @@ fn a_files_only_library_counts_no_ride_in_the_share() {
     scored(&engine, "src-watch", None, "veloq", FIRST_DAY_AT, 100.0);
 
     assert_eq!(rides_in_share(&engine.db).unwrap(), 0);
+}
+
+/// A session with power and heart rate and no route or distance, `days` ago,
+/// stored the way a phone's health store hands it over.
+fn routeless_session(engine: &mut PersistentEngine, record_id: &str, days: i64) {
+    use crate::persistence::health_session::{HealthReading, HealthSession, store_session};
+    let start = crate::persistence::streams::wall_now_seconds() - days * DAY;
+    let readings = |value: f64| {
+        (0..480)
+            .map(|i| HealthReading {
+                start_ms: (start + i) * 1000,
+                end_ms: None,
+                value,
+            })
+            .collect::<Vec<_>>()
+    };
+    let session = HealthSession {
+        record_id: record_id.into(),
+        kind: "BIKING".into(),
+        start_unix: start,
+        end_unix: Some(start + 480),
+        heart_rate: readings(140.0),
+        power: readings(210.0),
+        ..HealthSession::default()
+    };
+    store_session(
+        engine,
+        crate::persistence::SourceKind::HealthConnect,
+        &session,
+    )
+    .unwrap();
+}
+
+/// Scenario: a library with no account holds three loaded rides, none with a
+/// route.
+///
+/// Expected behaviour: today reads a fitness and a fatigue above nothing.
+#[test]
+fn loaded_rides_with_no_track_are_folded_into_fitness() {
+    let (_dir, mut engine) = engine();
+    for (record_id, days) in [("a", 5), ("b", 3), ("c", 1)] {
+        routeless_session(&mut engine, record_id, days);
+    }
+
+    let today = row(&engine, &crate::persistence::wellness::today_iso()).expect("today's figures");
+    assert!(today.ctl.unwrap() > 0.0);
+    assert!(today.atl.unwrap() > 0.0);
+}
+
+/// Scenario: a library intervals.icu serves holds a ride with no route that it
+/// does not serve, and one with no load.
+///
+/// Expected behaviour: the first is in the share and the second is counted as
+/// left out.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn rides_with_no_track_are_counted_in_a_served_library() {
+    use crate::persistence::fitness::curves_local::imports_outside_server_figures;
+
+    let (_dir, mut engine) = engine();
+    served_days(&engine, 3);
+    routeless_session(&mut engine, "loaded", 2);
+    crate::persistence::health_session::store_session(
+        &mut engine,
+        crate::persistence::SourceKind::HealthConnect,
+        &crate::persistence::health_session::HealthSession {
+            record_id: "bare".into(),
+            kind: "BIKING".into(),
+            start_unix: FIRST_DAY_AT,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    assert_eq!(rides_in_share(&engine.db).unwrap(), 1);
+    assert_eq!(imports_outside_server_figures(&engine.db).unwrap(), 1);
 }
 
 /// Scenario: two rides folded at the default time constants, then the athlete

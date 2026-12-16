@@ -99,7 +99,8 @@ function run(dir: string, script: string, args: string[], env: Record<string, st
   delete base.ANDROID_SERIAL;
   delete base.DEVICE;
   delete base.VELOQ_DEVICE_SERIAL;
-  const result = spawnSync('bash', [path.join(REPO, script), ...args], {
+  const interpreter = script.endsWith('.py') ? 'python3' : 'bash';
+  const result = spawnSync(interpreter, [path.join(REPO, script), ...args], {
     cwd: dir,
     encoding: 'utf8',
     env: { ...base, ...env },
@@ -363,5 +364,27 @@ exit 0
 
     expect(result.status).toBe(0);
     expect(lines(result.dir, 'appids.log')).toEqual(['com.veloq.app']);
+  });
+});
+
+/**
+ * Scenario: the Python link check is pointed at a handset the device lock admits.
+ *
+ * Expected behaviour: it refuses and sends the handset nothing, since the run relaunches
+ * the app and enters demo mode.
+ */
+describe('link-python-emulator.py', () => {
+  vaultIt('refuses a physical handset before any command reaches it', () => {
+    const result = run(
+      fakes([TEST_HANDSET]),
+      'scripts/link-python-emulator.py',
+      ['--serial', TEST_HANDSET],
+      { ANDROID_SERIAL: TEST_HANDSET }
+    );
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain(`${TEST_HANDSET} is not an emulator`);
+    expect(lines(result.dir, 'adb.log')).toEqual([]);
+    expect(lines(result.dir, 'maestro.log')).toEqual([]);
   });
 });

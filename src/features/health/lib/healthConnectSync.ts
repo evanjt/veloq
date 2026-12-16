@@ -12,10 +12,31 @@
  *
  * The token moves only when every session of the read stored, so a failure is
  * read again next time.
+ *
+ * A route the athlete has not shared is asked for after the sessions are stored,
+ * newest first, and only on a read the athlete started: the first refusal ends
+ * the asking for that read. A ride still without its route is remembered and
+ * handed over again once the platform gives the route.
+ *
+ * The daily vitals (resting heart rate, RMSSD HRV, sleep and body weight) are
+ * a second read, one record per day, of the record types the athlete granted.
+ * A night is the time its session was asleep; a session with no classified
+ * stage counts whole.
  */
+import { FfiHealthSessionOutcome_Tags, FfiSourceKind } from 'veloqrs';
 
-/** The source name the engine files these sessions under. */
-export const HEALTH_CONNECT_SOURCE = 'health-connect';
+import type { HealthConnectApi } from './healthConnectPlatform';
+import {
+  syncPlatformWellness,
+  type PlatformWellnessEngine,
+  type PlatformWellnessStore,
+  type SleepInterval,
+  type WellnessReading,
+  type WellnessReadings,
+} from './platformWellness';
+
+/** The source the engine files these sessions under. */
+export const HEALTH_CONNECT_SOURCE = FfiSourceKind.HealthConnect;
 
 /*
  * The field names are the engine's session (`HealthSession` in
@@ -82,6 +103,8 @@ export interface PlatformSession {
   device?: PlatformDevice;
   /** Empty when the session has no route or its read was not granted. */
   route: RoutePoint[];
+  /** The platform holds a route the athlete has not shared. */
+  routeWithheld?: true;
   heartRate: Reading[];
   power: Reading[];
   speed: Reading[];
@@ -117,27 +140,33 @@ export interface HealthPlatform {
   changesToken(): Promise<string>;
   readSessions(query: SessionQuery): Promise<SessionPage>;
   readChanges(token: string, includeRoute: boolean): Promise<SessionChanges>;
+  /** One session again, routes included. */
+  readSession(recordId: string): Promise<PlatformSession>;
+  /** Show the platform's dialog for one route. Null when the athlete declines. */
+  requestRoute(recordId: string): Promise<RoutePoint[] | null>;
 }
 
 export interface HealthEngine {
-  storeHealthSession(source: string, sessionJson: string): Promise<unknown>;
-  removeHealthSession(source: string, recordId: string): Promise<unknown>;
+  storeHealthSession(source: FfiSourceKind, sessionJson: string): Promise<unknown>;
+  removeHealthSession(source: FfiSourceKind, recordId: string): Promise<unknown>;
 }
 
 export interface HealthSyncState {
   token: string | null;
   lastSessionStart: number | null;
+  /** Sessions stored without the route the platform withheld, oldest first. */
+  pendingRoutes?: string[];
 }
 
 export interface HealthSyncStore {
   load(): Promise<HealthSyncState>;
-  save(state: HealthSyncState): Promise<void>;
+  save(state: HealthSyncState): Promise<unknown>;
 }
 
 // The engine joins the series by second and keeps the session as read, so the
 // app sends each series as the platform returned it and no samples.
 function payload(session: PlatformSession): string {
-  const { id, ...rest } = session;
+  const { id, routeWithheld: _, ...rest } = session;
   return JSON.stringify({ recordId: id, ...rest });
 }
 
@@ -148,17 +177,60 @@ function payload(session: PlatformSession): string {
 export async function syncHealthConnect(
   platform: HealthPlatform,
   engine: HealthEngine,
-  store: HealthSyncStore
-): Promise<void> {
+  store: HealthSyncStore,
+  { askForRoutes = false }: { askForRoutes?: boolean } = {}
+): Promise<boolean> {
+  // Set when a route was left because this read may not ask for it.
+  let withheld = false;
   const state = await store.load();
+  const pending = new Set(state.pendingRoutes);
   const includeRoute = await platform.routeGranted();
   let lastStart = state.lastSessionStart;
   const noteStart = (unix: number) => {
     if (lastStart === null || unix > lastStart) lastStart = unix;
   };
   const hand = async (session: PlatformSession) => {
-    await engine.storeHealthSession(HEALTH_CONNECT_SOURCE, payload(session));
+    const outcome = await engine.storeHealthSession(HEALTH_CONNECT_SOURCE, payload(session));
     noteStart(session.startUnix);
+    // A ride another source holds takes its track from that source.
+    const linked =
+      (outcome as { tag?: string } | undefined)?.tag === FfiHealthSessionOutcome_Tags.Linked;
+    if (session.routeWithheld && !linked) pending.add(session.id);
+    else pending.delete(session.id);
+  };
+
+  const save = (token: string) => {
+    const next: HealthSyncState = { token, lastSessionStart: lastStart };
+    if (pending.size > 0) next.pendingRoutes = [...pending];
+    return store.save(next);
+  };
+
+  // Each waiting ride, newest first. A read the athlete did not start stops at
+  // the first route still withheld, as the platform shares none of the rest
+  // unasked.
+  const fetchRoutes = async (token: string) => {
+    const waiting = pending.size;
+    for (const id of [...pending].reverse()) {
+      let session: PlatformSession;
+      try {
+        session = await platform.readSession(id);
+      } catch {
+        // empty-on-error: the ride waits for the next read.
+        continue;
+      }
+      if (session.routeWithheld) {
+        if (!askForRoutes) {
+          withheld = true;
+          break;
+        }
+        const route = await platform.requestRoute(id);
+        if (route === null) break;
+        session = { ...session, route };
+        delete session.routeWithheld;
+      }
+      await hand(session);
+    }
+    if (pending.size !== waiting) await save(token);
   };
 
   const readFrom = async (fromUnix: number | undefined) => {
@@ -170,12 +242,13 @@ export async function syncHealthConnect(
       for (const session of page.sessions) await hand(session);
       pageToken = page.nextPageToken;
     } while (pageToken);
-    await store.save({ token, lastSessionStart: lastStart });
+    await save(token);
+    if (includeRoute) await fetchRoutes(token);
   };
 
   if (state.token === null) {
     await readFrom(undefined);
-    return;
+    return withheld;
   }
 
   let token = state.token;
@@ -183,14 +256,154 @@ export async function syncHealthConnect(
     const changes = await platform.readChanges(token, includeRoute);
     if (changes.expired) {
       await readFrom(state.lastSessionStart ?? undefined);
-      return;
+      return withheld;
     }
     for (const session of changes.upserted) await hand(session);
     for (const id of changes.deletedIds) {
       await engine.removeHealthSession(HEALTH_CONNECT_SOURCE, id);
+      pending.delete(id);
     }
     token = changes.nextToken;
     if (!changes.hasMore) break;
   }
-  await store.save({ token, lastSessionStart: lastStart });
+  await save(token);
+  if (includeRoute) await fetchRoutes(token);
+  return withheld;
+}
+
+const HRV_METHOD = 'rmssd';
+const WELLNESS_PAGE_SIZE = 1000;
+const WELLNESS_TYPES = [
+  'RestingHeartRate',
+  'HeartRateVariabilityRmssd',
+  'SleepSession',
+  'Weight',
+] as const;
+
+/** A night, or a reading, can start this long before the local day it lands on. */
+const LOOKBACK_SECS = 2 * 86400;
+
+/** The library's sleep stage numbers: sleeping, light, deep and REM; then unknown. */
+const ASLEEP_STAGES = new Set([2, 4, 5, 6]);
+const UNKNOWN_STAGE = 0;
+
+interface Offset {
+  totalSeconds: number;
+}
+
+interface Instant {
+  time: string;
+  zoneOffset?: Offset;
+}
+
+interface SleepSession {
+  startTime: string;
+  endTime: string;
+  startZoneOffset?: Offset;
+  endZoneOffset?: Offset;
+  stages?: { startTime: string; endTime: string; stage: number }[];
+}
+
+function unixOf(iso: string): number {
+  return Date.parse(iso) / 1000;
+}
+
+/** The record's own offset, or the phone's at that instant when it has none. */
+function offsetOf(offset: Offset | undefined, unix: number): number {
+  return offset?.totalSeconds ?? -new Date(unix * 1000).getTimezoneOffset() * 60; // true-instant: the record time is a real instant
+}
+
+function reading<R extends Instant>(
+  records: unknown[],
+  pick: (record: R) => number | undefined
+): WellnessReading[] {
+  return (records as R[]).map((r) => {
+    const unix = unixOf(r.time);
+    return {
+      unix,
+      utcOffsetSecs: offsetOf(r.zoneOffset, unix),
+      value: pick(r) ?? Number.NaN,
+    };
+  });
+}
+
+function asleep(session: SleepSession): SleepInterval[] {
+  const nightEndUnix = unixOf(session.endTime);
+  const utcOffsetSecs = offsetOf(session.endZoneOffset, nightEndUnix);
+  const stages = session.stages ?? [];
+  const classified = stages.some((s) => s.stage !== UNKNOWN_STAGE);
+  const spans = classified ? stages.filter((s) => ASLEEP_STAGES.has(s.stage)) : [session];
+  return spans.map((s) => ({
+    startUnix: unixOf(s.startTime),
+    endUnix: unixOf(s.endTime),
+    utcOffsetSecs,
+    nightEndUnix,
+  }));
+}
+
+async function readAll(api: HealthConnectApi, type: string, startTime: string): Promise<unknown[]> {
+  const out: unknown[] = [];
+  let pageToken: string | undefined;
+  do {
+    const page = await api.readRecords(type, {
+      timeRangeFilter: { operator: 'after', startTime },
+      ascendingOrder: true,
+      pageSize: WELLNESS_PAGE_SIZE,
+      pageToken,
+    });
+    out.push(...page.records);
+    pageToken = page.pageToken;
+  } while (pageToken);
+  return out;
+}
+
+async function readWellness(
+  api: HealthConnectApi,
+  granted: ReadonlySet<string>,
+  sinceDate: string | null
+): Promise<WellnessReadings> {
+  const fromUnix = sinceDate === null ? 0 : unixOf(`${sinceDate}T00:00:00Z`) - LOOKBACK_SECS;
+  const from = new Date(fromUnix * 1000).toISOString(); // true-instant: a Health Connect query bound is a real instant
+  const [restingHr, hrv, sleep, weight] = await Promise.all(
+    WELLNESS_TYPES.map((type) =>
+      granted.has(type) ? readAll(api, type, from) : Promise.resolve([])
+    )
+  );
+  return {
+    restingHr: reading<Instant & { beatsPerMinute?: number }>(
+      restingHr ?? [],
+      (r) => r.beatsPerMinute
+    ),
+    hrv: reading<Instant & { heartRateVariabilityMillis?: number }>(
+      hrv ?? [],
+      (r) => r.heartRateVariabilityMillis
+    ),
+    bodyMass: reading<Instant & { weight?: { inKilograms?: number } }>(
+      weight ?? [],
+      (r) => r.weight?.inKilograms
+    ),
+    sleep: ((sleep ?? []) as SleepSession[]).flatMap(asleep),
+  };
+}
+
+/** Run one wellness read. With no wellness type granted it reads and writes nothing. */
+export async function syncHealthConnectWellness(
+  api: HealthConnectApi,
+  engine: PlatformWellnessEngine,
+  store: PlatformWellnessStore,
+  today: string
+): Promise<void> {
+  const granted = new Set(
+    (await api.getGrantedPermissions())
+      .filter((p) => p.accessType === 'read')
+      .map((p) => p.recordType)
+  );
+  if (!WELLNESS_TYPES.some((type) => granted.has(type))) return;
+  await syncPlatformWellness(
+    (sinceDate) => readWellness(api, granted, sinceDate),
+    HRV_METHOD,
+    engine,
+    store,
+    today
+  );
 }

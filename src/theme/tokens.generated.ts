@@ -48,6 +48,13 @@ export const sizeTokens = {
   handle: 22,
   'handle-grip-width': 8,
   'handle-grip-height': 2,
+  'plate-height-min': 36,
+  'plate-height-max': 88,
+  'plate-width-min': 30,
+  'plate-width-max': 40,
+  'bar-thickness': 10,
+  'bar-grip': 48,
+  'bar-end': 12,
 } as const;
 
 /** Icon sizes, in points. */

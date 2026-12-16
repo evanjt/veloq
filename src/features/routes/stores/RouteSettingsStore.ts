@@ -6,6 +6,8 @@
 import { settings } from 'veloqrs';
 import { create } from 'zustand';
 import { getSetting, setSetting } from '@/shared/storage';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
+import { writeSettingNow } from '@/shared/storage/settingsStorage';
 import { debug } from '@/shared/debug/debug';
 import { safeJsonParseWithSchema } from '@/shared/validation/validation';
 
@@ -55,9 +57,10 @@ function engineSwitch(): boolean | undefined {
 }
 
 /** The one writer of the stored copy, so every path leaves it as the engine has it. */
-function persistStored(routeSettings: RouteSettings): void {
-  setSetting(ROUTE_SETTINGS_KEY, JSON.stringify(routeSettings)).catch((error) => {
+function persistStored(routeSettings: RouteSettings): Promise<boolean | void> {
+  return setSetting(ROUTE_SETTINGS_KEY, JSON.stringify(routeSettings)).catch((error) => {
     log.error('Failed to save settings:', error);
+    return false;
   });
 }
 
@@ -70,7 +73,7 @@ export async function adoptStoredDetectionSwitch(): Promise<void> {
   const stored = await getSetting(ROUTE_SETTINGS_KEY);
   if (!stored) return;
   const parsed = pickSettings(safeJsonParseWithSchema(stored, isRouteSettings, DEFAULT_SETTINGS));
-  settings.setSetting(DETECTION_ENABLED_KEY, parsed.enabled ? '1' : '0');
+  writeSettingNow(DETECTION_ENABLED_KEY, parsed.enabled ? '1' : '0');
 }
 
 interface RouteSettingsState {
@@ -109,11 +112,11 @@ export const useRouteSettings = create<RouteSettingsState>((set, get) => ({
         const held = engineSwitch();
         if (held === undefined) {
           // The delegate holds this write until the engine opens on a cold start.
-          settings.setSetting(DETECTION_ENABLED_KEY, get().settings.enabled ? '1' : '0');
+          writeSettingNow(DETECTION_ENABLED_KEY, get().settings.enabled ? '1' : '0');
         } else if (held !== get().settings.enabled) {
           const adopted = { ...get().settings, enabled: held };
           set({ settings: adopted });
-          persistStored(adopted);
+          void persistStored(adopted);
         }
       }
     } catch {
@@ -135,7 +138,7 @@ export const useRouteSettings = create<RouteSettingsState>((set, get) => ({
       const held = engineSwitch();
       if (held !== undefined && held !== routeSettings.enabled) {
         routeSettings.enabled = held;
-        persistStored(routeSettings);
+        void persistStored(routeSettings);
       }
       const changed = routeSettings.enabled !== get().settings.enabled;
       set({ settings: routeSettings, isLoaded: true });
@@ -151,33 +154,41 @@ export const useRouteSettings = create<RouteSettingsState>((set, get) => ({
   },
 
   setEnabled: async (enabled: boolean) => {
-    set((state) => {
-      const newSettings = { ...state.settings, enabled };
-      persistStored(newSettings);
-      return { settings: newSettings };
-    });
+    const before = get().settings;
+    const next = { ...before, enabled };
+    let engine: ReturnType<typeof import('@/shared/native/engine').getEngine> = null;
+    try {
+      engine = require('@/shared/native/engine').getEngine();
+    } catch {
+      // Engine might not be available yet
+    }
+    // The engine starts a conditioning detect at the end of every stored
+    // batch, so it is told first and nothing changes if it refuses. Written
+    // before the refresh below, so nothing can start a detect in between.
+    if (engine && !writeSettingNow(DETECTION_ENABLED_KEY, enabled ? '1' : '0')) return;
+
+    // With the engine holding the switch, a refused stored copy changes
+    // nothing the athlete sees: the engine's value wins on the next read.
+    const copy = showWhileStoring(
+      () => set({ settings: next }),
+      () => persistStored(next),
+      () => {
+        if (!engine) set({ settings: before });
+      }
+    );
 
     try {
-      const { getEngine } = require('@/shared/native/engine');
-      const engine = getEngine();
-      if (engine) {
-        // The engine starts a conditioning detect at the end of every stored
-        // batch and used to know nothing about this switch, so with it off it
-        // kept cutting the catalogue while the screens looked away.
-        // Written before the refresh below, so nothing can start a detect in
-        // the window between the two.
-        settings.setSetting(DETECTION_ENABLED_KEY, enabled ? '1' : '0');
-        // Notify UI to update sections/routes visibility
-        engine.triggerRefresh('sections');
-        engine.triggerRefresh('groups');
-        if (enabled) {
-          // Trigger activity refresh so sync picks up and runs detection
-          engine.triggerRefresh('activities');
-        }
+      // Notify UI to update sections/routes visibility
+      engine?.triggerRefresh('sections');
+      engine?.triggerRefresh('groups');
+      if (enabled) {
+        // Trigger activity refresh so sync picks up and runs detection
+        engine?.triggerRefresh('activities');
       }
     } catch {
       // Engine might not be available yet
     }
+    await copy;
   },
 }));
 

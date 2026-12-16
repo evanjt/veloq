@@ -39,12 +39,18 @@ fn a_platform_write_announces_wellness_once_and_only_when_it_changed() {
     let manager = FitnessManager::new();
 
     manager
-        .upsert_health_platform_wellness(night(55.0))
+        .upsert_health_platform_wellness(
+            crate::persistence::library_sources::FfiSourceKind::AppleHealth,
+            night(55.0),
+        )
         .unwrap();
     assert_eq!(wellness_notices(&recorder), 1);
 
     manager
-        .upsert_health_platform_wellness(night(55.0))
+        .upsert_health_platform_wellness(
+            crate::persistence::library_sources::FfiSourceKind::AppleHealth,
+            night(55.0),
+        )
         .unwrap();
     assert_eq!(
         wellness_notices(&recorder),
@@ -53,7 +59,10 @@ fn a_platform_write_announces_wellness_once_and_only_when_it_changed() {
     );
 
     manager
-        .upsert_health_platform_wellness(night(56.0))
+        .upsert_health_platform_wellness(
+            crate::persistence::library_sources::FfiSourceKind::AppleHealth,
+            night(56.0),
+        )
         .unwrap();
     assert_eq!(wellness_notices(&recorder), 2);
     set_observer(None);

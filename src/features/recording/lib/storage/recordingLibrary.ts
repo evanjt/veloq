@@ -157,6 +157,8 @@ export interface FinishStrengthParams {
   ownerId: string;
   /** The row waits on the device instead of joining the upload queue. */
   keepOnDevice: boolean;
+  /** Keep the finished session as a saved workout called `name` as well. */
+  saveAsWorkout: boolean;
 }
 
 /**
@@ -178,6 +180,7 @@ export function finishStrengthRecording(
     rpe: params.rpe,
     keepOnDevice: params.keepOnDevice || othersSignedIn,
     filesRoot: DOCUMENTS_ROOT,
+    saveAsWorkout: params.saveAsWorkout,
   });
   if (answer.kind === 'noSets') return null;
   log.log(`Finished strength session as recording ${answer.entry.id} (${params.name})`);

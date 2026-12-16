@@ -92,6 +92,7 @@ fn recorded(key: &str) -> StrengthSession {
         current_exercise: None,
         current_set: None,
         rest_started_at: None,
+        rest_target_secs: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
     }
@@ -257,10 +258,18 @@ fn landing_an_upload_on_the_ride_key_keeps_the_rows_and_a_later_import_adds_none
     assert_eq!(rows(&dir, "local-r1"), 3);
     assert!(engine.is_fit_processed("local-r1").unwrap());
     engine
-        .settle_exercise_sets("local-r1", &downloaded_copy())
+        .settle_exercise_sets(
+            "local-r1",
+            &downloaded_copy(),
+            veloqrs::persistence::Origin::INTERVALS,
+        )
         .unwrap();
     engine
-        .settle_exercise_sets("i700", &downloaded_copy())
+        .settle_exercise_sets(
+            "i700",
+            &downloaded_copy(),
+            veloqrs::persistence::Origin::INTERVALS,
+        )
         .unwrap();
     assert_eq!(rows(&dir, "local-r1"), 3);
     assert_eq!(rows(&dir, "i700"), 0);
@@ -293,7 +302,11 @@ fn landing_an_upload_the_sync_stored_first_moves_the_rows_to_the_intervals_id() 
     assert_eq!(rows(&dir, "i700"), 3);
     assert!(engine.is_fit_processed("i700").unwrap());
     engine
-        .settle_exercise_sets("i700", &downloaded_copy())
+        .settle_exercise_sets(
+            "i700",
+            &downloaded_copy(),
+            veloqrs::persistence::Origin::INTERVALS,
+        )
         .unwrap();
     assert_eq!(rows(&dir, "i700"), 3, "the same session is not read twice");
     assert!(
@@ -363,6 +376,7 @@ fn finish_input<'a>(
         rpe: None,
         keep_on_device: false,
         files_root,
+        save_as_workout: false,
     }
 }
 
@@ -529,6 +543,70 @@ fn finishing_a_live_session_kept_on_the_device_is_not_queued_for_upload() {
         engine.get_recording("r-1").unwrap().unwrap().upload_status,
         "localOnly"
     );
+}
+
+#[test]
+fn finishing_with_save_as_workout_keeps_a_saved_workout_with_its_lifts() {
+    use veloqrs::strength::recording::{FinishRecording, StrengthFinish};
+    let dir = TempDir::new().unwrap();
+    let engine = open(&dir);
+    live_with_one_done_set(&engine);
+
+    let StrengthFinish::Finished(_) = engine
+        .finish_strength_recording(&FinishRecording {
+            name: "Upper body",
+            save_as_workout: true,
+            ..finish_input(dir.path())
+        })
+        .unwrap()
+    else {
+        panic!("a session with a done set finishes");
+    };
+
+    let workouts = engine.list_strength_workouts().unwrap();
+    assert_eq!(workouts.len(), 1);
+    assert_eq!(workouts[0].name, "Upper body");
+    assert_eq!(workouts[0].exercise_count, 1);
+    assert_eq!(workouts[0].set_count, 3);
+    let saved = engine
+        .get_strength_session(&workouts[0].id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.kind, SessionKind::Saved);
+    assert!(
+        saved
+            .exercises
+            .iter()
+            .flat_map(|exercise| &exercise.sets)
+            .all(|set| !set.done),
+        "a saved workout holds planned sets, none done"
+    );
+    let finished = engine
+        .finished_strength_session_for("local-recording-r-1")
+        .unwrap()
+        .unwrap();
+    assert_eq!(finished.kind, SessionKind::Finished);
+}
+
+#[test]
+fn a_blank_name_saving_a_workout_is_refused_and_changes_nothing() {
+    use veloqrs::strength::recording::{FinishError, FinishRecording};
+    let dir = TempDir::new().unwrap();
+    let engine = open(&dir);
+    live_with_one_done_set(&engine);
+
+    let error = engine
+        .finish_strength_recording(&FinishRecording {
+            name: "   ",
+            save_as_workout: true,
+            ..finish_input(dir.path())
+        })
+        .unwrap_err();
+
+    assert_eq!(error, FinishError::EmptyName);
+    assert!(engine.live_strength_session().unwrap().is_some());
+    assert!(engine.get_recording("r-1").unwrap().is_none());
+    assert!(engine.list_strength_workouts().unwrap().is_empty());
 }
 
 #[test]

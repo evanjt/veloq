@@ -4,7 +4,7 @@
 //! uploaded is the only exact record of a ride. This pass asks
 //! `GET /activity/{id}/file` for each activity linked to intervals.icu that
 //! holds no original, and keeps what comes back through
-//! [`keep_original`](crate::persistence::originals::keep_original) under the
+//! [`keep_served`](crate::persistence::originals::keep_served) under the
 //! source `intervals`. An activity the server holds no file for answers 404 and
 //! is recorded in `original_absent`, so it is asked once.
 //!
@@ -12,6 +12,10 @@
 //! no absence mark. A connection failure or a refusal leaves the activity
 //! unmarked, so the next pass asks again. A 401 or a refusal ends the pass
 //! rather than spending the library on rejected requests.
+//!
+//! A corrected activity's climb is read from its file, so those are asked for
+//! first and settled as they land (see
+//! [`recorded_climbs`](crate::persistence::recorded_climbs)).
 //!
 //! A library past [`ORIGINAL_CONSENT_THRESHOLD`] activities owed starts only
 //! after the athlete's recorded yes to the large download
@@ -24,8 +28,9 @@ use crate::net::stream_backfill::STREAM_CONSENT_KEY;
 use crate::net::transport::NetError;
 use crate::persistence::attempts::now_ms;
 use crate::persistence::originals::{
-    OwedOriginal, format_of, keep_original, mark_original_absent, originals_owed,
+    OwedOriginal, format_of, keep_served, mark_original_absent, originals_owed,
 };
+use crate::persistence::recorded_climbs::{self, OwedClimb};
 use crate::persistence::{engine_install, with_persistent_engine_for};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -45,7 +50,8 @@ pub const ORIGINAL_CONSENT_THRESHOLD: usize =
     crate::net::stream_backfill::STREAM_CONSENT_THRESHOLD as usize;
 
 /// The source recorded on a kept file.
-pub const ORIGINAL_SOURCE: &str = "intervals";
+pub const ORIGINAL_SOURCE: crate::persistence::SourceKind =
+    crate::persistence::SourceKind::Intervals;
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static REENCODING: AtomicBool = AtomicBool::new(false);
@@ -145,12 +151,19 @@ pub(crate) fn apply_batch(
     for (id, fetched) in results {
         let stored = match fetched {
             Fetched::File(bytes) => {
-                keep_original(conn, id, ORIGINAL_SOURCE, format_of(bytes), bytes, now)
+                keep_served(conn, id, ORIGINAL_SOURCE, format_of(bytes), bytes, now)
                     .map(|()| applied.kept += 1)
             }
             Fetched::NoFile => mark_original_absent(conn, id, now).map(|()| applied.absent += 1),
             Fetched::Failed(_) => Ok(()),
         };
+        let stored = stored.and_then(|()| {
+            match fetched {
+                Fetched::Failed(_) => recorded_climbs::settle(conn, id, now),
+                _ => recorded_climbs::settle_answered(conn, id, now),
+            }
+            .map(drop)
+        });
         if let Err(e) = stored {
             match NetError::storage(format!("keeping the original of {id}"), &e) {
                 full @ NetError::StorageFull(_) => return Err(full),
@@ -205,8 +218,12 @@ async fn drain(
             }
         }
         let now = now_ms();
-        let applied =
-            with_persistent_engine_for(install, |engine| apply_batch(&engine.db, &results, now));
+        let applied = with_persistent_engine_for(install, |engine| {
+            let applied = apply_batch(&engine.db, &results, now);
+            let ids: Vec<String> = results.iter().map(|(id, _)| id.clone()).collect();
+            engine.reload_recorded_climbs(&ids);
+            applied
+        });
         match applied {
             None => return (total, Some(Stopped::Superseded)),
             Some(Err(_)) => return (total, Some(Stopped::StorageFull)),
@@ -230,23 +247,89 @@ pub(crate) fn should_autostart(owed: usize, consented: bool, running: bool) -> b
     owed > 0 && !running && (owed <= ORIGINAL_CONSENT_THRESHOLD || consented)
 }
 
-/// Start a pass in the background when the library owes originals, after the
-/// stream backfill has finished with the connection. Called after a sync
-/// settles and after a stream pass ends.
+/// The files to ask for: those a corrected activity's climb waits on, then,
+/// when `whole` is set, every other original the library owes.
+fn queue_of(climbs: &[OwedClimb], originals: Vec<OwedOriginal>, whole: bool) -> Vec<OwedOriginal> {
+    let mut queue: Vec<OwedOriginal> = climbs
+        .iter()
+        .filter(|climb| !climb.local)
+        .filter_map(|climb| {
+            Some(OwedOriginal {
+                activity_id: climb.activity_id.clone(),
+                upstream_id: climb.upstream_id.clone()?,
+            })
+        })
+        .collect();
+    if whole {
+        let asked: std::collections::HashSet<String> =
+            queue.iter().map(|owed| owed.activity_id.clone()).collect();
+        queue.extend(
+            originals
+                .into_iter()
+                .filter(|owed| !asked.contains(&owed.activity_id)),
+        );
+    }
+    queue
+}
+
+/// Settle the climbs the library can answer with no request.
+fn settle_local_climbs(install: u64) {
+    let Ok(Ok(climbs)) = crate::error::with_reader(recorded_climbs::owed) else {
+        return;
+    };
+    let local: Vec<String> = climbs
+        .into_iter()
+        .filter(|climb| climb.local)
+        .map(|climb| climb.activity_id)
+        .collect();
+    let mut any = false;
+    for batch in local.chunks(BATCH) {
+        let settled = with_persistent_engine_for(install, |engine| {
+            let now = now_ms();
+            let mut settled = Vec::new();
+            for id in batch {
+                match recorded_climbs::settle(&engine.db, id, now) {
+                    Ok(true) => settled.push(id.clone()),
+                    Ok(false) => {}
+                    Err(e) => log::warn!("[Originals] climb of {id} not settled: {e}"),
+                }
+            }
+            engine.reload_recorded_climbs(&settled);
+            !settled.is_empty()
+        });
+        match settled {
+            Some(settled) => any |= settled,
+            None => break,
+        }
+    }
+    if any {
+        crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
+    }
+}
+
+/// Start a pass in the background when the library owes originals or a
+/// corrected activity owes its recorded climb, after the stream backfill has
+/// finished with the connection. Called after a sync settles and after a stream
+/// pass ends. Past the consent threshold only the files the climbs wait on are
+/// asked for, while those are few enough.
 pub fn autostart_original_backfill() {
     autostart_reencode();
     if RUNNING.load(Ordering::SeqCst) || crate::net::connectivity::is_offline() {
         return;
     }
-    let Ok(Ok((owed, consented))) = crate::error::with_reader(|conn| {
-        let owed = originals_owed(conn)?.len();
+    let Ok(Ok((originals, climbs, consented))) = crate::error::with_reader(|conn| {
+        let originals = originals_owed(conn)?.len();
+        let climbs = recorded_climbs::owed(conn)?;
         let consented = crate::persistence::settings::setting_from(conn, STREAM_CONSENT_KEY)?
             .is_some_and(|v| v == "yes");
-        Ok::<_, rusqlite::Error>((owed, consented))
+        Ok::<_, rusqlite::Error>((originals, climbs, consented))
     }) else {
         return;
     };
-    if !should_autostart(owed, consented, false) {
+    let whole = should_autostart(originals, consented, false);
+    let waiting = queue_of(&climbs, Vec::new(), false).len();
+    let settleable = climbs.iter().any(|climb| climb.local);
+    if !whole && !should_autostart(waiting, consented, false) && !settleable {
         return;
     }
     let Some(Ok(session)) = crate::net::sync::current_session() else {
@@ -260,17 +343,33 @@ pub fn autostart_original_backfill() {
     }
     let install = engine_install();
     crate::threads::spawn_background("veloq-originals", move || {
-        run_pass(install, &session);
+        run_pass(install, &session, whole, consented);
         RUNNING.store(false, Ordering::SeqCst);
     });
 }
 
-fn run_pass(install: u64, session: &LiveSource) {
-    let Ok(Ok(queue)) = crate::error::with_reader(originals_owed) else {
+fn run_pass(install: u64, session: &LiveSource, whole: bool, consented: bool) {
+    settle_local_climbs(install);
+    let Ok(Ok((originals, climbs))) = crate::error::with_reader(|conn| {
+        Ok::<_, rusqlite::Error>((originals_owed(conn)?, recorded_climbs::owed(conn)?))
+    }) else {
         return;
     };
+    let waiting = queue_of(&climbs, Vec::new(), false).len();
+    let climbs = if should_autostart(waiting, consented, false) {
+        climbs
+    } else {
+        Vec::new()
+    };
+    let queue = queue_of(&climbs, originals, whole);
+    if queue.is_empty() {
+        return;
+    }
     log::info!("[Originals] pass starting over {} activities", queue.len());
     let (applied, stopped) = crate::runtime::block_on(drain(session, install, &queue));
+    if !climbs.is_empty() {
+        crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
+    }
     match stopped {
         Some(Stopped::Unauthorized) => {
             crate::runtime::block_on(crate::net::sync::park_auth_expired(session));

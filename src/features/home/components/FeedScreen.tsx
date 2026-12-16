@@ -315,11 +315,12 @@ function FeedScreenContent() {
   // so every other loading state is already false by then. A first sync that
   // stopped short is another: the engine's reason says why nothing arrived.
   const syncState = useSyncState();
-  const { failed, pausedUntilMs: retryAtMs } = useSyncHealth();
+  const { running, failed, pausedUntilMs: retryAtMs } = useSyncHealth();
   const engineState = useEngineReadState();
   const emptyState = feedEmptyState({
     storedCount: filteredActivities.length,
     syncState: syncState ?? undefined,
+    running,
     failed,
     retryAtMs,
     isError: searching ? search.isError : isError,

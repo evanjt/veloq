@@ -10,9 +10,20 @@ use crate::persistence::exercise_usage::last_time;
 use crate::persistence::strength_sessions::{
     HEART_RATE_RANGE, SessionExercise, SessionKind, StrengthSession, read_session,
 };
+use crate::strength::live_edit::Removal;
 pub use crate::strength::live_edit::{LiveEdit, LiveError, LiveOutcome, StartFrom};
 pub(crate) use crate::strength::live_edit::{prefilled_sets, prepared_from, settle_groups};
 use crate::strength::plan_line::{PlanLineReading, read_line};
+
+/// The last removal from the live session, held in memory only, so a restart
+/// drops it.
+#[derive(Debug, Default)]
+pub(crate) struct LiveUndo {
+    /// The edits made to the live session by this engine.
+    edits: u64,
+    /// The removal and the edit count it left, which it can be undone at.
+    last: Option<(u64, Removal)>,
+}
 
 impl From<rusqlite::Error> for LiveError {
     fn from(error: rusqlite::Error) -> Self {
@@ -84,6 +95,7 @@ impl PersistentEngine {
                         current_exercise: None,
                         current_set: None,
                         rest_started_at: None,
+                        rest_target_secs: None,
                         heart_rate: Vec::new(),
                         notes: Vec::new(),
                     },
@@ -106,6 +118,7 @@ impl PersistentEngine {
             };
             session.begin(now);
             self.save_strength_session(&session)?;
+            self.forget_live_removal();
             Ok(Ok(session))
         })?
     }
@@ -163,6 +176,7 @@ impl PersistentEngine {
             current_exercise: None,
             current_set: None,
             rest_started_at: None,
+            rest_target_secs: None,
             heart_rate: Vec::new(),
             notes,
         };
@@ -218,6 +232,7 @@ impl PersistentEngine {
             current_exercise: None,
             current_set: None,
             rest_started_at: None,
+            rest_target_secs: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
         };
@@ -227,28 +242,45 @@ impl PersistentEngine {
 
     /// Make one change to the live session and store the result, in one
     /// transaction: another edit sees it whole or not at all. A refused edit
-    /// stores nothing.
+    /// stores nothing. The last removal is kept until another edit is made, so
+    /// that [`LiveEdit::Undo`] can put it back once.
     pub fn edit_live_strength_session(
         &self,
         edit: &LiveEdit,
         now: i64,
     ) -> Result<LiveOutcome, LiveError> {
-        in_connection_write_txn(&self.db, |_| {
+        let mut undo = self.live_undo();
+        let mut removal = None;
+        let outcome = in_connection_write_txn(&self.db, |_| {
             let Some(mut session) = self.live_strength_session()? else {
                 return Ok(Err(LiveError::NoLiveSession));
             };
             let mut prefilled_days_ago = None;
-            let carried_to = match session.apply(edit, now) {
-                Ok(carried_to) => carried_to,
-                Err(refused) => return Ok(Err(refused)),
-            };
-            if let LiveEdit::AddExercise { category, name } = edit
-                && let Some(last) = last_time(&self.db, *category, *name, now)?
-            {
+            let mut carried_to = Vec::new();
+            if *edit == LiveEdit::Undo {
+                let edits = undo.edits;
+                let held = undo.last.take_if(|(at, _)| *at == edits);
+                let Some((_, held)) = held else {
+                    return Ok(Err(LiveError::NothingToUndo));
+                };
+                session.restore(held);
+            } else {
+                removal = session.removal_of(edit);
+                carried_to = match session.apply(edit, now) {
+                    Ok(carried_to) => carried_to,
+                    Err(refused) => return Ok(Err(refused)),
+                };
+            }
+            if let LiveEdit::AddExercise { category, name } = edit {
                 let added = session.exercises.len() - 1;
-                session.exercises[added].sets = prefilled_sets(&last, session.preparing());
+                if let Some(last) = last_time(&self.db, *category, *name, now)? {
+                    session.exercises[added].sets = prefilled_sets(&last, session.preparing());
+                    prefilled_days_ago = Some(last.days_ago);
+                } else {
+                    session.exercises[added].sets =
+                        vec![crate::persistence::strength_sessions::SessionSet::default()];
+                }
                 session.settle_position();
-                prefilled_days_ago = Some(last.days_ago);
             }
             self.save_strength_session(&session)?;
             Ok(Ok(LiveOutcome {
@@ -256,12 +288,28 @@ impl PersistentEngine {
                 prefilled_days_ago,
                 carried_to,
             }))
-        })?
+        })??;
+        undo.edits += 1;
+        if let Some(removal) = removal {
+            undo.last = Some((undo.edits, removal));
+        }
+        Ok(outcome)
+    }
+
+    fn live_undo(&self) -> std::sync::MutexGuard<'_, LiveUndo> {
+        // Both fields are replaced whole, so a poisoned lock holds no half state.
+        self.live_undo
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn forget_live_removal(&self) {
+        self.live_undo().last = None;
     }
 
     /// Keep one heart rate reading taken at `now` on the live session. A
     /// reading is dropped when no session is live, when the session has not
-    /// begun, and when it is no heart rate (a strap off the skin reports 0);
+    /// begun or is stopped, and when it is no heart rate (a strap off the skin reports 0);
     /// a second reading in the same second replaces the first. Nothing is
     /// filled in for a pause. Returns whether the reading was kept.
     pub fn record_live_heart_rate(&self, bpm: u32, now: i64) -> SqlResult<bool> {
@@ -272,7 +320,7 @@ impl PersistentEngine {
             let Some(session) = self.live_strength_session()? else {
                 return Ok(false);
             };
-            if session.started_at.is_none() {
+            if session.started_at.is_none() || session.ended_at.is_some() {
                 return Ok(false);
             }
             self.db.execute(
@@ -298,6 +346,7 @@ impl PersistentEngine {
                 self.db
                     .execute("DELETE FROM strength_sessions WHERE id = ?1", [&session.id])?;
             }
+            self.forget_live_removal();
             Ok(())
         })
     }
@@ -351,6 +400,7 @@ mod tests {
             current_exercise: None,
             current_set: None,
             rest_started_at: None,
+            rest_target_secs: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
         };
@@ -544,7 +594,10 @@ mod tests {
 
         let mut session = live(vec![exercise(BENCH, Vec::new())]);
         session.add_set(0, None).unwrap();
-        assert_eq!(session.exercises[0].sets, vec![SessionSet::default()]);
+        assert_eq!(
+            session.exercises[0].sets,
+            vec![crate::persistence::strength_sessions::SessionSet::default()]
+        );
     }
 
     #[test]
@@ -799,7 +852,10 @@ mod tests {
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_refused_tick_does_not_begin_a_session_being_prepared() {
-        let mut session = live(vec![exercise(BENCH, vec![SessionSet::default()])]);
+        let mut session = live(vec![exercise(
+            BENCH,
+            vec![crate::persistence::strength_sessions::SessionSet::default()],
+        )]);
         session.started_at = None;
         let before = session.clone();
         assert_eq!(
@@ -867,17 +923,19 @@ mod tests {
     }
 
     #[test]
-    fn an_unset_rest_reads_as_ninety_seconds_and_off_reads_as_no_timed_rest() {
+    fn an_unset_rest_and_an_off_rest_both_read_as_no_timed_rest() {
         let mut session = live(vec![
             exercise(BENCH, vec![set(8, 40.0)]),
             exercise(ROW, vec![set(10, 30.0)]),
             exercise((7, 4), vec![set(12, 10.0)]),
         ]);
-        assert_eq!(session.rest_secs_after(0), Some(90));
+        assert_eq!(session.rest_secs_after(0), None);
         session.set_exercise_rest(0, Some(0)).unwrap();
         assert_eq!(session.rest_secs_after(0), None);
+        session.set_exercise_rest(0, Some(120)).unwrap();
+        assert_eq!(session.rest_secs_after(0), Some(120));
         session.set_exercise_rest(0, None).unwrap();
-        assert_eq!(session.rest_secs_after(0), Some(90));
+        assert_eq!(session.rest_secs_after(0), None);
 
         session.set_exercise_rest(2, Some(45)).unwrap();
         session.group_exercises(2, 1).unwrap();
@@ -886,7 +944,90 @@ mod tests {
         session.set_group_rest(group, Some(0)).unwrap();
         assert_eq!(session.rest_secs_after(2), None);
         session.set_group_rest(group, None).unwrap();
-        assert_eq!(session.rest_secs_after(1), Some(90));
+        assert_eq!(session.rest_secs_after(1), None);
+    }
+
+    #[test]
+    fn a_tick_starts_the_rest_unless_no_set_is_left() {
+        let mut session = live(vec![exercise(BENCH, vec![set(8, 40.0), set(8, 40.0)])]);
+        session.set_exercise_rest(0, Some(90)).unwrap();
+
+        session.complete_set(0, 0, NOW).unwrap();
+        assert_eq!(session.rest_started_at, Some(NOW));
+
+        session.complete_set(0, 1, NOW + 95).unwrap();
+        assert_eq!(session.rest_started_at, None);
+        assert_eq!(
+            session.rests,
+            vec![SessionRest {
+                started_at: Some(NOW),
+                duration_secs: Some(95.0)
+            }]
+        );
+    }
+
+    #[test]
+    fn a_tick_in_a_workout_with_no_rest_planned_starts_none() {
+        let mut session = live(vec![exercise(BENCH, vec![set(8, 40.0), set(8, 40.0)])]);
+        session.complete_set(0, 0, NOW).unwrap();
+        assert_eq!(session.rest_started_at, None);
+
+        session.set_exercise_rest(0, Some(0)).unwrap();
+        session.complete_set(0, 1, NOW + 60).unwrap();
+        assert_eq!(session.rest_started_at, None);
+        assert!(session.rests.is_empty());
+    }
+
+    #[test]
+    fn in_a_group_the_rest_waits_for_the_end_of_the_round() {
+        let mut session = live(vec![
+            exercise(BENCH, vec![set(8, 40.0), set(8, 40.0)]),
+            exercise(ROW, vec![set(10, 30.0), set(10, 30.0)]),
+        ]);
+        session.group_exercises(1, 0).unwrap();
+        let group = session.exercises[0].group_no.unwrap();
+        session.set_group_rest(group, Some(60)).unwrap();
+
+        session.complete_set(0, 0, NOW).unwrap();
+        assert_eq!(session.rest_started_at, None);
+        assert_eq!(position(&session), Some((1, 0)));
+
+        session.complete_set(1, 0, NOW + 20).unwrap();
+        assert_eq!(session.rest_started_at, Some(NOW + 20));
+        assert_eq!(position(&session), Some((0, 1)));
+
+        session.complete_set(0, 1, NOW + 80).unwrap();
+        assert_eq!(session.rest_started_at, None);
+        assert_eq!(session.rests.len(), 1);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn reopening_the_set_just_ticked_takes_back_its_rest() {
+        let mut session = live(vec![exercise(BENCH, vec![set(8, 40.0), set(8, 40.0)])]);
+        session.set_exercise_rest(0, Some(90)).unwrap();
+        session.complete_set(0, 0, NOW).unwrap();
+        assert_eq!(session.rest_started_at, Some(NOW));
+
+        session.reopen_set(0, 0).unwrap();
+        assert_eq!(session.rest_started_at, None);
+        assert!(session.rests.is_empty());
+        assert_eq!(position(&session), Some((0, 0)));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn reopening_an_earlier_set_leaves_the_running_rest() {
+        let mut session = live(vec![exercise(
+            BENCH,
+            vec![set(8, 40.0), set(8, 40.0), set(8, 40.0)],
+        )]);
+        session.set_exercise_rest(0, Some(90)).unwrap();
+        session.complete_set(0, 0, NOW).unwrap();
+        session.complete_set(0, 1, NOW + 60).unwrap();
+
+        session.reopen_set(0, 0).unwrap();
+        assert_eq!(session.rest_started_at, Some(NOW + 60));
     }
 
     #[test]
@@ -905,21 +1046,20 @@ mod tests {
         assert_eq!(session.rest_secs_after(2), Some(150));
 
         session.complete_set(0, 0, NOW).unwrap();
-        session.start_rest(NOW + 5);
-        assert_eq!(session.rest_started_at, Some(NOW + 5));
+        assert_eq!(session.rest_started_at, Some(NOW));
         session.start_rest(NOW + 6);
-        assert_eq!(session.rest_started_at, Some(NOW + 5));
-        session.complete_set(0, 1, NOW + 95).unwrap();
-        assert_eq!(session.rest_started_at, None);
+        assert_eq!(session.rest_started_at, Some(NOW));
+        session.complete_set(0, 1, NOW + 90).unwrap();
+        assert_eq!(session.rest_started_at, Some(NOW + 90));
         assert_eq!(
             session.rests,
             vec![SessionRest {
-                started_at: Some(NOW + 5),
+                started_at: Some(NOW),
                 duration_secs: Some(90.0)
             }]
         );
         session.end_rest(NOW + 100);
-        assert_eq!(session.rests.len(), 1);
+        assert_eq!(session.rests.len(), 2);
     }
 
     fn engine() -> (TempDir, PersistentEngine) {
@@ -992,6 +1132,7 @@ mod tests {
                 rpe: None,
                 keep_on_device: true,
                 files_root: dir.path(),
+                save_as_workout: false,
             })
             .unwrap();
         assert!(matches!(finished, StrengthFinish::Finished(_)));
@@ -1051,6 +1192,21 @@ mod tests {
             ]
         );
         assert!(sets.iter().all(|s| !s.done));
+        assert_eq!(position(&outcome.session), Some((0, 0)));
+    }
+
+    #[test]
+    fn a_first_time_lift_is_added_with_one_blank_set() {
+        let (_dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        let outcome = add(&engine, BENCH, NOW);
+
+        assert_eq!(outcome.prefilled_days_ago, None);
+        let sets = &outcome.session.exercises[0].sets;
+        assert_eq!(sets.len(), 1);
+        assert_eq!(sets[0], SessionSet::default());
         assert_eq!(position(&outcome.session), Some((0, 0)));
     }
 
@@ -1117,8 +1273,8 @@ mod tests {
         let outcome = add(&engine, ROW, NOW);
 
         assert_eq!(outcome.prefilled_days_ago, None);
-        assert!(outcome.session.exercises[0].sets.is_empty());
-        assert_eq!(position(&outcome.session), None);
+        assert_eq!(outcome.session.exercises[0].sets.len(), 1);
+        assert_eq!(position(&outcome.session), Some((0, 0)));
     }
 
     #[test]
@@ -1164,6 +1320,54 @@ mod tests {
         assert_eq!(position(&after), Some((0, 0)));
         assert!(after.exercises[1].sets[0].done);
         assert_eq!(after.rest_started_at, Some(NOW + 30));
+    }
+
+    #[test]
+    fn an_adjusted_rest_survives_a_reopen() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("routes.db");
+        let engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        add(&engine, BENCH, NOW);
+        for edit in [
+            LiveEdit::ExerciseRest {
+                exercise: 0,
+                secs: Some(90),
+            },
+            LiveEdit::AddSet {
+                exercise: 0,
+                after: None,
+            },
+            LiveEdit::AddSet {
+                exercise: 0,
+                after: None,
+            },
+            LiveEdit::SetReps {
+                exercise: 0,
+                set: 0,
+                value: Some(8),
+            },
+            LiveEdit::CompleteSet {
+                exercise: 0,
+                set: 0,
+            },
+            LiveEdit::AdjustRest { direction: 1 },
+        ] {
+            engine.edit_live_strength_session(&edit, NOW + 30).unwrap();
+        }
+        drop(engine);
+
+        let reopened = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+        let after = reopened.live_strength_session().unwrap().unwrap();
+        assert_eq!(after.rest_target_secs, Some(105));
+        assert_eq!(
+            after
+                .focus_state(WeightUnit::Kilogram, &Default::default())
+                .rest_ends_at,
+            Some(NOW + 135)
+        );
     }
 
     #[test]
@@ -1227,7 +1431,7 @@ mod tests {
             .start_live_strength_session(&StartFrom::Blank, NOW)
             .unwrap();
         add(&engine, BENCH, NOW);
-        for _ in 0..3 {
+        for _ in 0..2 {
             engine
                 .edit_live_strength_session(
                     &LiveEdit::AddSet {
@@ -1556,6 +1760,135 @@ mod tests {
     }
 
     #[test]
+    fn finishing_with_a_rest_running_writes_no_final_rest() {
+        let (dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        complete_one_set(&engine, NOW + 500);
+        engine
+            .edit_live_strength_session(&LiveEdit::StartRest, NOW + 510)
+            .unwrap();
+
+        let finished = finish(&dir, &engine, "r-rest", NOW + 1_800);
+
+        assert!(finished.rests.is_empty());
+        assert_eq!(finished.rest_started_at, None);
+        assert_eq!(
+            finished.fit_session(WeightUnit::Kilogram).elapsed_secs(),
+            500
+        );
+    }
+
+    fn stop(engine: &PersistentEngine, at_last_set: bool, now: i64) {
+        engine
+            .edit_live_strength_session(&LiveEdit::Stop { at_last_set }, now)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_stopped_workout_ends_at_the_stop_and_keeps_no_later_reading() {
+        let (dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        complete_one_set(&engine, NOW + 500);
+        assert!(engine.record_live_heart_rate(120, NOW + 550).unwrap());
+        stop(&engine, false, NOW + 600);
+        assert!(!engine.record_live_heart_rate(130, NOW + 700).unwrap());
+        assert_eq!(
+            engine.edit_live_strength_session(
+                &LiveEdit::CompleteSet {
+                    exercise: 0,
+                    set: 1,
+                },
+                NOW + 700,
+            ),
+            Err(LiveError::Stopped)
+        );
+
+        let finished = finish(&dir, &engine, "r-stop", NOW + 1_800);
+
+        assert_eq!(finished.ended_at, Some(NOW + 600));
+        assert_eq!(beats(&finished), vec![(NOW + 550, 120)]);
+        assert!(finished.fit_session(WeightUnit::Kilogram).elapsed_secs() <= 600);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn resume_clears_the_stop() {
+        let (_dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        complete_one_set(&engine, NOW + 500);
+        stop(&engine, false, NOW + 600);
+        engine
+            .edit_live_strength_session(&LiveEdit::Resume, NOW + 650)
+            .unwrap();
+
+        let session = engine.live_strength_session().unwrap().unwrap();
+        assert_eq!(session.ended_at, None);
+        assert!(engine.record_live_heart_rate(130, NOW + 700).unwrap());
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn stop_at_the_last_set_ends_at_its_tick() {
+        let (dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        complete_one_set(&engine, NOW + 500);
+        engine.record_live_heart_rate(100, NOW + 400).unwrap();
+        engine.record_live_heart_rate(180, NOW + 40_000).unwrap();
+        engine
+            .edit_live_strength_session(&LiveEdit::StartRest, NOW + 510)
+            .unwrap();
+        engine
+            .edit_live_strength_session(&LiveEdit::EndRest, NOW + 600)
+            .unwrap();
+        stop(&engine, true, NOW + 50_000);
+
+        let stopped = engine.live_strength_session().unwrap().unwrap();
+        assert_eq!(stopped.ended_at, Some(NOW + 500));
+        assert_eq!(stopped.average_heart_rate(), Some(100));
+        assert_eq!(stopped.max_heart_rate(), Some(100));
+
+        let finished = finish(&dir, &engine, "r-forgotten", NOW + 50_100);
+        assert_eq!(finished.ended_at, Some(NOW + 500));
+        assert!(finished.rests.is_empty());
+        assert_eq!(
+            finished.fit_session(WeightUnit::Kilogram).elapsed_secs(),
+            500
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn stop_at_the_last_set_with_none_done_ends_now() {
+        let (_dir, engine) = engine();
+        begun(&engine);
+        stop(&engine, true, NOW + 90);
+
+        let session = engine.live_strength_session().unwrap().unwrap();
+        assert_eq!(session.ended_at, Some(NOW + 90));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn stale_after_follows_the_last_tick() {
+        let mut session = three_sets([8, 8, 8]);
+        assert_eq!(session.stale_after(), Some(NOW + 10_800));
+        session.complete_set(0, 0, NOW + 500).unwrap();
+        assert_eq!(session.stale_after(), Some(NOW + 500 + 10_800));
+        session.start_rest(NOW + 700);
+        assert_eq!(session.stale_after(), Some(NOW + 700 + 10_800));
+        session.started_at = None;
+        assert_eq!(session.stale_after(), None);
+    }
+
+    #[test]
     fn a_session_with_no_readings_has_no_heart_rate() {
         let (_dir, engine) = engine();
         begun(&engine);
@@ -1838,5 +2171,148 @@ mod tests {
             .start_live_strength_session(&StartFrom::Session(finished.id.clone()), NOW + 120)
             .unwrap();
         assert!(copy.notes.is_empty());
+    }
+
+    /// Three lifts, the first two a superset with its own rest, a set of the
+    /// first done and the position on the second.
+    fn three_lifts(engine: &PersistentEngine) -> StrengthSession {
+        begun(engine);
+        for (category, name) in [BENCH, ROW, BENCH] {
+            edit(
+                engine,
+                LiveEdit::AddExercise {
+                    category,
+                    name: Some(name),
+                },
+            );
+        }
+        edit(
+            engine,
+            LiveEdit::Group {
+                exercise: 1,
+                onto: 0,
+            },
+        );
+        edit(
+            engine,
+            LiveEdit::GroupRest {
+                group_no: 1,
+                secs: Some(75),
+            },
+        );
+        for exercise in 0..3 {
+            edit(
+                engine,
+                LiveEdit::SetReps {
+                    exercise,
+                    set: 0,
+                    value: Some(8 + exercise),
+                },
+            );
+            edit(
+                engine,
+                LiveEdit::AddSet {
+                    exercise,
+                    after: None,
+                },
+            );
+        }
+        edit(
+            engine,
+            LiveEdit::CompleteSet {
+                exercise: 0,
+                set: 0,
+            },
+        );
+        engine.live_strength_session().unwrap().unwrap()
+    }
+
+    fn edit(engine: &PersistentEngine, change: LiveEdit) -> StrengthSession {
+        engine
+            .edit_live_strength_session(&change, NOW + 10)
+            .unwrap()
+            .session
+    }
+
+    fn undo(engine: &PersistentEngine) -> Result<LiveOutcome, LiveError> {
+        engine.edit_live_strength_session(&LiveEdit::Undo, NOW + 20)
+    }
+
+    #[test]
+    fn undo_restores_a_removed_lift_with_its_sets_group_and_position() {
+        let (_dir, engine) = engine();
+        let before = three_lifts(&engine);
+        assert_eq!(before.exercises[0].group_no, Some(1));
+
+        let removed = edit(&engine, LiveEdit::RemoveExercise { exercise: 1 });
+        assert_eq!(removed.exercises.len(), 2);
+        assert_eq!(removed.exercises[0].group_no, None);
+        assert!(removed.groups.is_empty());
+
+        assert_eq!(undo(&engine).unwrap().session, before);
+        assert_eq!(engine.live_strength_session().unwrap().unwrap(), before);
+        assert_eq!(undo(&engine), Err(LiveError::NothingToUndo), "only once");
+    }
+
+    #[test]
+    fn undo_restores_a_removed_set_and_position() {
+        let (_dir, engine) = engine();
+        let before = three_lifts(&engine);
+        let at = before.current_exercise.zip(before.current_set).unwrap();
+
+        edit(
+            &engine,
+            LiveEdit::RemoveSet {
+                exercise: at.0,
+                set: at.1,
+            },
+        );
+
+        assert_eq!(undo(&engine).unwrap().session, before);
+    }
+
+    #[test]
+    fn undo_after_another_edit_is_refused_and_changes_nothing() {
+        let (_dir, engine) = engine();
+        three_lifts(&engine);
+        edit(&engine, LiveEdit::RemoveExercise { exercise: 2 });
+        let after = edit(&engine, LiveEdit::StartRest);
+
+        assert_eq!(undo(&engine), Err(LiveError::NothingToUndo));
+        assert_eq!(engine.live_strength_session().unwrap().unwrap(), after);
+    }
+
+    #[test]
+    fn undo_still_works_after_a_heart_rate_reading() {
+        let (_dir, engine) = engine();
+        let before = three_lifts(&engine);
+        edit(&engine, LiveEdit::RemoveExercise { exercise: 0 });
+        assert!(engine.record_live_heart_rate(120, NOW + 15).unwrap());
+        assert!(engine.live_strength_session().unwrap().is_some());
+
+        let restored = undo(&engine).unwrap().session;
+
+        assert_eq!(restored.exercises, before.exercises);
+        assert_eq!(restored.groups, before.groups);
+        assert_eq!(beats(&restored), vec![(NOW + 15, 120)]);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_refused_edit_leaves_the_undo_and_a_new_session_drops_it() {
+        let (_dir, engine) = engine();
+        let before = three_lifts(&engine);
+        edit(&engine, LiveEdit::RemoveExercise { exercise: 2 });
+        assert!(
+            engine
+                .edit_live_strength_session(&LiveEdit::RemoveExercise { exercise: 9 }, NOW + 11)
+                .is_err()
+        );
+        assert_eq!(undo(&engine).unwrap().session, before);
+
+        edit(&engine, LiveEdit::RemoveExercise { exercise: 2 });
+        engine.discard_live_strength_session().unwrap();
+        begun(&engine);
+        assert_eq!(undo(&engine), Err(LiveError::NothingToUndo));
     }
 }

@@ -178,7 +178,7 @@ pub fn cache_screen_data(
 pub fn library_status(
     conn: &rusqlite::Connection,
 ) -> Result<crate::FfiLibraryStatus, crate::error::VeloqError> {
-    use crate::persistence::origin::library_source_of;
+    use crate::persistence::ride_sources::{holders_by_ride, label_of};
     use chrono::Datelike;
     use std::collections::BTreeMap;
     let database = |error: rusqlite::Error| crate::error::VeloqError::database(error.to_string());
@@ -195,6 +195,7 @@ pub fn library_status(
              FROM activity_metrics m",
         )
         .map_err(database)?;
+    let holders = holders_by_ride(conn).map_err(database)?;
     let mut rows = stmt.query([]).map_err(database)?;
     let blank = |year, source| crate::FfiLibraryRow {
         year,
@@ -223,7 +224,7 @@ pub fn library_status(
         let year = chrono::DateTime::from_timestamp(start, 0)
             .map(|at| at.year().max(0) as u32)
             .unwrap_or(0);
-        let source = library_source_of(conn, &key);
+        let source = label_of(holders.get(&key).map_or(&[][..], Vec::as_slice));
         let rank = source as u8;
         let add = |target: &mut crate::FfiLibraryRow| {
             if target.activities == 0 {
@@ -253,7 +254,8 @@ pub fn library_status(
     }
     let mut sources = crate::persistence::library_sources::list(conn).map_err(database)?;
     crate::objects::settings::fill_runs(&mut sources);
-    let state = crate::persistence::library_sources::library_state(&sources);
+    let state =
+        crate::persistence::library_sources::library_state_in(conn, &sources).map_err(database)?;
     Ok(crate::FfiLibraryStatus {
         sources,
         state,

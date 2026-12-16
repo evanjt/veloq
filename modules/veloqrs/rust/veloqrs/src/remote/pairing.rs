@@ -13,6 +13,9 @@
 //! neither, so it is a browser asking what a linked browser had before scopes.
 //! A second-version one is refused by a phone that predates scopes, which
 //! reads only the first version, so no older phone grants a scope unasked.
+//! A typed code carries no scope. The client that holds it states the rights
+//! it asks with its proof, and one that states none asks `read`.
+//!
 //! An invitation of any version may also name the relay and STUN server the
 //! client uses, so a client that runs its own relay is met there. A phone that
 //! predates the fields ignores them and waits at the default relay.
@@ -33,7 +36,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
 
 use crate::remote::direct::DirectLink;
-use crate::remote::scope::{Scope, Scopes};
+use crate::remote::scope::Scopes;
 use str0m::config::DtlsCert;
 use veloq_link::endpoints::Endpoints;
 pub use veloq_link::pairing::{
@@ -97,18 +100,17 @@ struct Scanned {
 const KINDS: [&str; 2] = ["browser", "computer"];
 
 /// The kind and scope a scanned invitation asks. A first-version invitation
-/// is a browser asking every right a linked browser had before scopes, and
-/// names neither field. A second-version one asks `read` unless it names more,
-/// and may not ask `delete`, which stays with the phone.
+/// is a browser asking `read`, `edit` and `import`, and names neither field;
+/// it cannot ask `delete`. A second- or third-version one asks `read` unless
+/// it names more, and may ask `delete`; the athlete grants it separately.
 fn asked(scanned: &Scanned) -> Result<(String, Scopes), PairingRefusal> {
     match scanned.v {
         1 if scanned.kind.is_none() && scanned.scope.is_none() => {
-            Ok(("browser".into(), Scopes::LEGACY))
+            Ok(("browser".into(), Scopes::WITHOUT_DELETE))
         }
         2 | 3 => {
             let kind = scanned.kind.as_deref().unwrap_or("browser");
             let scope = Scopes::parse(scanned.scope.iter().flatten().map(String::as_str))
-                .filter(|scope| !scope.allows(Scope::Delete))
                 .ok_or(PairingRefusal::Malformed)?;
             KINDS
                 .contains(&kind)
@@ -167,8 +169,8 @@ impl Invitation {
 
 impl Invitation {
     /// Read a code the athlete typed from what a script printed. The code
-    /// names the room and the secret, and the script asks for `read` alone:
-    /// anything more is a separate grant.
+    /// names the room and the secret. It asks `read` until the script states
+    /// its rights with its proof.
     fn from_code(typed: &str, now: i64) -> Result<Self, PairingRefusal> {
         let code = veloq_link::pairing::normalised_code(typed).ok_or(PairingRefusal::Malformed)?;
         Ok(Self {
@@ -280,6 +282,10 @@ struct Prove {
     /// lost and it kept the old fingerprint.
     #[serde(default)]
     previous: Option<String>,
+    /// The rights a client paired by typed code asks. A scanned invitation
+    /// has already named them, so this is not read for one.
+    #[serde(default)]
+    scope: Option<Vec<String>>,
 }
 
 fn browser_name(name: &str) -> String {
@@ -334,7 +340,8 @@ impl Pairing {
                     return Err("already proved".into());
                 }
                 let ask: Prove = serde_json::from_value(params).map_err(|_| "bad params")?;
-                if self.invitation.browser.is_empty() {
+                let typed = self.invitation.browser.is_empty();
+                if typed {
                     let Some(bound) = spelled(presented) else {
                         self.stage = Stage::Refused(PairingRefusal::Malformed);
                         return Err("refused: Malformed".into());
@@ -344,7 +351,16 @@ impl Pairing {
                 let given = URL_SAFE_NO_PAD
                     .decode(ask.proof.as_bytes())
                     .map_err(|_| "bad params")?;
-                match verify(&self.invitation, presented, phone, &given, now, spent) {
+                let verified = verify(&self.invitation, presented, phone, &given, now, spent)
+                    .and_then(|()| match &ask.scope {
+                        Some(words) if typed => {
+                            self.invitation.scope = Scopes::parse(words.iter().map(String::as_str))
+                                .ok_or(PairingRefusal::Malformed)?;
+                            Ok(())
+                        }
+                        _ => Ok(()),
+                    });
+                match verified {
                     Ok(()) => {
                         self.stage = Stage::AwaitingConfirm {
                             name: browser_name(&ask.name),

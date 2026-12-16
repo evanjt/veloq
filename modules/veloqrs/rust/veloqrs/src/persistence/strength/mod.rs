@@ -5,7 +5,10 @@ use crate::fit::{FitExerciseSet, FitPoolSwim};
 use rusqlite::{Result as SqlResult, params};
 
 use super::PersistentEngine;
+use super::ride_parts::Part;
+use super::source_kind::Origin;
 
+pub mod equipment;
 pub mod live;
 pub(crate) mod saved;
 pub mod sessions;
@@ -117,12 +120,24 @@ pub(super) fn write_fit_outcome(
 }
 
 impl PersistentEngine {
-    /// Store parsed exercise sets for an activity.
+    /// [`Self::store_exercise_sets_from`] for sets read from the file
+    /// intervals.icu holds.
+    pub fn store_exercise_sets(&self, activity_id: &str, sets: &[FitExerciseSet]) -> SqlResult<()> {
+        self.store_exercise_sets_from(activity_id, sets, Origin::INTERVALS)
+    }
+
+    /// Store parsed exercise sets for an activity, read from a file `origin`
+    /// gave.
     ///
     /// An activity a recorded session claims keeps the sets that session wrote:
     /// its FIT file is the one the phone made, so reading the copy
     /// intervals.icu serves back would store the same session twice.
-    pub fn store_exercise_sets(&self, activity_id: &str, sets: &[FitExerciseSet]) -> SqlResult<()> {
+    pub(crate) fn store_exercise_sets_from(
+        &self,
+        activity_id: &str,
+        sets: &[FitExerciseSet],
+        origin: Origin,
+    ) -> SqlResult<()> {
         if sets.is_empty() || super::strength_sessions::claims(&self.db, activity_id)? {
             return Ok(());
         }
@@ -131,7 +146,7 @@ impl PersistentEngine {
         // apiece under the engine lock, so a thirty-set session held every
         // screen read out thirty times.
         crate::persistence::begin_write_txn(&self.db)?;
-        match self.write_exercise_sets(activity_id, sets) {
+        match self.write_exercise_sets(activity_id, sets, origin) {
             Ok(()) => super::commit_write_txn(&self.db)?,
             Err(e) => {
                 crate::persistence::rollback_write_txn(&self.db);
@@ -145,6 +160,7 @@ impl PersistentEngine {
         &self,
         activity_id: &str,
         sets: &[FitExerciseSet],
+        origin: Origin,
     ) -> SqlResult<()> {
         let before = super::exercise_usage::detach(&self.db, activity_id)?;
         let mut stmt = self.db.prepare(
@@ -168,45 +184,55 @@ impl PersistentEngine {
             ])?;
         }
 
+        if !sets.is_empty() {
+            super::ride_parts::stamp_now(&self.db, activity_id, Part::Strength, origin)?;
+        }
         super::exercise_corrections::apply(&self.db, activity_id, sets)?;
         super::exercise_usage::attach(&self.db, activity_id, &before)
     }
 
-    /// Store the sets a FIT file gave an activity and settle its verdict:
-    /// parsed when it carried any, empty when it carried none.
+    /// Store the sets a FIT file of `origin`'s gave an activity and settle its
+    /// verdict: parsed when it carried any, empty when it carried none.
     pub fn settle_exercise_sets(
         &self,
         activity_id: &str,
         sets: &[FitExerciseSet],
+        origin: Origin,
     ) -> SqlResult<()> {
         let outcome = if sets.is_empty() {
             FitOutcome::Empty
         } else {
             FitOutcome::Parsed
         };
-        self.store_exercise_sets(activity_id, sets)?;
+        self.store_exercise_sets_from(activity_id, sets, origin)?;
         self.mark_fit_outcome(activity_id, outcome)
     }
 
-    /// Store what a decoded FIT file gave an activity and settle its verdict:
+    /// Store what a decoded FIT file of `origin`'s gave an activity and settle its verdict:
     /// `None` is a file the decoder refused.
     pub(crate) fn settle_parsed_fit(
         &self,
         activity_id: &str,
         parsed: Option<&ParsedFit>,
+        origin: Origin,
     ) -> SqlResult<()> {
         match parsed {
-            Some(ParsedFit::Sets(sets)) => self.settle_exercise_sets(activity_id, sets),
+            Some(ParsedFit::Sets(sets)) => self.settle_exercise_sets(activity_id, sets, origin),
             Some(ParsedFit::PoolSwim(swim)) => self.settle_pool_swim(activity_id, swim),
             None => self.mark_fit_outcome(activity_id, FitOutcome::Undecodable),
         }
     }
 
-    /// Read a FIT file in hand for what the activity's stored sport reads, and
+    /// Read a FIT file of `origin`'s in hand for what the activity's stored sport reads, and
     /// settle it. A file the decoder refuses is settled as undecodable.
-    pub(crate) fn settle_fit_bytes(&self, activity_id: &str, data: &[u8]) -> SqlResult<()> {
+    pub(crate) fn settle_fit_bytes(
+        &self,
+        activity_id: &str,
+        data: &[u8],
+        origin: Origin,
+    ) -> SqlResult<()> {
         let parsed = ParsedFit::read(self.fit_intake(activity_id)?, data).ok();
-        self.settle_parsed_fit(activity_id, parsed.as_ref())
+        self.settle_parsed_fit(activity_id, parsed.as_ref(), origin)
     }
 
     /// Store the lengths and pool length a FIT file gave a pool swim and settle
@@ -1446,6 +1472,13 @@ pub(super) fn delete_exercise_sets(
     conn: &rusqlite::Connection,
     activity_id: &str,
 ) -> SqlResult<()> {
+    delete_set_rows(conn, activity_id)?;
+    super::ride_parts::clear(conn, activity_id, Part::Strength)
+}
+
+/// [`delete_exercise_sets`] for a caller that writes the sets again in the same
+/// transaction, so what gave them is stamped or cleared by that write.
+fn delete_set_rows(conn: &rusqlite::Connection, activity_id: &str) -> SqlResult<()> {
     let before = super::exercise_usage::detach(conn, activity_id)?;
     conn.execute(
         "DELETE FROM exercise_sets WHERE activity_id = ?1",

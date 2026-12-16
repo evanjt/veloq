@@ -113,17 +113,25 @@ pub fn pair_asking(
             connection
         }
     };
-    prove(connection, identity, invitation.secret, settings, wait)
+    prove(
+        connection,
+        identity,
+        invitation.secret,
+        None,
+        settings,
+        wait,
+    )
 }
 
 /// Link this computer by a typed code: `show` is handed the code, spelled in
 /// groups of four, for the athlete to type in Veloq, Linked devices. A code
 /// always pairs through the relay, since the phone cannot know this client's
-/// certificate before it proves; the phone grants a code pairing its default
-/// rights.
+/// certificate before it proves. `scope` is the rights asked, stated with the
+/// proof, and the athlete may grant less.
 pub fn pair_by_code(
     relay: &mut dyn Relay,
     settings: &Settings,
+    scope: &[&str],
     show: impl FnOnce(&str),
 ) -> Result<(Saved, Connection, Hello), Error> {
     if settings.direct_only {
@@ -141,7 +149,14 @@ pub fn pair_by_code(
     let answer = relay.exchange(&code_room(&code), &offer, wait)?;
     connection.accept_answer(&answer, None)?;
     connection.open(CHANNEL_WAIT)?;
-    prove(connection, identity, code_secret(&code), settings, wait)
+    prove(
+        connection,
+        identity,
+        code_secret(&code),
+        Some(scope),
+        settings,
+        wait,
+    )
 }
 
 /// Try the phone's direct listener at `address` until it admits this client
@@ -172,6 +187,7 @@ fn prove(
     mut connection: Connection,
     identity: Identity,
     secret: [u8; 32],
+    scope: Option<&[&str]>,
     settings: &Settings,
     wait: Duration,
 ) -> Result<(Saved, Connection, Hello), Error> {
@@ -180,7 +196,10 @@ fn prove(
         .ok_or_else(|| Error::Answer("no fingerprint".into()))?
         .to_owned();
     let mine = proof(&secret, Role::Browser, &identity.fingerprint(), &phone);
-    let prove = json!({ "proof": encode_proof(&mine), "name": settings.name });
+    let mut prove = json!({ "proof": encode_proof(&mine), "name": settings.name });
+    if let Some(scope) = scope {
+        prove["scope"] = json!(scope);
+    }
     let reply = connection.ask_pairing("pair.prove", &prove, settings.wait)?;
     let theirs = proof(&secret, Role::Phone, &identity.fingerprint(), &phone);
     let given = reply["phoneProof"].as_str().and_then(decode_unpadded);

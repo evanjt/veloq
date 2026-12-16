@@ -56,6 +56,7 @@ function buffers(overrides: Partial<ActivityStreamBuffers>): ActivityStreamBuffe
     temp: NONE,
     wbal: NONE,
     gap: NONE,
+    noElevation: false,
     ...overrides,
   };
 }

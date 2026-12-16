@@ -18,6 +18,7 @@ import {
   subscribeBackupPausedForKey,
   getRidePackProgress,
 } from '@/features/settings/lib/autobackup';
+import { askHealthBackupNotice } from '@/features/settings/lib/autobackup/healthNotice';
 import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
 import {
   carriersOwedObjects,
@@ -31,9 +32,9 @@ import {
 } from '@/features/settings/lib/autobackup/backends/errors';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Network from 'expo-network';
-import type { FfiSeal } from 'veloqrs';
+import { FfiSourceKind, type FfiSeal } from 'veloqrs';
 import { SEAL_WITHHELD, setBackupSealSource } from '@/features/settings/lib/backup/backupSeal';
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { icloudBackend } from '@/features/settings/lib/autobackup/backends/icloudBackend';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -156,6 +157,8 @@ jest.mock('@/shared/native/engine', () =>
         markPackCarried: (name: string, took: string[], missed: string[]) =>
           mockMarkPackCarried(name, took, missed),
         packsOwedRepair: () => mockPacksOwedRepair(),
+        healthBackupNoticeOwed: () => mockNoticeOwed(),
+        acceptHealthBackupNotice: (kind: unknown) => mockAcceptNotice(kind),
         repairFromPack: (path: string, seal: unknown) => mockRepairFromPack(path, seal),
       }),
     }),
@@ -2207,6 +2210,9 @@ describe('autoBackupRecordArchive', () => {
   });
 });
 
+const mockNoticeOwed = jest.fn((): number[] => []);
+const mockAcceptNotice = jest.fn((_kind: unknown) => {});
+
 describe('autoBackupRidePacks', () => {
   beforeAll(() => {
     useVariant('@/features/settings/lib/autobackup/backends/carriers', 0);
@@ -2265,6 +2271,7 @@ describe('autoBackupRidePacks', () => {
       }
     );
     mockActivityChosen.value = true;
+    mockNoticeOwed.mockReturnValue([]);
   });
 
   afterEach(() => {
@@ -2474,6 +2481,32 @@ describe('autoBackupRidePacks', () => {
 
       expect(alphaPut).not.toHaveBeenCalled();
       expect(carriersOwedObjects()).toEqual([]);
+    });
+
+    it('sends the objects held for a health notice once the notice is accepted', async () => {
+      mockNoticeOwed.mockReturnValue([FfiSourceKind.HealthConnect]);
+      mockAcceptNotice.mockImplementation(() => mockNoticeOwed.mockReturnValue([]));
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+      await performBackup(true);
+      expect(alphaPut).not.toHaveBeenCalled();
+
+      const asked = askHealthBackupNotice(((key: string) => key) as never);
+      for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve));
+      const buttons = alert.mock.calls.at(-1)?.[2] ?? [];
+      buttons.find((b) => b.text === 'sources.healthBackupAccept')?.onPress?.();
+      await expect(asked).resolves.toBe(true);
+      for (let i = 0; i < 16; i++) await new Promise((resolve) => setImmediate(resolve));
+
+      expect(mockAcceptNotice).toHaveBeenCalledWith(FfiSourceKind.HealthConnect);
+      for (const put of [alphaPut, betaPut]) {
+        expect(put.mock.calls.map((c) => c[0])).toEqual([
+          '2025-01.pack',
+          '2025-02.pack',
+          'manifest.bin',
+        ]);
+      }
+      alert.mockRestore();
     });
 
     it('reports months done of months total while it goes, and clears at the end', async () => {

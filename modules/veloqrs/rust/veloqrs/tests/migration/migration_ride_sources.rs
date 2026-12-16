@@ -119,6 +119,7 @@ fn an_upgraded_phone_ride_is_held_by_its_phone_source() {
 #[test]
 fn an_upgraded_library_keeps_every_holder_under_its_source_account() {
     use rusqlite_migration::{M, Migrations};
+    use veloqrs::persistence::SourceKind;
 
     let _serial_state = super::serial_state();
     let release = RELEASES
@@ -231,6 +232,10 @@ fn an_upgraded_library_keeps_every_holder_under_its_source_account() {
                 "garmin" => "55",
                 _ => "",
             };
+            let kind = SourceKind::parse_any(&kind)
+                .expect("a known word")
+                .as_str()
+                .to_string();
             (
                 activity_id,
                 kind,

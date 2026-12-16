@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getSetting, setSetting } from '@/shared/storage';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 import { queryClient } from '@/shared/query/QueryProvider';
-import { formDisplayChanged } from '@/features/wellness';
+import { formDisplayChanged } from '@/features/wellness/light';
 import { scheduleWidgetSnapshot } from '@/features/home/light';
 
 /** The engine setting that decides how form reads; the engine resolves `auto` against the profile. */
@@ -31,13 +32,20 @@ export function useFormDisplay(): [FormDisplay, (value: FormDisplay) => Promise<
     };
   }, []);
 
-  const choose = useCallback(async (next: FormDisplay) => {
-    setValue(next);
-    await setSetting(FORM_DISPLAY_KEY, next);
-    formDisplayChanged();
-    await queryClient.invalidateQueries();
-    scheduleWidgetSnapshot();
-  }, []);
+  const choose = useCallback(
+    async (next: FormDisplay) => {
+      const stored = await showWhileStoring(
+        () => setValue(next),
+        () => setSetting(FORM_DISPLAY_KEY, next),
+        () => setValue(value)
+      );
+      if (!stored) return;
+      formDisplayChanged();
+      await queryClient.invalidateQueries();
+      scheduleWidgetSnapshot();
+    },
+    [value]
+  );
 
   return [value, choose];
 }

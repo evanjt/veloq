@@ -549,6 +549,18 @@ pub(crate) fn record_file_thresholds(
     Ok(())
 }
 
+/// Whether `source` gave a figure `forget_source` would remove.
+pub(crate) fn holds_source(
+    conn: &rusqlite::Connection,
+    source: FfiSourceKind,
+) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM athlete_thresholds WHERE source = ?1 AND source != ?2)",
+        rusqlite::params![source.as_str(), ATHLETE_SOURCE],
+        |row| row.get(0),
+    )
+}
+
 /// Remove every figure `source` gave, so the thresholds answer from what is
 /// left. The athlete's own figures are not a source's and stay.
 pub(crate) fn forget_source(

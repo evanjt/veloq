@@ -73,6 +73,7 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'sheets/history-range': null,
   'sheets/remote-link': null,
   'sheets/export': null,
+  'sheets/add-source': null,
   'sheets/language': null,
   'sheets/purpose': null,
   'sheets/map-override': null,
@@ -111,7 +112,8 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'detection-settings': { titleKey: 'settings.routesAndSections', largeTitle: true },
   'display-settings': { titleKey: 'settings.display', largeTitle: true },
   experimental: { titleKey: 'experimental.title', largeTitle: true },
-  sources: { titleKey: 'sources.title', largeTitle: true },
+  sources: null,
+  'source/[kind]': { titleKey: 'sources.title', dynamic: true },
   'garmin-connector': { titleKey: 'garmin.title', largeTitle: true },
   'import-collection': { titleKey: 'importCollection.title', largeTitle: true },
   licenses: { titleKey: 'licenses.title', largeTitle: true },
@@ -130,6 +132,7 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'recordings/[id]': { titleKey: 'recording.library.title', dynamic: true },
   'recordings/index': { titleKey: 'recording.library.title', largeTitle: true },
   'sensor-settings': { titleKey: 'sensors.title', largeTitle: true },
+  'strength-equipment': { titleKey: 'strength.equipment.title', largeTitle: true },
   'summary-card-settings': { titleKey: 'settings.summaryCard', largeTitle: true },
 };
 
@@ -246,6 +249,7 @@ export const SCREEN_SHEETS: Record<string, SheetEntry> = {
   'sheets/history-range': 'read',
   'sheets/remote-link': 'read',
   'sheets/export': 'read',
+  'sheets/add-source': 'read',
   'sheets/language': 'choose',
   'sheets/purpose': 'choose',
   'sheets/map-override': 'choose',

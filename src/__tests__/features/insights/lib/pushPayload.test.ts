@@ -478,6 +478,8 @@ describe('activityLinkAthlete', () => {
       'display-settings': 'entry',
       experimental: 'in-app',
       sources: 'in-app',
+      'source/[kind]': 'in-app',
+      'strength-equipment': 'in-app',
       'garmin-connector': 'in-app',
       'import-collection': 'in-app',
       licenses: 'in-app',

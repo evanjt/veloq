@@ -33,7 +33,7 @@
     "importBackup": "Importar respaldo",
     "legacyImportMessage": "Al importar este respaldo se reemplazan tu tema, tus unidades, las preferencias del mapa y los nombres de tus secciones y rutas. Los valores reemplazados no se conservan.",
     "signInRequired": "Inicia sesión antes de importar un respaldo.",
-    "heldUntilSignIn": "El respaldo se restaurará cuando inicies sesión.",
+    "heldUntilSignIn": "El respaldo se restaurará cuando inicies sesión o empieces sin una cuenta.",
     "importError": "Error al importar el respaldo.",
     "autoBackup": "Respaldo de seguridad automática",
     "title": "Respaldo y restauración",
@@ -182,10 +182,6 @@
     "ftpLabel": "Configuración de FTP {{value}}",
     "swimPaceCurve": "Curva de ritmo de natación",
     "ftpLabelAtWeight": "Configuración de FTP {{value}} a {{weight}}"
-  },
-  "refresh": {
-    "busy": "Se actualizará después de la sincronización en curso.",
-    "notReady": "La sincronización se está preparando. Vuelve a intentarlo en un momento."
   },
   "whatsNew": {
     "v022": {

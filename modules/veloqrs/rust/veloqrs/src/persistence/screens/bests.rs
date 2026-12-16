@@ -155,29 +155,28 @@ pub(super) fn climb_bests(
          JOIN gps_tracks g ON g.activity_id = b.activity_id
          WHERE {} IN ({}) AND (?1 IS NULL OR a.start_date >= ?1)
            AND (?2 IS NULL OR a.start_date <= ?2)
-           AND g.elevation_source = {} AND b.window_s != {}
+           AND g.elevation_source IN ({}, {}) AND b.window_s != {}
          GROUP BY b.window_s",
         crate::persistence::records::activity_sport_sql(),
         crate::sport::sql_list(&family),
-        crate::persistence::ELEVATION_SOURCE_CORRECTED,
+        crate::persistence::ELEVATION_SOURCE_DEVICE,
+        crate::persistence::ELEVATION_SOURCE_RECORDED,
         crate::persistence::climb_bests::NO_WINDOW_S
     );
-    // A track row missing or not corrected leaves the activity unranked. One
-    // that measured to no window has nothing to rank, so it is not excluded.
+    // A track with no elevation names no series. One fetched with elevation
+    // and no series named is owed its name, so it is not without elevation.
     let excluded_sql = format!(
-        "SELECT COUNT(DISTINCT b.activity_id)
-         FROM activity_climb_bests b
-         JOIN activities a ON a.id = b.activity_id
+        "SELECT COUNT(*)
+         FROM activities a
          LEFT JOIN activity_metrics am ON am.activity_id = a.id
-         LEFT JOIN gps_tracks g ON g.activity_id = b.activity_id
+         JOIN gps_tracks g ON g.activity_id = a.id
          WHERE {} IN ({}) AND (?1 IS NULL OR a.start_date >= ?1)
            AND (?2 IS NULL OR a.start_date <= ?2)
-           AND COALESCE(g.elevation_source, {}) != {} AND b.window_s != {}",
+           AND g.elevation_source = {} AND g.elevation_state != {}",
         crate::persistence::records::activity_sport_sql(),
         crate::sport::sql_list(&family),
         crate::persistence::ELEVATION_SOURCE_UNKNOWN,
-        crate::persistence::ELEVATION_SOURCE_CORRECTED,
-        crate::persistence::climb_bests::NO_WINDOW_S
+        crate::persistence::ELEVATION_STATE_FETCHED,
     );
     let source_excluded: i64 = conn
         .prepare_cached(&excluded_sql)?

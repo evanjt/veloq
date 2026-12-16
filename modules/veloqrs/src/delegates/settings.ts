@@ -2,7 +2,8 @@
  * Settings delegates.
  *
  * Wraps SQLite-backed user preferences, athlete profile, sport settings, and
- * name translations. All writes are best-effort - failures log but don't throw.
+ * name translations. A setting write the open engine refuses throws; the profile
+ * and sport settings writes are best-effort and log.
  * Writes go through `host.write`, so one made before the engine opened is
  * replayed rather than dropped.
  */
@@ -10,6 +11,8 @@
 import type { DelegateHost } from './host';
 import type {
   AthleteProfile,
+  FfiAccountScreenData,
+  FfiEquipmentSetup,
   SettingPair,
   FfiLayoutBlock,
   FfiLayoutChoice,
@@ -110,6 +113,22 @@ export function hrZoneFor(host: DelegateHost, sportType: string, bpm: number): n
   return host.timed('hrZoneFor', () => host.engine.settings().hrZoneFor(sportType, bpm)) ?? null;
 }
 
+/** The athlete's bars, plates and fixed pieces in kilograms, or undefined while the engine is closed. */
+export function getEquipmentSetup(host: DelegateHost): FfiEquipmentSetup | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getEquipmentSetup', () => host.engine.settings().equipmentSetup());
+}
+
+/**
+ * Store `setup`, in kilograms, in place of the one held; an empty setup clears it. A setup the
+ * engine refuses throws and leaves the stored one, as does a write while the engine is closed.
+ */
+export function replaceEquipmentSetup(host: DelegateHost, setup: FfiEquipmentSetup): void {
+  if (!host.ready) throw new Error('The engine is not open');
+  host.timed('replaceEquipmentSetup', () => host.engine.settings().replaceEquipmentSetup(setup));
+  host.notify('settings');
+}
+
 export function getBackupScreenData(host: DelegateHost): FfiBackupScreenData | undefined {
   if (!host.ready) return undefined;
   return host.timed('getBackupScreenData', () => host.engine.settings().backupScreenData());
@@ -119,6 +138,30 @@ export function getBackupScreenData(host: DelegateHost): FfiBackupScreenData | u
 export function setBackupScope(host: DelegateHost, scope: FfiBackupScope, on: boolean): void {
   if (!host.ready) throw new Error('The engine is not open');
   host.timed('setBackupScope', () => host.engine.settings().setBackupScope(scope, on));
+}
+
+/**
+ * The health platforms whose backup notice is owed, with the number of
+ * destinations outside the phone that would take health data and the platform
+ * about to be connected, if any. Empty when the engine is not open.
+ */
+export function healthBackupNoticeOwed(
+  host: DelegateHost,
+  outsideDestinations: number,
+  connecting?: FfiSourceKind
+): FfiSourceKind[] {
+  if (!host.ready) return [];
+  return host.timed('healthBackupNoticeOwed', () =>
+    host.engine.settings().healthBackupNoticeOwed(outsideDestinations, connecting)
+  );
+}
+
+/** Record that the athlete accepted the backup notice for a health platform. */
+export function acceptHealthBackupNotice(host: DelegateHost, kind: FfiSourceKind): void {
+  if (!host.ready) throw new Error('The engine is not open');
+  host.timed('acceptHealthBackupNotice', () =>
+    host.engine.settings().acceptHealthBackupNotice(kind)
+  );
 }
 
 /** The sports the record screen offers as chips: the library's, most activities first. */
@@ -136,6 +179,19 @@ export function getCacheScreenData(host: DelegateHost): FfiCacheScreenData | und
 export function getThresholdsScreenData(host: DelegateHost): FfiThresholdsScreenData | undefined {
   if (!host.ready) return undefined;
   return host.timed('getThresholdsScreenData', () => host.engine.settings().thresholdsScreenData());
+}
+
+/**
+ * The account page's providers: the connected ones with their state and actions,
+ * the removed ones, and which of `offers`, the kinds this build and phone can
+ * connect, the library has yet to add. Undefined while the engine is closed.
+ */
+export function getAccountScreenData(
+  host: DelegateHost,
+  offers: FfiSourceKind[]
+): FfiAccountScreenData | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getAccountScreenData', () => host.engine.settings().accountScreenData(offers));
 }
 
 /** Every source the library has had, connected ones first, or undefined while the engine is closed. */
@@ -191,9 +247,11 @@ export function addLibrarySource(
   accountRef: string | null
 ): FfiSourceAdd {
   if (!host.ready) throw new Error('The engine is not open');
-  return host.timed('addLibrarySource', () =>
+  const result = host.timed('addLibrarySource', () =>
     host.engine.settings().addLibrarySource(kind, scheme ?? undefined, accountRef ?? undefined)
   );
+  host.notify('settings');
+  return result;
 }
 
 /**
@@ -204,7 +262,21 @@ export function addLibrarySource(
  */
 export function removeLibrarySource(host: DelegateHost, kind: FfiSourceKind): FfiSourceRemoval {
   if (!host.ready) throw new Error('The engine is not open');
-  return host.timed('removeLibrarySource', () => host.engine.settings().removeLibrarySource(kind));
+  const result = host.timed('removeLibrarySource', () =>
+    host.engine.settings().removeLibrarySource(kind)
+  );
+  host.notify('settings');
+  return result;
+}
+
+/**
+ * Say that a read of the phone's own health store started. `stampSource` ends
+ * it. Throws when the engine is not open.
+ */
+export function beginSourceRead(host: DelegateHost, kind: FfiSourceKind): void {
+  if (!host.ready) throw new Error('The engine is not open');
+  host.timed('beginSourceRead', () => host.engine.settings().beginSourceRead(kind));
+  host.notify('sync');
 }
 
 /**
@@ -419,13 +491,10 @@ export function getSetting(host: DelegateHost, key: string): string | undefined 
   return host.timed('getSetting', () => host.engine.settings().getSetting(key)) ?? undefined;
 }
 
+/** Throws when an open engine refuses the value, so the writer knows what is stored. */
 export function setSetting(host: DelegateHost, key: string, value: string): void {
   host.write('setSetting', () => {
-    try {
-      host.engine.settings().setSetting(key, value);
-    } catch {
-      // Settings write failed - non-critical
-    }
+    host.engine.settings().setSetting(key, value);
   });
 }
 
@@ -434,16 +503,13 @@ export function setSetting(host: DelegateHost, key: string, value: string): void
  * is already stored. A batch written before the engine opens is held and
  * replayed at `initWithPath`, like every other write here. One commit is two
  * fsyncs on the calling thread, so a launch that changes several keys pays it
- * once.
+ * once. Throws when an open engine refuses the batch, so the writer can tell
+ * what is stored from what it asked for.
  */
 export function setSettings(host: DelegateHost, pairs: SettingPair[]): void {
   if (pairs.length === 0) return;
   host.write('setSettings', () => {
-    try {
-      host.engine.settings().setSettings(pairs);
-    } catch {
-      // Settings write failed - non-critical
-    }
+    host.engine.settings().setSettings(pairs);
   });
 }
 

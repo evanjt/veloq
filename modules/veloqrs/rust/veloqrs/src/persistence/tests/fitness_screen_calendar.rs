@@ -1099,11 +1099,19 @@ fn an_import_scored_on_the_phone_is_counted_as_held_by_fitness() {
         .execute(
             "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
                                            elapsed_time, elevation_gain, sport_type,
-                                           training_load, metrics_source)
-             VALUES ('src-file-a', 'a', 1700000000, 0, 0, 0, 0, 'Ride', 60.0, 'veloq')",
+                                           training_load)
+             VALUES ('src-file-a', 'a', 1700000000, 0, 0, 0, 0, 'Ride', 60.0)",
             [],
         )
         .unwrap();
+    crate::persistence::ride_parts::stamp(
+        &engine.db,
+        "src-file-a",
+        crate::persistence::ride_parts::Part::Figures,
+        crate::persistence::Origin::Veloq,
+        0,
+    )
+    .unwrap();
 
     let data = read(&engine.db, &windows()).unwrap();
 

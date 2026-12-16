@@ -1,4 +1,4 @@
-import { fitness } from 'veloqrs';
+import { FfiSourceKind, fitness } from 'veloqrs';
 
 import { veloqHealth } from '@/shared/native/modules';
 import type { VeloqHealthModule } from '@/shared/native/modules';
@@ -15,7 +15,8 @@ function createAppleWellnessPlatform(native: VeloqHealthModule): AppleWellnessPl
 
 /** The engine's platform wellness write, which the FitnessManager owns. */
 export const appleWellnessEngine: AppleWellnessEngine = {
-  upsertHealthPlatformWellness: (days) => fitness.upsertHealthPlatformWellness(days),
+  upsertHealthPlatformWellness: (days) =>
+    fitness.upsertHealthPlatformWellness(FfiSourceKind.AppleHealth, days),
 };
 
 const native = veloqHealth();

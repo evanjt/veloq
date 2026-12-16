@@ -57,7 +57,9 @@ reach the phone says so and tells the person to open Veloq on the phone.
 
 The Python example prints a short code. In Veloq, open the Linked devices
 screen, type the code within two minutes and allow the prompt on the phone. A
-script asks for read only, and a denied or expired code leaves nothing pinned.
+code carries no rights, so a client states the ones it asks in the `scope` field
+of `pair.prove` and one that states none asks `read`. The example states none,
+and a denied or expired code leaves nothing pinned.
 The Rust and Go examples still print a QR code to scan. The computer keeps its certificate, the pairing secret and
 the phone's fingerprint in a private file, `veloq-link.json` in the config
 directory (`VELOQ_LINK_STATE` names another). Every later run reconnects from
@@ -65,7 +67,7 @@ that file with no QR. The Python package, `python/veloq-link`, is this crate
 compiled as a module and keeps the same record in its own file,
 `veloq-link-python.json`, and each client pairs as a separate linked device.
 
-The invitation asks `read` only. A computer cannot ask to delete.
+The invitation asks `read` only. A computer may ask `delete`, which the athlete grants separately.
 
 ## The Rust examples
 

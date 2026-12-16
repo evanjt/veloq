@@ -5,6 +5,7 @@ import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
+import { useCanNotify, useRegistersToken } from '@/shared/app/source/sessionNotify';
 import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
 import { useNotificationPermission } from '@/shared/app/permissions/notifications';
 import { useLeaveDemo } from '@/shared/app/DemoBanner';
@@ -68,11 +69,12 @@ export function NotificationSection() {
   const [blocked, setBlocked] = useState(false);
 
   const source = sourceFor({ authMethod, isDemoMode });
-  const canEnable = source?.can.localNotify === true;
+  const canEnable = useCanNotify(source);
   // Only a session that registers a token owes the notice about what the server stores.
-  const sendsToServer = source?.can.remotePush === true;
+  const sendsToServer = useRegistersToken(source);
   const availability = notificationAvailability({
     source,
+    canEnable,
     enabled,
     intervalsOrigin: origin.intervals,
   });

@@ -29,6 +29,7 @@ import type {
   FfiLabelChange,
   FfiLibraryLabel,
   FfiPreviewTrack,
+  FfiSourceKind,
   FfiStrengthCardSummary,
 } from '../generated/veloqrs';
 import { FfiHealthSessionOutcome_Tags } from '../generated/veloqrs';
@@ -283,7 +284,7 @@ export function getLibraryLabels(host: DelegateHost): FfiLibraryLabel[] {
  */
 export function storeHealthSession(
   host: DelegateHost,
-  source: string,
+  source: FfiSourceKind,
   sessionJson: string
 ): boolean {
   if (!host.ready) throw new Error('engine not ready');
@@ -296,7 +297,11 @@ export function storeHealthSession(
 }
 
 /** Take a deleted platform session off the library. Throws while the engine is not open. */
-export function removeHealthSession(host: DelegateHost, source: string, recordId: string): boolean {
+export function removeHealthSession(
+  host: DelegateHost,
+  source: FfiSourceKind,
+  recordId: string
+): boolean {
   if (!host.ready) throw new Error('engine not ready');
   const removed = host.timed('removeHealthSession', () =>
     host.engine.activities().removeHealthSession(source, recordId)

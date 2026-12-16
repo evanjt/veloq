@@ -2,6 +2,8 @@ import React from 'react';
 import { Platform, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import type { LibraryOrigin } from '@/shared/app/source/libraryOrigin';
 import { Row, SwitchRow, Txt, SectionTitle, textStyle } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { RowDivider, RowGroup } from '@/shared/ui/RowGroup';
@@ -15,6 +17,33 @@ import { DestinationActionsControl } from './DestinationActionsControl';
 import { DestinationLastBackup } from './DestinationLastBackup';
 import { backupStyles as styles } from './backupStyles';
 import { useBackupDestinations, type BackupDestinationsState } from './useBackupSectionState';
+
+/**
+ * What the always-backed-up caption says about rides: which connected source sends them again,
+ * named, and how many it does not hold while activity data is off. A library with no such source
+ * promises nothing.
+ */
+function metadataCaption(
+  t: TFunction,
+  origin: LibraryOrigin,
+  activityOn: boolean,
+  ridesNotOnIntervals: number
+): string {
+  const source = origin.intervals
+    ? t('sources.kind.intervals')
+    : origin.garmin
+      ? t('sources.kind.garmin')
+      : null;
+  const lost = !activityOn && ridesNotOnIntervals > 0;
+  if (source === null) {
+    return lost
+      ? t('backup.scopeMetadataCaptionLostNone', { count: ridesNotOnIntervals })
+      : t('backup.scopeMetadataCaption');
+  }
+  return lost
+    ? t('backup.scopeMetadataCaptionLost', { count: ridesNotOnIntervals, source })
+    : t('backup.scopeMetadataCaptionFrom', { source });
+}
 
 /** The folder, Google Drive and WebDAV rows, each with its last backup and failure. */
 export function BackupDestinationsView({
@@ -35,6 +64,7 @@ export function BackupDestinationsView({
     carrierFailures,
     destinationStamps,
     scopes,
+    origin,
     metadataOnly,
     wellnessListed,
     icloudListed,
@@ -57,9 +87,7 @@ export function BackupDestinationsView({
             <View style={styles.fill} testID="backup-scope-metadata">
               <Text style={labelStyle}>{t('backup.scopeMetadata')}</Text>
               <Txt testID="backup-scope-metadata-caption" role="caption" tone="secondary">
-                {!scopes.activity && ridesNotOnIntervals > 0
-                  ? t('backup.scopeMetadataCaptionLost', { count: ridesNotOnIntervals })
-                  : t('backup.scopeMetadataCaption')}
+                {metadataCaption(t, origin, scopes.activity, ridesNotOnIntervals)}
               </Txt>
             </View>
           </Row>

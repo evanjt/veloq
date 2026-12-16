@@ -1,29 +1,32 @@
 import type { TFunction } from 'i18next';
 
-import { SCHEME_LABEL_KEY, type AuthMethod } from '@/shared/app/source';
+import type { FfiProvider } from 'veloqrs';
 
-import type { GarminConnectorState } from './garmin/garminConnector';
+import { SCHEME_LABEL_KEY } from '@/shared/app/source';
+
+import { providerNeedsAttention, providerStateText } from './providerState';
 
 interface AccountSubtitleInput {
-  scheme: Exclude<AuthMethod, null>;
+  demo: boolean;
   /** Whether the app-wide demo banner is on screen, which already says Demo mode. */
   demoBannerShown: boolean;
-  garminState: GarminConnectorState | null;
+  /** The library's connected providers, or undefined while the engine cannot answer. */
+  providers: Pick<FfiProvider, 'kind' | 'labelKey' | 'state'>[] | undefined;
 }
 
 /**
- * The settings hub's account card subtitle: the sign-in, then Garmin when its key is kept or
- * needed. A demo session names itself only when the banner is hidden, since the banner says
- * Demo mode while it shows, so the hub names demo mode once either way.
+ * The settings hub's account card subtitle: the first provider needing attention with its
+ * state, else every connected provider by name. A demo session names itself only when the
+ * banner is hidden, since the banner says Demo mode while it shows.
  */
 export function accountSubtitle(
-  { scheme, demoBannerShown, garminState }: AccountSubtitleInput,
+  { demo, demoBannerShown, providers = [] }: AccountSubtitleInput,
   t: TFunction
 ): string | null {
-  const parts: string[] = [];
-  if (scheme !== 'demo' || !demoBannerShown) parts.push(t(SCHEME_LABEL_KEY[scheme]));
-  if (garminState === 'connected') parts.push(t('garmin.title'));
-  else if (garminState === 'keyNeeded')
-    parts.push(`${t('garmin.title')}: ${t('garmin.keyNeeded')}`);
+  const name = (provider: (typeof providers)[number]) => t(provider.labelKey as never);
+  const owing = providers.find(providerNeedsAttention);
+  if (owing) return `${name(owing)}: ${providerStateText(t, owing)}`;
+  const parts: string[] = providers.map(name);
+  if (demo && !demoBannerShown) parts.unshift(t(SCHEME_LABEL_KEY.demo));
   return parts.length > 0 ? parts.join(', ') : null;
 }

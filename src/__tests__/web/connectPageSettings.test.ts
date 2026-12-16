@@ -23,7 +23,6 @@ import {
   paneControls,
   profileRows,
   readsScreen,
-  unitSystem,
 } from '../../../web/connect/settings';
 import { km, kmh, setUnitSystem } from '../../../web/connect/format';
 
@@ -150,50 +149,54 @@ describe('settings pane controls', () => {
     expect(paneControls('display-settings', undefined)).toEqual([]);
   });
 
-  vaultIt('names the phone as the source of units when it chose them', () => {
-    const rows = profileRows({ measurementPreference: 'meters' }, [
-      { key: 'veloq-unit-preference', value: 'imperial' },
-    ]);
+  it('credits a name and weight the athlete set to the athlete', () => {
+    const rows = profileRows({
+      name: 'Ada',
+      nameSource: 'athlete',
+      weightKg: 71.4,
+      weightSource: 'athlete',
+    });
+
+    for (const key of ['name', 'weight']) {
+      expect(rows.find((row) => row.key === key)?.source).toBe(
+        'connectPage.settings.thresholds.source.athlete'
+      );
+    }
+  });
+
+  it('credits units the engine resolved from the device to the device', () => {
+    const rows = profileRows({ unitSystem: 'imperial', unitSystemSource: 'device' });
 
     expect(rows.find((row) => row.key === 'units')).toMatchObject({
       value: 'imperial',
-      source: 'phone',
+      source: 'connectPage.settings.source.device',
     });
   });
 
-  vaultIt('names intervals.icu as the source of units when the phone has no choice', () => {
-    for (const phone of [[], [{ key: 'veloq-unit-preference', value: 'auto' }]]) {
-      const rows = profileRows({ measurementPreference: 'feet' }, phone);
-      expect(rows.find((row) => row.key === 'units')).toMatchObject({
-        value: 'imperial',
-        source: 'intervals',
-      });
+  vaultIt('credits units to the phone choice or the intervals.icu profile as answered', () => {
+    for (const [unitSystemSource, source] of [
+      ['athlete', 'connectPage.settings.source.phone'],
+      ['intervals.icu', 'connectPage.settings.source.intervals'],
+    ]) {
+      const rows = profileRows({ unitSystem: 'metric', unitSystemSource });
+      expect(rows.find((row) => row.key === 'units')?.source).toBe(source);
     }
-    expect(profileRows({}, []).find((row) => row.key === 'units')).toMatchObject({
-      value: 'metric',
-      source: 'intervals',
-    });
+    expect(profileRows(undefined)).toEqual([]);
   });
 
   vaultIt('points weight at the thresholds table and omits rows with no value', () => {
-    const rows = profileRows({ name: 'Ada', weightKg: 71.4 }, []);
+    const rows = profileRows({ name: 'Ada', weightKg: 71.4, unitSystem: 'metric' });
 
     expect(rows.find((row) => row.key === 'weight')).toMatchObject({
       value: '71.4 kg',
       link: 'thresholds-settings',
     });
     expect(rows.find((row) => row.key === 'units')).toMatchObject({ link: 'display-settings' });
-    expect(profileRows({}, []).some((row) => row.key === 'name' || row.key === 'weight')).toBe(
-      false
-    );
-  });
-
-  it('resolves the unit system from the phone preference, then the profile', () => {
-    expect(unitSystem('imperial', undefined)).toBe('imperial');
-    expect(unitSystem('metric', 'feet')).toBe('metric');
-    expect(unitSystem('auto', 'feet')).toBe('imperial');
-    expect(unitSystem(null, 'meters')).toBe('metric');
-    expect(unitSystem(null, undefined)).toBe('metric');
+    expect(
+      profileRows({ unitSystem: 'metric' }).some(
+        (row) => row.key === 'name' || row.key === 'weight'
+      )
+    ).toBe(false);
   });
 
   vaultIt('reads every readable row', () => {

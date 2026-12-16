@@ -1,5 +1,6 @@
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
+import { registersToken } from '@/shared/app/source/sessionNotify';
 import { readNotificationPermission } from '@/shared/app/permissions/notifications';
 import {
   getNotificationPreferences,
@@ -16,7 +17,8 @@ import { ensurePushTokenRegistered, refreshPushTokenRegistration } from './pushT
 export function reconcilePushRegistrationOnLaunch(): void {
   const prefs = getNotificationPreferences();
   const { athleteId, authMethod, isDemoMode } = useAuthStore.getState();
-  if (prefs.enabled && athleteId && sourceFor({ authMethod, isDemoMode })?.id !== 'demo') {
+  const source = sourceFor({ authMethod, isDemoMode });
+  if (prefs.enabled && athleteId && (!source || registersToken(source))) {
     void ensurePushTokenRegistered(athleteId);
     return;
   }

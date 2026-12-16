@@ -7,8 +7,8 @@ import { router } from 'expo-router';
 import { settings } from 'veloqrs';
 import type { TFunction } from 'i18next';
 
-import { useAuthStore } from '@/shared/app/AuthStore';
-import { sourceFor } from '@/shared/app/source';
+import { libraryOriginNow } from '@/shared/app/source/useLibraryOrigin';
+import type { LibraryOrigin } from '@/shared/app/source/libraryOrigin';
 import { chooseAction } from '@/shared/ui/dialog';
 import { NOTICE_LONG_MS, showNotice } from '@/shared/ui/Notice';
 
@@ -45,16 +45,45 @@ export function restoreDropLines(drops: RestoreDrops, t: TFunction): string[] {
   return lines;
 }
 
-export function showRestoreNotice(outcome: RestoreOutcome, t: TFunction): void {
+/**
+ * Which connected source sends the rides again. intervals.icu takes the line when both are
+ * connected; Garmin's backfill places the restored records as each ride is stored; a library
+ * with neither downloads nothing.
+ */
+function restoredLineKey(
+  origin: LibraryOrigin
+): 'backup.recordRestored' | 'backup.recordRestoredGarmin' | 'backup.recordRestoredNoRides' {
+  if (origin.intervals) return 'backup.recordRestored';
+  if (origin.garmin) return 'backup.recordRestoredGarmin';
+  // A library whose sources are not listed yet (a held restore landing at the first sign-in) is
+  // not known to be one that sends nothing.
+  return listedSources() ? 'backup.recordRestoredNoRides' : 'backup.recordRestored';
+}
+
+function listedSources(): boolean {
+  try {
+    return (settings.getLibrarySources()?.length ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `alone` marks a sealed record that came as a single file, whose rides and wellness are in files
+ * beside it that nothing here can reach.
+ */
+export function showRestoreNotice(
+  outcome: RestoreOutcome,
+  t: TFunction,
+  { alone = false }: { alone?: boolean } = {}
+): void {
   if (outcome === 'held') {
     showNotice({ message: t('backup.heldUntilSignIn'), duration: NOTICE_LONG_MS });
     return;
   }
-  // A Garmin-only library gets its rides back from Garmin's backfill, which
-  // places the restored records as each ride is stored.
-  const garminOnly = sourceFor({ authMethod: useAuthStore.getState().authMethod })?.id === 'garmin';
-  const restored = garminOnly ? 'backup.recordRestoredGarmin' : 'backup.recordRestored';
+  const restored = restoredLineKey(libraryOriginNow());
   const lines = [t(restored), ...restoreDropLines(outcome, t)];
+  if (alone) lines.push(t('backup.restoreSiblingsHint'));
   showNotice({ message: lines.join('\n'), duration: NOTICE_LONG_MS });
   if (outcome.exportHomeLeftOut) askAboutExportHome(t);
 }

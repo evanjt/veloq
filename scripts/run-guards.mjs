@@ -9,12 +9,13 @@
 //
 // Sets:
 //   commit       correctness and data guards, run by pre-commit
+//   canary       correctness, data and build guards: every kind the canary judges, no style
 //   all          every kind but the worktree checks, run by CI through `npm run audit` and the sweep
 //   environment  the worktree checks alone, `npm run doctor`
 //
 // The land gate and the merge gates run no guard.
 //
-// Usage: node scripts/run-guards.mjs [--set commit|all|environment]
+// Usage: node scripts/run-guards.mjs [--set commit|canary|all|environment]
 //          [--list | --json]
 //        node scripts/run-guards.mjs --only <name> [-- args]
 // `--only` runs the one guard of that name from the registry, whatever its set, with the
@@ -352,8 +353,7 @@ const GUARDS = [
     name: 'crash:guard',
     kind: 'correctness',
     cmd: node('crash-guard-sweep.mjs'),
-    catches:
-      'latent crashes: Math.max or Math.min over a possibly empty spread, an unguarded JSON.parse',
+    catches: 'an unguarded JSON.parse, which throws on a malformed string',
   },
   {
     name: 'check:rust-ffi-panic-boundaries',
@@ -999,6 +999,13 @@ const GUARDS = [
       'a generated engine export renamed on its way out of the veloqrs barrel, so one export has two names and every stub mirrors one',
   },
   {
+    name: 'lint:handset-app-id',
+    kind: 'style',
+    cmd: node('lint-handset-app-id.mjs'),
+    catches:
+      'a handset script spelling the application id, so a run against another build variant drives or pulls from the wrong package',
+  },
+  {
     name: 'lint:retired-names',
     kind: 'style',
     cmd: node('lint-retired-names.mjs'),
@@ -1388,6 +1395,7 @@ const GUARDS = [
 
 const SETS = {
   commit: ['correctness', 'data'],
+  canary: ['correctness', 'data', 'build'],
   all: ['correctness', 'data', 'style', 'environment', 'build'],
   environment: ['environment'],
 };
@@ -1534,7 +1542,7 @@ async function main() {
     for (const g of guards) console.log(`${g.kind.padEnd(12)} ${g.name.padEnd(26)} ${g.catches}`);
     return;
   }
-  if (set === 'all') {
+  if (set === 'all' || set === 'canary') {
     const unstaged = unstagedPaths();
     if (unstaged.length > 0) {
       console.error(

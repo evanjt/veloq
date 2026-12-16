@@ -66,6 +66,14 @@ describe('setSetting key coverage guard', () => {
     expect(run(withWriter(body)).status).toBe(0);
   });
 
+  it('reads the keys of the engine-only writers', () => {
+    const body = `writeSettingNow('one-key', 'v');\nwriteSettingsNow({ 'batch-key': 'v', listed: 'v' });\n`;
+    const result = run(withWriter(body));
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('one-key');
+    expect(result.output).toContain('batch-key');
+  });
+
   it('fails on a key it cannot resolve to a literal', () => {
     const result = run(withWriter(`export const write = (key: string) => setSetting(key, 'v');\n`));
     expect(result.status).toBe(1);

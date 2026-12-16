@@ -446,6 +446,93 @@ fn a_day_intervals_icu_served_ends_the_garmin_only_library_whatever_it_holds() {
     assert!(!holds_no_server_figures(&engine.db).unwrap());
 }
 
+/// A session with power and heart rate and no route, stored the way a phone's
+/// health store hands it over. Answers the ride's key.
+fn routeless_session(engine: &mut PersistentEngine) -> String {
+    use crate::persistence::health_session::{HealthReading, HealthSession, Stored, store_session};
+    let readings = |value: f64| {
+        (0..1500)
+            .map(|i| HealthReading {
+                start_ms: (RIDE_AT + i) * 1000,
+                end_ms: None,
+                value,
+            })
+            .collect::<Vec<_>>()
+    };
+    let session = HealthSession {
+        record_id: "indoor".into(),
+        kind: "BIKING".into(),
+        start_unix: RIDE_AT,
+        end_unix: Some(RIDE_AT + 1500),
+        heart_rate: readings(140.0),
+        power: readings(210.0),
+        ..HealthSession::default()
+    };
+    match store_session(
+        engine,
+        crate::persistence::SourceKind::HealthConnect,
+        &session,
+    )
+    .unwrap()
+    {
+        Stored::Row { key, .. } => key,
+        other => panic!("not stored: {other:?}"),
+    }
+}
+
+#[test]
+fn a_ride_with_no_track_is_in_the_power_curve_of_a_library_with_no_account() {
+    let (_dir, mut engine) = engine();
+    routeless_session(&mut engine);
+    let curve = power_curve_ending(&engine.db, "Ride", 0, NOW, NOW)
+        .unwrap()
+        .expect("a power curve");
+
+    assert_eq!(curve.watts.first(), Some(&210.0));
+}
+
+/// Scenario: a library intervals.icu serves holds a ride with no route that it
+/// does not serve, stored with its figures and then as a release without them
+/// left it.
+///
+/// Expected behaviour: the figures are kept as the streams are written, and a
+/// ride without them is owed, counted and summarised by the backfill.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_ride_with_no_track_is_summarised_in_a_served_library() {
+    use crate::persistence::fitness::curve_backfill::owed_ids;
+    use crate::persistence::fitness::hr_curve::heart_rate_curve_ending;
+
+    let (_dir, mut engine) = engine();
+    engine
+        .db
+        .execute(
+            "INSERT INTO wellness_intervals (date) VALUES ('2025-03-04')",
+            [],
+        )
+        .unwrap();
+    let key = routeless_session(&mut engine);
+    let watts = |engine: &PersistentEngine| {
+        power_curve_ending(&engine.db, "Ride", 0, NOW, NOW)
+            .unwrap()
+            .map(|curve| curve.watts[0])
+    };
+    assert_eq!(watts(&engine), Some(210.0));
+
+    engine
+        .db
+        .execute("DELETE FROM activity_curves", [])
+        .unwrap();
+    let owed = heart_rate_curve_ending(&engine.db, "Ride", 0, NOW, NOW).unwrap();
+    assert_eq!(owed.owed, 1);
+    assert_eq!(owed_ids(&engine.db).unwrap(), [key]);
+
+    engine
+        .backfill_curve_figures_page_counted(&mut Default::default(), 25)
+        .unwrap();
+    assert_eq!(watts(&engine), Some(210.0));
+}
+
 #[test]
 fn the_daily_eftp_is_written_in_the_wellness_sport_info_shape() {
     let (_dir, engine) = engine();
@@ -1118,15 +1205,38 @@ fn a_ride_kept_after_its_intervals_holder_departs_is_owed_a_score_and_unserved()
         RIDE_AT,
         &power_streams(vec![250.0; 600]),
     );
-    crate::persistence::ride_sources::record(db, "i5", "intervals", "", "i5", 1).unwrap();
-    crate::persistence::ride_sources::record(db, "i5", "file", "", "digest-5", 1).unwrap();
+    crate::persistence::ride_sources::record(
+        db,
+        "i5",
+        crate::persistence::SourceKind::Intervals,
+        "",
+        "i5",
+        1,
+    )
+    .unwrap();
+    crate::persistence::ride_sources::record(
+        db,
+        "i5",
+        crate::persistence::SourceKind::Files,
+        "",
+        "digest-5",
+        1,
+    )
+    .unwrap();
     assert_eq!(
         crate::persistence::fitness::ride_metrics::owed_count(db).unwrap(),
         0
     );
     assert!(unserved_ids(&engine).is_empty());
 
-    crate::persistence::ride_sources::depart(db, "intervals", "", "i5", 5).unwrap();
+    crate::persistence::ride_sources::depart(
+        db,
+        crate::persistence::SourceKind::Intervals,
+        "",
+        "i5",
+        5,
+    )
+    .unwrap();
 
     assert_eq!(
         crate::persistence::fitness::ride_metrics::owed_count(db).unwrap(),
@@ -1155,7 +1265,15 @@ fn a_library_whose_intervals_source_was_removed_is_scored_locally_throughout() {
         &power_streams(vec![250.0; 600]),
     );
     let db = &engine.db;
-    crate::persistence::ride_sources::record(db, "i6", "intervals", "a1", "i6", 1).unwrap();
+    crate::persistence::ride_sources::record(
+        db,
+        "i6",
+        crate::persistence::SourceKind::Intervals,
+        "a1",
+        "i6",
+        1,
+    )
+    .unwrap();
     assert!(!holds_no_server_figures(db).unwrap());
 
     crate::persistence::library_sources::remove(
@@ -1184,7 +1302,15 @@ fn a_file_import_with_an_intervals_holder_is_served() {
         &power_streams(vec![250.0; 600]),
     );
     let db = &engine.db;
-    crate::persistence::ride_sources::record(db, "src-file-1", "intervals", "a1", "i9", 1).unwrap();
+    crate::persistence::ride_sources::record(
+        db,
+        "src-file-1",
+        crate::persistence::SourceKind::Intervals,
+        "a1",
+        "i9",
+        1,
+    )
+    .unwrap();
 
     assert!(!holds_no_server_figures(db).unwrap());
     assert_eq!(
@@ -1193,4 +1319,47 @@ fn a_file_import_with_an_intervals_holder_is_served() {
     );
     assert!(unserved_ids(&engine).is_empty());
     assert_eq!(imports_outside_server_figures(db).unwrap(), 0);
+}
+
+#[test]
+fn a_served_ride_with_no_track_is_a_server_figure() {
+    let (_dir, engine) = engine();
+    connect_intervals(&engine);
+    let db = &engine.db;
+    db.execute(
+        "INSERT INTO activity_bodies (activity_id, date, raw)
+         VALUES ('i8', 1761000000, '{\"type\":\"VirtualRide\"}')",
+        [],
+    )
+    .unwrap();
+    crate::persistence::ride_sources::record(
+        db,
+        "i8",
+        crate::persistence::SourceKind::Intervals,
+        "a1",
+        "i8",
+        1,
+    )
+    .unwrap();
+
+    assert!(!holds_no_server_figures(db).unwrap());
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_withdrawn_track_takes_the_rides_curves_with_it() {
+    let (_dir, mut engine) = engine();
+    add_activity(
+        &engine,
+        "src-garmin-1",
+        "Ride",
+        RIDE_AT,
+        &power_streams(vec![200.0; 1500]),
+    );
+    refresh(&engine.db, NOW).unwrap();
+    assert!(figures_of(&engine, "src-garmin-1").is_some());
+
+    engine.withdraw_track("src-garmin-1").unwrap();
+
+    assert_eq!(figures_of(&engine, "src-garmin-1"), None);
 }

@@ -26,6 +26,7 @@ use super::wellness::GarminDay;
 use super::wire::ListedActivity;
 use super::{GarminClient, GarminError, dispatch};
 use crate::net::transport::NetError;
+use crate::net::writer::FfiWriterHolder;
 use crate::poison::Recover;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use std::collections::{HashMap, HashSet};
@@ -308,7 +309,7 @@ pub(crate) fn held_garmin_ids(conn: &rusqlite::Connection) -> rusqlite::Result<H
         }
     }
     for id in
-        crate::persistence::ride_sources::refs_of(conn, crate::persistence::ride_sources::GARMIN)?
+        crate::persistence::ride_sources::refs_of(conn, crate::persistence::SourceKind::Garmin)?
     {
         if let Ok(id) = id.parse() {
             held.insert(id);
@@ -857,10 +858,9 @@ struct Active {
 }
 
 impl Active {
-    fn take() -> Option<Self> {
-        crate::net::writer::claim(crate::net::writer::Holder::GarminPull)
-            .ok()
-            .map(|_claim| Self { _claim })
+    /// The lane, or who holds the library's writer claim.
+    fn take() -> Result<Self, FfiWriterHolder> {
+        crate::net::writer::claim(FfiWriterHolder::GarminPull).map(|_claim| Self { _claim })
     }
 }
 
@@ -874,15 +874,22 @@ impl Drop for Active {
     }
 }
 
-/// Start a pass for the library open at `install` on a thread of its own,
-/// unless one is running or no key is held. Returns whether one started.
-pub(crate) fn start(install: u64) -> bool {
-    let Some(client) = crate::net::garmin_key::GARMIN_KEY.client() else {
-        return false;
-    };
-    let Some(active) = Active::take() else {
-        return false;
-    };
+/// Why a pass did not start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refused {
+    /// No Garmin key is held.
+    NoKey,
+    /// This holder is writing the library, a running pass included.
+    Held(FfiWriterHolder),
+}
+
+/// Start a pass for the library open at `install` on a thread of its own, or
+/// say why not.
+pub(crate) fn start(install: u64) -> Result<(), Refused> {
+    let client = crate::net::garmin_key::GARMIN_KEY
+        .client()
+        .ok_or(Refused::NoKey)?;
+    let active = Active::take().map_err(Refused::Held)?;
     CANCEL.store(false, Ordering::SeqCst);
     RESUME_NOW.store(false, Ordering::SeqCst);
     set_state(PullState::Running);
@@ -900,12 +907,12 @@ pub(crate) fn start(install: u64) -> bool {
             Err(halt) => PullState::Stopped(halt),
         });
     });
-    true
+    Ok(())
 }
 
 /// Whether a pass holds the Garmin lane now, running or paused.
 pub(crate) fn is_active() -> bool {
-    crate::net::writer::holder() == Some(crate::net::writer::Holder::GarminPull)
+    crate::net::writer::holder() == Some(FfiWriterHolder::GarminPull)
 }
 
 /// Ask a paused pass to go on now rather than at the end of the pause. Garmin's
@@ -916,11 +923,11 @@ pub(crate) fn request_resume() {
 }
 
 /// The athlete's pull now: a paused pass goes on at once, and a stopped or
-/// idle one starts. Returns whether a pass is running afterwards.
-pub(crate) fn pull_now(install: u64) -> bool {
+/// idle one starts, or says why not.
+pub(crate) fn pull_now(install: u64) -> Result<(), Refused> {
     if matches!(state(), PullState::Paused { .. }) {
         request_resume();
-        return true;
+        return Ok(());
     }
     start(install)
 }
@@ -933,7 +940,7 @@ pub(crate) fn retry_given_up(install: u64) -> bool {
         return false;
     }
     clear_given_up(&InstallStore(install));
-    start(install)
+    start(install).is_ok()
 }
 
 /// A webhook named `activity_id`: start a pass when the stored body says
@@ -949,7 +956,7 @@ pub(crate) fn pull_for_webhook(install: u64, activity_id: &str) -> bool {
         .is_some_and(|raw| body_is_from_garmin(&raw))
     })
     .unwrap_or(false);
-    from_garmin && start(install)
+    from_garmin && start(install).is_ok()
 }
 
 /// Stop the pass at its next ride. The checkpoints stay.

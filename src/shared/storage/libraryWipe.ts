@@ -110,7 +110,7 @@ async function clearBasemapTiles(): Promise<void> {
 /**
  * Empty the library and everything kept beside it that names its athlete.
  *
- * The one wipe every path takes when a library goes: Sign out and delete data,
+ * The one wipe every path takes when a library goes: Delete library,
  * Clear & Sync when another athlete signs in, and the launch wipe of another
  * athlete's empty library. Whatever is added beside the library is deleted
  * here, so no path can leave it behind. What the athlete is told it deletes

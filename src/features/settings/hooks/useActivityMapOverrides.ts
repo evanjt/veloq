@@ -7,6 +7,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { setSetting } from '@/shared/storage';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 import type { TerrainCamera } from '@/features/maps';
 import {
   deleteCameraOverride,
@@ -57,14 +58,21 @@ export function useActivityMapOverrides({
 
   // Save activity overrides to storage
   const saveActivityOverrides = useCallback(
-    async (overrides: Record<string, ActivityMapOverride>) => {
+    async (
+      overrides: Record<string, ActivityMapOverride>,
+      stored: Record<string, ActivityMapOverride>
+    ) => {
       if (!readSucceeded.current) {
         await loadStored();
         return;
       }
-      await setSetting(ACTIVITY_OVERRIDES_KEY, JSON.stringify(overrides));
+      await showWhileStoring(
+        () => {},
+        () => setSetting(ACTIVITY_OVERRIDES_KEY, JSON.stringify(overrides)),
+        () => setActivityOverrides(stored)
+      );
     },
-    [loadStored, readSucceeded]
+    [loadStored, readSucceeded, setActivityOverrides]
   );
 
   // Set per-activity map override
@@ -74,7 +82,7 @@ export function useActivityMapOverrides({
         const existing = prev[activityId] ?? {};
         const merged = { ...existing, ...override };
         const next = { ...prev, [activityId]: merged };
-        saveActivityOverrides(next).catch((error) => {
+        saveActivityOverrides(next, prev).catch((error) => {
           if (__DEV__) {
             console.warn('[MapPreferences] Failed to persist activity override:', error);
           }
@@ -91,7 +99,7 @@ export function useActivityMapOverrides({
       setActivityOverrides((prev) => {
         const next = { ...prev };
         delete next[activityId];
-        saveActivityOverrides(next).catch((error) => {
+        saveActivityOverrides(next, prev).catch((error) => {
           if (__DEV__) {
             console.warn('[MapPreferences] Failed to persist activity override removal:', error);
           }
@@ -126,7 +134,7 @@ export function useActivityMapOverrides({
         } else {
           next[activityId] = entry;
         }
-        saveActivityOverrides(next).catch((error) => {
+        saveActivityOverrides(next, prev).catch((error) => {
           if (__DEV__) {
             console.warn('[MapPreferences] Failed to persist activity override:', error);
           }

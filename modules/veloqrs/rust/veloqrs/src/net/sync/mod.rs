@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::LazyLock;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use rusqlite::Result as SqlResult;
 
@@ -43,6 +43,7 @@ use crate::persistence::PersistentEngine;
 use crate::persistence::attempts::{Claim, JobKey, Release, now_ms};
 use crate::persistence::bodies::CurveKind;
 use crate::persistence::coverage::RangeCoverage;
+use crate::persistence::library::pull::{FfiPullAll, FfiPullTrigger};
 use crate::persistence::library_coverage::LibraryCoverage;
 use crate::persistence::start::{FfiStartOutcome, FfiStartResult};
 

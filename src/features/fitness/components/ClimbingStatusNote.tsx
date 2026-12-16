@@ -9,7 +9,7 @@ interface ClimbingStatusNoteProps {
   status: ClimbStatus | undefined;
 }
 
-/** Why the climbing windows may be empty: rows still being computed, tracks left out for their elevation source. */
+/** Why the climbing windows may be empty: rows still being computed, or activities with no elevation. */
 export function ClimbingStatusNote({ status }: ClimbingStatusNoteProps) {
   const { t } = useTranslation();
   if (!status || (status.owed === 0 && status.sourceExcluded === 0)) return null;
@@ -23,7 +23,7 @@ export function ClimbingStatusNote({ status }: ClimbingStatusNoteProps) {
       ) : null}
       {status.sourceExcluded > 0 ? (
         <Txt role="caption" tone="secondary" testID="climbing-source-excluded">
-          {t('bestEffortsScreen.climbingSourceExcluded', { excluded: status.sourceExcluded })}
+          {t('bestEffortsScreen.climbingSourceExcluded', { count: status.sourceExcluded })}
         </Txt>
       ) : null}
     </View>

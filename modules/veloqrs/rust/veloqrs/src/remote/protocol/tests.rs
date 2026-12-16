@@ -488,7 +488,7 @@ fn the_import_check_names_the_files_the_library_holds() {
     crate::persistence::ride_sources::record(
         &engine.db,
         "i1",
-        crate::persistence::ride_sources::FILE,
+        crate::persistence::SourceKind::Files,
         "",
         &held,
         1_736_940_000,
@@ -1110,9 +1110,12 @@ fn sample_params(method: &str) -> &'static str {
         "import.status" => r#"{"importId":1}"#,
         "import.preview" => r#"{"importId":1,"kind":"new","offset":0,"limit":10}"#,
         "import.check" => r#"{"sha256s":[]}"#,
-        "geo.track" | "geo.activityOverlay" | "export.activityGpx" | "export.activityFit" => {
-            r#"{"id":"i1"}"#
-        }
+        "geo.track"
+        | "geo.activityOverlay"
+        | "export.activityGpx"
+        | "export.activityFit"
+        | "export.strengthJson"
+        | "export.strengthCsv" => r#"{"id":"i1"}"#,
         "export.estimate" => r#"{"form":"decrypted"}"#,
         "export.routeGpx" | "export.routeFit" => r#"{"id":"g1","sport":"Ride"}"#,
         "export.sectionGpx" | "export.sectionFit" => r#"{"id":"s1","sport":"Ride"}"#,
@@ -1446,6 +1449,10 @@ fn every_listed_method_answers_a_well_formed_ask() {
             // Answered without the engine; `service.rs` drives them through the gate.
             continue;
         }
+        if is_link(method.name) {
+            // Answered for the asking browser; `service.rs` drives it through the gate.
+            continue;
+        }
         if method.name == "detection.groupingPreview" {
             // Runs over the process-wide engine; `detection_preview` drives it.
             continue;
@@ -1569,7 +1576,7 @@ const WIRE_PINS: &[(u32, &str)] = &[
 
 /// Columns of the table that describe a read to a client and are never sent in a
 /// reply, so adding one leaves the wire format where it was.
-const CATALOGUE_COLUMNS: &[&str] = &["doc", "reads", "item", "clock", "hold"];
+const CATALOGUE_COLUMNS: &[&str] = &["doc", "scope", "reads", "item", "clock", "hold"];
 
 /// The wire format as a fingerprint: every constant a page reads from a reply
 /// frame, and the columns of each row of the method table. The version is not
@@ -4289,6 +4296,50 @@ fn the_browser_is_told_an_activity_with_no_rows_has_no_fit_file() {
     );
     assert_eq!(got["result"]["outcome"], "noRows", "{got}");
     assert!(got["result"].get("file").is_none());
+}
+
+#[test]
+fn the_browser_is_sent_the_strength_files_the_phone_shares() {
+    use crate::persistence::export::strength;
+
+    let engine = engine_with_rides();
+    engine
+        .store_exercise_sets(
+            "i1",
+            &[crate::fit::FitExerciseSet {
+                set_order: 0,
+                exercise_category: 0,
+                exercise_name: Some(1),
+                set_type: 0,
+                repetitions: Some(5),
+                weight_kg: Some(60.0),
+                duration_secs: None,
+                start_time: Some(1_767_592_800),
+                corrected_from: None,
+            }],
+        )
+        .unwrap();
+    for (method, phone) in [
+        (
+            "export.strengthJson",
+            strength::strength_session_json(&engine.db, "i1"),
+        ),
+        (
+            "export.strengthCsv",
+            strength::strength_session_csv(&engine.db, "i1"),
+        ),
+    ] {
+        let phone = phone.unwrap().unwrap();
+        let ask = format!(r#"{{"id":1,"method":"{method}","params":{{"id":"i1"}}}}"#);
+        let got = reply(&engine, &ask);
+        assert_eq!(got["result"]["outcome"], "ready", "{got}");
+        assert_eq!(got["result"]["file"]["filename"], phone.filename);
+        assert_eq!(got["result"]["file"]["content"], phone.content);
+
+        let none = reply(&engine, &ask.replace("\"i1\"", "\"i2\""));
+        assert_eq!(none["result"]["outcome"], "noSets", "{none}");
+        assert!(none["result"].get("file").is_none());
+    }
 }
 
 /// The GPX text with its export stamp line left out, which carries the time the file was made.
@@ -7693,6 +7744,23 @@ fn the_live_answer_gives_each_exercises_done_volume_and_the_unit_symbol() {
     let volume = ticked["exerciseVolumes"][0].as_f64().expect("a volume");
     assert!(volume > 0.0, "{ticked}");
     assert_eq!(volume, pounds(weight * 8.0));
+    let warm_up = written(
+        &mut engine,
+        &write_request(
+            "strength.liveEdit",
+            r#"{"edit":{"kind":"setWarmUp","exercise":0,"set":0,"flag":true}}"#,
+        ),
+    );
+    assert!(warm_up.get("error").is_none(), "{warm_up}");
+    assert_eq!(live(&engine)["exerciseVolumes"], json!([0.0]));
+    let unmarked = written(
+        &mut engine,
+        &write_request(
+            "strength.liveEdit",
+            r#"{"edit":{"kind":"setWarmUp","exercise":0,"set":0,"flag":false}}"#,
+        ),
+    );
+    assert!(unmarked.get("error").is_none(), "{unmarked}");
     edit(&mut engine, "reopenSet");
     assert_eq!(live(&engine)["exerciseVolumes"], json!([0.0]));
 }
@@ -8937,18 +9005,24 @@ fn renaming_onto_a_held_label_answers_the_merged_count_and_removing_answers_the_
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_device_without_edit_is_refused_each_edit_and_label_write() {
     let mut engine = engine_linked_with(&["read"]);
-    for (method, params) in [
-        ("activity.setEdit", r#"{"activityId":"r1","edit":{}}"#),
+    for (method, params, scope) in [
+        (
+            "activity.setEdit",
+            r#"{"activityId":"r1","edit":{}}"#,
+            "edit",
+        ),
         (
             "activity.setLabels",
             r#"{"activityIds":["r1"],"add":["a"],"remove":[]}"#,
+            "edit",
         ),
-        ("labels.rename", r#"{"from":"a","to":"b"}"#),
-        ("labels.remove", r#"{"label":"a"}"#),
+        ("labels.rename", r#"{"from":"a","to":"b"}"#, "edit"),
+        ("labels.remove", r#"{"label":"a"}"#, "delete"),
     ] {
         let got = send(&mut engine, method, params);
         assert_eq!(
-            got["error"], "not permitted: this device has no edit scope",
+            got["error"],
+            format!("not permitted: this device has no {scope} scope"),
             "{method}"
         );
     }

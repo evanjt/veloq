@@ -93,6 +93,18 @@ jest.mock('expo-file-system/legacy', () => ({
   }),
 }));
 
+const mockOfferPacks = jest.fn<Promise<unknown>, [{ entryId: string; recordPath: string }]>();
+jest.mock('@/features/settings/lib/backup/restorePackOffer', () => ({
+  offerRestoredPacks: (args: { entryId: string; recordPath: string }) => mockOfferPacks(args),
+  acceptPackOffer: jest.fn(),
+}));
+jest.mock('@/features/settings/lib/autobackup/backends/carriers', () => ({
+  backupCarriers: [{ id: 'webdav' }],
+}));
+jest.mock('@/features/settings/lib/autobackup/backends/icloudBackend', () => ({
+  icloudBackend: { id: 'icloud' },
+}));
+
 const t = ((key: string, options?: { count?: number }) =>
   options?.count === undefined ? key : `${key}:${options.count}`) as never;
 
@@ -119,6 +131,57 @@ beforeEach(() => {
   mockFiles.set(PICKED_DB, 'sqlite');
   mockFiles.set(PICKED_ZIP, RECORD_ZIP);
   mockFiles.set(PICKED_SEALED, SEALED);
+});
+
+describe('a sealed record downloaded from a destination while signed out', () => {
+  const NAME = 'veloq-backup-2026-03-14-073005.sealed';
+  const ORIGIN = { carrierId: 'webdav', entryId: NAME };
+
+  beforeEach(() => {
+    mockOfferPacks.mockReset();
+    mockOfferPacks.mockResolvedValue({ seal: {}, offer: { rides: 3, bytes: 3000, packs: [] } });
+  });
+
+  async function holdAndSignIn(origin?: typeof ORIGIN) {
+    await holdImportWhileSignedOut(PICKED_SEALED, NAME, origin);
+    mockEngineState.ready = true;
+    await applyHeldImport(t);
+  }
+
+  it('offers what sits beside it once the sign-in restores it', async () => {
+    const notice = jest.spyOn(Notice, 'showNotice');
+    await holdAndSignIn(ORIGIN);
+
+    expect(notice).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'backup.recordRestored' })
+    );
+
+    expect(mockOfferPacks).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entryId: NAME,
+        recordPath: '/docs/veloq-held-import.sealed',
+        carrier: expect.objectContaining({ id: 'webdav' }),
+      })
+    );
+    const { useWhatsNewStore } = jest.requireActual('@/features/settings/stores/WhatsNewStore');
+    expect(useWhatsNewStore.getState().packOffer?.offer).toMatchObject({ entryId: NAME });
+    expect(heldFiles()).toEqual([]);
+  });
+
+  it('asks no destination for a picked file, and drops an earlier origin', async () => {
+    await holdImportWhileSignedOut(PICKED_SEALED, NAME, ORIGIN);
+    await holdAndSignIn();
+
+    expect(mockOfferPacks).not.toHaveBeenCalled();
+    expect(heldFiles()).toEqual([]);
+  });
+
+  it('forgets the origin with the discarded import', async () => {
+    await holdImportWhileSignedOut(PICKED_SEALED, NAME, ORIGIN);
+    await discardHeldImport();
+
+    expect(heldFiles()).toEqual([]);
+  });
 });
 
 describe('a legacy backup picked while signed out', () => {
@@ -283,7 +346,7 @@ describe('a sealed record picked or downloaded while signed out', () => {
 
     expect(mockRestoreRecordBackup).toHaveBeenCalledWith('file:///docs/veloq-held-import.sealed');
     expect(notice).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'backup.recordRestored' })
+      expect.objectContaining({ message: 'backup.recordRestored\nbackup.restoreSiblingsHint' })
     );
     expect(heldFiles()).toEqual([]);
   });

@@ -4,13 +4,23 @@
 //! Expected behaviour: the history lists both runs newest first with their
 //! counts and whether each was confirmed, and only the unconfirmed one can be
 //! dropped, taking its entries with it.
+//!
+//! Scenario: a collection of 4,000 files is scanned and the import screen
+//! reads its preview, history and progress.
+//!
+//! Expected behaviour: the reads that return one page cost the same number of
+//! SQLite virtual machine steps beside a 200-file run as beside a 4,000-file
+//! one even when the run has no failed or ambiguous file to list, and the reads that count a run cost steps in proportion to its files.
+//! The steps come from SQLite's progress handler, which reads no clock.
 
 use super::{
-    Class, FileFacts, Origin, ScannedEntry, confirm_run, drop_scan, end_scan, history, open_scan,
-    record_scanned,
+    Class, FileFacts, Origin, ScannedEntry, class_counts, class_span, confirm_run, drop_scan,
+    end_scan, entries_with, history, last_entry, open_scan, record_scanned, run, scanned_page,
 };
 use crate::persistence::PersistentEngine;
+use crate::persistence::import_runs::Outcome;
 use rusqlite::Connection;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn entry(idx: u64, class: Class) -> ScannedEntry {
     ScannedEntry {
@@ -107,4 +117,92 @@ fn only_a_previewed_unconfirmed_run_can_be_dropped() {
         .map(|r| r.run.id)
         .collect();
     assert_eq!(ids, [confirmed]);
+}
+
+static STEPS: AtomicUsize = AtomicUsize::new(0);
+
+fn count_step() -> bool {
+    STEPS.fetch_add(1, Ordering::SeqCst);
+    false
+}
+
+/// The virtual machine steps `read` costs on `conn`.
+fn steps_in<T>(engine: &mut PersistentEngine, read: impl FnOnce(&Connection) -> T) -> usize {
+    STEPS.store(0, Ordering::SeqCst);
+    engine.db.progress_handler(1, Some(count_step)).unwrap();
+    let result = read(&engine.db);
+    engine.db.progress_handler(1, None::<fn() -> bool>).unwrap();
+    std::hint::black_box(result);
+    STEPS.load(Ordering::SeqCst)
+}
+
+/// A run of `files` entries cycling through the classes, each with a start
+/// and a sport so the span read has something to group.
+fn scan_of_size(conn: &Connection, files: u64) -> i64 {
+    let classes = [Class::New, Class::Held, Class::Enhances, Class::Unreadable];
+    let id = open_scan(conn, Origin::Picker, None, "/pick", &format!("c{files}"), 0).unwrap();
+    conn.execute_batch("BEGIN").unwrap();
+    for idx in 0..files {
+        let mut e = entry(idx, classes[usize::try_from(idx % 4).unwrap()]);
+        e.facts.start_utc = Some(i64::try_from(idx).unwrap() * 3_600);
+        e.facts.sport = Some(if idx % 3 == 0 { "Ride" } else { "Run" }.to_owned());
+        record_scanned(conn, id, &e, 0).unwrap();
+    }
+    conn.execute(
+        "UPDATE import_entries SET outcome = CASE idx % 4
+             WHEN 0 THEN 'stored' WHEN 2 THEN 'linked' ELSE 'held' END
+         WHERE run_id = ?1",
+        [id],
+    )
+    .unwrap();
+    conn.execute_batch("COMMIT").unwrap();
+    end_scan(conn, id, files, 1).unwrap();
+    id
+}
+
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+#[test]
+fn the_import_screen_reads_scale_with_the_page_not_the_collection() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let small = scan_of_size(&engine.db, 200);
+    let large = scan_of_size(&engine.db, 4_000);
+
+    let mut page = |id| {
+        steps_in(&mut engine, |conn| {
+            (
+                run(conn, id).unwrap(),
+                scanned_page(conn, id, Class::New, 0, 50).unwrap(),
+                last_entry(conn, id).unwrap(),
+                entries_with(conn, id, &[Outcome::Unreadable], 50).unwrap(),
+                entries_with(conn, id, &[Outcome::Stored, Outcome::Ambiguous], 50).unwrap(),
+            )
+        })
+    };
+    let (page_small, page_large) = (page(small), page(large));
+    assert!(
+        page_large <= page_small + page_small / 4,
+        "a page and progress read costs {page_small} steps beside 200 files and {page_large} beside 4,000"
+    );
+
+    let mut count = |id| {
+        steps_in(&mut engine, |conn| {
+            (
+                class_counts(conn, id).unwrap(),
+                class_span(conn, id, Class::New).unwrap(),
+            )
+        })
+    };
+    let (count_small, count_large) = (count(small), count(large));
+    assert!(
+        count_large <= count_small * 20 * 2,
+        "a count read costs {count_small} steps beside 200 files and {count_large} beside 4,000"
+    );
+
+    let listed = steps_in(&mut engine, |conn| history(conn, 20).unwrap());
+    assert_eq!(history(&engine.db, 20).unwrap().len(), 2);
+    assert!(
+        listed <= (count_small + count_large) * 2,
+        "the history of both runs costs {listed} steps, its counts cost {}",
+        count_small + count_large
+    );
 }

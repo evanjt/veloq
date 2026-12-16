@@ -131,6 +131,7 @@ mod tests {
             current_exercise: None,
             current_set: None,
             rest_started_at: None,
+            rest_target_secs: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
         }

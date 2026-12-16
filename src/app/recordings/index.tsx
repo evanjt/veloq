@@ -20,7 +20,7 @@ import { Shimmer, SkeletonGroup } from '@/shared/ui/Shimmer';
 import { Button } from '@/shared/ui/Button';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
-import { useCanUpload } from '@/shared/app/source/useSource';
+import { useCanWriteBack } from '@/shared/app/source/writeBack';
 import {
   colors,
   colorWithOpacity,
@@ -106,7 +106,7 @@ function RecordingsLibraryScreenContent() {
   const isMetric = useMetricSystem();
   const { entries, isLoading, error, refresh, uploadNow, uploadingId } = useRecordingLibrary();
   // A source with nowhere to send a ride offers no upload for it.
-  const sourceUploads = useCanUpload();
+  const sourceUploads = useCanWriteBack();
 
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;

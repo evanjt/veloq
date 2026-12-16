@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
-import { ExpandableText, NavRow, RowDivider, SwitchRow } from '@/shared/ui';
+import { Badge, ExpandableText, NavRow, RowDivider, SwitchRow } from '@/shared/ui';
 import { Text } from 'react-native-paper';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 
@@ -45,6 +45,11 @@ export function ExperimentalFeatures() {
                 value={features[feature.key] === true}
                 onValueChange={(on) => void setFeature(feature.key, on)}
                 testID={`experimental-switch-${feature.key}`}
+                accessory={
+                  feature.beta ? (
+                    <Badge tone="neutral" size="sm" text={t('experimental.beta')} isDark={isDark} />
+                  ) : undefined
+                }
               />
               <View style={styles.blurb}>
                 <ExpandableText

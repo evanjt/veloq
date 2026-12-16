@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
+import { useFocusEffect } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { remote, type FfiLinkedDevice, type FfiLinkedDevicesScreen } from 'veloqrs';
 import { useTheme } from '@/shared/app';
@@ -75,7 +76,7 @@ function readScreen(): FfiLinkedDevicesScreen {
   return remote.linkedDevicesScreen(CHANGES_LISTED, CONNECTIONS_LISTED);
 }
 
-/** The browsers linked to this library, with remove, and the way to link one more. */
+/** The devices linked to this library, with remove, and the way to link one more. */
 export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -103,7 +104,7 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
   }, [direct]);
 
   const changeDirect = (value: boolean) => {
-    setLinkDirect(value);
+    if (!setLinkDirect(value)) return;
     setDirect(value);
     remoteLink.refresh();
     setAddress(value ? readAddress() : null);
@@ -142,6 +143,15 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
     return engine.subscribe('remoteWrote', () => setScreen(readScreen()));
   }, [ready]);
 
+  // A device's own page is pushed over this list and changes the engine's
+  // devices (remove, rename, rights, disconnect) without reaching this state,
+  // so the list reads the screen again each time it comes back into focus.
+  useFocusEffect(
+    useCallback(() => {
+      setScreen(readScreen());
+    }, [])
+  );
+
   const saveEndpoints = () => {
     try {
       const saved = remote.setLinkEndpoints(blankAsUnset(relay), blankAsUnset(stun));
@@ -162,6 +172,8 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
   };
 
   const state = (device: FfiLinkedDevice) => linkedDeviceState(device, t);
+  const computer = pairing.kind === 'computer';
+  const waiting = t(computer ? 'remoteLink.waitingComputer' : 'remoteLink.waiting');
 
   return (
     <View style={styles.page}>
@@ -263,17 +275,15 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
 
       {pairing.phase === 'waiting' ? (
         <View style={styles.waiting} testID="remote-link-waiting">
-          <Spinner label={t('remoteLink.waiting')} />
-          <Text style={[styles.detail, { color: palette.textSecondary }]}>
-            {t('remoteLink.waiting')}
-          </Text>
+          <Spinner label={waiting} />
+          <Text style={[styles.detail, { color: palette.textSecondary }]}>{waiting}</Text>
           <Button label={t('common.cancel')} onPress={pairing.cancel} variant="ghost" />
         </View>
       ) : (
         <View style={styles.actions}>
           {pairing.phase === 'expired' ? (
             <Text style={[styles.detail, { color: palette.textSecondary }]}>
-              {t('remoteLink.expired')}
+              {t(computer ? 'remoteLink.expiredComputer' : 'remoteLink.expired')}
             </Text>
           ) : null}
           <Button label={t('remoteLink.link')} onPress={pairing.scan} testID="remote-link-link" />

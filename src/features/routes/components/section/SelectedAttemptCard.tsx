@@ -32,7 +32,7 @@ import { scatterStanding, scatterStandingText } from '@/features/routes/lib/scat
 import { iconSize, layout, type Palette, spacing, themedStyles, typography } from '@/theme';
 import type { ActivityType, PerformanceDataPoint } from '@/types';
 import type { FfiRecordStep } from 'veloqrs';
-import { Button, Divider, IconButton, Row, Stack, Txt } from '@/shared/ui';
+import { Badge, Button, Divider, IconButton, Row, Stack, Txt } from '@/shared/ui';
 import { accessibleActions } from '@/shared/ui/accessibleActions';
 import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { Icon } from '@/shared/ui/Icon';
@@ -40,6 +40,8 @@ import { NameText } from '@/shared/ui/NameText';
 
 interface SelectedAttemptCardProps {
   attempt: PerformanceDataPoint;
+  /** The attempt on the grade-adjusted scale, while the plot is on it. */
+  adjusted?: PerformanceDataPoint | undefined;
   isDark: boolean;
   activityType: ActivityType;
   /** What the figure and its standing read as, the basis the chart plots on. */
@@ -66,6 +68,7 @@ interface SelectedAttemptCardProps {
 
 export function SelectedAttemptCard({
   attempt,
+  adjusted,
   isDark,
   activityType,
   basis,
@@ -126,6 +129,17 @@ export function SelectedAttemptCard({
     basis !== 'time' && attempt.sectionTime != null ? formatDuration(attempt.sectionTime) : null,
     power,
   ].filter((part): part is string => !!part);
+  const adjustedLine = adjusted
+    ? t('sections.gradeAdjustedFigure', {
+        figure: formatAttemptHeadline(
+          basis,
+          adjusted.sectionTime,
+          adjusted.speed,
+          isMetric,
+          adjusted.speedPace
+        ),
+      })
+    : null;
   const summary = [
     isThisActivity ? t('sections.legendThisActivity') : null,
     isRecord ? t('sections.legendRecord') : null,
@@ -133,6 +147,8 @@ export function SelectedAttemptCard({
     ...meta,
     headline,
     standing,
+    adjustedLine,
+    adjustedLine === null ? null : t('experimental.beta'),
   ]
     .filter((part): part is string => !!part)
     .join(', ');
@@ -189,6 +205,14 @@ export function SelectedAttemptCard({
         <Txt role="caption" tone="secondary">
           {meta.join(' · ')}
         </Txt>
+        {adjustedLine ? (
+          <Stack row align="center" gap="xs" wrap>
+            <Txt testID="selected-attempt-adjusted" role="caption" tone="secondary">
+              {adjustedLine}
+            </Txt>
+            <Badge tone="neutral" size="sm" text={t('experimental.beta')} isDark={isDark} />
+          </Stack>
+        ) : null}
       </View>
       <View style={styles.right}>
         <Text

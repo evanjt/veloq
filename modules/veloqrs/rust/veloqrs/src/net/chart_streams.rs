@@ -5,7 +5,9 @@
 //! rather than as the JSON text for the JavaScript thread to parse again.
 
 use crate::FfiActivityStreams;
+use crate::metrics::grade_cost::grade_percent;
 use crate::net::types::{ParsedStreams, StreamDto, parse_streams};
+use tracematch::geo_utils::haversine_distance;
 
 /// The series in a stream body for an activity of `sport`, or `None` when the
 /// body is not a stream array, which reads as nothing stored so the caller
@@ -80,6 +82,7 @@ pub fn encode_chart_streams_in_shape(
             .collect();
         crate::persistence::codec::encode_polyline(&points)
     };
+    let grade = grade_of(parsed);
     FfiActivityStreams {
         latlng,
         time: series("time", &mut parsed.time.iter().map(|t| *t as f64)),
@@ -98,11 +101,34 @@ pub fn encode_chart_streams_in_shape(
             &mut parsed.velocity_smooth.iter().copied(),
         ),
         distance: series("distance", &mut parsed.distance.iter().copied()),
-        grade_smooth: series("grade_smooth", &mut parsed.grade_smooth.iter().copied()),
+        grade_smooth: series("grade_smooth", &mut grade.iter().copied()),
         temp: series("temp", &mut parsed.temp.iter().copied()),
         wbal: series("wbal", &mut parsed.wbal.iter().copied()),
         gap: series("gap", &mut parsed.gap.iter().copied()),
+        // A trackless activity has no hill to expect, and a simulated world
+        // is indoors.
+        no_elevation: !parsed.latlng.is_empty()
+            && parsed.altitude.is_empty()
+            && !crate::sport::is_virtual(sport),
     }
+}
+
+/// Grade from the recorded elevation over the distance series, or over the
+/// positions where the body holds none.
+fn grade_of(parsed: &ParsedStreams) -> Vec<f64> {
+    if parsed.distance.iter().any(|d| d.is_finite()) {
+        return grade_percent(&parsed.distance, &parsed.altitude);
+    }
+    let mut along = 0.0;
+    let mut distance = Vec::with_capacity(parsed.latlng.len());
+    let mut last: Option<crate::GpsPoint> = None;
+    for [lat, lng] in &parsed.latlng {
+        let point = crate::GpsPoint::new(*lat, *lng);
+        along += last.map_or(0.0, |from| haversine_distance(&from, &point));
+        distance.push(along);
+        last = Some(point);
+    }
+    grade_percent(&distance, &parsed.altitude)
 }
 
 fn floats(values: &mut dyn Iterator<Item = f64>) -> Vec<u8> {

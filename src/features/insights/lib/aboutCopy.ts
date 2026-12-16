@@ -25,20 +25,22 @@ type InsightsTab = 'insights' | 'strength' | 'routes' | 'sections';
 /**
  * What the header's button opens for the active sub-tab: the generic body with its disclaimer,
  * then the explanation that sub-tab owns. `wellness` is the source that serves the library's
- * wellness, which the sources line names as the source of HRV.
+ * wellness, which the sources line names as the source of HRV. `rides` counts the rides by who
+ * worked their figures out, null until the insights read answers.
  */
 export function aboutInsights(
   t: TFunction,
   tab: InsightsTab,
   wellness: WellnessSourceKind = null,
-  intervalsServed = true
+  intervalsServed = true,
+  rides: ScoredRides | null = null
 ): Explanation {
   const lead: ExplanationRow[] = [{ key: 'about', text: t('insights.aboutBody') as string }];
   let own: readonly ExplanationRow[];
   switch (tab) {
     case 'insights':
       lead.push({ key: 'ranking', text: t('insights.aboutRanking') as string });
-      own = insightsExplanation(t, wellness, intervalsServed).rows;
+      own = insightsExplanation(t, wellness, figureOriginsOf(rides, intervalsServed)).rows;
       break;
     case 'strength':
       own = strengthExplanation(t).rows;
@@ -105,36 +107,65 @@ const KIND_COPY: readonly { kind: InsightKind; label: ParseKeys; text: ParseKeys
   },
 ];
 
+/** How many recent rides Veloq scored and how many intervals.icu served. */
+export interface ScoredRides {
+  scored: number;
+  served: number;
+}
+
+/** Whose eFTP and critical speed the library holds. */
+export interface FigureOrigins {
+  intervals: boolean;
+  veloq: boolean;
+}
+
+/**
+ * The origins the recent rides name. With no ride counted, a library with intervals.icu
+ * is its, and one without is Veloq's.
+ */
+function figureOriginsOf(rides: ScoredRides | null, intervalsServed: boolean): FigureOrigins {
+  if (rides && rides.scored + rides.served > 0) {
+    return { intervals: rides.served > 0, veloq: rides.scored > 0 };
+  }
+  return { intervals: intervalsServed, veloq: !intervalsServed };
+}
+
+/** The sentence naming where HRV comes from, none in a library with no wellness source. */
+function hrvSentence(t: TFunction, wellness: WellnessSourceKind): string | null {
+  if (wellness === null) return null;
+  if (wellness === 'intervals') return t('insights.explanation.sourcesHrvIntervals') as string;
+  if (wellness === 'garmin') return t('insights.explanation.sourcesHrvGarmin') as string;
+  const source = wellness === 'healthConnect' ? 'Health Connect' : 'Apple Health';
+  return t('insights.explanation.sourcesHrvHealth', { source }) as string;
+}
+
+/** The sources line, one sentence for each thing it names a source for. */
+function sourcesText(t: TFunction, wellness: WellnessSourceKind, origins: FigureOrigins): string {
+  const figures: ParseKeys =
+    origins.intervals && origins.veloq
+      ? 'insights.explanation.sourcesFiguresBoth'
+      : origins.veloq
+        ? 'insights.explanation.sourcesFiguresVeloq'
+        : 'insights.explanation.sourcesFiguresIntervals';
+  const sentences = [
+    t('insights.explanation.sourcesActivities') as string,
+    t(figures) as string,
+    hrvSentence(t, wellness),
+    t('insights.explanation.sourcesDetail', {
+      howCalculated: t('insights.howCalculated') as string,
+    }) as string,
+  ].filter((sentence) => sentence != null);
+  return sentences.reduce((first, second) => t('common.sentencePair', { first, second }) as string);
+}
+
 /**
  * The Insights explanation, which the header's information button reads out. It
  * leaves out how the cards are ordered, because the button says that already.
  */
-/**
- * The sources line's copy. A library with no intervals.icu rows credits Veloq for eFTP and critical
- * speed, which Veloq works out on the phone; HRV stays Garmin's where Garmin serves wellness.
- */
-function sourcesKey(
-  wellness: WellnessSourceKind,
-  intervalsServed: boolean
-):
-  | 'insights.explanation.sources'
-  | 'insights.explanation.sourcesGarmin'
-  | 'insights.explanation.sourcesVeloq'
-  | 'insights.explanation.sourcesVeloqGarmin' {
-  if (intervalsServed) {
-    return wellness === 'garmin'
-      ? 'insights.explanation.sourcesGarmin'
-      : 'insights.explanation.sources';
-  }
-  return wellness === 'garmin'
-    ? 'insights.explanation.sourcesVeloqGarmin'
-    : 'insights.explanation.sourcesVeloq';
-}
-
 export function insightsExplanation(
   t: TFunction,
   wellness: WellnessSourceKind = null,
-  intervalsServed = true
+  origins: FigureOrigins = { intervals: true, veloq: false }
 ): Explanation {
   const kinds: ExplanationRow[] = KIND_COPY.map(({ kind, label, text }) => ({
     key: `kind:${kind}`,
@@ -153,9 +184,7 @@ export function insightsExplanation(
       {
         key: 'sources',
         label: t('insights.explanation.sourcesLabel') as string,
-        text: t(sourcesKey(wellness, intervalsServed), {
-          howCalculated: t('insights.howCalculated') as string,
-        }) as string,
+        text: sourcesText(t, wellness, origins),
       },
     ],
   };

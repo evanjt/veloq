@@ -4,6 +4,7 @@
  */
 
 import { settings } from 'veloqrs';
+import { writeSettingNow } from '@/shared/storage/settingsStorage';
 
 /** An offer waiting on a carrier, by the record entry whose key opens it. */
 interface OwedPackOffer {
@@ -39,7 +40,7 @@ export const deviceOwedLedger: OwedPackLedger = {
     }
   },
   write(value) {
-    settings.setSetting(SETTING_OWED_PACKS, value ? JSON.stringify(value) : '');
+    writeSettingNow(SETTING_OWED_PACKS, value ? JSON.stringify(value) : '');
   },
 };
 

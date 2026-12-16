@@ -8,12 +8,14 @@
 import React, { useMemo, useCallback } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTheme } from '@/shared/app';
-import { Card, Row, Txt } from '@/shared/ui';
+import { Card, InfoButton, Row, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { Text } from 'react-native-paper';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import { rowIsMarked, useRowPress } from '@/shared/app/rowFocus';
 import { useTranslation } from 'react-i18next';
+import { useExperimental } from '@/features/settings/light';
+import { gradeAdjustedInfoKey } from '@/features/routes/lib/gradeAdjusted';
 import { useRoutePerformances } from '@/features/routes/hooks/useRoutePerformances';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import { useRouteDetailPerformance } from '@/features/routes/hooks/useSectionDetailData';
@@ -93,6 +95,11 @@ export function RoutePerformanceSection({
     activityId
   );
   const { chartData } = useSectionChartData({ preComputedChart: routeRead?.chartData ?? null });
+  const adjustedKey = gradeAdjustedInfoKey(
+    useExperimental('gradeAdjusted'),
+    routeRead?.gradeAdjusted,
+    routeRead?.gradeAdjustedWithheld
+  );
   const isRecord = chartData.some((p) => p.activityId === activityId && p.isBest === true);
 
   // The exact times are the route highlight's, so the page spells out the
@@ -210,6 +217,17 @@ export function RoutePerformanceSection({
               forwardStats={forwardStats}
               reverseStats={reverseStats}
               highlightedActivityId={activityId}
+              gradeAdjusted={routeRead?.gradeAdjusted}
+              gradeAdjustedWithheld={routeRead?.gradeAdjustedWithheld}
+              rangeMenu={
+                adjustedKey ? (
+                  <InfoButton
+                    testID="route-tab-grade-adjusted-info"
+                    title={t('sections.gradeAdjusted')}
+                    message={t(adjustedKey)}
+                  />
+                ) : undefined
+              }
             />
           </View>
         )}

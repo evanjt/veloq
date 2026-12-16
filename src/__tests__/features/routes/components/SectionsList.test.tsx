@@ -31,7 +31,10 @@ import { SectionsListHeader } from '@/features/routes/components/SectionsListHea
 import type { DetectionHold } from '@/features/routes/hooks/useDetectionHold';
 import type { ElevationBackfillState } from '@/features/routes/hooks/useElevationBackfill';
 
-jest.mock('@/shared/app/historyRange', () => ({ openHistoryRange: jest.fn() }));
+jest.mock('@/shared/app/historyRange', () => ({
+  openHistoryRange: jest.fn(),
+  useHistoryRangeOffered: () => true,
+}));
 
 const mockWellnessLinksShown = jest.fn(() => false);
 jest.mock('@/features/routes/hooks/useWellnessLinksShown', () => ({

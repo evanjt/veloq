@@ -27,6 +27,15 @@ pub fn set_credentials_from_native(
     Ok(())
 }
 
+/// The method that names a session with no intervals.icu account. It carries no
+/// secret and no athlete.
+const NO_ACCOUNT: &str = "none";
+
+/// Whether the app is in a session with no intervals.icu account.
+pub(crate) fn session_has_no_account() -> bool {
+    SYNC_SERVICE.is_accountless()
+}
+
 /// The credential JavaScript hands over once the library is open. Owed work
 /// that was waiting on it starts here, so no caller has to remember to ask.
 pub(crate) fn give_credentials(
@@ -34,6 +43,10 @@ pub(crate) fn give_credentials(
     secret: String,
     athlete_id: String,
 ) -> Result<(), VeloqError> {
+    if method == NO_ACCOUNT {
+        SYNC_SERVICE.enter_accountless();
+        return Ok(());
+    }
     let kind = AuthKind::parse(method).ok_or(VeloqError::ParseError {
         msg: format!("unknown auth method: {}", method),
     })?;

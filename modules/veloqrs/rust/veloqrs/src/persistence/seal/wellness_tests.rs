@@ -75,10 +75,10 @@ fn filled() -> PersistentEngine {
     served[11].raw = Some(String::new());
     write_intervals_days(&engine.db, &served).unwrap();
     for (source, method, n) in [
-        (Source::Garmin, None, 20),
-        (Source::AppleHealth, Some("sdnn"), 20),
-        (Source::HealthConnect, Some("rmssd"), 21),
-        (Source::Files, Some("rmssd"), 22),
+        (Source::GARMIN, None, 20),
+        (Source::APPLE_HEALTH, Some("sdnn"), 20),
+        (Source::HEALTH_CONNECT, Some("rmssd"), 21),
+        (Source::FILES, Some("rmssd"), 22),
     ] {
         write_upstream_days(
             &engine.db,

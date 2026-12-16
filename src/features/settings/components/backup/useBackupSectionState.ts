@@ -37,6 +37,7 @@ import {
 import { engineErrorTag } from '@/shared/native/engineError';
 import { setBackupScope } from '@/features/settings/lib/autobackup/backupScopes';
 import { useHasWellnessSource } from '@/features/wellness';
+import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import {
   forgetGoogleDrive,
   getGoogleDriveAccount,
@@ -45,6 +46,7 @@ import {
   signInToGoogleDrive,
 } from '@/features/settings/lib/autobackup/backends/googleDriveBackend';
 import { onBackupCarrierSignedIn } from '@/features/settings/lib/autobackup/autoBackup';
+import { askHealthBackupNotice } from '@/features/settings/lib/autobackup/healthNotice';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { backupKey, type RecoveryStatus } from '@/features/settings/lib/backup/backupKey';
 import { openRecoverySetupStep } from '@/features/settings/lib/backup/recoverySetup';
@@ -152,7 +154,7 @@ export function useBackupRun() {
     async (value: boolean) => {
       setAutoEnabled(value);
       if (!value) {
-        setAutoBackupEnabled(false);
+        if (!setAutoBackupEnabled(false)) setAutoEnabled(true);
         return;
       }
       await runBackup(turnOnAutoBackup);
@@ -239,6 +241,7 @@ export function useBackupDestinations(backingUp: boolean) {
       if (picked !== null) {
         setFolderName(picked);
         setSharedFolder(false);
+        void askHealthBackupNotice(t);
       }
     } catch (error) {
       inform({ title: t('backup.folderNotChosenTitle'), message: describeBackupError(error) });
@@ -260,6 +263,7 @@ export function useBackupDestinations(backingUp: boolean) {
       }
       if (account === null) return;
       setDriveAccount(account);
+      void askHealthBackupNotice(t);
       const paid = onBackupCarrierSignedIn('googleDrive');
       setCarrierGeneration((generation) => generation + 1);
       await paid;
@@ -279,8 +283,8 @@ export function useBackupDestinations(backingUp: boolean) {
   // On Android the folder row stops the device copy outright, since forgetting
   // a picked folder would only hand the runs back to Documents/Veloq.
   const handleRemoveFolder = useCallback(() => {
-    if (Platform.OS === 'android') stopBackupFolder();
-    else forgetBackupFolder();
+    if (Platform.OS !== 'android') forgetBackupFolder();
+    else if (stopBackupFolder() === false) return;
     setFolderName(null);
     setSharedFolder(false);
   }, []);
@@ -325,6 +329,7 @@ export function useBackupDestinations(backingUp: boolean) {
     }),
     [backupStatus]
   );
+  const origin = useLibraryOrigin();
   const hasWellnessSource = useHasWellnessSource();
   // A scope that is on stays listed, so it can be turned off whatever the source says.
   const wellnessListed = hasWellnessSource || scopes.wellness;
@@ -338,6 +343,8 @@ export function useBackupDestinations(backingUp: boolean) {
       const save = () => {
         setBackupScope(scope, on);
         setScopeGeneration((generation) => generation + 1);
+        // A scope turned on can be what first sends health data to a destination.
+        if (on) void askHealthBackupNotice(t);
       };
       if (!on || !icloudListed || !icloudOn) {
         save();
@@ -355,8 +362,7 @@ export function useBackupDestinations(backingUp: boolean) {
   );
 
   const handleIcloudChange = useCallback((on: boolean) => {
-    setIcloudSwitch(on);
-    setIcloudOn(on);
+    if (setIcloudSwitch(on)) setIcloudOn(on);
   }, []);
 
   return {
@@ -364,6 +370,7 @@ export function useBackupDestinations(backingUp: boolean) {
     folderName,
     sharedFolder,
     scopes,
+    origin,
     metadataOnly,
     wellnessListed,
     icloudListed,

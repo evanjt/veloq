@@ -14,8 +14,9 @@ export const MAP_EMPTY_STATE_TEST_ID = 'map-empty-state';
  *
  * The engine names the cause. Each cause carries the action that changes it
  * where one exists: a wider period for an empty one, the filters cleared for
- * filters that hide every track, the sync settings for a download in flight. A
- * period of indoor sessions has nothing to draw.
+ * filters that hide every track, the history sheet for a download in flight. A
+ * period of indoor sessions has nothing to draw. Without `onExpandRange` no
+ * range can be widened, so neither its action nor its hint is drawn.
  */
 export function MapEmptyState({
   reason,
@@ -28,7 +29,7 @@ export function MapEmptyState({
   /** The period chosen is already the whole library. */
   allTime: boolean;
   onShowAllTime: () => void;
-  onExpandRange: () => void;
+  onExpandRange?: (() => void) | undefined;
   onClearFilters: () => void;
 }) {
   const { t } = useTranslation();
@@ -44,14 +45,14 @@ export function MapEmptyState({
       return {
         icon: 'map-outline' as const,
         title: t('mapScreen.emptyNoActivities'),
-        ...(allTime
+        ...(!allTime
           ? {
-              detail: t('mapScreen.emptyNoActivitiesAllTimeHint'),
-              action: action(t('mapScreen.expandRange'), onExpandRange),
-            }
-          : {
               detail: t('mapScreen.emptyNoActivitiesHint'),
               action: action(t('mapScreen.emptyShowAllTime'), onShowAllTime),
+            }
+          : onExpandRange && {
+              detail: t('mapScreen.emptyNoActivitiesAllTimeHint'),
+              action: action(t('mapScreen.expandRange'), onExpandRange),
             }),
       };
     }
@@ -68,7 +69,7 @@ export function MapEmptyState({
         icon: 'cloud-download-outline' as const,
         title: t('mapScreen.emptyTracksPending'),
         detail: t('mapScreen.emptyTracksPendingHint', { count: reason.inner.pending }),
-        action: action(t('mapScreen.emptyTracksPendingAction'), onExpandRange),
+        action: onExpandRange && action(t('mapScreen.emptyTracksPendingAction'), onExpandRange),
       };
     }
     return {
@@ -83,7 +84,7 @@ export function MapEmptyState({
       <View style={styles.lane} pointerEvents="box-none">
         <FloatingPill
           {...copy}
-          announcement={`${copy.title}. ${copy.detail}`}
+          announcement={[copy.title, copy.detail].filter(Boolean).join('. ')}
           testID={MAP_EMPTY_STATE_TEST_ID}
         />
       </View>

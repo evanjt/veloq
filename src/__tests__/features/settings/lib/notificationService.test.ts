@@ -230,6 +230,17 @@ describe('syncNotification', () => {
           expect(result.shouldShowAlert).toBeUndefined();
         });
     });
+
+    it('lets the rest-end alert sound with the app in front', async () => {
+      initialiseNotifications();
+
+      const handlerCall = (Notifications.setNotificationHandler as jest.Mock).mock.calls[0][0];
+      const result = await handlerCall.handleNotification({
+        request: { identifier: 'strength-rest-end', content: { data: {} } },
+      });
+
+      expect(result.shouldPlaySound).toBe(true);
+    });
   });
 
   // ============================================================
@@ -276,6 +287,19 @@ describe('syncNotification', () => {
       callback(response);
       await settle();
       expect(router.push).toHaveBeenCalledWith('/activity/act-123');
+    });
+
+    it('opens Record on a tap on the rest-end alert, which names no athlete', async () => {
+      setupNotificationResponseHandler();
+
+      addListenerMock.mock.calls[0][0]({
+        notification: {
+          request: { identifier: 'strength-rest-end', content: { data: { restAlert: true } } },
+        },
+      });
+      await settle();
+
+      expect(router.navigate).toHaveBeenCalledWith('/record');
     });
 
     it('navigates to section when sectionId provided without activityId', async () => {

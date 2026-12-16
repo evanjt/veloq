@@ -7,4 +7,5 @@ export {
   disableAppleWellness,
   enableAppleWellness,
   isAppleWellnessOn,
+  readAppleHealthIfEnabled,
 } from './lib/appleHealthSource';

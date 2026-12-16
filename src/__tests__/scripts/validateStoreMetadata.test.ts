@@ -506,20 +506,25 @@ describe('storeMetadataRules', () => {
   });
 
   describe('unsupportedClaimsIn', () => {
-    vaultIt('refuses a listing that names iCloud Drive as a place a backup goes', () => {
+    vaultIt('refuses a listing that sends activity data or wellness to iCloud Drive', () => {
       expect(
         unsupportedClaimsIn(
-          'Automatic backups of your settings and section edits to iCloud Drive, a folder or a WebDAV server.'
+          'Backups of settings and sections to a folder, iCloud Drive or WebDAV. Your activity data to iCloud Drive.'
         )
-      ).toEqual(['iCloud backup']);
+      ).toEqual(['iCloud backup of activity data']);
       expect(
         unsupportedClaimsIn(
-          '設定を、iCloud Drive、フォルダ、WebDAVサーバーに自動でバックアップします。'
+          'Backups of settings and sections to a folder, iCloud Drive or WebDAV. Wellness in iCloud Drive.'
         )
-      ).toEqual(['iCloud backup']);
-      expect(unsupportedClaimsIn('自动把设置备份到 iCloud 云盘、文件夹或 WebDAV 服务器。')).toEqual(
-        ['iCloud backup']
-      );
+      ).toEqual(['iCloud backup of activity data']);
+    });
+
+    vaultIt('passes a listing that names iCloud Drive for the metadata alone', () => {
+      expect(
+        unsupportedClaimsIn(
+          'Backups of settings and sections to a folder, iCloud Drive or WebDAV. Activity and wellness: optional.'
+        )
+      ).toEqual([]);
     });
 
     vaultIt('passes a backup line that names a folder you pick and a WebDAV server', () => {

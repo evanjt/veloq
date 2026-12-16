@@ -382,13 +382,13 @@ static TABLES: &[Table] = &[
         "ride_originals",
         Identity,
         "the original file of a ride no connector can serve again, deflated, and when its body was first found failing its digest with nothing to restore it from; the athlete's own and salvaged on the device, but too large for the record backup, which carries it only once the backup reads `original_of`; a derived clear drops the original of a ride a connector serves again and keeps one an imported file or a phone recording supplied",
-        "ride_originals.source IN ('file', 'recording')",
+        "ride_originals.source IN ('files', 'phone')",
     ).feeds(&[item(Series, "activity_id")]),
     claimed(
         "ride_original_extras",
         Identity,
         "the files of a ride set aside because the original holds a message or field they lack, or they hold one it lacks, deflated and keyed by digest; they follow the original, which a derived clear keeps when an imported file or a phone recording supplied it",
-        "EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = ride_original_extras.activity_id AND o.source IN ('file', 'recording'))",
+        "EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = ride_original_extras.activity_id AND o.source IN ('files', 'phone'))",
     ).feeds_none(),
     t(
         "manual_entries",
@@ -401,9 +401,23 @@ static TABLES: &[Table] = &[
         "the activities intervals.icu was asked for an original file and holds none for, so the fetch does not ask again; a derived clear empties it, and the next pass asks once more",
     ).feeds_none(),
     t(
+        "recorded_climbs",
+        Derived,
+        "the climb total of each activity intervals.icu corrected from map heights, as its device recorded it; a derived clear empties it, and the next pass reads the files again",
+    ).feeds_none(),
+    t(
         "ride_sources",
         Identity,
         "every upstream a ride is known by: the intervals.icu id, the Garmin id, the digest of a file or the phone that recorded it, each under the account its source holds it under and stamped with when the source stopped serving it, so a source linked into another ride's row is still known as held, one id from two accounts is two holders, and the `ride_holders` view reads which holders are connected",
+    ).feeds_none(),
+    claimed(
+        "ride_parts",
+        Mirror,
+        "which source gave each part of a ride and since when, written with the part and gone with \
+         it; the sets of a session recorded on the phone outlive a derived clear, and so does \
+         the row that names the phone as theirs",
+        "ride_parts.part = 'strength' AND EXISTS (SELECT 1 FROM strength_sessions s \
+         WHERE s.kind = 'finished' AND s.activity_key = ride_parts.activity_id)",
     ).feeds_none(),
     t(
         "ride_identity",
@@ -761,6 +775,21 @@ static TABLES: &[Table] = &[
         "the heart rate readings taken while a strength session was live",
     ).feeds(&[domain(Strength)]),
     t(
+        "strength_equipment_bars",
+        Record,
+        "the bars and dumbbell handles the athlete owns, in the order they listed them",
+    ).feeds(&[domain(Strength)]),
+    t(
+        "strength_equipment_plates",
+        Record,
+        "the plates the athlete owns, a row per size with how many",
+    ).feeds(&[domain(Strength)]),
+    t(
+        "strength_equipment_fixed",
+        Record,
+        "the fixed-weight dumbbells and kettlebells the athlete owns, a row per kind and weight",
+    ).feeds(&[domain(Strength)]),
+    t(
         "section_list_counts",
         Derived,
         "how many sections of each kind the catalogue holds, kept by triggers on the sections table",
@@ -908,6 +937,7 @@ static SCOPES: &[(&str, Scoping)] = &[
     ("curve_bodies", Scoping::Whole(Activity)),
     ("exercise_sets", Scoping::Whole(Activity)),
     ("swim_lengths", Scoping::Whole(Activity)),
+    ("ride_parts", Scoping::Whole(Activity)),
     ("pool_swims", Scoping::Whole(Activity)),
     ("eftp_changes", Scoping::Whole(Activity)),
     ("gps_tracks", Scoping::Whole(Activity)),
@@ -1001,6 +1031,9 @@ static SCOPES: &[(&str, Scoping)] = &[
     ),
     ("strength_session_rests", Scoping::Whole(Activity)),
     ("strength_session_heart_rate", Scoping::Whole(Activity)),
+    ("strength_equipment_bars", Scoping::Whole(Metadata)),
+    ("strength_equipment_plates", Scoping::Whole(Metadata)),
+    ("strength_equipment_fixed", Scoping::Whole(Metadata)),
 ];
 
 /// How a table divides between backup scopes, or `None` for a table that

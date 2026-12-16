@@ -272,10 +272,18 @@ export const UNSUPPORTED_LISTING_CLAIMS: ListingClaim[] = [
     ],
   },
   {
-    claim: 'iCloud backup',
+    claim: 'iCloud backup of activity data',
     reason:
-      'the iOS build writes no backup to iCloud Drive; archives an earlier build left there are read for a restore only',
-    phrases: ['iCloud Drive', 'iCloud 云盘'],
+      'iCloud Drive takes the metadata alone (names, sections and settings); activity data and wellness never go there',
+    phrases: [
+      'activity data to iCloud',
+      'activity data in iCloud',
+      'wellness to iCloud',
+      'wellness in iCloud',
+      'rides to iCloud',
+      'rides in iCloud',
+      'iCloud Drive takes everything',
+    ],
   },
   {
     claim: 'paywall',

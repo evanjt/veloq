@@ -28,7 +28,7 @@ Widżety na ekranie głównym z podsumowaniem, ostatnią aktywnością, analizam
 Powiadomienie z nazwą trasy i ewentualnymi rekordami osobistymi, gdy pojawi się nowa aktywność. Wyłączone, dopóki ich nie włączysz.
 
 <b>Kopie zapasowe</b>
-Automatyczne kopie ustawień i zmian w odcinkach do folderu, na Dysk Google lub na serwer WebDAV.
+Kopie ustawień i zmian w odcinkach w folderze, na Dysku Google lub serwerze WebDAV. Dane aktywności i samopoczucie są opcjonalne.
 
 <b>Prywatność</b>
 Dane treningowe zostają na Twoim urządzeniu, bez analityki i śledzenia. Opcjonalne powiadomienia push zapisują Twój identyfikator sportowca i token urządzenia na naszym serwerze na 30 dni. Open source na licencji Apache 2.0.

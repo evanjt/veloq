@@ -10,9 +10,10 @@
 use super::*;
 use crate::fit::synthetic::{indoor_ride, outdoor_ride};
 use crate::net::garmin::ingest::prepare_file;
+use crate::persistence::SourceKind;
 use crate::persistence::origin::file_source_key;
 use crate::persistence::originals::keep_original;
-use crate::persistence::ride_sources::{self, FILE, file_is_settled, file_ref};
+use crate::persistence::ride_sources::{self, file_is_settled, file_ref};
 
 #[derive(Debug, PartialEq)]
 struct Facts {
@@ -46,7 +47,9 @@ fn store(engine: &mut PersistentEngine, fit: Vec<u8>) -> Stored {
     settle(
         engine,
         &key,
-        Kept::Table { source: "file" },
+        Kept::Table {
+            source: crate::persistence::SourceKind::Files,
+        },
         &fit,
         prepare_file(&key, &fit),
     )
@@ -58,8 +61,24 @@ fn store(engine: &mut PersistentEngine, fit: Vec<u8>) -> Stored {
 /// sources recorded for it, and no row.
 fn lose_rows(engine: &mut PersistentEngine, ride: &Stored) {
     engine.remove_activity(&ride.key).unwrap();
-    keep_original(&engine.db, &ride.key, "file", "fit", &ride.fit, 1).unwrap();
-    ride_sources::record(&engine.db, &ride.key, FILE, "", &file_ref(&ride.fit), 1).unwrap();
+    keep_original(
+        &engine.db,
+        &ride.key,
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &ride.fit,
+        1,
+    )
+    .unwrap();
+    ride_sources::record(
+        &engine.db,
+        &ride.key,
+        SourceKind::Files,
+        "",
+        &file_ref(&ride.fit),
+        1,
+    )
+    .unwrap();
 }
 
 fn flip_a_byte_of_the_original(engine: &PersistentEngine, key: &str) {
@@ -133,7 +152,15 @@ fn a_kept_health_session_rebuilds_its_rows() {
     let session = br#"{"recordId":"rebuild","kind":"Running","startUnix":1700000000,
         "samples":[{"unix":1700000000,"lat":46.5,"lon":6.6,"heartRate":120},
                    {"unix":1700000060,"lat":46.501,"lon":6.601,"heartRate":130}]}"#;
-    keep_original(&engine.db, key, "health", "health", session, 1).unwrap();
+    keep_original(
+        &engine.db,
+        key,
+        crate::persistence::SourceKind::HealthConnect,
+        "health",
+        session,
+        1,
+    )
+    .unwrap();
     assert!(engine.get_activity_body(key).is_none());
 
     let rebuilt = rebuild_all(&mut engine, 5);

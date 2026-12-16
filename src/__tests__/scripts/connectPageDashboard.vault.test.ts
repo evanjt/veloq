@@ -168,6 +168,7 @@ describe('decouplingRows', () => {
     name: 'Long ride',
     startDateLocal: '2026-05-02T08:00:00',
     decoupling: 4.26,
+    computedHere: false,
   };
 
   it('lists the ride of each span and leaves out a span with none', () => {

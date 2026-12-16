@@ -93,3 +93,9 @@ tags:
     id: "map-screen"
 - assertNotVisible:
     text: "NaN"
+
+# Three passes leave the activities layer off, and the setting persists into
+# the next flow, whose popup needs the activities drawn. One more tap restores it.
+- tapOn:
+    id: "map-toggle-activities"
+    optional: true

@@ -9,6 +9,7 @@
 # which holds private tracks and must stay outside every repository.
 set -eu
 M=$1; B=$2; A=$3
+mkdir -p "$M/out"
 HERE=$(cd "$(dirname "$0")" && pwd)
 probe() { # tree, then env pairs
   t=$1; shift

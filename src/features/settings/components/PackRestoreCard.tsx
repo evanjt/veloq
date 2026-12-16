@@ -2,7 +2,7 @@
  * The ride packs a restore found beside the record: how many rides and how large, asked before
  * anything is fetched, then the run's progress and what it did.
  */
-import React, { useCallback, useState } from 'react';
+import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -15,32 +15,29 @@ import type { PendingPackOffer } from '../lib/backup/restorePackOffer';
 
 interface PackRestoreCardProps {
   pending: PendingPackOffer;
-  /** Runs the restore, reporting progress, and resolves with its summary. */
-  onAccept: (onProgress: (progress: PackRestoreProgress) => void) => Promise<PackRestoreSummary>;
+  running: boolean;
+  progress: PackRestoreProgress | null;
+  summary: PackRestoreSummary | null;
+  onAccept: () => void;
   onDismiss: () => void;
 }
 
-export function PackRestoreCard({ pending, onAccept, onDismiss }: PackRestoreCardProps) {
+export function PackRestoreCard({
+  pending,
+  running,
+  progress,
+  summary,
+  onAccept,
+  onDismiss,
+}: PackRestoreCardProps) {
   const { t } = useTranslation();
-  const [progress, setProgress] = useState<PackRestoreProgress | null>(null);
-  const [summary, setSummary] = useState<PackRestoreSummary | null>(null);
-  const [running, setRunning] = useState(false);
-
-  const accept = useCallback(async () => {
-    setRunning(true);
-    try {
-      setSummary(await onAccept(setProgress));
-    } finally {
-      setRunning(false);
-    }
-  }, [onAccept]);
 
   return (
     <View testID="pack-restore-card" style={styles.card}>
       <Txt role="bodyBold">{t('backup.packOfferTitle')}</Txt>
       <Txt testID="pack-restore-offer" role="caption" tone="secondary">
         {t('backup.packOfferBody', {
-          rides: pending.offer.rides,
+          activities: pending.offer.rides,
           size: formatFileSize(pending.offer.bytes),
         })}
       </Txt>
@@ -74,13 +71,20 @@ export function PackRestoreCard({ pending, onAccept, onDismiss }: PackRestoreCar
           ) : null}
         </View>
       ) : null}
-      {summary ? null : (
+      {summary ? (
+        <Button
+          testID="pack-restore-done"
+          label={t('common.done')}
+          variant="secondary"
+          onPress={onDismiss}
+        />
+      ) : (
         <>
           <Button
             testID="pack-restore-accept"
             label={t('backup.packOfferAccept')}
             variant="primary"
-            onPress={accept}
+            onPress={onAccept}
             loading={running}
             disabled={running}
           />

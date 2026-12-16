@@ -1,8 +1,12 @@
 import { create } from 'zustand';
 import { getSetting, removeSetting, setSetting } from '@/shared/storage';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 import { formatLocalDate } from '@/shared/time/localDay';
 import type { LaunchAsk, LaunchModal } from '../lib/launchSurfaces';
 import type { FoundBackup } from '../lib/backup/restorePrompt';
+import type { PackRestoreProgress, PackRestoreSummary } from '../lib/backup/packRestore';
+import type { PendingPackOffer } from '../lib/backup/restorePackOffer';
+import type { BackupBackend } from '../lib/autobackup/backends/types';
 import {
   afterLeftoverAnswered,
   afterOfferDeclined,
@@ -58,6 +62,21 @@ interface TourState {
   tip: string | null;
 }
 
+/** The ride packs the carrier holds beside a record that has just been restored. */
+export interface RestoredPackOffer {
+  carrier: Pick<BackupBackend, 'id' | 'listObjects' | 'fetchObject'>;
+  entryId: string;
+  pending: PendingPackOffer;
+}
+
+/** The offer of what sits beside a restored record, and the run that accepts it. */
+interface PackOfferRun {
+  offer: RestoredPackOffer;
+  running: boolean;
+  progress: PackRestoreProgress | null;
+  summary: PackRestoreSummary | null;
+}
+
 interface WhatsNewState extends Usage {
   lastSeenVersion: string | null;
   isLoaded: boolean;
@@ -69,6 +88,8 @@ interface WhatsNewState extends Usage {
   launchModal: LaunchModal | null;
   /** The backup found for an empty library while the offer is unanswered, else null. */
   restoreOffer: FoundBackup | null;
+  /** Held here so every screen that draws the pack offer shows the same one. Never persisted. */
+  packOffer: PackOfferRun | null;
   /** The ask this session raised, which holds its one slot. Never persisted. */
   sessionAsk: LaunchAsk | null;
   /** The asks whose surfaces currently have something to ask. */
@@ -95,6 +116,9 @@ interface WhatsNewState extends Usage {
   dismissTour: (currentVersion: string, setUp?: readonly SetupSlide[]) => Promise<void>;
   takeLaunchSlot: (modal: LaunchModal) => void;
   setRestoreOffer: (offer: FoundBackup | null) => void;
+  /** Shows a new pack offer, unless a run is under way. */
+  showPackOffer: (offer: RestoredPackOffer) => void;
+  clearPackOffer: () => void;
   takeSessionAsk: (ask: LaunchAsk) => void;
   /** Give the session's ask to `ask`, whoever holds it and whether or not the quiet period does. */
   _debugSessionAsk: (ask: LaunchAsk) => void;
@@ -108,10 +132,18 @@ interface WhatsNewState extends Usage {
   answerSetup: (slide: SetupSlide, answer: SetupAnswer) => void;
 }
 
-function persistTourOffer(record: TourOfferRecord): void {
-  setSetting(TOUR_OFFER_KEY, JSON.stringify(record)).catch((e) => {
-    if (__DEV__) console.warn('[tour offer] persist failed:', e);
-  });
+/** Show the offer record, and the stored one again if it cannot be stored. */
+function keepTourOffer(record: TourOfferRecord): void {
+  const { tourOffer } = useWhatsNewStore.getState();
+  void showWhileStoring(
+    () => useWhatsNewStore.setState({ tourOffer: record }),
+    () =>
+      setSetting(TOUR_OFFER_KEY, JSON.stringify(record)).catch((e) => {
+        if (__DEV__) console.warn('[tour offer] persist failed:', e);
+        return false;
+      }),
+    () => useWhatsNewStore.setState({ tourOffer })
+  );
 }
 
 export const useWhatsNewStore = create<WhatsNewState>((set, get) => ({
@@ -120,6 +152,7 @@ export const useWhatsNewStore = create<WhatsNewState>((set, get) => ({
   tourState: null,
   launchModal: null,
   restoreOffer: null,
+  packOffer: null,
   sessionAsk: null,
   eligibleAsks: [],
   firstUseDate: null,
@@ -180,7 +213,7 @@ export const useWhatsNewStore = create<WhatsNewState>((set, get) => ({
   },
 
   markSeen: async (version: string) => {
-    await setSetting(WHATS_NEW_KEY, version);
+    if ((await setSetting(WHATS_NEW_KEY, version)) === false) return;
     set({ lastSeenVersion: version });
   },
 
@@ -230,8 +263,8 @@ export const useWhatsNewStore = create<WhatsNewState>((set, get) => ({
     const { lastSeenVersion, markSeen, tourState, tourOffer } = get();
     if (tourState?.mode === 'tutorial') {
       const next = afterTourClosed(tourOffer, setUp);
-      set({ tourState: null, tourOfferSettled: true, tourOffer: next });
-      persistTourOffer(next);
+      set({ tourState: null, tourOfferSettled: true });
+      keepTourOffer(next);
     } else {
       set({ tourState: null });
     }
@@ -245,6 +278,13 @@ export const useWhatsNewStore = create<WhatsNewState>((set, get) => ({
   },
 
   setRestoreOffer: (offer) => set({ restoreOffer: offer }),
+
+  showPackOffer: (offer) => {
+    if (get().packOffer?.running) return;
+    set({ packOffer: { offer, running: false, progress: null, summary: null } });
+  },
+
+  clearPackOffer: () => set({ packOffer: null }),
 
   takeSessionAsk: (ask) => {
     if (get().sessionAsk === null) set({ sessionAsk: ask });
@@ -265,8 +305,7 @@ export const useWhatsNewStore = create<WhatsNewState>((set, get) => ({
   takeTourOffer: (only, held) => {
     if (only) {
       const next = afterLeftoverAnswered(get().tourOffer);
-      set({ tourOffer: next });
-      persistTourOffer(next);
+      keepTourOffer(next);
     }
     get().startTour('tutorial', only, held);
   },
@@ -275,8 +314,8 @@ export const useWhatsNewStore = create<WhatsNewState>((set, get) => ({
     const { tourOffer, lastSeenVersion, markSeen } = get();
     const leftover = lastSeenVersion !== null;
     const next = leftover ? afterLeftoverAnswered(tourOffer) : afterOfferDeclined(tourOffer);
-    set({ tourOffer: next, tourOfferSettled: true });
-    persistTourOffer(next);
+    set({ tourOfferSettled: true });
+    keepTourOffer(next);
     if (!leftover && offerEnded(next)) await markSeen(currentVersion);
   },
 
@@ -284,16 +323,20 @@ export const useWhatsNewStore = create<WhatsNewState>((set, get) => ({
     const dismissed = get().sectionsChangedDismissed;
     if (dismissed.includes(state)) return;
     const next = [...dismissed, state];
-    set({ sectionsChangedDismissed: next });
-    setSetting(SECTIONS_CHANGED_KEY, JSON.stringify(next)).catch((e) => {
-      if (__DEV__) console.warn('[sections changed] persist failed:', e);
-    });
+    void showWhileStoring(
+      () => set({ sectionsChangedDismissed: next }),
+      () =>
+        setSetting(SECTIONS_CHANGED_KEY, JSON.stringify(next)).catch((e) => {
+          if (__DEV__) console.warn('[sections changed] persist failed:', e);
+          return false;
+        }),
+      () => set({ sectionsChangedDismissed: dismissed })
+    );
   },
 
   answerSetup: (slide, answer) => {
     const next = afterSetupAnswered(get().tourOffer, slide, answer);
-    set({ tourOffer: next });
-    persistTourOffer(next);
+    keepTourOffer(next);
   },
 }));
 
@@ -310,9 +353,9 @@ export async function initialiseWhatsNewStore(): Promise<void> {
   await useWhatsNewStore.getState().initialise();
 }
 
-/** Note that a sync finished clean, from the engine's own stamp of the last clean finish. */
-export function noteLastSyncSuccess(lastSuccessAt: string | null | undefined): void {
-  if (lastSuccessAt) useWhatsNewStore.getState().noteSyncSettledClean();
+/** Note that the library has had its first answer, as the engine's sum of its sources reports it. */
+export function noteLibrarySettled(settled: boolean): void {
+  if (settled) useWhatsNewStore.getState().noteSyncSettledClean();
 }
 
 /** Set the days of use by hand, for the developer screen. */

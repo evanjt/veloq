@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { getSetting, setSetting } from '@/shared/storage';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 import type { SportFamily } from '@/shared/activity/sportCategories';
 
 const SPORT_PREFERENCE_KEY = 'veloq-primary-sport';
@@ -69,7 +70,7 @@ export const useSportPreference = create<SportPreferenceState>((set, get) => ({
   },
 
   setPrimarySport: async (sport: PrimarySport) => {
-    await setSetting(SPORT_PREFERENCE_KEY, sport);
+    if ((await setSetting(SPORT_PREFERENCE_KEY, sport)) === false) return;
     set({ primarySport: sport, isChosen: true });
   },
 
@@ -77,8 +78,11 @@ export const useSportPreference = create<SportPreferenceState>((set, get) => ({
     const sport = asSport(dominant);
     const { isLoaded, isChosen, primarySport } = get();
     if (!sport || !isLoaded || isChosen || sport === primarySport) return;
-    set({ primarySport: sport });
-    await setSetting(SPORT_DEFAULT_KEY, sport);
+    await showWhileStoring(
+      () => set({ primarySport: sport }),
+      () => setSetting(SPORT_DEFAULT_KEY, sport),
+      () => set({ primarySport })
+    );
   },
 }));
 

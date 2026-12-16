@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::PersistentEngine;
 use super::fitness::curves_local::{SOURCE_LOCAL as CURVE_MARK, holds_no_server_figures};
-use super::fitness::ride_metrics::{BODY_KEYS, SOURCE_VELOQ as RIDE_MARK};
+use super::fitness::ride_metrics::{BODY_KEYS, mark_figures, veloq_scored_sql};
 use crate::ActivityMetrics;
 
 impl PersistentEngine {
@@ -40,17 +40,16 @@ impl PersistentEngine {
     fn drop_ride_figures(&self) -> SqlResult<Vec<ActivityMetrics>> {
         let marked: Vec<(String, i64, String)> = self
             .db
-            .prepare(concat!(
+            .prepare(&format!(
                 "SELECT m.activity_id, b.date, b.raw
                    FROM activity_metrics m
                    JOIN activity_bodies b ON b.activity_id = m.activity_id
-                  WHERE m.metrics_source = ?1
-                    AND ",
+                  WHERE {}
+                    AND {}",
+                veloq_scored_sql("m.activity_id"),
                 crate::persistence::ride_sources::served_figures_sql!("m.activity_id")
             ))?
-            .query_map(params![RIDE_MARK], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
             .collect::<SqlResult<_>>()?;
         let mut rewritten = Vec::with_capacity(marked.len());
         for (id, date, raw) in marked {
@@ -69,6 +68,7 @@ impl PersistentEngine {
                 params![id, stripped],
             )?;
             super::body_check::stamp(&self.db, &id)?;
+            mark_figures(&self.db, &id, None)?;
             let row = crate::net::intervals::metrics_from_body(&stripped, date, &id)?;
             self.write_activity_metrics(&[&row], true)?;
             rewritten.push(row);

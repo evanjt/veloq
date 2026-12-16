@@ -87,11 +87,6 @@ pub struct FfiActivityRecord {
     /// finite value.
     /// Unit: percent.
     pub decoupling: Option<f64>,
-    /// `veloq` when the load, intensity, normalised power, efficiency factor,
-    /// decoupling and zone times above were worked out on the phone from the
-    /// activity's streams, `None` when intervals.icu supplied them or none
-    /// exist.
-    pub metrics_source: Option<String>,
     /// Whether the temperatures below include intervals.icu's weather.
     pub has_weather: bool,
     /// Degrees Celsius from the weather.
@@ -647,9 +642,6 @@ pub struct FfiFeedCard {
     /// Training load, in TSS.
     /// Unit: tss.
     pub training_load: Option<f64>,
-    /// `veloq` when `training_load` was worked out on the phone from the
-    /// activity's streams, `None` otherwise.
-    pub metrics_source: Option<String>,
     /// Kilocalories.
     /// Unit: kilocalorie.
     pub calories: Option<f64>,
@@ -717,6 +709,12 @@ pub struct FfiFeedCard {
     /// Unit: point.
     pub feel: Option<f64>,
     pub device_name: Option<String>,
+    /// The source that gave the load and the other scored figures. None when
+    /// Veloq worked them out, and when the ride holds none.
+    pub figures_origin: Option<crate::persistence::library_sources::FfiSourceKind>,
+    /// Whether Veloq worked the load and the other scored figures out on the
+    /// phone from the activity's streams.
+    pub computed_here: bool,
 }
 
 /// One page of feed cards, newest first, with the count of everything the

@@ -9,15 +9,24 @@
  * reaches the engine apart from the others, in milliseconds, with no samples
  * joined here; a sync state saved before the series went apart reads as a
  * first read once.
+ *
+ * Over two nights of sleep sessions, resting heart rate, RMSSD and body
+ * weight, each local day is handed over once, HRV carries the method `rmssd`,
+ * a night is merged into the day it ends with awake time left out, only granted
+ * record types are read, and the cursor moves after the engine took the days.
  */
+import { FfiSourceKind } from 'veloqrs';
 import {
   HEALTH_CONNECT_SOURCE,
   syncHealthConnect,
+  syncHealthConnectWellness,
   type HealthPlatform,
   type HealthSyncState,
   type PlatformSession,
 } from '@/features/health/lib/healthConnectSync';
 import { healthConnectSyncSettings } from '@/features/health/lib/healthConnectSyncState';
+import type { HealthConnectApi } from '@/features/health/lib/healthConnectPlatform';
+import type { PlatformWellnessDay } from '@/features/health/lib/platformWellness';
 
 const mockSettings = new Map<string, string>();
 jest.mock('@/shared/storage', () => ({
@@ -61,13 +70,13 @@ function session(
 }
 
 function fixture(overrides: Partial<HealthPlatform> = {}) {
-  const stored: { source: string; json: Stored }[] = [];
-  const removed: { source: string; id: string }[] = [];
+  const stored: { source: FfiSourceKind; json: Stored }[] = [];
+  const removed: { source: FfiSourceKind; id: string }[] = [];
   const engine = {
-    storeHealthSession: jest.fn(async (source: string, json: string) => {
+    storeHealthSession: jest.fn(async (source: FfiSourceKind, json: string) => {
       stored.push({ source, json: JSON.parse(json) as Stored });
     }),
-    removeHealthSession: jest.fn(async (source: string, id: string) => {
+    removeHealthSession: jest.fn(async (source: FfiSourceKind, id: string) => {
       removed.push({ source, id });
     }),
   };
@@ -80,6 +89,8 @@ function fixture(overrides: Partial<HealthPlatform> = {}) {
   };
   const platform: HealthPlatform = {
     routeGranted: async () => true,
+    requestRoute: jest.fn(async () => null),
+    readSession: jest.fn(async (id: string) => session(id, 1000)),
     changesToken: jest.fn(async () => 'token-1'),
     readSessions: jest.fn(async () => ({ sessions: [], nextPageToken: undefined })),
     readChanges: jest.fn(async () => ({
@@ -218,6 +229,86 @@ describe('syncHealthConnect', () => {
     expect(f.stored[0].json.heartRate).toEqual([{ startMs: 1000000, value: 120 }]);
   });
 
+  const withheld = (id: string, startUnix: number) =>
+    session(id, startUnix, { route: [], routeWithheld: true });
+  const granted = [{ timeMs: 9000, lat: 46.7, lon: 7.4 }];
+  const onePage = (...sessions: PlatformSession[]) =>
+    jest.fn(async () => ({ sessions, nextPageToken: undefined }));
+
+  it('asks for a withheld route, newest ride first, and hands the granted route on', async () => {
+    const requestRoute = jest.fn(async () => granted);
+    const f = fixture({
+      readSessions: onePage(withheld('a', 1000), withheld('b', 2000)),
+      readSession: jest.fn(async (id: string) => withheld(id, id === 'a' ? 1000 : 2000)),
+      requestRoute,
+    });
+    await syncHealthConnect(f.platform, f.engine, f.state, { askForRoutes: true });
+    expect(requestRoute.mock.calls).toEqual([['b'], ['a']]);
+    expect(f.stored.map((s) => [s.json.recordId, s.json.route.length])).toEqual([
+      ['a', 0],
+      ['b', 0],
+      ['b', 1],
+      ['a', 1],
+    ]);
+    expect(f.stored.every((s) => !('routeWithheld' in s.json))).toBe(true);
+    expect(f.memory().pendingRoutes).toBeUndefined();
+  });
+
+  it('stops asking at the first refusal and remembers the rides', async () => {
+    const requestRoute = jest.fn(async () => null);
+    const f = fixture({
+      readSessions: onePage(withheld('a', 1000), withheld('b', 2000)),
+      readSession: jest.fn(async (id: string) => withheld(id, 1000)),
+      requestRoute,
+    });
+    await syncHealthConnect(f.platform, f.engine, f.state, { askForRoutes: true });
+    expect(requestRoute).toHaveBeenCalledTimes(1);
+    expect(f.stored).toHaveLength(2);
+    expect(f.memory().pendingRoutes).toEqual(['a', 'b']);
+    expect(f.memory().token).toBe('token-1');
+  });
+
+  it('shows no dialog on a read the athlete did not start', async () => {
+    const readSession = jest.fn(async (id: string) => withheld(id, 1000));
+    const f = fixture({ readSessions: onePage(withheld('a', 1000)), readSession });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(f.platform.requestRoute).not.toHaveBeenCalled();
+    expect(f.memory().pendingRoutes).toEqual(['a']);
+  });
+
+  it('gives a ride stored earlier its route once the platform hands it over', async () => {
+    const f = fixture({
+      readSession: jest.fn(async (id: string) => session(id, 1000, { route: granted })),
+    });
+    await f.state.save({ token: 'token-1', lastSessionStart: 1000, pendingRoutes: ['a'] });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(f.stored.map((s) => [s.json.recordId, s.json.route.length])).toEqual([['a', 1]]);
+    expect(f.memory().pendingRoutes).toBeUndefined();
+  });
+
+  it('forgets a waiting ride the platform deletes', async () => {
+    const f = fixture({
+      readChanges: jest.fn(async () => ({
+        upserted: [],
+        deletedIds: ['a'],
+        nextToken: 'token-2',
+        expired: false,
+      })),
+    });
+    await f.state.save({ token: 'token-1', lastSessionStart: 1000, pendingRoutes: ['a'] });
+    await syncHealthConnect(f.platform, f.engine, f.state, { askForRoutes: true });
+    expect(f.platform.readSession).not.toHaveBeenCalled();
+    expect(f.memory().pendingRoutes).toBeUndefined();
+  });
+
+  it('does not wait on the route of a ride another source holds', async () => {
+    const f = fixture({ readSessions: onePage(withheld('a', 1000)) });
+    f.engine.storeHealthSession.mockResolvedValueOnce({ tag: 'Linked' } as never);
+    await syncHealthConnect(f.platform, f.engine, f.state, { askForRoutes: true });
+    expect(f.platform.requestRoute).not.toHaveBeenCalled();
+    expect(f.memory().pendingRoutes).toBeUndefined();
+  });
+
   it('keeps the token where it was when a session fails to store', async () => {
     const f = fixture({
       readChanges: jest.fn(async () => ({
@@ -258,5 +349,103 @@ describe('syncHealthConnect', () => {
     await syncHealthConnect(f.platform, f.engine, healthConnectSyncSettings);
     expect(readSessions).toHaveBeenCalledTimes(1);
     expect(f.platform.readChanges).toHaveBeenCalledWith('token-1', true);
+  });
+});
+
+const UTC = { id: 'Z', totalSeconds: 0 };
+const at = (iso: string) => `2026-03-${iso}:00.000Z`;
+
+const night = (start: string, end: string, stages: [string, string, number][] = []) => ({
+  startTime: at(start),
+  endTime: at(end),
+  startZoneOffset: UTC,
+  endZoneOffset: UTC,
+  stages: stages.map(([s, e, stage]) => ({ startTime: at(s), endTime: at(e), stage })),
+});
+
+const RECORDS: Record<string, unknown[]> = {
+  SleepSession: [
+    // Light before midnight, an hour awake, deep after it.
+    night('09T22:00', '10T06:00', [
+      ['09T22:00', '09T23:00', 4],
+      ['09T23:00', '10T00:00', 1],
+      ['10T00:00', '10T06:00', 5],
+    ]),
+    // A second app recorded part of the same night.
+    night('10T01:00', '10T05:00'),
+    night('10T23:00', '11T06:00'),
+  ],
+  HeartRateVariabilityRmssd: [
+    { time: at('10T06:00'), zoneOffset: UTC, heartRateVariabilityMillis: 50 },
+    { time: at('10T06:05'), zoneOffset: UTC, heartRateVariabilityMillis: 60 },
+  ],
+  RestingHeartRate: [{ time: at('11T06:00'), zoneOffset: UTC, beatsPerMinute: 48 }],
+  Weight: [{ time: at('10T07:00'), zoneOffset: UTC, weight: { inKilograms: 70.5 } }],
+};
+
+function wellnessFixture(granted = Object.keys(RECORDS), since: string | null = null) {
+  const written: PlatformWellnessDay[][] = [];
+  const engine = {
+    upsertHealthPlatformWellness: jest.fn((days: PlatformWellnessDay[]) => {
+      written.push(days);
+    }),
+  };
+  let cursor = since;
+  const store = {
+    load: async () => cursor,
+    save: async (day: string) => {
+      cursor = day;
+    },
+  };
+  const api = {
+    getGrantedPermissions: jest.fn(async () =>
+      granted.map((recordType) => ({ accessType: 'read', recordType }))
+    ),
+    readRecords: jest.fn(async (type: string) => ({ records: RECORDS[type] ?? [] })),
+  } as unknown as HealthConnectApi;
+  return { api, engine, store, written, cursor: () => cursor };
+}
+
+describe('syncHealthConnectWellness', () => {
+  it('maps two nights to two days with RMSSD and sleep merged per night', async () => {
+    const f = wellnessFixture();
+    await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
+    expect(f.written).toEqual([
+      [
+        {
+          date: '2026-03-10',
+          hrv: 55,
+          hrvMethod: 'rmssd',
+          weight: 70.5,
+          sleepSecs: 7 * 3600,
+        },
+        { date: '2026-03-11', restingHr: 48, sleepSecs: 7 * 3600 },
+      ],
+    ]);
+    expect(f.cursor()).toBe('2026-03-12');
+  });
+
+  it('reads only the granted record types', async () => {
+    const f = wellnessFixture(['Weight', 'ExerciseSession']);
+    await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
+    expect(f.written).toEqual([[{ date: '2026-03-10', weight: 70.5 }]]);
+  });
+
+  it('reads and writes nothing with no wellness type granted', async () => {
+    const f = wellnessFixture(['ExerciseSession']);
+    await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
+    expect(f.api.readRecords).not.toHaveBeenCalled();
+    expect(f.written).toEqual([]);
+  });
+
+  it('keeps the cursor when the engine refuses the days', async () => {
+    const f = wellnessFixture(undefined, '2026-03-10');
+    f.engine.upsertHealthPlatformWellness.mockImplementation(() => {
+      throw new Error('disk full');
+    });
+    await expect(syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12')).rejects.toThrow(
+      'disk full'
+    );
+    expect(f.cursor()).toBe('2026-03-10');
   });
 });

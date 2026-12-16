@@ -4,7 +4,12 @@ import { act, fireEvent, render, within, type RenderResult } from '@testing-libr
 import { createGestureController } from 'react-native-gesture-handler/jest-utils';
 import { SafeAreaInsetsContext, SafeAreaProvider } from 'react-native-safe-area-context';
 import { PaperProvider } from 'react-native-paper';
-import { type FfiMapEmptyReason, FfiMapEmptyReason_Tags, MapDistanceBand } from 'veloqrs';
+import {
+  type FfiMapEmptyReason,
+  FfiMapEmptyReason_Tags,
+  FfiSourceKind,
+  MapDistanceBand,
+} from 'veloqrs';
 
 import MapScreen from '@/app/(tabs)/map';
 import { RecordingReturnPill } from '@/features/recording/components/RecordingReturnPill';
@@ -33,6 +38,7 @@ import {
   mockUseMap,
   setTabFocused,
 } from '../__shared__/mapScreenHarness';
+import { holdSources } from '../__shared__/librarySources';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 jest.mock('react-i18next', () => require('../__shared__/mapScreenHarness').i18nMock());
@@ -581,7 +587,10 @@ describe('the map tab over its library read', () => {
     });
   }
 
-  beforeEach(() => chooseMapScreen('librarySummary'));
+  beforeEach(() => {
+    chooseMapScreen('librarySummary');
+    holdSources(FfiSourceKind.Intervals);
+  });
 
   describe('map filter sheet drag', () => {
     beforeEach(() => {
@@ -789,6 +798,15 @@ describe('the map tab over its library read', () => {
         within(raisedDetail).getByRole('link', { name: 'mapScreen.expandRange' })
       ).toBeTruthy();
       expect(mockMapView).toHaveBeenLastCalledWith(expect.objectContaining({ mapLabel: '292:0' }));
+    });
+
+    it('offers no Expand range in a library fed by Garmin alone', async () => {
+      holdSources(FfiSourceKind.Garmin);
+
+      const view = await renderStaged(mapScreen());
+
+      expect(view.getByTestId('map-sheet-detail')).toBeTruthy();
+      expect(view.queryByText('mapScreen.expandRange')).toBeNull();
     });
 
     it('names the activities without GPS in the window after the drawn count, and no download part', async () => {

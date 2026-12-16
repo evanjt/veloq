@@ -57,7 +57,7 @@ function harness(overrides: Partial<ReviewSaveEffects> = {}, sessionPatch = {}) 
       uploadable: true,
       staysOnDevice: false,
       withoutScope: false,
-      sourceId: null,
+      garmin: false,
     }),
     markSavedToLibrary: () => calls.push('markSaved'),
     resetSession: () => calls.push('reset'),
@@ -86,7 +86,9 @@ function harness(overrides: Partial<ReviewSaveEffects> = {}, sessionPatch = {}) 
       calls.push('ask');
       return true;
     },
-    setAutoUpload: (enabled) => calls.push(`setAutoUpload:${enabled}`),
+    setAutoUpload: (enabled) => {
+      calls.push(`setAutoUpload:${enabled}`);
+    },
     finish: (message) => calls.push(`finish:${message}`),
     begin: () => calls.push('begin'),
     setUploading: () => undefined,
@@ -165,7 +167,7 @@ describe('saveReviewedRecording', () => {
         uploadable: false,
         staysOnDevice: false,
         withoutScope: false,
-        sourceId: null,
+        garmin: false,
       }),
     });
     await saveReviewedRecording(review, effects);
@@ -196,7 +198,7 @@ function libraryHarness(answer: boolean, { staysOnDevice = false } = {}) {
       uploadable: autoUpload && !staysOnDevice,
       staysOnDevice,
       withoutScope: false,
-      sourceId: staysOnDevice ? 'files' : 'intervals',
+      garmin: false,
     }),
     saveRecording: async (params) => {
       calls.push(`save:${params.uploadStatus}`);
@@ -224,6 +226,32 @@ describe('the first ride asks where recordings go', () => {
     expect(calls).toContain('save:localOnly');
     expect(calls).not.toContain('upload');
     expect(calls).toContain('finish:recording.savedLocally');
+  });
+
+  it('keeps the ride when the answer to keep it could not be stored', async () => {
+    const { effects, calls } = libraryHarness(false);
+    // The engine still reads the stored preference, which says upload.
+    effects.setAutoUpload = () => Promise.resolve(false);
+    effects.autoUploadAsked = () => false;
+    await saveReviewedRecording(review, effects);
+    expect(calls).toContain('save:localOnly');
+    expect(calls).not.toContain('upload');
+  });
+
+  it.each([
+    [true, 'finish:recording.savedLocallyNoUploadGarmin'],
+    [false, 'finish:recording.savedLocallyNoUpload'],
+  ])('words a ride kept on the device for a Garmin library: %s', async (garmin, finished) => {
+    const { effects, calls } = harness({
+      uploadPolicy: () => ({
+        uploadable: false,
+        staysOnDevice: true,
+        withoutScope: false,
+        garmin,
+      }),
+    });
+    await saveReviewedRecording(review, effects);
+    expect(calls).toContain(finished);
   });
 
   it('never asks a library that has nowhere to send a ride', async () => {

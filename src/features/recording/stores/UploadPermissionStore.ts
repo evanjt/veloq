@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 import { getSetting, setSetting, removeSetting } from '@/shared/storage';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 import { debug } from '@/shared/debug/debug';
 import { scopeIncludesWrite } from '@/features/auth/light';
 
@@ -50,98 +51,112 @@ interface UploadPermissionState {
   reset: () => void;
 }
 
-function persistPermission(
-  state: Pick<UploadPermissionState, 'hasWritePermission' | 'bannerDismissed' | 'grantedScopes'>
-): void {
-  setSetting(
+type StoredFields = Pick<
+  UploadPermissionState,
+  'needsUpgrade' | 'hasWritePermission' | 'bannerDismissed' | 'grantedScopes'
+>;
+
+function persistPermission(state: StoredFields): Promise<boolean | void> {
+  return setSetting(
     STORAGE_KEY,
     JSON.stringify({
       hasWritePermission: state.hasWritePermission,
       bannerDismissed: state.bannerDismissed,
       grantedScopes: state.grantedScopes,
     })
-  ).catch(() => {});
+  ).catch(() => false);
 }
 
-export const useUploadPermissionStore = create<UploadPermissionState>((set, get) => ({
-  needsUpgrade: false,
-  hasWritePermission: null,
-  isLoaded: false,
-  bannerDismissed: false,
-  grantedScopes: null,
-  recordingWithoutScope: false,
+export const useUploadPermissionStore = create<UploadPermissionState>((set, get) => {
+  /** Show a new answer, and the stored one again if the new one cannot be stored. */
+  const keep = (change: Partial<UploadPermissionState>): void => {
+    const { needsUpgrade, hasWritePermission, bannerDismissed, grantedScopes } = get();
+    void showWhileStoring(
+      () => set(change),
+      () => persistPermission(get()),
+      () => set({ needsUpgrade, hasWritePermission, bannerDismissed, grantedScopes })
+    );
+  };
 
-  initialise: async () => {
-    try {
-      const stored = await getSetting(STORAGE_KEY);
-      if (stored) {
-        const parsed: PersistedState = JSON.parse(stored);
-        if (typeof parsed.hasWritePermission === 'boolean') {
-          set({
-            hasWritePermission: parsed.hasWritePermission,
-            needsUpgrade: !parsed.hasWritePermission,
-            bannerDismissed: parsed.bannerDismissed ?? false,
-            grantedScopes: parsed.grantedScopes ?? null,
-          });
+  return {
+    needsUpgrade: false,
+    hasWritePermission: null,
+    isLoaded: false,
+    bannerDismissed: false,
+    grantedScopes: null,
+    recordingWithoutScope: false,
+
+    initialise: async () => {
+      try {
+        const stored = await getSetting(STORAGE_KEY);
+        if (stored) {
+          const parsed: PersistedState = JSON.parse(stored);
+          if (typeof parsed.hasWritePermission === 'boolean') {
+            set({
+              hasWritePermission: parsed.hasWritePermission,
+              needsUpgrade: !parsed.hasWritePermission,
+              bannerDismissed: parsed.bannerDismissed ?? false,
+              grantedScopes: parsed.grantedScopes ?? null,
+            });
+          }
         }
+      } catch {
+        // Ignore parse errors
+      } finally {
+        // On every path, including the throw: a screen that waits for this would
+        // otherwise wait forever on a storage read that failed.
+        set({ isLoaded: true });
       }
-    } catch {
-      // Ignore parse errors
-    } finally {
-      // On every path, including the throw: a screen that waits for this would
-      // otherwise wait forever on a storage read that failed.
-      set({ isLoaded: true });
-    }
-  },
+    },
 
-  setFromOAuthScope: (scope: string) => {
-    const hasWrite = scopeIncludesWrite(scope);
-    log.log(`OAuth scope check: ${hasWrite ? 'has' : 'missing'} ACTIVITY:WRITE (scope: ${scope})`);
-    set({
-      hasWritePermission: hasWrite,
-      needsUpgrade: !hasWrite,
-      grantedScopes: scope,
-      isLoaded: true,
-      ...(hasWrite && { recordingWithoutScope: false }),
-    });
-    persistPermission(get());
-  },
+    setFromOAuthScope: (scope: string) => {
+      const hasWrite = scopeIncludesWrite(scope);
+      log.log(
+        `OAuth scope check: ${hasWrite ? 'has' : 'missing'} ACTIVITY:WRITE (scope: ${scope})`
+      );
+      keep({
+        hasWritePermission: hasWrite,
+        needsUpgrade: !hasWrite,
+        grantedScopes: scope,
+        isLoaded: true,
+        ...(hasWrite && { recordingWithoutScope: false }),
+      });
+    },
 
-  setNeedsUpgrade: (v) => set({ needsUpgrade: v }),
+    setNeedsUpgrade: (v) => set({ needsUpgrade: v }),
 
-  setHasWritePermission: (v) => {
-    set({
-      hasWritePermission: v,
-      needsUpgrade: !v,
-      isLoaded: true,
-      ...(v && { recordingWithoutScope: false }),
-    });
-    persistPermission(get());
-  },
+    setHasWritePermission: (v) => {
+      keep({
+        hasWritePermission: v,
+        needsUpgrade: !v,
+        isLoaded: true,
+        ...(v && { recordingWithoutScope: false }),
+      });
+    },
 
-  dismissBanner: () => {
-    set({ bannerDismissed: true });
-    persistPermission(get());
-  },
+    dismissBanner: () => {
+      keep({ bannerDismissed: true });
+    },
 
-  continueWithoutScope: () => set({ recordingWithoutScope: true }),
+    continueWithoutScope: () => set({ recordingWithoutScope: true }),
 
-  clearWithoutScope: () => set({ recordingWithoutScope: false }),
+    clearWithoutScope: () => set({ recordingWithoutScope: false }),
 
-  reset: () => {
-    // Unloaded again, not loaded-with-no-answer: a sign-out leaves the next
-    // account's scope unknown until it says so.
-    set({
-      needsUpgrade: false,
-      hasWritePermission: null,
-      isLoaded: false,
-      bannerDismissed: false,
-      grantedScopes: null,
-      recordingWithoutScope: false,
-    });
-    removeSetting(STORAGE_KEY).catch(() => {});
-  },
-}));
+    reset: () => {
+      // Unloaded again, not loaded-with-no-answer: a sign-out leaves the next
+      // account's scope unknown until it says so.
+      set({
+        needsUpgrade: false,
+        hasWritePermission: null,
+        isLoaded: false,
+        bannerDismissed: false,
+        grantedScopes: null,
+        recordingWithoutScope: false,
+      });
+      removeSetting(STORAGE_KEY).catch(() => {});
+    },
+  };
+});
 
 export async function initialiseUploadPermission(): Promise<void> {
   await useUploadPermissionStore.getState().initialise();

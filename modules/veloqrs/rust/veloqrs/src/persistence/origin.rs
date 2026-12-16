@@ -169,66 +169,6 @@ pub fn origin_of(key: &str) -> ActivityOrigin {
     }
 }
 
-/// Where an activity's data was filled from, as its screen says it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
-#[serde(rename_all = "camelCase")]
-#[uniffi(name = "FfiActivityProvenance")]
-pub enum ActivityProvenance {
-    /// The copy intervals.icu holds itself, with nothing filled in from a Garmin file.
-    Intervals,
-    /// A Garmin original stored on this phone, which fills the activity.
-    GarminOnPhone,
-    /// A file imported on this phone, stored under the key the file's bytes make.
-    FileOnPhone,
-}
-
-/// The provenance of the activity stored under `key`. A Garmin original and an
-/// imported file each read as their own source; every other key reads as
-/// `Intervals`, which the screen marks with nothing.
-pub fn provenance_of(key: &str) -> ActivityProvenance {
-    if garmin_id_of_source_key(key).is_some() {
-        ActivityProvenance::GarminOnPhone
-    } else if key.starts_with(FILE_KEY_PREFIX) {
-        ActivityProvenance::FileOnPhone
-    } else {
-        ActivityProvenance::Intervals
-    }
-}
-
-/// The provenance of the activity stored under `key`, read from the sources
-/// the ride is known by. The holders are asked first, so a Garmin original or
-/// a file linked into a row makes it read as that source whatever key the row
-/// was stored under. The key decides only a row no holder names.
-pub fn provenance_in(conn: &rusqlite::Connection, key: &str) -> ActivityProvenance {
-    let held = |kind: &str| {
-        conn.prepare_cached("SELECT 1 FROM ride_sources WHERE activity_id = ?1 AND kind = ?2")
-            .and_then(|mut q| q.exists(rusqlite::params![key, kind]))
-            .unwrap_or(false)
-    };
-    if held(super::ride_sources::GARMIN) {
-        ActivityProvenance::GarminOnPhone
-    } else if held(super::ride_sources::FILE) {
-        ActivityProvenance::FileOnPhone
-    } else {
-        provenance_of(key)
-    }
-}
-
-/// The kind of source a key's activity came from, as the library status
-/// reads it. A demo key is classed with intervals.icu, as the demo corpora
-/// stand in for an account. A file-keyed row reads from its holders through
-/// [`provenance_in`], so a Garmin original linked into it counts as Garmin.
-pub fn library_source_of(conn: &rusqlite::Connection, key: &str) -> crate::FfiLibrarySource {
-    match origin_of(key) {
-        ActivityOrigin::Intervals | ActivityOrigin::Demo => crate::FfiLibrarySource::Intervals,
-        ActivityOrigin::Device => crate::FfiLibrarySource::Recording,
-        ActivityOrigin::Source => match provenance_in(conn, key) {
-            ActivityProvenance::GarminOnPhone => crate::FfiLibrarySource::Garmin,
-            _ => crate::FfiLibrarySource::File,
-        },
-    }
-}
-
 /// Whether intervals.icu can know an activity by this key. A device-minted
 /// key, a seeded demo key and an imported key name nothing upstream, so
 /// asking for any of them spends a request to learn nothing.
@@ -370,59 +310,6 @@ mod tests {
             );
         }
         assert_eq!(named(Some("GARMIN_CONNECT"), None), None);
-    }
-
-    /// Scenario: the activity screen asks where a ride's data was filled from.
-    ///
-    /// Expected behaviour: the row of a Garmin original reads as filled from
-    /// the Garmin file on this phone, and an activity under an intervals.icu
-    /// key reads as intervals.icu's own.
-    /// Scenario: a Garmin original is linked into a synced row.
-    ///
-    /// Expected behaviour: the row reads as filled from Garmin although its key
-    /// names intervals.icu, and a row with no linked source reads as intervals.icu.
-    #[test]
-    fn a_source_linked_into_a_synced_row_decides_its_provenance() {
-        let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
-        let db = &engine.db;
-        assert_eq!(provenance_in(db, "i9"), ActivityProvenance::Intervals);
-        super::super::ride_sources::record(db, "i9", "intervals", "", "i9", 1).unwrap();
-        assert_eq!(provenance_in(db, "i9"), ActivityProvenance::Intervals);
-        super::super::ride_sources::record(db, "i9", "garmin", "", "555", 2).unwrap();
-        assert_eq!(provenance_in(db, "i9"), ActivityProvenance::GarminOnPhone);
-        super::super::ride_sources::record(db, "i8", "file", "", "abc", 2).unwrap();
-        assert_eq!(provenance_in(db, "i8"), ActivityProvenance::FileOnPhone);
-
-        let file_row = file_source_key(b"abc");
-        assert_eq!(
-            provenance_in(db, &file_row),
-            ActivityProvenance::FileOnPhone
-        );
-        super::super::ride_sources::record(db, &file_row, "garmin", "", "556", 3).unwrap();
-        assert_eq!(
-            provenance_in(db, &file_row),
-            ActivityProvenance::GarminOnPhone
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_garmin_original_reads_as_filled_from_the_phone_and_an_upstream_key_as_intervals() {
-        assert_eq!(
-            provenance_of(&garmin_source_key(18_342_901_776)),
-            ActivityProvenance::GarminOnPhone
-        );
-        assert_eq!(provenance_of("i123"), ActivityProvenance::Intervals);
-        assert_eq!(provenance_of("local-ab"), ActivityProvenance::Intervals);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_imported_file_reads_as_filled_from_a_file_on_the_phone() {
-        assert_eq!(
-            provenance_of(&file_source_key(b"abc")),
-            ActivityProvenance::FileOnPhone
-        );
     }
 
     #[test]

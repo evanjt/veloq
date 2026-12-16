@@ -191,6 +191,9 @@ pub mod settings_keys {
     /// Connect read, as JSON. It names this install's place in the phone's
     /// health store, so it is left out of a backup and not placed by a restore.
     pub const HEALTH_CONNECT_SYNC_STATE: &str = "health_connect_sync_state";
+    /// The first wellness day Health Connect has not yet given. Left out of a
+    /// backup as the sync state is, so a restored install reads again.
+    pub const HEALTH_CONNECT_WELLNESS_READ_FROM: &str = "health_connect.wellness_read_from";
 
     /// The notification templates for the locale JavaScript last resolved,
     /// with the locale tag beside them, as one JSON blob. A push handler
@@ -602,6 +605,10 @@ pub struct AthleteProfile {
     /// The intervals.icu athlete id, as `i123`. A number on the wire reads as its digits.
     pub id: Option<String>,
     pub name: Option<String>,
+    /// Where `name` came from: `athlete` for the athlete's own, `profile` for
+    /// the intervals.icu profile, else the source that gave it. Set on the
+    /// record the engine answers, absent without a name and on the typed body.
+    pub name_source: Option<crate::FfiThresholdSource>,
     /// The URL of the athlete's medium profile photo.
     pub profile_medium: Option<String>,
     /// `M` or `F`.
@@ -631,6 +638,9 @@ pub struct AthleteProfile {
     /// `icu_weight`, else `weight`, then the files'. Absent unless positive.
     /// Unit: kilogram.
     pub weight_kg: Option<f64>,
+    /// Where `weight_kg` came from. Set on the record the engine answers,
+    /// absent without a weight and on the typed body.
+    pub weight_source: Option<crate::FfiThresholdSource>,
     /// The athlete's resting heart rate, from `icu_resting_hr`. Absent unless
     /// positive.
     /// Unit: beat_per_minute.
@@ -701,6 +711,7 @@ impl From<AthleteBody> for AthleteProfile {
         Self {
             id: body.id,
             name: body.name,
+            name_source: None,
             profile_medium: body.profile_medium,
             sex: body.sex,
             birth_date: body
@@ -713,6 +724,7 @@ impl From<AthleteBody> for AthleteProfile {
             unit_system_source: None,
             form_as_percent: body.icu_form_as_percent,
             weight_kg: positive(body.icu_weight).or(positive(body.weight)),
+            weight_source: None,
             resting_hr: positive(body.icu_resting_hr),
             garmin_syncs_activities: body.icu_garmin_sync_activities,
             garmin_downloads_wellness: body.icu_garmin_download_wellness,
@@ -937,8 +949,8 @@ mod tests {
     use crate::net::governor::StoredBudget;
     use crate::persistence::library_sources::{self, FfiSourceKind, FfiSourceScheme};
     use crate::persistence::profile::{
-        FfiProfileField, FfiProfileFieldEntry, athlete_profile, athlete_profile_on, profile_fields,
-        set_profile_field,
+        FfiProfileField, FfiProfileFieldEntry, athlete_profile, athlete_profile_on,
+        athlete_profile_or_units, profile_fields, set_profile_field,
     };
 
     fn at(rfc3339: &str) -> chrono::DateTime<chrono::Utc> {
@@ -1036,11 +1048,13 @@ mod tests {
             AthleteProfile {
                 id: Some("i1".into()),
                 name: Some("Test Rider".into()),
+                name_source: Some(crate::FfiThresholdSource::Profile),
                 profile_medium: Some("https://example.test/a.png".into()),
                 sex: Some("F".into()),
                 measurement_preference: Some("feet".into()),
                 form_as_percent: Some(true),
                 weight_kg: Some(78.9),
+                weight_source: Some(crate::FfiThresholdSource::Profile),
                 unit_system: Some("imperial".into()),
                 unit_system_source: Some("intervals.icu".into()),
                 ..AthleteProfile::default()
@@ -1139,6 +1153,7 @@ mod tests {
                 id: Some("42".into()),
                 sex: Some("M".into()),
                 weight_kg: Some(81.5),
+                weight_source: Some(crate::FfiThresholdSource::Profile),
                 unit_system: Some("metric".into()),
                 unit_system_source: Some("device".into()),
                 ..AthleteProfile::default()
@@ -1217,6 +1232,35 @@ mod tests {
         assert_eq!(name.athlete_value.as_deref(), Some("Ada"));
         assert_eq!(name.sourced_value, None);
         assert_eq!(name.sourced_from, None);
+    }
+
+    /// Expected behaviour: the profile names where its name and weight came
+    /// from, and a library with nothing still says the device decided the units.
+    #[test]
+    fn the_profile_names_the_origin_of_each_value_it_shows() {
+        let (_dir, engine) = engine_holding_profile(r#"{"name":"Bea","icu_weight":70}"#);
+        let profile = athlete_profile(&engine.db).unwrap();
+        assert_eq!(
+            profile.name_source,
+            Some(crate::FfiThresholdSource::Profile)
+        );
+        assert_eq!(
+            profile.weight_source,
+            Some(crate::FfiThresholdSource::Profile)
+        );
+
+        set(&engine, FfiProfileField::Name, Some("Ada"));
+        let profile = athlete_profile(&engine.db).unwrap();
+        assert_eq!(
+            profile.name_source,
+            Some(crate::FfiThresholdSource::Athlete)
+        );
+
+        let (_dir, engine) = empty_engine();
+        assert_eq!(athlete_profile(&engine.db), None);
+        let units = athlete_profile_or_units(&engine.db);
+        assert_eq!(units.unit_system_source.as_deref(), Some("device"));
+        assert_eq!((units.name_source, units.weight_source), (None, None));
     }
 
     /// Expected behaviour: the athlete's name answers over intervals.icu's,

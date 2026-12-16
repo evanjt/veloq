@@ -5,6 +5,7 @@ import {
   AccountConnectionsSection,
   ProfileAccountSection,
   settingsStyles,
+  WellnessConnectorOrder,
 } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
@@ -17,6 +18,7 @@ function AccountScreenContent() {
       <ScreenScrollView contentContainerStyle={settingsStyles.scrollContent}>
         <ProfileAccountSection athlete={athlete} />
         <AccountConnectionsSection />
+        <WellnessConnectorOrder />
       </ScreenScrollView>
     </ScreenSafeAreaView>
   );

@@ -163,6 +163,12 @@ fn sync_activity(
 /// traversals they changed, and the pass that summarises each ride's curves.
 pub(super) fn derive(engine: &mut PersistentEngine) {
     crate::test_globals::wait_for_regroup_workers();
+    derive_now(engine);
+}
+
+/// [`derive`] without its wait, for a caller that holds the process's library:
+/// a regroup worker takes that lock, so it is waited for before the lock is.
+pub(super) fn derive_now(engine: &mut PersistentEngine) {
     let (main, update) = engine.detect_sections_background().recv_with_cache();
     let (sections, processed) = main.expect("the detect ran");
     engine
@@ -434,11 +440,18 @@ pub(super) fn files_read(engine: &PersistentEngine, swim_start: i64) {
         .unwrap();
 }
 
-/// Two rides imported from files and a ride linked to a Garmin activity: a
-/// GPX original, a FIT original with a second file held beside it, and the
+/// Two rides imported from files, each with a minute of heart rate, and a ride
+/// linked to a Garmin activity: a GPX original, a FIT original with a second file held beside it, and the
 /// upstream each ride is known by.
 fn imported_files(engine: &mut PersistentEngine) {
     use super::originals::{keep_fuller, keep_original};
+    let series = |kind: &str, first: f64| crate::net::types::StreamDto {
+        kind: kind.to_string(),
+        data: (0..60).map(|i| Some(first + f64::from(i))).collect(),
+        data2: None,
+        lists: None,
+    };
+    let streams = [series("time", 0.0), series("heartrate", 90.0)];
     for (key, start, name) in [
         ("src-file-aa", FIRST_START + 80 * DAY, "Imported GPX"),
         ("src-file-bb", FIRST_START + 82 * DAY, "Imported FIT"),
@@ -454,8 +467,9 @@ fn imported_files(engine: &mut PersistentEngine) {
                     raw,
                 },
                 &super::activities::FileSeries {
-                    streams: &[],
+                    streams: &streams,
                     clock: &[],
+                    origin: crate::persistence::Origin::FILES,
                 },
             )
             .unwrap();
@@ -477,7 +491,7 @@ fn imported_files(engine: &mut PersistentEngine) {
     keep_original(
         db,
         "src-file-aa",
-        "import",
+        crate::persistence::SourceKind::Files,
         "gpx",
         gpx,
         FIRST_START + 90 * DAY,
@@ -493,7 +507,7 @@ fn imported_files(engine: &mut PersistentEngine) {
     keep_fuller(
         db,
         "src-file-bb",
-        "import",
+        crate::persistence::SourceKind::Files,
         "fit",
         &fit,
         FIRST_START + 91 * DAY,
@@ -502,7 +516,7 @@ fn imported_files(engine: &mut PersistentEngine) {
     keep_fuller(
         db,
         "src-file-bb",
-        "garmin",
+        crate::persistence::SourceKind::Garmin,
         "fit",
         &beside,
         FIRST_START + 92 * DAY,
@@ -512,7 +526,7 @@ fn imported_files(engine: &mut PersistentEngine) {
         super::ride_sources::record(
             db,
             key,
-            super::ride_sources::FILE,
+            crate::persistence::SourceKind::Files,
             "",
             &super::ride_sources::file_ref(bytes),
             FIRST_START + 90 * DAY,
@@ -522,7 +536,7 @@ fn imported_files(engine: &mut PersistentEngine) {
     super::ride_sources::record(
         db,
         ROAD_RIDES[1],
-        "garmin",
+        crate::persistence::SourceKind::Garmin,
         "",
         "424242",
         FIRST_START + 91 * DAY,
@@ -531,7 +545,10 @@ fn imported_files(engine: &mut PersistentEngine) {
 }
 
 /// The two sources the phone's health stores read from.
-const HEALTH_SOURCES: [&str; 2] = ["health-connect", "apple-health"];
+const HEALTH_SOURCES: [super::SourceKind; 2] = [
+    super::SourceKind::HealthConnect,
+    super::SourceKind::AppleHealth,
+];
 
 /// A session of one platform's store: a route and a heart rate every ten
 /// seconds, starting at `start`.
@@ -560,7 +577,7 @@ fn health_session(record_id: &str, start: i64, lon: f64) -> health_session::Heal
 /// The three sessions the library holds from the health stores: one of each
 /// source that made a ride of its own, and one that is the same ride as an
 /// intervals.icu activity.
-fn health_sessions() -> [(&'static str, health_session::HealthSession); 3] {
+fn health_sessions() -> [(super::SourceKind, health_session::HealthSession); 3] {
     [
         (
             HEALTH_SOURCES[0],
@@ -586,7 +603,7 @@ fn store_health_sessions(engine: &mut PersistentEngine) {
     }
     let stored: Vec<_> = health_sessions()
         .iter()
-        .map(|(source, session)| health_session::store_session(engine, source, session).unwrap())
+        .map(|(source, session)| health_session::store_session(engine, *source, session).unwrap())
         .collect();
     assert!(
         matches!(stored[0], health_session::Stored::Row { .. })
@@ -644,21 +661,27 @@ fn sync_profile(engine: &mut PersistentEngine) {
         }])
         .unwrap();
     engine
-        .upsert_health_platform_wellness(&[super::wellness::HealthPlatformDay {
-            date: "2024-03-06".to_string(),
-            hrv: Some(58.5),
-            hrv_method: Some("rmssd".to_string()),
-            resting_hr: Some(47.0),
-            weight: None,
-            sleep_secs: Some(crate::WholeNumber(26_100)),
-        }])
+        .upsert_health_platform_wellness(
+            crate::persistence::library_sources::FfiSourceKind::AppleHealth,
+            &[super::wellness::HealthPlatformDay {
+                date: "2024-03-06".to_string(),
+                hrv: Some(58.5),
+                hrv_method: Some("rmssd".to_string()),
+                resting_hr: Some(47.0),
+                weight: None,
+                sleep_secs: Some(crate::WholeNumber(26_100)),
+            }],
+        )
         .unwrap();
     // Every other upstream source on the same day, each with its own HRV
     // method, and a file day holding nothing but its date.
     for (source, method) in [
-        (super::wellness_resolve::Source::Garmin, None),
-        (super::wellness_resolve::Source::HealthConnect, Some("sdnn")),
-        (super::wellness_resolve::Source::Files, Some("rmssd")),
+        (super::wellness_resolve::Source::GARMIN, None),
+        (
+            super::wellness_resolve::Source::HEALTH_CONNECT,
+            Some("sdnn"),
+        ),
+        (super::wellness_resolve::Source::FILES, Some("rmssd")),
     ] {
         super::wellness_store::write_upstream_days(
             &engine.db,
@@ -680,7 +703,7 @@ fn sync_profile(engine: &mut PersistentEngine) {
     }
     super::wellness_store::write_upstream_days(
         &engine.db,
-        super::wellness_resolve::Source::Files,
+        super::wellness_resolve::Source::FILES,
         &[super::wellness_store::UpstreamDay {
             date: "2024-03-07".to_string(),
             ..super::wellness_store::UpstreamDay::default()
@@ -733,6 +756,16 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
             "SELECT MAX(version) FROM section_geometry WHERE section_id = ?1",
             [&section],
             |r| r.get(0),
+        )
+        .unwrap();
+    // Drawn months before it is pinned, so the pin's own time cannot stand in
+    // for the date of the line.
+    engine
+        .db
+        .execute(
+            "UPDATE section_geometry SET created_at = datetime(created_at, '-90 days')
+             WHERE section_id = ?1",
+            [&section],
         )
         .unwrap();
     assert!(engine.pin_section_geometry(&section, version).unwrap());
@@ -809,6 +842,19 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
     )
     .unwrap();
     super::saved_views::save(&engine.db, "Lake rides", "#/routes?sport=Ride", now).unwrap();
+    super::strength::equipment::replace(
+        &engine.db,
+        &crate::strength::loading::EquipmentSetup::from_entered(
+            crate::strength::weight::WeightUnit::Pound,
+            &[
+                (crate::strength::loading::BarKind::EzBar, 15.0, 1),
+                (crate::strength::loading::BarKind::DumbbellHandle, 5.0, 2),
+            ],
+            &[(45.0, 4), (2.5, 2)],
+            &[(crate::strength::loading::FixedKind::Kettlebell, 35.0, 1)],
+        ),
+    )
+    .unwrap();
     super::profile::set_profile_field(
         &engine.db,
         super::profile::FfiProfileField::Name,
@@ -1507,6 +1553,33 @@ fn assert_health_rides_survive(source: &PersistentEngine, restored: &mut Persist
     assert_eq!(rows_of(&restored.db, "activity_bodies"), bodies);
 }
 
+/// Every ride's parts with the source that gave each and since when.
+fn ride_part_rows(db: &Connection) -> BTreeSet<(String, String, String, i64)> {
+    db.prepare("SELECT activity_id, part, origin, stamped_at FROM ride_parts")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+/// The library names every source it was built from, and a restore names the
+/// same source for the same part of the same ride.
+fn assert_ride_parts_survive(source: &Connection, restored: &Connection) {
+    let held = ride_part_rows(source);
+    let origins: BTreeSet<&str> = held
+        .iter()
+        .map(|(_, _, origin, _)| origin.as_str())
+        .collect();
+    for origin in ["intervals", "files", "health_connect", "phone", "veloq"] {
+        assert!(
+            origins.contains(origin),
+            "no part came from {origin}: {origins:?}"
+        );
+    }
+    assert_eq!(ride_part_rows(restored), held);
+}
+
 /// Every row part a table declares, and every table a restore derives again,
 /// holds a row in the source library. A restore that dropped a part would
 /// otherwise pass on a library that never held it.
@@ -1554,6 +1627,10 @@ fn every_part_and_derived_table_holds_a_row(db: &Connection) {
 
 /// A Derived table the library may leave empty, and why.
 const DERIVED_EXEMPT: &[(&str, &str)] = &[
+    (
+        "recorded_climbs",
+        "settled only for an activity intervals.icu corrected from map heights, which this library has none of",
+    ),
     (
         "wellness_computed",
         "Veloq's own fitness series and eFTP, which a library intervals.icu serves never holds",
@@ -1645,6 +1722,7 @@ fn round_trip(form: LibraryExportForm) {
         shown_numbers(&source.db),
         "a section or route is shown under another number"
     );
+    assert_ride_parts_survive(&source.db, &restored.db);
     assert_health_rides_survive(&source, &mut restored);
     let mut report = Vec::new();
     let found = differences(&source.db, &restored.db, &|_| true, &mut report);
@@ -2221,7 +2299,7 @@ fn mixed_source(path: &Path) -> (PersistentEngine, String, String) {
     super::ride_sources::record(
         &engine.db,
         SYNCED_HELD,
-        super::ride_sources::FILE,
+        crate::persistence::SourceKind::Files,
         "",
         &super::ride_sources::file_ref(HELD_FILE),
         SYNCED_HELD_START,
@@ -2321,6 +2399,7 @@ fn import_recording_as_file(engine: &mut PersistentEngine) {
             &super::activities::FileSeries {
                 streams: &[],
                 clock: &[],
+                origin: crate::persistence::Origin::PHONE,
             },
         )
         .unwrap();
@@ -2339,7 +2418,7 @@ fn import_recording_as_file(engine: &mut PersistentEngine) {
     super::ride_sources::record(
         &engine.db,
         RECORDING_AS_FILE,
-        super::ride_sources::FILE,
+        crate::persistence::SourceKind::Files,
         "",
         &super::ride_sources::file_ref(b"the recording's FIT"),
         RECORDED_START,
@@ -2405,7 +2484,7 @@ fn sync_garmin_copy(engine: &mut PersistentEngine) {
     super::ride_sources::record(
         &engine.db,
         GARMIN_AS_SYNCED,
-        super::ride_sources::GARMIN,
+        crate::persistence::SourceKind::Garmin,
         "",
         &GARMIN_ORIGINAL.to_string(),
         FIRST_START + 200 * DAY,
@@ -2662,6 +2741,7 @@ fn watch_files_near(engine: &mut PersistentEngine, source: &PersistentEngine, ga
                 &super::activities::FileSeries {
                     streams: &[],
                     clock: &[],
+                    origin: crate::persistence::Origin::FILES,
                 },
             )
             .unwrap();
@@ -2731,6 +2811,7 @@ fn a_ride_two_rows_could_be_moves_nothing_and_a_quiet_retry_asks_nothing() {
                 &super::activities::FileSeries {
                     streams: &[],
                     clock: &[],
+                    origin: crate::persistence::Origin::FILES,
                 },
             )
             .unwrap();

@@ -26,7 +26,11 @@ import {
 } from './appleHealthNative';
 import { syncAppleHealth, type AppleNativePlatform } from './appleHealthSync';
 import type { HealthEngine } from './healthConnectSync';
-import { stampHealthSource } from './healthSourceStamp';
+import {
+  HealthPermissionWithdrawn,
+  reportHealthReadStarted,
+  stampHealthSource,
+} from './healthSourceStamp';
 import { formatLocalDate } from '@/shared/time/localDay';
 
 interface AppleHealthReader {
@@ -79,14 +83,14 @@ export function isAppleWellnessOn(): Promise<boolean> {
   return appleWellnessStore.isEnabled();
 }
 
-function isEnabled(): boolean {
+function connectedSource() {
   try {
-    return (settings.getLibrarySources() ?? []).some(
+    return (settings.getLibrarySources() ?? []).find(
       (s) => s.kind === FfiSourceKind.AppleHealth && s.enabled
     );
   } catch {
     // empty-on-error: an engine that cannot answer holds no source to read.
-    return false;
+    return undefined;
   }
 }
 
@@ -96,8 +100,7 @@ function isEnabled(): boolean {
  */
 export async function enableAppleWellness(): Promise<boolean> {
   if (!(await requestAppleWellnessAccess())) return false;
-  await appleWellnessStore.setEnabled(true);
-  return true;
+  return (await appleWellnessStore.setEnabled(true)) !== false;
 }
 
 /** Turn wellness off; the days already stored stay, and a later read starts at the watermark. */
@@ -108,6 +111,7 @@ export async function disableAppleWellness(): Promise<void> {
 /** Whether the workout read ran to its end. */
 async function readWorkouts(): Promise<boolean> {
   if (!reader) return false;
+  reportHealthReadStarted(FfiSourceKind.AppleHealth);
   try {
     await syncAppleHealth(reader.platform, reader.engine, appleHealthAnchorStore);
     stampHealthSource(FfiSourceKind.AppleHealth);
@@ -135,18 +139,35 @@ async function readWellness(): Promise<void> {
   }
 }
 
+let reading: Promise<boolean> | null = null;
+
 /**
  * Run the read when the source is connected and the build offers it: the
- * workouts, then the wellness while it is on. Resolves true when the workout
+ * workouts, then the wellness while it is on. A source a restore placed that
+ * the athlete has not allowed on this phone is skipped and stamped. Resolves true when the workout
  * read ran to its end, and false when none ran or it failed; the anchor stays at
  * the last stored page, so the next read resumes. A failed read of either kind
- * never stops the other.
+ * never stops the other. A read still running answers the next ask.
  */
 export async function readAppleHealthIfEnabled(): Promise<boolean> {
-  if (!APPLE_HEALTH_AVAILABLE || !isEnabled()) return false;
-  const read = await readWorkouts();
-  await readWellness();
-  return read;
+  if (!APPLE_HEALTH_AVAILABLE) return false;
+  const source = connectedSource();
+  if (!source) return false;
+  if (source.needsAccess) {
+    stampHealthSource(FfiSourceKind.AppleHealth, { error: new HealthPermissionWithdrawn() });
+    return false;
+  }
+  if (reading) return reading;
+  const run = readWorkouts()
+    .then(async (read) => {
+      await readWellness();
+      return read;
+    })
+    .finally(() => {
+      if (reading === run) reading = null;
+    });
+  reading = run;
+  return run;
 }
 
 /** Disconnect the source and forget the anchor, so a re-add reads the whole history. */

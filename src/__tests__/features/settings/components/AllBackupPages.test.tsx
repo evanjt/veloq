@@ -3,7 +3,7 @@ import { exportRecordBackupResult as mockExportRecordBackupResult } from '@/__te
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { AccessibilityInfo, Alert, Platform, StyleSheet } from 'react-native';
 import * as Notice from '@/shared/ui/Notice';
-import { SyncState, FfiSyncStep, FfiBackupScope } from 'veloqrs';
+import { SyncState, FfiSyncStep, FfiBackupScope, FfiSourceKind } from 'veloqrs';
 import {
   BackupDestinations,
   BackupDestinationsView,
@@ -19,6 +19,7 @@ import {
 } from '@/features/settings/components/backup/BackupSummary';
 import { useBackupSectionState } from '@/features/settings/components/backup/useBackupSectionState';
 import { BackupHistoryScreen } from '@/features/settings/components/BackupHistoryScreen';
+import * as restorePackOffer from '@/features/settings/lib/backup/restorePackOffer';
 import { darkColors } from '@/theme';
 import { formatDateTime } from '@/shared/format/format';
 import { performBackup, turnOnAutoBackup } from '@/features/settings/lib/autobackup';
@@ -136,6 +137,7 @@ jest.mock('veloqrs', () =>
         settings: {
           ...require('@/__tests__/__shared__/veloqrsStub').settings,
           getBackupScreenData: () => mockScreen(),
+          getLibrarySources: () => mockSources,
           setBackupScope: (scope: unknown, on: boolean) => mockSetScope(scope, on),
         },
       }),
@@ -541,6 +543,7 @@ jest.mock('@/shared/native/engine', () =>
           getBackupScreenData: () => ({ recordBackupRun: mockRecordRun }),
           cancelRun: (run: number) => mockCancelRun(run),
           getWellnessSource: () => undefined,
+          getLibrarySources: () => undefined,
         }),
         getRouteDbPath: () => '/data/veloq.db',
         getNativeModule: () => ({}),
@@ -628,6 +631,7 @@ const mockScreen = jest.fn((): Record<string, unknown> => ({
 const mockPruneStamps = jest.fn();
 
 const mockSetScope = jest.fn();
+let mockSources: unknown[] | undefined;
 
 const mockDownload = jest.fn(async (_id: string, _path: string) => {});
 
@@ -899,6 +903,7 @@ describe('BackupSection', () => {
       mockUnplaced.mockReset();
       mockPruneStamps.mockReset();
       mockScreen.mockReset();
+      mockSources = undefined;
       mockScreen.mockImplementation(() => ({
         notRestored: 0,
         namesNotRestored: 0,
@@ -1307,6 +1312,37 @@ describe('BackupSection', () => {
         expect.stringMatching(/^file:\/\/\/cache\/restores\/restore-selected-\d+\.zip$/)
       );
       expect(restoreRecordBackup).toHaveBeenCalledWith(mockDownload.mock.calls[0][1]);
+    });
+
+    it('offers the rides the carrier holds beside a record restored from history', async () => {
+      mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
+      const offer = jest.spyOn(restorePackOffer, 'offerRestoredPacks').mockResolvedValue({
+        seal: {} as never,
+        offer: { rides: 3, bytes: 4096, packs: [], activity: undefined } as never,
+      });
+      acceptReplacement(jest.spyOn(Alert, 'alert').mockImplementation(() => {}));
+      await openHistory();
+      expect(screen.queryByTestId('pack-restore-card')).toBeNull();
+
+      await act(async () => {
+        await fireEvent.press(screen.getByTestId('backup-entry-webdav-veloq-2026-09-30.zip'));
+      });
+
+      expect(offer).toHaveBeenCalledWith(
+        expect.objectContaining({ entryId: 'veloq-2026-09-30.zip' })
+      );
+      expect(screen.getByTestId('pack-restore-card')).toBeTruthy();
+      // The mocked `t` prints the values it was given, filled here into the shipped sentence.
+      const [, values] = /^backup\.packOfferBody:(.*)$/.exec(
+        String(screen.getByTestId('pack-restore-offer').props.children)
+      )!;
+      const sentence = require('@/i18n/locales/en-GB.json').backup.packOfferBody.replace(
+        /\{\{(\w+)\}\}/g,
+        (placeholder: string, name: string) => JSON.parse(values)[name] ?? placeholder
+      );
+      expect(sentence).toContain('Rides: 3 (');
+      expect(sentence).not.toContain('{{');
+      offer.mockRestore();
     });
 
     it('starts one restore when a selected archive is tapped twice', async () => {
@@ -2002,12 +2038,63 @@ describe('BackupSection', () => {
 
       it('says how many rides intervals.icu does not hold while activity data is off', async () => {
         mockIcloudSupported = false;
+        mockSources = [{ kind: FfiSourceKind.Intervals, enabled: true }];
         withScopes([FfiBackupScope.Metadata], { ridesNotOnIntervals: 7 });
         await render(<BackupSection part="destinations" />);
 
         expect(screen.getByTestId('backup-scope-metadata-caption')).toHaveTextContent(
-          'backup.scopeMetadataCaptionLost:{"count":7}'
+          'backup.scopeMetadataCaptionLost:{"count":7,"source":"sources.kind.intervals"}'
         );
+      });
+
+      it('names no source that returns rides when the library holds only files', async () => {
+        mockIcloudSupported = false;
+        mockSources = [{ kind: FfiSourceKind.Files, enabled: true }];
+        withScopes([FfiBackupScope.Metadata], { ridesNotOnIntervals: 7 });
+        await render(<BackupSection part="destinations" />);
+
+        expect(screen.getByTestId('backup-scope-metadata-caption')).toHaveTextContent(
+          /^backup\.scopeMetadataCaptionLostNone:\{"count":7\}$/
+        );
+      });
+
+      it('promises no return of rides when the library holds only files and none are left out', async () => {
+        mockIcloudSupported = false;
+        mockSources = [{ kind: FfiSourceKind.Files, enabled: true }];
+        withScopes([FfiBackupScope.Metadata]);
+        await render(<BackupSection part="destinations" />);
+
+        expect(screen.getByTestId('backup-scope-metadata-caption')).toHaveTextContent(
+          /^backup\.scopeMetadataCaption$/
+        );
+      });
+
+      it('says the automatic backup leaves out the rides no connected source returns', async () => {
+        mockSources = [{ kind: FfiSourceKind.Files, enabled: true }];
+        withScopes([FfiBackupScope.Metadata], { ridesNotOnIntervals: 12 });
+        await render(<BackupSection part="all" />);
+
+        expect(screen.getByTestId('backup-holds')).toHaveTextContent(
+          /^backup\.autoBackupScopeMetadataLeaves:\{"count":12\}$/
+        );
+      });
+
+      it('says the automatic backup holds the rides when activity data is on', async () => {
+        mockSources = [{ kind: FfiSourceKind.Files, enabled: true }];
+        withScopes([FfiBackupScope.Metadata, FfiBackupScope.Activity], { ridesNotOnIntervals: 12 });
+        await render(<BackupSection part="all" />);
+
+        expect(screen.getByTestId('backup-holds')).toHaveTextContent(
+          /^backup\.autoBackupScopeRides$/
+        );
+      });
+
+      it('says the automatic backup holds names and settings when no ride is left out', async () => {
+        mockSources = [{ kind: FfiSourceKind.Intervals, enabled: true }];
+        withScopes([FfiBackupScope.Metadata]);
+        await render(<BackupSection part="all" />);
+
+        expect(screen.getByTestId('backup-holds')).toHaveTextContent(/^backup\.autoBackupScope$/);
       });
     });
 

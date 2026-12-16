@@ -132,7 +132,7 @@ fn measure(conn: &Connection, activity_id: &str) -> SqlResult<Vec<ClimbBest>> {
     let TrackRead::Present(points) = TrackRead::of_row(conn, activity_id, &blob) else {
         return Ok(Vec::new());
     };
-    if times.len() != points.len() {
+    if times.len() != points.len() || super::activities::elevation_is_owed(conn, activity_id)? {
         return Ok(Vec::new());
     }
     let elevation: Vec<Option<f64>> = points.iter().map(|p| p.elevation).collect();

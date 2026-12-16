@@ -96,7 +96,7 @@ describe('the HRV insight', () => {
 
 describe('the insights sources line', () => {
   it('names Garmin as the source of HRV and not intervals.icu', () => {
-    const body = JSON.stringify(aboutInsights(t, 'insights', 'garmin').rows);
+    const body = JSON.stringify(aboutInsights(t, 'insights', 'garmin', false).rows);
 
     expect(body).toContain('Garmin');
     expect(body).not.toContain('intervals.icu');

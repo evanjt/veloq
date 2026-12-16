@@ -12,7 +12,8 @@ const ENABLED_KEY = 'apple_health.wellness_enabled';
  */
 export const appleWellnessStore: AppleWellnessStore & {
   isEnabled(): Promise<boolean>;
-  setEnabled(on: boolean): Promise<void>;
+  /** Resolves false when turning it on could not be stored. */
+  setEnabled(on: boolean): Promise<boolean | void>;
   /** Forget the watermark and the switch. */
   clear(): Promise<void>;
 } = {

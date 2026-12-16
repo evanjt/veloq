@@ -14,40 +14,16 @@
 use serde_json::Value;
 
 use super::fitness::curves_local::{ENTRY_MARK, SOURCE_LOCAL, body_with_local_eftp};
-use super::library::sources::FfiSourceKind;
+use super::source_kind::SourceKind;
 
 /// Where a wellness figure came from.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum Source {
-    Intervals,
-    Garmin,
-    HealthConnect,
-    AppleHealth,
-    Files,
-    /// Figures Veloq computes from the athlete's activities.
-    #[default]
-    Veloq,
-}
-
-impl Source {
-    /// The spelling `FfiSourceKind::as_str` gives, and `veloq` for the computed row.
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Source::Intervals => FfiSourceKind::Intervals.as_str(),
-            Source::Garmin => FfiSourceKind::Garmin.as_str(),
-            Source::HealthConnect => FfiSourceKind::HealthConnect.as_str(),
-            Source::AppleHealth => FfiSourceKind::AppleHealth.as_str(),
-            Source::Files => FfiSourceKind::Files.as_str(),
-            Source::Veloq => "veloq",
-        }
-    }
-}
+pub(crate) type Source = super::source_kind::Origin;
 
 impl Source {
     /// The connector kind a stored word names, `None` for Veloq's own
     /// computed figures and for a word this build does not know.
-    pub(crate) fn kind_of_word(word: Option<&str>) -> Option<FfiSourceKind> {
-        word.and_then(FfiSourceKind::parse)
+    pub(crate) fn kind_of_word(word: Option<&str>) -> Option<SourceKind> {
+        word.and_then(SourceKind::parse)
     }
 }
 
@@ -71,19 +47,19 @@ pub(crate) enum Group {
 }
 
 const DEVICES: &[Source] = &[
-    Source::Intervals,
-    Source::Garmin,
-    Source::HealthConnect,
-    Source::AppleHealth,
+    Source::INTERVALS,
+    Source::GARMIN,
+    Source::HEALTH_CONNECT,
+    Source::APPLE_HEALTH,
 ];
 const BODY: &[Source] = &[
-    Source::Intervals,
-    Source::Garmin,
-    Source::HealthConnect,
-    Source::AppleHealth,
-    Source::Files,
+    Source::INTERVALS,
+    Source::GARMIN,
+    Source::HEALTH_CONNECT,
+    Source::APPLE_HEALTH,
+    Source::FILES,
 ];
-const LOCAL_LAST: &[Source] = &[Source::Intervals, Source::Veloq];
+const LOCAL_LAST: &[Source] = &[Source::INTERVALS, Source::Veloq];
 
 /// The default order, group by group. intervals.icu is the hub the athlete
 /// curates and the only self-report source; a device key follows; phone
@@ -99,7 +75,7 @@ pub(crate) const PRECEDENCE: &[(Group, &[Source])] = &[
     (Group::Vo2max, DEVICES),
     (Group::Weight, BODY),
     (Group::BodyFat, BODY),
-    (Group::SelfReport, &[Source::Intervals]),
+    (Group::SelfReport, &[Source::INTERVALS]),
 ];
 
 /// How far back each upstream source gives wellness days again after the
@@ -108,20 +84,20 @@ pub(crate) const PRECEDENCE: &[(Group, &[Source])] = &[
 /// Connect reads 30 days without the history permission, and a Garmin key,
 /// Apple Health and intervals.icu refill the whole history they hold.
 pub(crate) const REFILL_DAYS: &[(Source, Option<i64>)] = &[
-    (Source::Garmin, None),
-    (Source::HealthConnect, Some(30)),
-    (Source::AppleHealth, None),
-    (Source::Files, Some(0)),
+    (Source::GARMIN, None),
+    (Source::HEALTH_CONNECT, Some(30)),
+    (Source::APPLE_HEALTH, None),
+    (Source::FILES, Some(0)),
 ];
 
 /// The connector order an athlete who never reordered has: the default of
 /// every group's [`PRECEDENCE`] read as one list.
 pub(crate) const DEFAULT_CONNECTORS: [Source; 5] = [
-    Source::Intervals,
-    Source::Garmin,
-    Source::HealthConnect,
-    Source::AppleHealth,
-    Source::Files,
+    Source::INTERVALS,
+    Source::GARMIN,
+    Source::HEALTH_CONNECT,
+    Source::APPLE_HEALTH,
+    Source::FILES,
 ];
 
 /// The order sources are tried in, per group.
@@ -323,17 +299,17 @@ pub(crate) fn resolve_day(day: &DaySources, order: &Order) -> Option<ResolvedDay
 
     let intervals_body = rows
         .iter()
-        .find(|r| r.source == Source::Intervals)
+        .find(|r| r.source == Source::INTERVALS)
         .and_then(|r| r.raw.as_deref());
     let (served, _) = served_eftp(intervals_body);
     let at = pick(Group::Eftp, &|r| match r.source {
-        Source::Intervals => served_eftp(r.raw.as_deref()).1.is_some(),
+        Source::INTERVALS => served_eftp(r.raw.as_deref()).1.is_some(),
         _ => r.eftp.is_some(),
     });
     out.raw = intervals_body.map(str::to_string);
     if let Some(i) = at {
         out.eftp_from = Some(rows[i].source);
-        if rows[i].source == Source::Intervals {
+        if rows[i].source == Source::INTERVALS {
             out.eftp = served_eftp(rows[i].raw.as_deref()).1;
         } else if !served {
             out.eftp = rows[i].eftp;
@@ -349,7 +325,13 @@ pub(crate) fn resolve_day(day: &DaySources, order: &Order) -> Option<ResolvedDay
 
     let at = pick(Group::Hrv, &|r| r.hrv.is_some());
     if let Some(i) = at {
-        (out.hrv, out.hrv_method) = (rows[i].hrv, rows[i].hrv_method.clone());
+        // intervals.icu names no method: its `hrv` is RMSSD, and SDNN is
+        // served apart as `hrvSDNN`.
+        let method = match rows[i].source {
+            Source::INTERVALS => Some("rmssd".to_string()),
+            _ => rows[i].hrv_method.clone(),
+        };
+        (out.hrv, out.hrv_method) = (rows[i].hrv, method);
     }
     out.hrv_from = from(at);
 
@@ -402,7 +384,7 @@ pub(crate) fn resolve_day(day: &DaySources, order: &Order) -> Option<ResolvedDay
 
     // intervals.icu's row is the day as served, its body and its empty values
     // included, so the day is as new as that row even where it gave no group.
-    if let Some(i) = rows.iter().position(|r| r.source == Source::Intervals)
+    if let Some(i) = rows.iter().position(|r| r.source == Source::INTERVALS)
         && !used.contains(&i)
     {
         used.push(i);

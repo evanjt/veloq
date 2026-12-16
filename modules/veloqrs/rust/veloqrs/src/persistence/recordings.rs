@@ -163,9 +163,6 @@ impl FfiRecordingEntry {
     }
 }
 
-/// The `source` a phone recording's original is kept under.
-pub(crate) const RECORDING_SOURCE: &str = "recording";
-
 /// Keep the FIT file at `fit_path` as the original of the ride `key`.
 fn keep_fit_file(db: &Connection, id: &str, fit_path: &str, key: &str) {
     let Some(path) = crate::net::upload_recording::recording_file(fit_path) else {
@@ -177,7 +174,7 @@ fn keep_fit_file(db: &Connection, id: &str, fit_path: &str, key: &str) {
             super::originals::keep_original(
                 db,
                 key,
-                RECORDING_SOURCE,
+                super::SourceKind::Phone,
                 "fit",
                 &bytes,
                 chrono::Utc::now().timestamp(),
@@ -586,7 +583,7 @@ impl PersistentEngine {
             ride_sources::record(
                 conn,
                 key,
-                ride_sources::PHONE,
+                crate::persistence::SourceKind::Phone,
                 "",
                 &entry.id,
                 chrono::Utc::now().timestamp(),
@@ -1111,7 +1108,9 @@ mod tests {
         saved.engine_activity_id = Some("local-recording-r1".into());
         e.insert_recording(&saved).unwrap();
 
-        assert!(ride_sources::holds(&e.db, ride_sources::PHONE, "", "r1").unwrap());
+        assert!(
+            ride_sources::holds(&e.db, crate::persistence::SourceKind::Phone, "", "r1").unwrap()
+        );
         e.insert_recording(&saved).unwrap();
         let phone_rows: i64 = e
             .db
@@ -1125,7 +1124,9 @@ mod tests {
 
         let unkeyed = entry("r2", 2_000, "pending");
         e.insert_recording(&unkeyed).unwrap();
-        assert!(!ride_sources::holds(&e.db, ride_sources::PHONE, "", "r2").unwrap());
+        assert!(
+            !ride_sources::holds(&e.db, crate::persistence::SourceKind::Phone, "", "r2").unwrap()
+        );
     }
 
     /// Scenario: a ride's upload landed while its save had written no engine

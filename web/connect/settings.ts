@@ -9,6 +9,9 @@
 
 import type { ParseKeys } from 'i18next';
 
+import type { AthleteProfile, FfiThresholdSource } from './schema';
+import { SOURCE_KEYS, type ListedSource } from './thresholdSettings';
+
 /** A settings section the page lists on the left. */
 export type SettingsRow = { screen: string; title: ParseKeys };
 
@@ -367,56 +370,62 @@ export function paneControls(
   });
 }
 
-/**
- * The unit system figures are written in: the phone's own choice when it made
- * one, else the intervals.icu profile's measurement preference, else metric.
- */
-export function unitSystem(
-  preference: string | null | undefined,
-  measurement: string | null | undefined
-): 'metric' | 'imperial' {
-  if (preference === 'metric' || preference === 'imperial') return preference;
-  return measurement === 'feet' ? 'imperial' : 'metric';
-}
+/** The page's words for what decided the unit system, by the engine's word for it. */
+const UNIT_SOURCE_KEYS: Readonly<Record<string, ParseKeys>> = {
+  athlete: 'connectPage.settings.source.phone',
+  'intervals.icu': 'connectPage.settings.source.intervals',
+  device: 'connectPage.settings.source.device',
+};
 
-/** Where a profile row's value comes from. */
-export type ProfileSource = 'intervals' | 'phone';
+/** The page's words for where a profile value came from, or null when it has none. */
+const originKey = (origin: FfiThresholdSource | null | undefined): ParseKeys | null =>
+  (origin && SOURCE_KEYS[origin as ListedSource]) || null;
 
-/** One row of the Profile pane: its value, its source and the pane where it is changed. */
+/** One row of the Profile pane: its value, its source's words and the pane where it is changed. */
 export type ProfileRow = {
   key: 'name' | 'units' | 'weight';
   value: string;
-  source: ProfileSource;
+  source: ParseKeys | null;
   link: string | null;
 };
 
 /**
- * The Profile pane's rows. Units are the system the page draws figures in, so
- * the source is the phone when it chose one and the intervals.icu profile
- * otherwise. Weight is the profile's figure; the thresholds table edits it.
+ * The Profile pane's rows, each value and its origin as the engine resolved
+ * them. Weight is the profile's figure; the thresholds table edits it.
  */
 export function profileRows(
   profile:
-    | { name?: string | null; measurementPreference?: string | null; weightKg?: number | null }
-    | undefined,
-  phoneSettings: readonly { key: string; value: string | null }[] | undefined
+    | Partial<
+        Pick<
+          AthleteProfile,
+          'name' | 'nameSource' | 'unitSystem' | 'unitSystemSource' | 'weightKg' | 'weightSource'
+        >
+      >
+    | null
+    | undefined
 ): ProfileRow[] {
-  const phoneUnits = phoneSettings?.find((entry) => entry.key === 'veloq-unit-preference')?.value;
-  const chose = phoneUnits === 'metric' || phoneUnits === 'imperial';
   const rows: ProfileRow[] = [];
-  if (profile?.name)
-    rows.push({ key: 'name', value: profile.name, source: 'intervals', link: null });
-  rows.push({
-    key: 'units',
-    value: unitSystem(phoneUnits, profile?.measurementPreference),
-    source: chose ? 'phone' : 'intervals',
-    link: DISPLAY_SCREEN,
-  });
+  if (profile?.name) {
+    rows.push({
+      key: 'name',
+      value: profile.name,
+      source: originKey(profile.nameSource),
+      link: null,
+    });
+  }
+  if (profile?.unitSystem) {
+    rows.push({
+      key: 'units',
+      value: profile.unitSystem,
+      source: UNIT_SOURCE_KEYS[profile.unitSystemSource ?? ''] ?? null,
+      link: DISPLAY_SCREEN,
+    });
+  }
   if (profile?.weightKg != null) {
     rows.push({
       key: 'weight',
       value: `${profile.weightKg} kg`,
-      source: 'intervals',
+      source: originKey(profile.weightSource),
       link: THRESHOLDS_SCREEN,
     });
   }

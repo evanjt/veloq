@@ -44,7 +44,10 @@
     "provenance": {
       "garminOnPhone": "Garmin のファイルから補完",
       "fileOnPhone": "この端末のファイルから取り込み",
-      "veloqNumbers": "Garminのファイルから、このスマートフォン上でVeloqが算出しました。"
+      "veloqNumbers": "このスマートフォン上でVeloqが算出しました。",
+      "phone": "このスマートフォンで記録",
+      "healthConnect": "Health Connect から",
+      "appleHealth": "Apple Health から"
     },
     "syncFailed": {
       "title": "同期できませんでした",
@@ -260,7 +263,8 @@
     "sections": {
       "chart": "チャート",
       "stats": "統計"
-    }
+    },
+    "noElevation": "標高データがありません"
   },
   "activitySummary": {
     "downloading": "このアクティビティをダウンロード中…",
@@ -330,10 +334,9 @@
     "clearCacheTitle": "キャッシュをクリアして再読み込み",
     "clearReload": "クリアして再読み込み",
     "signOut": "サインアウト",
-    "signOutMessage": "ライブラリ、名前、設定はこのスマートフォンに残ります。同期するには再度サインインしてください。",
+    "signOutMessage": "{{name}} からサインアウトします。ライブラリ、名前、設定はこのスマートフォンに残ります。同期するには再度サインインしてください。",
     "signOutFilesMessage": "ライブラリ、ライド、設定はこのスマートフォンに残ります。アカウントなしで始めれば、再び開けます。",
-    "signOutKeepsLibraryMessage": "intervals.icu をこのスマートフォンから削除します。ライブラリと他のソースは開いたままです。「ソース」から intervals.icu をもう一度追加できます。",
-    "signOutKeepsLibraryGarminMessage": "Garmin をこのスマートフォンから削除します。ライブラリと他のソースは開いたままです。「ソース」から Garmin をもう一度追加できます。",
+    "signOutKeepsLibraryMessage": "{{name}} をこのスマートフォンから削除します。ライブラリと他のソース（{{others}}）は開いたままです。「ソース」から {{name}} をもう一度追加できます。",
     "disconnectOffline": "オフラインです。ログイン方法はどちらも通信が必要なため、回線が戻るまで再度サインインできません。",
     "signOutTitle": "サインアウトしますか？",
     "leaveDemoTitle": "デモを終了しますか？",
@@ -348,9 +351,10 @@
     "unnamedLibraryDelete": "削除",
     "accountChangeUnknownDemoMessage": "このデバイスには別のアカウントのライブラリがあります。デモモードに進むと、完全に削除されます。保持するには、戻って先にそのアカウントでサインインしてください。",
     "accountChangeContinue": "続行して削除",
-    "disconnectAndClearTitle": "サインアウトしてデータを削除しますか？",
+    "disconnectAndClearTitle": "ライブラリを削除しますか？",
     "disconnectAndClearMessage": "サインアウトし、このスマートフォン上のライブラリを削除します。この操作は元に戻せません。",
-    "disconnectAndClearConfirm": "削除してサインアウト",
+    "disconnectAndClearSources": "削除されるソース: {{names}}",
+    "disconnectAndClearConfirm": "ライブラリを削除",
     "clearFailedTitle": "キャッシュをクリアできませんでした",
     "disconnectFailedTitle": "アカウントを切断できませんでした",
     "disconnectAndClearBackUpFirst": "先にバックアップ",
@@ -413,7 +417,7 @@
     "checkedSettings": "設定: {{value}}",
     "checkedDecisions": "セクションの編集、ピン留め、除外、強制一致: {{value}}",
     "signInRequired": "バックアップをインポートする前にサインインしてください。",
-    "heldUntilSignIn": "このバックアップはサインイン時に復元されます。",
+    "heldUntilSignIn": "このバックアップはサインイン時、またはアカウントなしで開始した時に復元されます。",
     "importError": "バックアップのインポートに失敗しました。",
     "importing": "インポート中…",
     "autoBackup": "自動バックアップ",
@@ -462,12 +466,10 @@
     "discardWaitingMessage": "このデバイスから削除されますが、すでに復元されたものはそのまま残ります。バックアップファイルには残っているため、もう一度インポートすると戻ります。",
     "discardWaitingError": "配置待ちの記録を破棄できませんでした。まだ配置待ちのままです。",
     "unplacedActivityPending": "バックアップが参照しているアクティビティを取得しています",
-    "autoBackupScope": "intervals.icu が保持しないもの（セクション名、編集内容、設定）を、同期後に毎日バックアップします。",
+    "autoBackupScope": "セクション名、編集内容、設定を、同期後に毎日バックアップします。",
     "sectionWhat": "バックアップする内容",
     "scopeMetadata": "名前、セクション、設定",
-    "scopeMetadataCaption": "常にバックアップされます。ライドは復元後に intervals.icu から戻ります。",
-    "scopeMetadataCaptionLost_one": "ライドは復元後に intervals.icu から戻りますが、intervals.icu にない{{count}}件は戻りません。",
-    "scopeMetadataCaptionLost_other": "ライドは復元後に intervals.icu から戻りますが、intervals.icu にない{{count}}件は戻りません。",
+    "scopeMetadataCaption": "常にバックアップされます。",
     "scopeActivity": "アクティビティデータ",
     "scopeActivityCaption": "ライドのファイル、ストリーム、そこから算出した値。",
     "scopeWellness": "ウェルネス",
@@ -602,7 +604,17 @@
     "recoveryKeyConfirm": "確認",
     "recoveryKeyShowAgain": "キーをもう一度表示",
     "recoveryKeyFileBody": "Veloq 復元キー\n\n{{key}}\n\nこのキーで、新しいスマートフォンでも Veloq のバックアップを開けます。",
-    "recoveryKeyConsequence": "このキーを保存するまで、バックアップとエクスポートは待機します。"
+    "recoveryKeyConsequence": "このキーを保存するまで、バックアップとエクスポートは待機します。",
+    "autoBackupScopeRides": "ライド、セクション名、編集内容、設定を、同期後に毎日バックアップします。",
+    "autoBackupScopeMetadataLeaves_one": "セクション名、編集内容、設定を、同期後に毎日バックアップします。接続中のどのソースからも戻らないライド{{count}}件は含まれません。含めるには「保存先」でアクティビティデータをオンにしてください。",
+    "autoBackupScopeMetadataLeaves_other": "セクション名、編集内容、設定を、同期後に毎日バックアップします。接続中のどのソースからも戻らないライド{{count}}件は含まれません。含めるには「保存先」でアクティビティデータをオンにしてください。",
+    "scopeMetadataCaptionFrom": "常にバックアップされます。ライドは復元後に {{source}} から戻ります。",
+    "scopeMetadataCaptionLost_one": "ライドは復元後に {{source}} から戻りますが、{{source}} にない{{count}}件は戻りません。",
+    "scopeMetadataCaptionLost_other": "ライドは復元後に {{source}} から戻りますが、{{source}} にない{{count}}件は戻りません。",
+    "scopeMetadataCaptionLostNone_one": "常にバックアップされます。アクティビティデータがオフの間、接続中のどのソースからも戻らないライド{{count}}件は含まれません。",
+    "scopeMetadataCaptionLostNone_other": "常にバックアップされます。アクティビティデータがオフの間、接続中のどのソースからも戻らないライド{{count}}件は含まれません。",
+    "recordRestoredNoRides": "記録を復元しました。",
+    "restoreSiblingsHint": "ライドとウェルネスのデータは、このバックアップの隣の別ファイルに保存されています。取り戻すには、バックアップ画面の履歴からバックアップフォルダまたはサーバーを使って復元してください。"
   },
   "backupDestinations": {
     "device": "この端末",
@@ -623,7 +635,8 @@
     "allTimeSubtitle": "キャッシュされた全履歴の自己ベスト記録。",
     "powerBests": "パワー",
     "climbingBests": "登坂",
-    "climbingSourceExcluded": "{{excluded}}件は、補正済みの標高ではなくデバイスの高度のため除外されました。",
+    "climbingSourceExcluded_one": "{{count}}件のアクティビティには標高データがありません。",
+    "climbingSourceExcluded_other": "{{count}}件のアクティビティには標高データがありません。",
     "climbingOwed": "登坂ベストはまだ計算中です。",
     "checkpoint": {
       "halfMarathon": "ハーフマラソン",
@@ -668,6 +681,7 @@
     "wbal": "W'bal"
   },
   "common": {
+    "settingNotSaved": "設定を保存できませんでした。設定は変更されていません。",
     "newBest": "新しいベスト",
     "experimental": "試験運用",
     "back": "戻る",
@@ -842,7 +856,6 @@
   },
   "garmin": {
     "title": "Garmin",
-    "rowSubtitle": "パーソナルキー",
     "keyNeeded": "キーの再入力が必要",
     "keyNeededHint": "Garminのキーをもう一度貼り付けると、Garminのライドの取り込みを続けられます。",
     "intro": "一部のGarminアクティビティはintervals.icuを経由して届きません。Garminキーを追加すると、Veloqが Garmin から直接読み取ります。",
@@ -852,9 +865,7 @@
     "getKeyHint": "最も長く有効なキーには、有効期間として1年を選んでください。",
     "keyLabel": "パーソナルキー",
     "connect": "接続",
-    "disconnect": "切断",
-    "disconnectConfirmTitle": "Garminの接続を解除しますか？",
-    "disconnectConfirmMessage": "このデバイスからキーが削除されます。再接続するには新しいキーを作成する必要があります。取得済みのライドは残ります。",
+    "removeKey": "Garmin のキーはこのスマートフォンから削除されます。再接続するには新しいキーを作成する必要があります。",
     "statusConnected": "接続済み",
     "statusConnectedAs": "{{name}}として接続済み",
     "accountFallback": "お使いのGarminアカウント",
@@ -974,7 +985,7 @@
     },
     "emptyLibrary": {
       "pausedTitle": "同期は一時停止中です",
-      "pausedBody": "アクティビティは intervals.icu にあり、同期が再開されるとダウンロードされます。",
+      "pausedBody": "アクティビティは {{source}} にあり、同期が再開されるとダウンロードされます。",
       "authExpiredTitle": "サインインしてアクティビティをダウンロード",
       "signInAgain": "もう一度サインイン",
       "failedTitle": "アクティビティがダウンロードされていません",
@@ -984,7 +995,9 @@
       "record": "アクティビティを記録",
       "emptyBodyGarmin": "アクティビティは Garmin アカウントから、またはここでの記録から取り込まれます。",
       "emptyBodyLocal": "アクティビティは、取り込んだファイルから、またはここでの記録から取り込まれます。",
-      "importFiles": "ファイルを取り込む"
+      "emptyBodyHealth": "アクティビティは {{source}} から、またはここでの記録から取り込まれます。",
+      "emptyBodySources": "アクティビティは、接続したソースから、またはここでの記録から取り込まれます。",
+      "addSource": "ソースを追加"
     },
     "noActivitiesFor": "{{filters}} のアクティビティはありません",
     "searchPlaceholder": "アクティビティを検索…",
@@ -1046,12 +1059,14 @@
       "performance": "パフォーマンス",
       "trends": "トレンド"
     },
-    "provenanceGarmin": "Garminのライドから、このスマートフォン上で算出しました。",
+    "provenanceVeloq": "このスマートフォン上でVeloqが負荷を算出したライドが含まれます。",
     "importsCounted_one": "フィットネス、疲労、フォームには、intervals.icuにないインポートした{{count}}件のライドが含まれ、その負荷はこのスマートフォン上で算出しています。",
     "importsCounted_other": "フィットネス、疲労、フォームには、intervals.icuにないインポートした{{count}}件のライドが含まれ、その負荷はこのスマートフォン上で算出しています。",
     "importsNotCounted_one": "インポートした{{count}}件のライドはライドとして表示されますが、intervals.icuが保持するデータから計算するフィットネス、疲労、フォーム、カーブには含まれません。",
     "importsNotCounted_other": "インポートした{{count}}件のライドはライドとして表示されますが、intervals.icuが保持するデータから計算するフィットネス、疲労、フォーム、カーブには含まれません。",
-    "methodGarmin": "Garminのファイルにはトレーニング負荷が含まれないため、Veloqがこのスマートフォン上で各ライドの負荷を算出し、フィットネス、疲労、フォームはその負荷から計算されます。",
+    "methodVeloq": "Veloqがこのスマートフォン上で各ライドのトレーニング負荷を算出し、フィットネス、疲労、フォームはその負荷から計算されます。",
+    "methodIntervals": "intervals.icuが各ライドのトレーニング負荷を算出し、フィットネス、疲労、フォームはその負荷から計算されます。",
+    "methodBoth": "intervals.icuが提供するライドのトレーニング負荷はintervals.icuが、提供しないライドの負荷はVeloqがこのスマートフォン上で算出します。フィットネス、疲労、フォームはその負荷から計算されます。",
     "veloqFiguresLegend": "{{date}}からVeloqが算出"
   },
   "formZones": {
@@ -1265,11 +1280,15 @@
         }
       },
       "sourcesLabel": "データ元",
-      "sources": "タイム、心拍数、パワーはアクティビティから、eFTP、クリティカルスピード、HRV は intervals.icu から取得し、各カードの方法とデータは「{{howCalculated}}」にあります。",
-      "sourcesVeloq": "タイム、心拍数、パワーはアクティビティから、eFTP とクリティカルスピードは Veloq がこの端末上で算出し、各カードの方法とデータは「{{howCalculated}}」にあります。",
-      "strengthTitle": "筋力を理解する",
-      "sourcesGarmin": "タイム、心拍数、パワーはアクティビティから、HRV は Garmin の夜間平均です。各カードの方法とデータは「{{howCalculated}}」にあります。",
-      "sourcesVeloqGarmin": "タイム、心拍数、パワーはアクティビティから、eFTP とクリティカルスピードは Veloq がこの端末上で算出し、HRV は Garmin の夜間平均です。各カードの方法とデータは「{{howCalculated}}」にあります。"
+      "sourcesActivities": "タイム、心拍数、パワーはアクティビティから取得します。",
+      "sourcesFiguresIntervals": "eFTP とクリティカルスピードは intervals.icu から取得します。",
+      "sourcesFiguresVeloq": "eFTP とクリティカルスピードは Veloq がこの端末上で算出します。",
+      "sourcesFiguresBoth": "eFTP とクリティカルスピードは intervals.icu から取得し、intervals.icu が提供しないライドからは Veloq がこの端末上で算出します。",
+      "sourcesHrvIntervals": "HRV は intervals.icu から取得します。",
+      "sourcesHrvGarmin": "HRV は Garmin の夜間平均です。",
+      "sourcesHrvHealth": "HRV は {{source}} から取得します。",
+      "sourcesDetail": "各カードの方法とデータは「{{howCalculated}}」にあります。",
+      "strengthTitle": "筋力を理解する"
     },
     "aboutRanking": "カードは、どれだけ新しいか、いつもとどれだけ違うか、どれだけ変化したか、そのセクションをどれだけ繰り返しているかの順に並びます。",
     "efficiencyTrend": {
@@ -1861,6 +1880,7 @@
     "settingsUpload": "アップロード",
     "autoUpload": "自動アップロード",
     "autoUploadDescription": "保存時に記録を intervals.icu へ自動でアップロードします。オフの場合、アップロードするまでこの端末に保存されます。",
+    "autoUploadNotSaved": "自動アップロードの設定を保存できませんでした。設定は変更されていません。",
     "autoUploadQuestionTitle": "記録を intervals.icu にアップロードしますか？",
     "autoUploadQuestionMessage": "オン：保存するたびに、ライドが intervals.icu にアップロードされます。オフ：アップロードするまでライドはこの電話に残り、「バックアップと復元」で自動バックアップがオンの間だけバックアップされます。この設定は後から「設定」で変更できます。",
     "autoUploadQuestionKeep": "この端末に残す",
@@ -1946,6 +1966,7 @@
     "startSport": "{{sport}}を開始",
     "entryIndoorCaption": "屋内、GPS不要",
     "entryManualCaption": "手動入力、開始でフォームを開きます",
+    "entryStrengthCaption": "ワークアウトを選び、セットを終えるたびにチェックします",
     "fieldModeGps": "GPS",
     "fieldModeIndoor": "屋内",
     "fieldsSelected": "{{max}}項目中{{selected}}項目",
@@ -2160,7 +2181,6 @@
     "deltaFlatLine": "水平線：{{reference}}（セクションの同じ地点）",
     "deltaFlatLineDated": "水平線：{{reference}}、{{date}}（セクションの同じ地点）",
     "deltaCompareWith": "比較対象",
-    "performanceView": "表示",
     "deltaAhead": "{{time}} 先行",
     "deltaBehind": "{{time}} 遅れ",
     "deltaReadoutAhead": "{{distance}}：{{time}} 先行",
@@ -2328,7 +2348,18 @@
     "estimated": "推定",
     "estimatedValue": "{{value}}、推定",
     "legendEstimated": "推定タイム",
-    "methodEstimated": "{{method}} セクションの内側で始まるか終わり、ゲートの近くにある通過は、ゲートまでを自身の速度で計測します。投影距離が10 m以上の場合は推定と表示されます。推定値は、その方向で実測された通過がない場合にのみ記録を保持します。"
+    "methodEstimated": "{{method}} セクションの内側で始まるか終わり、ゲートの近くにある通過は、ゲートまでを自身の速度で計測します。投影距離が10 m以上の場合は推定と表示されます。推定値は、その方向で実測された通過がない場合にのみ記録を保持します。",
+    "gradeAdjusted": "勾配補正",
+    "gradeAdjustedMethod": "勾配補正は、公開されているトレッドミルの曲線とこのラインの標高から、同じエネルギーを要する平地でのペースを示します。風、路面、下りの得意不得意は含みません。",
+    "gradeAdjustedTooFew": "勾配補正には、この期間に3回以上の記録が必要です。",
+    "gradeAdjustedOneDirection": "勾配補正には、この期間に両方向の記録が必要です。",
+    "gradeAdjustedNoElevation": "勾配補正には記録された標高が必要ですが、このラインにはありません。",
+    "gradeAdjustedLowCoverage": "勾配補正には、このラインのより広い範囲で記録された標高が必要です。",
+    "gradeAdjustedTooSteep": "勾配補正はここでは使えません。この方法にはラインが急すぎます。",
+    "gradeAdjustedPace": "勾配補正ペース",
+    "gradeAdjustedTime": "勾配補正タイム",
+    "gradeAdjustedFigure": "勾配補正: {{figure}}",
+    "legendRecordPerDirection": "方向ごとの記録"
   },
   "thresholds": {
     "title": "しきい値とプロフィール",
@@ -2544,8 +2575,7 @@
     "heatmapHiddenTitle": "ヒートマップで非表示",
     "heatmapHiddenShow": "表示",
     "heatmapHiddenShowLabel": "{{name}}をヒートマップに表示",
-    "disconnectAndClearData": "サインアウトしてすべてのデータを削除",
-    "deleteAllData": "すべてのデータを削除",
+    "deleteLibrary": "ライブラリを削除",
     "sectionProximity": "近接距離: {{distance}}",
     "sectionProximityName": "近接",
     "sectionMinLength": "最小長: {{distance}}",
@@ -2799,11 +2829,8 @@
     "ftpLabelAtWeight": "{{weight}} 時のFTP設定 {{value}}"
   },
   "refresh": {
-    "busy": "現在の同期が終わると更新されます。",
-    "notReady": "同期の準備中です。少ししてからもう一度お試しください。",
     "offline": "接続が回復すると更新されます。",
-    "notConfigured": "同期するにはサインインしてください。",
-    "failed": "同期を開始できませんでした。"
+    "notConfigured": "同期するにはサインインしてください。"
   },
   "sync": {
     "ridesDownloaded": "{{total}}件中{{completed}}件のアクティビティをダウンロード",
@@ -2917,6 +2944,7 @@
     "trendHint": "intervals.icu のウェルネスデータ（HRV、安静時心拍、睡眠、睡眠スコア、体重）は、記録されるとここに表示されます。",
     "sourceGarmin": "Garmin のウェルネス",
     "sourceAppleHealth": "Apple ヘルスケアのウェルネス",
+    "sourceHealthConnect": "Health Connect のウェルネス",
     "hrvSdnn": "心拍変動（SDNN 方式）",
     "hrvSdnnShort": "心拍変動（SDNN 方式）",
     "sourceIntervals": "intervals.icu のウェルネス",
@@ -3068,6 +3096,37 @@
     }
   },
   "strength": {
+    "equipment": {
+      "group": "筋トレ",
+      "title": "器具",
+      "off": "オフ",
+      "on": "設定済み",
+      "emptyTitle": "器具はまだありません",
+      "emptyHint": "トレーニングで使うバー、プレート、固定ウェイトを登録すると、手持ちの器具から重量の組み方を計算できます。保存するまではオフです。",
+      "add": "器具を追加",
+      "bars": "バーとハンドル",
+      "plates": "プレート",
+      "fixed": "固定ダンベルとケトルベル",
+      "barHandle": "ダンベルハンドル",
+      "barbell": "バーベル",
+      "ezBar": "EZバー",
+      "dumbbell": "ダンベル",
+      "kettlebell": "ケトルベル",
+      "plate": "プレート",
+      "weight": "重量（{{unit}}）",
+      "count": "数",
+      "plateHint": "その重量のプレートをすべて数えます。",
+      "fixedHint": "1個ずつ数えます。ペアは2です。",
+      "addBar": "バーを追加",
+      "addPlate": "プレートを追加",
+      "addFixed": "固定ウェイトを追加",
+      "remove": "{{item}}を削除",
+      "invalidWeight": "0より大きい重量を入力してください。",
+      "clear": "器具を消去",
+      "clearTitle": "器具を消去しますか？",
+      "clearMessage": "バー、プレート、固定ウェイトがすべて削除されます。",
+      "notSaved": "保存できませんでした。各プレートの重量と、同じ種類の固定ウェイトの重量は1回だけ登録してください。"
+    },
     "bestSet": "ベストセット",
     "bestVolume": "最高ボリューム",
     "restBetweenSets": "セット間の休憩",
@@ -3189,7 +3248,6 @@
     },
     "focus": {
       "open": "集中表示",
-      "close": "一覧に戻る",
       "previous": "前へ",
       "next": "次へ",
       "rest": "休憩",
@@ -3199,13 +3257,18 @@
       "progress": "{{total}}セット中{{done}}セット完了",
       "setOf": "{{total}}セット中{{n}}セット目",
       "repsAt": "{{reps}} × {{weight}}",
-      "nextSet": "次: {{set}}"
+      "nextSet": "次: {{set}}",
+      "platesCannotMake": "お持ちのプレートでは{{weight}}を作れません",
+      "weightsCannotMake": "お持ちの重りでは{{weight}}を作れません",
+      "nearestOne": "最も近い重量：{{weight}}",
+      "nearestTwo": "最も近い重量：{{below}}または{{above}}",
+      "eachSide": "片側：{{plates}}"
     },
     "recorder": {
-      "startEmpty": "空のセッションを開始",
+      "startEmpty": "空のワークアウトを開始",
       "logPast": "過去のセッションを記録",
-      "previousSessions": "過去のセッション",
-      "savedWorkouts": "保存済みのワークアウト",
+      "previousSessions": "過去のワークアウトから開始",
+      "savedWorkouts": "保存したワークアウトを開始",
       "removedWorkouts": "削除したワークアウト",
       "restoreWorkout": "復元",
       "noHistory": "記録または同期したセッションがここに表示され、そこから開始できます。",
@@ -3214,6 +3277,11 @@
       "addExercise": "種目を追加",
       "cancel": "キャンセル",
       "finish": "終了",
+      "setsOfTotal": "{{total}}セット中{{done}}セット",
+      "heartRateBpm": "{{bpm}} bpm",
+      "changeWorkout": "ワークアウトを変更",
+      "discardWorkout": "ワークアウトを破棄",
+      "workoutMenu": "ワークアウトメニュー",
       "saveWorkout": "ワークアウトを保存",
       "backToWorkout": "ワークアウトに戻る",
       "discard": "セッションを破棄",
@@ -3226,6 +3294,8 @@
       "moreOnSet": "セット{{n}}のその他の操作",
       "removeSet": "セットを削除",
       "removeExercise": "種目を削除",
+      "setRemoved": "セットを削除しました",
+      "exerciseRemoved": "{{name}}を削除しました",
       "warmUp": "ウォームアップ",
       "sideLeft": "左",
       "sideRight": "右",
@@ -3269,6 +3339,8 @@
       "skipRest": "休憩をスキップ",
       "refused": "その変更は受け付けられませんでした。",
       "reviewName": "筋トレセッション",
+      "saveAsWorkout": "ワークアウトとして保存",
+      "saveAsWorkoutHint": "このセッションの種目とセットを、次から再開できるように保存します。",
       "moveUp": "上へ移動",
       "moveDown": "下へ移動",
       "groupWithPrevious": "上の種目とグループ化",
@@ -3282,6 +3354,8 @@
       "addSetShort": "+ セット",
       "moreOnExercise": "{{name}}のその他のオプション",
       "groupWithNext": "下の種目とグループ化",
+      "reorderExercises": "種目を並べ替え",
+      "reorder": "並べ替え",
       "restOff": "休憩なし",
       "firstTime": "初めて",
       "lastAgo_zero": "前回 今日",
@@ -3290,7 +3364,30 @@
       "circuit": "サーキット",
       "groupHeader": "{{name}}・各ラウンド後に{{time}}休憩",
       "captionJoin": "{{last}} · {{rest}}",
-      "lastAgo_one": "前回 {{count}}日前"
+      "lastAgo_one": "前回 {{count}}日前",
+      "keepGoing": "続ける",
+      "untickedTitle": "未完了のセットがあるまま終了しますか？",
+      "untickedSet": "{{exercise}} {{n}}セット目",
+      "untickedWarmUp": "{{exercise}} ウォームアップ",
+      "untickedMore_one": "ほか{{count}}件",
+      "untickedMore_other": "ほか{{count}}件",
+      "noneTickedTitle": "完了したセットがありません",
+      "noneTickedMessage": "手動で記録するか、ワークアウトを破棄してください。",
+      "logManually": "手動で記録",
+      "forgottenTitle": "{{time}}の時点でワークアウトを終了しますか？"
+    },
+    "nowBar": {
+      "setOf": "{{exercise}} · {{total}}セット中{{n}}セット目",
+      "grouped": "{{group}} · {{set}}",
+      "weightByReps": "{{weight}} × {{reps}}",
+      "restNext": "休憩 · 次: {{exercise}} {{n}}セット目",
+      "restOver": "休憩終了",
+      "allDone": "全セット完了",
+      "totals": "{{sets}} · {{volume}}",
+      "emptyHint": "種目を追加して始めましょう",
+      "done": "完了",
+      "sets_one": "{{count}} セット",
+      "sets_other": "{{count}} セット"
     }
   },
   "support": {
@@ -3696,7 +3793,7 @@
     "faceId": "Veloqはバックアップの復元キーを表示する前にFace IDを求めます。",
     "motion": "Veloqはモーションデータを読み取りません。",
     "localNetwork": "Veloqは、同じネットワーク上のコンピューターやブラウザーがこのスマートフォンを見つけて接続し、そこにアクティビティを表示できるようにします。",
-    "healthShare": "Veloqはヘルスケアからワークアウトを、ルート、心拍数、パワー、ケイデンス、速度、距離とともに読み込み、このiPhone上のライブラリに追加します。過去30日分だけでなく全履歴を取り込むには「記録されたすべてのデータ」を選んでください。"
+    "healthShare": "Veloqはヘルスケアからワークアウトを、ルート、心拍数、パワー、ケイデンス、速度、距離とともに読み込み、このiPhone上のライブラリに追加します。「Apple ヘルスケアのウェルネス」をオンにすると、安静時心拍数、HRV、睡眠、体重を毎日読み込み、このiPhone上に表示します。過去30日分だけでなく全履歴を取り込むには「記録されたすべてのデータ」を選んでください。"
   },
   "permissionNotice": {
     "notificationsOff": "Veloqの通知はオフになっています。設定でオンにしてください。",
@@ -3804,7 +3901,12 @@
     },
     "climbingBests": {
       "title": "登りのベスト",
-      "blurb": "15秒から20分までの各区間での最速の登坂速度を、毎時メートル（VAM）と、体重だけを持ち上げるのに必要なパワーであるW/kgで表示します。Veloqはスマートフォン上で intervals.icu の標高データから計算します。intervals.icu 自体は登坂ベストを提供しません。補正済みの標高があるアクティビティのみが対象です。"
+      "blurb": "15秒から20分までの各区間での最速の登坂速度を、毎時メートル（VAM）と、体重だけを持ち上げるのに必要なパワーであるW/kgで表示します。Veloqはウォッチまたはスマートフォンが記録した標高をもとに、スマートフォン上で計算します。intervals.icu 自体は登坂ベストを提供しません。"
+    },
+    "beta": "ベータ",
+    "gradeAdjusted": {
+      "title": "勾配補正",
+      "blurb": "ランニングの区間やルートの両方向を、同じエネルギーを要する平地ペースとして一つのグラフに表示します。試験中の機能で、坂では値が大きくずれることがあります。"
     }
   },
   "remoteLink": {
@@ -3813,7 +3915,7 @@
     "garminAllow": "許可",
     "garminRefuse": "拒否",
     "title": "リンク済みデバイス",
-    "intro": "リンクしたパソコンは、このスマートフォンのライブラリをブラウザーで閲覧できます。データはスマートフォンからブラウザーへ直接送られます。Veloqが開いていなくても、数秒間だけ変更内容の送信をこのスマートフォンに求めることができます。接続中は画面がオンのままになります。",
+    "intro": "リンクしたデバイスは、このスマートフォンのライブラリを閲覧できます。データはスマートフォンからそのデバイスへ直接送られます。Veloqが開いていなくても、数秒間だけ変更内容の送信をこのスマートフォンに求めることができます。接続中は画面がオンのままになります。",
     "directTitle": "このネットワークで直接接続する",
     "directDescription": "同じネットワーク上のリンク済みデバイスは、Veloqを開いている間、Veloqの補助サーバーを通さずにこのスマートフォンへ接続できます。",
     "directAddressHint": "デバイスのリンク設定に一度だけ入力してください。",
@@ -3841,20 +3943,25 @@
     "codeHint": "または、もう一方のデバイスに表示されたコードを入力",
     "codeLink": "コードでリンク",
     "waiting": "ブラウザーを待っています…",
+    "waitingComputer": "パソコンを待っています…",
     "confirmTitle": "{{name}}をリンクしますか？",
     "confirmMessage": "ブラウザーでアクティビティを閲覧できます。Veloqが開いていなくても、このスマートフォンに変更内容の送信を求めることがあります。設定からいつでも削除できます。接続中は画面がオンのままになります。",
+    "confirmMessageComputer": "アクティビティを読み取れます。Veloqが開いていなくても、このスマートフォンに変更内容の送信を求めることがあります。設定からいつでも削除できます。接続中は画面がオンのままになります。",
     "renewTitle": "{{name}}を更新しますか？",
     "renewMessage": "このブラウザーはリンクを失い、もう一度リンクしようとしています。一覧の{{name}}と置き換わり、その履歴は保持されます。",
+    "renewMessageComputer": "このパソコンはリンクを失い、もう一度リンクしようとしています。一覧の{{name}}と置き換わり、その履歴は保持されます。",
     "confirm": "リンク",
     "decline": "拒否",
     "expired": "ブラウザーが時間内に接続しませんでした。ページで新しいコードを作成して、もう一度スキャンしてください。",
-    "connected_one": "{{count}}台のブラウザーが接続中",
-    "connected_other": "{{count}}台のブラウザーが接続中",
+    "expiredComputer": "パソコンが時間内に接続しませんでした。パソコンで新しいコードを作成して、もう一度スキャンしてください。",
+    "connected_one": "{{count}}台のデバイスが接続中",
+    "connectedNamed": "{{name}}が接続中",
+    "connected_other": "{{count}}台のデバイスが接続中",
     "transferUnderWay": "転送中です。この電話でVeloqを開いたままにしてください。",
     "disconnect": "切断",
-    "headerConnected": "リンク済みのブラウザーが接続中です",
-    "headerWaiting": "リンク済みのブラウザーの接続を待っています",
-    "headerUnreachable": "リンク済みのブラウザーに接続できません",
+    "headerConnected": "リンク済みのデバイスが接続中です",
+    "headerWaiting": "リンク済みのデバイスの接続を待っています",
+    "headerUnreachable": "リンク済みのデバイスに接続できません",
     "disconnectAll": "すべて切断",
     "sheetTitle": "リンク済みデバイス",
     "noChanges": "まだ変更はありません",
@@ -3863,12 +3970,12 @@
     "howTitle": "Connectの仕組み",
     "howLinked": "コードをスキャンすると、ブラウザーは一度だけリンクされます。ブラウザーは自分の鍵を保持し、Veloqが開いている間、またはこのスマートフォンが呼び起こされたときに自動で再接続します。",
     "howWake": "ブラウザーは初期設定で、ライブラリの自分のコピーを保持します。Veloqが開いていなくても、数秒間だけ変更内容の送信をこのスマートフォンに求めることができます。iPhoneでは、代わりにタップして開く通知が表示される場合があります。リンクが有効な間、ヘルパーサーバーは呼び起こしキーとこのスマートフォンのプッシュトークンを保持します。",
-    "howPrivate": "データはこの電話からブラウザへ直接、エンドツーエンドで送られます。サーバーには保存されません。",
+    "howPrivate": "データはこの電話からリンク済みのデバイスへ直接、エンドツーエンドで送られます。サーバーには保存されません。",
     "howPlace": "接続に表示される国は、この電話の中のアプリの一覧から調べられます。アドレスはどこにも送られません。",
     "howRelay": "リレーが中継するのは、呼び起こしで始まるものを含む接続の設定だけです。データは通りません。",
-    "refusedToday_one": "連携していないブラウザからの接続要求を今日は{{count}}件拒否しました。",
-    "refusedToday_other": "連携していないブラウザからの接続要求を今日は{{count}}件拒否しました。",
-    "howAccess": "リンクは削除するまで続きます。リンク済みのブラウザはライブラリを読み取り、そのページに一覧された変更を行えます。",
+    "refusedToday_one": "連携していないデバイスからの接続要求を今日は{{count}}件拒否しました。",
+    "refusedToday_other": "連携していないデバイスからの接続要求を今日は{{count}}件拒否しました。",
+    "howAccess": "リンクは削除するまで続きます。リンク済みのデバイスはライブラリを読み取り、許可した変更を行えます。",
     "linkedOn": "{{date}}にリンク",
     "copyKept": "このコンピューターにライブラリのコピーを保存しています",
     "copyNotKept": "ライブラリのコピーは保存していません",
@@ -3889,6 +3996,8 @@
     "askKindComputer": "コンピューターが求めている権限:",
     "allowEdit": "変更を許可",
     "allowImport": "取り込みを許可",
+    "allowDelete": "削除を許可",
+    "allowDeleteDetail": "すべてのアクティビティからセクション、筋力トレーニング、ラベルを削除します。",
     "connectionsTitle": "接続",
     "noConnections": "接続はまだありません",
     "thisNetwork": "このネットワーク",
@@ -3910,13 +4019,13 @@
     "rename": "名前を変更",
     "renameLabel": "名前",
     "wakeTitle": "Veloqを開いて{{name}}を更新してください",
-    "wakeTitleUnnamed": "Veloqを開いてリンク済みのブラウザーを更新してください",
+    "wakeTitleUnnamed": "Veloqを開いてリンク済みのデバイスを更新してください",
     "wakeBody": "1日の間、更新できていません。",
-    "wakeChannelName": "リンク済みのブラウザー",
-    "wakeChannelDescription": "リンク済みのブラウザーを更新できないときに、Veloqを開くようお知らせします",
+    "wakeChannelName": "リンク済みのデバイス",
+    "wakeChannelDescription": "リンク済みのデバイスを更新できないときに、Veloqを開くようお知らせします",
     "notifyAskTitle": "通知を許可しますか？",
-    "notifyAsk": "リンク済みのブラウザーは、1日の間更新できなかったときに、このスマートフォンに通知の表示を依頼できます。",
-    "notificationsOff": "通知がオフのため、リンク済みのブラウザーはこのスマートフォンにVeloqを開くよう依頼できません。",
+    "notifyAsk": "リンク済みのデバイスは、1日の間更新できなかったときに、このスマートフォンに通知の表示を依頼できます。",
+    "notificationsOff": "通知がオフのため、リンク済みのデバイスはこのスマートフォンにVeloqを開くよう依頼できません。",
     "copyConfirm": "このブラウザーは、リンクが解除されるまで、ライブラリの封印されたコピーをそのコンピューターに保存します。"
   },
   "connectPage": {
@@ -4385,7 +4494,10 @@
       "provenance": {
         "intervals": "intervals.icu から同期",
         "garminOnPhone": "Garmin からスマートフォンに記録",
-        "fileOnPhone": "この端末のファイルから取り込み"
+        "fileOnPhone": "この端末のファイルから取り込み",
+        "phone": "このスマートフォンで記録",
+        "healthConnect": "Health Connect から",
+        "appleHealth": "Apple Health から"
       },
       "group": {
         "time": "時間と距離",
@@ -4590,7 +4702,8 @@
       },
       "source": {
         "intervals": "intervals.icu のプロフィール",
-        "phone": "スマートフォンの設定"
+        "phone": "スマートフォンの設定",
+        "device": "端末"
       },
       "scope": {
         "phone": "スマートフォンの{{setting}}",
@@ -5715,7 +5828,9 @@
         "intervals": "intervals.icu",
         "garmin": "Garmin",
         "file": "インポートしたファイル",
-        "recording": "録画・記録"
+        "recording": "録画・記録",
+        "healthConnect": "Health Connect",
+        "appleHealth": "Apple Health"
       },
       "columns": {
         "source": "ソース",
@@ -5727,7 +5842,9 @@
       "states": {
         "keyNeeded": "キーが必要",
         "imported": "インポート済み",
-        "unknown": "不明"
+        "unknown": "不明",
+        "removed": "削除済み",
+        "needsAccess": "この端末でのアクセス許可が必要です"
       },
       "close": "閉じる",
       "signInOnPhone": "intervals.icu へのサインインとサインアウトは電話で行います。",
@@ -7616,10 +7733,7 @@
   "filesSource": {
     "authLabel": "ファイルのみ",
     "linkBrowserButton": "ブラウザをリンク",
-    "caption": "アカウントは不要です。",
-    "connectIntervals": "intervals.icu に接続",
-    "connectGarmin": "Garmin に接続",
-    "connectHint": "このライブラリにアカウントを追加します。取り込み済みのデータはそのまま残ります。"
+    "caption": "アカウントは不要です。"
   },
   "layout": {
     "editTitle": "この画面を編集",
@@ -7659,7 +7773,6 @@
   },
   "sources": {
     "title": "データソース",
-    "rowSubtitle": "このライブラリが保持しているアカウントとファイル",
     "kind": {
       "intervals": "intervals.icu",
       "garmin": "Garmin",
@@ -7677,12 +7790,25 @@
     "syncing": "同期中",
     "pausedUntil": "{{time}}まで一時停止中",
     "removed": "削除済み",
+    "signInNeeded": "サインインが必要です",
+    "signIn": "サインイン",
     "lastSuccess": "最終応答 {{when}}",
+    "stateLastAnswered": "{{state}} · 最終応答 {{when}}",
     "useOAuth": "代わりに OAuth を使う",
     "useApiKey": "代わりに API キーを使う",
-    "remove": "削除",
+    "remove": "このソースを削除",
     "removeTitle": "{{name}} を削除しますか？",
     "removeMessage": "取り込んだすべてのライドと数値はライブラリに残ります。以後は追加されなくなります。",
+    "removeShared_one": "{{count}} 件のアクティビティは {{name}} にもあります",
+    "removeShared_other": "{{count}} 件のアクティビティは {{name}} にもあります",
+    "removeOnlyHere_one": "{{count}} 件のアクティビティは他のソースになく、このスマートフォンに残ります",
+    "removeOnlyHere_other": "{{count}} 件のアクティビティは他のソースになく、このスマートフォンに残ります",
+    "removeProfile": "削除されるのは、このソースから取り込んだプロフィール情報としきい値だけです",
+    "needsAccess": "この端末でのアクセス許可が必要です",
+    "allowAccess": "アクセスを許可",
+    "healthBackupTitle": "{{name}}のデータをバックアップしますか？",
+    "healthBackupMessage": "{{name}}のデータの封印されたコピーは、選択したバックアップ先に送られます。バックアップキーがなければ、そこでは何も読み取れません。",
+    "healthBackupAccept": "許可",
     "add": "{{name}} を追加",
     "wellnessTitle": "Apple ヘルスケアのウェルネス",
     "wellnessDescription": "安静時心拍数、HRV、睡眠をウェルネスの日に読み込みます。",

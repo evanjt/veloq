@@ -20,6 +20,7 @@ pub(crate) fn section_detail_from<R>(
     wellness_between: impl FnOnce(&str, &str) -> Vec<crate::FfiWellnessDay>,
     curves_of: impl FnOnce(Option<&str>) -> Option<std::sync::Arc<Option<crate::FfiSectionLapCurves>>>,
     efficiency_of: impl FnOnce(&str, i64, i64) -> Option<crate::FfiEfficiencyTrend>,
+    line_of: impl FnOnce() -> Option<Vec<crate::GpsPoint>>,
     mut untimed_of: impl FnMut(Option<&str>) -> Vec<crate::SectionPerformanceRecord>,
     mut untimed_traversals_of: impl FnMut(Option<&str>, i64, i64) -> u32,
     mut read: R,
@@ -147,6 +148,21 @@ where
         &chart_data.points,
         section_distance,
     );
+    // Beside the other figures over the range's attempts and read by none of
+    // them, before the scatter leaves any undrawn.
+    let adjusted = crate::persistence::sections::grade_adjusted::grade_adjusted(
+        &chart_data.points,
+        &scatter_focus,
+        subject,
+        section_distance,
+        sport_type.as_deref(),
+        highlight,
+        line_of,
+    );
+    let (grade_adjusted, grade_adjusted_withheld) = match adjusted {
+        Ok(adjusted) => (Some(adjusted), None),
+        Err(reason) => (None, Some(reason)),
+    };
     let days = chart_data.points.iter().filter_map(|p| {
         crate::persistence::sections::correlations::local_day(p.activity_date as i64)
     });
@@ -242,6 +258,8 @@ where
         preview,
         best_efforts,
         progress,
+        grade_adjusted,
+        grade_adjusted_withheld,
     };
     crate::persistence::sections::pace_text::stamp_detail(&mut data);
     data.forward_line = crate::persistence::sections::ranking::direction_line(

@@ -36,7 +36,15 @@ fn an_original_comes_back_byte_for_byte_and_is_stored_smaller() {
     let fit = long_fit();
     assert_eq!(original_of(&engine.db, "src-1").unwrap(), None);
 
-    keep_original(&engine.db, "src-1", "import", "fit", &fit, 10).unwrap();
+    keep_original(
+        &engine.db,
+        "src-1",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        10,
+    )
+    .unwrap();
 
     assert_eq!(original_of(&engine.db, "src-1").unwrap(), Some(fit.clone()));
     let stored = originals_bytes(&engine.db).unwrap();
@@ -51,9 +59,33 @@ fn an_original_comes_back_byte_for_byte_and_is_stored_smaller() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn keeping_twice_under_one_key_stores_one_row_with_the_later_bytes() {
     let engine = engine();
-    keep_original(&engine.db, "src-1", "import", "fit", b"first", 1).unwrap();
-    keep_original(&engine.db, "src-1", "import", "fit", b"second", 2).unwrap();
-    keep_original(&engine.db, "src-2", "import", "fit", b"other", 2).unwrap();
+    keep_original(
+        &engine.db,
+        "src-1",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        b"first",
+        1,
+    )
+    .unwrap();
+    keep_original(
+        &engine.db,
+        "src-1",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        b"second",
+        2,
+    )
+    .unwrap();
+    keep_original(
+        &engine.db,
+        "src-2",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        b"other",
+        2,
+    )
+    .unwrap();
 
     assert_eq!(rows(&engine), 2);
     assert_eq!(
@@ -66,7 +98,15 @@ fn keeping_twice_under_one_key_stores_one_row_with_the_later_bytes() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_empty_file_is_kept_and_read_back_empty() {
     let engine = engine();
-    keep_original(&engine.db, "src-1", "import", "fit", b"", 1).unwrap();
+    keep_original(
+        &engine.db,
+        "src-1",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        b"",
+        1,
+    )
+    .unwrap();
     assert_eq!(original_of(&engine.db, "src-1").unwrap(), Some(Vec::new()));
 }
 
@@ -74,7 +114,15 @@ fn an_empty_file_is_kept_and_read_back_empty() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_dropped_original_reads_as_none_and_dropping_none_is_fine() {
     let engine = engine();
-    keep_original(&engine.db, "src-1", "import", "fit", b"bytes", 1).unwrap();
+    keep_original(
+        &engine.db,
+        "src-1",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        b"bytes",
+        1,
+    )
+    .unwrap();
     drop_original(&engine.db, "src-1").unwrap();
     drop_original(&engine.db, "src-1").unwrap();
 
@@ -87,7 +135,15 @@ fn a_dropped_original_reads_as_none_and_dropping_none_is_fine() {
 fn a_body_that_no_longer_matches_its_digest_reads_as_absent() {
     let engine = engine();
     let fit = long_fit();
-    keep_original(&engine.db, "src-1", "import", "fit", &fit, 1).unwrap();
+    keep_original(
+        &engine.db,
+        "src-1",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        1,
+    )
+    .unwrap();
     let other = super::deflate(&[7u8; 64]).unwrap();
     engine
         .db
@@ -101,7 +157,15 @@ fn a_body_that_no_longer_matches_its_digest_reads_as_absent() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn clear_empties_the_table() {
     let mut engine = engine();
-    keep_original(&engine.db, "src-1", "import", "fit", b"bytes", 1).unwrap();
+    keep_original(
+        &engine.db,
+        "src-1",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        b"bytes",
+        1,
+    )
+    .unwrap();
     engine.clear().expect("clear");
     assert_eq!(rows(&engine), 0);
 }
@@ -110,7 +174,15 @@ fn clear_empties_the_table() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn removing_an_activity_takes_its_original_with_it() {
     let mut engine = engine();
-    keep_original(&engine.db, "src-1", "import", "fit", b"bytes", 1).unwrap();
+    keep_original(
+        &engine.db,
+        "src-1",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        b"bytes",
+        1,
+    )
+    .unwrap();
     engine.remove_activity("src-1").ok();
     assert_eq!(original_of(&engine.db, "src-1").unwrap(), None);
 }
@@ -134,8 +206,24 @@ fn a_fuller_file_that_lacks_a_field_of_the_kept_one_leaves_that_file_kept() {
     let first = ride_with_ftp(crate::fit::synthetic::indoor_ride());
     let second = crate::fit::synthetic::outdoor_ride().to_fit();
 
-    keep_fuller(&engine.db, "r", "import", "fit", &first, 1).unwrap();
-    keep_fuller(&engine.db, "r", "garmin", "fit", &second, 2).unwrap();
+    keep_fuller(
+        &engine.db,
+        "r",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &first,
+        1,
+    )
+    .unwrap();
+    keep_fuller(
+        &engine.db,
+        "r",
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &second,
+        2,
+    )
+    .unwrap();
 
     assert_eq!(original_of(&engine.db, "r").unwrap(), Some(second));
     assert_eq!(extra_originals_of(&engine.db, "r").unwrap(), vec![first]);
@@ -151,10 +239,42 @@ fn a_file_the_kept_one_covers_or_a_repeat_stores_nothing_more() {
     let engine = engine();
     let first = ride_with_ftp(crate::fit::synthetic::indoor_ride());
     let second = crate::fit::synthetic::outdoor_ride().to_fit();
-    keep_fuller(&engine.db, "r", "garmin", "fit", &second, 1).unwrap();
-    keep_fuller(&engine.db, "r", "import", "fit", &first, 2).unwrap();
-    keep_fuller(&engine.db, "r", "import", "fit", &first, 3).unwrap();
-    keep_fuller(&engine.db, "r", "garmin", "fit", &second, 4).unwrap();
+    keep_fuller(
+        &engine.db,
+        "r",
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &second,
+        1,
+    )
+    .unwrap();
+    keep_fuller(
+        &engine.db,
+        "r",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &first,
+        2,
+    )
+    .unwrap();
+    keep_fuller(
+        &engine.db,
+        "r",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &first,
+        3,
+    )
+    .unwrap();
+    keep_fuller(
+        &engine.db,
+        "r",
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &second,
+        4,
+    )
+    .unwrap();
 
     assert_eq!(original_of(&engine.db, "r").unwrap(), Some(second.clone()));
     assert_eq!(extra_originals_of(&engine.db, "r").unwrap(), vec![first]);
@@ -171,8 +291,24 @@ fn a_fuller_file_that_covers_the_kept_one_replaces_it_and_keeps_it_beside() {
     let first = ride_with_ftp(crate::fit::synthetic::indoor_ride());
     let second = ride_with_ftp(crate::fit::synthetic::outdoor_ride());
 
-    keep_fuller(&engine.db, "r", "import", "fit", &first, 1).unwrap();
-    keep_fuller(&engine.db, "r", "garmin", "fit", &second, 2).unwrap();
+    keep_fuller(
+        &engine.db,
+        "r",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &first,
+        1,
+    )
+    .unwrap();
+    keep_fuller(
+        &engine.db,
+        "r",
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &second,
+        2,
+    )
+    .unwrap();
 
     assert_eq!(original_of(&engine.db, "r").unwrap(), Some(second));
     assert_eq!(extra_originals_of(&engine.db, "r").unwrap(), vec![first]);
@@ -193,8 +329,24 @@ fn a_file_with_the_same_fields_and_other_values_is_held_beside_the_original() {
     let second = other.to_fit();
     assert_ne!(first, second);
 
-    keep_fuller(&engine.db, "r", "import", "fit", &first, 1).unwrap();
-    keep_fuller(&engine.db, "r", "garmin", "fit", &second, 2).unwrap();
+    keep_fuller(
+        &engine.db,
+        "r",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &first,
+        1,
+    )
+    .unwrap();
+    keep_fuller(
+        &engine.db,
+        "r",
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &second,
+        2,
+    )
+    .unwrap();
 
     let held = extra_originals_of(&engine.db, "r").unwrap();
     assert_eq!(held.len(), 1);
@@ -217,9 +369,33 @@ fn a_gpx_file_offered_onto_a_fit_original_is_held_as_gpx() {
     let fit = crate::fit::synthetic::outdoor_ride().to_fit();
     let gpx = b"<gpx><trk/></gpx>".to_vec();
 
-    keep_fuller(&engine.db, "r", "import", "fit", &fit, 1).unwrap();
-    keep_fuller(&engine.db, "r", "import", "gpx", &gpx, 2).unwrap();
-    keep_fuller(&engine.db, "r", "import", "gpx", &gpx, 3).unwrap();
+    keep_fuller(
+        &engine.db,
+        "r",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        1,
+    )
+    .unwrap();
+    keep_fuller(
+        &engine.db,
+        "r",
+        crate::persistence::SourceKind::Files,
+        "gpx",
+        &gpx,
+        2,
+    )
+    .unwrap();
+    keep_fuller(
+        &engine.db,
+        "r",
+        crate::persistence::SourceKind::Files,
+        "gpx",
+        &gpx,
+        3,
+    )
+    .unwrap();
 
     assert_eq!(original_of(&engine.db, "r").unwrap(), Some(fit));
     assert_eq!(
@@ -235,7 +411,7 @@ fn dropping_an_original_drops_its_extras() {
     keep_fuller(
         &engine.db,
         "r",
-        "import",
+        crate::persistence::SourceKind::Files,
         "fit",
         &ride_with_ftp(crate::fit::synthetic::indoor_ride()),
         1,
@@ -244,7 +420,7 @@ fn dropping_an_original_drops_its_extras() {
     keep_fuller(
         &engine.db,
         "r",
-        "import",
+        crate::persistence::SourceKind::Files,
         "fit",
         &crate::fit::synthetic::outdoor_ride().to_fit(),
         2,
@@ -274,8 +450,24 @@ fn damage(engine: &PersistentEngine, key: &str) {
 fn a_damaged_original_is_marked_lost_from_the_first_read_that_finds_it() {
     let engine = engine();
     let fit = long_fit();
-    keep_original(&engine.db, "lost", "import", "fit", &fit, 1).unwrap();
-    keep_original(&engine.db, "whole", "import", "fit", &fit, 1).unwrap();
+    keep_original(
+        &engine.db,
+        "lost",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        1,
+    )
+    .unwrap();
+    keep_original(
+        &engine.db,
+        "whole",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        1,
+    )
+    .unwrap();
     damage(&engine, "lost");
 
     assert_eq!(
@@ -314,8 +506,24 @@ fn a_damaged_original_is_marked_lost_from_the_first_read_that_finds_it() {
 fn a_restored_original_clears_the_lost_mark() {
     let engine = engine();
     let fit = long_fit();
-    keep_original(&engine.db, "kept-again", "import", "fit", &fit, 1).unwrap();
-    keep_original(&engine.db, "put-back", "import", "fit", &fit, 1).unwrap();
+    keep_original(
+        &engine.db,
+        "kept-again",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        1,
+    )
+    .unwrap();
+    keep_original(
+        &engine.db,
+        "put-back",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        1,
+    )
+    .unwrap();
     let whole_body: Vec<u8> = engine
         .db
         .query_row(
@@ -331,7 +539,15 @@ fn a_restored_original_clears_the_lost_mark() {
         vec!["kept-again".to_string(), "put-back".to_string()]
     );
 
-    keep_original(&engine.db, "kept-again", "garmin", "fit", &fit, 30).unwrap();
+    keep_original(
+        &engine.db,
+        "kept-again",
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &fit,
+        30,
+    )
+    .unwrap();
     assert_eq!(original_lost_since(&engine.db, "kept-again").unwrap(), None);
 
     engine
@@ -373,7 +589,15 @@ fn codec_of(engine: &PersistentEngine, table: &str, key: &str) -> String {
 fn a_fit_original_is_stored_as_columns_and_reads_back_exactly() {
     let engine = engine();
     let fit = long_fit();
-    keep_original(&engine.db, "k", "import", "fit", &fit, 1).unwrap();
+    keep_original(
+        &engine.db,
+        "k",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        1,
+    )
+    .unwrap();
 
     assert_eq!(codec_of(&engine, "ride_originals", "k"), "fit-columns");
     assert_eq!(original_of(&engine.db, "k").unwrap(), Some(fit.clone()));
@@ -393,8 +617,24 @@ fn a_fit_original_is_stored_as_columns_and_reads_back_exactly() {
 fn a_body_that_is_not_fit_is_stored_as_deflate_whatever_its_label() {
     let engine = engine();
     let text = b"not a fit file at all, just text ".repeat(50);
-    keep_original(&engine.db, "k", "import", "fit", &text, 1).unwrap();
-    keep_original(&engine.db, "g", "import", "gpx", &text, 1).unwrap();
+    keep_original(
+        &engine.db,
+        "k",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &text,
+        1,
+    )
+    .unwrap();
+    keep_original(
+        &engine.db,
+        "g",
+        crate::persistence::SourceKind::Files,
+        "gpx",
+        &text,
+        1,
+    )
+    .unwrap();
 
     assert_eq!(codec_of(&engine, "ride_originals", "k"), "deflate");
     assert_eq!(codec_of(&engine, "ride_originals", "g"), "deflate");
@@ -411,8 +651,24 @@ fn a_stored_original_inflates_to_its_file_under_either_codec() {
     let engine = engine();
     let fit = long_fit();
     let text = b"not a fit file at all, just text ".repeat(50);
-    keep_original(&engine.db, "columns", "import", "fit", &fit, 1).unwrap();
-    keep_original(&engine.db, "plain", "import", "gpx", &text, 1).unwrap();
+    keep_original(
+        &engine.db,
+        "columns",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        1,
+    )
+    .unwrap();
+    keep_original(
+        &engine.db,
+        "plain",
+        crate::persistence::SourceKind::Files,
+        "gpx",
+        &text,
+        1,
+    )
+    .unwrap();
     assert_eq!(
         codec_of(&engine, "ride_originals", "columns"),
         "fit-columns"
@@ -443,8 +699,24 @@ fn a_stored_original_inflates_to_its_file_under_either_codec() {
 fn handing_over_a_deflate_original_compresses_nothing_and_a_columnar_one_once() {
     let engine = engine();
     let text = b"not a fit file at all, just text ".repeat(50);
-    keep_original(&engine.db, "plain", "import", "gpx", &text, 1).unwrap();
-    keep_original(&engine.db, "columns", "import", "fit", &long_fit(), 1).unwrap();
+    keep_original(
+        &engine.db,
+        "plain",
+        crate::persistence::SourceKind::Files,
+        "gpx",
+        &text,
+        1,
+    )
+    .unwrap();
+    keep_original(
+        &engine.db,
+        "columns",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &long_fit(),
+        1,
+    )
+    .unwrap();
     let kept_body: Vec<u8> = engine
         .db
         .query_row(
@@ -468,7 +740,15 @@ fn handing_over_a_deflate_original_compresses_nothing_and_a_columnar_one_once() 
 fn a_columnar_original_moved_to_extras_keeps_its_codec_and_reads_back() {
     let engine = engine();
     let fit = long_fit();
-    keep_original(&engine.db, "k", "import", "fit", &fit, 1).unwrap();
+    keep_original(
+        &engine.db,
+        "k",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        1,
+    )
+    .unwrap();
     super::move_original_to_extras(&engine.db, "k").unwrap();
 
     assert_eq!(
@@ -488,7 +768,15 @@ fn a_columnar_original_moved_to_extras_keeps_its_codec_and_reads_back() {
 fn a_set_aside_fit_is_stored_as_columns_and_reads_back() {
     let engine = engine();
     let fit = long_fit();
-    set_aside(&engine.db, "k", "import", "fit", &fit, 1).unwrap();
+    set_aside(
+        &engine.db,
+        "k",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        1,
+    )
+    .unwrap();
 
     assert_eq!(
         codec_of(&engine, "ride_original_extras", "k"),
@@ -501,7 +789,15 @@ fn a_set_aside_fit_is_stored_as_columns_and_reads_back() {
 fn a_damaged_columnar_original_reads_as_none_and_is_restored_as_columns() {
     let engine = engine();
     let fit = long_fit();
-    keep_original(&engine.db, "k", "import", "fit", &fit, 1).unwrap();
+    keep_original(
+        &engine.db,
+        "k",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        1,
+    )
+    .unwrap();
     engine
         .db
         .execute(
@@ -548,9 +844,25 @@ fn flip_a_body_bit(engine: &PersistentEngine, key: &str) {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_unreadable_flag_checks_the_body_without_compressing_the_file_again() {
     let engine = engine();
-    keep_original(&engine.db, "columns", "import", "fit", &long_fit(), 1).unwrap();
+    keep_original(
+        &engine.db,
+        "columns",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &long_fit(),
+        1,
+    )
+    .unwrap();
     let text = b"not a fit file at all, just text ".repeat(50);
-    keep_original(&engine.db, "plain", "import", "gpx", &text, 1).unwrap();
+    keep_original(
+        &engine.db,
+        "plain",
+        crate::persistence::SourceKind::Files,
+        "gpx",
+        &text,
+        1,
+    )
+    .unwrap();
     assert_eq!(
         codec_of(&engine, "ride_originals", "columns"),
         "fit-columns"
@@ -724,7 +1036,15 @@ fn health_text() -> String {
 fn a_health_original_is_stored_as_columns_and_reads_back_exactly() {
     let engine = engine();
     let text = health_text();
-    keep_original(&engine.db, "k", "health", "health", text.as_bytes(), 1).unwrap();
+    keep_original(
+        &engine.db,
+        "k",
+        crate::persistence::SourceKind::HealthConnect,
+        "health",
+        text.as_bytes(),
+        1,
+    )
+    .unwrap();
 
     assert_eq!(codec_of(&engine, "ride_originals", "k"), "health-columns");
     assert_eq!(
@@ -753,7 +1073,15 @@ fn a_health_text_not_in_canonical_form_is_stored_as_deflate_and_reads_back() {
     let engine = engine();
     let text = health_text();
     let spaced = text.replacen(',', ", ", 1);
-    keep_original(&engine.db, "k", "health", "health", spaced.as_bytes(), 1).unwrap();
+    keep_original(
+        &engine.db,
+        "k",
+        crate::persistence::SourceKind::HealthConnect,
+        "health",
+        spaced.as_bytes(),
+        1,
+    )
+    .unwrap();
 
     assert_eq!(codec_of(&engine, "ride_originals", "k"), "deflate");
     assert_eq!(
@@ -766,7 +1094,15 @@ fn a_health_text_not_in_canonical_form_is_stored_as_deflate_and_reads_back() {
 fn a_damaged_health_body_reads_as_none_and_is_restored_as_columns() {
     let engine = engine();
     let text = health_text();
-    keep_original(&engine.db, "k", "health", "health", text.as_bytes(), 1).unwrap();
+    keep_original(
+        &engine.db,
+        "k",
+        crate::persistence::SourceKind::HealthConnect,
+        "health",
+        text.as_bytes(),
+        1,
+    )
+    .unwrap();
     engine
         .db
         .execute(
@@ -788,7 +1124,15 @@ fn a_damaged_health_body_reads_as_none_and_is_restored_as_columns() {
 fn a_health_original_set_aside_keeps_its_codec_and_reads_back() {
     let engine = engine();
     let text = health_text();
-    set_aside(&engine.db, "k", "health", "health", text.as_bytes(), 1).unwrap();
+    set_aside(
+        &engine.db,
+        "k",
+        crate::persistence::SourceKind::HealthConnect,
+        "health",
+        text.as_bytes(),
+        1,
+    )
+    .unwrap();
 
     assert_eq!(
         codec_of(&engine, "ride_original_extras", "k"),

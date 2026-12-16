@@ -75,9 +75,10 @@ export function bodyPairPicture(
   gender: BodyGender,
   scale: number,
   colors: readonly string[],
-  outline: string
+  outline: string,
+  untrained?: string
 ): SkPicture {
-  const key = JSON.stringify([gender, scale, colors, outline, muscles]);
+  const key = JSON.stringify([gender, scale, colors, outline, untrained, muscles]);
   const held = pictures.get(key);
   if (held) {
     pictures.delete(key);
@@ -111,7 +112,7 @@ export function bodyPairPicture(
     }
 
     paint.setStyle(PaintStyle.Fill);
-    for (const { d, fill } of bodyFills(muscles, gender, side, colors)) {
+    for (const { d, fill } of bodyFills(muscles, gender, side, colors, untrained)) {
       const shape = skPath(d);
       if (!shape) continue;
       paint.setColor(Skia.Color(fill));

@@ -6,9 +6,17 @@
  */
 
 import { renderHook } from '@testing-library/react-native';
+import { FfiSourceKind, FfiSourceState } from 'veloqrs';
 
 import { openableSystemPath } from '@/shared/app/entryRoutes';
-import { HISTORY_RANGE_PARAM, useOpenHistoryRangeFromLink } from '@/shared/app/historyRange';
+import {
+  HISTORY_RANGE_PARAM,
+  useHistoryRangeOffered,
+  useOpenHistoryRangeFromLink,
+} from '@/shared/app/historyRange';
+import { holdSources } from '../../__shared__/librarySources';
+
+jest.mock('veloqrs', () => require('../../__shared__/veloqrsStub'));
 
 let mockParams: Record<string, string> = {};
 const mockSetParams = jest.fn();
@@ -27,6 +35,38 @@ jest.mock('@/shared/app/sheetRequest', () => ({
 beforeEach(() => {
   mockParams = {};
   jest.clearAllMocks();
+  holdSources(FfiSourceKind.Intervals);
+});
+
+describe('when the history range sheet is offered', () => {
+  it.each([
+    ['intervals.icu', [FfiSourceKind.Intervals], true],
+    ['intervals.icu beside Garmin', [FfiSourceKind.Garmin, FfiSourceKind.Intervals], true],
+    ['Garmin alone', [FfiSourceKind.Garmin], false],
+    ['files alone', [FfiSourceKind.Files], false],
+    ['no source', [], false],
+    [
+      'intervals.icu needing sign-in',
+      [[FfiSourceKind.Intervals, FfiSourceState.SignInNeeded]],
+      false,
+    ],
+    ['intervals.icu removed', [[FfiSourceKind.Intervals, FfiSourceState.Removed]], false],
+  ] as const)('with %s', async (_name, sources, offered) => {
+    holdSources(...(sources as unknown as Parameters<typeof holdSources>));
+
+    const { result } = await renderHook(() => useHistoryRangeOffered());
+
+    expect(result.current).toBe(offered);
+  });
+
+  it('opens nothing from the retired link in a library that is not offered it', async () => {
+    holdSources(FfiSourceKind.Garmin);
+    mockParams = { [HISTORY_RANGE_PARAM]: '1' };
+
+    await renderHook(() => useOpenHistoryRangeFromLink());
+
+    expect(mockOpenSheet).not.toHaveBeenCalled();
+  });
 });
 
 describe('the retired history range link', () => {

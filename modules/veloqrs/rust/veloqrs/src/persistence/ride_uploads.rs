@@ -20,9 +20,10 @@
 
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, Row, params};
 
-use super::ride_sources;
+use super::{SourceKind, ride_sources};
 
-pub use super::ride_sources::INTERVALS;
+/// The target an upload to intervals.icu is written under.
+pub const INTERVALS: &str = SourceKind::Intervals.as_str();
 
 /// Automatic retries before an upload parks as `failed` and waits for the
 /// athlete. A failed upload never loses its bytes.
@@ -584,7 +585,8 @@ impl FfiUploadTransitionAnswer {
 
 /// Write the link a landed upload owes the ride: the holder `ride_sources`
 /// keeps for the target under the account the upload went to and, for
-/// intervals.icu, the id on the ride's row.
+/// intervals.icu, the id on the ride's row. A target that is no source of a
+/// library holds no ride, so its upload row is all that names it.
 /// Answers whether the ride is linked to `upstream_ref` now.
 ///
 /// An intervals.icu upload links here only when the ride's row is stored and
@@ -597,19 +599,22 @@ fn link_landed(
     upstream_ref: &str,
     now: i64,
 ) -> SqlResult<bool> {
+    let Some(kind) = SourceKind::parse(&key.target) else {
+        return Ok(true);
+    };
     let first_seen = now.div_euclid(1000);
     // The account the upload went to holds the ride. An upload under none is
     // held under the account the library's source of the target names.
     let account = if key.account_ref.is_empty() {
-        ride_sources::account_for(conn, &key.target)?
+        ride_sources::account_for(conn, kind)?
     } else {
         key.account_ref.clone()
     };
-    if key.target != INTERVALS {
+    if kind != SourceKind::Intervals {
         ride_sources::record(
             conn,
             &key.activity_id,
-            &key.target,
+            kind,
             &account,
             upstream_ref,
             first_seen,
@@ -639,7 +644,7 @@ fn link_landed(
     ride_sources::record(
         conn,
         &key.activity_id,
-        INTERVALS,
+        kind,
         &account,
         upstream_ref,
         first_seen,

@@ -36,6 +36,8 @@ import {
   type FfiCalendarSummary,
   type FfiSectionChartPoint,
   type FfiSectionPerformanceData,
+  FfiSourceKind,
+  FfiSourceState,
 } from 'veloqrs';
 import { sectionCardInHost } from '@/__tests__/__shared__/sectionCardInHost';
 import { routeCardInHost } from '@/__tests__/__shared__/routeCardInHost';
@@ -597,6 +599,7 @@ let mockEngineHandle: object | null = null;
 
 const mockEngine = {
   subscribe: () => () => {},
+  getLibrarySources: () => [{ kind: FfiSourceKind.Intervals, state: FfiSourceState.Connected }],
   getSectionDetailData: jest.fn(() => ({
     activityCount: attempts.length,
     section: {

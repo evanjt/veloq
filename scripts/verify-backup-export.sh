@@ -14,7 +14,8 @@ if [ -z "${VELOQ_DEVICE_LOCK_HELD:-}" ]; then
 fi
 
 
-PKG="com.veloq.app.dev"
+. "$(dirname "$0")/lib/maestro-app-id.sh"
+PKG=${PKG:-$(veloq_maestro_app_id "$(dirname "$0")")}
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 

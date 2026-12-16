@@ -1,14 +1,12 @@
 /**
- * Scenario: the launch sync mounts before the root layout opens the engine, so
- * the first `syncNow` reaches a null handle and never touches Rust. And once a
- * sync does start, a transient network failure used to leave the latch set for
- * the life of the process, so a relaunch was the only cure.
+ * Scenario: the launch pull mounts before the root layout opens the engine, so
+ * the first ask reaches a null handle and never touches Rust.
  *
- * Expected behaviour: the latch holds only when the call actually started a
- * sync, and the engine-ready bump brings the effect back to retry. A return
- * from the background, a sync that failed for the connection, and a start the
- * exclusive slot refused are all the engine's to start again, so neither the
- * foreground, the reconnect nor the settle asks from here.
+ * Expected behaviour: the latch holds only when the engine answered, and the
+ * engine-ready bump brings the effect back to retry. A sync that failed for
+ * the connection and a start the exclusive slot refused are the engine's to
+ * start again, so neither the reconnect nor the settle asks from here. A
+ * return from the background asks one foreground pull.
  */
 
 import { act, renderHook } from '@testing-library/react-native';
@@ -22,7 +20,13 @@ import { cancelSyncRefresh } from '@/shared/native/syncRefresh';
 import { useEngineSync } from '@/shared/native/useEngineSync';
 import { useActivityWindowRequest } from '@/features/activity/hooks/useActivities';
 import { scheduleWidgetSnapshot } from '@/features/home/lib/widgetBridge';
-import { FfiStartOutcome, SyncState, type SyncStatus } from 'veloqrs';
+import {
+  FfiPullTrigger,
+  FfiSourceKind,
+  FfiStartOutcome,
+  SyncState,
+  type SyncStatus,
+} from 'veloqrs';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/veloqrsStub').withOverrides(
@@ -66,8 +70,10 @@ jest.mock('@/features/home/lib/widgetBridge', () => ({
 
 jest.mock('@/shared/native/syncRefresh', () => ({ cancelSyncRefresh: jest.fn() }));
 
-const mockPullGarminNow = jest.fn();
-jest.mock('@/shared/native/garminPull', () => ({ pullGarminNow: () => mockPullGarminNow() }));
+const mockRestoreGarminKey = jest.fn(async () => undefined);
+jest.mock('@/features/settings/lib/garmin/garminConnector', () => ({
+  restoreGarminKey: () => mockRestoreGarminKey(),
+}));
 
 const mockCancelSyncRefresh = cancelSyncRefresh as jest.MockedFunction<typeof cancelSyncRefresh>;
 const mockGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
@@ -80,9 +86,12 @@ const resetListeners: (() => void)[] = [];
 /** The same for `activitiesStored`, which Rust fires per activity step. */
 const storedListeners: (() => void)[] = [];
 
-function engineWith(syncNow: jest.Mock, eventsAreLive = true) {
+/** A pull that started nothing and owes nothing. */
+const PULLED = { started: [], owed: [], refused: [] };
+
+function engineWith(pullAll: jest.Mock, eventsAreLive = true) {
   return {
-    syncNow,
+    pullAll,
     triggerRefresh: jest.fn(),
     eventsAreLive: () => eventsAreLive,
     subscribe: jest.fn((channel: string, listener: () => void) => {
@@ -126,47 +135,59 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
     useAuthStore.setState({ isAuthenticated: true, isDemoMode: false, authMethod: null });
   });
 
-  it('leaves the athlete profile to its age gate on launch', async () => {
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+  it('asks the engine for the launch pull, unforced', async () => {
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     await renderHook(() => useEngineSync());
 
-    expect(syncNow.mock.calls).toEqual([[false]]);
+    expect(pullAll.mock.calls).toEqual([[FfiPullTrigger.Launch]]);
   });
 
   /**
-   * Scenario: the athlete signed in with a Garmin key alone, so there is no
-   * intervals.icu credential to sync with and a launch sync could only answer
-   * that it is not configured.
-   *
-   * Expected behaviour: no intervals.icu sync is asked for, and a wipe that
-   * empties the library starts the Garmin pull again, since the pull is what
-   * refills it.
+   * Which sources a pull reaches is the engine's to say, so the sign-in the
+   * session used changes nothing about what is asked of it.
    */
-  it('asks no intervals.icu sync of a Garmin-only session and restarts the pull after a wipe', async () => {
-    useAuthStore.setState({ authMethod: 'garmin', athleteId: 'garmin:8841' });
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+  it.each(['files', 'garmin', 'apiKey', 'oauth'] as const)(
+    'asks the launch and wipe pulls of a %s session',
+    async (authMethod) => {
+      useAuthStore.setState({ authMethod });
+      const pullAll = jest.fn().mockReturnValue(PULLED);
+      const engine = engineWith(pullAll) as unknown as { syncNow?: jest.Mock };
+      engine.syncNow = jest.fn();
+      mockGetEngine.mockReturnValue(engine as unknown as ReturnType<typeof getEngine>);
+
+      await renderHook(() => useEngineSync());
+      await act(() => resetListeners.forEach((listener) => listener()));
+
+      expect(pullAll.mock.calls).toEqual([[FfiPullTrigger.Launch], [FfiPullTrigger.Wipe]]);
+      expect(engine.syncNow).not.toHaveBeenCalled();
+    }
+  );
+
+  it('asks a connected pull when the session signs in another way', async () => {
+    useAuthStore.setState({ authMethod: 'files' });
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     await renderHook(() => useEngineSync());
-    expect(syncNow).not.toHaveBeenCalled();
-    expect(mockPullGarminNow).not.toHaveBeenCalled();
+    await act(() => useAuthStore.setState({ authMethod: 'oauth' }));
 
-    await act(() => resetListeners.forEach((listener) => listener()));
-    expect(syncNow).not.toHaveBeenCalled();
-    expect(mockPullGarminNow).toHaveBeenCalledTimes(1);
+    expect(pullAll.mock.calls).toEqual([[FfiPullTrigger.Launch], [FfiPullTrigger.Connected]]);
   });
 
-  it('leaves the Garmin pull alone for an intervals.icu session', async () => {
-    useAuthStore.setState({ authMethod: 'apiKey', athleteId: 'i77' });
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+  it('pulls with the Garmin key already given to the engine', async () => {
+    const order: string[] = [];
+    mockRestoreGarminKey.mockImplementationOnce(async () => void order.push('key'));
+    const pullAll = jest.fn(() => {
+      order.push('pull');
+      return PULLED;
+    });
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     await renderHook(() => useEngineSync());
-    await act(() => resetListeners.forEach((listener) => listener()));
 
-    expect(mockPullGarminNow).not.toHaveBeenCalled();
+    expect(order).toEqual(['key', 'pull']);
   });
 
   /**
@@ -176,18 +197,18 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
    */
   it('starts the launch sync only once the first network reading has landed', async () => {
     mockHasReading = false;
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     const { rerender } = await renderHook(() => useEngineSync());
-    expect(syncNow).not.toHaveBeenCalled();
+    expect(pullAll).not.toHaveBeenCalled();
 
     mockHasReading = true;
     await rerender({});
-    expect(syncNow.mock.calls).toEqual([[false]]);
+    expect(pullAll.mock.calls).toEqual([[FfiPullTrigger.Launch]]);
 
     await rerender({});
-    expect(syncNow).toHaveBeenCalledTimes(1);
+    expect(pullAll).toHaveBeenCalledTimes(1);
   });
 
   /**
@@ -201,34 +222,31 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
   it('starts no sync before the engine-ready nonce is bumped', async () => {
     useEngineStatus.setState({ readyNonce: 0 });
     mockHasReading = false;
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     const { rerender } = await renderHook(() => useEngineSync());
     mockHasReading = true;
     await rerender({});
     await act(() => resetListeners.forEach((fire) => fire()));
-    expect(syncNow).not.toHaveBeenCalled();
+    expect(pullAll).not.toHaveBeenCalled();
 
     await act(() => useEngineStatus.getState().markEngineReady());
-    expect(syncNow.mock.calls).toEqual([[false]]);
+    expect(pullAll.mock.calls).toEqual([[FfiPullTrigger.Launch]]);
   });
 
   it('retries once the engine is ready when the first call found none', async () => {
-    const syncNow = jest
-      .fn()
-      .mockReturnValueOnce(FfiStartOutcome.NotReady)
-      .mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValueOnce(null).mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     await renderHook(() => useEngineSync());
-    expect(syncNow).toHaveBeenCalledTimes(1);
+    expect(pullAll).toHaveBeenCalledTimes(1);
 
     await act(() => useEngineStatus.getState().markEngineReady());
-    expect(syncNow).toHaveBeenCalledTimes(2);
+    expect(pullAll).toHaveBeenCalledTimes(2);
 
     await act(() => useEngineStatus.getState().markEngineReady());
-    expect(syncNow).toHaveBeenCalledTimes(2);
+    expect(pullAll).toHaveBeenCalledTimes(2);
   });
 
   /**
@@ -237,7 +255,7 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
    */
   it('re-reads the library on a timer while the engine cannot announce', async () => {
     jest.useFakeTimers();
-    const engine = engineWith(jest.fn().mockReturnValue(FfiStartOutcome.Started), false);
+    const engine = engineWith(jest.fn().mockReturnValue(PULLED), false);
     mockGetEngine.mockReturnValue(engine);
     mockStatus = {
       state: SyncState.Syncing,
@@ -262,7 +280,7 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
 
   it('leaves the library alone once the sync has settled', async () => {
     jest.useFakeTimers();
-    const engine = engineWith(jest.fn().mockReturnValue(FfiStartOutcome.Started), false);
+    const engine = engineWith(jest.fn().mockReturnValue(PULLED), false);
     mockGetEngine.mockReturnValue(engine);
     mockStatus = settled();
 
@@ -279,7 +297,7 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
 
   vaultIt('costs no timer at all while the engine can announce', async () => {
     jest.useFakeTimers();
-    const engine = engineWith(jest.fn().mockReturnValue(FfiStartOutcome.Started));
+    const engine = engineWith(jest.fn().mockReturnValue(PULLED));
     mockGetEngine.mockReturnValue(engine);
     mockStatus = {
       state: SyncState.Syncing,
@@ -303,29 +321,40 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
   });
 
   vaultIt('starts once when the engine is already up', async () => {
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     await renderHook(() => useEngineSync());
     await act(() => useEngineStatus.getState().markEngineReady());
 
-    expect(syncNow).toHaveBeenCalledTimes(1);
+    expect(pullAll).toHaveBeenCalledTimes(1);
   });
 
   /**
-   * What a return starts is the engine's: the network provider's push says
-   * the app came back, and the sync service decides. A second scheduler here
-   * would start it again for every mounted caller.
+   * A return is asked of the engine once, as a foreground pull, which it
+   * paces and which a run already in flight answers.
    */
-  it('asks for no sync when the app returns from the background', async () => {
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+  it('asks one foreground pull when the app returns from the background', async () => {
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     await renderHook(() => useEngineSync());
-    expect(syncNow).toHaveBeenCalledTimes(1);
-
     await act(() => returnFromBackground());
-    expect(syncNow).toHaveBeenCalledTimes(1);
+
+    expect(pullAll.mock.calls).toEqual([[FfiPullTrigger.Launch], [FfiPullTrigger.Foreground]]);
+  });
+
+  vaultIt('asks no foreground pull before the launch pull, or in demo mode', async () => {
+    mockHasReading = false;
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
+
+    await renderHook(() => useEngineSync());
+    await act(() => returnFromBackground());
+    await act(() => useAuthStore.setState({ isDemoMode: true }));
+    await act(() => returnFromBackground());
+
+    expect(pullAll).not.toHaveBeenCalled();
   });
 
   /**
@@ -334,36 +363,36 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
    * refill it and the library stayed empty until the next cold launch.
    */
   it('syncs again after the library is cleared', async () => {
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     await renderHook(() => useEngineSync());
-    expect(syncNow).toHaveBeenCalledTimes(1);
+    expect(pullAll).toHaveBeenCalledTimes(1);
 
     await act(() => resetListeners.forEach((fire) => fire()));
 
-    expect(syncNow).toHaveBeenCalledTimes(2);
+    expect(pullAll).toHaveBeenCalledTimes(2);
   });
 
   it('hears the clear even when the engine opened after this hook mounted', async () => {
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
+    const pullAll = jest.fn().mockReturnValue(PULLED);
     mockGetEngine.mockReturnValue(null);
 
     await renderHook(() => useEngineSync());
     expect(resetListeners).toHaveLength(0);
 
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
     await act(() => useEngineStatus.getState().markEngineReady());
-    expect(syncNow).toHaveBeenCalledTimes(1);
+    expect(pullAll).toHaveBeenCalledTimes(1);
 
     await act(() => resetListeners.forEach((fire) => fire()));
 
-    expect(syncNow).toHaveBeenCalledTimes(2);
+    expect(pullAll).toHaveBeenCalledTimes(2);
   });
 
   vaultIt('holds one listener, not one per return', async () => {
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     await renderHook(() => useEngineSync());
     await act(() => returnFromBackground());
@@ -373,21 +402,21 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
   });
 
   it('skips demo mode, which reads seeded rows', async () => {
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
     useAuthStore.setState({ isDemoMode: true });
 
     await renderHook(() => useEngineSync());
 
-    expect(syncNow).not.toHaveBeenCalled();
+    expect(pullAll).not.toHaveBeenCalled();
   });
 
   it('leaves a sync that settled with an error to the engine on reconnect', async () => {
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     const { rerender } = await renderHook(() => useEngineSync());
-    expect(syncNow).toHaveBeenCalledTimes(1);
+    expect(pullAll).toHaveBeenCalledTimes(1);
 
     mockStatus = {
       state: SyncState.Syncing,
@@ -407,12 +436,12 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
     mockIsOnline = true;
     await act(async () => await rerender(undefined));
 
-    expect(syncNow).toHaveBeenCalledTimes(1);
+    expect(pullAll).toHaveBeenCalledTimes(1);
   });
 
   it('leaves a sync that settled with an error to the engine on foreground', async () => {
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     const { rerender } = await renderHook(() => useEngineSync());
     mockStatus = {
@@ -430,12 +459,12 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
 
     await act(() => returnFromBackground());
 
-    expect(syncNow).toHaveBeenCalledTimes(1);
+    expect(pullAll.mock.calls).toEqual([[FfiPullTrigger.Launch], [FfiPullTrigger.Foreground]]);
   });
 
-  it('asks nothing on any foreground return after a successful sync', async () => {
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+  it('asks only foreground pulls on returns after a successful sync', async () => {
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     const { rerender } = await renderHook(() => useEngineSync());
     mockStatus = {
@@ -454,7 +483,11 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
     await act(() => returnFromBackground());
     await act(() => returnFromBackground());
 
-    expect(syncNow).toHaveBeenCalledTimes(1);
+    expect(pullAll.mock.calls).toEqual([
+      [FfiPullTrigger.Launch],
+      [FfiPullTrigger.Foreground],
+      [FfiPullTrigger.Foreground],
+    ]);
   });
 
   it.each([
@@ -466,10 +499,10 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
       // The engine keeps a window it refused as busy owed and starts it when
       // the slot frees, so an ask from here on the settled edge would be a
       // second scheduler for the same work.
-      const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
+      const pullAll = jest.fn().mockReturnValue(PULLED);
       const syncActivitiesWindow = jest.fn().mockReturnValue(FfiStartOutcome.Busy);
       mockGetEngine.mockReturnValue({
-        ...engineWith(syncNow),
+        ...engineWith(pullAll),
         syncActivitiesWindow,
       } as unknown as ReturnType<typeof getEngine>);
       useAuthStore.setState({ athleteId: 'i1' });
@@ -498,8 +531,8 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
   );
 
   it('does not retry an expired credential, which no amount of network fixes', async () => {
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     const { rerender } = await renderHook(() => useEngineSync());
     mockStatus = {
@@ -526,14 +559,14 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
 
     await act(() => returnFromBackground());
 
-    expect(syncNow).toHaveBeenCalledTimes(1);
+    expect(pullAll.mock.calls).toEqual([[FfiPullTrigger.Launch], [FfiPullTrigger.Foreground]]);
   });
   it('refreshes the widget when a sync settles, not while it runs', async () => {
     // The widget only had two writers, backgrounding and the silent-push task,
     // so a foreground sync left yesterday's numbers on the home screen until
     // the app was backgrounded.
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     const { rerender } = await renderHook(() => useEngineSync());
     mockStatus = {
@@ -557,8 +590,8 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
   it('refreshes the widget after a sync that settled with an error', async () => {
     // A sync that failed part-way still wrote the activities it did fetch, so
     // the widget is stale rather than correct if the error skips it.
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     const { rerender } = await renderHook(() => useEngineSync());
     mockStatus = {
@@ -578,8 +611,8 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
   });
 
   it('leaves the widget alone when no sync ever ran', async () => {
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     const { rerender } = await renderHook(() => useEngineSync());
     mockStatus = settled();
@@ -589,8 +622,8 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
   });
 
   vaultIt('refreshes the widget once per sync, not once per settled render', async () => {
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     const { rerender } = await renderHook(() => useEngineSync());
     mockStatus = {
@@ -616,8 +649,8 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
    * hold outlives the account it was made for.
    */
   it('drops a held refresh on sign-out', async () => {
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     const { rerender } = await renderHook(() => useEngineSync());
     expect(mockCancelSyncRefresh).not.toHaveBeenCalled();
@@ -629,8 +662,8 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
   });
 
   it('drops a held refresh when the library is cleared', async () => {
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     await renderHook(() => useEngineSync());
 
@@ -648,14 +681,14 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
    * when the slot frees, so the settle asks nothing from here.
    */
   it('leaves a start the slot refused to the engine when the sync settles', async () => {
-    const syncNow = jest
-      .fn()
-      .mockReturnValueOnce(FfiStartOutcome.Busy)
-      .mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue({
+      ...PULLED,
+      refused: [{ kind: FfiSourceKind.Intervals, start: { outcome: FfiStartOutcome.Busy } }],
+    });
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     const { rerender } = await renderHook(() => useEngineSync());
-    expect(syncNow).toHaveBeenCalledTimes(1);
+    expect(pullAll).toHaveBeenCalledTimes(1);
 
     mockStatus = {
       state: SyncState.Syncing,
@@ -670,7 +703,7 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
     mockStatus = settled();
     await act(async () => await rerender(undefined));
 
-    expect(syncNow).toHaveBeenCalledTimes(1);
+    expect(pullAll).toHaveBeenCalledTimes(1);
   });
 
   /**
@@ -683,7 +716,7 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
    * on the rows rather than on the job.
    */
   it('wakes the activity readers when a sync step lands its rows', async () => {
-    const engine = engineWith(jest.fn().mockReturnValue(FfiStartOutcome.Started));
+    const engine = engineWith(jest.fn().mockReturnValue(PULLED));
     mockGetEngine.mockReturnValue(engine);
 
     await renderHook(() => useEngineSync());
@@ -697,8 +730,8 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
   vaultIt('asks nothing on the settle of a sync that failed', async () => {
     // The credential may be the thing that failed, and asking again straight
     // away hammers a 401 on every settle.
-    const syncNow = jest.fn().mockReturnValue(FfiStartOutcome.Started);
-    mockGetEngine.mockReturnValue(engineWith(syncNow));
+    const pullAll = jest.fn().mockReturnValue(PULLED);
+    mockGetEngine.mockReturnValue(engineWith(pullAll));
 
     const { rerender } = await renderHook(() => useEngineSync());
     mockStatus = {
@@ -714,6 +747,6 @@ describe('sync starts, library reads and widget writes issued by useEngineSync',
     mockStatus = settled('connection reset');
     await act(async () => await rerender(undefined));
 
-    expect(syncNow).toHaveBeenCalledTimes(1);
+    expect(pullAll).toHaveBeenCalledTimes(1);
   });
 });

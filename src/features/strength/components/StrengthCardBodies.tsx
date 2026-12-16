@@ -13,6 +13,8 @@ interface StrengthCardBodiesProps {
   muscles: readonly ExtendedBodyPart[];
   gender: BodyGender;
   scale: number;
+  /** Paint the muscles not worked in the neutral fill, as the picker's figures do. */
+  neutralUntrained?: boolean;
 }
 
 /**
@@ -21,12 +23,26 @@ interface StrengthCardBodiesProps {
  * one view here rather than a view per shape; the interactive diagrams
  * elsewhere keep the library's own component.
  */
-export function StrengthCardBodies({ testID, muscles, gender, scale }: StrengthCardBodiesProps) {
+export function StrengthCardBodies({
+  testID,
+  muscles,
+  gender,
+  scale,
+  neutralUntrained = false,
+}: StrengthCardBodiesProps) {
   const { isDark } = useTheme();
   const roles = bodyDiagram[isDark ? 'dark' : 'light'];
   const picture = useMemo(
-    () => bodyPairPicture(muscles, gender, scale, [roles.secondary, roles.primary], colors.border),
-    [muscles, gender, scale, roles]
+    () =>
+      bodyPairPicture(
+        muscles,
+        gender,
+        scale,
+        [roles.secondary, roles.primary],
+        neutralUntrained ? roles.untrainedStroke : colors.border,
+        neutralUntrained ? roles.untrained : undefined
+      ),
+    [muscles, gender, scale, roles, neutralUntrained]
   );
   const size = useMemo(
     () => ({ width: BODY_BOX.width * scale * 2, height: BODY_BOX.height * scale }),

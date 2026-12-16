@@ -6,22 +6,43 @@ interface FitnessExplanationInput {
   /** The fitness and fatigue days in effect today, null when the read gave none. */
   fitnessDays: number | null;
   fatigueDays: number | null;
-  /** The signed-in source's id, null when there is none. */
-  sourceId: string | null;
+  /** The rides of the screen's window that Veloq scored. */
+  veloqScoredRides: number;
+  /** The rides of the screen's window intervals.icu served the figures of. */
+  servedRides: number;
   /** The source's own pages, null when it has none. */
   links: { fitnessPage: string } | null;
   colors: { fitness: string; fatigue: string; formLine: string };
 }
 
+/** Who worked out the loads, none in a window with no scored or served ride. */
+function methodRows(t: TFunction, veloqScored: number, served: number): ExplanationRow[] {
+  if (veloqScored + served === 0) return [];
+  const text =
+    veloqScored === 0
+      ? t('fitnessScreen.methodIntervals')
+      : served === 0
+        ? t('fitnessScreen.methodVeloq')
+        : t('fitnessScreen.methodBoth');
+  return [{ key: 'method', text }];
+}
+
 /**
  * What fitness, fatigue and form are, with the time constants in effect. A read that gave no
  * days leaves fitness and fatigue undefined rather than state time constants the athlete may not
- * have. The method row shows on a Garmin library, and the source's fitness page is listed first
- * when the source has one.
+ * have. The method row names who worked out the loads of the window's rides, and the source's
+ * fitness page is listed first when the source has one.
  */
 export function fitnessExplanation(
   t: TFunction,
-  { fitnessDays, fatigueDays, sourceId, links, colors }: FitnessExplanationInput
+  {
+    fitnessDays,
+    fatigueDays,
+    veloqScoredRides,
+    servedRides,
+    links,
+    colors,
+  }: FitnessExplanationInput
 ): Explanation {
   const rows: ExplanationRow[] = [
     ...(fitnessDays != null
@@ -50,7 +71,7 @@ export function fitnessExplanation(
       text: t('fitnessScreen.formDescription'),
       dotColor: colors.formLine,
     },
-    ...(sourceId === 'garmin' ? [{ key: 'method', text: t('fitnessScreen.methodGarmin') }] : []),
+    ...methodRows(t, veloqScoredRides, servedRides),
   ];
   const items: ExplanationLink[] = [
     ...(links

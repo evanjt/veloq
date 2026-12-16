@@ -680,7 +680,8 @@ fn only_one_import_runs_at_a_time() {
 #[test]
 fn an_import_is_refused_while_the_garmin_pull_holds_the_claim() {
     let _serial = crate::test_globals::serial_global_state();
-    let pull = crate::net::writer::claim(crate::net::writer::Holder::GarminPull).expect("free");
+    let pull =
+        crate::net::writer::claim(crate::net::writer::FfiWriterHolder::GarminPull).expect("free");
     assert!(claim().is_none());
     drop(pull);
     assert!(claim().is_some());
@@ -2437,8 +2438,16 @@ fn a_linked_gpx_is_kept_as_gpx() {
         let row = "src-file-linked-row";
         let prepared = prepare_any(row, "ride.gpx", gpx.as_bytes(), &sidecar::Index::default());
         assert!(prepared.is_ok());
-        let known_as = (crate::persistence::ride_sources::FILE, "digest");
-        link_to_row(e, row, ORIGIN, gpx.as_bytes(), &prepared, known_as).unwrap();
+        let known_as = (crate::persistence::SourceKind::Files, "digest");
+        link_to_row(
+            e,
+            row,
+            crate::persistence::SourceKind::Files,
+            gpx.as_bytes(),
+            &prepared,
+            known_as,
+        )
+        .unwrap();
         e.db.query_row(
             "SELECT format FROM ride_originals WHERE activity_id = ?1",
             [row],

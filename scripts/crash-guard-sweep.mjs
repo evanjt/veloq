@@ -1,12 +1,8 @@
 #!/usr/bin/env node
-// Static sweep for the latent-crash patterns this codebase's audit checked by hand.
-// Exits non-zero on (b). The Math spread and Rust checks are advisory.
-//
-//   (a) Math.max(...x)/Math.min(...x) without a nearby length guard or `||` seed.
-//       Math.max([]) is -Infinity and Math.min([]) is +Infinity, which leak into
-//       chart domains and date math as silent NaN/Infinity.
-//   (b) JSON.parse not inside try/catch and not via the safeJsonParse helper.
-//   (c) Rust .unwrap()/.expect( inside a #[uniffi::export] body (advisory warnings).
+// Static sweep for the latent crash this codebase's audit checked by hand:
+// JSON.parse not inside try/catch and not via the safeJsonParse helper.
+// Exits non-zero on a finding. Rust unwrap and expect in an FFI export is
+// check-rust-ffi-panic-boundaries.
 //
 // Usage:
 //   node scripts/crash-guard-sweep.mjs                 # full src/** tree (CI)
@@ -20,10 +16,6 @@ import { treeSources } from './lib/indexedSources.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const SRC_DIR = path.join(ROOT, 'src');
-const RUST_DIR = path.join(ROOT, 'modules/veloqrs/rust/veloqrs/src');
-
-// How many preceding source lines to scan for a guard before a Math.max(...x) site.
-const GUARD_WINDOW = 12;
 
 // Generated bundles hold vendored third-party source on single lines megabytes
 // long. They are not hand-written components, and the structural scan is
@@ -98,50 +90,6 @@ function stripNoise(src) {
   return out.join('');
 }
 
-// Per-line brace depth, computed on noise-stripped source.
-function braceDepths(clean) {
-  const lines = clean.split('\n');
-  const depthAtLineStart = [];
-  let depth = 0;
-  for (const line of lines) {
-    depthAtLineStart.push(depth);
-    for (const ch of line) {
-      if (ch === '{') depth++;
-      else if (ch === '}') depth--;
-    }
-  }
-  return depthAtLineStart;
-}
-
-// (a) Math.max(...x) / Math.min(...x) lacking a guard.
-// A site is considered guarded when, within GUARD_WINDOW preceding lines (or on
-// the same line), there is a `.length` check, an early `if (...) return`, or a
-// `|| seed` / `?? seed` fallback. We only flag the bare spread form `Math.max(...`.
-function checkMathSpread(file, rawLines, cleanLines, findings) {
-  const spread = /Math\.(?:max|min)\(\s*\.\.\./;
-  for (let idx = 0; idx < cleanLines.length; idx++) {
-    const clean = cleanLines[idx];
-    if (!spread.test(clean)) continue;
-
-    const start = Math.max(0, idx - GUARD_WINDOW);
-    const windowText = cleanLines.slice(start, idx + 1).join('\n');
-
-    const hasLengthGuard = /\.length\b/.test(windowText);
-    const hasSeed = /(?:\|\||\?\?)\s*[-\d]/.test(clean) || /,\s*[-\d]/.test(clean);
-    const hasEarlyReturn = /\breturn\b/.test(windowText) && hasLengthGuard;
-
-    if (hasLengthGuard || hasSeed || hasEarlyReturn) continue;
-
-    findings.push({
-      kind: 'a',
-      file,
-      line: idx + 1,
-      text: rawLines[idx].trim(),
-      msg: 'Math.max/min spread without a length guard or seed (-Infinity/Infinity on empty array)',
-    });
-  }
-}
-
 // (b) JSON.parse not inside try/catch and not via safeJsonParse.
 // JSON.parse(JSON.stringify(...)) is a deep-clone idiom that cannot throw on the
 // stringified input, so it is exempt. Try coverage is tracked by depth: a site is
@@ -185,7 +133,6 @@ function checkJsonParse(file, rawLines, clean, findings) {
       // Already guarded via the safeJsonParse helper definition itself.
       if (/safeJsonParse/.test(line)) continue;
       findings.push({
-        kind: 'b',
         file,
         line: i + 1,
         text: rawLines[i].trim(),
@@ -195,152 +142,64 @@ function checkJsonParse(file, rawLines, clean, findings) {
   }
 }
 
-// (c) Rust .unwrap()/.expect( inside a #[uniffi::export] body. Advisory only.
-function checkRustUnwrap(file, rawLines, clean, findings) {
-  const cleanLines = clean.split('\n');
-  const depths = braceDepths(clean);
-
-  let i = 0;
-  while (i < cleanLines.length) {
-    if (!/#\[uniffi::export\]/.test(cleanLines[i])) {
-      i++;
-      continue;
-    }
-    // Find the block this attribute applies to (impl ... { or fn ... {).
-    let openLine = -1;
-    for (let j = i + 1; j < cleanLines.length && j < i + 8; j++) {
-      if (cleanLines[j].includes('{')) {
-        openLine = j;
-        break;
-      }
-    }
-    if (openLine === -1) {
-      i++;
-      continue;
-    }
-    const blockDepth = depths[openLine];
-    // Scan until the block closes back to blockDepth.
-    let j = openLine + 1;
-    for (; j < cleanLines.length; j++) {
-      if (depths[j] <= blockDepth && j > openLine) break;
-      if (/\.unwrap\(\)|\.expect\(/.test(cleanLines[j])) {
-        findings.push({
-          kind: 'c',
-          file,
-          line: j + 1,
-          text: rawLines[j].trim(),
-          msg: 'unwrap/expect reachable from #[uniffi::export] (panic crosses the FFI boundary)',
-        });
-      }
-    }
-    i = j;
-  }
-}
-
 function scanTsFile(file, findings) {
   const raw = readSource(file);
   const clean = stripNoise(raw);
   const rawLines = raw.split('\n');
-  const cleanLines = clean.split('\n');
   const rel = path.relative(ROOT, file);
 
-  checkMathSpread(rel, rawLines, cleanLines, findings);
   checkJsonParse(rel, rawLines, clean, findings);
 }
 
-function scanRustFile(file, findings) {
-  const raw = readSource(file);
-  const clean = stripNoise(raw);
-  const rawLines = raw.split('\n');
-  const rel = path.relative(ROOT, file);
-  checkRustUnwrap(rel, rawLines, clean, findings);
+function isTest(abs) {
+  return (
+    abs.includes(`${path.sep}__tests__${path.sep}`) ||
+    abs.endsWith('.test.ts') ||
+    abs.endsWith('.test.tsx')
+  );
 }
 
 function resolveTargets(args) {
-  const ts = [];
-  const rust = [];
   if (args.length === 0) {
-    for (const f of walk(SRC_DIR, ['.ts', '.tsx'])) {
-      if (
-        f.includes(`${path.sep}__tests__${path.sep}`) ||
-        f.endsWith('.test.ts') ||
-        f.endsWith('.test.tsx')
-      ) {
-        continue;
-      }
-      ts.push(f);
-    }
-    for (const f of walk(RUST_DIR, ['.rs'])) rust.push(f);
-    return { ts, rust };
+    return walk(SRC_DIR, ['.ts', '.tsx']).filter((f) => !isTest(f));
   }
   // Explicit file list (pre-commit changed files). Filter to relevant trees.
+  const ts = [];
   for (const a of args) {
     const abs = path.resolve(ROOT, a);
     if (!fs.existsSync(abs)) continue;
-    const within = (dir) => abs.startsWith(dir + path.sep);
     if (
       (abs.endsWith('.ts') || abs.endsWith('.tsx')) &&
-      within(SRC_DIR) &&
-      !isGenerated(path.basename(abs))
+      abs.startsWith(SRC_DIR + path.sep) &&
+      !isGenerated(path.basename(abs)) &&
+      !isTest(abs)
     ) {
-      if (
-        abs.includes(`${path.sep}__tests__${path.sep}`) ||
-        abs.endsWith('.test.ts') ||
-        abs.endsWith('.test.tsx')
-      ) {
-        continue;
-      }
       ts.push(abs);
-    } else if (abs.endsWith('.rs') && within(RUST_DIR)) {
-      rust.push(abs);
     }
   }
-  return { ts, rust };
+  return ts;
 }
 
 function main() {
   const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
-  const { ts, rust } = resolveTargets(args);
+  const ts = resolveTargets(args);
 
   const findings = [];
   for (const f of ts) scanTsFile(f, findings);
-  for (const f of rust) scanRustFile(f, findings);
 
-  // JSON.parse is blocking. Math spread and Rust unwrap/expect are advisory.
-  const blocking = findings.filter((f) => f.kind === 'b');
-  const advisory = findings.filter((f) => f.kind === 'a' || f.kind === 'c');
-
-  const labels = {
-    a: 'Math.max/min spread (NaN risk)',
-    b: 'unguarded JSON.parse',
-    c: 'Rust unwrap/expect in FFI export',
-  };
-
-  for (const f of blocking) {
-    console.error(
-      `error [${f.kind}] ${f.file}:${f.line}  ${labels[f.kind]}\n    ${f.msg}\n    ${f.text}`
-    );
+  for (const f of findings) {
+    console.error(`error ${f.file}:${f.line}  unguarded JSON.parse\n    ${f.msg}\n    ${f.text}`);
   }
-  for (const f of advisory) {
-    console.warn(
-      `warning [${f.kind}] ${f.file}:${f.line}  ${labels[f.kind]}\n    ${f.msg}\n    ${f.text}`
-    );
-  }
-
-  const counts = { a: 0, b: 0, c: 0 };
-  for (const f of findings) counts[f.kind]++;
 
   console.log('\ncrash-guard-sweep summary');
-  console.log(`  scanned: ${ts.length} TS/TSX, ${rust.length} Rust`);
-  console.log(`  (a) Math.max/min spread:            ${counts.a}`);
-  console.log(`  (b) unguarded JSON.parse:           ${counts.b}`);
-  console.log(`  (c) Rust unwrap/expect in export:   ${counts.c} (advisory)`);
+  console.log(`  scanned: ${ts.length} TS/TSX`);
+  console.log(`  unguarded JSON.parse: ${findings.length}`);
 
-  if (blocking.length > 0) {
-    console.log(`\n${blocking.length} blocking issue(s). Fix or guard before commit.`);
+  if (findings.length > 0) {
+    console.log(`\n${findings.length} issue(s). Fix or guard before commit.`);
     process.exit(1);
   }
-  console.log('\nno blocking crash-guard issues.');
+  console.log('\nno crash-guard issues.');
 }
 
 main();

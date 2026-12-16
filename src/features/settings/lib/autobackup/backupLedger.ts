@@ -12,6 +12,7 @@ import { ICLOUD_CONTAINER, SETTING_ICLOUD_ENABLED } from './backends/icloudBacke
 import { getGoogleDriveAccount } from './googleDriveAccount';
 import { carriersOwedObjects } from './ridePacks';
 import { getWebdavConfig } from './webdavConfig';
+import { writeSettingNow } from '@/shared/storage/settingsStorage';
 
 export const SETTING_LAST_BACKUP = '__last_auto_backup';
 /** Retired: the carrier set replaced the single chosen backend. */
@@ -98,7 +99,7 @@ function readDestinationStamps(): Record<string, DestinationStamp> {
 }
 
 function writeDestinationStamps(stamps: Record<string, DestinationStamp>): void {
-  settings.setSetting(SETTING_DESTINATION_STAMPS, JSON.stringify(stamps));
+  writeSettingNow(SETTING_DESTINATION_STAMPS, JSON.stringify(stamps));
 }
 
 export function stampDestination(id: string, at: number): void {
@@ -178,7 +179,7 @@ export function getLastBackupFailure(): BackupFailure | null {
 }
 
 function writeBackupFailures(failures: Record<string, BackupFailure>): void {
-  settings.setSetting(
+  writeSettingNow(
     SETTING_LAST_FAILURE,
     Object.keys(failures).length === 0 ? '' : JSON.stringify(failures)
   );
@@ -251,7 +252,7 @@ export function notifyPausedForKey(): void {
 export function writeWaitingOnKey(waiting: boolean): void {
   const value = waiting ? '1' : '0';
   if (settings.getSetting(SETTING_WAITING_ON_KEY) === value) return;
-  settings.setSetting(SETTING_WAITING_ON_KEY, value);
+  writeSettingNow(SETTING_WAITING_ON_KEY, value);
   notifyPausedForKey();
 }
 
@@ -279,5 +280,5 @@ export function subscribeBackupPausedForKey(listener: () => void): () => void {
 export function writeOwedCarriers(ids: string[]): void {
   const value = ids.length === 0 ? '' : JSON.stringify(ids);
   if ((settings.getSetting(SETTING_OWED_CARRIERS) ?? '') === value) return;
-  settings.setSetting(SETTING_OWED_CARRIERS, value);
+  writeSettingNow(SETTING_OWED_CARRIERS, value);
 }

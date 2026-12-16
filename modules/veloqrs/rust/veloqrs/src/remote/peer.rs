@@ -862,6 +862,8 @@ fn on_event(
             true
         }
         Event::IceConnectionStateChange(IceConnectionState::Disconnected) => false,
+        // The other end closed the connection.
+        Event::Closed => false,
         _ => true,
     }
 }

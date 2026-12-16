@@ -35,7 +35,7 @@ export const DETAIL_STREAM_TYPES = [
 ];
 
 /** The chart's series name for each stream the engine sends. */
-const SERIES: [name: string, field: keyof Streams][] = [
+const SERIES: [name: string, field: Exclude<keyof Streams, 'noElevation'>][] = [
   ['altitude', 'altitude'],
   ['heartrate', 'heartrate'],
   ['watts', 'watts'],
@@ -127,6 +127,7 @@ export function chartDataOf(streams: Streams | undefined, packed = false): Chart
     time,
     distance: distance.length === time.length ? distance : time.map(() => 0),
     series,
+    ...(streams.noElevation ? { noElevation: true } : {}),
   };
 }
 
@@ -418,8 +419,11 @@ const signed = (value: number) => `${value < 0 ? '-' : '+'}${Math.abs(value).toF
 
 const PROVENANCE: Record<string, string> = {
   intervals: 'Synced from intervals.icu',
-  garminOnPhone: 'Recorded on the phone from Garmin',
-  fileOnPhone: 'Imported from a file on this phone',
+  garmin: 'Recorded on the phone from Garmin',
+  files: 'Imported from a file on this phone',
+  phone: 'Recorded on this phone',
+  healthConnect: 'From Health Connect',
+  appleHealth: 'From Apple Health',
 };
 
 /**

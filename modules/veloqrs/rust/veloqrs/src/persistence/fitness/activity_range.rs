@@ -73,6 +73,22 @@ fn aligned(streams: &[StreamDto], kind: &str, covered: usize) -> Vec<Option<f64>
         .unwrap_or_default()
 }
 
+/// The elevation the device recorded, one per sample: the stored track's, or the
+/// series where no track carries one.
+fn recorded_altitude(
+    conn: &Connection,
+    id: &str,
+    streams: &[StreamDto],
+    covered: usize,
+) -> Vec<Option<f64>> {
+    crate::persistence::activities::pooled::recorded_track(conn, id)
+        .filter(|points| points.len() == covered && points.iter().any(|p| p.elevation.is_some()))
+        .map_or_else(
+            || aligned(streams, "altitude", covered),
+            |points| points.iter().map(|p| p.elevation).collect(),
+        )
+}
+
 /// A reading that is a number and not below zero.
 fn reading(series: &[Option<f64>], at: usize) -> Option<f64> {
     series
@@ -111,7 +127,7 @@ pub(crate) fn activity_range(
     let speed = part(aligned(&streams, "velocity_smooth", covered));
     let cadence = part(aligned(&streams, "cadence", covered));
     let distance = aligned(&streams, "distance", covered);
-    let altitude = part(aligned(&streams, "altitude", covered));
+    let altitude = part(recorded_altitude(conn, id, &streams, covered));
     let time = &time[from..=to];
 
     let covered_by = |series: &[Option<f64>]| series.iter().any(Option::is_some);

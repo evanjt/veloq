@@ -244,6 +244,72 @@ pub struct FfiSectionPerformanceData {
     pub best_efforts: FfiSectionBestEfforts,
     /// Each direction's improvement and record falls over the range.
     pub progress: FfiSectionProgress,
+    /// Both directions' attempts on one grade-adjusted scale. `None` where
+    /// `grade_adjusted_withheld` says why. No record, rank, gap, progress or
+    /// correlation is taken from it.
+    pub grade_adjusted: Option<FfiGradeAdjusted>,
+    /// Why `grade_adjusted` is not offered, `None` when it is.
+    pub grade_adjusted_withheld: Option<FfiGradeAdjustedWithheld>,
+}
+
+/// Why a read offers no grade-adjusted scale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiGradeAdjustedWithheld {
+    /// The answered sport is not a running one, or is not known.
+    Sport,
+    /// Fewer than three counted attempts over the range.
+    TooFewAttempts,
+    /// Every counted attempt over the range ran the same way.
+    OneDirection,
+    /// The line holds no elevation that was recorded on the ground.
+    NoElevation,
+    /// Too little of the line holds an elevation.
+    LowCoverage,
+    /// The line is steeper than the cost of running is known for.
+    TooSteep,
+}
+
+/// The counted attempts of both directions at the speed on the flat that costs
+/// the same energy: each attempt's own speed times its direction's factor,
+/// which comes from the line's recorded elevation alone.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiGradeAdjusted {
+    /// What a forward attempt's speed is multiplied by.
+    /// Unit: ratio.
+    pub forward_factor: f64,
+    /// What a reverse attempt's speed is multiplied by.
+    /// Unit: ratio.
+    pub reverse_factor: f64,
+    /// One for each chart point the adjusted scatter draws, in the points'
+    /// order. An excluded attempt has none.
+    pub attempts: Vec<FfiGradeAdjustedAttempt>,
+    /// The trend and band over both directions together, on speed for a
+    /// section and time for a route. `None` below the attempts a trend needs.
+    pub trend: Option<Vec<FfiTrendBandPoint>>,
+    /// Both directions' adjusted times in one set of bins.
+    pub histogram: FfiAttemptHistogram,
+    /// The one range the adjusted scatter axis draws.
+    pub focus: FfiFocusRange,
+}
+
+/// One attempt on the grade-adjusted scale.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiGradeAdjustedAttempt {
+    /// Joins the figure to its chart point, which keeps the real one.
+    pub lap_id: String,
+    /// Unit: metre_per_second.
+    pub speed: f64,
+    /// `speed` as pace text.
+    pub speed_pace: Option<FfiPaceText>,
+    /// The attempt's time divided by its direction's factor. `None` on a
+    /// section, whose scatter plots speed.
+    /// Unit: second.
+    pub time_secs: Option<u32>,
+    /// Which side of `focus` the attempt lies past.
+    pub off_scale: FfiOffScale,
 }
 
 /// One of a direction's quickest counted efforts over a read's range.
@@ -617,7 +683,7 @@ pub struct FfiLapDeltaMissing {
 }
 
 /// One point on a trend curve with its band, clamped to the attempts' range.
-#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiTrendBandPoint {
     /// Unix seconds
@@ -660,7 +726,7 @@ pub struct FfiAttemptHistograms {
 /// Equal-width bins of attempt time. Bin `i` covers
 /// `[start_secs + i * bin_width_secs, start_secs + (i + 1) * bin_width_secs)`
 /// and the last bin is closed.
-#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiAttemptHistogram {
     /// Unit: second.

@@ -19,7 +19,7 @@ import {
   type LaunchAsk,
   type LaunchFacts,
 } from '@/features/settings/lib/launchSurfaces';
-import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
+import { noteLibrarySettled, useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 
 const mockRows = new Map<string, string>();
 
@@ -477,6 +477,13 @@ describe('the quiet period across launches', () => {
   it('ends on the next local day once the sync has settled, and asks the series card alone', async () => {
     await launchAt(0, 9);
     useWhatsNewStore.getState().noteSyncSettledClean();
+    await launchAt(1, 8);
+    expect(verdict().ask).toBe('seriesConsent');
+  });
+
+  it('ends on the next local day for a library that settled with no intervals.icu', async () => {
+    await launchAt(0, 9);
+    noteLibrarySettled(true);
     await launchAt(1, 8);
     expect(verdict().ask).toBe('seriesConsent');
   });

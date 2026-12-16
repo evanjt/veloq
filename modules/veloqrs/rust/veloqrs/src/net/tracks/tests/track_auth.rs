@@ -12,7 +12,6 @@ fn unauthorized_result() -> crate::net::tracks::fetcher::ActivityMapResult {
         activity_id: "a1".to_string(),
         latlngs: None,
         elevations: None,
-        elevation_corrected: false,
         body_bytes: 0,
         streams: Vec::new(),
         times: Vec::new(),

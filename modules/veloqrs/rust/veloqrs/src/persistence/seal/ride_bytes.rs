@@ -35,7 +35,8 @@ use crate::persistence::activities::census_fetch_mark;
 use crate::persistence::originals::{deflate, extra_files_of, original_with_format_of};
 use crate::persistence::ride_door::{self, HolderRef, Placed, RideRef};
 use crate::persistence::ride_identity::RideIdentity;
-use crate::persistence::ride_sources::{self, INTERVALS};
+use crate::persistence::ride_parts::{self, Part, Stamped};
+use crate::persistence::{Origin, SourceKind, ride_sources};
 
 /// The version of the rows body this build writes.
 pub const ROWS_FORMAT_VERSION: u8 = 5;
@@ -65,6 +66,13 @@ pub enum RowsError {
     UnsupportedVersion(u8),
     #[error("The ride's rows are damaged: {0}")]
     Damaged(String),
+    #[error("The ride's rows name the source {0}, which this build does not know")]
+    UnknownSource(String),
+}
+
+/// The source a packed word names, read as every word a build has written.
+fn source_kind_of(word: &str) -> Result<SourceKind, RowsError> {
+    SourceKind::parse_any(word).ok_or_else(|| RowsError::UnknownSource(word.to_string()))
 }
 
 impl From<rusqlite::Error> for RowsError {
@@ -635,6 +643,53 @@ fn write_table(conn: &Connection, key: &str, packed: &PackedTable) -> Result<(),
     Ok(())
 }
 
+/// The table that names what gave each part, which a ride carries among its
+/// [`PackedRide::tables`] and `ride_parts` alone writes.
+const PARTS_TABLE: &str = "ride_parts";
+
+/// What gave each part of the packed ride. Empty for a ride packed before its
+/// parts were named, and for one of the sample library.
+///
+/// A source this build does not know refuses the ride, as a holder's does.
+fn packed_parts(ride: &PackedRide) -> Result<Vec<Stamped>, RowsError> {
+    let Some(table) = ride.tables.iter().find(|t| t.table == PARTS_TABLE) else {
+        return Ok(Vec::new());
+    };
+    let damaged = || RowsError::Damaged("a row naming what gave a part does not read".to_string());
+    let column = |name: &str| {
+        table
+            .columns
+            .iter()
+            .position(|column| column == name)
+            .ok_or_else(damaged)
+    };
+    let (part, origin, stamped_at) = (column("part")?, column("origin")?, column("stamped_at")?);
+    table
+        .rows
+        .iter()
+        .map(|row| {
+            let (Some(Cell::Text(part)), Some(Cell::Text(origin)), Some(Cell::Integer(at))) =
+                (row.get(part), row.get(origin), row.get(stamped_at))
+            else {
+                return Err(damaged());
+            };
+            Ok(Stamped {
+                part: Part::parse(part).ok_or_else(damaged)?,
+                origin: Origin::parse(origin)
+                    .ok_or_else(|| RowsError::UnknownSource(origin.clone()))?,
+                stamped_at: *at,
+            })
+        })
+        .collect()
+}
+
+/// Whether intervals.icu served the body a packed ride carries, `None` when the
+/// ride was packed before its parts were named.
+pub(crate) fn body_served(ride: &PackedRide) -> Option<bool> {
+    let parts = packed_parts(ride).ok()?;
+    (!parts.is_empty()).then(|| parts.iter().any(|s| s.part == Part::ServerFigures))
+}
+
 fn read_activity(conn: &Connection, key: &str) -> Result<Option<ActivityRow>, RowsError> {
     Ok(conn
         .prepare_cached(concat!(
@@ -964,6 +1019,10 @@ pub fn unpack_rows(bytes: &[u8]) -> Result<PackedRide, RowsError> {
     if !left.is_empty() {
         return Err(RowsError::Damaged("bytes follow the ride".into()));
     }
+    let mut ride = ride;
+    for source in &mut ride.sources {
+        source.kind = source_kind_of(&source.kind)?.as_str().to_string();
+    }
     Ok(ride)
 }
 
@@ -1021,19 +1080,21 @@ fn held_as(conn: &Connection, ride: &PackedRide) -> Result<Option<String>, RowsE
     let mut holders: Vec<HolderRef> = ride
         .sources
         .iter()
-        .map(|s| HolderRef {
-            kind: s.kind.clone(),
-            account_ref: s.account_ref.clone().unwrap_or_default(),
-            upstream_ref: s.upstream_ref.clone(),
+        .map(|s| {
+            Ok(HolderRef {
+                kind: source_kind_of(&s.kind)?,
+                account_ref: s.account_ref.clone().unwrap_or_default(),
+                upstream_ref: s.upstream_ref.clone(),
+            })
         })
-        .collect();
+        .collect::<Result<_, RowsError>>()?;
     if let Some(id) = packed_intervals_id(ride)
         && !holders
             .iter()
-            .any(|h| h.kind == INTERVALS && h.upstream_ref == id)
+            .any(|h| h.kind == SourceKind::Intervals && h.upstream_ref == id)
     {
         holders.push(HolderRef {
-            kind: INTERVALS.to_string(),
+            kind: SourceKind::Intervals,
             account_ref: String::new(),
             upstream_ref: id.to_string(),
         });
@@ -1178,8 +1239,11 @@ fn write_ride(conn: &Connection, ride: &PackedRide) -> Result<(), RowsError> {
     if let Some((id, seen)) = named {
         crate::persistence::ride_sources::link_intervals(conn, key, id, seen.unwrap_or(0))?;
     }
-    for table in &ride.tables {
+    for table in ride.tables.iter().filter(|t| t.table != PARTS_TABLE) {
         write_table(conn, key, table)?;
+    }
+    for stamped in packed_parts(ride)? {
+        ride_parts::restore(conn, key, &stamped)?;
     }
     Ok(())
 }
@@ -1187,20 +1251,23 @@ fn write_ride(conn: &Connection, ride: &PackedRide) -> Result<(), RowsError> {
 /// Whether the packed ride carries its intervals.icu holder among its sources,
 /// so the id on its track row or body names nothing the sources do not.
 fn sources_carry_intervals(ride: &PackedRide) -> bool {
-    ride.sources.iter().any(|s| s.kind == INTERVALS)
+    ride.sources
+        .iter()
+        .any(|s| source_kind_of(&s.kind) == Ok(SourceKind::Intervals))
 }
 
 /// Write a packed source as a holder of `key`, under the account it was packed
 /// with, or under the account the library names for its kind when it was packed
 /// before sources carried one, and stamped gone when it had left.
 fn restore_source(conn: &Connection, key: &str, s: &SourceRow) -> Result<(), RowsError> {
+    let kind = source_kind_of(&s.kind)?;
     let account = match &s.account_ref {
         Some(account) => account.clone(),
-        None => ride_sources::account_for(conn, &s.kind)?,
+        None => ride_sources::account_for(conn, kind)?,
     };
-    ride_sources::record(conn, key, &s.kind, &account, &s.upstream_ref, s.first_seen)?;
+    ride_sources::record(conn, key, kind, &account, &s.upstream_ref, s.first_seen)?;
     if let Some(gone_at) = s.gone_at {
-        ride_sources::depart(conn, &s.kind, &account, &s.upstream_ref, gone_at)?;
+        ride_sources::depart(conn, kind, &account, &s.upstream_ref, gone_at)?;
     }
     Ok(())
 }
@@ -1234,8 +1301,8 @@ fn join_ride(conn: &Connection, ride: &PackedRide, target: &str) -> Result<(), R
         restore_source(conn, target, s)?;
     }
     if let Some(id) = packed_intervals_id(ride).filter(|_| !sources_carry_intervals(ride)) {
-        let account = ride_sources::account_for(conn, INTERVALS)?;
-        ride_sources::record(conn, target, INTERVALS, &account, id, 0)?;
+        let account = ride_sources::account_for(conn, SourceKind::Intervals)?;
+        ride_sources::record(conn, target, SourceKind::Intervals, &account, id, 0)?;
     }
     if let Some(a) = &ride.activity {
         conn.execute(
@@ -1308,6 +1375,19 @@ fn join_ride(conn: &Connection, ride: &PackedRide, target: &str) -> Result<(), R
              WHERE activity_id = ?1 AND device_serial IS NULL AND created_unix IS NULL",
             params![target, i.device_serial, i.created_unix],
         )?;
+    }
+    // The other parts are never joined, and a part the row held before this
+    // keeps the source it names.
+    for stamped in packed_parts(ride)? {
+        let joined = match stamped.part {
+            Part::Track => has_activity && ride.track.is_some(),
+            Part::Series => !ride.streams.is_empty(),
+            Part::Laps => ride.interval_body.is_some(),
+            Part::Figures | Part::Zones | Part::ServerFigures | Part::Strength => false,
+        };
+        if joined {
+            ride_parts::restore(conn, target, &stamped)?;
+        }
     }
     Ok(())
 }

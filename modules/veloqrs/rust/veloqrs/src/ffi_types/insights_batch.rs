@@ -208,6 +208,12 @@ pub struct FfiInsightsData {
     /// Sections a fitness gain makes worth revisiting, already excluding the
     /// ones `recent_prs` covers
     pub stale_pr_opportunities: Vec<FfiStalePrOpportunity>,
+    /// How many rides of the active window Veloq scored.
+    /// Unit: count.
+    pub veloq_scored_rides: u32,
+    /// How many rides of the active window intervals.icu served the figures of.
+    /// Unit: count.
+    pub served_rides: u32,
 }
 
 /// Scalar inputs for the insights bundle.

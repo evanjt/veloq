@@ -1526,6 +1526,29 @@ mod tests {
         engine.store_time_streams_flat(&["a1".to_string()], &times, &[0, 200]);
     }
 
+    fn unmeasured_rows(engine: &PersistentEngine, section_id: &str) -> (i64, i64) {
+        engine
+            .db
+            .query_row(
+                "SELECT COUNT(*), COUNT(*) - COUNT(coverage) FROM section_activities
+                 WHERE section_id = ?",
+                params![section_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_hand_edit_leaves_the_rows_it_writes_measured() {
+        let mut engine = engine_over_sections(0);
+        let id = drawn_section(&mut engine).unwrap();
+        assert_eq!(unmeasured_rows(&engine, &id), (1, 0), "drawn");
+
+        engine.trim_section(&id, 20, 180).unwrap();
+        assert_eq!(unmeasured_rows(&engine, &id), (1, 0), "trimmed");
+    }
+
     #[test]
     fn a_new_section_cannot_take_a_name_another_section_shows() {
         let mut engine = engine_over_sections(0);

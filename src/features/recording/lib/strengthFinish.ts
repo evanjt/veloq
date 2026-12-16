@@ -1,16 +1,15 @@
-import { FfiUploadOutcome, type FfiUploadResult } from 'veloqrs';
+import { FfiUploadOutcome, recordings, type FfiUploadResult } from 'veloqrs';
 
-import { useAuthStore } from '@/shared/app/AuthStore';
-import { sourceFor } from '@/shared/app/source';
+import { libraryOriginNow } from '@/shared/app/source/useLibraryOrigin';
 import { writeProvisionalActivity } from '@/features/recording/lib/storage/provisionalActivity';
 import { finishStrengthRecording } from '@/features/recording/lib/storage/recordingLibrary';
+import { endStrengthSurfaces } from '@/features/recording/lib/strengthSurfaces';
 import { uploadRecordingNow } from '@/features/recording/lib/upload/intervalsUploads';
-import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
 import type { RecordingLibraryEntry } from '../types';
 
 /** Why a finished session stays on the device instead of going to intervals.icu. */
-type KeptReason = 'sourceCannotUpload' | 'noUploadScope' | 'autoUploadOff';
+export type KeptReason = NonNullable<ReturnType<typeof recordings.recordingDestination>>;
 
 type StrengthFinishOutcome =
   /** No set was done: nothing was written and the live session is as it was. */
@@ -24,14 +23,17 @@ type StrengthFinishOutcome =
       upload: FfiUploadResult | null;
     };
 
-function keptReason(): KeptReason | null {
-  const { authMethod, isDemoMode, athleteId } = useAuthStore.getState();
-  if (sourceFor({ authMethod, isDemoMode, athleteId })?.can.uploads === false) {
-    return 'sourceCannotUpload';
-  }
+/**
+ * Why this recording stays on the device, or null when it goes to intervals.icu. The engine
+ * decides from the credential and the stored settings. The one-ride choice to continue without
+ * the write scope lives for the session only, so it is applied on top: it keeps a ride the engine
+ * would upload, though never a source that cannot upload at all.
+ */
+export function keptReason(): KeptReason | null {
+  const engine = recordings.recordingDestination();
+  if (engine === 'sourceCannotUpload') return engine;
   if (useUploadPermissionStore.getState().recordingWithoutScope) return 'noUploadScope';
-  if (!useRecordingPreferences.getState().autoUploadEnabled) return 'autoUploadOff';
-  return null;
+  return engine;
 }
 
 /**
@@ -39,12 +41,14 @@ function keptReason(): KeptReason | null {
  * The file uploaded is the FIT the engine wrote from the done sets, in the
  * athlete's own weight unit, and the engine relinks the session to the
  * activity once the upload lands. A session with no done set is not finished,
- * so the caller can fall back to the manual form.
+ * so the caller can fall back to the manual form. `saveAsWorkout` keeps a copy
+ * of the session as a saved workout called `name`, and is off unless asked for.
  */
 export async function finishStrengthSession(input: {
   name: string;
   rpe: number | null;
   ownerId: string;
+  saveAsWorkout?: boolean;
 }): Promise<StrengthFinishOutcome> {
   const kept = keptReason();
   const entry = finishStrengthRecording({
@@ -52,8 +56,10 @@ export async function finishStrengthSession(input: {
     rpe: input.rpe ?? undefined,
     ownerId: input.ownerId,
     keepOnDevice: kept !== null,
+    saveAsWorkout: input.saveAsWorkout ?? false,
   });
   if (!entry) return { kind: 'noSets' };
+  endStrengthSurfaces();
   // The feed, the week and the heatmap read the engine's row, which the finish does not write.
   await writeProvisionalActivity(entry);
   if (kept) return { kind: 'saved', entry, kept, upload: null };
@@ -80,8 +86,7 @@ export function savedNoticeKey(
   outcome: Extract<StrengthFinishOutcome, { kind: 'saved' }>
 ): SavedNoticeKey | null {
   if (outcome.kept === 'sourceCannotUpload') {
-    const { authMethod, isDemoMode, athleteId } = useAuthStore.getState();
-    return sourceFor({ authMethod, isDemoMode, athleteId })?.id === 'garmin'
+    return libraryOriginNow().garmin
       ? 'recording.savedLocallyNoUploadGarmin'
       : 'recording.savedLocallyNoUpload';
   }

@@ -379,6 +379,8 @@ fn two_sports(source: &mut FakeSource<'_>) {
 fn the_calls_come_in_step_order_with_their_arguments_and_lanes() {
     let _serial = crate::test_globals::serial_global_state();
     let _engine = crate::test_globals::init_global_engine("sync_source_order.db");
+    crate::persistence::with_persistent_engine(|engine| engine.sign_in_for_test("i1").unwrap())
+        .unwrap();
     let svc = signed_in();
     let source = FakeSource::new(&svc);
 
@@ -546,6 +548,8 @@ fn a_401_on_the_census_not_confirmed_ends_idle_without_the_latch() {
 fn a_401_on_the_detail_body_still_asks_the_activitys_other_bodies() {
     let _serial = crate::test_globals::serial_global_state();
     let _engine = crate::test_globals::init_global_engine("sync_source_detail_401.db");
+    crate::persistence::with_persistent_engine(|engine| engine.sign_in_for_test("i1").unwrap())
+        .unwrap();
     let svc = signed_in();
     let mut source = FakeSource::new(&svc);
     source.refuse = Some("activity_body");

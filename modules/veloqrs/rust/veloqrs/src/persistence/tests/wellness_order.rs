@@ -37,7 +37,7 @@ fn hold_day(engine: &PersistentEngine) {
         .unwrap();
     write_upstream_days(
         &engine.db,
-        Source::Garmin,
+        Source::GARMIN,
         &[UpstreamDay {
             date: DAY.to_string(),
             hrv: Some(52.0),

@@ -518,6 +518,14 @@ describe('stoppedRide', () => {
         );
       });
 
+      it('returns a live strength workout to its screen, unless a ride holds the store', () => {
+        const idle = { status: 'idle', activityType: null, strengthLive: true } as const;
+        expect(sessionReturnRoute(idle)).toBe('/recording/WeightTraining');
+        expect(
+          sessionReturnRoute({ status: 'recording', activityType: 'Ride', strengthLive: true })
+        ).toBe('/recording/Ride');
+      });
+
       vaultIt('has nowhere to send an idle store', () => {
         expect(sessionReturnRoute({ status: 'idle', activityType: null })).toBeNull();
         expect(sessionReturnRoute({ status: 'idle', activityType: 'Ride' })).toBeNull();

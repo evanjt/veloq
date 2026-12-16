@@ -11,8 +11,8 @@ import { colors, darkColors, iconSize, layout, spacing } from '@/theme';
 type RemoteLinkHeaderState = 'connected' | 'waiting' | 'unreachable';
 
 /**
- * The state the Settings dot shows, or none while no browser is linked. A
- * connected browser wins; otherwise the phone is either waiting in an open room
+ * The state the Settings dot shows, or none while no device is linked. A
+ * connected device wins; otherwise the phone is either waiting in an open room
  * or cannot be reached on the relay.
  */
 function remoteLinkHeaderState(status: {
@@ -32,10 +32,10 @@ const LABEL_KEYS = {
 } as const;
 
 /**
- * The linked browsers' state in the Settings title bar, beside the jobs item:
- * a dot that is green while a browser is connected, amber while the phone
+ * The linked devices' state in the Settings title bar, beside the jobs item:
+ * a dot that is green while a device is connected, amber while the phone
  * waits for one, and grey while it cannot be reached. A tap opens the sheet
- * that names each browser.
+ * that names each device.
  */
 export function RemoteLinkHeaderItem() {
   const { t } = useTranslation();

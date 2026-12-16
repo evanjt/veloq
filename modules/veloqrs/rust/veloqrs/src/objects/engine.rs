@@ -1,5 +1,6 @@
 use crate::error::{VeloqError, with_engine, with_reader};
 use crate::init_logging;
+use crate::persistence::library::identity::{Accounts, record_accounts};
 use crate::persistence::schema_info;
 use crate::persistence::{NAME_TRANSLATIONS, PERSISTENT_ENGINE, PersistentEngineStats};
 use crate::poison::Recover;
@@ -354,9 +355,10 @@ fn check_record_payload(
 ) -> Result<FfiRecordCheck, VeloqError> {
     crate::persistence::record_restore::check_record_rows(payload).map_err(VeloqError::database)?;
     let imported = payload.athlete_id.as_deref();
-    refuse_another_signed_in_athlete(imported)?;
+    let named = record_accounts(imported, &payload.entries);
+    refuse_another_signed_in_athlete(&named)?;
     with_reader(|conn| {
-        crate::persistence::record_restore::check_record_athlete_from_conn(conn, imported)
+        crate::persistence::record_restore::check_record_athlete_from_conn(conn, &named, None)
     })?
     .map_err(VeloqError::database)?;
     let counts = crate::persistence::record_restore::record_counts(payload);
@@ -545,20 +547,29 @@ fn backup_handle(
     })
 }
 
-/// Refuse a record that names an athlete other than the one signed in, and
-/// any record before anyone has signed in. Restore and its pre-offer check
-/// both answer through this, so the offer is never made for a record the
-/// restore would refuse.
-fn refuse_another_signed_in_athlete(imported: Option<&str>) -> Result<(), VeloqError> {
-    let signed_in = crate::net::sync::signed_in_athlete_id().ok_or(VeloqError::NotFound {
-        msg: "Sign in before importing a backup".to_string(),
-    })?;
-    if imported.is_some_and(|imported| imported != signed_in) {
-        return Err(VeloqError::database(
-            "Record belongs to another athlete".to_string(),
-        ));
-    }
-    Ok(())
+/// Refuse a record of another athlete than the one signed in, and any record
+/// while signed out. The signed-in account counts beside those the library has
+/// held, so a record sharing any of them passes. A session with no account has
+/// no athlete to compare, so it passes here and the library's own account
+/// check decides. Restore and its pre-offer check both answer through this, so
+/// the offer is never made for a record the restore would refuse.
+fn refuse_another_signed_in_athlete(named: &Accounts) -> Result<(), VeloqError> {
+    let Some(signed_in) = crate::net::sync::signed_in_athlete_id() else {
+        if crate::net::sync::session_has_no_account() {
+            return Ok(());
+        }
+        return Err(VeloqError::NotFound {
+            msg: "Sign in before importing a backup".to_string(),
+        });
+    };
+    with_reader(|conn| {
+        crate::persistence::record_restore::check_record_athlete_from_conn(
+            conn,
+            named,
+            Some(&signed_in),
+        )
+    })?
+    .map_err(VeloqError::database)
 }
 
 /// Ask every running job to stop, without waiting for any of them.
@@ -1051,7 +1062,7 @@ impl VeloqEngine {
         let db_path = with_reader(|conn| conn.path().map(str::to_string))?
             .filter(|path| !path.is_empty())
             .ok_or(VeloqError::NotInitialized)?;
-        crate::runtime::ASYNC_RUNTIME
+        let written = crate::runtime::ASYNC_RUNTIME
             .spawn_blocking(move || {
                 let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
                 let conn = crate::persistence::seal::pack_run::open_run_connection(&db_path)?;
@@ -1062,7 +1073,14 @@ impl VeloqEngine {
             })
             .await
             .map_err(|e| VeloqError::database(e.to_string()))?
-            .map_err(VeloqError::database)
+            .map_err(VeloqError::database)?;
+        if written > 0 {
+            crate::observer::notify(crate::observer::Announcement::BodyStored {
+                kind: "wellness".to_string(),
+                activity_id: String::new(),
+            });
+        }
+        Ok(written)
     }
 
     /// Place the rows of the sealed activity object at `path` (the recorded
@@ -1080,7 +1098,11 @@ impl VeloqEngine {
             .await
             .map_err(|e| VeloqError::database(e.to_string()))?
             .map_err(VeloqError::database)?;
-        refuse_another_signed_in_athlete(payload.athlete_id.as_deref())?;
+        let named = record_accounts(payload.athlete_id.as_deref(), &payload.entries);
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || refuse_another_signed_in_athlete(&named))
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))??;
         let _writer = claim_record_restore()?;
         let result = crate::persistence::with_persistent_engine_blocking(move |engine| {
             engine.restore_activity_payload(payload)
@@ -1278,7 +1300,7 @@ impl VeloqEngine {
         let db_path = with_reader(|conn| conn.path().map(str::to_string))?
             .filter(|path| !path.is_empty())
             .ok_or(VeloqError::NotInitialized)?;
-        crate::runtime::ASYNC_RUNTIME
+        let done = crate::runtime::ASYNC_RUNTIME
             .spawn_blocking(move || {
                 let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
                 let conn = crate::persistence::seal::pack_run::open_run_connection(&db_path)?;
@@ -1286,7 +1308,12 @@ impl VeloqEngine {
             })
             .await
             .map_err(|e| VeloqError::database(e.to_string()))?
-            .map_err(VeloqError::database)
+            .map_err(VeloqError::database)?;
+        // Screens open on the library while its rides come back.
+        if done.stored > 0 {
+            crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
+        }
+        Ok(done)
     }
 
     /// The sealed packs a carrier holds that would restore a ride's stored
@@ -1520,7 +1547,7 @@ async fn import_archive_with(
 /// writer runs. The import job holds its own and restores through
 /// [`import_prepared`] without taking a second.
 fn claim_record_restore() -> Result<crate::net::writer::Claim, VeloqError> {
-    crate::net::writer::claim(crate::net::writer::Holder::RecordRestore)
+    crate::net::writer::claim(crate::net::writer::FfiWriterHolder::RecordRestore)
         .map_err(|held| VeloqError::database(format!("not restored: {held} is running")))
 }
 
@@ -1537,16 +1564,18 @@ enum ArchiveSecret {
 async fn restore_record_payload(
     payload: crate::persistence::record_backup::RecordPayload,
 ) -> Result<FfiRecordRestoreResult, VeloqError> {
-    refuse_another_signed_in_athlete(payload.athlete_id.as_deref())?;
+    let named = record_accounts(payload.athlete_id.as_deref(), &payload.entries);
     // A paused import this one carries is held to the same check.
-    let paused = crate::runtime::ASYNC_RUNTIME
-        .spawn_blocking(|| {
-            with_reader(crate::persistence::record_restore::paused_import_athlete_from_conn)
+    crate::runtime::ASYNC_RUNTIME
+        .spawn_blocking(move || {
+            refuse_another_signed_in_athlete(&named)?;
+            let paused =
+                with_reader(crate::persistence::record_restore::paused_import_accounts_from_conn)?
+                    .map_err(VeloqError::database)?;
+            refuse_another_signed_in_athlete(&paused)
         })
         .await
-        .map_err(|e| VeloqError::database(e.to_string()))??
-        .map_err(VeloqError::database)?;
-    refuse_another_signed_in_athlete(paused.as_deref())?;
+        .map_err(|e| VeloqError::database(e.to_string()))??;
     let (result, not_restored, names_not_restored) =
         crate::persistence::with_persistent_engine_blocking(move |engine| {
             let result = engine.restore_record_payload(payload)?;
@@ -2951,7 +2980,8 @@ mod tests {
     fn a_record_restore_is_refused_while_an_import_holds_the_writer_claim() {
         let _serial = serial_global_state();
         let _engine = init_global_engine("restore-claim.db");
-        let import = crate::net::writer::claim(crate::net::writer::Holder::Import).expect("free");
+        let import =
+            crate::net::writer::claim(crate::net::writer::FfiWriterHolder::Import).expect("free");
         let refused = crate::runtime::block_on(
             VeloqEngine.restore_record_json(r#"{"version":1,"entries":[]}"#.into()),
         );

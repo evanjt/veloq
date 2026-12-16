@@ -1,16 +1,19 @@
 import { getSetting, removeSetting, setSetting } from '@/shared/storage';
 import type { HealthSyncState, HealthSyncStore } from './healthConnectSync';
+import type { PlatformWellnessStore } from './platformWellness';
 
 const KEY = 'health_connect_sync_state';
+const WELLNESS_SINCE_KEY = 'health_connect.wellness_read_from';
 const EMPTY: HealthSyncState = { token: null, lastSessionStart: null };
 
 /**
- * The layout a state is saved in. Layout 2 is a session sent with its series
- * apart, which the engine joins and keeps as the original. A state saved
- * without it reads as no state, so the next read covers the whole history once
+ * The layout a state is saved in. Layout 3 is a session sent with its series
+ * apart, which the engine joins and keeps as the original, and with the rides
+ * whose route was withheld remembered. A state saved without it reads as no
+ * state, so the next read covers the whole history once
  * and each session gains its original.
  */
-const LAYOUT = 2;
+const LAYOUT = 3;
 
 /**
  * The changes token and the last stored session start of the Health Connect
@@ -25,11 +28,15 @@ export const healthConnectSyncSettings: HealthSyncStore = {
     try {
       const parsed = JSON.parse(raw) as Partial<HealthSyncState> & { layout?: number };
       if (parsed.layout !== LAYOUT) return EMPTY;
-      return {
+      const state: HealthSyncState = {
         token: typeof parsed.token === 'string' ? parsed.token : null,
         lastSessionStart:
           typeof parsed.lastSessionStart === 'number' ? parsed.lastSessionStart : null,
       };
+      if (Array.isArray(parsed.pendingRoutes)) {
+        state.pendingRoutes = parsed.pendingRoutes.filter((id) => typeof id === 'string');
+      }
+      return state;
     } catch {
       return EMPTY;
     }
@@ -37,5 +44,17 @@ export const healthConnectSyncSettings: HealthSyncStore = {
   save: (state) => setSetting(KEY, JSON.stringify({ ...state, layout: LAYOUT })),
 };
 
-/** Forget the token and the session start, so the next read covers the whole history. */
-export const forgetHealthConnectSyncState = (): Promise<void> => removeSetting(KEY);
+/** The first day the wellness read has not yet given. */
+export const healthConnectWellnessStore: PlatformWellnessStore = {
+  load: () => getSetting(WELLNESS_SINCE_KEY),
+  save: (day) => setSetting(WELLNESS_SINCE_KEY, day),
+};
+
+/**
+ * Forget the token, the session start and the wellness day, so the next read
+ * covers the whole history.
+ */
+export const forgetHealthConnectSyncState = async (): Promise<void> => {
+  await removeSetting(KEY);
+  await removeSetting(WELLNESS_SINCE_KEY);
+};

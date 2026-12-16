@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { getSetting, setSetting } from '@/shared/storage';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 
 /** The settings row the preferences are stored under. */
 export const NOTIFICATION_PREFERENCES_KEY = 'veloq-notification-preferences';
@@ -95,15 +96,16 @@ function sessionRegistersToken(): boolean {
   try {
     const { useAuthStore } = require('@/shared/app/AuthStore');
     const { sourceFor } = require('@/shared/app/source');
+    const { registersToken } = require('@/shared/app/source/sessionNotify');
     const { authMethod, isDemoMode } = useAuthStore.getState();
-    return sourceFor({ authMethod, isDemoMode })?.can.remotePush === true;
+    return registersToken(sourceFor({ authMethod, isDemoMode }));
   } catch {
     return false;
   }
 }
 
-function persist(state: NotificationPreferences): void {
-  setSetting(STORAGE_KEY, JSON.stringify(state)).catch(() => {});
+function persist(state: NotificationPreferences): Promise<boolean | void> {
+  return setSetting(STORAGE_KEY, JSON.stringify(state)).catch(() => false);
 }
 
 export const useNotificationPreferences = create<NotificationPreferencesState>((set, get) => ({
@@ -120,7 +122,7 @@ export const useNotificationPreferences = create<NotificationPreferencesState>((
         // The athlete turned notifications on and granted the OS permission, so
         // that answer is the consent and is written back rather than asked for
         // again.
-        if (consentWasCarried(stored)) persist(loaded);
+        if (consentWasCarried(stored)) void persist(loaded);
         return;
       }
     } catch {
@@ -161,32 +163,44 @@ export const useNotificationPreferences = create<NotificationPreferencesState>((
       pendingUnregisterAthleteId: enabled || !registers ? null : athleteId,
       categories: state.categories,
     };
-    set({
-      enabled,
-      pendingUnregister: updated.pendingUnregister,
-      pendingUnregisterAthleteId: updated.pendingUnregisterAthleteId,
-    });
-    persist(updated);
-
-    // Register/unregister push token with server
-    if (!athleteId || !registers) return;
-    try {
-      if (enabled) {
-        const {
-          registerPushToken,
-        } = require('@/features/settings/lib/notifications/pushTokenRegistration');
-        registerPushToken(athleteId);
-      } else {
-        const {
-          unregisterPushToken,
-        } = require('@/features/settings/lib/notifications/pushTokenRegistration');
-        unregisterPushToken(athleteId).then((success: boolean) => {
-          if (success) get().clearPendingUnregister();
-        });
+    /** Register or unregister the push token with the server. */
+    const sync = (on: boolean) => {
+      if (!athleteId || !registers) return;
+      try {
+        if (on) {
+          const {
+            registerPushToken,
+          } = require('@/features/settings/lib/notifications/pushTokenRegistration');
+          registerPushToken(athleteId);
+        } else {
+          const {
+            unregisterPushToken,
+          } = require('@/features/settings/lib/notifications/pushTokenRegistration');
+          unregisterPushToken(athleteId).then((success: boolean) => {
+            if (success) get().clearPendingUnregister();
+          });
+        }
+      } catch {
+        // Push token registration is best-effort
       }
-    } catch {
-      // Push token registration is best-effort
-    }
+    };
+
+    const { pendingUnregister, pendingUnregisterAthleteId } = state;
+    void showWhileStoring(
+      () =>
+        set({
+          enabled,
+          pendingUnregister: updated.pendingUnregister,
+          pendingUnregisterAthleteId: updated.pendingUnregisterAthleteId,
+        }),
+      () => persist(updated),
+      () => {
+        set({ enabled: state.enabled, pendingUnregister, pendingUnregisterAthleteId });
+        // The server follows the stored choice too.
+        if (state.enabled !== enabled) sync(state.enabled);
+      }
+    );
+    sync(enabled);
   },
 
   acceptPrivacy: () => {
@@ -198,8 +212,11 @@ export const useNotificationPreferences = create<NotificationPreferencesState>((
       pendingUnregisterAthleteId: state.pendingUnregisterAthleteId,
       categories: state.categories,
     };
-    set({ privacyAccepted: true });
-    persist(updated);
+    void showWhileStoring(
+      () => set({ privacyAccepted: true }),
+      () => persist(updated),
+      () => set({ privacyAccepted: state.privacyAccepted })
+    );
   },
 
   setCategoryEnabled: (category, enabled) => {
@@ -212,14 +229,17 @@ export const useNotificationPreferences = create<NotificationPreferencesState>((
       pendingUnregisterAthleteId: state.pendingUnregisterAthleteId,
       categories,
     };
-    set({ categories });
-    persist(updated);
+    void showWhileStoring(
+      () => set({ categories }),
+      () => persist(updated),
+      () => set({ categories: state.categories })
+    );
   },
 
   clearPendingUnregister: () => {
     const state = getNotificationPreferences();
     set({ pendingUnregister: false, pendingUnregisterAthleteId: null });
-    persist({ ...state, pendingUnregister: false, pendingUnregisterAthleteId: null });
+    void persist({ ...state, pendingUnregister: false, pendingUnregisterAthleteId: null });
   },
 
   markPendingUnregister: (athleteId: string) => {
@@ -229,21 +249,21 @@ export const useNotificationPreferences = create<NotificationPreferencesState>((
       pendingUnregisterAthleteId: athleteId,
     };
     set({ pendingUnregister: true, pendingUnregisterAthleteId: athleteId });
-    persist(updated);
+    void persist(updated);
   },
 
   disableForApiKey: () => {
     const state = getNotificationPreferences();
     if (!state.enabled) return;
     set({ enabled: false });
-    persist({ ...state, enabled: false });
+    void persist({ ...state, enabled: false });
   },
 
   reset: () => {
     const { pendingUnregister, pendingUnregisterAthleteId } = get();
     const updated = { ...DEFAULT_PREFERENCES, pendingUnregister, pendingUnregisterAthleteId };
     set(updated);
-    persist(updated);
+    void persist(updated);
   },
 }));
 

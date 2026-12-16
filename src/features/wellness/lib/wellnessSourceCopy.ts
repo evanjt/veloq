@@ -8,28 +8,27 @@ import type { TFunction } from 'i18next';
  */
 
 /** Which source serves wellness, as the copy keys on it. */
-export type WellnessSourceKind = 'garmin' | 'intervals' | 'appleHealth' | null;
+export type WellnessSourceKind = 'garmin' | 'intervals' | 'healthConnect' | 'appleHealth' | null;
 
 /** The copy kind a stored source stands for, none for a source with no wellness copy. */
 function kindOfSource(source: FfiSourceKind | undefined): WellnessSourceKind {
   if (source === FfiSourceKind.Garmin) return 'garmin';
   if (source === FfiSourceKind.Intervals) return 'intervals';
+  if (source === FfiSourceKind.HealthConnect) return 'healthConnect';
   if (source === FfiSourceKind.AppleHealth) return 'appleHealth';
   return null;
 }
 
 export function wellnessSourceKind(source: FfiWellnessSource | undefined): WellnessSourceKind {
   if (!source?.available) return null;
-  if (source.kind === FfiSourceKind.Garmin) return 'garmin';
-  if (source.kind === FfiSourceKind.Intervals) return 'intervals';
-  if (source.kind === FfiSourceKind.AppleHealth) return 'appleHealth';
-  return null;
+  return kindOfSource(source.kind);
 }
 
 /** The line under a wellness figure that names where it comes from. */
 export function wellnessSourceLine(kind: WellnessSourceKind, t: TFunction): string | null {
   if (kind === 'garmin') return t('wellness.sourceGarmin');
   if (kind === 'intervals') return t('wellness.sourceIntervals');
+  if (kind === 'healthConnect') return t('wellness.sourceHealthConnect');
   if (kind === 'appleHealth') return t('wellness.sourceAppleHealth');
   return null;
 }

@@ -184,6 +184,28 @@
           "permission:POST_NOTIFICATIONS",
           "plugin:expo-notifications"
         ]
+      },
+      {
+        "category": "Health and Fitness",
+        "type": "Health",
+        "purposes": [
+          "App Functionality"
+        ],
+        "linked": false,
+        "tracking": false,
+        "holds": [],
+        "carriers": []
+      },
+      {
+        "category": "Health and Fitness",
+        "type": "Fitness",
+        "purposes": [
+          "App Functionality"
+        ],
+        "linked": false,
+        "tracking": false,
+        "holds": [],
+        "carriers": []
       }
     ],
     "notCollected": [
@@ -237,7 +259,7 @@
           "plugin:react-native-cloud-storage"
         ],
         "reason": "athletesOwnAccount",
-        "note": "On iPhone this build writes none to iCloud Drive. It reads, for a restore, the backups earlier versions wrote to the Veloq folder in the athlete's own iCloud Drive, and it reaches no server of ours."
+        "note": "On iPhone, unless the athlete turns it off, this build writes names, sections and settings only, to the Veloq folder in the athlete's own iCloud Drive. It writes no ride, heart rate or wellness value there. It reads, for a restore, the backups earlier versions wrote to that folder, and it reaches no server of ours."
       },
       {
         "what": "Location",
@@ -259,6 +281,28 @@
         ],
         "reason": "athletesOwnAccount",
         "note": "Heart rate, power and cadence from paired sensors are uploaded only to the athlete's own intervals.icu account."
+      },
+      {
+        "what": "Health Connect",
+        "carriers": [
+          "permission:health.READ_EXERCISE",
+          "permission:health.READ_EXERCISE_ROUTES",
+          "permission:health.READ_HEART_RATE",
+          "permission:health.READ_POWER",
+          "permission:health.READ_SPEED",
+          "permission:health.READ_DISTANCE",
+          "permission:health.READ_ELEVATION_GAINED",
+          "permission:health.READ_HEALTH_DATA_HISTORY",
+          "permission:health.READ_RESTING_HEART_RATE",
+          "permission:health.READ_HEART_RATE_VARIABILITY",
+          "permission:health.READ_SLEEP",
+          "permission:health.READ_WEIGHT",
+          "permission:health.READ_CYCLING_PEDALING_CADENCE",
+          "permission:health.READ_STEPS_CADENCE",
+          "plugin:react-native-health-connect"
+        ],
+        "reason": "athletesOwnAccount",
+        "note": "Rides and the other values read from Health Connect stay on the phone. When the athlete turns on a backup that holds them, the sealed copy goes to storage the athlete chose, in the athlete's own account or folder, and reaches no server of ours. Android only: the iPhone build reads no Health Connect data."
       }
     ]
   },
@@ -398,13 +442,35 @@
           "plugin:react-native-cloud-storage"
         ],
         "reason": "athletesOwnAccount",
-        "note": "On iPhone this build writes none to iCloud Drive. It reads, for a restore, the backups earlier versions wrote to the Veloq folder in the athlete's own iCloud Drive, and it reaches no server of ours."
+        "note": "On iPhone, unless the athlete turns it off, this build writes names, sections and settings only, to the Veloq folder in the athlete's own iCloud Drive. It writes no ride, heart rate or wellness value there. It reads, for a restore, the backups earlier versions wrote to that folder, and it reaches no server of ours."
       },
       {
         "what": "Google Drive backups",
         "carriers": [],
         "reason": "athletesOwnAccount",
         "note": "On Android, at the athlete's request after a Google sign-in, the backup goes to a hidden app folder in the athlete's own Google Drive under the drive.appdata scope. It reaches no server of ours and holds no credentials, activities or streams."
+      },
+      {
+        "what": "Health Connect",
+        "carriers": [
+          "permission:health.READ_EXERCISE",
+          "permission:health.READ_EXERCISE_ROUTES",
+          "permission:health.READ_HEART_RATE",
+          "permission:health.READ_POWER",
+          "permission:health.READ_SPEED",
+          "permission:health.READ_DISTANCE",
+          "permission:health.READ_ELEVATION_GAINED",
+          "permission:health.READ_HEALTH_DATA_HISTORY",
+          "permission:health.READ_RESTING_HEART_RATE",
+          "permission:health.READ_HEART_RATE_VARIABILITY",
+          "permission:health.READ_SLEEP",
+          "permission:health.READ_WEIGHT",
+          "permission:health.READ_CYCLING_PEDALING_CADENCE",
+          "permission:health.READ_STEPS_CADENCE",
+          "plugin:react-native-health-connect"
+        ],
+        "reason": "athletesOwnAccount",
+        "note": "Rides and the other values read from Health Connect stay on the phone. When the athlete turns on a backup that holds them, the sealed copy goes to storage the athlete chose, in the athlete's own account or folder, and reaches no server of ours. Android only: the iPhone build reads no Health Connect data."
       }
     ]
   }

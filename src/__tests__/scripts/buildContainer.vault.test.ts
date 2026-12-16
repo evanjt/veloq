@@ -224,6 +224,7 @@ describe('the container the runner starts', () => {
     const args: string[] = lib.dockerArgs(base);
     expect(args).toEqual(expect.arrayContaining(['-e', 'CARGO_BUILD_JOBS=1']));
     expect(args).toEqual(expect.arrayContaining(['-e', 'CMAKE_BUILD_PARALLEL_LEVEL=1']));
+    expect(args).toEqual(expect.arrayContaining(['-e', 'VELOQ_BUILD_NINJA_JOBS=1']));
   });
 
   it('leaves room in the memory cap for the Gradle JVMs, which the kernel kills first', () => {
@@ -257,10 +258,11 @@ describe('the container the runner starts', () => {
   it('keeps a width the caller passes', () => {
     const args: string[] = lib.dockerArgs({
       ...base,
-      env: { CARGO_BUILD_JOBS: '3' },
-      passEnv: ['CARGO_BUILD_JOBS'],
+      env: { CARGO_BUILD_JOBS: '3', CMAKE_BUILD_PARALLEL_LEVEL: '4' },
+      passEnv: ['CARGO_BUILD_JOBS', 'CMAKE_BUILD_PARALLEL_LEVEL'],
     });
     expect(args.filter((a) => a.startsWith('CARGO_BUILD_JOBS='))).toEqual(['CARGO_BUILD_JOBS=3']);
+    expect(args).toContain('VELOQ_BUILD_NINJA_JOBS=4');
   });
 
   it('mounts the worktree for the copy back and the git directory read-only', () => {
@@ -578,6 +580,61 @@ describe('the work inside the container', () => {
       expect(result.status).not.toBe(0);
       expect(fs.existsSync(path.join(work, 'ran'))).toBe(false);
       expect(result.stderr).toMatch(/could not install/);
+    });
+  });
+
+  describe('the native compile the Android build starts itself', () => {
+    // A stand-in ninja that logs when it starts and ends, and its arguments.
+    function installSdkNinja(body = '') {
+      const sdk = path.join(path.dirname(work), 'sdk');
+      const ninja = path.join(sdk, 'cmake/1.0.0/bin/ninja');
+      const log = path.join(path.dirname(work), 'ninja.log');
+      write(
+        sdk,
+        'cmake/1.0.0/bin/ninja',
+        `#!/bin/sh\necho "start $*" >> '${log}'\n${body}\necho end >> '${log}'\n`
+      );
+      fs.chmodSync(ninja, 0o755);
+      return { sdk, ninja, log };
+    }
+
+    function runBuild(sdk: string, command: string) {
+      return spawnSync('sh', [entry, '--', 'sh', '-c', command], {
+        cwd: work,
+        encoding: 'utf8',
+        timeout: 20000,
+        env: {
+          ...gitFreeEnv(),
+          NODE_ENV: 'test',
+          PATH: process.env.PATH,
+          VELOQ_BUILD_SRC: src,
+          VELOQ_BUILD_WORK: work,
+          ANDROID_HOME: sdk,
+          VELOQ_BUILD_NINJA_JOBS: '2',
+        },
+      });
+    }
+
+    const lines = (log: string) => fs.readFileSync(log, 'utf8').trim().split('\n');
+
+    it('runs the SDK’s ninja at the container’s width, one invocation at a time', () => {
+      const { sdk, ninja, log } = installSdkNinja('sleep 0.3');
+      const result = runBuild(sdk, `'${ninja}' -C a & '${ninja}' -C b & wait`);
+      expect(result.status).toBe(0);
+      const seen = lines(log);
+      expect(seen.map((line) => line.split(' ')[0])).toEqual(['start', 'end', 'start', 'end']);
+      expect(seen[0]).toMatch(/^start -j 2 -C [ab]$/);
+    });
+
+    it('lets a ninja started by a ninja run, rather than waiting on its parent', () => {
+      const { sdk, ninja, log } = installSdkNinja(
+        'case "$*" in *outer*) "$(dirname "$0")/ninja.inner" ;; esac'
+      );
+      write(path.dirname(ninja), 'ninja.inner', `#!/bin/sh\nexec '${ninja}' inner\n`);
+      fs.chmodSync(`${ninja}.inner`, 0o755);
+      const result = runBuild(sdk, `'${ninja}' outer`);
+      expect(result.status).toBe(0);
+      expect(lines(log).filter((line) => line.startsWith('start'))).toHaveLength(2);
     });
   });
 

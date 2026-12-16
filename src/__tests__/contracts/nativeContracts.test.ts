@@ -476,6 +476,11 @@ const CONTRACTS: Contract[] = [
       file: 'src/features/health/lib/healthConnectSyncState.ts',
       ts: "KEY = 'health_connect_sync_state'",
     },
+    {
+      rust: 'HEALTH_CONNECT_WELLNESS_READ_FROM: &str = "health_connect.wellness_read_from"',
+      file: 'src/features/health/lib/healthConnectSyncState.ts',
+      ts: "WELLNESS_SINCE_KEY = 'health_connect.wellness_read_from'",
+    },
   ].map(({ rust, file, ts }) => ({
     agree: `${file} keeps the health read cursor the engine leaves out of a record`,
     a: { file: `${RUST}/persistence/settings.rs`, has: rust },
@@ -2386,6 +2391,9 @@ const SETS: SetContract[] = [
       ['FfiRetiredPairLink', stub.FfiRetiredPairLink],
       ['DisconnectReason', stub.DisconnectReason],
       ['FfiThresholdPaceSource', stub.FfiThresholdPaceSource],
+      ['FfiDataKind', stub.FfiDataKind],
+      ['FfiAvailability', stub.FfiAvailability],
+      ['FfiGradeAdjustedWithheld', stub.FfiGradeAdjustedWithheld],
     ] as const
   ).map(([name, value]): SetContract => ({
     agree: `the binding stub carries ${name}, declared without discriminants, in the generated order`,

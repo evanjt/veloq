@@ -21,7 +21,13 @@ import {
   popHostCard,
 } from '@/shared/app/mapSheetHost';
 import { useMapSheetCreditStore } from '@/shared/app/mapSheetCredit';
-import { MAP_SHEET_PEEK_STOP, useMapSheetStop, useMapSheetStops } from '@/shared/app/mapSheetStop';
+import {
+  MAP_SHEET_FULL_STOP,
+  MAP_SHEET_HALF_STOP,
+  MAP_SHEET_PEEK_STOP,
+  useMapSheetStop,
+  useMapSheetStops,
+} from '@/shared/app/mapSheetStop';
 import { stubHardwareBack, type HardwareBack } from '../__shared__/hardwareBack';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { mapSheetScreenOptions } from '@/shared/app/screenHeaders';
@@ -198,6 +204,10 @@ function OrchardCard() {
       <Pressable
         testID="orchard-drag-to-peek"
         onPress={() => onDetentChanged({ index: MAP_SHEET_PEEK_STOP, isStable: true })}
+      />
+      <Pressable
+        testID="orchard-settle-at-full"
+        onPress={() => onDetentChanged({ index: MAP_SHEET_FULL_STOP, isStable: true })}
       />
     </>
   );
@@ -486,6 +496,22 @@ describe('mapSheetHost', () => {
       expect(presentedStop()).toBe(MAP_SHEET_PEEK_STOP);
     });
 
+    it('presents the sheet at its stop again when a screen over the host left it at Full', async () => {
+      await openOrchard();
+      await act(() => router.push(testRoute('/barn')));
+      await act(async () =>
+        fireEvent.press(app.getByTestId('orchard-settle-at-full', { includeHiddenElements: true }))
+      );
+
+      await act(() => router.back());
+
+      expect(nestedRoutes()).toEqual(['index', 'sheet']);
+      expect(mountCount.sheet).toBe(2);
+      expect(presentedStop()).toBe(MAP_SHEET_HALF_STOP);
+      expect(useMapSheetStops.getState().sheets['route:pear']?.stop).toBe(MAP_SHEET_HALF_STOP);
+      expect(app.getByTestId('orchard-card')).toHaveTextContent('pear:quince');
+    });
+
     vaultIt('draws a strip over the map’s leading edge for the iOS edge swipe', async () => {
       await openOrchard();
 
@@ -617,6 +643,24 @@ describe('mapSheetHost', () => {
 
         expect(app.getPathname()).toBe('/');
         expect(mounted.size).toBe(0);
+      });
+
+      it('lowers a sheet at Full to the map before a second press leaves the host', async () => {
+        await openOrchard();
+        await act(async () => fireEvent.press(app.getByTestId('orchard-settle-at-full')));
+
+        await act(async () => {
+          expect(back.press()).toBe(true);
+        });
+
+        expect(app.getPathname()).toMatch(/^\/orchard\/pear/);
+        expect(presentedStop()).toBe(MAP_SHEET_HALF_STOP);
+
+        await act(async () => {
+          back.press();
+        });
+
+        expect(app.getPathname()).toBe('/');
       });
 
       it('pops only the screen covering the host, leaving the host and its sheet', async () => {

@@ -14,6 +14,7 @@ import { getSetting, removeSetting, setSetting } from '@/shared/storage';
 import type { TerrainCamera } from '@/features/maps/lib/cameraAngle';
 import { deleteTerrainPreviewsForActivity } from './terrainPreviewCache';
 import { isTerrainCamera } from './storedCamera';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 
 const STORAGE_KEY = '@terrain_camera_overrides';
 const MAX_OVERRIDES = 100;
@@ -134,6 +135,7 @@ export function getCameraOverride(activityId: string): TerrainCamera | undefined
  */
 export async function setCameraOverride(activityId: string, camera: TerrainCamera): Promise<void> {
   await initCameraOverrides();
+  const before = new Map(overrides);
   // LRU eviction: delete oldest entry when at capacity
   let evicted: string | undefined;
   if (overrides.size >= MAX_OVERRIDES && !overrides.has(activityId)) {
@@ -154,7 +156,7 @@ export async function setCameraOverride(activityId: string, camera: TerrainCamer
   await deleteTerrainPreviewsForActivity(activityId);
 
   // Persist to AsyncStorage (fire-and-forget)
-  persistOverrides();
+  persistOverrides(before);
 }
 
 /**
@@ -164,10 +166,11 @@ export async function setCameraOverride(activityId: string, camera: TerrainCamer
  */
 export async function deleteCameraOverride(activityId: string): Promise<void> {
   await initCameraOverrides();
+  const before = new Map(overrides);
   if (!overrides.delete(activityId)) return;
   publish();
   await deleteTerrainPreviewsForActivity(activityId);
-  persistOverrides();
+  persistOverrides(before);
 }
 
 /**
@@ -199,8 +202,11 @@ export async function forgetCameraOverrides(): Promise<void> {
   await removeSetting(STORAGE_KEY).catch(() => {});
 }
 
-/** Persist current overrides map to AsyncStorage, once the stored map has been read. */
-function persistOverrides(): void {
+/**
+ * Persist the current overrides, once the stored map has been read. A refused
+ * write shows `before` again.
+ */
+function persistOverrides(before?: Map<string, TerrainCamera>): void {
   if (!loaded) {
     unsaved = true;
     return;
@@ -209,5 +215,14 @@ function persistOverrides(): void {
   for (const [id, camera] of overrides) {
     obj[id] = camera;
   }
-  setSetting(STORAGE_KEY, JSON.stringify(obj)).catch(() => {});
+  void showWhileStoring(
+    () => {},
+    () => setSetting(STORAGE_KEY, JSON.stringify(obj)).catch(() => false),
+    () => {
+      if (!before) return;
+      overrides.clear();
+      for (const [id, camera] of before) overrides.set(id, camera);
+      publish();
+    }
+  );
 }

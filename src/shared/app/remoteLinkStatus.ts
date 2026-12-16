@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 
 interface RemoteLinkStatus {
-  /** How many linked browsers are connected now, for the banner that says so. */
+  /** How many linked devices are connected now, for the banner that says so. */
   connected: number;
+  /** Who those devices are, for the banner that names the only one. */
+  clients: { name: string; kind: string }[];
   /** Whether a linked device's import or export is under way, with or without a link. */
   transferUnderWay: boolean;
   /** How many browsers are linked, as the settings row last read it. */
@@ -13,6 +15,7 @@ interface RemoteLinkStatus {
 
 export const useRemoteLinkStatus = create<RemoteLinkStatus>(() => ({
   connected: 0,
+  clients: [],
   transferUnderWay: false,
   linked: 0,
   rooms: 0,

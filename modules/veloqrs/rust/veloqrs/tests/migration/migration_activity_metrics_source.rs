@@ -41,7 +41,7 @@ fn an_upgrade_keeps_every_figure_and_marks_none_as_veloqs() {
     assert_eq!(rows(&conn), before);
     let marked: i64 = conn
         .query_row(
-            "SELECT count(*) FROM activity_metrics WHERE metrics_source IS NOT NULL",
+            "SELECT count(*) FROM ride_parts WHERE origin = 'veloq'",
             [],
             |row| row.get(0),
         )

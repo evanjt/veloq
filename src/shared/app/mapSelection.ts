@@ -7,8 +7,10 @@
  * (`mapSheetHost`), so a card popped back to has the selection it left. The map reads it, and
  * the focus sequence beside it, as it reads the rest of that state. The sequence moves on every
  * `focusOnMap`, so the same row picked twice fits the camera twice, which a selection that
- * compares equal could not ask for. A pick made on the map itself, where the list must stay in
- * view, is `selectOnMap`: the selection alone, with no refit and the sheet where it is.
+ * compares equal could not ask for. A pick made where the sheet has to stay put is `selectOnMap`:
+ * the selection alone, with no refit and the sheet where it is. That covers a tap on the map
+ * itself, where the list must stay in view, and a pick on a plot, where a scrub crosses several
+ * attempts in a row and each one is a selection, not a request to show the map.
  */
 import { patchCard, useHostCardField, useMapSheetHosts, type MapSheetKind } from './mapSheetHost';
 import { MAP_SHEET_PEEK_STOP, requestSheetStop } from './mapSheetStop';

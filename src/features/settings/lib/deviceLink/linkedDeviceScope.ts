@@ -34,8 +34,15 @@ export function scopeSummary(scope: readonly string[], t: TFunction): string {
   return rights.map((right) => t(WORD_KEYS[right])).join(', ');
 }
 
-/** The rights the athlete may switch on a paired device's own page. Delete is never offered. */
-export const ADJUSTABLE_RIGHTS = ['edit', 'import'] as const;
+/** The switch title for each adjustable right. */
+export const ADJUSTABLE_TITLE_KEYS = {
+  edit: 'remoteLink.allowEdit',
+  import: 'remoteLink.allowImport',
+  delete: 'remoteLink.allowDelete',
+} as const;
+
+/** The rights the athlete may switch on a paired device's own page.  */
+export const ADJUSTABLE_RIGHTS = ['edit', 'import', 'delete'] as const;
 type AdjustableRight = (typeof ADJUSTABLE_RIGHTS)[number];
 
 /** The rights a device holds once `right` is switched `on` or off, every other right kept. */

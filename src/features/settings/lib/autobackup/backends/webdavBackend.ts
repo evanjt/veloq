@@ -23,6 +23,7 @@ import {
 import { addressFailure, transferFailure, transportFailure } from './errors';
 import { NET_DEADLINE_MS, fetchWithDeadline } from '@/shared/net/fetchWithDeadline';
 import { basicAuthHeader } from '@/shared/net/basicAuth';
+import { fileUri } from '@/shared/native/plainPath';
 import { debug } from '@/shared/debug/debug';
 
 const log = debug.create('WebdavBackend');
@@ -181,7 +182,7 @@ async function downloadNamed(operation: string, name: string, destPath: string):
 
   let result;
   try {
-    result = await FileSystem.downloadAsync(fileUrl, destPath, { headers });
+    result = await FileSystem.downloadAsync(fileUrl, fileUri(destPath), { headers });
   } catch (error) {
     throw transportFailure(operation, error);
   }

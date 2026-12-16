@@ -15,16 +15,17 @@
 //! later is linked into its row by the import path. More than one candidate
 //! links nothing: the session is stored as a row of its own and counted.
 //!
-//! The source (`health`, say) is a parameter, since more than one platform
-//! hands sessions over. A row is keyed `src-<source>-<record id>` and its
-//! source is noted under the source's name, so a session read twice is one
-//! row and a deletion reaches only what the session itself made.
+//! The source, Health Connect or Apple Health, is a parameter, since more than
+//! one platform hands sessions over. A row is keyed `src-<store>-<record id>`
+//! and its source is noted under the store's kind, so a session read twice is
+//! one row and a deletion reaches only what the session itself made.
 
 use crate::fit::{FitActivity, FitLap, FitSample, FitTotals};
 use crate::net::garmin::ingest::{self, IngestError, Kept};
+use crate::persistence::activity::FileSeries;
 use crate::persistence::origin::SOURCE_KEY_PREFIX;
 use crate::persistence::ride_door::{self, Placed};
-use crate::persistence::{PersistentEngine, ride_sources};
+use crate::persistence::{Origin, PersistentEngine, SourceKind, ride_sources};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -204,20 +205,28 @@ pub enum Removed {
     Nothing,
 }
 
-/// The key a session is stored under.
+/// The key a session of the health store `store` is stored under. A key is an
+/// id, so the store's word in it is the one keys were first minted with and
+/// never the stored kind's.
 #[must_use]
-pub fn key_of(source: &str, record_id: &str) -> String {
-    format!("{SOURCE_KEY_PREFIX}{source}-{record_id}")
+pub fn key_of(store: SourceKind, record_id: &str) -> String {
+    let word = match store {
+        SourceKind::HealthConnect => "health-connect",
+        SourceKind::AppleHealth => "apple-health",
+        other => other.as_str(),
+    };
+    format!("{SOURCE_KEY_PREFIX}{word}-{record_id}")
 }
 
-/// A source name is lower-case letters, digits and hyphens, and is neither of
-/// the two names the engine's own sources use.
-fn valid_source(source: &str) -> bool {
-    !source.is_empty()
-        && !matches!(source, "file" | "garmin" | "intervals" | "phone")
-        && source
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+/// Refuse a source that is not a phone's health store.
+fn health_store(source: SourceKind) -> Result<SourceKind, IngestError> {
+    if source.is_health_store() {
+        Ok(source)
+    } else {
+        Err(refuse(&format!(
+            "{source} is not a health store, so it hands over no sessions"
+        )))
+    }
 }
 
 fn refuse(why: &str) -> IngestError {
@@ -425,6 +434,13 @@ pub fn activity_of(session: &HealthSession) -> FitActivity {
     timed.sort_by_key(|s| s.unix);
 
     let given = timed.iter().any(|s| s.distance.is_some());
+    // With no readings and no position there is nothing to measure a distance
+    // from, and a series of zeros would give a chart an axis of no length.
+    let routed = timed.iter().any(|s| {
+        s.lat
+            .zip(s.lon)
+            .is_some_and(|(lat, lon)| valid_fix(lat, lon))
+    });
     let mut walked = 0.0;
     let mut previous: Option<(f64, f64)> = None;
     let samples: Vec<FitSample> = timed
@@ -444,7 +460,11 @@ pub fn activity_of(session: &HealthSession) -> FitActivity {
                 altitude: s.altitude,
                 heart_rate: s.heart_rate.filter(|v| *v > 0.0),
                 cadence: s.cadence,
-                distance: if given { s.distance } else { Some(walked) },
+                distance: if given {
+                    s.distance
+                } else {
+                    routed.then_some(walked)
+                },
                 speed: s.speed,
                 power: s.power,
             }
@@ -509,7 +529,7 @@ pub fn activity_of(session: &HealthSession) -> FitActivity {
 fn offer_original(
     engine: &PersistentEngine,
     row: &str,
-    source: &str,
+    source: SourceKind,
     text: Option<&str>,
 ) -> Result<(), IngestError> {
     let Some(text) = text else {
@@ -526,6 +546,45 @@ fn offer_original(
     .map_err(|e| IngestError::Storage(e.to_string()))
 }
 
+/// Give the ride a session made, stored before its route could be read, the
+/// track the session now holds. The text with the route replaces the original,
+/// which is set aside.
+fn add_route(
+    engine: &mut PersistentEngine,
+    key: &str,
+    source: SourceKind,
+    session: &HealthSession,
+    text: Option<&str>,
+) -> Result<bool, IngestError> {
+    let prepared =
+        ingest::prepare_activity(key.to_string(), &activity_of(session), None, "health")?;
+    let series = FileSeries {
+        streams: &prepared.streams,
+        clock: &prepared.clock,
+        origin: Origin::from(source),
+    };
+    let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
+    if !engine
+        .add_route_to_row(key, &prepared.coords, &prepared.body, &series)
+        .map_err(storage)?
+    {
+        return Ok(false);
+    }
+    if let Some(text) = text {
+        crate::persistence::originals::replace_original(
+            &engine.db,
+            key,
+            source,
+            "health",
+            text.as_bytes(),
+            chrono::Utc::now().timestamp(),
+        )
+        .map_err(storage)?;
+    }
+    ingest::finish_batch(engine, &[key.to_string()]);
+    Ok(true)
+}
+
 /// Store a session read from `source`, or link it to the ride the library
 /// already holds.
 ///
@@ -534,16 +593,14 @@ fn offer_original(
 ///
 /// # Errors
 ///
-/// A source that is not a source name, a session with no record id, or a row
+/// A source that is not a health store, a session with no record id, or a row
 /// the engine would not store.
 pub fn store_session(
     engine: &mut PersistentEngine,
-    source: &str,
+    source: SourceKind,
     session: &HealthSession,
 ) -> Result<Stored, IngestError> {
-    if !valid_source(source) {
-        return Err(refuse("the session's source is not a source name"));
-    }
+    let source = health_store(source)?;
     if session.record_id.trim().is_empty() {
         return Err(refuse("the session has no record id"));
     }
@@ -556,6 +613,16 @@ pub fn store_session(
         ride_door::held(&engine.db, source, &session.record_id).map_err(storage)?
     };
     if let Some(row) = held {
+        if row == key
+            && !session.route.is_empty()
+            && add_route(engine, &key, source, session, text.as_deref())?
+        {
+            return Ok(Stored::Row {
+                key,
+                tracked: true,
+                ambiguous: false,
+            });
+        }
         offer_original(engine, &row, source, text.as_deref())?;
         return Ok(Stored::AlreadyHeld);
     }
@@ -588,7 +655,7 @@ pub fn store_session(
             text.as_bytes(),
             prepared,
         )?,
-        None => ingest::settle(engine, &key, Kept::Nowhere, &[], prepared)?,
+        None => ingest::settle(engine, &key, Kept::Nowhere { source }, &[], prepared)?,
     };
     let ingest::Ingested::Stored { tracked } = stored else {
         return Ok(Stored::AlreadyHeld);
@@ -616,16 +683,14 @@ pub fn store_session(
 ///
 /// # Errors
 ///
-/// A source that is not a source name, a ride that sections reference, or a
+/// A source that is not a health store, a ride that sections reference, or a
 /// removal the library refused.
 pub fn remove_session(
     engine: &mut PersistentEngine,
-    source: &str,
+    source: SourceKind,
     record_id: &str,
 ) -> Result<Removed, IngestError> {
-    if !valid_source(source) {
-        return Err(refuse("the session's source is not a source name"));
-    }
+    let source = health_store(source)?;
     let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
     let holder: Option<String> = engine
         .db

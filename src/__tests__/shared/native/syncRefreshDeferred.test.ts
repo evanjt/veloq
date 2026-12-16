@@ -8,7 +8,7 @@
  * redrawing what the last sync wrote.
  */
 
-import { FfiSourceKind, FfiStartOutcome } from 'veloqrs';
+import { FfiPullTrigger, FfiSourceKind, FfiStartOutcome } from 'veloqrs';
 
 import type { getEngine } from '@/shared/native/engine';
 
@@ -26,35 +26,51 @@ jest.mock('@/shared/native/engine', () => ({
   isEngineReady: () => true,
   getEngine: mockGetEngine,
 }));
-const mockPullGarminNow = jest.fn();
-jest.mock('@/shared/native/garminPull', () => ({ pullGarminNow: () => mockPullGarminNow() }));
+const mockReadHealthConnect = jest.fn(async () => false);
+jest.mock('@/features/health/lib/healthConnectRead', () => ({
+  readHealthConnect: () => mockReadHealthConnect(),
+}));
+jest.mock('@/features/health/lib/healthConnectAvailable', () => ({
+  HEALTH_CONNECT_AVAILABLE: true,
+}));
 
 /**
  * The deferral is module state, and a module holds it for the life of the
  * process. Each case gets its own copy so one pull left pending does not
  * arrive in the next.
  */
-function requestSyncRefresh(): FfiStartOutcome {
+function requestSyncRefresh(): boolean {
   return (
     require('@/shared/native/syncRefresh') as typeof import('@/shared/native/syncRefresh')
   ).requestSyncRefresh();
 }
 
-/** An intervals.icu library, the source a refresh has always synced. */
-const INTERVALS_LIBRARY = [{ kind: FfiSourceKind.Intervals, enabled: true }];
+type Answer = FfiStartOutcome | { outcome: FfiStartOutcome; retryAtMs?: number };
 
-function engineThatRefuses(
-  answers: (FfiStartOutcome | { outcome: FfiStartOutcome; retryAtMs?: number })[],
-  sources: { kind: FfiSourceKind; enabled: boolean }[] = INTERVALS_LIBRARY
-) {
+/**
+ * An engine whose pull answers for intervals.icu with `answers` in turn, and
+ * starts it once they run out.
+ */
+function engineThatRefuses(answers: Answer[], owed: FfiSourceKind[] = []) {
   const listeners: Record<string, (() => void)[]> = {};
-  const syncNow = jest.fn(() => answers.shift() ?? FfiStartOutcome.Started);
+  const pullAll = jest.fn((_trigger: FfiPullTrigger) => {
+    const answer = answers.shift() ?? FfiStartOutcome.Started;
+    const start = typeof answer === 'object' ? answer : { outcome: answer };
+    const started = start.outcome === FfiStartOutcome.Started;
+    return {
+      started: started ? [FfiSourceKind.Intervals] : [],
+      owed,
+      refused: started ? [] : [{ kind: FfiSourceKind.Intervals, start }],
+    };
+  });
   // The real unsubscribe drops the listener, and a fake that only counts calls
   // leaves a retired one to fire again on the next settle.
   const unsubscribe = jest.fn();
   const engine = {
-    syncNow,
-    getLibrarySources: jest.fn(() => sources),
+    pullAll,
+    getLibrarySources: jest.fn(() => [{ kind: FfiSourceKind.HealthConnect, enabled: true }]),
+    beginSourceRead: jest.fn(),
+    stampSource: jest.fn(),
     subscribe: jest.fn((channel: string, listener: () => void) => {
       const forChannel = (listeners[channel] ??= []);
       forChannel.push(listener);
@@ -67,11 +83,10 @@ function engineThatRefuses(
   };
   mockGetEngine.mockReturnValue(engine as unknown as ReturnType<typeof getEngine>);
   return {
-    syncNow,
+    pullAll,
     subscribe: engine.subscribe,
     unsubscribe,
     settle: () => [...(listeners.syncSettled ?? [])].forEach((listener) => listener()),
-    listeners,
   };
 }
 
@@ -86,7 +101,7 @@ describe('a refresh held by a cooldown that has an end time', () => {
       { outcome: FfiStartOutcome.Held, retryAtMs: Date.now() + 60_000 },
     ]);
 
-    expect(requestSyncRefresh()).toBe(FfiStartOutcome.Held);
+    expect(requestSyncRefresh()).toBe(false);
 
     expect(engine.subscribe).not.toHaveBeenCalled();
   });
@@ -104,12 +119,12 @@ describe('a refresh refused because a sync holds the slot', () => {
   it('runs when the sync settles', () => {
     const engine = engineThatRefuses([FfiStartOutcome.Busy]);
 
-    expect(requestSyncRefresh()).toBe(FfiStartOutcome.Busy);
-    expect(engine.syncNow).toHaveBeenCalledTimes(1);
+    expect(requestSyncRefresh()).toBe(false);
+    expect(engine.pullAll).toHaveBeenCalledTimes(1);
 
     engine.settle();
 
-    expect(engine.syncNow).toHaveBeenCalledTimes(2);
+    expect(engine.pullAll).toHaveBeenCalledTimes(2);
   });
 
   vaultIt('waits for the slot rather than watching every sync event', () => {
@@ -144,7 +159,7 @@ describe('a refresh refused because a sync holds the slot', () => {
 
     engine.settle();
 
-    expect(engine.syncNow).toHaveBeenCalledTimes(4);
+    expect(engine.pullAll).toHaveBeenCalledTimes(4);
   });
 
   vaultIt('tries again on the next settle when the slot was taken first', () => {
@@ -152,11 +167,11 @@ describe('a refresh refused because a sync holds the slot', () => {
 
     requestSyncRefresh();
     engine.settle();
-    expect(engine.syncNow).toHaveBeenCalledTimes(2);
+    expect(engine.pullAll).toHaveBeenCalledTimes(2);
 
     engine.settle();
 
-    expect(engine.syncNow).toHaveBeenCalledTimes(3);
+    expect(engine.pullAll).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -172,7 +187,7 @@ describe('what a refresh asks the engine for', () => {
     requestSyncRefresh();
     engine.settle();
 
-    expect(engine.syncNow.mock.calls).toEqual([[true], [true]]);
+    expect(engine.pullAll.mock.calls).toEqual([[FfiPullTrigger.Refresh], [FfiPullTrigger.Refresh]]);
   });
 });
 
@@ -180,7 +195,7 @@ describe('a refresh that is accepted', () => {
   vaultIt('defers nothing', () => {
     const engine = engineThatRefuses([FfiStartOutcome.Started]);
 
-    expect(requestSyncRefresh()).toBe(FfiStartOutcome.Started);
+    expect(requestSyncRefresh()).toBe(false);
     expect(engine.subscribe).not.toHaveBeenCalled();
   });
 });
@@ -189,7 +204,7 @@ describe('no engine', () => {
   vaultIt('is not a refusal to defer, because there is nothing to defer to', () => {
     mockGetEngine.mockReturnValue(null);
 
-    expect(requestSyncRefresh()).toBe(FfiStartOutcome.NotReady);
+    expect(requestSyncRefresh()).toBe(false);
   });
 });
 
@@ -197,7 +212,7 @@ describe('a refusal no wait can lift', () => {
   it('is not held, because no settle will make a missing credential appear', () => {
     const engine = engineThatRefuses([FfiStartOutcome.NotConfigured]);
 
-    expect(requestSyncRefresh()).toBe(FfiStartOutcome.NotConfigured);
+    expect(requestSyncRefresh()).toBe(true);
     expect(engine.subscribe).not.toHaveBeenCalled();
   });
 });
@@ -225,7 +240,7 @@ describe('a held refresh whose account ends', () => {
     cancelSyncRefresh();
     engine.settle();
 
-    expect(engine.syncNow).toHaveBeenCalledTimes(1);
+    expect(engine.pullAll).toHaveBeenCalledTimes(1);
   });
 
   vaultIt('lets go of the listener rather than leaving it on the old engine', () => {
@@ -245,7 +260,7 @@ describe('a held refresh whose account ends', () => {
     requestSyncRefresh();
     engine.settle();
 
-    expect(engine.syncNow).toHaveBeenCalledTimes(3);
+    expect(engine.pullAll).toHaveBeenCalledTimes(3);
   });
 
   vaultIt('is a no-op when nothing is held', () => {
@@ -258,55 +273,33 @@ describe('a held refresh whose account ends', () => {
 });
 
 /**
- * Scenario: the athlete pulls to refresh in a library whose only source is a
- * Garmin account, or imported files, which hold no intervals.icu credential.
+ * Scenario: the library's sources are Garmin, imported files or a phone store,
+ * none of which holds an intervals.icu credential.
  *
- * Expected behaviour: the refresh pulls the sources the library holds. A
- * files library has nothing to pull and says nothing; a Garmin library starts
- * its Garmin pass rather than an intervals.icu sync that would refuse with
- * "Sign in to sync."
+ * Expected behaviour: the refresh asks the engine once, which chooses the
+ * sources, and asks for no sign-in unless a connected source refused for one.
  */
-describe('which pull a refresh starts, by the sources the library holds', () => {
-  it('starts nothing for a files library, and the answer carries no notice', () => {
-    const engine = engineThatRefuses([], []);
+describe('a refresh leaves the choice of sources to the engine', () => {
+  it('asks one pull of a Garmin library and no sign-in', () => {
+    const engine = engineThatRefuses([]);
 
-    expect(requestSyncRefresh()).toBe(FfiStartOutcome.NotOwed);
+    expect(requestSyncRefresh()).toBe(false);
 
-    expect(engine.syncNow).not.toHaveBeenCalled();
-    expect(mockPullGarminNow).not.toHaveBeenCalled();
+    expect(engine.pullAll.mock.calls).toEqual([[FfiPullTrigger.Refresh]]);
   });
 
-  it('starts the Garmin pass for a Garmin library and does not sync intervals.icu', () => {
-    const engine = engineThatRefuses([], [{ kind: FfiSourceKind.Garmin, enabled: true }]);
-    mockPullGarminNow.mockReturnValue(true);
+  it('reads an owed Health Connect once for a launch followed at once by a refresh', async () => {
+    const engine = engineThatRefuses([], [FfiSourceKind.HealthConnect]);
+    const { Platform } = require('react-native') as typeof import('react-native');
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'android' });
+    const { pullSources } =
+      require('@/shared/native/pullSources') as typeof import('@/shared/native/pullSources');
 
-    expect(requestSyncRefresh()).toBe(FfiStartOutcome.Started);
-
-    expect(mockPullGarminNow).toHaveBeenCalledTimes(1);
-    expect(engine.syncNow).not.toHaveBeenCalled();
-  });
-
-  it('keeps the intervals.icu sync for an intervals.icu library', () => {
-    const engine = engineThatRefuses([FfiStartOutcome.Started]);
-
-    expect(requestSyncRefresh()).toBe(FfiStartOutcome.Started);
-
-    expect(engine.syncNow).toHaveBeenCalledWith(true);
-    expect(mockPullGarminNow).not.toHaveBeenCalled();
-  });
-
-  it('leaves Garmin to the intervals.icu sync when a library holds both', () => {
-    const engine = engineThatRefuses(
-      [FfiStartOutcome.Started],
-      [
-        { kind: FfiSourceKind.Intervals, enabled: true },
-        { kind: FfiSourceKind.Garmin, enabled: true },
-      ]
-    );
-
+    pullSources(FfiPullTrigger.Launch);
     requestSyncRefresh();
+    await new Promise((resolve) => setImmediate(resolve));
 
-    expect(engine.syncNow).toHaveBeenCalledTimes(1);
-    expect(mockPullGarminNow).not.toHaveBeenCalled();
+    expect(engine.pullAll).toHaveBeenCalledTimes(2);
+    expect(mockReadHealthConnect).toHaveBeenCalledTimes(1);
   });
 });

@@ -100,7 +100,8 @@ describe('the explanation card', () => {
         {...fitnessExplanation(t, {
           fitnessDays: 42,
           fatigueDays: 7,
-          sourceId: null,
+          veloqScoredRides: 0,
+          servedRides: 0,
           links: null,
           colors,
         })}

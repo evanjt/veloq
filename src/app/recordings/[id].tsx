@@ -33,7 +33,7 @@ import {
 } from '@/features/recording';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { goBack } from '@/shared/app/navigation';
-import { useCanUpload } from '@/shared/app/source/useSource';
+import { useCanWriteBack } from '@/shared/app/source/writeBack';
 import { confirmAction, inform } from '@/shared/ui/dialog';
 import { informShareFailed } from '@/shared/ui/shareFailure';
 import { FullWindowModal } from '@/shared/ui/FullWindowModal';
@@ -98,7 +98,7 @@ function RecordingDetailScreenContent() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { uploadNow, remove, uploadingId } = useRecordingLibrary();
   // A source with nowhere to send a ride offers no upload for it.
-  const sourceUploads = useCanUpload();
+  const sourceUploads = useCanWriteBack();
   const mapHeight = useHeroMapHeight();
   const insets = useSafeAreaInsets();
   const [mapOpen, setMapOpen] = useState(false);

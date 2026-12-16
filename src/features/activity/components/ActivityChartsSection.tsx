@@ -42,7 +42,7 @@ import type {
   PowerZoneBand,
   ActivityFitnessImpact,
   ActivityRecord,
-  FfiActivityProvenance,
+  FfiSourceKind,
   ActivitySummary,
   FfiMaxHrSource,
   FfiLayoutBlock,
@@ -178,11 +178,11 @@ interface ActivityChartsSectionProps {
   hrZones?: HrZoneBand[] | undefined;
   /** The engine-resolved power zone bands in watts and time in each, from the detail screen read */
   powerZones?: PowerZoneBand[] | undefined;
-  provenance?: FfiActivityProvenance | null | undefined;
+  provenance?: FfiSourceKind | null | undefined;
   /** The hold on the ride, from the detail screen read: its laps are not shared */
   heldBack?: FfiActivityHeldBack | null | undefined;
-  /** The intervals.icu page the ride has, from the detail screen read; null for none */
-  intervalsId?: string | null | undefined;
+  /** Who worked the ride's figures out, from the detail screen read */
+  origins?: { figuresComputedHere: boolean; serverFigures: boolean } | null | undefined;
   /** The FTP Veloq estimated when that judged the ride's load, from the detail screen read */
   estimatedFtp?: number | undefined;
   /** The cards and lanes in the athlete's order, from the detail screen read; hidden ones included */
@@ -228,7 +228,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   powerZones,
   provenance,
   heldBack,
-  intervalsId,
+  origins,
   estimatedFtp,
   blocks = NO_BLOCKS,
   onLayoutChanged,
@@ -395,7 +395,9 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   );
   // Anything the Chart section draws, which a divider then separates from the Intervals section.
   const chartSlot = useOfferedSlot();
-  const chartAboveIntervals = !streamsDownloaded || availableCharts.length > 0 || lanesShown;
+  const noElevation = streams?.noElevation === true;
+  const chartAboveIntervals =
+    !streamsDownloaded || availableCharts.length > 0 || lanesShown || noElevation;
   const showZones = activityCardShown(layoutBlocks, 'zones');
   const zonesPreview = useMemo(() => {
     const power = measuresPower(sport) && hasPowerZones;
@@ -439,12 +441,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
         {...pageScroll}
         {...heroScroll}
       >
-        {!streamsDownloaded ||
-        availableCharts.length > 0 ||
-        hasIntervals ||
-        intervalsOwed ||
-        hasHrZones ||
-        hasPowerZones ? (
+        {chartAboveIntervals || hasIntervals || intervalsOwed || hasHrZones || hasPowerZones ? (
           <View style={styles.chartSection}>
             {/* The chart: its toggles, the axis switch and the lanes, under one label. */}
             {chartAboveIntervals ? (
@@ -513,6 +510,17 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                       ) : null}
                     </>
                   )}
+
+                  {noElevation ? (
+                    <Txt
+                      testID="activity-no-elevation"
+                      role="caption"
+                      tone="secondary"
+                      style={styles.chartBody}
+                    >
+                      {t('activityDetail.noElevation')}
+                    </Txt>
+                  ) : null}
 
                   {!streamsDownloaded ? (
                     <BodyNotDownloaded
@@ -664,8 +672,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                     newGround={newGround}
                     summary={summary}
                     heldBack={heldBack}
-                    provenance={provenance}
-                    intervalsId={intervalsId}
+                    origins={origins}
                     estimatedFtp={estimatedFtp}
                     shownLanes={statLanesShown}
                   />

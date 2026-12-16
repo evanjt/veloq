@@ -14,9 +14,11 @@ import { pullHealthConnect } from '@/features/health/lib/healthConnectPull';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 
-const mockRead = jest.fn(async () => undefined);
+const mockRead = jest.fn(
+  async (_options?: { askForRoutes: boolean }): Promise<boolean | undefined> => undefined
+);
 jest.mock('@/features/health/lib/healthConnectRead', () => ({
-  readHealthConnect: () => mockRead(),
+  readHealthConnect: (options?: { askForRoutes: boolean }) => mockRead(options),
 }));
 
 const mockAvailability = { offered: true };
@@ -73,6 +75,16 @@ describe('pullHealthConnect', () => {
     expect(mockRead).not.toHaveBeenCalled();
   });
 
+  it('skips the read and stamps the reason while the row waits for access on this phone', async () => {
+    holdSources({ ...row(FfiSourceKind.HealthConnect, true), needsAccess: true });
+    await pullHealthConnect();
+    expect(mockRead).not.toHaveBeenCalled();
+    expect(settings.stampSource).toHaveBeenCalledWith(
+      FfiSourceKind.HealthConnect,
+      FfiSyncErrorReason.PermissionWithdrawn
+    );
+  });
+
   it('does not read with no row, or when the engine cannot answer', async () => {
     holdSources(row(FfiSourceKind.Intervals, true));
     await pullHealthConnect();
@@ -96,6 +108,39 @@ describe('pullHealthConnect', () => {
     await Promise.all([first, second]);
     await pullHealthConnect();
     expect(mockRead).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets only a read the athlete started ask for routes', async () => {
+    holdSources(row(FfiSourceKind.HealthConnect, true));
+    await pullHealthConnect();
+    await pullHealthConnect({ askForRoutes: true });
+    expect(mockRead.mock.calls).toEqual([[{ askForRoutes: false }], [{ askForRoutes: true }]]);
+  });
+
+  it('runs an asking read after a read that could not ask', async () => {
+    holdSources(row(FfiSourceKind.HealthConnect, true));
+    let finish: () => void = () => undefined;
+    mockRead.mockImplementationOnce(
+      () => new Promise<undefined>((r) => (finish = () => r(undefined)))
+    );
+    const open = pullHealthConnect();
+    const pull = pullHealthConnect({ askForRoutes: true });
+    expect(mockRead).toHaveBeenCalledTimes(1);
+    finish();
+    await Promise.all([open, pull]);
+    expect(mockRead).toHaveBeenLastCalledWith({ askForRoutes: true });
+    expect(mockRead).toHaveBeenCalledTimes(2);
+  });
+
+  vaultIt('adds no asking read after a read that left no route withheld', async () => {
+    holdSources(row(FfiSourceKind.HealthConnect, true));
+    let finish: () => void = () => undefined;
+    mockRead.mockImplementationOnce(() => new Promise((r) => (finish = () => r(false))));
+    const open = pullHealthConnect();
+    const pull = pullHealthConnect({ askForRoutes: true });
+    finish();
+    await Promise.all([open, pull]);
+    expect(mockRead).toHaveBeenCalledTimes(1);
   });
 
   it('swallows a failed read so open and pull go on, and stamps it Internal', async () => {

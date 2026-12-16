@@ -138,7 +138,15 @@ fn a_first_run_stages_each_month_and_a_manifest_naming_the_rides() {
 fn every_staged_ride_reads_back_to_the_bytes_the_library_packs() {
     let engine = seeded();
     let fit = crate::fit::recorded_ride_fit();
-    keep_original(&engine.db, "b", "import", "fit", &fit, 10).unwrap();
+    keep_original(
+        &engine.db,
+        "b",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        10,
+    )
+    .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let sealing = cheap_sealing(b"1234");
     run(&engine, dir.path(), &sealing);
@@ -173,7 +181,7 @@ fn every_staged_ride_reads_back_to_the_bytes_the_library_packs() {
     )
     .unwrap();
     let kept = pack.rides.iter().find(|ride| ride.key == "b").unwrap();
-    assert_eq!(kept.source, "import");
+    assert_eq!(kept.source, "files");
     let original = kept
         .entries
         .iter()
@@ -747,8 +755,24 @@ fn a_run_that_gathers_a_damaged_original_marks_the_ride_lost() {
 
     let engine = seeded();
     let fit = crate::fit::recorded_ride_fit();
-    keep_original(&engine.db, "a", "import", "fit", &fit, 10).unwrap();
-    keep_original(&engine.db, "b", "import", "fit", &fit, 10).unwrap();
+    keep_original(
+        &engine.db,
+        "a",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        10,
+    )
+    .unwrap();
+    keep_original(
+        &engine.db,
+        "b",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        10,
+    )
+    .unwrap();
     let damaged = crate::persistence::originals::deflate(&[7u8; 64]).unwrap();
     engine
         .db
@@ -764,7 +788,15 @@ fn a_run_that_gathers_a_damaged_original_marks_the_ride_lost() {
     assert!(original_lost_since(&engine.db, "a").unwrap().is_some());
     assert_eq!(original_lost_since(&engine.db, "b").unwrap(), None);
 
-    keep_original(&engine.db, "a", "import", "fit", &fit, 20).unwrap();
+    keep_original(
+        &engine.db,
+        "a",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &fit,
+        20,
+    )
+    .unwrap();
     run(&engine, dir.path(), &sealing);
     assert_eq!(original_lost_since(&engine.db, "a").unwrap(), None);
 }

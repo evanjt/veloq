@@ -446,6 +446,15 @@ mod tests {
         let _tmp = init_global_engine("routes.db");
         let routes = RouteManager::new();
         crate::persistence::with_persistent_engine(|engine| {
+            engine
+                .db
+                .execute(
+                    "INSERT INTO activity_matches
+                         (route_id, activity_id, match_percentage, direction)
+                     VALUES ('g1', 'a1', 0.9, 'same')",
+                    [],
+                )
+                .expect("the match the exclusion marks");
             crate::test_trace::trace_statements!(engine.db, traced::record);
         })
         .expect("engine");
@@ -484,7 +493,7 @@ mod tests {
 
         // An exclusion is a flag on a match, so an activity the route never
         // matched cannot be excluded from it.
-        routes.exclude_activity("g1".into(), "a1".into()).unwrap();
+        assert!(routes.exclude_activity("g1".into(), "a1".into()).is_err());
         assert!(
             with_reader(|conn| {
                 crate::persistence::routes::pooled::excluded_route_activity_ids(conn, "g1")

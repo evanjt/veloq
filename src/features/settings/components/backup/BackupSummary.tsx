@@ -53,6 +53,13 @@ export function BackupSummaryView({
     sharedFolder,
   });
 
+  const ridesLeftOut = backupStatus?.ridesNotOnIntervals ?? 0;
+  const autoBackupScope = destinations.scopes.activity
+    ? t('backup.autoBackupScopeRides')
+    : ridesLeftOut > 0
+      ? t('backup.autoBackupScopeMetadataLeaves', { count: ridesLeftOut })
+      : t('backup.autoBackupScope');
+
   // Until the key's status is read, the lead is Back up now: a run that finds
   // the key unsaved opens the key step itself.
   const lead = backupLeadAction({
@@ -149,7 +156,7 @@ export function BackupSummaryView({
           <SwitchRow
             icon="cloud-sync-outline"
             title={t('backup.autoBackup')}
-            description={t('backup.autoBackupScope')}
+            description={autoBackupScope}
             descriptionTestID="backup-holds"
             value={run.autoEnabled}
             onValueChange={run.handleToggleAutoBackup}

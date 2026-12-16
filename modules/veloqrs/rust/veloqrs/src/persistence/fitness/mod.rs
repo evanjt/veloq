@@ -174,20 +174,7 @@ pub(crate) fn write_metrics_rows(
                 hr_zones[5],
                 hr_zones[6],
             ])?;
-            // The replace above leaves the mark empty; the stored body
-            // is the record of who scored the ride.
-            let mark = ride_metrics::mark_of_body(
-                crate::persistence::activity::pooled::activity_body(conn, &m.activity_id)
-                    .ok()
-                    .flatten()
-                    .as_deref(),
-            );
-            if mark.is_some() {
-                conn.execute(
-                    "UPDATE activity_metrics SET metrics_source = ? WHERE activity_id = ?",
-                    params![mark, &m.activity_id],
-                )?;
-            }
+            ride_metrics::settle_written_figures(conn, &m.activity_id)?;
 
             // The climb rows are kept per sport family, so a retype that
             // moves the resolved sport measures the activity again.

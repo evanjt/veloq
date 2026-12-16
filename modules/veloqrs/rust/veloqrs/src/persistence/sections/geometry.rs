@@ -174,25 +174,25 @@ pub(crate) fn line(
     }
 }
 
-/// One section's line, read and resolved from its own row. The single-row form
-/// of [`line`], for the callers that hold no statement of their own.
-pub(crate) fn stored_line(conn: &Connection, section_id: &str) -> Result<Vec<GpsPoint>, String> {
-    struct Row {
-        blob: Option<Vec<u8>>,
-        json: Option<String>,
-        activity_id: Option<String>,
-        start: Option<u32>,
-        end: Option<u32>,
-        reversed: bool,
-    }
-    let row = conn
-        .query_row(
+/// One section's stored line and the reference it was cut from, undecoded.
+struct StoredRow {
+    blob: Option<Vec<u8>>,
+    json: Option<String>,
+    activity_id: Option<String>,
+    start: Option<u32>,
+    end: Option<u32>,
+    reversed: bool,
+}
+
+impl StoredRow {
+    fn read(conn: &Connection, section_id: &str) -> Result<Self, String> {
+        conn.query_row(
             "SELECT polyline_blob, polyline_json, representative_activity_id,
                     rep_start_index, rep_end_index, rep_reversed
              FROM sections WHERE id = ?",
             params![section_id],
             |row| {
-                Ok(Row {
+                Ok(Self {
                     blob: row.get(0)?,
                     json: row.get(1)?,
                     activity_id: row.get(2)?,
@@ -202,13 +202,70 @@ pub(crate) fn stored_line(conn: &Connection, section_id: &str) -> Result<Vec<Gps
                 })
             },
         )
-        .map_err(|_| format!("Section not found: {section_id}"))?;
-    line(
-        conn,
-        row.blob.as_deref(),
-        row.json.as_deref(),
-        reference(row.activity_id.as_deref(), row.start, row.end, row.reversed),
-    )
+        .map_err(|_| format!("Section not found: {section_id}"))
+    }
+
+    fn reference(&self) -> Option<(&str, u32, u32, bool)> {
+        reference(
+            self.activity_id.as_deref(),
+            self.start,
+            self.end,
+            self.reversed,
+        )
+    }
+
+    fn line(&self, conn: &Connection) -> Result<Vec<GpsPoint>, String> {
+        line(
+            conn,
+            self.blob.as_deref(),
+            self.json.as_deref(),
+            self.reference(),
+        )
+    }
+}
+
+/// One section's line, read and resolved from its own row. The single-row form
+/// of [`line`], for the callers that hold no statement of their own.
+pub(crate) fn stored_line(conn: &Connection, section_id: &str) -> Result<Vec<GpsPoint>, String> {
+    StoredRow::read(conn, section_id)?.line(conn)
+}
+
+/// [`stored_line`] with no elevation on it unless the track it was cut from
+/// recorded one. A line with no reference names no track that could vouch for
+/// its elevation, and one whose track still owes the series its device
+/// recorded carries a terrain model's. `None` when the line cannot be read.
+pub(crate) fn recorded_line(conn: &Connection, section_id: &str) -> Option<Vec<GpsPoint>> {
+    use crate::persistence::activities::{elevation_is_owed, without_elevation};
+
+    let read = || -> Result<Vec<GpsPoint>, String> {
+        // Asked before the line is read, so a settle landing between the two
+        // hides an elevation rather than showing the one it replaced.
+        let cut_from: Option<String> = conn
+            .query_row(
+                "SELECT representative_activity_id FROM sections WHERE id = ?",
+                params![section_id],
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        let recorded = match cut_from.as_deref() {
+            Some(id) => !elevation_is_owed(conn, id).map_err(|e| e.to_string())?,
+            None => false,
+        };
+        let row = StoredRow::read(conn, section_id)?;
+        let vouched = recorded
+            && row
+                .reference()
+                .is_some_and(|(id, ..)| cut_from.as_deref() == Some(id));
+        let line = row.line(conn)?;
+        Ok(if vouched {
+            line
+        } else {
+            without_elevation(line)
+        })
+    };
+    read()
+        .inspect_err(|e| log::warn!("veloqrs: [geometry] recorded line of {section_id}: {e}"))
+        .ok()
 }
 
 #[cfg(test)]

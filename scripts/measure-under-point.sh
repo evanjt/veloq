@@ -17,7 +17,8 @@ if [ -z "${VELOQ_DEVICE_LOCK_HELD:-}" ]; then
   exec "$(dirname "$0")/with-device-lock.sh" "$0" "$@"
 fi
 
-PKG=com.veloq.app.dev
+. "$(dirname "$0")/lib/maestro-app-id.sh"
+PKG=${PKG:-$(veloq_maestro_app_id "$(dirname "$0")")}
 LABEL=${1:?label}
 shift || true
 ZOOMS=${*:-14 12}

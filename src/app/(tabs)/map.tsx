@@ -87,7 +87,7 @@ import {
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { StagedPage } from '@/shared/ui/StagedPage';
 import { formatMonthYear } from '@/shared/format/format';
-import { openHistoryRange } from '@/shared/app/historyRange';
+import { openHistoryRange, useHistoryRangeOffered } from '@/shared/app/historyRange';
 import { Txt } from '@/shared/ui/Txt';
 
 // Stable date references: a new Date() in the component body would change the
@@ -103,6 +103,7 @@ const MAX_SEARCH_RESULTS = 5;
 const MAP_STAGE = 1;
 
 function MapScreenContent() {
+  const historyRangeOffered = useHistoryRangeOffered();
   useTabFirstFrame('/map');
   // Performance timing
   const perfEndRef = useRef<(() => void) | null>(null);
@@ -452,7 +453,7 @@ function MapScreenContent() {
           reason={emptyReason}
           allTime={period === DEFAULT_MAP_PERIOD}
           onShowAllTime={() => setPeriod(DEFAULT_MAP_PERIOD)}
-          onExpandRange={() => openHistoryRange()}
+          onExpandRange={historyRangeOffered ? openHistoryRange : undefined}
           onClearFilters={clearFilters}
         />
       ) : null}
@@ -628,11 +629,13 @@ function MapScreenContent() {
                 </Txt>
               ) : null}
             </PressTarget>
-            <TextLink
-              label={t('mapScreen.expandRange', 'Expand range')}
-              size="caption"
-              onPress={() => openHistoryRange()}
-            />
+            {historyRangeOffered ? (
+              <TextLink
+                label={t('mapScreen.expandRange', 'Expand range')}
+                size="caption"
+                onPress={() => openHistoryRange()}
+              />
+            ) : null}
           </View>
         </View>
       </Animated.View>

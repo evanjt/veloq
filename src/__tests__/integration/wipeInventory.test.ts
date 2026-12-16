@@ -206,9 +206,9 @@ const mockEngine = {
 
 const mockAsyncStorage = new Map<string, string>();
 
-const FILES_ONLY = { intervals: false, garmin: false };
-const INTERVALS = { intervals: true, garmin: false };
-const GARMIN_ONLY = { intervals: false, garmin: true };
+const FILES_ONLY = { intervals: false, garmin: false, healthConnect: false, appleHealth: false };
+const INTERVALS = { intervals: true, garmin: false, healthConnect: false, appleHealth: false };
+const GARMIN_ONLY = { intervals: false, garmin: true, healthConnect: false, appleHealth: false };
 
 afterAll(settleVariants);
 
@@ -223,7 +223,7 @@ describe('wipeInventory', () => {
   });
 
   /**
-   * Scenario: the athlete reads the Sign out and delete data confirm before
+   * Scenario: the athlete reads the Delete library confirm before
    * accepting it. The wipe deletes their local backups, the backup set-up, the
    * names they gave sections and routes, their trims and pins and their paired
    * sensors, none of which intervals.icu holds.

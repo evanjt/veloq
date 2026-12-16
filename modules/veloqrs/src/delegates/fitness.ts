@@ -130,6 +130,8 @@ export function getFitnessScreenData(
     };
     return {
       hasNewBestEfforts: false,
+      veloqScoredRides: 0,
+      servedRides: 0,
       blocks: [],
       ftpTrend: EMPTY_FTP_TREND,
       ftpTrendCoverage: RangeCoverage.NotFetched,
@@ -325,16 +327,17 @@ export function upsertWellness(host: DelegateHost, rows: WellnessRowInput[]): vo
 }
 
 /**
- * Store the days a health platform measured. A field fills a day only where
+ * Store the days the health platform `source` measured. A field fills a day only where
  * the day holds none, so what intervals.icu served stays.
  */
 export function upsertHealthPlatformWellness(
   host: DelegateHost,
+  source: FfiSourceKind,
   days: FfiHealthPlatformDay[]
 ): void {
   if (days.length === 0) return;
   host.write('upsertHealthPlatformWellness', () =>
-    host.engine.fitness().upsertHealthPlatformWellness(days)
+    host.engine.fitness().upsertHealthPlatformWellness(source, days)
   );
 }
 

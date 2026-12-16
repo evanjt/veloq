@@ -2,6 +2,7 @@ import { settings } from 'veloqrs';
 import { Platform } from 'react-native';
 
 import { bookmarkFolderUri } from '@/shared/native/backupFolder';
+import { writeSettingNow } from '@/shared/storage/settingsStorage';
 
 /**
  * The folder the last import read, as JSON: an Android tree URI or an iOS bookmark in base64, the
@@ -56,7 +57,7 @@ export function keptImportFolder(): KeptImportFolder | null {
  */
 export function keepImportFolder(uri: string, name: string): void {
   const reference = Platform.OS === 'ios' ? bookmarkFolderUri(uri) : uri;
-  settings.setSetting(
+  writeSettingNow(
     SETTING_KEPT_FOLDER,
     JSON.stringify({ reference, uri, name, importedAt: Math.floor(Date.now() / 1000) })
   );
@@ -65,7 +66,7 @@ export function keepImportFolder(uri: string, name: string): void {
 /** Replace the reference of the kept folder, which the system refreshed. */
 export function refreshKeptReference(reference: string): void {
   const held = keptImportFolder();
-  if (held) settings.setSetting(SETTING_KEPT_FOLDER, JSON.stringify({ ...held, reference }));
+  if (held) writeSettingNow(SETTING_KEPT_FOLDER, JSON.stringify({ ...held, reference }));
 }
 
 /** Let go of the kept folder. */

@@ -69,6 +69,13 @@ export const FfiSourceAdd = {
   Replaced: sourceAdd('Replaced'),
 };
 
+/** `FfiHealthSessionOutcome_Tags` as generated. */
+export enum FfiHealthSessionOutcome_Tags {
+  Stored = 'Stored',
+  AlreadyHeld = 'AlreadyHeld',
+  Linked = 'Linked',
+}
+
 /** `FfiSourceKind` as generated. */
 export enum FfiSourceKind {
   Intervals = 1,
@@ -93,6 +100,43 @@ export const FfiSourceRun = {
   Paused: { new: (inner: { resumesAtMs: number }) => ({ tag: 'Paused', inner }) },
 };
 
+/** `FfiProviderState_Tags` as generated. */
+export enum FfiProviderState_Tags {
+  Connected = 'Connected',
+  KeyNeeded = 'KeyNeeded',
+  AccessNeeded = 'AccessNeeded',
+  Paused = 'Paused',
+  Reading = 'Reading',
+}
+
+/** `FfiProviderState` as generated: the variants a test builds, each with its tag. */
+export const FfiProviderState = {
+  Connected: { new: () => ({ tag: 'Connected' }) },
+  KeyNeeded: { new: () => ({ tag: 'KeyNeeded' }) },
+  AccessNeeded: { new: () => ({ tag: 'AccessNeeded' }) },
+  Paused: { new: (inner: { resumesAtMs: number }) => ({ tag: 'Paused', inner }) },
+  Reading: { new: () => ({ tag: 'Reading' }) },
+};
+
+/** `FfiProviderAction` as generated. */
+export enum FfiProviderAction {
+  PullNow = 1,
+  Reconnect = 2,
+  UseOauth = 3,
+  UseApiKey = 4,
+  Remove = 5,
+}
+
+/** `FfiGradeAdjustedWithheld` as generated. */
+export enum FfiGradeAdjustedWithheld {
+  Sport,
+  TooFewAttempts,
+  OneDirection,
+  NoElevation,
+  LowCoverage,
+  TooSteep,
+}
+
 /** `FfiProfileField` as generated. */
 export enum FfiProfileField {
   Name = 1,
@@ -100,11 +144,47 @@ export enum FfiProfileField {
   BirthDate = 3,
 }
 
+/** `FfiSourceState` as generated. */
+export enum FfiSourceState {
+  Connected = 1,
+  SignInNeeded = 2,
+  Removed = 3,
+}
+
 /** `FfiSourceScheme` as generated. */
 export enum FfiSourceScheme {
   Oauth = 1,
   ApiKey = 2,
   PersonalKey = 3,
+}
+
+/** `FfiDataKind` as generated. */
+export enum FfiDataKind {
+  Activities = 0,
+  Census = 1,
+  DetailBodies = 2,
+  Intervals = 3,
+  Streams = 4,
+  Originals = 5,
+  Wellness = 6,
+  Fitness = 7,
+  Profile = 8,
+  SportSettings = 9,
+  Calendar = 10,
+  Curves = 11,
+  Search = 12,
+  RideScoring = 13,
+  HrCurve = 14,
+  WriteBack = 15,
+  RemotePush = 16,
+  LocalNotify = 17,
+}
+
+/** `FfiAvailability` as generated. */
+export enum FfiAvailability {
+  Supplied = 0,
+  Computed = 1,
+  Absent = 2,
 }
 
 /** `FfiSkylineBasis` as generated, held to the source by the same test. */
@@ -368,19 +448,33 @@ export enum FfiCadenceUnit {
 export enum FfiFocusPhase {
   Set = 0,
   Rest = 1,
-  Finished = 2,
+  Empty = 2,
+  Finished = 3,
+}
+
+/** `FfiBarKind` as generated, the bar an athlete loads plates on. */
+export enum FfiBarKind {
+  DumbbellHandle = 0,
+  Barbell = 1,
+  EzBar = 2,
+}
+
+/** `FfiFixedKind` as generated, a fixed-weight piece. */
+export enum FfiFixedKind {
+  Dumbbell = 0,
+  Kettlebell = 1,
+}
+
+/** `FfiFocusLoadingKind` as generated, what the set in hand's weight is made of. */
+export enum FfiFocusLoadingKind {
+  Plates = 0,
+  Fixed = 1,
+  Unreachable = 2,
 }
 
 export enum FfiWeightUnit {
   Kilogram = 0,
   Pound = 1,
-}
-
-/** `FfiActivityProvenance` as generated, where an activity's data was filled from. */
-export enum FfiActivityProvenance {
-  Intervals = 0,
-  GarminOnPhone = 1,
-  FileOnPhone = 2,
 }
 
 /** `FfiSectionSort` as generated, held to the source by the same test. */
@@ -427,6 +521,15 @@ export enum FfiStartOutcome {
   NotOwed = 6,
   Failed = 7,
   Offline = 8,
+}
+
+/** `FfiPullTrigger` as generated. */
+export enum FfiPullTrigger {
+  Launch = 1,
+  Foreground = 2,
+  Refresh = 3,
+  Wipe = 4,
+  Connected = 5,
 }
 
 /** `FfiRetiredPairLink` as generated, held to the source by the same test. */
@@ -707,10 +810,14 @@ export const streamBackfill = {
 };
 
 export const settings = {
+  getEquipmentSetup: jest.fn(() => ({ bars: [], plates: [], fixed: [] })),
+  replaceEquipmentSetup: jest.fn(),
   setNameTranslations: jest.fn(),
   setAthleteProfile: jest.fn(),
   getAthleteProfile: jest.fn(),
   profileFields: jest.fn(() => []),
+  healthBackupNoticeOwed: jest.fn(() => []),
+  acceptHealthBackupNotice: jest.fn(),
   setProfileField: jest.fn(),
   setSportSettings: jest.fn(),
   hrZoneFor: jest.fn(),
@@ -737,8 +844,10 @@ export const settings = {
   getThresholdsScreenData: jest.fn(() => undefined),
   setThresholdOverride: jest.fn(),
   setZones: jest.fn(),
+  getAccountScreenData: jest.fn(() => undefined),
   getLibrarySources: jest.fn(() => undefined),
   getLibraryState: jest.fn(() => undefined),
+  beginSourceRead: jest.fn(),
   getWellnessSource: jest.fn(() => undefined),
   wellnessConnectors: jest.fn(() => ({ order: [] })),
   setWellnessConnectors: jest.fn(async () => undefined),
@@ -808,6 +917,7 @@ export const recordings = {
   wakeUploadSchedule: jest.fn(),
   uploadRecording: jest.fn(),
   finishStrengthRecording: jest.fn(),
+  recordingDestination: jest.fn(() => null),
   writeRecordingFit: jest.fn(),
   recordingWindow: jest.fn(() => undefined),
   recordingWindowSummary: jest.fn(() => ({ elevationGain: 0 })),
@@ -845,6 +955,8 @@ export const sync = {
   setSyncCredentials: jest.fn(),
   clearSyncCredentials: jest.fn(),
   syncNow: jest.fn(),
+  /** The closed engine pulls nothing. */
+  pullAll: jest.fn(() => null),
   syncActivitiesWindow: jest.fn(),
   rangeCoverage: jest.fn(),
   libraryCoverage: jest.fn(),
@@ -967,7 +1079,7 @@ export const remote = {
   disconnectAll: jest.fn(),
   setInFront: jest.fn(),
   setDeviceName: jest.fn(),
-  connectedCount: jest.fn(() => 0),
+  connectedClients: jest.fn(() => []),
   transferUnderWay: jest.fn(() => false),
   directListen: jest.fn(async () => undefined),
   directAddress: jest.fn(() => undefined),
@@ -1146,9 +1258,16 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiSwapState,
     FfiSourceAdd,
     FfiSourceKind,
+    FfiHealthSessionOutcome_Tags,
     FfiProfileField,
     FfiSourceScheme,
+    FfiSourceState,
+    FfiDataKind,
+    FfiAvailability,
     FfiSourceRun,
+    FfiProviderState,
+    FfiProviderState_Tags,
+    FfiProviderAction,
     FfiSkylineBasis,
     FfiStubVerdict,
     FfiSwapOutcome,
@@ -1157,6 +1276,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiSyncStep,
     FfiBackupScope,
     FfiTrackStep,
+    FfiGradeAdjustedWithheld,
     RecordScope,
     FfiGroupSort,
     FfiSportFamily,
@@ -1182,8 +1302,10 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiPoolUnit,
     FfiCadenceUnit,
     FfiWeightUnit,
+    FfiBarKind,
+    FfiFixedKind,
     FfiFocusPhase,
-    FfiActivityProvenance,
+    FfiFocusLoadingKind,
     FfiBestEffortKind,
     FfiStartOutcome,
     FfiInitOutcome,
@@ -1197,6 +1319,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiImportOrigin,
     FfiImportRunState,
     FfiImportHalt_Tags,
+    FfiPullTrigger,
     FfiRetiredPairLink,
     DisconnectReason,
     LinkWakePlatform,

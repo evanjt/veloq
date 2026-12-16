@@ -4,10 +4,13 @@
 //! source is signed in with: a reader asks here, so removing a source from the
 //! library takes that account out of every answer at once.
 
+use std::collections::HashSet;
+
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::sources::FfiSourceKind;
 use crate::persistence::origin::GARMIN_LIBRARY_PREFIX;
+use crate::persistence::record_backup::RecordRow;
 use crate::persistence::settings::{setting_from, settings_keys};
 
 /// The setting a build before the source table stamped the library's account
@@ -81,25 +84,69 @@ pub(crate) fn backup_account(conn: &Connection) -> Option<String> {
     .filter(|account| !account.is_empty())
 }
 
-/// Every intervals.icu account this library has held: the intervals.icu
-/// source's account, connected or not, and each account a ride's intervals.icu
-/// holder is recorded under.
-pub(crate) fn held_intervals_accounts(
-    conn: &Connection,
-) -> rusqlite::Result<std::collections::BTreeSet<String>> {
-    let mut held = std::collections::BTreeSet::new();
-    held.extend(backup_account(conn));
+/// The accounts one side of a restore has held, as (kind, account) pairs over
+/// intervals.icu and Garmin.
+pub(crate) type Accounts = HashSet<(FfiSourceKind, String)>;
+
+/// Every account this library has held: each source's account, connected or
+/// not, and each account a ride's holder is recorded under.
+pub(crate) fn held_accounts(conn: &Connection) -> rusqlite::Result<Accounts> {
+    let mut held = Accounts::new();
+    held.extend(backup_account(conn).map(|account| (FfiSourceKind::Intervals, account)));
     let mut statement = conn.prepare(
-        "SELECT DISTINCT account_ref FROM ride_sources
-         WHERE kind = ?1 AND TRIM(account_ref) <> ''",
+        "SELECT kind, account_ref FROM ride_sources WHERE kind IN (?1, ?2)
+         UNION
+         SELECT kind, account_ref FROM library_sources WHERE kind = ?2",
     )?;
-    let accounts = statement.query_map(params![FfiSourceKind::Intervals.as_str()], |row| {
-        row.get::<_, String>(0)
-    })?;
-    for account in accounts {
-        held.insert(account?.trim().to_owned());
+    let rows = statement.query_map(
+        params![
+            FfiSourceKind::Intervals.as_str(),
+            FfiSourceKind::Garmin.as_str()
+        ],
+        |row| Ok((row.get(0)?, row.get::<_, Option<String>>(1)?)),
+    )?;
+    for row in rows {
+        let (kind, account): (FfiSourceKind, _) = row?;
+        add_account(&mut held, kind, account.as_deref());
     }
     Ok(held)
+}
+
+/// The accounts a record names: the intervals.icu account it was written under
+/// and the account of each source row it carries. A record written before the
+/// source rows existed names the first alone.
+pub(crate) fn record_accounts(athlete_id: Option<&str>, rows: &[RecordRow]) -> Accounts {
+    let mut named = Accounts::new();
+    add_account(&mut named, FfiSourceKind::Intervals, athlete_id);
+    for row in rows.iter().filter(|row| row.table == "library_sources") {
+        let text = |column: &str| row.values.get(column).and_then(|value| value.as_str());
+        if let Some(kind) = text("kind").and_then(FfiSourceKind::parse_any) {
+            add_account(&mut named, kind, text("account_ref"));
+        }
+    }
+    named
+}
+
+/// Keep `account` when its kind is one that identifies an athlete and it is
+/// not blank.
+pub(crate) fn add_account(accounts: &mut Accounts, kind: FfiSourceKind, account: Option<&str>) {
+    let account = account.map(str::trim).filter(|account| !account.is_empty());
+    if let Some(account) = account
+        && matches!(kind, FfiSourceKind::Intervals | FfiSourceKind::Garmin)
+    {
+        accounts.insert((kind, account.to_owned()));
+    }
+}
+
+/// Whether two sets of accounts can be one athlete's. A shared account says
+/// they are. With none shared they are another athlete's only where both name
+/// an account of one kind, so a side naming none, or only the other kind,
+/// conflicts with nothing.
+pub(crate) fn same_athlete(one: &Accounts, other: &Accounts) -> bool {
+    !one.is_disjoint(other)
+        || !one
+            .iter()
+            .any(|(kind, _)| other.iter().any(|(theirs, _)| theirs == kind))
 }
 
 /// The identity the census and the held-window keys carry: the connected

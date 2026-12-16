@@ -172,6 +172,11 @@ impl FfiSyncErrorReason {
         Self::PermissionWithdrawn,
     ];
 
+    /// Whether the credential is what failed: refused, or not there.
+    pub(crate) const fn is_credential(self) -> bool {
+        matches!(self, Self::Unauthorized | Self::NotConfigured)
+    }
+
     /// The word a source's row stores.
     pub const fn as_word(self) -> &'static str {
         match self {

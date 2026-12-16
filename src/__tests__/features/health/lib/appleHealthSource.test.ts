@@ -10,6 +10,7 @@ import {
   FfiSourceAdd,
   FfiSourceKind,
   FfiSourceRun,
+  FfiSourceState,
   FfiSyncErrorReason,
   settings,
   type FfiLibrarySourceEntry,
@@ -129,7 +130,9 @@ beforeEach(() => {
       rows.push({
         kind,
         enabled: true,
+        state: FfiSourceState.Connected,
         addedAt: 1_765_000_000,
+        needsAccess: false,
         run: FfiSourceRun.Idle.new(),
       });
     return FfiSourceAdd.Added.new();
@@ -176,6 +179,18 @@ describe('Apple Health as a library source', () => {
     expect(await readAppleHealthIfEnabled()).toBe(false);
     expect(platform.readPage).not.toHaveBeenCalled();
     expect(wellnessPlatform.readWellness).not.toHaveBeenCalled();
+  });
+
+  it('skips the read and stamps the reason while the row waits for access on this phone', async () => {
+    authoriseAppleHealth();
+    rows[0]!.needsAccess = true;
+    expect(await readAppleHealthIfEnabled()).toBe(false);
+    expect(platform.readPage).not.toHaveBeenCalled();
+    expect(wellnessPlatform.readWellness).not.toHaveBeenCalled();
+    expect(settings.stampSource).toHaveBeenCalledWith(
+      FfiSourceKind.AppleHealth,
+      FfiSyncErrorReason.PermissionWithdrawn
+    );
   });
 
   it('clears the anchor when the row is removed', async () => {
@@ -335,7 +350,7 @@ describe('a build with the native module', () => {
       more: false,
     });
     expect(await readNative()).toBe(true);
-    expect(mockStoreSession).toHaveBeenCalledWith('apple-health', '{"recordId":"w1"}');
+    expect(mockStoreSession).toHaveBeenCalledWith(FfiSourceKind.AppleHealth, '{"recordId":"w1"}');
     expect(mockStore.save).toHaveBeenCalledWith('n');
   });
 });

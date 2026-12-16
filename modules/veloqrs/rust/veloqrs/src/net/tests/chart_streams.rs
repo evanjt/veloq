@@ -56,7 +56,9 @@ fn every_series_crosses_in_one_index_space() {
     same(&floats(&streams.cadence), &[80.0, 82.0, 83.0]);
     same(&floats(&streams.velocity_smooth), &[5.0, 6.0, 6.5]);
     same(&floats(&streams.distance), &[0.0, 11.5, 18.0]);
-    same(&floats(&streams.grade_smooth), &[0.5, 0.7, 0.8]);
+    // The recorded climb over the whole 18 m, not upstream's grade.
+    let grade = (403.0 - 400.5) / 18.0 * 100.0;
+    same(&floats(&streams.grade_smooth), &[grade; 3]);
     same(&floats(&streams.temp), &[15.0, 16.0, 16.0]);
     same(&floats(&streams.wbal), &[20000.0, 19800.0, 19700.0]);
     same(
@@ -70,7 +72,7 @@ fn every_series_crosses_in_one_index_space() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn stopped_pace_is_zero_and_missing_pace_is_nan() {
-    let body = r#"[{"type":"ga_velocity","data":[0,null,2.5]}]"#;
+    let body = r#"[{"type":"altitude","data":[1,1,1]},{"type":"ga_velocity","data":[0,null,2.5]}]"#;
     let streams = chart_streams_from_body(body, "Ride").unwrap();
     same(&floats(&streams.gap), &[0.0, f64::NAN, 1000.0 / 2.5 / 60.0]);
 }
@@ -102,26 +104,107 @@ fn a_trackless_body_keeps_its_own_index() {
     same(&floats(&streams.heartrate), &[90.0, f64::NAN, 100.0]);
 }
 
-/// Expected behaviour: the corrected altitude wins whichever order the server
-/// listed the two in, and the device altitude stands in when it is unusable.
+/// Expected behaviour: the chart draws what the device recorded whichever order
+/// the server listed the two altitudes in, and nothing from the corrected one.
 #[test]
-fn corrected_altitude_wins_and_device_altitude_stands_in() {
-    let corrected = r#"[
-        {"type":"altitude","data":[1,2]},
-        {"type":"fixed_altitude","data":[10,20]}
-    ]"#;
-    same(
-        &floats(&chart_streams_from_body(corrected, "Ride").unwrap().altitude),
-        &[10.0, 20.0],
+fn the_chart_draws_the_recorded_altitude_and_never_the_corrected_one() {
+    let altitude = |body: &str| floats(&chart_streams_from_body(body, "Ride").unwrap().altitude);
+    for both in [
+        r#"[{"type":"altitude","data":[1,2]},{"type":"fixed_altitude","data":[10,20]}]"#,
+        r#"[{"type":"fixed_altitude","data":[10,20]},{"type":"altitude","data":[1,2]}]"#,
+    ] {
+        same(&altitude(both), &[1.0, 2.0]);
+    }
+    assert!(altitude(r#"[{"type":"fixed_altitude","data":[10,20]}]"#).is_empty());
+}
+
+/// Scenario: the recorded altitude climbs an even 5 %, upstream sends 9 % grade
+/// and a grade-adjusted speed worked out from a corrected series that differs.
+///
+/// Expected behaviour: the grade is the recorded one's, and no grade-adjusted
+/// pace is offered.
+#[test]
+fn grade_is_the_recorded_climb_and_a_corrected_course_has_no_adjusted_pace() {
+    let body = climb_body("100,105,110,115,120", Some("100,109,118,127,136"));
+    let streams = chart_streams_from_body(&body, "Run").unwrap();
+    let grade = floats(&streams.grade_smooth);
+    assert_eq!(grade.len(), 5);
+    for value in grade {
+        assert!((value - 5.0).abs() < 1e-9, "grade {value}");
+    }
+    assert!(streams.gap.is_empty());
+    assert!(!streams.no_elevation);
+}
+
+/// Expected behaviour: grade-adjusted pace is offered where the corrected series
+/// repeats the recorded one, to the metre the store keeps, or none was sent.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn adjusted_pace_stays_where_the_corrected_series_says_nothing_new() {
+    for corrected in [
+        None,
+        Some("100,105,110,115,120"),
+        Some("100,105.4,110,115,120"),
+    ] {
+        let body = climb_body("100,105,110,115,120", corrected);
+        let streams = chart_streams_from_body(&body, "Run").unwrap();
+        assert_eq!(floats(&streams.gap).len(), 5, "{corrected:?}");
+    }
+}
+
+/// Expected behaviour: an outdoor activity that recorded no elevation offers no
+/// elevation, grade or adjusted pace and says so. One with no positions, or in a
+/// simulated world, says nothing.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn no_recorded_elevation_offers_nothing_and_says_so_only_outdoors() {
+    let body = climb_body("null,null,null,null,null", Some("100,109,118,127,136"));
+    let streams = chart_streams_from_body(&body, "Run").unwrap();
+    assert!(streams.altitude.is_empty());
+    assert!(streams.grade_smooth.is_empty());
+    assert!(streams.gap.is_empty());
+    assert!(streams.no_elevation);
+    assert!(
+        !chart_streams_from_body(&body, "VirtualRun")
+            .unwrap()
+            .no_elevation
     );
-    let unusable = r#"[
-        {"type":"fixed_altitude","data":[null,null]},
-        {"type":"altitude","data":[1,2]}
+    let indoor = r#"[{"type":"time","data":[0,1]},{"type":"ga_velocity","data":[3,3]}]"#;
+    let streams = chart_streams_from_body(indoor, "Run").unwrap();
+    assert!(!streams.no_elevation);
+    assert!(streams.gap.is_empty());
+}
+
+/// Expected behaviour: with no distance series the positions carry the distance,
+/// and a sample with no altitude has no grade.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn grade_reads_distance_off_the_track_and_leaves_gaps() {
+    let body = r#"[
+        {"type":"latlng","data":[0,0.0009,0.0018],"data2":[0,0,0]},
+        {"type":"altitude","data":[100,null,110]}
     ]"#;
-    same(
-        &floats(&chart_streams_from_body(unusable, "Ride").unwrap().altitude),
-        &[1.0, 2.0],
-    );
+    let grade = floats(&chart_streams_from_body(body, "Ride").unwrap().grade_smooth);
+    assert_eq!(grade.len(), 3);
+    assert!((grade[0] - 5.0).abs() < 0.1, "{}", grade[0]);
+    assert!(grade[1].is_nan());
+}
+
+/// Five samples 100 m apart, with upstream's grade and adjusted speed.
+fn climb_body(recorded: &str, corrected: Option<&str>) -> String {
+    let corrected = corrected.map_or(String::new(), |data| {
+        format!(r#"{{"type":"fixed_altitude","data":[{data}]}},"#)
+    });
+    format!(
+        r#"[
+        {{"type":"latlng","data":[46.5,46.501,46.502,46.503,46.504],"data2":[7,7,7,7,7]}},
+        {{"type":"distance","data":[0,100,200,300,400]}},
+        {{"type":"altitude","data":[{recorded}]}},
+        {corrected}
+        {{"type":"grade_smooth","data":[9,9,9,9,9]}},
+        {{"type":"ga_velocity","data":[4,4,4,4,4]}}
+    ]"#
+    )
 }
 
 /// Expected behaviour: a body that is not a stream array reads as nothing

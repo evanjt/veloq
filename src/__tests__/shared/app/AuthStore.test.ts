@@ -16,9 +16,13 @@ import { useNotificationPreferences } from '@/features/settings/stores/Notificat
 import { unregisterPushToken } from '@/features/settings/lib/notifications/pushTokenRegistration';
 import { holdRecordingOnSignOut } from '@/features/recording/lib/holdRecordingOnSignOut';
 import {
+  FfiAvailability,
+  FfiDataKind,
+  type FfiLibraryState,
   FfiSourceAdd,
   FfiSourceKind,
   FfiSourceRun,
+  FfiSourceState,
   FfiSourceScheme,
   settings,
   type FfiLibrarySourceEntry,
@@ -215,7 +219,9 @@ function source(kind: FfiSourceKind, scheme?: FfiSourceScheme): FfiLibrarySource
   const entry: FfiLibrarySourceEntry = {
     kind,
     enabled: true,
+    state: FfiSourceState.Connected,
     addedAt: 1_765_000_000,
+    needsAccess: false,
     run: FfiSourceRun.Idle.new(),
   };
   return scheme === undefined ? entry : { ...entry, scheme };
@@ -1148,6 +1154,18 @@ describe('authStore', () => {
         });
       });
 
+      it('keeps the notification switch on for an API key beside a source that announces rides', async () => {
+        jest.mocked(settings.getLibraryState).mockReturnValue({
+          capabilities: [{ kind: FfiDataKind.LocalNotify, availability: FfiAvailability.Supplied }],
+        } as unknown as FfiLibraryState);
+        useNotificationPreferences.setState({ enabled: true, privacyAccepted: true });
+
+        await useAuthStore.getState().setCredentials('key', 'i12345');
+
+        expect(useNotificationPreferences.getState().enabled).toBe(true);
+        jest.mocked(settings.getLibraryState).mockReturnValue(undefined);
+      });
+
       describe('setGarminCredentials()', () => {
         it('keeps a carried-over notification switch on, since a Garmin pull posts locally', async () => {
           useNotificationPreferences.setState({ enabled: true, privacyAccepted: true });
@@ -1173,7 +1191,7 @@ describe('authStore', () => {
           authMethod: 'apiKey',
         });
 
-        await useAuthStore.getState().removeSource('intervals');
+        await useAuthStore.getState().removeSource(FfiSourceKind.Intervals);
 
         expect(useAuthStore.getState()).toMatchObject({
           isAuthenticated: true,
@@ -1188,8 +1206,8 @@ describe('authStore', () => {
           'intervals_api_key',
           'intervals_api_key_athlete_id',
         ]);
-        expect(mockSync.clearSyncCredentials).toHaveBeenCalled();
-        expect(mockSync.setSyncCredentials).not.toHaveBeenCalled();
+        // The intervals.icu credential is gone: the engine holds none.
+        expect(mockSync.setSyncCredentials.mock.calls).toEqual([['none', '', '']]);
         await expect(readFilesSession()).resolves.toBe(true);
       });
 
@@ -1218,7 +1236,7 @@ describe('authStore', () => {
           order.push('keychain');
         });
 
-        await useAuthStore.getState().removeSource('intervals');
+        await useAuthStore.getState().removeSource(FfiSourceKind.Intervals);
 
         expect(order[0]).toBe('engine');
         expect(order).toContain('keychain');
@@ -1242,7 +1260,7 @@ describe('authStore', () => {
           authMethod: 'files',
         });
 
-        await useAuthStore.getState().removeSource('files');
+        await useAuthStore.getState().removeSource(FfiSourceKind.Files);
 
         expect(useAuthStore.getState()).toMatchObject({
           isAuthenticated: true,
@@ -1366,7 +1384,7 @@ describe('authStore', () => {
             sessionExpired: null,
           });
           expect(deletedKeys()).toEqual(['intervals_access_token']);
-          expect(mockSync.clearSyncCredentials).toHaveBeenCalled();
+          expect(mockSync.setSyncCredentials).toHaveBeenLastCalledWith('none', '', '');
         });
 
         it('takes the expiry path when intervals.icu is the only source', async () => {
@@ -1419,7 +1437,9 @@ describe('authStore', () => {
           authMethod: 'apiKey',
         });
 
-        await expect(useAuthStore.getState().removeSource('intervals')).rejects.toThrow();
+        await expect(
+          useAuthStore.getState().removeSource(FfiSourceKind.Intervals)
+        ).rejects.toThrow();
 
         expect(deletedKeys()).toEqual([]);
         expect(settings.removeLibrarySource).not.toHaveBeenCalled();
@@ -1559,11 +1579,11 @@ describe('authStore', () => {
         });
       });
 
-      it('hands the engine no credential, clearing one it held', () => {
+      it('tells the engine the session has no account, so a backup can be imported', () => {
         useAuthStore.getState().enterFilesMode();
 
-        expect(mockSync.clearSyncCredentials).toHaveBeenCalledTimes(1);
-        expect(mockSync.setSyncCredentials).not.toHaveBeenCalled();
+        expect(mockSync.setSyncCredentials.mock.calls).toEqual([['none', '', '']]);
+        expect(mockSync.clearSyncCredentials).not.toHaveBeenCalled();
       });
 
       it('survives a relaunch', async () => {
@@ -1822,7 +1842,9 @@ describe('garminOnlySession', () => {
       const entry = (kind: FfiSourceKind, scheme?: FfiSourceScheme) => ({
         kind,
         enabled: true,
+        state: FfiSourceState.Connected,
         addedAt: 1_765_000_000,
+        needsAccess: false,
         run: FfiSourceRun.Idle.new(),
         ...(scheme === undefined ? {} : { scheme }),
       });

@@ -416,6 +416,9 @@ export function proofsMatch(given: string, expected: string): boolean {
   return differ === 0;
 }
 
+/** The rights the page asks of the phone, which the athlete may narrow. */
+const ASKED_RIGHTS = ['read', 'edit', 'import', 'delete'] as const;
+
 /**
  * The text the QR code carries. `dtls` is the key of the certificate the phone
  * presents while the page pairs at its listener, given only when it does.
@@ -440,8 +443,10 @@ export function invitation({
   stun?: string;
 }): string {
   return JSON.stringify({
-    v: 1,
+    v: 2,
     room,
+    kind: 'browser',
+    scope: ASKED_RIGHTS,
     secret: base64url(secret),
     fp,
     exp: now + INVITATION_TTL_SECS,

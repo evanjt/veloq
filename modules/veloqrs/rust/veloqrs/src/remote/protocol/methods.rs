@@ -913,6 +913,28 @@ const READS: &[Method] = &[
         run: Run::Read(export_activity_fit),
     },
     Method {
+        name: "export.strengthJson",
+        doc: "One activity's strength session as a JSON file, in the openweight workout log's shape; the outcome tells an activity with no sets.",
+        params: "FfiLinkActivityAsk",
+        result: "FfiLinkStrengthFile",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Strength]).item(Domain::Activities, "id"),
+        ),
+        scope: Scope::Read,
+        run: Run::Read(export_strength_json),
+    },
+    Method {
+        name: "export.strengthCsv",
+        doc: "One activity's strength session as a CSV file, one row a set; the outcome tells an activity with no sets.",
+        params: "FfiLinkActivityAsk",
+        result: "FfiLinkStrengthFile",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Strength]).item(Domain::Activities, "id"),
+        ),
+        scope: Scope::Read,
+        run: Run::Read(export_strength_csv),
+    },
+    Method {
         name: "export.routeGpx",
         doc: "One route's representative track as the GPX file the phone shares, with its elevation, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a track.",
         params: "FfiLinkCourseAsk",

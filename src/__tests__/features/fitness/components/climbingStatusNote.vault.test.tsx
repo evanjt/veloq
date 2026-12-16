@@ -1,6 +1,6 @@
 /**
- * Scenario: the climb read ranks only corrected tracks, so a library whose rows are still owed or
- * whose rides carry device altitude has empty windows.
+ * Scenario: climbing windows are empty while rows are still owed, and an activity with no
+ * elevation never fills one.
  *
  * Expected behaviour: the note names the excluded count and the still-computing state, and draws
  * nothing when both counts are zero.

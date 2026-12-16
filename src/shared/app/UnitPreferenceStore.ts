@@ -81,7 +81,7 @@ export const useUnitPreference = create<UnitPreferenceState>((set) => ({
   },
 
   setUnitPreference: async (pref: UnitPreference) => {
-    await setSetting(UNIT_PREFERENCE_KEY, pref);
+    if ((await setSetting(UNIT_PREFERENCE_KEY, pref)) === false) return;
     set({ unitPreference: pref });
     readResolved();
   },
@@ -97,7 +97,7 @@ export const useUnitPreference = create<UnitPreferenceState>((set) => ({
 }));
 
 /** The device's system of measurement, which only the platform knows, for the engine to fall back on. */
-function publishDeviceUnitSystem(): Promise<void> {
+function publishDeviceUnitSystem(): Promise<unknown> {
   return setSetting(DEVICE_UNIT_SYSTEM_KEY, detectFromLocale() ? 'metric' : 'imperial');
 }
 

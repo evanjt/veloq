@@ -2,12 +2,15 @@ import type { RoutePath } from '@/shared/app/navigation';
 import type { ParseKeys } from 'i18next';
 import type { FfiExperimentalExamples } from 'veloqrs';
 
-export type ExperimentalFeatureKey = 'sectionCorrelations' | 'garminUpdate' | 'climbingBests';
+export type ExperimentalFeatureKey =
+  'sectionCorrelations' | 'garminUpdate' | 'climbingBests' | 'gradeAdjusted';
 
 interface ExperimentalFeature {
   key: ExperimentalFeatureKey;
   titleKey: ParseKeys;
   blurbKey: ParseKeys;
+  /** The feature's name carries a Beta badge wherever it is drawn. */
+  beta?: boolean;
   /** Where the link on the experimental page goes, when it is the same for every library. */
   route?: RoutePath;
   /** The engine's example for features that show on a section in the athlete's own library. */
@@ -43,5 +46,12 @@ export const EXPERIMENTAL_FEATURES: readonly ExperimentalFeature[] = [
     titleKey: 'experimental.climbingBests.title',
     blurbKey: 'experimental.climbingBests.blurb',
     route: '/best-efforts',
+  },
+  {
+    key: 'gradeAdjusted',
+    titleKey: 'experimental.gradeAdjusted.title',
+    blurbKey: 'experimental.gradeAdjusted.blurb',
+    beta: true,
+    example: 'gradeAdjustedSectionId',
   },
 ];

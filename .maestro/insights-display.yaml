@@ -46,10 +46,18 @@ tags:
 
 - takeScreenshot: "screenshots/insights-detail-sheet"
 
-# Swipe inside the sheet: the first swipe lifts it to full height, the rest
-# scroll its body. A scroll from the screen's centre would start above a sheet
-# at half height. The folded method is found by its toggle, the pressable
-# header, since the wrapping view carries no accessibility node of its own.
+# Lift the sheet by its handle, a gesture target with no content under it. A
+# swipe that starts in the body can land where the chart or the half-height
+# sheet's inner scroll takes it, and leave the sheet where it opened. The body
+# then scrolls from the header band, and the folded method is found by its
+# toggle, the pressable header, since the wrapping view carries no
+# accessibility node of its own.
+- swipe:
+    from:
+      id: "sheet-handle"
+    direction: UP
+    duration: 400
+- waitForAnimationToEnd
 - repeat:
     while:
       notVisible:
@@ -57,8 +65,9 @@ tags:
     times: 8
     commands:
       - swipe:
-          start: "50%,85%"
-          end: "50%,45%"
+          start: "50%,70%"
+          end: "50%,25%"
+          duration: 400
       - waitForAnimationToEnd
 - assertVisible:
     id: "methodology-toggle"

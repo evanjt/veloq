@@ -10,9 +10,10 @@
 use crate::fit::synthetic::{Activity, Sample, SessionTotals, Thresholds, outdoor_ride};
 use crate::net::garmin::ingest::{Kept, ingest_into, prepare_file, settle};
 use crate::net::garmin::wire::ListedActivity;
-use crate::persistence::PersistentEngine;
 use crate::persistence::fitness::sport_settings::{ThresholdField, set_threshold_override};
 use crate::persistence::origin::garmin_source_key;
+use crate::persistence::ride_parts::Part;
+use crate::persistence::{Origin, PersistentEngine};
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -85,8 +86,11 @@ fn row(
     engine
         .db
         .query_row(
-            "SELECT training_load, ftp, metrics_source, power_z4, hr_z4
-             FROM activity_metrics WHERE activity_id = ?",
+            "SELECT training_load, ftp,
+                    (SELECT origin FROM ride_parts p
+                     WHERE p.activity_id = m.activity_id AND p.part = 'figures'),
+                    power_z4, hr_z4
+             FROM activity_metrics m WHERE activity_id = ?",
             [key],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
@@ -121,7 +125,7 @@ fn an_hour_at_ftp_stored_without_an_account_gets_a_hundred_load_marked_as_veloqs
         near(body["icu_training_load"].as_f64(), 100.0);
         near(body["icu_intensity"].as_f64(), 100.0);
         near(body["icu_weighted_avg_watts"].as_f64(), 250.0);
-        assert_eq!(body["metrics_source"], "veloq");
+        assert!(body.get("metrics_source").is_none());
 
         let record = crate::persistence::activities::activity_record(
             &key,
@@ -132,7 +136,24 @@ fn an_hour_at_ftp_stored_without_an_account_gets_a_hundred_load_marked_as_veloqs
         near(record.intensity, 100.0);
         near(record.efficiency_factor, 250.0 / 150.0);
         near(record.decoupling, 0.0);
-        assert_eq!(record.metrics_source.as_deref(), Some("veloq"));
+        let page = engine
+            .feed_cards(&crate::FfiActivityBodiesQuery {
+                filters: Default::default(),
+                oldest_ts: None,
+                newest_ts: None,
+                needle: String::new(),
+                sport_families: Vec::new(),
+                offset: 0,
+                limit: None,
+                min_distance: None,
+                max_distance: None,
+                min_moving_time: None,
+                max_moving_time: None,
+                sort: None,
+            })
+            .unwrap();
+        assert!(page.cards[0].computed_here);
+        assert_eq!(page.cards[0].figures_origin, None);
     }
 }
 
@@ -211,22 +232,9 @@ fn a_ride_with_an_intervals_body_keeps_its_numbers_and_gets_the_intervals_mark()
     // intervals.icu then serves its own figures for the row.
     let mut served = body(&engine, &key);
     served["icu_training_load"] = json!(77.0);
-    served.as_object_mut().unwrap().remove("metrics_source");
+    let date = engine.activity_metrics[&key].date;
     engine
-        .db
-        .execute(
-            "UPDATE activity_bodies SET raw = ? WHERE activity_id = ?",
-            rusqlite::params![served.to_string(), key],
-        )
-        .unwrap();
-    crate::persistence::body_check::stamp(&engine.db, &key).unwrap();
-    engine
-        .db
-        .execute(
-            "UPDATE activity_metrics SET metrics_source = NULL, training_load = 77.0
-             WHERE activity_id = ?",
-            [&key],
-        )
+        .upsert_activity_bodies_with_metrics(&[(key.clone(), date, served.to_string())])
         .unwrap();
 
     engine.settle_ride_metrics(&key).unwrap();
@@ -235,6 +243,62 @@ fn a_ride_with_an_intervals_body_keeps_its_numbers_and_gets_the_intervals_mark()
     assert_eq!(load, Some(77.0));
     assert_eq!(source.as_deref(), Some("intervals"));
     assert_eq!(body(&engine, &key)["icu_training_load"], 77.0);
+}
+
+/// Scenario: an imported file is scored on the phone, and intervals.icu later
+/// serves a load for the ride.
+///
+/// Expected behaviour: the figures and zones are known as Veloq's until the
+/// served load is settled on the row, and as intervals.icu's from then on.
+#[test]
+fn an_imported_rides_figures_name_who_scored_them() {
+    let (_dir, mut engine) = engine();
+    let mut ride = hour(true, Some(250), Some(150));
+    ride.thresholds = Some(thresholds());
+    let file = ride.to_fit();
+    let key = crate::persistence::origin::file_source_key(&file);
+    settle(
+        &mut engine,
+        &key,
+        Kept::Table {
+            source: crate::persistence::SourceKind::Files,
+        },
+        &file,
+        prepare_file(&key, &file),
+    )
+    .expect("imported");
+    let origins = |engine: &PersistentEngine| -> Vec<(String, String)> {
+        engine
+            .db
+            .prepare(
+                "SELECT part, origin FROM ride_parts
+                 WHERE activity_id = ?1 AND part IN ('figures', 'series', 'zones') ORDER BY part",
+            )
+            .unwrap()
+            .query_map([&key], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let named = |figures: &str| {
+        vec![
+            ("figures".to_string(), figures.to_string()),
+            ("series".to_string(), "files".to_string()),
+            ("zones".to_string(), figures.to_string()),
+        ]
+    };
+
+    engine.settle_ride_metrics(&key).unwrap();
+    assert_eq!(origins(&engine), named("veloq"));
+
+    let mut served = body(&engine, &key);
+    served["icu_training_load"] = json!(77.0);
+    let date = engine.activity_metrics[&key].date;
+    engine
+        .upsert_activity_bodies(&[(key.clone(), date, served.to_string())])
+        .unwrap();
+    engine.settle_ride_metrics(&key).unwrap();
+    assert_eq!(origins(&engine), named("intervals"));
 }
 
 #[test]
@@ -254,7 +318,7 @@ fn a_metrics_write_keeps_the_mark_the_stored_body_carries() {
     let marked: i64 = engine
         .db
         .query_row(
-            "SELECT count(*) FROM activity_metrics WHERE metrics_source = 'veloq'",
+            "SELECT count(*) FROM ride_parts WHERE part = 'figures' AND origin = 'veloq'",
             [],
             |r| r.get(0),
         )
@@ -263,26 +327,17 @@ fn a_metrics_write_keeps_the_mark_the_stored_body_carries() {
 }
 
 #[test]
-fn a_metrics_write_marks_a_body_that_serves_a_load_as_intervals_and_a_bare_one_as_none() {
+fn a_served_body_with_a_load_reads_as_intervals_and_a_bare_one_as_nobodys() {
     let (_dir, mut engine) = engine();
     let mut ride = hour(true, Some(250), Some(150));
     ride.thresholds = Some(thresholds());
     let key = store(&mut engine, &ride);
     let mut served = body(&engine, &key);
-    served.as_object_mut().unwrap().remove("metrics_source");
     let date = engine.activity_metrics[&key].date;
     let write = |engine: &mut PersistentEngine, served: &serde_json::Value| {
         engine
-            .db
-            .execute(
-                "UPDATE activity_bodies SET raw = ? WHERE activity_id = ?",
-                rusqlite::params![served.to_string(), key],
-            )
+            .upsert_activity_bodies_with_metrics(&[(key.clone(), date, served.to_string())])
             .unwrap();
-        crate::persistence::body_check::stamp(&engine.db, &key).unwrap();
-        let page =
-            crate::net::intervals::metrics_from_body(&served.to_string(), date, &key).unwrap();
-        engine.set_activity_metrics(vec![page]).unwrap();
         row(engine, &key).2
     };
     assert_eq!(write(&mut engine, &served).as_deref(), Some("intervals"));
@@ -525,7 +580,9 @@ fn the_backfill_scores_an_unuploaded_recording_as_it_scores_an_import() {
         settle(
             &mut engine,
             key,
-            Kept::Nowhere,
+            Kept::Nowhere {
+                source: crate::persistence::SourceKind::Phone,
+            },
             &fit,
             prepare_file(key, &fit),
         )
@@ -937,10 +994,13 @@ fn an_unserved_ride_is_scored_in_a_library_that_also_holds_intervals_rides() {
         .execute(
             "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
                                            elapsed_time, elevation_gain, sport_type,
-                                           training_load, metrics_source)
-             VALUES ('i1', 'Served', 1700000000, 0, 0, 0, 0, 'Ride', 77.0, 'intervals')",
+                                           training_load)
+             VALUES ('i1', 'Served', 1700000000, 0, 0, 0, 0, 'Ride', 77.0)",
             [],
         )
+        .unwrap();
+
+    crate::persistence::ride_parts::stamp(&engine.db, "i1", Part::Figures, Origin::INTERVALS, 0)
         .unwrap();
 
     let scored = store(&mut engine, &hour(true, Some(250), Some(150)));
@@ -973,7 +1033,10 @@ fn an_unserved_ride_is_scored_in_a_library_that_also_holds_intervals_rides() {
     let served: (Option<f64>, Option<String>) = engine
         .db
         .query_row(
-            "SELECT training_load, metrics_source FROM activity_metrics WHERE activity_id = 'i1'",
+            "SELECT training_load,
+                    (SELECT origin FROM ride_parts p
+                     WHERE p.activity_id = m.activity_id AND p.part = 'figures')
+             FROM activity_metrics m WHERE activity_id = 'i1'",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -1086,4 +1149,110 @@ fn a_scored_ride_stores_the_zone_edges_its_times_were_binned_against() {
     for key in ["icu_hr_zones", "icu_power_zones"] {
         assert!(super::BODY_KEYS.contains(&key), "{key}");
     }
+}
+
+/// Scenario: intervals.icu's body for a ride arrives carrying a key that once
+/// named who scored it.
+///
+/// Expected behaviour: the figures are intervals.icu's.
+#[test]
+fn a_served_body_with_a_stray_mark_key_reads_as_intervals() {
+    let (_dir, mut engine) = engine();
+    let mut ride = hour(true, Some(250), Some(150));
+    ride.thresholds = Some(thresholds());
+    let key = store(&mut engine, &ride);
+    let mut served = body(&engine, &key);
+    served["icu_training_load"] = json!(77.0);
+    served["metrics_source"] = json!("veloq");
+    let date = engine.activity_metrics[&key].date;
+
+    engine
+        .upsert_activity_bodies_with_metrics(&[(key.clone(), date, served.to_string())])
+        .unwrap();
+
+    assert_eq!(figures_origin(&engine, &key), Some(Origin::INTERVALS));
+}
+
+/// Scenario: a library holding a ride the phone scored before who scored it
+/// moved to the parts table.
+///
+/// Expected behaviour: after the open the ride is still owed no scoring, its
+/// load counts as Veloq's share, and neither the row nor the body carries the
+/// old mark.
+#[test]
+fn an_upgrade_keeps_a_ride_the_phone_scored_as_veloqs() {
+    use rusqlite_migration::{M, Migrations};
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("routes.db");
+    let scripts = PersistentEngine::migration_scripts();
+    let parts_table = include_str!("../../../migrations/m20261216_054331_ride_parts.sql");
+    let upto = scripts.iter().position(|s| *s == parts_table).unwrap();
+    {
+        let mut conn = rusqlite::Connection::open(&path).unwrap();
+        Migrations::new(scripts[..upto].iter().copied().map(M::up).collect())
+            .to_latest(&mut conn)
+            .unwrap();
+        conn.execute_batch(
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng,
+                                     start_date, name, distance_meters, duration_secs)
+             VALUES ('src-file-a', 'Ride', 0, 0, 0, 0, 1700000000, 'a', 0, 0);
+             INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                                           elapsed_time, elevation_gain, sport_type,
+                                           training_load, metrics_source)
+             VALUES ('src-file-a', 'a', 1700000000, 0, 0, 0, 0, 'Ride', 60.0, 'veloq');
+             INSERT INTO activity_bodies (activity_id, date, raw)
+             VALUES ('src-file-a', 1700000000,
+                     '{\"icu_training_load\":60.0,\"metrics_source\":\"veloq\"}');
+             INSERT INTO activity_streams (activity_id, kind, data, sample_count, updated_at)
+             VALUES ('src-file-a', 'heartrate', x'00', 1, 0);",
+        )
+        .unwrap();
+    }
+
+    let mut engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+    // A day intervals.icu served, so the ride counts as a share of its figures.
+    engine
+        .upsert_wellness(&[crate::persistence::wellness::WellnessRow {
+            date: "2023-11-14".to_owned(),
+            ctl: Some(50.0),
+            atl: Some(40.0),
+            ramp_rate: Some(0.0),
+            hrv: None,
+            resting_hr: None,
+            weight: None,
+            sleep_secs: None,
+            sleep_score: None,
+            soreness: None,
+            fatigue: None,
+            stress: None,
+            mood: None,
+            motivation: None,
+            raw: None,
+        }])
+        .unwrap();
+
+    assert_eq!(figures_origin(&engine, "src-file-a"), Some(Origin::Veloq));
+    assert_eq!(
+        crate::persistence::fitness::ride_metrics::owed_count(&engine.db).unwrap(),
+        0
+    );
+    assert_eq!(
+        crate::persistence::fitness::fitness_series::rides_in_share(&engine.db).unwrap(),
+        1
+    );
+    assert!(body(&engine, "src-file-a").get("metrics_source").is_none());
+    let columns: i64 = engine
+        .db
+        .query_row(
+            "SELECT count(*) FROM pragma_table_info('activity_metrics')
+             WHERE name = 'metrics_source'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(columns, 0);
+}
+
+fn figures_origin(engine: &PersistentEngine, key: &str) -> Option<Origin> {
+    crate::persistence::ride_parts::origin_of(&engine.db, key, Part::Figures).unwrap()
 }

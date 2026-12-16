@@ -26,7 +26,7 @@ interface DebugState {
 }
 
 async function persistExperimental(features: ExperimentalChoices) {
-  await setSetting(EXPERIMENTAL_KEY, JSON.stringify({ features }));
+  return setSetting(EXPERIMENTAL_KEY, JSON.stringify({ features }));
 }
 
 /**
@@ -105,13 +105,13 @@ export const useDebugStore = create<DebugState>((set, get) => ({
   },
 
   setEnabled: async (enabled: boolean) => {
-    await setSetting(DEBUG_MODE_KEY, JSON.stringify({ enabled }));
+    if ((await setSetting(DEBUG_MODE_KEY, JSON.stringify({ enabled }))) === false) return;
     set({ enabled, unlocked: enabled });
   },
 
   setExperimentalFeature: async (key, on) => {
     const features = { ...get().experimentalFeatures, [key]: on };
-    await persistExperimental(features);
+    if ((await persistExperimental(features)) === false) return;
     set({ experimentalFeatures: features });
   },
 }));

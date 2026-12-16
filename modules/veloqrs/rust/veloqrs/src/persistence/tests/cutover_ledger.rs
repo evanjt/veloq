@@ -82,6 +82,14 @@ fn archived_state(engine: &PersistentEngine, section_id: &str) -> (serde_json::V
     (serde_json::from_str(&details).expect("details"), version)
 }
 
+fn section_ids(engine: &PersistentEngine) -> Vec<String> {
+    engine
+        .db
+        .prepare("SELECT id FROM sections ORDER BY id")
+        .and_then(|mut stmt| stmt.query_map([], |row| row.get(0))?.collect())
+        .expect("the sections")
+}
+
 /// `(source, blob, milestone, triple)` of one stored version.
 type VersionRow = (
     String,
@@ -319,8 +327,9 @@ fn an_archived_state_survives_later_states_and_rolls_back() {
 
 /// Scenario: the record backup of a library that cut over is restored onto a
 /// new library whose own detect named the same ground differently.
-/// Expected behaviour: the archived state lands on the local section by
-/// ground, draws its line from the ride, and can be pinned and rolled back to.
+/// Expected behaviour: the local section on that ground takes the id the record
+/// names, and the archived state lands on it, draws its line from the ride, and
+/// can be pinned and rolled back to.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_archived_state_travels_in_the_record_and_lands_by_ground() {
@@ -338,13 +347,14 @@ fn an_archived_state_travels_in_the_record_and_lands_by_ground() {
     insert_auto_section(&new, "s_local", &ride(7.0)[0..12], ("a1", 0, 12));
     new.restore_record_json(&json).expect("restore");
 
-    let (details, version) = archived_state(&new, "s_local");
+    assert_eq!(section_ids(&new), ["s_auto"]);
+    let (details, version) = archived_state(&new, "s_auto");
     assert_eq!(details["name"], "Name of s_auto");
-    assert_eq!(drawn(&new, "s_local", version), ride(7.0)[0..12].to_vec());
-    assert!(new.pin_section_geometry("s_local", version).expect("pin"));
-    new.revert_section_to_version("s_local", version)
+    assert_eq!(drawn(&new, "s_auto", version), ride(7.0)[0..12].to_vec());
+    assert!(new.pin_section_geometry("s_auto", version).expect("pin"));
+    new.revert_section_to_version("s_auto", version)
         .expect("roll back");
-    assert_eq!(new.pinned_section_version("s_local"), Some(version));
+    assert_eq!(new.pinned_section_version("s_auto"), Some(version));
 }
 
 /// Scenario: the athlete rolls a section back to a state whose ride is not
@@ -820,8 +830,9 @@ fn a_census_removal_keeps_a_ride_whose_versions_could_not_be_stored() {
 
 /// Scenario: a record backup of a library with a retired section, restored
 /// onto a fresh install, and the ground arrives afterwards.
-/// Expected behaviour: the restored state is held until the ride syncs, then
-/// draws its line and rolls back.
+/// Expected behaviour: the restored state is held until the ride syncs and a
+/// detect settles, then draws its line under its own id, beside the section this
+/// library cut there, and rolls back.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_retired_state_restored_before_its_ground_arrives_becomes_restorable() {
@@ -848,12 +859,14 @@ fn a_retired_state_restored_before_its_ground_arrives_becomes_restorable() {
     new.add_activity("a1".into(), ride(7.0), "Ride".into())
         .expect("the ride syncs");
     insert_auto_section(&new, "s_local", &ride(7.0)[0..12], ("a1", 0, 12));
-    new.restore_record_json(&json).expect("restore again");
+    new.settle_record_restore().expect("settle");
 
-    let (_, version) = archived_state(&new, "s_local");
-    assert_eq!(drawn(&new, "s_local", version), ride(7.0)[0..12].to_vec());
-    new.revert_section_to_version("s_local", version)
+    assert_eq!(section_ids(&new), ["s_local"]);
+    let (_, version) = archived_state(&new, "s_auto");
+    assert_eq!(drawn(&new, "s_auto", version), ride(7.0)[0..12].to_vec());
+    new.revert_section_to_version("s_auto", version)
         .expect("roll back");
+    assert_eq!(section_ids(&new), ["s_auto", "s_local"]);
 }
 
 fn superseded_by(engine: &PersistentEngine, section_id: &str) -> Option<String> {

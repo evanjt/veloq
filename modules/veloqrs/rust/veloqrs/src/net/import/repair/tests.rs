@@ -37,7 +37,9 @@ fn file_ride(engine: &mut PersistentEngine, start_shift: i64) -> String {
     settle(
         engine,
         &key,
-        Kept::Table { source: "file" },
+        Kept::Table {
+            source: crate::persistence::SourceKind::Files,
+        },
         &fit,
         prepare_file(&key, &fit),
     )
@@ -116,6 +118,29 @@ fn a_damaged_track_comes_back_from_the_kept_original() {
         (1, 1, 0, 0)
     );
     assert_eq!(run.outcome, RunOutcome::Complete);
+}
+
+/// Scenario: a track still owed its recorded elevation is damaged and rebuilt.
+/// Expected behaviour: the row goes on naming the series it named, so the
+/// rebuilt track is still owed.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_rebuilt_track_keeps_the_elevation_source_its_row_named() {
+    let (_dir, mut engine) = engine();
+    let key = file_ride(&mut engine, 0);
+    engine
+        .record_elevation_source(&[(key.clone(), crate::persistence::ELEVATION_SOURCE_CORRECTED)])
+        .unwrap();
+    break_track(&engine, &key);
+    assert_eq!(engine.get_gps_track(&key), None);
+
+    repair_all(&mut engine, 10);
+
+    assert!(engine.get_gps_track(&key).is_some());
+    assert_eq!(
+        engine.elevation_source_of_track(&key),
+        Some(crate::persistence::ELEVATION_SOURCE_CORRECTED)
+    );
 }
 
 #[test]
@@ -527,7 +552,7 @@ fn the_screen_read_names_a_lost_track_until_it_is_written_again() {
     assert!(lost.lost_track);
     assert!(lost.lost_series.is_empty());
 
-    engine.restore_stored_track(&key, &whole).unwrap();
+    engine.restore_stored_track(&key, &whole, None).unwrap();
 
     let mended = activity_detail_data(&engine.db, &key, 1);
     assert!(!mended.lost_track);
@@ -740,7 +765,7 @@ fn a_pack_whose_original_is_not_the_kept_one_writes_nothing() {
     crate::persistence::originals::keep_original(
         &engine.db,
         &key,
-        "file",
+        crate::persistence::SourceKind::Files,
         "fit",
         &other.to_fit(),
         1,

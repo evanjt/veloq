@@ -191,6 +191,7 @@ fn history_naming(ride_id: &str) -> String {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_record_naming_a_garmin_key_waits_for_the_backfill_to_store_it() {
     let (dir, mut engine) = engine();
+    library_sources::add(&engine.db, FfiSourceKind::Garmin, None, None, 1).unwrap();
     let key = garmin_source_key(7);
     let result = engine.restore_record_json(&history_naming(&key)).unwrap();
     assert_eq!((result.unplaced, result.not_restored), (1, 0));
@@ -226,7 +227,7 @@ fn library_coverage_counts_a_garmin_original_held_by_a_file_row_once() {
     use crate::net::garmin::ingest::{Kept, prepare_file, settle};
     use crate::persistence::origin::file_source_key;
     use crate::persistence::originals::keep_original;
-    use crate::persistence::ride_sources::{GARMIN, record};
+    use crate::persistence::ride_sources::record;
     let garmin_id = 24_686_966_034_i64;
     let (_dir, mut engine) = engine();
     let fit = outdoor_ride().to_fit();
@@ -234,13 +235,31 @@ fn library_coverage_counts_a_garmin_original_held_by_a_file_row_once() {
     settle(
         &mut engine,
         &row,
-        Kept::Nowhere,
+        Kept::Nowhere {
+            source: crate::persistence::SourceKind::Files,
+        },
         &fit,
         prepare_file(&row, &fit),
     )
     .expect("file stored");
-    keep_original(&engine.db, &row, GARMIN, "fit", &fit, 1).expect("original kept");
-    record(&engine.db, &row, GARMIN, "", &garmin_id.to_string(), 1).expect("holder noted");
+    keep_original(
+        &engine.db,
+        &row,
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &fit,
+        1,
+    )
+    .expect("original kept");
+    record(
+        &engine.db,
+        &row,
+        crate::persistence::SourceKind::Garmin,
+        "",
+        &garmin_id.to_string(),
+        1,
+    )
+    .expect("holder noted");
 
     let coverage = pooled::garmin_library_coverage(&engine.db);
 

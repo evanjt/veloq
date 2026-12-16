@@ -23,7 +23,7 @@ import {
 } from '../autobackup/backends';
 import { checkRecordBackup } from './backup';
 import { restoreCheckedFile } from './checkedRestore';
-import { restoreBackendEntry } from './restoreBackendEntry';
+import { restoreBackendEntry, type RestoredPackOffer } from './restoreBackendEntry';
 import type { RestoreOutcome } from './restoreNotice';
 import { getWebdavConfig, initWebdavConfig } from '../autobackup/webdavConfig';
 import { useWhatsNewStore } from '../../stores/WhatsNewStore';
@@ -152,9 +152,10 @@ export async function findNewestBackup(): Promise<FoundBackup | null> {
  */
 export async function restoreFoundBackup(
   found: FoundBackup,
-  t: TFunction
+  t: TFunction,
+  onPackOffer: (offer: RestoredPackOffer) => void
 ): Promise<RestoreOutcome | 'declined'> {
-  if (found.backend) return restoreBackendEntry(found.backend, found.entry, t);
+  if (found.backend) return restoreBackendEntry(found.backend, found.entry, t, onPackOffer);
   return restoreCheckedFile(found.entry.id, found.entry.id, t);
 }
 

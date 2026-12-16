@@ -239,12 +239,17 @@ pub(crate) async fn perform_sync_from<S: Source>(
     svc.finish_run(source, SyncState::Idle, last_error, success);
     if success {
         crate::net::stream_backfill::autostart_stream_backfill();
+        // A launch made offline asked for nothing, and this run proves the
+        // connection, so the tracks still owed their elevation are asked now.
+        crate::net::elevation_backfill::start_source_pass();
     }
     // Garmin is its own service: a sync that intervals.icu refused is no
     // reason to leave Garmin's rides unpulled. A cut short run is different,
     // since the athlete it was for is being cleared or has changed.
     if !interrupted {
-        crate::net::garmin::pull::start(install);
+        // A refusal needs no answer here: no key is held, or a writer holds
+        // the library and the next trigger asks again.
+        let _ = crate::net::garmin::pull::start(install);
     }
     if success {
         crate::net::garmin_auto_swap::start(install);

@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useReducer, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
@@ -6,13 +6,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import { settings, type FfiSourceKind, type FfiWellnessConnectors } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
+import { SOURCE_NAME_KEY } from '@/shared/format/syncErrorReason';
+import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { queryKeys } from '@/shared/query/queryKeys';
 import { Button, InlineNotice } from '@/shared/ui';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
 import { colors, darkColors, spacing, typography } from '@/theme';
+import { sourceKindKey } from '@/shared/app/source/sourceKindKey';
 import { SettingsCard } from './SettingsCard';
-import { KIND_IDS, kindName } from './SourcesList';
 
 function readHeld(): FfiWellnessConnectors | null {
   try {
@@ -33,7 +35,10 @@ export function WellnessConnectorOrder() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const queryClient = useQueryClient();
-  const [held, setHeld] = useState(readHeld);
+  // Read again when a source is connected or removed on the screen around it.
+  const [asked, reload] = useReducer((n: number) => n + 1, 0);
+  const readEngine = useEngineRead(['settings', 'activities'], [asked]);
+  const held = useMemo(() => readEngine(readHeld), [readEngine]);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const muted = isDark ? darkColors.textSecondary : colors.textSecondary;
@@ -45,11 +50,11 @@ export function WellnessConnectorOrder() {
       setFailed(false);
       try {
         await settings.setWellnessConnectors(order, exclusive);
-        setHeld(readHeld());
+        reload();
         await queryClient.invalidateQueries({ queryKey: queryKeys.wellness.all });
       } catch {
         setFailed(true);
-        setHeld(readHeld());
+        reload();
       } finally {
         setSaving(false);
       }
@@ -86,8 +91,8 @@ export function WellnessConnectorOrder() {
       ) : null}
       <SettingsCard>
         {order.map((kind, index) => {
-          const id = KIND_IDS[kind];
-          const name = kindName(t, kind);
+          const id = sourceKindKey(kind);
+          const name = t(SOURCE_NAME_KEY[kind]);
           return (
             <View key={id}>
               {index > 0 ? <RowDivider /> : null}

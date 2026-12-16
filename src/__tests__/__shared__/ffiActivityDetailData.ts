@@ -55,11 +55,15 @@ export function ffiActivityDetailData(overrides: Overrides = {}): FfiActivityDet
     lostTrack: false,
     originalUnreadable: false,
     lostSeries: [],
-    provenance: 0 as FfiActivityDetailData['provenance'],
+    provenance: 1 as FfiActivityDetailData['provenance'],
     heatmapHidden: false,
     edits: { edited: {}, source: {} },
     labels: [],
     blocks: [],
+    figuresComputedHere: false,
+    zonesComputedHere: false,
+    seriesComputedHere: false,
+    serverFigures: false,
   };
   const merged: Record<string, unknown> = { ...complete };
   for (const [key, value] of Object.entries(overrides)) {

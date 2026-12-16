@@ -276,20 +276,6 @@ pub struct FfiCacheScreenData {
     pub activity_year_counts: Vec<FfiYearCount>,
 }
 
-/// Which kind of source a library row came from, classed by the activity key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
-#[serde(rename_all = "camelCase")]
-pub enum FfiLibrarySource {
-    /// Handed down by intervals.icu, the seeded demo corpora included.
-    Intervals,
-    /// Read from a Garmin original.
-    Garmin,
-    /// Read from an imported file.
-    File,
-    /// Recorded on this phone.
-    Recording,
-}
-
 /// What the library holds for one year and source, or for a total over them.
 /// A row for a year and source has both set, a total by year has no source, a
 /// total by source has no year and the overall total has neither.
@@ -297,7 +283,7 @@ pub enum FfiLibrarySource {
 #[serde(rename_all = "camelCase")]
 pub struct FfiLibraryRow {
     pub year: Option<u32>,
-    pub source: Option<FfiLibrarySource>,
+    pub source: Option<crate::persistence::SourceKind>,
     /// Unit: count.
     pub activities: u32,
     /// Activities that hold a GPS track. Unit: count.
@@ -553,6 +539,9 @@ pub struct FfiThresholdHistory {
 pub struct FfiExperimentalExamples {
     /// A section whose page carries a wellness correlation, if any does.
     pub section_correlation_section_id: Option<String>,
+    /// The busiest section whose page opens with the grade-adjusted view
+    /// offered, if any does.
+    pub grade_adjusted_section_id: Option<String>,
 }
 
 /// What widening the library's start to an earlier date would download.

@@ -355,17 +355,20 @@ Three examples, with invented place names:
 
 ## Backup and restore
 
-Under Settings, Automatic backup. A backup is a zip of your settings, names, pins, cuts,
-exclusions and section history. Activities are not in it, they sync again after a restore.
+Under Settings, Automatic backup. A backup has three scopes you pick. Metadata is always in it:
+your settings, names, pins, cuts, exclusions and section history. Activity data adds your rides and
+recorded strength sessions, and wellness is a third scope, kept apart from the metadata. A backup
+without activity data holds no rides, and they sync again after a restore.
 
-**Backups are not encrypted.**
+**Every copy is sealed under your backup key before it leaves the phone.**
 
-It can go to WebDAV (URL, user and password, `https` unless you opt in for a local network
-address, with a Nextcloud QR option), a folder you choose, Google Drive on Android (the hidden app
-data folder) or iCloud Drive on iPhone (a Veloq folder the Files app shows, on unless you turn it
-off). On Android it goes to `Documents/Veloq` until you pick another folder, and that copy stays
-after the app is uninstalled. On iPhone the device backup also carries the latest zip. Android's
-device backup does not include Veloq.
+It can go to WebDAV (URL, user and password, `https` unless you opt in for a local network address,
+with a Nextcloud QR option), a folder you choose, Google Drive on Android (the hidden app data
+folder) or iCloud Drive on iPhone (a Veloq folder the Files app shows, on unless you turn it off).
+iCloud Drive takes the metadata alone: on iPhone, activity data and wellness go to a folder you
+choose or to WebDAV. On Android it goes to `Documents/Veloq` until you pick another folder, and that
+copy stays after the app is uninstalled. On iPhone the device backup also carries the latest zip.
+Android's device backup does not include Veloq.
 
 Automatic backup is off by default. When on, it runs at most once every 24 hours, after a sync or
 when the app goes to the background, and a copy a destination could not take is sent again when
@@ -430,7 +433,7 @@ analytics or crash reporting library in the app. This is everything that leaves 
 | `auth.veloq.fit` | The OAuth state and code exchange, and your push token with athlete id. To register or remove a push token it also gets your access token, which it passes to intervals.icu to check the athlete and does not keep | Sign in, and notifications on |
 | Expo push service, then Apple or Google | Your device's push token, from the phone. From the server: event type, athlete id and activity id | Notifications on |
 | Map tile hosts | Tile coordinates (and your IP). The ground pre-fetch after a sync is derived from your activity bounds | Using maps |
-| WebDAV, Google Drive (Android), iCloud Drive (iPhone) | Your backup zip | Automatic backup on. WebDAV and Google Drive need setting up, iCloud Drive is on unless you turn it off |
+| WebDAV, Google Drive (Android), iCloud Drive (iPhone) | Your backup zip: the metadata, and activity data and wellness when you pick them. iCloud Drive takes the metadata alone | Automatic backup on. WebDAV and Google Drive need setting up, iCloud Drive is on unless you turn it off |
 | Apple or Google billing | A tip purchase | If you tip |
 
 The server on `auth.veloq.fit` keeps sign-in state for a few minutes and your push tokens for 30

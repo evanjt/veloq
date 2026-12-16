@@ -357,7 +357,7 @@ pub(super) fn ingest_first_use_track(
         install,
         activity_id,
         coords,
-        crate::persistence::ElevationSeries::upstream(result.elevation_corrected),
+        crate::persistence::ElevationSeries::Device,
         sport_type.to_string(),
         &result.streams,
         &result.times,

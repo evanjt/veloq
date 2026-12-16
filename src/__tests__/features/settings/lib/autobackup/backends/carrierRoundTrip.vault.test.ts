@@ -80,7 +80,8 @@ jest.mock('expo-file-system', () => {
     uri: string;
     treeName: string | null;
     constructor(uri: string, treeName: string | null = null) {
-      this.uri = uri;
+      // A path and its `file://` URI name one file on the device.
+      this.uri = uri.replace(/^file:\/\//, '');
       this.treeName = treeName;
     }
     get name(): string {
@@ -142,7 +143,8 @@ jest.mock('expo-file-system/legacy', () => ({
     file.content = bytes;
     return { status: 200, body: '{}' };
   },
-  downloadAsync: async (url: string, destPath: string) => {
+  downloadAsync: async (url: string, destUri: string) => {
+    const destPath = destUri.replace(/^file:\/\//, '');
     if (url.startsWith('https://dav.example.com/')) {
       const bytes = mockDav.get(url);
       if (!bytes) return { status: 404 };

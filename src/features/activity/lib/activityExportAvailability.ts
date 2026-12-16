@@ -10,7 +10,7 @@ interface ActivityExportAvailability {
 /**
  * The formats an activity's export sheet offers. GPX is a track, so it needs one. FIT is written
  * from the timed samples, which an indoor session holds without a track, and a track is timed
- * rows too.
+ * rows too. The engine's `hasSamples` also counts strength sets, which FIT holds with no samples.
  */
 export function activityExportAvailability({
   hasTrack,

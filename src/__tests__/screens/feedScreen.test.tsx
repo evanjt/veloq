@@ -40,7 +40,7 @@ jest.mock('@/shared/app/navigation', () =>
 jest.mock('@/shared/native/syncRefresh', () =>
   require('../__shared__/moduleVariants').variants('@/shared/native/syncRefresh', [
     () => ({
-      requestSyncRefresh: jest.fn(() => require('veloqrs').FfiStartOutcome.Started),
+      requestSyncRefresh: jest.fn(() => false),
       cancelSyncRefresh: jest.fn(),
     }),
     () => ({
@@ -49,6 +49,15 @@ jest.mock('@/shared/native/syncRefresh', () =>
     }),
     () => jest.requireActual('@/shared/native/syncRefresh'),
   ])
+);
+
+jest.mock('react-i18next', () =>
+  require('../__shared__/i18nMock').keysExcept({
+    'feed.emptyLibrary.pausedBody': (v: { source?: string }) =>
+      `feed.emptyLibrary.pausedBody:${v?.source}`,
+    'feed.emptyLibrary.emptyBodyHealth': (v: { source?: string }) =>
+      `feed.emptyLibrary.emptyBodyHealth:${v?.source}`,
+  })
 );
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -425,13 +434,16 @@ async function renderFeedAfterSync(
   state: SyncState,
   lastErrorReason: FfiSyncErrorReason | null,
   sources: { kind: FfiSourceKind; enabled: boolean }[] | undefined = undefined,
-  failedKind: FfiSourceKind = FfiSourceKind.Intervals
+  failedKind: FfiSourceKind = FfiSourceKind.Intervals,
+  resumes?: { kind: FfiSourceKind }
 ) {
   (getEngine as jest.Mock).mockReturnValue({
     getLibrarySources: () => sources,
     getLibraryState: () => ({
       running: false,
       failed: lastErrorReason === null ? [] : [{ kind: failedKind, reason: lastErrorReason }],
+      capabilities: [],
+      ...(resumes ? { resumesAtMs: 1, resumesKind: resumes.kind } : {}),
     }),
     getActivityHighlightsBundle: () => ({ indicators: [], routeHighlights: [], newGround: [] }),
     searchFeedCards: () => ({ cards: [], matchedCount: 0, hasMore: false }),
@@ -691,7 +703,30 @@ describe('feedEmptyLibraryCause', () => {
     await renderFeedAfterSync(SyncState.Paused, null);
 
     expect(screen.getByText('feed.emptyLibrary.pausedTitle')).toBeTruthy();
-    expect(screen.getByText('feed.emptyLibrary.pausedBody')).toBeTruthy();
+    expect(screen.getByText('feed.emptyLibrary.pausedBody:sources.kind.intervals')).toBeTruthy();
+  });
+
+  vaultIt('names the source that is paused, not intervals.icu', async () => {
+    await renderFeedAfterSync(
+      SyncState.Idle,
+      null,
+      [{ kind: FfiSourceKind.Garmin, enabled: true }],
+      FfiSourceKind.Intervals,
+      { kind: FfiSourceKind.Garmin }
+    );
+
+    expect(screen.getByText('feed.emptyLibrary.pausedBody:sources.kind.garmin')).toBeTruthy();
+  });
+
+  vaultIt('names Health Connect as where its library comes from', async () => {
+    await renderFeedAfterSync(SyncState.Idle, null, [
+      { kind: FfiSourceKind.HealthConnect, enabled: true },
+    ]);
+
+    expect(
+      screen.getByText('feed.emptyLibrary.emptyBodyHealth:sources.kind.healthConnect')
+    ).toBeTruthy();
+    expect(screen.queryByText('feed.emptyLibrary.addSource')).toBeNull();
   });
 
   it('tells an account with no activities where they come from and offers to record', async () => {
@@ -716,7 +751,7 @@ describe('feedEmptyLibraryCause', () => {
     useAuthStore.setState({ authMethod: null });
   });
 
-  it('names import and recording, not intervals.icu, for a library of files', async () => {
+  it('names import and recording, and offers a source, for a library of files', async () => {
     useAuthStore.setState({ authMethod: 'files' });
     await renderFeedAfterSync(SyncState.Idle, null, [
       { kind: FfiSourceKind.Files, enabled: true },
@@ -726,8 +761,8 @@ describe('feedEmptyLibraryCause', () => {
     expect(screen.getByText('feed.emptyLibrary.emptyBodyLocal')).toBeTruthy();
     expect(screen.queryByText('feed.emptyLibrary.emptyBody')).toBeNull();
 
-    await fireEvent.press(screen.getByText('feed.emptyLibrary.importFiles'));
-    expect(navigateTo).toHaveBeenCalledWith('/import-collection');
+    await fireEvent.press(screen.getByText('feed.emptyLibrary.addSource'));
+    expect(navigateTo).toHaveBeenCalledWith('/sheets/add-source');
     useAuthStore.setState({ authMethod: null });
   });
 

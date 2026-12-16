@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { GarminKeyStatus, type GarminAccount } from 'veloqrs';
+import { FfiSourceKind, GarminKeyStatus, type GarminAccount } from 'veloqrs';
 
 import { garminAutoSwapStoppedNotice } from '@/features/activity/light';
 import { useTheme } from '@/shared/app';
@@ -15,7 +15,7 @@ import { Badge, Button, InlineNotice, StatusLine, TextField } from '@/shared/ui'
 import { ExternalLinkRow } from '@/shared/ui/ExternalLinkRow';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
-import { confirmAction } from '@/shared/ui/dialog';
+import { confirmRemoveSource } from '../lib/sourceRemoval';
 import {
   UseApiKeyButton,
   usePermissionUpgrade,
@@ -77,7 +77,6 @@ export function GarminConnector() {
   const authMethod = useAuthStore((state) => state.authMethod);
   const removeSource = useAuthStore((state) => state.removeSource);
   const links = sourceFor({ authMethod })?.links ?? null;
-  const garminOnly = sourceFor({ authMethod })?.id === 'garmin';
   // The intro and its forum thread are about intervals.icu's Garmin change, so they
   // are shown only while an intervals.icu account is connected.
   const { intervals: intervalsConnected } = useLibraryOrigin();
@@ -145,7 +144,7 @@ export function GarminConnector() {
 
   const disconnect = useCallback(async () => {
     try {
-      await removeSource('garmin');
+      await removeSource(FfiSourceKind.Garmin);
     } catch {
       // A step that failed may have left the key or a choice behind. The read below shows which.
     } finally {
@@ -157,21 +156,14 @@ export function GarminConnector() {
   }, [removeSource, reloadHeld]);
 
   const askDisconnect = useCallback(() => {
-    confirmAction({
-      title: t('garmin.disconnectConfirmTitle'),
-      message: t('garmin.disconnectConfirmMessage'),
-      confirmLabel: t('garmin.disconnect'),
-      cancelLabel: t('common.cancel'),
-      destructive: true,
-      onConfirm: () => void disconnect(),
-    });
+    confirmRemoveSource(t, FfiSourceKind.Garmin, () => void disconnect());
   }, [t, disconnect]);
 
   const changeFeed = useCallback(
     async (value: boolean) => {
       setFeedOn(value);
       try {
-        await saveGarminFeed(value);
+        if ((await saveGarminFeed(value)) === false) await reloadHeld();
       } catch {
         await reloadHeld();
       }
@@ -187,7 +179,7 @@ export function GarminConnector() {
       }
       setUploadOn(value);
       try {
-        await saveGarminUpload(value);
+        if ((await saveGarminUpload(value)) === false) await reloadHeld();
       } catch {
         await reloadHeld();
       }
@@ -204,7 +196,7 @@ export function GarminConnector() {
       setAutoSwapOn(value);
       if (value) setAutoSwapStopped('');
       try {
-        await saveGarminAutoSwap(value);
+        if ((await saveGarminAutoSwap(value)) === false) await reloadHeld();
       } catch {
         await reloadHeld();
       }
@@ -253,7 +245,7 @@ export function GarminConnector() {
             <Text style={{ color: palette.textPrimary }}>{connectedLine}</Text>
           </StatusLine>
           <Button
-            label={t('garmin.disconnect')}
+            label={t('sources.remove')}
             variant="destructive"
             onPress={askDisconnect}
             testID="garmin-disconnect"
@@ -308,7 +300,7 @@ export function GarminConnector() {
             onValueChange={(value) => void changeFeed(value)}
             testID="garmin-feed-switch"
           />
-          {garminOnly ? null : (
+          {intervalsConnected ? (
             <>
               {hasNotice ? (
                 <>
@@ -356,8 +348,8 @@ export function GarminConnector() {
                 />
               </View>
             </>
-          )}
-          {showMore && !garminOnly ? (
+          ) : null}
+          {showMore && intervalsConnected ? (
             <>
               {garminUpdateOn ? (
                 <SwitchRow

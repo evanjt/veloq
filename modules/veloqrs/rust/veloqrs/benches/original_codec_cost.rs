@@ -184,8 +184,28 @@ fn main() {
         println!(" through the store");
         pair(
             "keep_original",
-            time(|| keep_original(&conn, &columns_key, "file", "fit", &bytes, 1).unwrap()),
-            time(|| keep_original(&conn, &plain_key, "file", "plain", &bytes, 1).unwrap()),
+            time(|| {
+                keep_original(
+                    &conn,
+                    &columns_key,
+                    veloqrs::persistence::SourceKind::Files,
+                    "fit",
+                    &bytes,
+                    1,
+                )
+                .unwrap()
+            }),
+            time(|| {
+                keep_original(
+                    &conn,
+                    &plain_key,
+                    veloqrs::persistence::SourceKind::Files,
+                    "plain",
+                    &bytes,
+                    1,
+                )
+                .unwrap()
+            }),
             raw,
         );
         let codec = |key: &str| -> (String, i64) {
@@ -241,8 +261,24 @@ fn main() {
                     [&columns_key],
                 )
                 .unwrap();
-                keep_original(&conn, &columns_key, "file", "fit", &bytes, 1).unwrap();
-                keep_fuller(&conn, &columns_key, "file", "fit", &other, 2).unwrap();
+                keep_original(
+                    &conn,
+                    &columns_key,
+                    veloqrs::persistence::SourceKind::Files,
+                    "fit",
+                    &bytes,
+                    1,
+                )
+                .unwrap();
+                keep_fuller(
+                    &conn,
+                    &columns_key,
+                    veloqrs::persistence::SourceKind::Files,
+                    "fit",
+                    &other,
+                    2,
+                )
+                .unwrap();
             }),
             raw,
         );

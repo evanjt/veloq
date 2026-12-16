@@ -6,6 +6,7 @@ import { debug } from '@/shared/debug/debug';
 import { linkWakeOf, pushDataAthleteId, tapTargetFromPushData } from '@/features/insights/light';
 import { isForSignedInAthlete, routeFromData } from '@/shared/app/entryRoutes';
 import { ensureCredentialsHydrated, getStoredCredentials } from '@/shared/app/AuthStore';
+import { isRestAlertData, REST_ALERT_ID } from '@/shared/app/restAlert';
 import {
   readNotificationPermission,
   requestNotificationPermissionOutcome,
@@ -33,6 +34,9 @@ const LINK_WAKE_PREFIX = 'link-wake-';
 
 /** The route a tap on a link wake opens, which joins every linked room as it comes to front. */
 const LINKED_DEVICES_ROUTE = '/linked-devices';
+
+/** The record entry, which leads to the workout the rest belongs to. */
+const RECORD_ROUTE = '/record';
 
 /**
  * expo-notifications reads the Android channel from the trigger and nowhere
@@ -73,7 +77,8 @@ export function initialiseNotifications(): void {
       return {
         shouldShowBanner: true,
         shouldShowList: true,
-        shouldPlaySound: false,
+        // The end of a rest is heard and felt with the app in front too.
+        shouldPlaySound: notification.request.identifier === REST_ALERT_ID,
         shouldSetBadge: false,
       };
     },
@@ -301,6 +306,13 @@ export function routeFromNotificationData(data: unknown): void {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- A background push only posts a notification and never loads navigation.
     const { router } = require('expo-router') as typeof import('expo-router');
     router.navigate(LINKED_DEVICES_ROUTE);
+    return;
+  }
+  // The alert is this phone's own and names no athlete.
+  if (isRestAlertData(data)) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- A background push only posts a notification and never loads navigation.
+    const { router } = require('expo-router') as typeof import('expo-router');
+    router.navigate(RECORD_ROUTE);
     return;
   }
   const target = tapTargetFromPushData(data);

@@ -29,12 +29,14 @@ mod catalogue_write_lock_tests;
 mod catalogue_write_peak_tests;
 pub(crate) mod editing;
 pub(crate) mod geometry;
+pub(crate) mod grade_adjusted;
 pub(crate) mod history;
 mod identity;
 mod interest;
 pub(crate) mod lap_curves;
 pub(crate) mod lap_timing;
 pub(crate) mod ledger_details;
+pub(crate) mod line_elevation;
 pub(crate) mod measures;
 pub(crate) mod merging;
 mod mutations;
@@ -155,7 +157,7 @@ pub const CATALOGUE_CONFIG_DIGEST_KEY: &str = "catalogue_config_digest";
 /// evidence cache and records an algorithm change for the stored catalogue.
 /// Revision 0 hashes the config alone, which keeps every digest written before
 /// this constant existed valid.
-pub const DETECTOR_REVISION: u32 = 8;
+pub const DETECTOR_REVISION: u32 = 10;
 
 /// Stable fingerprint of a detection config under the live detector revision,
 /// as 16 lowercase hex digits.
@@ -1402,6 +1404,7 @@ impl PersistentEngine {
     ) -> SqlResult<()> {
         self.apply_lift_intents_to_memory()?;
         self.anchor_unranged_sections();
+        self.restate_unsaved_lines()?;
         let skipped = self.write_catalogue(events, true)?;
         self.drop_unwritten(&skipped);
         self.refresh_superseded_ids();

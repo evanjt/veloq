@@ -222,6 +222,8 @@ export const NO_FITNESS_PARTS = {
   countedImports: 0,
   uncountedImports: 0,
   figuresWithheld: false,
+  veloqScoredRides: 0,
+  servedRides: 0,
 };
 
 export function fitnessScreenRead(parts: Parts) {

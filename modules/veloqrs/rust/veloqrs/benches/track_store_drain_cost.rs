@@ -93,7 +93,7 @@ fn store_one(engine: &mut PersistentEngine, activity: &LifecycleActivity) -> f64
     let times: Vec<u32> = (0..len as u32).collect();
     let source = veloqrs::persistence::elevation_source_of(
         &points,
-        veloqrs::persistence::ElevationSeries::upstream(true),
+        veloqrs::persistence::ElevationSeries::Device,
     );
 
     let start = Instant::now();

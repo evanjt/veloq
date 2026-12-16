@@ -376,3 +376,86 @@ fn zones_set_through_the_settings_object_reach_the_screen_until_cleared() {
         .unwrap();
     assert_eq!(hr().source, crate::FfiZoneSource::Default);
 }
+
+/// Scenario: a library holds an intervals.icu account, a Garmin key Garmin has
+/// refused, and imported files, and the athlete opens the account page.
+///
+/// Expected behaviour: the read lists each of the three once, in the library's
+/// order, with the state, the last read and the actions it stands in, and
+/// offers Health Connect to add only when the build does.
+#[test]
+fn the_account_read_lists_each_provider_once_with_its_state_and_offers_the_rest() {
+    use crate::net::sync::FfiSyncErrorReason;
+    use crate::persistence::library_sources::{
+        FfiSourceKind::{Files, Garmin, HealthConnect, Intervals},
+        FfiSourceScheme, stamp_error, stamp_success,
+    };
+    use crate::{FfiProviderAction as Action, FfiProviderState as State};
+
+    let _guard = serial_global_state();
+    let _tmp = init_global_engine("settings.db");
+    let _credentials = crate::net::sync::test_credentials();
+    let settings = SettingsManager::new();
+    settings
+        .add_library_source(Files, None, None)
+        .expect("files");
+    settings
+        .add_library_source(Garmin, Some(FfiSourceScheme::PersonalKey), None)
+        .expect("garmin");
+    settings
+        .add_library_source(
+            Intervals,
+            Some(FfiSourceScheme::Oauth),
+            Some("i4242".into()),
+        )
+        .expect("intervals");
+    crate::net::garmin_key::hold_garmin_key("refused-key");
+    crate::persistence::settings_conn::with_settings_conn(|conn| {
+        stamp_success(conn, Intervals, 1_700_000_500).unwrap();
+        stamp_error(conn, Garmin, FfiSyncErrorReason::Unauthorized).unwrap();
+    })
+    .unwrap();
+
+    let data = settings
+        .account_screen_data(vec![Intervals, Garmin, Files])
+        .unwrap();
+    let offered = settings
+        .account_screen_data(vec![Intervals, Garmin, Files, HealthConnect])
+        .unwrap();
+    crate::net::garmin_key::clear_garmin_key();
+
+    let listed: Vec<_> = data
+        .providers
+        .iter()
+        .map(|p| (p.kind, p.label_key.as_str(), p.state, p.last_read_at))
+        .collect();
+    assert_eq!(
+        listed,
+        vec![
+            (Files, "sources.kind.files", State::Connected, None),
+            (Garmin, "sources.kind.garmin", State::KeyNeeded, None),
+            (
+                Intervals,
+                "sources.kind.intervals",
+                State::Connected,
+                Some(1_700_000_500.0)
+            ),
+        ]
+    );
+    let actions: Vec<_> = data.providers.iter().map(|p| p.actions.clone()).collect();
+    assert_eq!(
+        actions,
+        vec![
+            vec![Action::Remove],
+            vec![Action::Reconnect, Action::Remove],
+            vec![Action::PullNow, Action::UseApiKey, Action::Remove],
+        ]
+    );
+    assert!(data.removed.is_empty());
+    assert!(data.addable.is_empty());
+    assert_eq!(offered.providers.len(), 3);
+    assert_eq!(
+        offered.addable.iter().map(|a| a.kind).collect::<Vec<_>>(),
+        vec![HealthConnect]
+    );
+}

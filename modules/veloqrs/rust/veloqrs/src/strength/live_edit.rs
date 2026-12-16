@@ -33,6 +33,7 @@ use crate::persistence::strength_sessions::{
     SessionExercise, SessionGroup, SessionKind, SessionRest, SessionSet, StrengthSession,
 };
 use crate::strength::catalogue::{self, Equipment};
+use crate::strength::focus::last_done_exercise;
 use crate::strength::weight::{WeightUnit, step_sizes, step_weight_kg};
 
 /// Why a live-session call did nothing.
@@ -57,6 +58,10 @@ pub enum LiveError {
     InvalidValue,
     /// A set with neither reps nor a duration has nothing to record as done.
     NothingToRecord,
+    /// The workout is stopped. Resume it first.
+    Stopped,
+    /// No removal to take back, or another edit has been made since it.
+    NothingToUndo,
     Sql(String),
 }
 
@@ -73,6 +78,8 @@ impl fmt::Display for LiveError {
             LiveError::SetDone => write!(f, "that set is already done"),
             LiveError::InvalidValue => write!(f, "that value cannot be recorded"),
             LiveError::NothingToRecord => write!(f, "the set has no reps or time to record"),
+            LiveError::Stopped => write!(f, "the workout is stopped"),
+            LiveError::NothingToUndo => write!(f, "there is nothing to undo"),
             LiveError::Sql(message) => write!(f, "{message}"),
         }
     }
@@ -104,6 +111,14 @@ pub enum LiveEdit {
     /// Begin a stored session that has not begun, at this time. A start begins
     /// the workout itself, so only a row stored before that is begun by this.
     Begin,
+    /// End the workout at this time, or at the last done set's tick when
+    /// `at_last_set` is true and a set is done. No heart rate is kept and no
+    /// set is ticked while it is stopped.
+    Stop {
+        at_last_set: bool,
+    },
+    /// Carry on with a stopped workout.
+    Resume,
     /// Append an exercise, its sets filled from the last time it was done.
     AddExercise {
         category: u16,
@@ -201,7 +216,45 @@ pub enum LiveEdit {
         set: u32,
     },
     StartRest,
+    /// Move the end of the running timed rest, up (1) or down (-1).
+    AdjustRest {
+        direction: i32,
+    },
     EndRest,
+    /// Put back what the last removal took out, while no other edit has been
+    /// made since.
+    Undo,
+}
+
+/// What one removal took out of the session and where the position was, which
+/// is what an undo puts back.
+#[derive(Debug)]
+pub(crate) struct Removal {
+    taken: Taken,
+    position: (Option<u32>, Option<u32>),
+}
+
+#[derive(Debug)]
+enum Taken {
+    Exercise {
+        index: usize,
+        exercise: SessionExercise,
+        /// The group the removal ended, when it left a member alone.
+        dissolved: Option<DissolvedGroup>,
+    },
+    Set {
+        exercise: usize,
+        index: usize,
+        set: SessionSet,
+    },
+}
+
+#[derive(Debug)]
+struct DissolvedGroup {
+    /// The members left behind, by their index before the removal.
+    left: Vec<usize>,
+    /// The group's stored rest, when it had one.
+    entry: Option<SessionGroup>,
 }
 
 /// The live session after an edit.
@@ -302,8 +355,8 @@ pub(crate) fn settle_groups(
     (ordered, kept)
 }
 
-/// The rest after a set when none is stored for its lift or group, in seconds.
-pub const DEFAULT_REST_SECS: u32 = 90;
+/// How long after its last activity a running workout counts as forgotten.
+pub const FORGOTTEN_AFTER_SECS: i64 = 10_800;
 
 /// The shortest and longest rest read from a logged activity.
 const INFERRED_REST_RANGE: std::ops::RangeInclusive<f64> = 15.0..=300.0;
@@ -623,12 +676,12 @@ impl StrengthSession {
     }
 
     /// Whether a reps count can be recorded: one or more.
-    fn recordable_reps(reps: &u32) -> bool {
+    pub(crate) fn recordable_reps(reps: &u32) -> bool {
         *reps > 0
     }
 
     /// Whether a weight or duration can be recorded: a finite amount of zero or more.
-    fn recordable_measure(value: &f64) -> bool {
+    pub(crate) fn recordable_measure(value: &f64) -> bool {
         value.is_finite() && *value >= 0.0
     }
 
@@ -792,6 +845,76 @@ impl StrengthSession {
         Ok(())
     }
 
+    /// What `edit` is about to remove, or none when it removes nothing that is
+    /// there.
+    pub(crate) fn removal_of(&self, edit: &LiveEdit) -> Option<Removal> {
+        let taken = match *edit {
+            LiveEdit::RemoveExercise { exercise } => {
+                let index = exercise as usize;
+                let found = self.exercises.get(index)?;
+                let dissolved = found.group_no.and_then(|group| {
+                    let left: Vec<usize> = (0..self.exercises.len())
+                        .filter(|&i| i != index && self.exercises[i].group_no == Some(group))
+                        .collect();
+                    (left.len() <= 1).then(|| DissolvedGroup {
+                        left,
+                        entry: self.groups.iter().find(|g| g.group_no == group).cloned(),
+                    })
+                });
+                Taken::Exercise {
+                    index,
+                    exercise: found.clone(),
+                    dissolved,
+                }
+            }
+            LiveEdit::RemoveSet { exercise, set } => Taken::Set {
+                exercise: exercise as usize,
+                index: set as usize,
+                set: self
+                    .exercises
+                    .get(exercise as usize)?
+                    .sets
+                    .get(set as usize)?
+                    .clone(),
+            },
+            _ => return None,
+        };
+        Some(Removal {
+            taken,
+            position: (self.current_exercise, self.current_set),
+        })
+    }
+
+    /// Put a removal back. Only for the session the removal left, with no edit
+    /// made since: its indexes are read as they were then.
+    pub(crate) fn restore(&mut self, removal: Removal) {
+        match removal.taken {
+            Taken::Exercise {
+                index,
+                exercise,
+                dissolved,
+            } => {
+                let group = exercise.group_no;
+                self.exercises.insert(index, exercise);
+                if let Some(dissolved) = dissolved {
+                    for left in dissolved.left {
+                        self.exercises[left].group_no = group;
+                    }
+                    if let Some(entry) = dissolved.entry {
+                        self.groups.push(entry);
+                        self.groups.sort_by_key(|g| g.group_no);
+                    }
+                }
+            }
+            Taken::Set {
+                exercise,
+                index,
+                set,
+            } => self.exercises[exercise].sets.insert(index, set),
+        }
+        (self.current_exercise, self.current_set) = removal.position;
+    }
+
     pub fn remove_set(&mut self, exercise: u32, set: u32) -> Result<(), LiveError> {
         self.check_set(exercise, set)?;
         self.exercises[exercise as usize].sets.remove(set as usize);
@@ -925,20 +1048,17 @@ impl StrengthSession {
     }
 
     /// The rest planned after a set of this exercise: its group's when the
-    /// group has one stored, else its own. A rest stored as unset reads as
-    /// `DEFAULT_REST_SECS`; a stored 0 is Off and reads as no timed rest.
+    /// group has one stored, else its own. None when neither is stored, and
+    /// None when the stored rest is Off (0), so a tick then starts no rest and
+    /// the header reads Rest off.
     pub fn rest_secs_after(&self, exercise: u32) -> Option<u32> {
         let found = self.exercises.get(exercise as usize)?;
-        let stored = found
+        found
             .group_no
             .and_then(|no| self.groups.iter().find(|g| g.group_no == no))
             .and_then(|g| g.rest_secs)
-            .or(found.rest_secs);
-        match stored {
-            None => Some(DEFAULT_REST_SECS),
-            Some(0) => None,
-            Some(secs) => Some(secs),
-        }
+            .or(found.rest_secs)
+            .filter(|&secs| secs > 0)
     }
 
     /// Point the position at a set, to do it next. A done set is refused and
@@ -954,9 +1074,13 @@ impl StrengthSession {
 
     /// Mark a set done at `now`. A rest in progress ends, and a session still
     /// being prepared begins. A set with neither reps nor a duration has
-    /// nothing to record, so it cannot be marked done.
+    /// nothing to record, so it cannot be marked done, and a stopped workout
+    /// takes no tick.
     pub fn complete_set(&mut self, exercise: u32, set: u32, now: i64) -> Result<(), LiveError> {
         self.check_set(exercise, set)?;
+        if self.ended_at.is_some() {
+            return Err(LiveError::Stopped);
+        }
         let found = &self.exercises[exercise as usize].sets[set as usize];
         if found.reps.is_none() && found.duration_secs.is_none() {
             return Err(LiveError::NothingToRecord);
@@ -968,12 +1092,32 @@ impl StrengthSession {
         row.done_at = Some(now);
         let next = self.position_after(exercise, set);
         self.put_position(next);
+        if next.is_some_and(|(next_exercise, _)| !self.round_goes_on(exercise, next_exercise))
+            && self.rest_secs_after(exercise).is_some()
+        {
+            self.rest_started_at = Some(now);
+            self.rest_target_secs = self.rest_secs_after(exercise);
+        }
         Ok(())
     }
 
-    /// Make a done set not done and the one to do next.
+    /// Whether the set after a tick is in a later member of the same group, so
+    /// the round is not over and no rest falls yet.
+    fn round_goes_on(&self, exercise: u32, next_exercise: u32) -> bool {
+        let group = self.exercises[exercise as usize].group_no;
+        group.is_some()
+            && next_exercise > exercise
+            && self.exercises[next_exercise as usize].group_no == group
+    }
+
+    /// Make a done set not done and the one to do next. The rest the set's own
+    /// tick started, still running, is taken back unrecorded.
     pub fn reopen_set(&mut self, exercise: u32, set: u32) -> Result<(), LiveError> {
         self.check_set(exercise, set)?;
+        let row = &mut self.exercises[exercise as usize].sets[set as usize];
+        if row.done && row.done_at.is_some() && row.done_at == self.rest_started_at {
+            self.clear_rest();
+        }
         let row = &mut self.exercises[exercise as usize].sets[set as usize];
         row.done = false;
         row.done_at = None;
@@ -986,8 +1130,39 @@ impl StrengthSession {
         self.rest_started_at.get_or_insert(now);
     }
 
+    /// How long the running rest lasts, in seconds: what it was set to, else
+    /// the rest planned after the set just done. None when no timed rest runs.
+    pub(crate) fn running_rest_secs(&self) -> Option<u32> {
+        self.rest_started_at?;
+        self.current_exercise.zip(self.current_set)?;
+        self.rest_target_secs.or_else(|| {
+            last_done_exercise(self).and_then(|exercise| self.rest_secs_after(exercise))
+        })
+    }
+
+    /// Lengthen (`direction` 1) or shorten (-1) the running timed rest by one
+    /// step, never below one step. The planned rest stays as it is.
+    pub fn adjust_rest(&mut self, direction: i32) {
+        let Some(secs) = self.running_rest_secs() else {
+            return;
+        };
+        let step = step_sizes(Equipment::Other, WeightUnit::Kilogram).rest_secs;
+        let next = match direction.signum() {
+            1 => secs.saturating_add(step),
+            -1 => secs.saturating_sub(step).max(step),
+            _ => return,
+        };
+        self.rest_target_secs = Some(next);
+    }
+
+    fn clear_rest(&mut self) {
+        self.rest_started_at = None;
+        self.rest_target_secs = None;
+    }
+
     /// End the rest in progress at `now` and record it.
     pub fn end_rest(&mut self, now: i64) {
+        self.rest_target_secs = None;
         if let Some(start) = self.rest_started_at.take() {
             self.rests.push(SessionRest {
                 started_at: Some(start),
@@ -996,13 +1171,56 @@ impl StrengthSession {
         }
     }
 
-    /// End the session at `now` as a finished one for the ride stored under
-    /// `activity_key`, closing the rest in progress.
+    /// Stop the workout at `now`, or at the last tick when `at_last_set` is
+    /// true and a set is done.
+    pub fn stop(&mut self, at_last_set: bool, now: i64) {
+        let last_tick = at_last_set.then(|| self.last_tick()).flatten();
+        self.ended_at = Some(last_tick.unwrap_or(now));
+    }
+
+    /// Carry on with a stopped workout.
+    pub fn resume(&mut self) {
+        self.ended_at = None;
+    }
+
+    /// When the latest done set was ticked.
+    pub(crate) fn last_tick(&self) -> Option<i64> {
+        self.exercises
+            .iter()
+            .flat_map(|e| &e.sets)
+            .filter_map(|s| s.done_at)
+            .max()
+    }
+
+    /// The time after which a running workout counts as forgotten: a while
+    /// after the latest of its start, its last tick and the running rest's
+    /// start. None before the workout has begun.
+    pub fn stale_after(&self) -> Option<i64> {
+        let started = self.started_at?;
+        let latest = [self.last_tick(), self.rest_started_at]
+            .into_iter()
+            .flatten()
+            .fold(started, i64::max);
+        Some(latest + FORGOTTEN_AFTER_SECS)
+    }
+
+    /// End the session as a finished one for the ride stored under
+    /// `activity_key`: at the stop when it was stopped, else at `now`. A rest
+    /// that no working set follows, running or recorded, is dropped.
     pub fn finish(&mut self, activity_key: &str, now: i64) {
-        self.end_rest(now);
+        self.clear_rest();
+        let last_working_tick = self
+            .exercises
+            .iter()
+            .flat_map(|e| &e.sets)
+            .filter(|s| !s.warm_up)
+            .filter_map(|s| s.done_at)
+            .max();
+        self.rests
+            .retain(|rest| rest.started_at.is_none() || rest.started_at < last_working_tick);
         self.kind = SessionKind::Finished;
         self.started_at.get_or_insert(now);
-        self.ended_at = Some(now);
+        self.ended_at.get_or_insert(now);
         self.last_used_at = Some(now);
         self.activity_key = Some(activity_key.to_string());
         self.put_position(None);
@@ -1019,6 +1237,14 @@ impl StrengthSession {
         Ok(match edit {
             LiveEdit::Begin => {
                 self.begin(now);
+                Vec::new()
+            }
+            LiveEdit::Stop { at_last_set } => {
+                self.stop(*at_last_set, now);
+                Vec::new()
+            }
+            LiveEdit::Resume => {
+                self.resume();
                 Vec::new()
             }
             LiveEdit::AddExercise { category, name } => {
@@ -1120,8 +1346,14 @@ impl StrengthSession {
                 self.reopen_set(*exercise, *set)?;
                 Vec::new()
             }
+            // Needs the removal the engine kept, so it is done there.
+            LiveEdit::Undo => return Err(LiveError::NothingToUndo),
             LiveEdit::StartRest => {
                 self.start_rest(now);
+                Vec::new()
+            }
+            LiveEdit::AdjustRest { direction } => {
+                self.adjust_rest(*direction);
                 Vec::new()
             }
             LiveEdit::EndRest => {
@@ -1196,6 +1428,7 @@ pub(crate) fn prepared_from(source: &StrengthSession, id: String, now: i64) -> S
         current_exercise: None,
         current_set: None,
         rest_started_at: None,
+        rest_target_secs: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
     };

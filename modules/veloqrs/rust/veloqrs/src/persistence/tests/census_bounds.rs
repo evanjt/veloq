@@ -181,9 +181,24 @@ fn count(engine: &PersistentEngine, sql: &str, id: &str) -> i64 {
 fn test_census_releases_only_the_intervals_claim_of_a_shared_ride() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     insert_synced_row(&engine, "i123");
-    crate::persistence::originals::keep_original(&engine.db, "i123", "file", "fit", b"fit", 1)
-        .unwrap();
-    crate::persistence::ride_sources::record(&engine.db, "i123", "health", "", "hs-1", 1).unwrap();
+    crate::persistence::originals::keep_original(
+        &engine.db,
+        "i123",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        b"fit",
+        1,
+    )
+    .unwrap();
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        "i123",
+        crate::persistence::SourceKind::HealthConnect,
+        "",
+        "hs-1",
+        1,
+    )
+    .unwrap();
     let census = ["i_other".to_string()];
 
     let removed = engine.reconcile_against_census(&census, "2025-01-02");
@@ -197,7 +212,7 @@ fn test_census_releases_only_the_intervals_claim_of_a_shared_ride() {
         ),
         (
             "health holder",
-            "SELECT COUNT(*) FROM ride_sources WHERE activity_id = ?1 AND kind = 'health'",
+            "SELECT COUNT(*) FROM ride_sources WHERE activity_id = ?1 AND kind = 'health_connect'",
         ),
     ] {
         assert_eq!(count(&engine, sql, "i123"), 1, "{what} survives");
@@ -241,8 +256,15 @@ fn test_census_releases_the_claim_of_a_shared_body_only_ride() {
     engine
         .store_activity_detail_body("i321", 1_735_689_600, r#"{"id":"i321"}"#)
         .unwrap();
-    crate::persistence::originals::keep_original(&engine.db, "i321", "file", "fit", b"fit", 1)
-        .unwrap();
+    crate::persistence::originals::keep_original(
+        &engine.db,
+        "i321",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        b"fit",
+        1,
+    )
+    .unwrap();
     let census = ["i_other".to_string()];
 
     for _ in 0..2 {
@@ -281,8 +303,15 @@ fn test_census_keeps_an_uploaded_phone_recording() {
         .store_activity_detail_body("local-ab12", 1_735_689_600, r#"{"id":"local-ab12"}"#)
         .unwrap();
     assert!(engine.record_upload("local-ab12", "i900").unwrap());
-    crate::persistence::ride_sources::record(&engine.db, "local-ab12", "phone", "", "ab12", 1)
-        .unwrap();
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        "local-ab12",
+        crate::persistence::SourceKind::Phone,
+        "",
+        "ab12",
+        1,
+    )
+    .unwrap();
 
     let removed = engine.reconcile_against_census(&["i_other".to_string()], "2025-01-02");
 
@@ -394,9 +423,23 @@ fn test_census_leaves_a_ride_whose_intervals_holder_already_left() {
     let mut engine = PersistentEngine::in_memory().unwrap();
     connect_intervals(&engine, "a1");
     insert_synced_row(&engine, "i7");
-    crate::persistence::ride_sources::record(&engine.db, "i7", "health-connect", "", "hs-7", 1)
-        .unwrap();
-    crate::persistence::ride_sources::depart(&engine.db, "intervals", "a1", "i7", 5).unwrap();
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        "i7",
+        crate::persistence::SourceKind::HealthConnect,
+        "",
+        "hs-7",
+        1,
+    )
+    .unwrap();
+    crate::persistence::ride_sources::depart(
+        &engine.db,
+        crate::persistence::SourceKind::Intervals,
+        "a1",
+        "i7",
+        5,
+    )
+    .unwrap();
     let census = ["i_other".to_string()];
 
     for _ in 0..2 {
@@ -432,7 +475,7 @@ fn test_census_stamps_the_intervals_holder_of_a_linked_health_session() {
     crate::persistence::ride_sources::record(
         &engine.db,
         "src-health-connect-9",
-        "health-connect",
+        crate::persistence::SourceKind::HealthConnect,
         "",
         "hs-9",
         1,

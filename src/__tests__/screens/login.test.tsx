@@ -18,6 +18,8 @@ import { takePostEntryRoute } from '@/shared/app/postEntryRoute';
 import { clearAccountData } from '@/shared/storage';
 import { navigateTo } from '@/shared/app/navigation';
 import { rememberLibraryId, forgetLibraryIdMirror } from '@/shared/storage/libraryMirror';
+import { FfiSourceKind, settings } from 'veloqrs';
+import { accountScreen, provider } from '../__shared__/accountScreen';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 import { ProfileAccountSection } from '@/features/settings/components/ProfileAccountSection';
 
@@ -749,7 +751,7 @@ describe('login', () => {
      *
      * Expected behaviour: each sign-in entry starts the files source and names the
      * screen to open over the tabs, a files library signs out to the sign-in screen
-     * with its library kept beside Delete all data, and the connect rows keep the
+     * with its library kept beside Delete library, and the connect rows keep the
      * files library: intervals.icu signs in from its row, Garmin opens the connector.
      */
 
@@ -807,14 +809,17 @@ describe('login', () => {
 
       beforeEach(() => {
         useAuthStore.getState().enterFilesMode();
+        jest
+          .mocked(settings.getAccountScreenData)
+          .mockImplementation((offers) => accountScreen(offers, [provider(FfiSourceKind.Files)]));
       });
 
-      it('offers a sign-out that keeps the library beside Delete all data', async () => {
+      it('offers a sign-out that keeps the library beside Delete library', async () => {
         await render(<AccountScreen />);
 
         expect(screen.getByTestId('settings-logout-button')).toBeTruthy();
         expect(screen.getByTestId('settings-logout-clear-button')).toBeTruthy();
-        expect(screen.getByText('settings.deleteAllData')).toBeTruthy();
+        expect(screen.getByText('settings.deleteLibrary')).toBeTruthy();
       });
 
       it('signs out to the sign-in screen without the wipe, and the library stays on the phone', async () => {
@@ -840,34 +845,14 @@ describe('login', () => {
         }
       });
 
-      it('starts the intervals.icu sign-in from the row and stays in the files library until it resolves', async () => {
+      it('offers one Add a source row, with no connect row of its own, that opens the sheet', async () => {
         await render(<AccountScreen />);
 
-        await act(async () => {
-          fireEvent.press(screen.getByTestId('settings-connect-intervals'));
-        });
+        expect(screen.queryByTestId('source-add-intervals')).toBeNull();
+        expect(screen.queryByTestId('source-add-garmin')).toBeNull();
+        fireEvent.press(screen.getByTestId('sources-add'));
 
-        expect(mockHandleOAuthLogin).toHaveBeenCalledTimes(1);
-        expect(useAuthStore.getState()).toMatchObject({
-          isAuthenticated: true,
-          authMethod: 'files',
-        });
-      });
-
-      it('opens the sources screen from its row, so a library with no account can add a device source', async () => {
-        await render(<AccountScreen />);
-
-        fireEvent.press(screen.getByTestId('settings-nav-sources'));
-
-        expect(navigateTo).toHaveBeenCalledWith('/sources');
-      });
-
-      it('opens the Garmin connector from Connect Garmin and keeps the files library', async () => {
-        await render(<AccountScreen />);
-
-        fireEvent.press(screen.getByTestId('settings-connect-garmin'));
-
-        expect(navigateTo).toHaveBeenCalledWith('/garmin-connector');
+        expect(navigateTo).toHaveBeenCalledWith('/sheets/add-source');
         expect(useAuthStore.getState()).toMatchObject({
           isAuthenticated: true,
           authMethod: 'files',
@@ -881,18 +866,16 @@ describe('login', () => {
         expect(screen.queryByTestId('login-garmin-input')).toBeNull();
       });
 
-      it('offers Connect Garmin with the experimental choices empty', async () => {
-        useDebugStore.setState({ experimentalFeatures: {} });
-        await render(<AccountScreen />);
-        expect(screen.getByTestId('settings-connect-garmin')).toBeTruthy();
-      });
-
       it('keeps every other account its plain sign-out', async () => {
         useAuthStore.setState({ authMethod: 'apiKey', isAuthenticated: true, athleteId: 'i1' });
+        jest
+          .mocked(settings.getAccountScreenData)
+          .mockImplementation((offers) =>
+            accountScreen(offers, [provider(FfiSourceKind.Intervals)])
+          );
         await render(<AccountScreen />);
 
         expect(screen.getByTestId('settings-logout-button')).toBeTruthy();
-        expect(screen.queryByTestId('settings-connect-intervals')).toBeNull();
       });
     });
   });
@@ -1207,7 +1190,9 @@ vaultDescribe('loginDemoLeaveCopy', () => {
       await render(<ProfileAccountSection />);
       expect(screen.getByText(i18n.t('settings.signOut'))).toBeTruthy();
       await fireEvent.press(screen.getByTestId('settings-logout-button'));
-      expect(alert.mock.calls[0][1]).toBe(i18n.t('alerts.signOutMessage'));
+      expect(alert.mock.calls[0][1]).toBe(
+        i18n.t('alerts.signOutMessage', { name: i18n.t('sources.kind.intervals') })
+      );
     });
   });
 });

@@ -166,9 +166,25 @@ fn build(db: &Path, rides: usize, points: usize, original_len: usize) {
             .unwrap();
         }
         let file = original(&mut rng, original_len);
-        keep_original(&tx, &id, "file", "fit", &file, date).unwrap();
+        keep_original(
+            &tx,
+            &id,
+            veloqrs::persistence::SourceKind::Files,
+            "fit",
+            &file,
+            date,
+        )
+        .unwrap();
         let digest = veloqrs::persistence::ride_sources::file_ref(&file);
-        veloqrs::persistence::ride_sources::record(&tx, &id, "file", "", &digest, date).unwrap();
+        veloqrs::persistence::ride_sources::record(
+            &tx,
+            &id,
+            veloqrs::persistence::SourceKind::Files,
+            "",
+            &digest,
+            date,
+        )
+        .unwrap();
         tx.execute(
             "INSERT OR REPLACE INTO ride_identity (activity_id, start_local, sport)
              VALUES (?1, ?2, 'Ride')",
@@ -305,7 +321,15 @@ fn blob_flips(points: usize, original_len: usize) {
     )
     .unwrap();
     let file = original(&mut rng, original_len);
-    keep_original(&conn, "r", "file", "fit", &file, 0).unwrap();
+    keep_original(
+        &conn,
+        "r",
+        veloqrs::persistence::SourceKind::Files,
+        "fit",
+        &file,
+        0,
+    )
+    .unwrap();
     let stored: Vec<u8> = conn
         .query_row("SELECT body FROM ride_originals", [], |r| r.get(0))
         .unwrap();
@@ -546,7 +570,7 @@ fn quarantine(library: &Path, dir: &Path) {
     let conn = Connection::open(&db).unwrap();
     let settled: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM ride_sources s WHERE s.kind = 'file'
+            "SELECT COUNT(*) FROM ride_sources s WHERE s.kind = 'files'
                AND NOT EXISTS (SELECT 1 FROM activity_bodies b WHERE b.activity_id = s.activity_id)",
             [],
             |r| r.get(0),

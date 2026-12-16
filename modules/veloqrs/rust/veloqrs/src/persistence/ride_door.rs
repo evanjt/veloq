@@ -27,18 +27,19 @@ use serde::{Deserialize, Serialize};
 
 use super::origin::{ActivityOrigin, garmin_id_named, garmin_source_key, origin_of};
 use super::ride_identity::{Existing, RideIdentity, existing_ride_for};
-use super::ride_sources::{GARMIN, INTERVALS, garmin_id_of};
+use super::ride_sources::garmin_id_of;
+use super::source_kind::SourceKind;
 
 /// A ride arriving from one source.
 #[derive(Debug, Clone, Copy)]
 pub struct Arrival<'a> {
-    /// The `ride_sources` kind of the source it comes from.
-    pub kind: &'a str,
+    /// The source it comes from.
+    pub kind: SourceKind,
     /// What that source calls the ride.
     pub upstream_ref: &'a str,
     /// The references other sources hold the ride by that the arrival names,
     /// as kind and reference.
-    pub declared: &'a [(&'a str, String)],
+    pub declared: &'a [(SourceKind, String)],
     /// What the ride is compared to stored rows by, none for an arrival that
     /// did not decode.
     pub identity: Option<&'a RideIdentity>,
@@ -61,8 +62,8 @@ pub enum Placed {
 /// Whether a source names a ride once, so a row holding another reference of
 /// that kind is another ride.
 #[must_use]
-pub fn exclusive(kind: &str) -> bool {
-    kind == INTERVALS || kind == GARMIN
+pub fn exclusive(kind: SourceKind) -> bool {
+    matches!(kind, SourceKind::Intervals | SourceKind::Garmin)
 }
 
 /// The row that holds the ride the source `kind` calls `upstream_ref`: the
@@ -71,11 +72,11 @@ pub fn exclusive(kind: &str) -> bool {
 /// # Errors
 ///
 /// A read of the library that failed.
-pub fn held(conn: &Connection, kind: &str, upstream_ref: &str) -> SqlResult<Option<String>> {
+pub fn held(conn: &Connection, kind: SourceKind, upstream_ref: &str) -> SqlResult<Option<String>> {
     holder_of(conn, kind, upstream_ref)
 }
 
-fn holder_of(conn: &Connection, kind: &str, upstream_ref: &str) -> SqlResult<Option<String>> {
+fn holder_of(conn: &Connection, kind: SourceKind, upstream_ref: &str) -> SqlResult<Option<String>> {
     let held = conn
         .prepare_cached(
             "SELECT s.activity_id FROM ride_sources s
@@ -89,7 +90,7 @@ fn holder_of(conn: &Connection, kind: &str, upstream_ref: &str) -> SqlResult<Opt
     if held.is_some() {
         return Ok(held);
     }
-    if kind == GARMIN {
+    if kind == SourceKind::Garmin {
         // A Garmin original is stored under a key minted from its id.
         let Ok(id) = upstream_ref.parse::<i64>() else {
             return Ok(None);
@@ -103,7 +104,7 @@ fn holder_of(conn: &Connection, kind: &str, upstream_ref: &str) -> SqlResult<Opt
             .query_row(params![garmin_source_key(id)], |row| row.get(0))
             .optional();
     }
-    if kind != INTERVALS {
+    if kind != SourceKind::Intervals {
         return Ok(None);
     }
     // A key intervals.icu minted is its own id, held whether or not a
@@ -138,16 +139,24 @@ fn garmin_id_in_body(conn: &Connection, key: &str) -> SqlResult<Option<i64>> {
 /// # Errors
 ///
 /// A read of the library that failed.
-pub fn held_by(conn: &Connection, key: &str, kind: &str) -> SqlResult<bool> {
+pub fn held_by(conn: &Connection, key: &str, kind: SourceKind) -> SqlResult<bool> {
     let in_sources = conn
         .prepare_cached("SELECT 1 FROM ride_sources WHERE activity_id = ?1 AND kind = ?2")?
         .exists(params![key, kind])?;
-    Ok(in_sources || (kind == INTERVALS && origin_of(key) == ActivityOrigin::Intervals))
+    Ok(
+        in_sources
+            || (kind == SourceKind::Intervals && origin_of(key) == ActivityOrigin::Intervals),
+    )
 }
 
 /// Whether the row `key` already holds a reference of the exclusive `kind`
 /// other than `upstream_ref`, so it is another ride than the arrival's.
-fn holds_another(conn: &Connection, key: &str, kind: &str, upstream_ref: &str) -> SqlResult<bool> {
+fn holds_another(
+    conn: &Connection,
+    key: &str,
+    kind: SourceKind,
+    upstream_ref: &str,
+) -> SqlResult<bool> {
     let other_source = conn
         .prepare_cached(
             "SELECT 1 FROM ride_sources
@@ -158,11 +167,11 @@ fn holds_another(conn: &Connection, key: &str, kind: &str, upstream_ref: &str) -
         return Ok(true);
     }
     let differs = |id: i64| id.to_string() != upstream_ref;
-    if kind == GARMIN {
+    if kind == SourceKind::Garmin {
         return Ok(garmin_id_of(conn, key).is_some_and(differs)
             || garmin_id_in_body(conn, key)?.is_some_and(differs));
     }
-    if kind == INTERVALS {
+    if kind == SourceKind::Intervals {
         return Ok(origin_of(key) == ActivityOrigin::Intervals && key != upstream_ref);
     }
     Ok(false)
@@ -195,14 +204,36 @@ pub fn place(conn: &Connection, arrival: &Arrival<'_>) -> SqlResult<Placed> {
         return Ok(Placed::Held(row));
     }
     for (kind, upstream_ref) in arrival.declared {
-        if let Some(row) = holder_of(conn, kind, upstream_ref)?
+        if let Some(row) = holder_of(conn, *kind, upstream_ref)?
             && !(exclusive(arrival.kind)
                 && holds_another(conn, &row, arrival.kind, arrival.upstream_ref)?)
         {
             return Ok(Placed::Declared(row));
         }
     }
-    let Some(identity) = arrival.identity else {
+    same_by_identity(conn, arrival.identity, |key| {
+        names_another_ride(conn, key, arrival)
+    })
+}
+
+/// Where a ride that names no source belongs: the row that holds it by
+/// identity, or none.
+///
+/// # Errors
+///
+/// A read of the library that failed.
+pub fn place_by_identity(conn: &Connection, identity: Option<&RideIdentity>) -> SqlResult<Placed> {
+    same_by_identity(conn, identity, |_| Ok(false))
+}
+
+/// The door's last two steps: the row `identity` finds, less any that `other`
+/// says is another ride.
+fn same_by_identity(
+    conn: &Connection,
+    identity: Option<&RideIdentity>,
+    other: impl Fn(&str) -> SqlResult<bool>,
+) -> SqlResult<Placed> {
+    let Some(identity) = identity else {
         return Ok(Placed::New { rivals: Vec::new() });
     };
     let found = match existing_ride_for(conn, identity)? {
@@ -212,7 +243,7 @@ pub fn place(conn: &Connection, arrival: &Arrival<'_>) -> SqlResult<Placed> {
     };
     let mut candidates = Vec::with_capacity(found.len());
     for key in found {
-        if !names_another_ride(conn, &key, arrival)? {
+        if !other(&key)? {
             candidates.push(key);
         }
     }
@@ -225,11 +256,53 @@ pub fn place(conn: &Connection, arrival: &Arrival<'_>) -> SqlResult<Placed> {
 
 /// One source that holds or held a ride: what the source calls it, under which
 /// account.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HolderRef {
-    pub kind: String,
+    #[serde(serialize_with = "stored_word")]
+    pub kind: SourceKind,
     pub account_ref: String,
     pub upstream_ref: String,
+}
+
+/// A backup spells a source with the word the tables store.
+fn stored_word<S: serde::Serializer>(kind: &SourceKind, out: S) -> Result<S::Ok, S::Error> {
+    out.serialize_str(kind.as_str())
+}
+
+/// A holder as a backup or a table spells it, its kind any word a build has
+/// written.
+#[derive(Deserialize)]
+struct SpelledHolder {
+    kind: String,
+    account_ref: String,
+    upstream_ref: String,
+}
+
+impl SpelledHolder {
+    /// The holder, or none for a source this build does not know: the word is
+    /// named in the log and the ride keeps its other holders and its start.
+    fn known(self) -> Option<HolderRef> {
+        let Some(kind) = SourceKind::parse_any(&self.kind) else {
+            log::warn!(
+                "veloqrs: [rides] a holder of the source {} was left out, which this build does not know",
+                self.kind
+            );
+            return None;
+        };
+        Some(HolderRef {
+            kind,
+            account_ref: self.account_ref,
+            upstream_ref: self.upstream_ref,
+        })
+    }
+}
+
+fn known_holders<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<HolderRef>, D::Error> {
+    let spelled = Vec::<SpelledHolder>::deserialize(from)?;
+    Ok(spelled
+        .into_iter()
+        .filter_map(SpelledHolder::known)
+        .collect())
 }
 
 /// What names a ride without its key: the sources that hold it and its start
@@ -239,6 +312,7 @@ pub struct HolderRef {
 pub struct RideRef {
     /// Every holder, a departed one included, in the order the ride first
     /// met them. The first is the arrival, the rest are declared.
+    #[serde(deserialize_with = "known_holders")]
     pub holders: Vec<HolderRef>,
     /// The start on the athlete's wall clock, in seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -292,12 +366,13 @@ impl RideRef {
                      WHERE activity_id = ?1 ORDER BY first_seen, rowid",
                 )?
                 .query_map(params![key], |row| {
-                    Ok(HolderRef {
+                    Ok(SpelledHolder {
                         kind: row.get(0)?,
                         account_ref: row.get(1)?,
                         upstream_ref: row.get(2)?,
                     })
                 })?
+                .filter_map(|holder| holder.map(SpelledHolder::known).transpose())
                 .collect::<SqlResult<_>>()?;
         }
         if table_present(conn, "ride_identity")? {
@@ -321,21 +396,18 @@ impl RideRef {
 
 /// Where the ride `reference` names belongs in this library: the door's four
 /// steps with the first holder as the arrival, the others declared, and the
-/// start and sport as the identity.
+/// start and sport as the identity. A reference with no holder is placed by
+/// its identity alone.
 ///
 /// # Errors
 ///
 /// A read of the library that failed.
 pub fn find(conn: &Connection, reference: &RideRef) -> SqlResult<Placed> {
-    let (kind, upstream_ref) = reference
-        .holders
-        .first()
-        .map_or(("", ""), |h| (h.kind.as_str(), h.upstream_ref.as_str()));
-    let declared: Vec<(&str, String)> = reference
+    let declared: Vec<(SourceKind, String)> = reference
         .holders
         .iter()
         .skip(1)
-        .map(|h| (h.kind.as_str(), h.upstream_ref.clone()))
+        .map(|h| (h.kind, h.upstream_ref.clone()))
         .collect();
     let identity = reference.start_local.map(|start_local| RideIdentity {
         device_serial: reference.device_serial,
@@ -347,11 +419,14 @@ pub fn find(conn: &Connection, reference: &RideRef) -> SqlResult<Placed> {
             .clone()
             .unwrap_or_else(|| "Other".to_string()),
     });
+    let Some(first) = reference.holders.first() else {
+        return place_by_identity(conn, identity.as_ref());
+    };
     place(
         conn,
         &Arrival {
-            kind,
-            upstream_ref,
+            kind: first.kind,
+            upstream_ref: &first.upstream_ref,
             declared: &declared,
             identity: identity.as_ref(),
         },

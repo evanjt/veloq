@@ -50,6 +50,10 @@ interface FitnessParts {
   loadDots: DayActivity[];
   /** The imported rides the server does not serve whose load fitness holds, zero without a read. */
   countedImports: number;
+  /** The rides of the longest span Veloq scored, zero without a read. */
+  veloqScoredRides: number;
+  /** Rides of the longest span intervals.icu served the figures of */
+  servedRides: number;
   /** The imported rides no figures cover, zero without a read. */
   uncountedImports: number;
   /** Whether the figures switch is off in a library with no intervals.icu figures, so the empty plot is the switch's doing. */
@@ -84,6 +88,8 @@ const NO_FITNESS_PARTS: FitnessParts = {
   decouplingBySpan: new Map(),
   loadDots: [],
   countedImports: 0,
+  veloqScoredRides: 0,
+  servedRides: 0,
   uncountedImports: 0,
   figuresWithheld: false,
   hasNewBestEfforts: false,
@@ -118,6 +124,7 @@ function fitnessPartsView(read: FitnessScreenData): FitnessParts {
                   name: source.name,
                   date: source.startDateLocal,
                   decoupling: source.decoupling,
+                  computedHere: source.computedHere,
                 },
               ] as const,
             ]
@@ -125,6 +132,8 @@ function fitnessPartsView(read: FitnessScreenData): FitnessParts {
       )
     ),
     countedImports: read.countedImports,
+    veloqScoredRides: read.veloqScoredRides,
+    servedRides: read.servedRides,
     uncountedImports: read.uncountedImports,
     figuresWithheld: read.figuresWithheld,
     hasNewBestEfforts: read.hasNewBestEfforts,

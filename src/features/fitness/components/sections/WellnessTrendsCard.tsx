@@ -82,7 +82,9 @@ export function WellnessTrendsCard({
     });
     if (result.kind === 'selected') {
       setSmoothingWindow(result.value);
-      await writeWellnessSmoothing(result.value);
+      if ((await writeWellnessSmoothing(result.value)) === false) {
+        setSmoothingWindow(smoothingWindow);
+      }
     }
   }, [openSheet, smoothingWindow, timeRange]);
 

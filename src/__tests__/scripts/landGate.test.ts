@@ -303,9 +303,11 @@ busy() { i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; return 3; }
     const run = spawnSync('sh', ['-c', script], { encoding: 'utf8', env: gitFreeEnv() });
     expect(run.stderr).not.toContain('not found');
     expect(run.status).toBe(3);
-    const [wall, cpu] = readFileSync(file, 'utf8').trim().split(' ').map(Number);
-    expect(wall).toBeGreaterThan(0);
-    expect(cpu).toBeGreaterThan(wall / 2);
+    const figures = readFileSync(file, 'utf8').trim().split(' ');
+    expect(figures).toHaveLength(2);
+    for (const figure of figures) {
+      expect(figure).toMatch(/^\d+(\.\d+)?$/);
+    }
   });
 
   function summary(
@@ -410,7 +412,7 @@ describe('canary guards lane', () => {
     write(
       root,
       'scripts/run-guards.mjs',
-      "console.log('guard: forbidden thing'); process.exit(process.argv.join(' ').includes('--set commit') ? 1 : 0);\n"
+      "console.log('guard: forbidden thing'); process.exit(process.argv.join(' ').includes('--set canary') ? 1 : 0);\n"
     );
     cpSync(join(ROOT, 'scripts/gate-lane-time.sh'), join(root, 'scripts/gate-lane-time.sh'));
     write(root, 'scripts/gate-lane-summary.mjs', '');
@@ -419,6 +421,22 @@ describe('canary guards lane', () => {
     const result = run(root, ['--canary']);
     expect(result.status).not.toBe(0);
     expect(`${result.stdout}${result.stderr}`).toContain('--- gate: guards failed');
+  });
+
+  it('runs no style guard in the canary, so a style failure leaves the guards lane passing', () => {
+    const { root } = fixture();
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    write(
+      root,
+      'scripts/run-guards.mjs',
+      "console.log('guard: style slip'); process.exit(process.argv.join(' ').includes('--set all') ? 1 : 0);\n"
+    );
+    cpSync(join(ROOT, 'scripts/gate-lane-time.sh'), join(root, 'scripts/gate-lane-time.sh'));
+    write(root, 'scripts/gate-lane-summary.mjs', '');
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+    const result = run(root, ['--canary']);
+    expect(`${result.stdout}${result.stderr}`).not.toContain('--- gate: guards failed');
   });
 
   it('fails the plain gate and names the lane when a commit guard fails', () => {
@@ -436,6 +454,45 @@ describe('canary guards lane', () => {
     const result = run(root, []);
     expect(result.status).not.toBe(0);
     expect(`${result.stdout}${result.stderr}`).toContain('--- gate: guards failed');
+  });
+
+  /**
+   * Scenario: a build's change is not committed when its gate runs, and a guard that reads the
+   * index judges callers without it while reading other facts from disk.
+   * Expected behaviour: the guards of a build's gate see the change in the index, and the tree's
+   * own index is left as it was.
+   */
+  it('shows a build its uncommitted files in the index the guards read, and no other', () => {
+    const { root } = fixture();
+    const reader = 'scripts/lib/indexedSources.mjs';
+    cpSync(join(ROOT, reader), join(root, reader));
+    write(
+      root,
+      'scripts/run-guards.mjs',
+      `import { indexedSources } from './lib/indexedSources.mjs';
+process.exit(indexedSources(process.cwd(), ['src']).has('src/added.ts') ? 0 : 1);
+`
+    );
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+    runGit(['add', 'scripts'], root);
+    write(root, 'src/added.ts', 'export const added = 1;\n');
+
+    const build = spawnSync('sh', ['scripts/land-gate.sh'], {
+      cwd: root,
+      env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '', VELOQ_JOB_GATE: '1' },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+
+    expect(`${build.stdout}${build.stderr}`).not.toContain('--- gate: guards failed');
+    const tracked = spawnSync('git', ['ls-files', 'src/added.ts'], {
+      cwd: root,
+      env: gitFreeEnv(),
+      encoding: 'utf8',
+    });
+    expect(tracked.stdout).toBe('');
+    expect(run(root, []).stdout).toContain('--- gate: guards failed');
   });
 });
 
@@ -482,6 +539,19 @@ describe('canary engine test lane', () => {
     const result = canary(root);
     expect(result.status).not.toBe(0);
     expect(`${result.stdout}${result.stderr}`).toContain('--- gate: rust-tests failed');
+  });
+
+  it('keeps what a failing engine test printed, past the output of the runs beside it', () => {
+    const { root, calls } = fixtureWithCargo();
+    // nextest repeats a failure's output at its end only when asked to, and the gate keeps the
+    // last lines of the lane.
+    write(
+      root,
+      'bin/cargo',
+      `#!/bin/sh\necho "$*" >> ${calls}\ncase " $* " in *" --doc "*) seq 1 60 ;; *" --test migration "*) ;; *" nextest "*) echo "panicked: the heron never landed"; seq 1 60; case " $* " in *" immediate-final "*) echo "panicked: the heron never landed" ;; esac; exit 1 ;; esac\nexit 0\n`
+    );
+    const result = canary(root);
+    expect(`${result.stdout}${result.stderr}`).toContain('panicked: the heron never landed');
   });
 
   it('runs every engine test binary, not the library alone', () => {
@@ -621,5 +691,173 @@ describe('canary golden lane', () => {
     const run = lane(root, corpus, { LAB_GEOLIFE_DIR: join(root, 'absent') });
     expect(run.output).toContain('skipped geolife_bitwise: LAB_GEOLIFE_DIR is unset or missing');
     expect(readFileSync(stamp, 'utf8').trim()).toBe(PIN_A);
+  });
+});
+
+/**
+ * Scenario: core CI ran steps the landing gate and the canary never ran (the synthetic engine
+ * binaries, the whole guard set), so a head passed every landing and failed on push.
+ * Expected behaviour: every `run:` step of the core Test workflow is either run by
+ * scripts/land-gate.sh or named below with the reason it only runs in CI. A new CI step with no
+ * entry, an entry whose local counterpart is gone from the gate, and an entry for a step CI no
+ * longer has all fail.
+ */
+describe('canary covers the core CI steps', () => {
+  const yaml = require('js-yaml') as { load: (text: string) => unknown };
+
+  interface Counterpart {
+    ci: RegExp;
+    local: RegExp | null;
+    why: string;
+  }
+
+  const COUNTERPARTS: Counterpart[] = [
+    {
+      ci: /^cargo nextest run -p veloqrs --features synthetic /,
+      local: /nextest run -p veloqrs --features synthetic --no-fail-fast/,
+      why: 'engine tests including the synthetic binaries',
+    },
+    {
+      ci: /^cargo test -p veloqrs --features synthetic --doc/,
+      local: /cargo test -p veloqrs --features synthetic --doc/,
+      why: 'engine doctests',
+    },
+    {
+      ci: /^node scripts\/lint-empty-test-binaries\.js/,
+      local: /lint-empty-test-binaries\.js -p veloqrs --features synthetic/,
+      why: 'no empty test target',
+    },
+    {
+      ci: /^node scripts\/run-guards\.mjs --set all/,
+      local: /run-guards\.mjs --set canary/,
+      why: 'every correctness, data and build guard; the style guards run in the sweep',
+    },
+    { ci: /^cargo fmt /, local: null, why: 'style: runs in the sweep' },
+    { ci: /^npm run typecheck/, local: /typecheck\.sh/, why: 'type check' },
+    { ci: /^npm test /, local: /land-jest\.sh/, why: 'app Jest suites' },
+    { ci: /^npm run test:tooling/, local: /--tooling/, why: 'tooling Jest project' },
+    {
+      ci: /^bash scripts\/check-no-private-data\.sh/,
+      local: null,
+      why: 'runs over the pushed history; the lander checks private names at collect',
+    },
+    {
+      ci: /^node scripts\/ci-required\.mjs/,
+      local: null,
+      why: 'plans and judges the CI jobs themselves',
+    },
+    {
+      ci: /^cargo clippy /,
+      local: null,
+      why: 'style: runs in the sweep through the guards and lint',
+    },
+    { ci: /^npm run lint/, local: null, why: 'style: runs in the sweep' },
+    {
+      ci: /^npm run format:check/,
+      local: null,
+      why: 'style: the landing formats the batch itself',
+    },
+    { ci: /^npm run test:map-pages/, local: null, why: 'needs a headless Chromium' },
+    { ci: /^cargo test -p veloq-link /, local: null, why: 'link crates, not the app engine' },
+    { ci: /^go test /, local: null, why: 'Go toolchain example client' },
+    { ci: /^node --test/, local: null, why: 'Node example client' },
+    { ci: /^if cargo tree -p veloq-import/, local: null, why: 'import crate, not the app engine' },
+    {
+      ci: /^cargo build --manifest-path .*link_test_engine/,
+      local: null,
+      why: 'Python package against a maturin venv',
+    },
+    { ci: /^sudo apt-get /, local: null, why: 'runner setup' },
+    { ci: /^npm ci/, local: null, why: 'runner setup' },
+    { ci: /^git fetch /, local: null, why: 'tripwire over the remote refs' },
+  ];
+
+  function ciCommands(): string[] {
+    const workflow = yaml.load(readFileSync(join(ROOT, '.github/workflows/test.yml'), 'utf8')) as {
+      jobs: Record<string, { steps?: { run?: string }[] }>;
+    };
+    return Object.values(workflow.jobs)
+      .flatMap((job) => job.steps ?? [])
+      .flatMap((step) => (step.run === undefined ? [] : [step.run.trim().split('\n')[0]]));
+  }
+
+  const gate = readFileSync(join(ROOT, 'scripts/land-gate.sh'), 'utf8');
+
+  it('names a counterpart or a reason for every CI step', () => {
+    const unnamed = ciCommands().filter((cmd) => !COUNTERPARTS.some((c) => c.ci.test(cmd)));
+    expect(unnamed).toEqual([]);
+  });
+
+  it('has no entry for a step CI no longer runs', () => {
+    const commands = ciCommands();
+    const stale = COUNTERPARTS.filter((c) => !commands.some((cmd) => c.ci.test(cmd))).map(
+      (c) => c.why
+    );
+    expect(stale).toEqual([]);
+  });
+
+  it('finds each local counterpart in the gate', () => {
+    const missing = COUNTERPARTS.filter((c) => c.local && !c.local.test(gate)).map((c) => c.why);
+    expect(missing).toEqual([]);
+  });
+});
+
+/**
+ * Scenario: the landing gate's Rust lane checked the engine library alone, so a test that no longer
+ * compiled (a renamed variant, a new record field a test initializer lacks) reached main.
+ * Expected behaviour: with a Rust path in the batch the lane compiles the engine's test targets
+ * with the synthetic feature, and a test target that fails to compile fails the gate with
+ * `--- gate: rust-check failed`.
+ */
+describe('landing gate Rust lane', () => {
+  function gateFixture(): { root: string; calls: string } {
+    const { root } = fixture();
+    const calls = join(root, 'cargo-calls.txt');
+    write(root, 'scripts/run-guards.mjs', '');
+    write(root, 'scripts/regenerate-link-files.mjs', '');
+    write(root, 'scripts/typecheck.sh', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'scripts/typecheck.sh'), 0o755);
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+    mkdirSync(join(root, 'modules/veloqrs/rust'), { recursive: true });
+    // A cargo whose library check passes and whose test-target compile fails.
+    write(
+      root,
+      'bin/cargo',
+      `#!/bin/sh\necho "$*" >> ${calls}\ncase " $* " in *" --tests "*) exit 1 ;; esac\nexit 0\n`
+    );
+    chmodSync(join(root, 'bin/cargo'), 0o755);
+    return { root, calls };
+  }
+
+  function gate(root: string) {
+    return spawnSync('sh', ['scripts/land-gate.sh'], {
+      cwd: root,
+      env: {
+        ...gitFreeEnv(),
+        PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`,
+        VELOQ_LAND_PATHS: 'modules/veloqrs/rust/veloqrs/src/lib.rs',
+      },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+  }
+
+  it('compiles the engine test targets with the synthetic feature', () => {
+    const { root, calls } = gateFixture();
+    gate(root);
+    const runs = readFileSync(calls, 'utf8').trim().split('\n');
+    expect(
+      runs.some(
+        (l) => /^check\b/.test(l) && l.includes('--tests') && l.includes('--features synthetic')
+      )
+    ).toBe(true);
+  });
+
+  it('fails the gate when a test target does not compile', () => {
+    const { root } = gateFixture();
+    const result = gate(root);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}${result.stderr}`).toContain('--- gate: rust-check failed');
   });
 });

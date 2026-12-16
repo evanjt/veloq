@@ -197,11 +197,7 @@ fn a_flatter_splice_lowers_the_short_window() {
     let flatter: Vec<f64> = (0..POINTS).map(hill_rep(4.0)).collect();
     assert!(
         engine
-            .splice_track_elevation(
-                "rep",
-                &flatter,
-                crate::persistence::ElevationSeries::Corrected
-            )
+            .splice_track_elevation("rep", &flatter, crate::persistence::ElevationSeries::Device)
             .unwrap()
     );
 
@@ -408,7 +404,7 @@ fn elevation_gained_later_replaces_the_no_window_row_with_windows() {
             .splice_track_elevation(
                 "bare",
                 &corrected,
-                crate::persistence::ElevationSeries::Corrected
+                crate::persistence::ElevationSeries::Device
             )
             .unwrap()
     );

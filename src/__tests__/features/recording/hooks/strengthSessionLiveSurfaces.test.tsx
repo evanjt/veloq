@@ -14,6 +14,8 @@ import {
 } from 'veloqrs';
 
 import { useStrengthFocus } from '@/features/recording/hooks/useStrengthFocus';
+import { useLiveStrengthSession } from '@/features/recording/hooks/useLiveStrengthSession';
+import { endStrengthSurfaces } from '@/features/recording/lib/strengthSurfaces';
 import { useStrengthHeartRate } from '@/features/recording/hooks/useStrengthHeartRate';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 
@@ -38,6 +40,7 @@ jest.mock('@/features/recording/lib/liveActivity/bridge', () => ({
   onLiveActivityControl: jest.fn(),
 }));
 
+const { clearRecordingNotification } = require('@/features/recording/lib/recordingNotification');
 const mockBridge = require('@/features/recording/lib/liveActivity/bridge');
 const Notifications = require('expo-notifications');
 const { strength } = require('veloqrs');
@@ -79,7 +82,9 @@ function setPhase(): FfiFocusState {
   return { ...rest, phase: FfiFocusPhase.Set } as FfiFocusState;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The card and the alert outlive a screen, so the previous case's are ended here.
+  await act(async () => endStrengthSurfaces());
   jest.clearAllMocks();
   jest.useFakeTimers().setSystemTime(1_800_000_010_000);
 });
@@ -122,13 +127,60 @@ describe('strength session on the lock screen', () => {
     });
   });
 
-  it('ends the card and the alert when the session ends', async () => {
+  it('keeps the card and the alert when the screen is left with a workout live', async () => {
     const { unmount } = renderHook(() => useStrengthFocus(session, focus({})));
     await act(async () => {});
     unmount();
     await act(async () => {});
+    expect(mockBridge.endNativeLiveActivity).not.toHaveBeenCalled();
+    expect(Notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
+    expect(clearRecordingNotification).not.toHaveBeenCalled();
+  });
+
+  it('ends the card and the alert when the workout is stopped', async () => {
+    renderHook(() => useStrengthFocus(session, focus({})));
+    const { result } = renderHook(() => useLiveStrengthSession());
+    await act(async () => {});
+    strength.editLiveStrengthSession.mockReturnValueOnce({
+      session: { ...session, endedAt: 1_800_000_010 },
+      focus: focus({ endedAt: 1_800_000_010 }),
+      carriedTo: [],
+    });
+    await act(async () => {
+      result.current.edit({ kind: 'Stop' });
+    });
     expect(mockBridge.endNativeLiveActivity).toHaveBeenCalledTimes(1);
     expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledTimes(1);
+    expect(clearRecordingNotification).toHaveBeenCalled();
+  });
+
+  it('ends the card and the alert when the workout is discarded', async () => {
+    renderHook(() => useStrengthFocus(session, focus({})));
+    const { result } = renderHook(() => useLiveStrengthSession());
+    await act(async () => {});
+    await act(async () => result.current.discard());
+    expect(strength.discardLiveStrengthSession).toHaveBeenCalledTimes(1);
+    expect(mockBridge.endNativeLiveActivity).toHaveBeenCalledTimes(1);
+    expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledTimes(1);
+    expect(clearRecordingNotification).toHaveBeenCalled();
+  });
+});
+
+describe('strength session on the lock screen on Android', () => {
+  beforeEach(() => {
+    Platform.OS = 'android';
+  });
+  afterEach(() => {
+    Platform.OS = 'ios';
+  });
+
+  it('schedules one sounding rest-end alert at the engine rest end', async () => {
+    renderHook(() => useStrengthFocus(session, focus({})));
+    await act(async () => {});
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+    const request = Notifications.scheduleNotificationAsync.mock.calls[0][0];
+    expect(request.trigger.date).toEqual(new Date(REST_ENDS_AT * 1000));
+    expect(request.content.sound).toBe('default');
   });
 });
 

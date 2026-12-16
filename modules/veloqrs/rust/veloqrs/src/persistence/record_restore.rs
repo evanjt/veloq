@@ -7,13 +7,14 @@ use tracematch::sections::{NamedCandidate, score_named_candidate, select_candida
 
 use crate::net::upload_recording::RECORDINGS_DIR;
 
+use super::library::identity::{self, Accounts};
 use super::origin::{garmin_id_of_source_key, names_upstream_activity};
 use super::record_backup::{
     EXPORT_HOME, RecordGround, RecordPayload, RecordRow, check_record_version, home_as_marker,
     integer, names_setting, string,
 };
 use super::ride_door::{HolderRef, Placed, RideRef};
-use super::{PersistentEngine, codec, ride_rows, ride_sources, sections};
+use super::{PersistentEngine, SourceKind, codec, ride_rows, ride_sources, sections};
 
 mod ground;
 mod ledger;
@@ -178,7 +179,8 @@ impl PersistentEngine {
         // never by the record restore, nor kept with a paused import.
         payload.library_rows = Vec::new();
         check_record_version(payload.version)?;
-        check_record_athlete_from_conn(&self.db, payload.athlete_id.as_deref())?;
+        let named = identity::record_accounts(payload.athlete_id.as_deref(), &payload.entries);
+        check_record_athlete_from_conn(&self.db, &named, None)?;
         for row in &payload.entries {
             check_record_row(row)?;
         }
@@ -188,9 +190,9 @@ impl PersistentEngine {
         let fresh = new_restore && !payload.entries.is_empty();
         let payload = match paused_import_from_conn(&self.db)? {
             Some(paused) => {
-                if let (Some(earlier), Some(later)) = (&paused.athlete_id, &payload.athlete_id)
-                    && earlier != later
-                {
+                let earlier =
+                    identity::record_accounts(paused.athlete_id.as_deref(), &paused.entries);
+                if !identity::same_athlete(&earlier, &named) {
                     return Err("Record belongs to another athlete".to_string());
                 }
                 // The later file's rows come last, so its values are the ones
@@ -261,12 +263,7 @@ impl PersistentEngine {
         let mut replaced = false;
         let result = self.place_in_txn(|engine| {
             if seeded.is_some() {
-                replaced = super::sections::wipe_detected_sections(&engine.db)
-                    .map_err(|e| e.to_string())?
-                    > 0;
-                if replaced {
-                    engine.load_sections().map_err(|e| e.to_string())?;
-                }
+                replaced = numbers::replace_detected_sections(engine)?;
             }
             if fresh {
                 for key in [NOT_RESTORED_KEY, NAMES_NOT_RESTORED_KEY] {
@@ -699,10 +696,14 @@ impl PersistentEngine {
     /// missing, and every row waits for that catalogue.
     fn place_record_rows(
         &mut self,
-        mut entries: Vec<RecordRow>,
+        entries: Vec<RecordRow>,
         settled: bool,
         cut_owed: bool,
     ) -> Result<RestoreRecordResult, String> {
+        let (equipment, mut entries): (Vec<RecordRow>, Vec<RecordRow>) = entries
+            .into_iter()
+            .partition(|row| super::strength_equipment::TABLES.contains(&row.table.as_str()));
+        super::strength_equipment::place(&self.db, &equipment)?;
         let fetch_refs = self.resolve_ride_refs(&mut entries)?;
         // A pinned section is the athlete's own, so its history keeps waiting
         // for the pin to land.
@@ -732,7 +733,10 @@ impl PersistentEngine {
         entries.extend(held);
         entries.extend(retired);
         entries.extend(named_rows);
-        let mut result = RestoreRecordResult::default();
+        let mut result = RestoreRecordResult {
+            placed: equipment.len() as u32,
+            ..RestoreRecordResult::default()
+        };
         let mut pending = Vec::new();
         let mut missing = BTreeSet::new();
         let mut numbered = restored_numbers_from_conn(&self.db)?;
@@ -1206,9 +1210,9 @@ impl PersistentEngine {
                 )
             }
             "library_sources" => {
-                use super::library_sources::{FfiSourceKind, FfiSourceScheme, PlacedSource};
+                use super::library_sources::{FfiSourceScheme, PlacedSource};
                 // A kind this build does not know is dropped as placed.
-                let Some(kind) = string(&row.values, "kind").and_then(FfiSourceKind::parse) else {
+                let Some(kind) = string(&row.values, "kind").and_then(SourceKind::parse_any) else {
                     return Ok(true);
                 };
                 super::library_sources::place(
@@ -1519,7 +1523,7 @@ impl PersistentEngine {
         ride_sources::record(
             &self.db,
             &ride,
-            ride_sources::PHONE,
+            SourceKind::Phone,
             "",
             id,
             chrono::Utc::now().timestamp(),

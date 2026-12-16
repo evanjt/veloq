@@ -20,6 +20,7 @@ import { openLaunchSession } from '@/__tests__/__shared__/launchSession';
 
 const mockSettings = new Map<string, string>();
 let mockFinishRestore: () => void = () => {};
+let mockOfferPacks: (value: unknown) => void = () => {};
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/veloqrsStub').withOverrides(
@@ -36,8 +37,9 @@ jest.mock('@/shared/native/engine', () => ({
   isEngineReady: () => true,
 }));
 jest.mock('@/features/settings/lib/backup/restoreBackendEntry', () => ({
-  restoreBackendEntry: () =>
+  restoreBackendEntry: (...args: unknown[]) =>
     new Promise((resolve) => {
+      mockOfferPacks = args[3] as typeof mockOfferPacks;
       mockFinishRestore = () => resolve('restored');
     }),
 }));
@@ -148,6 +150,25 @@ describe('the restore offer card', () => {
     expect(answered()).toBe(false);
     await act(async () => mockFinishRestore());
     expect(answered()).toBe(true);
+    expect(useWhatsNewStore.getState().restoreOffer).toBeNull();
+  });
+
+  it('offers the rides beside the restored record before it goes', async () => {
+    render(<RestoreOfferCard />);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('restore-offer-restore'));
+    });
+    await act(async () => {
+      mockOfferPacks({ pending: { offer: { rides: 3, bytes: 4096 } } });
+      mockFinishRestore();
+    });
+    expect(screen.getByTestId('pack-restore-card')).toBeTruthy();
+    expect(answered()).toBe(true);
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('pack-restore-later'));
+    });
+    expect(screen.queryByTestId('pack-restore-card')).toBeNull();
     expect(useWhatsNewStore.getState().restoreOffer).toBeNull();
   });
 

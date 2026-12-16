@@ -116,6 +116,8 @@ export interface ButtonProps {
    * layout, so the button keeps its width.
    */
   loading?: boolean;
+  /** Caps the label's system text size, on a surface that cannot reflow. */
+  dense?: boolean;
   /**
    * The button opens and closes something in place, and this is whether it is
    * open. With no `icon` of its own it draws the disclosure chevron.
@@ -220,6 +222,7 @@ export function Button({
   size = 'md',
   disabled = false,
   loading = false,
+  dense = false,
   opensConfirm = false,
   expanded,
   opensMenu = false,
@@ -296,6 +299,7 @@ export function Button({
         <Text
           testID={labelTestID ?? (testID && `${testID}-label`)}
           onTextLayout={reportMidWordBreak}
+          {...(dense ? { maxFontSizeMultiplier: DENSE_TEXT_SCALE } : {})}
           style={[
             size === 'md' ? styles.labelMd : styles.labelSm,
             styles.label,

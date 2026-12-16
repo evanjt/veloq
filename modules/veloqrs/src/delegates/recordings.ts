@@ -7,7 +7,12 @@
  * are a row the engine writes with the recording.
  */
 
-import { FfiStrengthFinish_Tags, FfiUploadOutcome } from '../generated/veloqrs';
+import {
+  FfiKeptReason,
+  FfiRecordingDestination_Tags,
+  FfiStrengthFinish_Tags,
+  FfiUploadOutcome,
+} from '../generated/veloqrs';
 import type {
   FfiLivePace,
   FfiManualEntry,
@@ -215,6 +220,31 @@ export function uploadRecording(
   return host.engine.recordings().uploadRecording(id, manual, filesRoot);
 }
 
+/** Why a recording stays on the device instead of going to intervals.icu. */
+export type KeptReason = 'sourceCannotUpload' | 'noUploadScope' | 'autoUploadOff';
+
+const KEPT_REASONS: Record<FfiKeptReason, KeptReason> = {
+  [FfiKeptReason.SourceCannotUpload]: 'sourceCannotUpload',
+  [FfiKeptReason.NoUploadScope]: 'noUploadScope',
+  [FfiKeptReason.AutoUploadOff]: 'autoUploadOff',
+};
+
+/**
+ * Where a recording finished now goes, decided by the engine from the held
+ * credential and the stored settings: null when it queues for upload, else the
+ * reason it stays on the device. A permission record that is missing or
+ * unreadable does not refuse.
+ */
+export function recordingDestination(host: DelegateHost): KeptReason | null {
+  if (!host.ready) throw new Error('Engine not initialised');
+  const answer = host.timed('recordingDestination', () =>
+    host.engine.recordings().recordingDestination()
+  );
+  return answer.tag === FfiRecordingDestination_Tags.Kept
+    ? KEPT_REASONS[answer.inner.reason]
+    : null;
+}
+
 /** How finishing the live strength session ended. */
 export type StrengthFinishResult = { kind: 'finished'; entry: RecordingEntry } | { kind: 'noSets' };
 
@@ -224,7 +254,8 @@ export type StrengthFinishResult = { kind: 'finished'; entry: RecordingEntry } |
  * `filesRoot`, finishes the session under the recording's key and adds the
  * row, which the upload then sends and relinks. A session with no done set
  * answers `noSets` and stays live. `nowSeconds` is Unix seconds, `rpe` the
- * effort from 1 to 10.
+ * effort from 1 to 10. With `saveAsWorkout` a copy of the session is saved as a
+ * workout called `name` in the same transaction.
  */
 export function finishStrengthRecording(
   host: DelegateHost,
@@ -237,6 +268,8 @@ export function finishStrengthRecording(
     /** The row waits on the device instead of joining the upload queue. */
     keepOnDevice: boolean;
     filesRoot: string;
+    /** Keep the finished session as a saved workout called `name` as well. */
+    saveAsWorkout: boolean;
   }
 ): StrengthFinishResult {
   if (!host.ready) throw new Error('Engine not initialised');
@@ -250,7 +283,8 @@ export function finishStrengthRecording(
         input.nowSeconds,
         input.rpe,
         input.keepOnDevice,
-        input.filesRoot
+        input.filesRoot,
+        input.saveAsWorkout
       )
   );
   return answer.tag === FfiStrengthFinish_Tags.Finished

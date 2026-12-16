@@ -27,6 +27,14 @@ async def main():
 asyncio.run(main())
 ```
 
+## Staying connected
+
+An open link is answered by a thread of the library while no call is running, so a script
+that idles between calls keeps the link without a timer of its own. A call that times out
+or finds the connection lost drops it, and the next call dials the phone again, so one
+failed call does not fail the ones after it. The link's `is_open()` is false between a
+loss and that next call.
+
 ## Pairing
 
 The first call prints a QR code: scan it in Veloq, Linked devices. `connect(by="code")`
@@ -75,3 +83,9 @@ exports against the engine itself: build it with
 `cargo build -p veloqrs --example link_test_engine` in `modules/veloqrs/rust` and set
 `VELOQ_TEST_ENGINE` to the binary. Without it that test is skipped; CI sets
 `VELOQ_REQUIRE_ENGINE=1`, which fails it instead.
+
+`scripts/link-python-emulator.py --serial emulator-5554`, from the repository root, drives the
+real app on an Android emulator in demo mode: it pairs through the approval sheet, reads the
+feed, renames a section and restores it, reconnects, and checks that a removed device is
+refused. It needs a debug build of the app on the emulator and refuses a physical phone. Run
+it on demand and before a release.

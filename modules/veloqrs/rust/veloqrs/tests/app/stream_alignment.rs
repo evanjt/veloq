@@ -49,7 +49,7 @@ fn clean_coordinates_leave_every_series_untouched() {
     let raw = dtos(json!([
         {"type": "time", "data": [0, 1, 2]},
         {"type": "latlng", "data": [10.0, 10.1, 10.2], "data2": [20.0, 20.1, 20.2]},
-        {"type": "fixed_altitude", "data": [500.0, 501.0, 502.0]}
+        {"type": "altitude", "data": [500.0, 501.0, 502.0]}
     ]));
 
     let s = parse_streams(raw);
@@ -57,7 +57,6 @@ fn clean_coordinates_leave_every_series_untouched() {
     assert_eq!(s.latlng, vec![[10.0, 20.0], [10.1, 20.1], [10.2, 20.2]]);
     assert_eq!(s.time, vec![0, 1, 2]);
     assert_eq!(s.altitude, vec![500.0, 501.0, 502.0]);
-    assert!(s.altitude_is_fixed);
 }
 
 #[test]

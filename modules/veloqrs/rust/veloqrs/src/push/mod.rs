@@ -32,8 +32,8 @@ pub(crate) mod garmin;
 mod pulled;
 pub use pulled::FfiPulledRideEntry;
 pub(crate) use pulled::{
-    announce_pulled_ride, confirm_pulled_ride_posted, is_recent as is_recent_ride,
-    present_owed_rides, recorded_entry,
+    announce_pulled_ride, announce_read_ride, confirm_pulled_ride_posted,
+    is_recent as is_recent_ride, present_owed_rides, recorded_entry,
 };
 pub mod runs;
 

@@ -9,6 +9,9 @@ import type { ScatterChartPoint } from './scatterData';
 /** The views the panel can show. A further view is one more member and one more branch. */
 export type PerformancePlotType = 'scatter' | 'histogram' | 'delta';
 
+/** Every view, in the order the panel draws them. */
+export const PLOT_TYPES: readonly PerformancePlotType[] = ['scatter', 'histogram', 'delta'];
+
 /** Each view is named by the question it answers, never by its chart type. */
 export const PLOT_LABEL_KEYS = {
   scatter: 'sections.viewOverTime',
@@ -54,18 +57,6 @@ export function availablePlots(data: {
   if (data.histogram) plots.push('histogram');
   if (data.curves) plots.push('delta');
   return plots;
-}
-
-/**
- * The view menu for the views available: its options, and whether it is
- * disabled. One view leaves nothing to choose, so the menu stays drawn and
- * reads that view rather than vanishing.
- */
-export function performanceViewMenu(available: readonly PerformancePlotType[]): {
-  options: PerformancePlotType[];
-  disabled: boolean;
-} {
-  return { options: [...available], disabled: available.length < 2 };
 }
 
 /**

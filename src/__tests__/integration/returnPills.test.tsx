@@ -11,7 +11,7 @@
 
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 
 import { RecordingReturnPill } from '@/features/recording/components/RecordingReturnPill';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
@@ -41,6 +41,9 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
 jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn() }));
+const { navigateTo } = require('@/shared/app/navigation');
+
+const { strength } = require('veloqrs');
 
 type Rendered = Awaited<ReturnType<typeof render>>;
 
@@ -128,6 +131,64 @@ describe('the recording return pill', () => {
     mockPathname = '/sheets/section-chooser';
     await view.rerender(<RecordingReturnPill />);
     expect(view.getByTestId('recording-return-pill')).toBeTruthy();
+  });
+});
+
+describe('the recording return pill for a strength workout', () => {
+  beforeEach(() => {
+    useRecordingStore.getState().reset();
+    useAuthStore.setState({ athleteId: 'i1', isAuthenticated: true });
+    jest.useFakeTimers().setSystemTime(1_800_000_065_000);
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    strength.getLiveFocusState.mockReset();
+  });
+
+  vaultIt('counts from the workout start and opens it', async () => {
+    strength.getLiveFocusState.mockReturnValue({ startedAt: 1_800_000_000 });
+    const view = await render(<RecordingReturnPill />);
+    await act(async () => jest.advanceTimersByTime(0));
+
+    expect(view.getByText('1:05')).toBeTruthy();
+    await fireEvent.press(view.getByTestId('recording-return-pill'));
+    expect(navigateTo).toHaveBeenCalledWith('/recording/WeightTraining');
+  });
+
+  vaultIt('shows the rest while one runs', async () => {
+    strength.getLiveFocusState.mockReturnValue({
+      startedAt: 1_800_000_000,
+      restStartedAt: 1_800_000_023,
+    });
+    const view = await render(<RecordingReturnPill />);
+    await act(async () => jest.advanceTimersByTime(0));
+
+    expect(view.getByText(/strength\.recorder\.resting/)).toBeTruthy();
+  });
+
+  vaultIt('holds the clock at the stop of a stopped workout, with no rest', async () => {
+    strength.getLiveFocusState.mockReturnValue({
+      startedAt: 1_800_000_000,
+      restStartedAt: 1_800_000_023,
+      endedAt: 1_800_000_040,
+    });
+    const view = await render(<RecordingReturnPill />);
+    await act(async () => jest.advanceTimersByTime(0));
+
+    expect(view.getByText('0:40')).toBeTruthy();
+    expect(view.queryByText(/strength\.recorder\.resting/)).toBeNull();
+  });
+
+  vaultIt('draws nothing with no workout live, or on the recording screens', async () => {
+    strength.getLiveFocusState.mockReturnValue(null);
+    const view = await render(<RecordingReturnPill />);
+    await act(async () => jest.advanceTimersByTime(0));
+    expect(view.queryByTestId('recording-return-pill')).toBeNull();
+
+    strength.getLiveFocusState.mockReturnValue({ startedAt: 1_800_000_000 });
+    mockPathname = '/recording/WeightTraining';
+    await view.rerender(<RecordingReturnPill />);
+    expect(view.queryByTestId('recording-return-pill')).toBeNull();
   });
 });
 

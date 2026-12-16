@@ -9,8 +9,9 @@
  * request, is asserted in Rust, where it runs.
  */
 
-import { FfiUploadOutcome, recordings } from 'veloqrs';
+import { FfiAvailability, FfiUploadOutcome, recordings, settings } from 'veloqrs';
 import { uploadRecordingNow } from '@/features/recording/lib/upload/intervalsUploads';
+import { libraryState } from '@/__tests__/__shared__/libraryState';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/veloqrsStub').withOverrides({
@@ -20,7 +21,7 @@ jest.mock('veloqrs', () =>
   })
 );
 
-const mockAuthState = { isDemoMode: false, athleteId: 'i12345' };
+const mockAuthState = { authMethod: 'oauth', isDemoMode: false, athleteId: 'i12345' };
 
 jest.mock('@/shared/app/AuthStore', () => ({
   useAuthStore: { getState: () => mockAuthState },
@@ -31,12 +32,32 @@ const mockUploadRecording = recordings.uploadRecording as jest.Mock;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockAuthState.authMethod = 'oauth';
   mockAuthState.isDemoMode = false;
+  (settings.getLibraryState as jest.Mock).mockReturnValue(undefined);
   mockAuthState.athleteId = 'i12345';
   mockUploadRecording.mockResolvedValue({ outcome: FfiUploadOutcome.Uploaded });
 });
 
 describe('uploadRecordingNow', () => {
+  it('never calls the engine when the library cannot write back', async () => {
+    (settings.getLibraryState as jest.Mock).mockReturnValue(libraryState(FfiAvailability.Absent));
+
+    expect(await uploadRecordingNow('rec-1')).toEqual({ outcome: FfiUploadOutcome.NotStarted });
+    expect(mockUploadRecording).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['oauth', true],
+    ['files', false],
+  ])('answers as the %s session does while the engine gives no answer', async (method, sent) => {
+    mockAuthState.authMethod = method;
+
+    await uploadRecordingNow('rec-1');
+
+    expect(mockUploadRecording.mock.calls.length > 0).toBe(sent);
+  });
+
   vaultIt(
     "hands the engine the ride's id as the athlete's own request, with the live documents directory",
     async () => {

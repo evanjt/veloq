@@ -7,9 +7,27 @@
  */
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
-import { FfiFocusPhase, FfiWeightUnit, type FfiFocusSet, type FfiFocusState } from 'veloqrs';
+import {
+  FfiBarKind,
+  FfiFocusLoadingKind,
+  FfiFocusPhase,
+  FfiWeightUnit,
+  type FfiFocusLoading,
+  type FfiFocusSet,
+  type FfiFocusState,
+} from 'veloqrs';
 
 import { StrengthFocusView } from '@/features/recording/components/StrengthFocusView';
+
+jest.mock('react-i18next', () => require('../../../__shared__/i18nMock').keysWithValues());
+
+const loading = (overrides: Partial<FfiFocusLoading>): FfiFocusLoading => ({
+  kind: FfiFocusLoadingKind.Plates,
+  platesPerSide: [],
+  pieces: 1,
+  fromPlates: true,
+  ...overrides,
+});
 
 const current: FfiFocusSet = {
   exerciseCategory: 28,
@@ -24,9 +42,27 @@ const current: FfiFocusSet = {
   weightDownKg: 37.5,
   weightUpKg: 42.5,
   warmUp: false,
+  muscles: [
+    { slug: 'quadriceps', intensity: 2 },
+    { slug: 'hamstring', intensity: 1 },
+  ],
 };
 
 const names = { current: 'Squat', previous: 'Deadlift', next: 'Row' };
+
+const props = {
+  focus: undefined as unknown as FfiFocusState,
+  names,
+  lift: { weighted: true, timed: false },
+  gender: 'male' as const,
+  nowMs: 0,
+  onAdvance: jest.fn(),
+  onStep: jest.fn(),
+  onAdjustRest: jest.fn(),
+  onFinish: jest.fn(),
+  onAddExercise: jest.fn(),
+  onClose: jest.fn(),
+};
 
 /** The state with an optional field absent, as the engine answers it. */
 function without(state: FfiFocusState, key: 'previous' | 'current'): FfiFocusState {
@@ -46,38 +82,106 @@ function focus(overrides: Partial<FfiFocusState> = {}): FfiFocusState {
 
 describe('StrengthFocusView', () => {
   it('shows the set in hand with the previous and next exercise', () => {
-    const { getByTestId } = render(
-      <StrengthFocusView focus={focus()} names={names} nowMs={0} onAdvance={jest.fn()} />
-    );
+    const { getByTestId } = render(<StrengthFocusView {...props} focus={focus()} />);
     expect(getByTestId('strength-focus-exercise').props.children).toBe('Squat');
     expect(getByTestId('strength-focus-previous').props.children).toContain('Deadlift');
     expect(getByTestId('strength-focus-next').props.children).toContain('Row');
   });
 
+  it('draws the body pair for a set that works muscles, and none for one that works none', () => {
+    const worked = render(<StrengthFocusView {...props} focus={focus()} />);
+    expect(worked.getByTestId('strength-focus-muscles')).toBeTruthy();
+
+    const none = render(
+      <StrengthFocusView {...props} focus={focus({ current: { ...current, muscles: [] } })} />
+    );
+    expect(none.queryByTestId('strength-focus-muscles')).toBeNull();
+  });
+
+  it('draws the equipment for a loading, once per dumbbell, and nothing for none', () => {
+    const pair = loading({
+      bar: FfiBarKind.DumbbellHandle,
+      platesPerSide: [{ weightKg: 5, displayWeight: 5, count: 1 }],
+      pieces: 2,
+    });
+    const drawn = render(
+      <StrengthFocusView {...props} focus={focus({ current: { ...current, loading: pair } })} />
+    );
+    expect(drawn.getByTestId('strength-focus-equipment')).toBeTruthy();
+    expect(drawn.getByTestId('strength-focus-piece-1')).toBeTruthy();
+
+    const none = render(<StrengthFocusView {...props} focus={focus()} />);
+    expect(none.queryByTestId('strength-focus-equipment')).toBeNull();
+    expect(none.queryByTestId('strength-focus-unreachable')).toBeNull();
+  });
+
+  it('says a weight the plates cannot make and names the weights either side', () => {
+    const short = loading({ kind: FfiFocusLoadingKind.Unreachable, below: 37.5, above: 41 });
+    const { getByTestId, getByText, queryByTestId } = render(
+      <StrengthFocusView {...props} focus={focus({ current: { ...current, loading: short } })} />
+    );
+    expect(getByTestId('strength-focus-unreachable')).toBeTruthy();
+    expect(getByText(/strength\.focus\.platesCannotMake/)).toBeTruthy();
+    const nearest = getByText(/strength\.focus\.nearestTwo/).props.children;
+    expect(nearest).toContain('37.5');
+    expect(nearest).toContain('41');
+    expect(queryByTestId('strength-focus-equipment')).toBeNull();
+  });
+
   it('shows the time left in a timed rest', () => {
     const { getByTestId } = render(
       <StrengthFocusView
+        {...props}
         focus={focus({
           phase: FfiFocusPhase.Rest,
           restStartedAt: 1_000,
           restSecs: 90,
           restEndsAt: 1_090,
         })}
-        names={names}
         nowMs={1_030_000}
-        onAdvance={jest.fn()}
       />
     );
     expect(getByTestId('strength-focus-rest').props.children).toBe('1:00');
   });
 
+  vaultIt('a timed rest takes the pair beside the countdown, and each sends AdjustRest', () => {
+    const onAdjustRest = jest.fn();
+    const { getByTestId } = render(
+      <StrengthFocusView
+        {...props}
+        focus={focus({
+          phase: FfiFocusPhase.Rest,
+          restStartedAt: 1_000,
+          restSecs: 90,
+          restEndsAt: 1_090,
+        })}
+        nowMs={1_030_000}
+        onAdjustRest={onAdjustRest}
+      />
+    );
+    fireEvent.press(getByTestId('strength-focus-rest-longer'));
+    fireEvent.press(getByTestId('strength-focus-rest-shorter'));
+    expect(onAdjustRest.mock.calls).toEqual([[1], [-1]]);
+  });
+
+  vaultIt('a rest that is off has no rest controls', () => {
+    const { queryByTestId } = render(
+      <StrengthFocusView
+        {...props}
+        focus={focus({ phase: FfiFocusPhase.Rest, restStartedAt: 1_000 })}
+        nowMs={1_030_000}
+      />
+    );
+    expect(queryByTestId('strength-focus-rest-longer')).toBeNull();
+    expect(queryByTestId('strength-focus-rest-shorter')).toBeNull();
+  });
+
   it('shows no previous exercise on the first one', () => {
     const { queryByTestId } = render(
       <StrengthFocusView
+        {...props}
         focus={without(focus(), 'previous')}
         names={{ ...names, previous: null }}
-        nowMs={0}
-        onAdvance={jest.fn()}
       />
     );
     expect(queryByTestId('strength-focus-previous')).toBeNull();
@@ -86,21 +190,52 @@ describe('StrengthFocusView', () => {
   it('sends one advance when the set is done', () => {
     const onAdvance = jest.fn();
     const { getByTestId } = render(
-      <StrengthFocusView focus={focus()} names={names} nowMs={0} onAdvance={onAdvance} />
+      <StrengthFocusView {...props} focus={focus()} onAdvance={onAdvance} />
     );
     fireEvent.press(getByTestId('strength-focus-advance'));
     expect(onAdvance).toHaveBeenCalledTimes(1);
   });
 
-  it('renders nothing when the session is finished', () => {
-    const { queryByTestId } = render(
+  it('with no set left the focus view shows All sets done and Finish', () => {
+    const onFinish = jest.fn();
+    const { getByTestId, getByText } = render(
       <StrengthFocusView
+        {...props}
         focus={without(focus({ phase: FfiFocusPhase.Finished }), 'current')}
-        names={names}
-        nowMs={0}
-        onAdvance={jest.fn()}
+        onFinish={onFinish}
       />
     );
-    expect(queryByTestId('strength-focus')).toBeNull();
+    expect(getByText('strength.nowBar.allDone')).toBeTruthy();
+    fireEvent.press(getByTestId('strength-focus-finish'));
+    expect(onFinish).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt('with no set on the list it offers Add exercise', () => {
+    const onAddExercise = jest.fn();
+    const { getByTestId, getByText } = render(
+      <StrengthFocusView
+        {...props}
+        focus={without(focus({ phase: FfiFocusPhase.Empty }), 'current')}
+        onAddExercise={onAddExercise}
+      />
+    );
+    expect(getByText('strength.recorder.noSets')).toBeTruthy();
+    fireEvent.press(getByTestId('strength-focus-add'));
+    expect(onAddExercise).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt('steps the hold rather than the reps on a timed lift', () => {
+    const onStep = jest.fn();
+    const { getByTestId, queryByTestId } = render(
+      <StrengthFocusView
+        {...props}
+        focus={focus()}
+        lift={{ weighted: false, timed: true }}
+        onStep={onStep}
+      />
+    );
+    fireEvent.press(getByTestId('strength-focus-time-minus'));
+    expect(onStep).toHaveBeenCalledWith('time', -1);
+    expect(queryByTestId('strength-focus-reps-minus')).toBeNull();
   });
 });

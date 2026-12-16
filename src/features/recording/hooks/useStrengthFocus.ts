@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
 import type { FfiFocusState, FfiLiveStrengthSession } from 'veloqrs';
 
 import {
@@ -10,10 +9,7 @@ import {
   endStrengthLiveActivity,
   pushStrengthLiveActivity,
 } from '@/features/recording/lib/liveActivity/controller';
-import {
-  createRestAlert,
-  notificationRestAlertPort,
-} from '@/features/recording/lib/liveActivity/restAlert';
+import { strengthRestAlert } from '@/features/recording/lib/strengthSurfaces';
 import { buildStrengthContentState } from '@/features/recording/lib/liveActivity/strengthContentState';
 import {
   focusNames,
@@ -36,7 +32,7 @@ const translate: FocusTranslate = (key, fallback, values) =>
  * The lock-screen surfaces drawn from the engine's focus read, and the clock a rest counts on.
  * Every edit answers a new session, and the read is taken again from it, so the focus view and the
  * notification both show what the engine holds and neither works out the next set or the end of
- * the rest.
+ * the rest. Leaving the screen leaves them up: finishing or discarding the workout ends them.
  */
 export function useStrengthFocus(
   session: FfiLiveStrengthSession | null,
@@ -69,34 +65,21 @@ export function useStrengthFocus(
     updateStrengthNotification(focus, names, session.startedAt ?? 0);
   }, [session, focus, names]);
 
-  useEffect(() => clearRecordingNotification, []);
-
-  // iPhone: the card and the rest-end alert follow the same focus read. Android's notification
-  // above carries its own countdown and vibration, so it takes no second alert.
-  const restAlert = useRef(createRestAlert(notificationRestAlertPort));
+  // The iPhone card and the one rest-end alert of both platforms follow the same focus read.
   useEffect(() => {
-    if (Platform.OS !== 'ios') return;
     const now = Date.now();
     const state = session ? buildStrengthContentState(focus, names, now, translate) : null;
     if (!state || !focus?.current) {
       endStrengthLiveActivity();
-      void restAlert.current.clear();
+      void strengthRestAlert.clear();
       return;
     }
     pushStrengthLiveActivity(state, 'WeightTraining');
     const title = translate('strength.focus.nextSet', 'Next: {{set}}', {
       set: `${names.current} · ${focusSetText(focus.current, translate)}`,
     });
-    void restAlert.current.sync(state.restEndsAt, now, title);
+    void strengthRestAlert.sync(state.restEndsAt, now, title);
   }, [session, focus, names]);
-
-  useEffect(
-    () => () => {
-      endStrengthLiveActivity();
-      void restAlert.current.clear();
-    },
-    []
-  );
 
   return { names, nowMs };
 }

@@ -1,12 +1,15 @@
 /**
  * Scenario: react-native-screens makes every Android form sheet hideable, so a
  * drag below a sheet's lowest detent dismisses its route even when the route
- * sets `gestureEnabled: false`, which keeps the sheet on screen on iOS.
+ * sets `gestureEnabled: false`, which keeps the sheet on screen on iOS. It also
+ * hands the window's keyboard to every sheet on screen, so typing in one sheet
+ * opens the sheet under it to its highest detent.
  *
  * Expected behaviour: the install-time patch makes the Android sheet hideable
- * only while its screen allows the dismiss gesture, applies once, changes
- * nothing on a second run, and refuses a package version or source it was not
- * written against.
+ * only while its screen allows the dismiss gesture and answers the keyboard only
+ * for a field inside it, applies once, changes nothing on a second run, brings an
+ * install an earlier revision patched up to date, and refuses a package version or
+ * source it was not written against.
  */
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -47,6 +50,28 @@ it('hides the sheet by drag only while its screen allows the dismiss gesture', (
   expect(patched).toMatch(/isHideable = screen\.isGestureEnabled\n\s*isDraggable = true/);
   expect(patched).not.toMatch(/isHideable = true\n/);
   expect(unpatchSource(patched)).toBe(shipped);
+});
+
+it('answers the keyboard only while the focused view is inside the sheet', () => {
+  const patched = patchSource(shipped);
+
+  expect(shipped).toMatch(/val isImeVisible = insets\.isVisible\(.*\)\n/);
+  expect(patched).toMatch(/val isImeVisible = insets\.isVisible\(.*\) && screen\.hasFocus\(\)\n/);
+  expect(patched).toMatch(
+    /if \(!liftsWithKeyboard\) return\n\s*screen\.sheetAnimationCoordinator\.handleKeyboardInsetsProgress/
+  );
+});
+
+it('brings an install patched before the keyboard rule up to date', () => {
+  const before = shipped.replace('isHideable = true', 'isHideable = screen.isGestureEnabled');
+  const root = fixture(VERSION, before);
+  try {
+    expect(() => applyPatch(root, true)).toThrow('sheet hide patch is missing');
+    applyPatch(root);
+    expect(read(root)).toBe(patchSource(shipped));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it('patches the installed package once and a second install changes nothing', () => {

@@ -43,13 +43,14 @@ interface RowGroupProps {
 /**
  * Lays out its rows with one divider between each pair, as one block. The rows
  * are wrapped so that a gap in the container the group sits in spaces the group
- * as a whole and not each row and divider within it.
+ * as a whole and not each row and divider within it. A row keeps its own key,
+ * so one inserted before it does not remount it.
  */
 export function RowGroup({ children, inset = 'icon' }: RowGroupProps) {
   return (
     <View testID="row-group">
       {drawnChildren(children).map((child, index) => (
-        <React.Fragment key={index}>
+        <React.Fragment key={React.isValidElement(child) && child.key !== null ? child.key : index}>
           {index > 0 && <RowDivider inset={inset} />}
           {child}
         </React.Fragment>

@@ -6,6 +6,7 @@
  */
 
 import { settings } from 'veloqrs';
+import { writeSettingNow } from '@/shared/storage/settingsStorage';
 
 const KEY = 'link_direct';
 
@@ -17,6 +18,7 @@ export function linkDirectOn(): boolean {
   }
 }
 
-export function setLinkDirect(on: boolean): void {
-  settings.setSetting(KEY, on ? '1' : '0');
+/** False when the switch could not be stored. */
+export function setLinkDirect(on: boolean): boolean {
+  return writeSettingNow(KEY, on ? '1' : '0');
 }

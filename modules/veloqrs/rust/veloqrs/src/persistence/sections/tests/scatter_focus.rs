@@ -93,6 +93,7 @@ fn read_with(
         |_, _| Vec::new(),
         |_| Some(std::sync::Arc::new(None)),
         |_, _, _| None,
+        || None,
         |_| Vec::new(),
         |_, _, _| 0,
         |_, rows| match rows {
@@ -116,6 +117,7 @@ fn sport_read(included: &[Attempt], sport: &str) -> FfiSectionPerformanceData {
         |_, _| Vec::new(),
         |_| Some(std::sync::Arc::new(None)),
         |_, _, _| None,
+        || None,
         |_| Vec::new(),
         |_, _, _| 0,
         |_, rows| match rows {
@@ -144,6 +146,7 @@ fn read_with_sport(
         |_, _| Vec::new(),
         |_| Some(std::sync::Arc::new(None)),
         |_, _, _| None,
+        || None,
         |_| Vec::new(),
         |_, _, _| 0,
         |_, rows| match rows {
@@ -349,6 +352,7 @@ fn the_progression_covers_the_whole_history_whatever_the_range() {
         |_, _| Vec::new(),
         |_| Some(std::sync::Arc::new(None)),
         |_, _, _| None,
+        || None,
         |_| Vec::new(),
         |_, _, _| 0,
         |_, rows| match rows {

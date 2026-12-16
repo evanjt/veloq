@@ -6,7 +6,6 @@ import { SectionScatterChart } from '@/features/routes/components/section/Sectio
 import { SectionPerformanceSection } from '@/features/routes/components/section/SectionPerformanceSection';
 import {
   availablePlots,
-  performanceViewMenu,
   initialAttempt,
   PLOT_LABEL_KEYS,
 } from '@/features/routes/lib/performancePanel';
@@ -19,7 +18,7 @@ import type {
   FfiSectionLapCurves,
 } from 'veloqrs';
 import { layoutViews } from '@/__tests__/__shared__/layoutViews';
-import { chooseView, viewMenu, viewOffered } from '@/__tests__/__shared__/performanceViewMenu';
+import { chooseView, viewOffered } from '@/__tests__/__shared__/performanceViewMenu';
 import * as fs from 'fs';
 import * as path from 'path';
 import { resolvedLocale } from '@/__tests__/i18n/resolvedLocale';
@@ -423,11 +422,13 @@ describe('sectionPerformancePanel', () => {
     vaultIt('names each view by its question', async () => {
       const tree = await draw(panel({ histograms: HISTOGRAMS, curves: CURVES }));
 
-      expect(viewMenu(tree).props.options.map((o: { label: string }) => o.label)).toEqual([
-        'sections.viewOverTime',
-        'sections.viewSpread',
-        'sections.viewAheadOrBehind',
-      ]);
+      for (const [view, label] of [
+        ['scatter', 'sections.viewOverTime'],
+        ['histogram', 'sections.viewSpread'],
+        ['delta', 'sections.viewAheadOrBehind'],
+      ] as const) {
+        expect(tree.getByTestId(`chart-view-${view}`)).toHaveTextContent(label);
+      }
     });
   });
 
@@ -442,16 +443,6 @@ describe('sectionPerformancePanel', () => {
       expect(availablePlots({ histogram: false, curves: true })).toEqual(['scatter', 'delta']);
       expect(availablePlots({ histogram: true, curves: false })).toEqual(['scatter', 'histogram']);
       expect(availablePlots({ histogram: false, curves: false })).toEqual(['scatter']);
-    });
-  });
-
-  describe('the view menu', () => {
-    vaultIt('is disabled for one view and enabled for two or more', () => {
-      expect(performanceViewMenu(['scatter'])).toEqual({ options: ['scatter'], disabled: true });
-      expect(performanceViewMenu(['scatter', 'delta'])).toEqual({
-        options: ['scatter', 'delta'],
-        disabled: false,
-      });
     });
   });
 

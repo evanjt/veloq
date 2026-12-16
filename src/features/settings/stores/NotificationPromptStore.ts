@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { getSetting, setSetting, removeSetting } from '@/shared/storage';
+import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 
 const STORAGE_KEY = 'veloq-notification-prompt-dismissed';
 
@@ -30,8 +31,12 @@ export const useNotificationPrompt = create<NotificationPromptState>((set) => ({
   },
 
   dismiss: () => {
-    set({ dismissed: true });
-    setSetting(STORAGE_KEY, 'true').catch(() => {});
+    const { dismissed } = useNotificationPrompt.getState();
+    void showWhileStoring(
+      () => set({ dismissed: true }),
+      () => setSetting(STORAGE_KEY, 'true').catch(() => false),
+      () => set({ dismissed })
+    );
   },
 
   reset: () => {

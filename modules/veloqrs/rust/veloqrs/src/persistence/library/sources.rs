@@ -9,53 +9,12 @@
 //! keychain; a row names the scheme and the account and never a secret.
 
 use crate::net::sync::FfiSyncErrorReason;
+use crate::poison::Recover;
 use rusqlite::{Connection, OptionalExtension, params};
+use std::collections::HashMap;
+use std::sync::Mutex;
 
-/// What fills a library.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
-#[serde(rename_all = "camelCase")]
-#[repr(u8)]
-pub enum FfiSourceKind {
-    /// An intervals.icu account.
-    Intervals = 1,
-    /// A Garmin Personal key.
-    Garmin = 2,
-    /// Activity files the athlete imported.
-    Files = 3,
-    /// Rides recorded on this phone.
-    Phone = 4,
-    /// Sessions the phone's Health Connect store holds.
-    HealthConnect = 5,
-    /// Workouts the phone's Apple Health store holds.
-    AppleHealth = 6,
-}
-
-impl FfiSourceKind {
-    /// The word the table stores.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            FfiSourceKind::Intervals => "intervals",
-            FfiSourceKind::Garmin => "garmin",
-            FfiSourceKind::Files => "files",
-            FfiSourceKind::Phone => "phone",
-            FfiSourceKind::HealthConnect => "health_connect",
-            FfiSourceKind::AppleHealth => "apple_health",
-        }
-    }
-
-    /// The kind a stored word names, or `None` for one this build does not know.
-    pub fn parse(word: &str) -> Option<Self> {
-        match word {
-            "intervals" => Some(FfiSourceKind::Intervals),
-            "garmin" => Some(FfiSourceKind::Garmin),
-            "files" => Some(FfiSourceKind::Files),
-            "phone" => Some(FfiSourceKind::Phone),
-            "health_connect" => Some(FfiSourceKind::HealthConnect),
-            "apple_health" => Some(FfiSourceKind::AppleHealth),
-            _ => None,
-        }
-    }
-}
+pub use crate::persistence::source_kind::SourceKind as FfiSourceKind;
 
 /// How a source signs in. The credential itself stays in the keychain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
@@ -92,6 +51,18 @@ impl FfiSourceScheme {
     }
 }
 
+/// Whether a source of the library can be used now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiSourceState {
+    /// The source is enabled and holds what it signs in with, or needs none.
+    Connected,
+    /// The source is enabled and the engine holds no credential for it.
+    SignInNeeded,
+    /// The source was removed. Its row stays.
+    Removed,
+}
+
 /// One source of the library, connected now or removed.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -104,6 +75,12 @@ pub struct FfiLibrarySourceEntry {
     pub account_ref: Option<String>,
     /// Whether the source is connected now. A removed source keeps its row.
     pub enabled: bool,
+    /// Whether the source can be used now. `enabled` says the library has the
+    /// source; this also asks whether the engine holds the credential it signs
+    /// in with. A read of the row alone says `Connected` for an enabled row,
+    /// and the read that serves the library settles it against the held
+    /// credentials.
+    pub state: FfiSourceState,
     /// When the source was last added.
     /// Unit: epoch_second.
     pub added_at: f64,
@@ -120,9 +97,14 @@ pub struct FfiLibrarySourceEntry {
     /// The kind of failure `last_error` holds. Text no reason names, such as
     /// a message an earlier build stored, reads as `Internal`.
     pub last_error_reason: Option<FfiSyncErrorReason>,
+    /// Whether the phone's own permission for this source is still to be
+    /// given on this phone: a health source a restore placed, whose grant
+    /// lives with the phone and never travelled. Connecting the source again
+    /// clears it.
+    pub needs_access: bool,
     /// Whether the source is working now. The row never holds it: the read
-    /// that serves the library fills it from the sync service and the Garmin
-    /// pull, and a read of the row alone says `Idle`.
+    /// that serves the library fills it from the sync service, the Garmin pull
+    /// and the health reads the app reports, and a read of the row alone says `Idle`.
     pub run: FfiSourceRun,
 }
 
@@ -179,21 +161,49 @@ pub struct FfiLibraryState {
     /// The connected sources whose last run failed, in the order given. A
     /// paused source is waiting, not failed, and is not here.
     pub failed: Vec<FfiSourceFailure>,
+    /// When the newest connected source last answered in full, none while no
+    /// connected source has.
+    /// Unit: epoch_second.
+    pub last_success_at: Option<f64>,
+    /// Whether the library has had its first answer: a connected source has a
+    /// last success, or no connected source is one that is read (files and
+    /// the phone alone) and the library holds a ride.
+    pub settled: bool,
     /// What a wipe does to the rides. `library_state` leaves it zero: the read
     /// that has the database fills it from `ride_fates`.
     pub rides: FfiRideFates,
+    /// Who answers each kind of data in this library: a connected source,
+    /// the phone, or nothing.
+    pub capabilities: Vec<super::capabilities::FfiDataCapability>,
+}
+
+/// Whether the source is one the app reads from somewhere else, so its first
+/// answer is what settles the library.
+const fn is_read(kind: FfiSourceKind) -> bool {
+    !matches!(kind, FfiSourceKind::Files | FfiSourceKind::Phone)
 }
 
 /// The library's state from its sources. A disabled source says nothing.
-pub fn library_state(sources: &[FfiLibrarySourceEntry]) -> FfiLibraryState {
+/// `holds_a_ride` is whether the library stores any ride.
+pub fn library_state(sources: &[FfiLibrarySourceEntry], holds_a_ride: bool) -> FfiLibraryState {
     let mut state = FfiLibraryState {
         running: false,
         resumes_at_ms: None,
         resumes_kind: None,
         failed: Vec::new(),
+        last_success_at: None,
+        settled: false,
         rides: FfiRideFates::default(),
+        capabilities: super::capabilities::library_capabilities(sources),
     };
+    let mut reads = false;
     for source in sources.iter().filter(|source| source.enabled) {
+        reads |= is_read(source.kind);
+        if let Some(at) = source.last_success_at
+            && state.last_success_at.is_none_or(|newest| at > newest)
+        {
+            state.last_success_at = Some(at);
+        }
         match source.run {
             FfiSourceRun::Running => state.running = true,
             FfiSourceRun::Paused { resumes_at_ms } => {
@@ -215,7 +225,37 @@ pub fn library_state(sources: &[FfiLibrarySourceEntry]) -> FfiLibraryState {
             }
         }
     }
+    state.settled = state.last_success_at.is_some() || (!reads && holds_a_ride);
     state
+}
+
+/// The library's state read against the database: the library's rides, and
+/// for the intervals.icu row the newer of its own last success and the time
+/// the sync setting holds, which a library written before the row carried a
+/// success still has.
+pub fn library_state_in(
+    conn: &Connection,
+    sources: &[FfiLibrarySourceEntry],
+) -> rusqlite::Result<FfiLibraryState> {
+    let mut sources = sources.to_vec();
+    let older = crate::persistence::settings::setting_from(
+        conn,
+        crate::persistence::settings_keys::SYNC_LAST_SUCCESS_AT,
+    )?
+    .and_then(|value| chrono::DateTime::parse_from_rfc3339(&value).ok())
+    .map(|at| at.timestamp() as f64);
+    if let Some(older) = older
+        && let Some(row) = sources
+            .iter_mut()
+            .find(|source| source.kind == FfiSourceKind::Intervals)
+        && row.last_success_at.is_none_or(|own| older > own)
+    {
+        row.last_success_at = Some(older);
+    }
+    let holds_a_ride = conn.query_row("SELECT EXISTS (SELECT 1 FROM activities)", [], |row| {
+        row.get(0)
+    })?;
+    Ok(library_state(&sources, holds_a_ride))
 }
 
 /// Every source the library has had, connected ones first, then by kind.
@@ -249,15 +289,64 @@ pub fn list(conn: &Connection) -> rusqlite::Result<Vec<FfiLibrarySourceEntry>> {
             scheme: scheme.as_deref().and_then(FfiSourceScheme::parse),
             account_ref,
             enabled,
+            state: if enabled {
+                FfiSourceState::Connected
+            } else {
+                FfiSourceState::Removed
+            },
             added_at,
             removed_at,
             last_success_at: success,
             last_error_reason: error.as_deref().map(FfiSyncErrorReason::from_word),
             last_error: error,
+            needs_access: needs_access(conn, kind),
             run: FfiSourceRun::Idle,
         });
     }
     Ok(sources)
+}
+
+/// The sources whose permission the phone holds and a backup cannot carry.
+fn holds_phone_permission(kind: FfiSourceKind) -> bool {
+    matches!(
+        kind,
+        FfiSourceKind::HealthConnect | FfiSourceKind::AppleHealth
+    )
+}
+
+/// The setting that marks a source as needing its permission on this phone.
+/// A key under `__` is never part of a backup, so the state stays with the
+/// device that holds the missing permission.
+fn needs_access_key(kind: FfiSourceKind) -> String {
+    format!("__source_needs_access_{}", kind.as_str())
+}
+
+/// Whether the source of `kind` still needs its permission on this phone.
+fn needs_access(conn: &Connection, kind: FfiSourceKind) -> bool {
+    conn.query_row(
+        "SELECT 1 FROM settings WHERE key = ?1",
+        [needs_access_key(kind)],
+        |_| Ok(()),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .is_some()
+}
+
+fn set_needs_access(conn: &Connection, kind: FfiSourceKind, needed: bool) -> rusqlite::Result<()> {
+    if needed {
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, '1')",
+            [needs_access_key(kind)],
+        )?;
+    } else {
+        conn.execute(
+            "DELETE FROM settings WHERE key = ?1",
+            [needs_access_key(kind)],
+        )?;
+    }
+    Ok(())
 }
 
 /// The source of `kind`, connected or removed, or `None` when the library
@@ -316,7 +405,9 @@ pub fn add(
     now: i64,
 ) -> rusqlite::Result<FfiSourceAdd> {
     conn.execute_batch("SAVEPOINT library_source_add")?;
-    match add_in_savepoint(conn, kind, scheme, account_ref, now) {
+    match add_in_savepoint(conn, kind, scheme, account_ref, now)
+        .and_then(|added| set_needs_access(conn, kind, false).map(|()| added))
+    {
         Ok(added) => {
             conn.execute_batch("RELEASE library_source_add")?;
             Ok(added)
@@ -424,6 +515,7 @@ fn insert_or_update(
 /// removed by the caller that disconnects it. Returns whether a connected
 /// source was removed.
 pub fn remove(conn: &Connection, kind: FfiSourceKind, now: i64) -> rusqlite::Result<bool> {
+    set_needs_access(conn, kind, false)?;
     let changed = conn.execute(
         "UPDATE library_sources SET enabled = 0, removed_at = ?2
          WHERE kind = ?1 AND enabled",
@@ -450,7 +542,7 @@ pub struct FfiSourceRemoval {
 /// a connected holder of a kind that sends whole rides again holds it, and is
 /// deleted for good otherwise.
 pub fn ride_fates(conn: &Connection) -> rusqlite::Result<FfiRideFates> {
-    let kind = crate::persistence::ride_sources::INTERVALS;
+    let kind = FfiSourceKind::Intervals;
     debug_assert!(crate::persistence::ride_sources::refills_whole_ride(kind));
     conn.query_row(
         "SELECT
@@ -460,7 +552,7 @@ pub fn ride_fates(conn: &Connection) -> rusqlite::Result<FfiRideFates> {
            (SELECT count(*) FROM activities a WHERE NOT EXISTS (
                SELECT 1 FROM ride_holders h
                WHERE h.activity_id = a.id AND h.connected AND h.kind = ?1)),
-           (SELECT count(DISTINCT activity_id) FROM ride_holders WHERE kind = 'file')",
+           (SELECT count(DISTINCT activity_id) FROM ride_holders WHERE kind = 'files')",
         [kind],
         |row| {
             Ok(FfiRideFates {
@@ -472,19 +564,47 @@ pub fn ride_fates(conn: &Connection) -> rusqlite::Result<FfiRideFates> {
     )
 }
 
-/// How many rides are held by connected sources of `kind` alone, so
-/// disconnecting `kind` leaves them with no connected holder.
-pub(crate) fn rides_held_only_by(conn: &Connection, kind: FfiSourceKind) -> rusqlite::Result<u32> {
-    conn.query_row(
-        "SELECT count(DISTINCT a.activity_id) FROM ride_holders a
-         WHERE a.connected AND a.source_kind = ?1
-           AND NOT EXISTS (
-               SELECT 1 FROM ride_holders b
-               WHERE b.activity_id = a.activity_id AND b.connected
-                 AND b.source_kind <> ?1)",
-        [kind.as_str()],
-        |row| row.get(0),
-    )
+/// Rides held by connected sources of one kind, by what else holds them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct HeldRides {
+    pub kind: FfiSourceKind,
+    /// Another connected kind that holds the same rides, or `None` for the
+    /// rides no other connected kind holds.
+    pub also: Option<FfiSourceKind>,
+    pub rides: u32,
+}
+
+/// Every connected kind's rides, counted by the other connected holder. A ride
+/// three kinds hold counts once under each of the other two. Disconnecting a
+/// kind leaves its rides with no other holder without a connected one.
+pub(crate) fn rides_by_holder(conn: &Connection) -> rusqlite::Result<Vec<HeldRides>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT kinds, count(*) FROM (
+             SELECT group_concat(DISTINCT source_kind) AS kinds
+             FROM ride_holders WHERE connected GROUP BY activity_id)
+         GROUP BY kinds",
+    )?;
+    let sets = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?))
+    })?;
+    let mut counts: HashMap<(FfiSourceKind, Option<FfiSourceKind>), u32> = HashMap::new();
+    for set in sets {
+        let (words, rides) = set?;
+        // A kind a later build wrote is passed over, as `list` does.
+        let kinds: Vec<_> = words.split(',').filter_map(FfiSourceKind::parse).collect();
+        for &kind in &kinds {
+            if kinds.len() == 1 {
+                *counts.entry((kind, None)).or_default() += rides;
+            }
+            for &also in kinds.iter().filter(|&&also| also != kind) {
+                *counts.entry((kind, Some(also))).or_default() += rides;
+            }
+        }
+    }
+    Ok(counts
+        .into_iter()
+        .map(|((kind, also), rides)| HeldRides { kind, also, rides })
+        .collect())
 }
 
 /// Remove the source of `kind`: disconnect it, forget the profile values and
@@ -497,7 +617,10 @@ pub fn remove_source(
     kind: FfiSourceKind,
     now: i64,
 ) -> rusqlite::Result<FfiSourceRemoval> {
-    let rides_left_unheld = rides_held_only_by(conn, kind)?;
+    let rides_left_unheld = rides_by_holder(conn)?
+        .into_iter()
+        .find(|held| held.kind == kind && held.also.is_none())
+        .map_or(0, |held| held.rides);
     let removed = remove(conn, kind, now)?;
     crate::persistence::profile::forget_source(conn, kind)?;
     crate::persistence::fitness::sport_settings::forget_source(conn, kind)?;
@@ -597,6 +720,21 @@ pub fn stamp_error(
     Ok(())
 }
 
+/// Forget the refusal a source's last run left, once a new credential for it
+/// is accepted. Any other failure stays until a run answers.
+pub(crate) fn clear_refusal(conn: &Connection, kind: FfiSourceKind) -> rusqlite::Result<()> {
+    for reason in FfiSyncErrorReason::ALL {
+        if reason.is_credential() {
+            conn.execute(
+                "UPDATE library_sources SET last_error = NULL
+                 WHERE kind = ?1 AND last_error = ?2",
+                params![kind.as_str(), reason.as_word()],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// Stamp a source the phone's own store feeds, where the app reads it and the
 /// engine does not: `None` is a read that ran to its end, a reason is one that
 /// failed. A kind the engine pulls stamps itself and is refused here.
@@ -622,6 +760,61 @@ pub fn stamp_platform_source(
     .map_err(|e| VeloqError::database(format!("{e}")))
 }
 
+/// The phone health stores the app is reading now. The app reads them and the
+/// engine does not, so the app says when a read starts and the stamp that
+/// reports its end clears it.
+#[derive(Debug, Default)]
+pub struct PlatformReads(Mutex<Vec<FfiSourceKind>>);
+
+/// The reads under way in this process.
+pub static PLATFORM_READS: PlatformReads = PlatformReads::new();
+
+impl PlatformReads {
+    pub const fn new() -> Self {
+        Self(Mutex::new(Vec::new()))
+    }
+
+    /// The read of `kind` started. A kind the engine pulls is refused.
+    pub fn begin(&self, kind: FfiSourceKind) -> Result<(), crate::VeloqError> {
+        if !kind.is_health_store() {
+            return Err(crate::VeloqError::Refused {
+                msg: format!("{} runs in the engine", kind.as_str()),
+            });
+        }
+        let mut reading = self.0.lock_recover();
+        if !reading.contains(&kind) {
+            reading.push(kind);
+        }
+        Ok(())
+    }
+
+    /// The read of `kind` is over.
+    pub fn end(&self, kind: FfiSourceKind) {
+        self.0.lock_recover().retain(|reading| *reading != kind);
+    }
+
+    /// End the read of `kind` and stamp its row, see [`stamp_platform_source`].
+    pub fn finish(
+        &self,
+        conn: &Connection,
+        kind: FfiSourceKind,
+        reason: Option<FfiSyncErrorReason>,
+        now: i64,
+    ) -> Result<(), crate::VeloqError> {
+        self.end(kind);
+        stamp_platform_source(conn, kind, reason, now)
+    }
+
+    /// Where the read of `kind` stands, as a source's run.
+    pub fn run(&self, kind: FfiSourceKind) -> FfiSourceRun {
+        if self.0.lock_recover().contains(&kind) {
+            FfiSourceRun::Running
+        } else {
+            FfiSourceRun::Idle
+        }
+    }
+}
+
 /// Whether the library has a source that serves wellness, and which one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -639,9 +832,10 @@ pub struct FfiWellnessSource {
 /// The kinds with a wellness writer and whether each serves self-report, in
 /// the order their label wins. The order is a subsequence of the vitals order
 /// the values resolve in (`wellness_resolve::PRECEDENCE`).
-pub(crate) const SERVING: [(FfiSourceKind, bool); 3] = [
+pub(crate) const SERVING: [(FfiSourceKind, bool); 4] = [
     (FfiSourceKind::Intervals, true),
     (FfiSourceKind::Garmin, false),
+    (FfiSourceKind::HealthConnect, false),
     (FfiSourceKind::AppleHealth, false),
 ];
 
@@ -664,7 +858,7 @@ fn newest_held_day(conn: &Connection, kind: FfiSourceKind) -> rusqlite::Result<O
 
 /// The one owner of which kinds serve wellness, in the order they win when
 /// several are connected, and whether each serves self-report. A Garmin key
-/// and the phone's Apple Health store serve vitals and no self-report. Files
+/// and the phone's health stores serve vitals and no self-report. Files
 /// and recorded rides carry none.
 ///
 /// Stored days outlive their source, so the surfaces follow held rows too:
@@ -700,7 +894,7 @@ pub fn wellness_source(conn: &Connection) -> rusqlite::Result<FfiWellnessSource>
 /// this device says about a source is newer than any backup of it. A removed
 /// source keeps the time it was removed, and a record without one stamps now.
 pub(crate) fn place(conn: &Connection, source: &PlacedSource<'_>) -> rusqlite::Result<()> {
-    conn.execute(
+    let placed = conn.execute(
         "INSERT OR IGNORE INTO library_sources
              (kind, scheme, account_ref, enabled, added_at, removed_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -721,6 +915,11 @@ pub(crate) fn place(conn: &Connection, source: &PlacedSource<'_>) -> rusqlite::R
             },
         ],
     )?;
+    // The phone's grant for a health source does not travel with the record, so
+    // a connected one placed here waits for the athlete to allow it on this phone.
+    if placed > 0 && source.enabled && holds_phone_permission(source.kind) {
+        set_needs_access(conn, source.kind, true)?;
+    }
     Ok(())
 }
 

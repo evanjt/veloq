@@ -249,6 +249,52 @@ pub(super) fn restored_numbers_from_conn(
     Ok(numbered)
 }
 
+/// Take the detected sections out and reload the list, giving up the numbers
+/// of the ones that went. True when any section was removed.
+pub(super) fn replace_detected_sections(engine: &mut PersistentEngine) -> Result<bool, String> {
+    let removed =
+        super::super::sections::wipe_detected_sections(&engine.db).map_err(|e| e.to_string())? > 0;
+    if removed {
+        engine.load_sections().map_err(|e| e.to_string())?;
+        forget_numbers_of_gone_sections(&engine.db)?;
+    }
+    Ok(removed)
+}
+
+/// Give up the numbers of sections this library no longer holds, the ones a
+/// restore that replaces its catalogue is about to number again from the
+/// record. A number outlives its section so detection never reissues it, but
+/// the restored catalogue brings the numbering of the library it was backed up
+/// from, and a number kept for a section only this library knew would stand in
+/// its place beside it. A number held for restored ground not placed yet, and
+/// one for an id an earlier restore keeps, stay.
+pub(super) fn forget_numbers_of_gone_sections(conn: &Connection) -> Result<usize, String> {
+    let kept = super::super::kept_ids::kept_ids(conn)
+        .map_err(|e| e.to_string())?
+        .sections;
+    let mut stmt = conn
+        .prepare(
+            "SELECT section_id FROM section_numbers
+             WHERE section_id NOT IN (SELECT id FROM sections)",
+        )
+        .map_err(|e| e.to_string())?;
+    let gone: Vec<String> = stmt
+        .query_map([], |row| row.get(0))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    let mut forgotten = 0;
+    for id in gone
+        .iter()
+        .filter(|id| !id.starts_with(HELD_NUMBER_PREFIX) && !kept.contains(*id))
+    {
+        forgotten += conn
+            .execute("DELETE FROM section_numbers WHERE section_id = ?1", [id])
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(forgotten)
+}
+
 /// Make `holder` the one holder of `number`, giving up any number it held,
 /// and move whoever held `number` to the lowest number nobody holds.
 pub(super) fn hold_number(

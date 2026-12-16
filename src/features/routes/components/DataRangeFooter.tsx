@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { Button } from '@/shared/ui';
 import { formatDaySpan, type SpanTranslator } from '@/shared/format';
-import { openHistoryRange } from '@/shared/app/historyRange';
+import { openHistoryRange, useHistoryRangeOffered } from '@/shared/app/historyRange';
 
 interface DataRangeFooterProps {
   /** Number of days of data being shown */
@@ -22,6 +22,7 @@ interface DataRangeFooterProps {
 
 export function DataRangeFooter({ days, isDark = false }: DataRangeFooterProps) {
   const { t } = useTranslation();
+  const offered = useHistoryRangeOffered();
 
   const handleExpandPress = () => {
     openHistoryRange();
@@ -32,13 +33,15 @@ export function DataRangeFooter({ days, isDark = false }: DataRangeFooterProps) 
       <Text style={[styles.text, isDark && styles.textSecondary]}>
         {t('routes.dataRangeHint', { duration: formatDaySpan(days, t as SpanTranslator) })}
       </Text>
-      <Button
-        variant="ghost"
-        size="sm"
-        style={styles.button}
-        onPress={handleExpandPress}
-        label={t('routes.expandInSettings')}
-      />
+      {offered ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          style={styles.button}
+          onPress={handleExpandPress}
+          label={t('routes.expandInSettings')}
+        />
+      ) : null}
     </View>
   );
 }

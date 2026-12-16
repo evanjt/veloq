@@ -89,6 +89,7 @@ const streams = (parts: Partial<Streams>): Streams => ({
   temp: '',
   wbal: '',
   gap: '',
+  noElevation: false,
   ...parts,
 });
 
@@ -316,6 +317,8 @@ vaultDescribe('connectPageActivity', () => {
     it('draws no chart for an activity with no time axis', () => {
       expect(chartDataOf(streams({ watts: encode([1, 2]) }))).toBeNull();
       expect(chartDataOf(undefined)).toBeNull();
+      const bare = streams({ time: encode([0, 1]), noElevation: true });
+      expect(chartDataOf(bare)?.noElevation).toBe(true);
     });
 
     it('turns laps and sections into rows, once per section', () => {
@@ -455,7 +458,7 @@ vaultDescribe('connectPageActivity', () => {
         hrZones: [{ zone: 2, minBpm: 110, maxBpm: 130, share: 0.25 }],
         powerZones: [{ zone: 3, minWatts: 150, maxWatts: null, share: 0.5 }],
         fitnessImpact: { fitness: 1.26, fatigue: 4.5, form: -3.2 },
-        provenance: 'garminOnPhone',
+        provenance: 'garmin',
         ledgerChanges: [{ eventId: 1, sectionId: 's1', sectionName: 'Col', kind: 'moved' }],
       } as unknown as DetailData;
       const facts = factsOfDetail(undefined, detail, 'a1');
@@ -472,7 +475,7 @@ vaultDescribe('connectPageActivity', () => {
       expect(notes['Fitness impact']).toBe('+1.3 fitness, +4.5 fatigue, -3.2 form');
       expect(notes['Source']).toBe('Recorded on the phone from Garmin');
       expect(notes['Section changes']).toBe('1');
-      const fromFile = factsOfDetail(undefined, { ...detail, provenance: 'fileOnPhone' }, 'a1');
+      const fromFile = factsOfDetail(undefined, { ...detail, provenance: 'files' }, 'a1');
       const fileNotes = Object.fromEntries((fromFile.notes ?? []).map((n) => [n.label, n.value]));
       expect(fileNotes['Source']).toBe('Imported from a file on this phone');
     });

@@ -1109,6 +1109,26 @@ describe('ActivityChartsSection', () => {
       expect(queryByTestId('activity-zones-row')).toBeNull();
     });
 
+    vaultIt(
+      'says once that an outdoor activity has no elevation, and nothing indoors',
+      async () => {
+        const outdoor = await renderSection({
+          streams: {
+            heartrate: [120, 130],
+            time: [0, 1],
+            noElevation: true,
+          } as unknown as ActivityStreams,
+        });
+        expect(outdoor.getAllByText('activityDetail.noElevation')).toHaveLength(1);
+        await outdoor.unmount();
+
+        const indoor = await renderSection({
+          streams: { heartrate: [120, 130], time: [0, 1] } as unknown as ActivityStreams,
+        });
+        expect(indoor.queryByText('activityDetail.noElevation')).toBeNull();
+      }
+    );
+
     vaultIt('still shows the chart and the HR zones when the streams are there', async () => {
       const { getByTestId } = await renderSection({
         streams: {

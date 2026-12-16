@@ -6,6 +6,8 @@
 //! that recording: its samples do not sit at the indices the intervals name.
 
 use super::PersistentEngine;
+use super::ride_parts::Part;
+use super::source_kind::Origin;
 use rusqlite::{OptionalExtension, Result as SqlResult, params};
 
 /// What a ride's row holds of the check.
@@ -55,13 +57,14 @@ pub(crate) fn laps_from_file_of(id: &str) -> String {
 
 impl PersistentEngine {
     /// Store the file's laps as a ride's interval body and mark them the
-    /// file's. The body is not held against the file's own record count: the
+    /// file's, given by `origin`. The body is not held against the file's own record count: the
     /// laps are the file's.
     pub(crate) fn store_file_laps(
         &mut self,
         id: &str,
         laps: &str,
         file_records: u32,
+        origin: Origin,
     ) -> SqlResult<()> {
         let raw = super::bodies::interval_body_to_store(laps);
         super::in_write_txn(&self.db, || {
@@ -78,7 +81,7 @@ impl PersistentEngine {
                  ON CONFLICT(activity_id) DO UPDATE SET laps_from_file = 1",
                 params![id, file_records],
             )?;
-            Ok(())
+            super::ride_parts::stamp_now(&self.db, id, Part::Laps, origin)
         })
     }
 

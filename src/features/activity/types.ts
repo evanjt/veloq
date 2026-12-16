@@ -79,6 +79,8 @@ export interface ActivityStreams {
   /** Grade-Adjusted Pace in min/km. Converted from intervals.icu's
    * `ga_velocity` stream (m/s) at parse time. */
   gap?: Float64Array;
+  /** The engine's answer that an outdoor activity recorded no elevation. */
+  noElevation?: boolean;
 }
 
 /** One lap of an activity, typed by the engine from the stored interval body. */

@@ -1,16 +1,20 @@
 import { FfiSourceKind, type FfiLibrarySourceEntry } from 'veloqrs';
 
 /**
- * Which accounts feed the open library. Copy that says where activities and
+ * Which accounts and phone stores feed the open library. Copy that says where activities and
  * figures come from reads this, not the sign-in method: a library can hold
  * imported files beside an intervals.icu account, and a files library has
- * neither.
+ * none of them.
  */
 export interface LibraryOrigin {
   /** An intervals.icu account is connected. */
   intervals: boolean;
   /** A Garmin account is connected. */
   garmin: boolean;
+  /** The phone's Health Connect store is connected. */
+  healthConnect: boolean;
+  /** The phone's Apple Health store is connected. */
+  appleHealth: boolean;
 }
 
 /**
@@ -26,8 +30,15 @@ export function libraryOriginOf(
     return {
       intervals: sessionSource === 'intervals' || sessionSource === 'demo',
       garmin: sessionSource === 'garmin',
+      healthConnect: false,
+      appleHealth: false,
     };
   }
   const connected = (kind: FfiSourceKind) => sources.some((s) => s.enabled && s.kind === kind);
-  return { intervals: connected(FfiSourceKind.Intervals), garmin: connected(FfiSourceKind.Garmin) };
+  return {
+    intervals: connected(FfiSourceKind.Intervals),
+    garmin: connected(FfiSourceKind.Garmin),
+    healthConnect: connected(FfiSourceKind.HealthConnect),
+    appleHealth: connected(FfiSourceKind.AppleHealth),
+  };
 }
