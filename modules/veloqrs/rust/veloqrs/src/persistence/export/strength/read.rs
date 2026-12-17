@@ -315,6 +315,9 @@ const READ_COLUMNS: [&str; 8] = [
     "side",
 ];
 
+/// The columns a CSV may carry: the activity it was written from and the session's start.
+const SESSION_COLUMNS: [&str; 2] = ["activity_id", "session_start"];
+
 /// The session a CSV document of [`strength_session_csv`]'s holds. Columns are found by their
 /// header, and the sets of one category and name pair are one exercise.
 pub(crate) fn parse_strength_session_csv(
@@ -332,6 +335,11 @@ pub(crate) fn parse_strength_session_csv(
             .position(|cell| cell.trim() == column)
             .ok_or_else(|| missing(column, None))?;
     }
+
+    let session_at =
+        SESSION_COLUMNS.map(|column| header.iter().position(|cell| cell.trim() == column));
+    let mut activity_id = None;
+    let mut session_start = None;
 
     let mut exercises: Vec<ParsedExercise> = Vec::new();
     // The unrounded rest after the latest set, and where that set is.
@@ -357,6 +365,16 @@ pub(crate) fn parse_strength_session_csv(
             let value = text.parse().map_err(|_| out_of_range(column, Some(row)))?;
             checked_measure(value, column, row).map(Some)
         };
+        let [id, began] = session_at.map(|index| {
+            index
+                .and_then(|index| record.get(index))
+                .map(|cell| cell.trim())
+                .filter(|cell| !cell.is_empty())
+        });
+        activity_id = activity_id.or_else(|| id.map(str::to_string));
+        if let (None, Some(time)) = (session_start, began) {
+            session_start = Some(instant(time, "session_start", Some(row))?);
+        }
         let kind = cell(2)?;
         if kind == "rest" {
             if let (Some((exercise, set)), Some(secs)) = (last, measure(5)?) {
@@ -426,14 +444,17 @@ pub(crate) fn parse_strength_session_csv(
         exercises[exercise].sets.push(set);
     }
 
+    // A session cannot start after its first set, whatever an edit left in the column.
+    let start = exercises
+        .iter()
+        .flat_map(|e| &e.sets)
+        .filter_map(|set| set.start)
+        .chain(session_start)
+        .min();
     with_sets(ParsedSession {
         file_stem: file_stem(file_name),
-        activity_id: None,
-        start: exercises
-            .iter()
-            .flat_map(|e| &e.sets)
-            .filter_map(|set| set.start)
-            .min(),
+        activity_id,
+        start,
         length_secs: None,
         sport: None,
         exercises,

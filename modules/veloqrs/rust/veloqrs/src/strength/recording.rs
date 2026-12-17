@@ -3,6 +3,7 @@
 //! finished under the recording's key, and the row the upload reads.
 
 use crate::persistence::PersistentEngine;
+use crate::persistence::export::strength::activity_holding_sets;
 use crate::persistence::export::strength::{
     ParsedSession, StrengthDocumentRefusal, StrengthNameChoice, read_strength_document,
     with_choices, workout_parts,
@@ -241,7 +242,7 @@ impl PersistentEngine {
     /// Store a document's session as finished training: the session, its FIT under
     /// `files_root`, the recording row the upload reads and the activity row the feed
     /// reads, in one transaction. A live session is not touched. A session the library
-    /// already holds, by the document's activity id, its start or its file, is refused
+    /// already holds, by the document's activity id, its sets, its start or its file, is refused
     /// and nothing is stored.
     pub fn import_strength_recording(
         &mut self,
@@ -264,6 +265,16 @@ impl PersistentEngine {
             .filter(|name| !name.is_empty())
             .unwrap_or(&parsed.file_stem)
             .to_string();
+        // The sets the document times, taken before any are spread over a length.
+        let timed: Vec<(u16, Option<u16>, i64)> = parsed
+            .exercises
+            .iter()
+            .flat_map(|e| {
+                e.sets
+                    .iter()
+                    .filter_map(|set| Some((e.category, e.name, set.start?)))
+            })
+            .collect();
         let session = match session_of(parsed, &file_id, &name, input) {
             Ok(session) => session,
             Err(outcome) => return Ok(outcome),
@@ -272,7 +283,9 @@ impl PersistentEngine {
         let mut written = None;
         let mut stored = None;
         let result = crate::persistence::climb_bests::in_connection_write_txn(&self.db, |_| {
-            if let Some(holder) = self.holder_of_session(&session, activity_id.as_deref())? {
+            if let Some(holder) =
+                self.holder_of_session(&session, activity_id.as_deref(), &timed)?
+            {
                 return Ok(Ok(StrengthImport::AlreadyHeld {
                     activity_id: holder,
                 }));
@@ -324,6 +337,7 @@ impl PersistentEngine {
         &self,
         session: &StrengthSession,
         activity_id: Option<&str>,
+        timed: &[(u16, Option<u16>, i64)],
     ) -> rusqlite::Result<Option<String>> {
         // The same file again, whatever start it was given.
         if let Some(held) = self.get_strength_session(&session.id)? {
@@ -351,6 +365,10 @@ impl PersistentEngine {
             if row.is_some() {
                 return Ok(row);
             }
+        }
+        // A document that lost its id and start, its sets still at the times they were done.
+        if let Some(holder) = activity_holding_sets(&self.db, timed)? {
+            return Ok(Some(holder));
         }
         let start = session.started_at.unwrap_or(session.created_at);
         let identity = RideIdentity {
@@ -545,6 +563,7 @@ fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use crate::fit::parse::parse_fit_strength_sets;
+    use crate::persistence::export::strength::strength_session_csv;
     use crate::persistence::strength_live::StartFrom;
     use crate::persistence::strength_sessions::{SessionExercise, SessionKind, SessionSet};
     use serde_json::{Value, json};
@@ -883,6 +902,83 @@ mod tests {
             .unwrap();
         untimed.start = Some(START - 14_400);
         assert_eq!(held_as(untimed.run(&mut engine)), first);
+    }
+
+    /// A held session that started well before its first set, and its CSV.
+    fn held_csv(engine: &mut PersistentEngine) -> (String, String) {
+        let mut late = document(true);
+        late["date"] = json!("2026-01-05T05:48:00Z");
+        let key = imported(Import::of(&late).run(engine))
+            .engine_activity_id
+            .unwrap();
+        let csv = strength_session_csv(&engine.db, &key).unwrap().unwrap();
+        (key, csv.content)
+    }
+
+    /// `csv` with `edit` applied to every row's cells, the header included.
+    fn edited(csv: &str, edit: impl Fn(usize, &mut Vec<String>)) -> String {
+        let rows = csv.lines().enumerate().map(|(row, line)| {
+            let mut cells: Vec<String> = line.split(',').map(str::to_string).collect();
+            edit(row, &mut cells);
+            cells.join(",")
+        });
+        rows.map(|row| row + "\r\n").collect()
+    }
+
+    fn import_csv(csv: &str) -> Import {
+        let mut import = Import::of(&Value::Null);
+        import.data = csv.as_bytes().to_vec();
+        import
+    }
+
+    #[test]
+    fn a_held_session_exported_as_csv_is_refused_whatever_its_first_set_time() {
+        let mut engine = engine();
+        let (key, csv) = held_csv(&mut engine);
+
+        let import = import_csv(&csv);
+        assert_eq!(held_as(import.run(&mut engine)), key);
+
+        assert_eq!(import.files(), 0);
+        assert_eq!(stored_rows(&engine), (1, 1, 1));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_csv_that_lost_or_moved_its_id_and_start_is_refused_by_its_sets() {
+        let mut engine = engine();
+        let (key, csv) = held_csv(&mut engine);
+        let columns = csv.lines().next().unwrap().split(',').count();
+
+        // The two columns deleted, then the start moved and the id cleared.
+        let removed = edited(&csv, |_, cells| cells.truncate(columns - 2));
+        let moved = edited(&csv, |row, cells| {
+            if row > 0 {
+                cells[columns - 2] = String::new();
+                cells[columns - 1] = "2026-01-05T03:00:00+00:00".into();
+            }
+        });
+        for text in [removed, moved] {
+            let import = import_csv(&text);
+            assert_eq!(held_as(import.run(&mut engine)), key, "{text}");
+            assert_eq!(import.files(), 0);
+        }
+        assert_eq!(stored_rows(&engine), (1, 1, 1));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn other_sets_at_other_times_are_another_session() {
+        let mut engine = engine();
+        let (_, csv) = held_csv(&mut engine);
+        let columns = csv.lines().next().unwrap().split(',').count();
+        // A day later, with neither an id nor a session start.
+        let later = edited(&csv, |_, cells| cells.truncate(columns - 2))
+            .replace("2026-01-05T", "2026-01-06T");
+
+        imported(import_csv(&later).run(&mut engine));
+
+        assert_eq!(stored_rows(&engine), (2, 2, 2));
     }
 
     #[test]

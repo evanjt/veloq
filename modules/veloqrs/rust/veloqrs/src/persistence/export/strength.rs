@@ -226,6 +226,43 @@ fn file_rows(conn: &Connection, activity_id: &str) -> SqlResult<Vec<SetRow>> {
         .collect())
 }
 
+/// The activity holding every one of `sets`, each an exercise pair and the second it started,
+/// by the rows its own document would be written from. `None` for no sets.
+pub(crate) fn activity_holding_sets(
+    conn: &Connection,
+    sets: &[(u16, Option<u16>, i64)],
+) -> SqlResult<Option<String>> {
+    let starts = || sets.iter().map(|set| set.2);
+    let (Some(first), Some(last)) = (starts().min(), starts().max()) else {
+        return Ok(None);
+    };
+    let candidates: Vec<String> = conn
+        .prepare(
+            "SELECT s.activity_key FROM strength_sessions s
+                 JOIN strength_session_sets t ON t.session_id = s.id
+             WHERE s.kind = 'finished' AND s.activity_key IS NOT NULL
+               AND t.done_at >= ?1 AND t.done_at - coalesce(t.duration_secs, 0) <= ?2 + 1
+             UNION
+             SELECT activity_id FROM exercise_sets WHERE start_time BETWEEN ?1 AND ?2",
+        )?
+        .query_map([first, last], |row| row.get(0))?
+        .collect::<SqlResult<_>>()?;
+    for id in candidates {
+        let rows = match recorded_session(conn, &id)? {
+            Some(session) => recorded_rows(&session),
+            None => file_rows(conn, &id)?,
+        };
+        let held: std::collections::HashSet<_> = rows
+            .iter()
+            .filter_map(|row| Some((row.exercise?.category, row.exercise?.name, row.start?)))
+            .collect();
+        if sets.iter().all(|set| held.contains(set)) {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
 /// The finished phone session that holds `activity_id` as its ride's key or upload id.
 fn recorded_session(
     conn: &Connection,
@@ -325,13 +362,16 @@ pub(crate) fn read_document(
 }
 
 const CSV_HEADER: &str = "order,exercise_category,exercise_name,exercise,set_type,reps,weight_kg,\
-                          duration_secs,start_time,primary_muscles,secondary_muscles,side";
+                          duration_secs,start_time,primary_muscles,secondary_muscles,side,activity_id,\
+                          session_start";
 
 pub(crate) fn csv_of(document: &Document) -> String {
     fn number<T: ToString>(value: Option<T>) -> String {
         value.map_or_else(String::new, |v| v.to_string())
     }
     let mut out = format!("{CSV_HEADER}\r\n");
+    // On every row, so deleting or sorting rows in a spreadsheet keeps them.
+    let session_start = document.time(document.start).unwrap_or_default();
     for (index, set) in document.sets.iter().enumerate() {
         let of = set.exercise;
         let (primary, secondary) = of.map_or_else(Default::default, |e| muscles(e.category));
@@ -355,6 +395,8 @@ pub(crate) fn csv_of(document: &Document) -> String {
             primary.join(";"),
             secondary.join(";"),
             set.side.clone().unwrap_or_default(),
+            document.activity_id.clone(),
+            session_start.clone(),
         ];
         out.push_str(&cells.map(|cell| csv_cell(&cell)).join(","));
         out.push_str("\r\n");
@@ -879,7 +921,8 @@ mod tests {
     }
 
     const HEADER: &str = "order,exercise_category,exercise_name,exercise,set_type,reps,weight_kg,\
-                          duration_secs,start_time,primary_muscles,secondary_muscles,side\r\n";
+                          duration_secs,start_time,primary_muscles,secondary_muscles,side,activity_id,\
+                          session_start\r\n";
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
@@ -894,7 +937,9 @@ mod tests {
             "4,19,43,Plank,active,,,45,2026-01-05T08:05:55+02:00,abs;obliques,lower-back,",
             "5,23,24,Single Arm Neutral Grip Dumbbell Row,active,8,22.5,,2026-01-05T08:08:20+02:00,upper-back;biceps,lower-back;forearm,left",
         ];
-        assert_eq!(file.content, format!("{HEADER}{}\r\n", rows.join("\r\n")));
+        let session = ",lift-1,2026-01-05T08:00:00+02:00\r\n";
+        let rows: String = rows.iter().map(|row| format!("{row}{session}")).collect();
+        assert_eq!(file.content, format!("{HEADER}{rows}"));
     }
 
     #[test]
@@ -1108,8 +1153,8 @@ mod tests {
         assert_eq!(from_json.activity_id.as_deref(), Some("lift-1"));
         assert_eq!(from_json.sport.as_deref(), Some("WeightTraining"));
         assert_eq!(from_json.start, Some(START));
-        assert_eq!(from_csv.activity_id, None);
-        assert_eq!(from_csv.start, Some(START + 60));
+        assert_eq!(from_csv.activity_id.as_deref(), Some("lift-1"));
+        assert_eq!(from_csv.start, Some(START));
 
         let pairs: Vec<_> = from_json
             .exercises
