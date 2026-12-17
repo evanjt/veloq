@@ -185,7 +185,7 @@ pub struct FfiSectionPerformanceData {
     pub calendar_summary: Option<crate::CalendarSummary>,
     /// Per-activity performance records inside the range, with the bests and
     /// direction stats taken over them
-    pub performances: FfiSectionPerformanceResult,
+    pub performances: crate::SectionPerformanceResult,
     /// Pre-computed chart payload for the range
     pub chart_data: FfiSectionChartData,
     /// The excluded traversals inside the range, as chart points, for the
@@ -700,7 +700,7 @@ pub struct FfiTrendBandPoint {
 /// The Gaussian kernel trend of a section's counted attempts, per direction
 /// and axis. `None` for a direction with fewer than two attempts. Excluded
 /// attempts are never in it.
-#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiSectionTrendCurves {
     /// Speed in m/s, forward attempts
@@ -716,7 +716,7 @@ pub struct FfiSectionTrendCurves {
 /// The counted attempts' times binned for the histogram plot, per direction.
 /// `None` for a direction with fewer than three counted attempts. Excluded
 /// attempts are never in it.
-#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiAttemptHistograms {
     pub forward: Option<FfiAttemptHistogram>,

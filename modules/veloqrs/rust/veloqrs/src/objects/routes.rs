@@ -221,15 +221,13 @@ impl RouteManager {
         group_id: String,
         current_activity_id: Option<String>,
         sport_type: Option<String>,
-    ) -> Result<crate::FfiRoutePerformanceResult, VeloqError> {
+    ) -> Result<crate::RoutePerformanceResult, VeloqError> {
         with_reader(|conn| {
-            crate::FfiRoutePerformanceResult::from(
-                crate::persistence::fitness::performances::route_performances_of(
-                    conn,
-                    &group_id,
-                    current_activity_id.as_deref(),
-                    sport_type.as_deref(),
-                ),
+            crate::persistence::fitness::performances::route_performance_page_of(
+                conn,
+                &group_id,
+                current_activity_id.as_deref(),
+                sport_type.as_deref(),
             )
         })
     }
@@ -629,12 +627,8 @@ mod pooled_read_tests {
             (None, Some("Ride")),
             (Some("a1"), Some("Run")),
         ] {
-            let own = with_persistent_engine(|e| {
-                crate::FfiRoutePerformanceResult::from(
-                    e.get_route_performances("g1", current, sport),
-                )
-            })
-            .unwrap();
+            let own =
+                with_persistent_engine(|e| e.get_route_performances("g1", current, sport)).unwrap();
             let pooled = routes
                 .get_performances(
                     "g1".into(),

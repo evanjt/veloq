@@ -945,14 +945,14 @@ pub(super) fn route_performance(conn: &Connection, ask: Value) -> Result<Value, 
 pub(super) fn route_attempts(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkRouteAttemptsAsk = params(ask)?;
     known_route(conn, &ask.id)?;
-    to_result(&crate::FfiRoutePerformanceResult::from(
-        crate::persistence::fitness::performances::route_performances_of(
+    to_result(
+        &crate::persistence::fitness::performances::route_performance_page_of(
             conn,
             &ask.id,
             ask.current_activity_id.as_deref(),
             ask.sport_type_filter.as_deref(),
         ),
-    ))
+    )
 }
 
 /// A section that left the catalogue still answers with how it left; an id

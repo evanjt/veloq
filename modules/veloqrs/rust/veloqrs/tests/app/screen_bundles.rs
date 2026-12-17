@@ -1216,11 +1216,7 @@ fn route_performance_answers_one_sport_in_the_section_shape() {
     let read = s
         .engine
         .route_detail_performance("loop", 0, Some("Ride"), None);
-    let direct = veloqrs::FfiRoutePerformanceResult::from(s.engine.get_route_performances(
-        "loop",
-        None,
-        Some("Ride"),
-    ));
+    let direct = s.engine.get_route_performances("loop", None, Some("Ride"));
 
     assert_eq!(read.sport_type.as_deref(), Some("Ride"));
     let counts: Vec<(&str, u32)> = read

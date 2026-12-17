@@ -21,7 +21,7 @@ use rusqlite::{Connection, params};
 use std::collections::HashMap;
 use std::path::Path;
 use tempfile::TempDir;
-use veloqrs::{FfiSection, FfiSectionPerformanceResult, PersistentEngine};
+use veloqrs::{FfiSection, PersistentEngine, SectionPerformanceResult};
 
 /// Open the current engine, which runs every pending migration plus the
 /// post-migration Rust hooks, then load in-memory caches.
@@ -1033,9 +1033,7 @@ fn ffi_custom_section_readable_after_migration() {
     assert!(!flat.is_empty());
     assert_eq!(flat.len() % 2, 0, "flat polyline must be pairs of lat, lng");
 
-    let perf: FfiSectionPerformanceResult = engine
-        .get_section_performances_filtered(SECTION_ID, None)
-        .into();
+    let perf: SectionPerformanceResult = engine.get_section_performances_filtered(SECTION_ID, None);
     assert!(!perf.records.is_empty());
     let best = perf
         .best_forward_record

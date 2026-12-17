@@ -686,6 +686,8 @@ mod workout_trend_encoding_tests {
             records: Vec::new(),
             best_forward_record: None,
             best_reverse_record: None,
+            best_forward_is_pr: false,
+            best_reverse_is_pr: false,
             forward_stats: None,
             reverse_stats: None,
         }
@@ -1267,6 +1269,8 @@ mod workout_trend_encoding_tests {
                 records,
                 best_forward_record: None,
                 best_reverse_record: None,
+                best_forward_is_pr: false,
+                best_reverse_is_pr: false,
                 forward_stats: None,
                 reverse_stats: None,
             }

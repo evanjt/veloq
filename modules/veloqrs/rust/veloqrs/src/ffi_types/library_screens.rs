@@ -1,0 +1,151 @@
+//! The backup, record and cache screens, and the library counts.
+
+use super::*;
+
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiBackupScreenData {
+    pub home_lat: Option<String>,
+    pub home_lng: Option<String>,
+    pub radius_m: Option<String>,
+    pub suggestion: Option<crate::persistence::SuggestedHome>,
+    /// History rows the latest restore left in its backup file because no
+    /// section here covers their ground.
+    /// Unit: count.
+    pub not_restored: u32,
+    /// Route names the latest restore gave up on because the grouping here
+    /// merged their routes into one that already took a restored name.
+    /// Unit: count.
+    pub names_not_restored: u32,
+    /// The running record backup's id, for `cancel_run`, or nothing running.
+    /// Read from the job, not the database: a backup is single-flight.
+    /// Unit: identifier.
+    pub record_backup_run: Option<f64>,
+    /// When the last backup ran, in milliseconds since the epoch, or nothing
+    /// before the first.
+    /// Unit: epoch_millisecond.
+    pub last_backup_at: Option<f64>,
+    /// Each destination that has taken a backup, by id, in id order.
+    pub destinations: Vec<FfiBackupDestination>,
+    /// Whether the library has been sealed under a backup key.
+    pub sealed: bool,
+    /// What a backup carries, metadata first: the athlete's choice, or the
+    /// platform's default while none was made.
+    pub scopes: Vec<crate::persistence::tables::FfiBackupScope>,
+    /// Rides the library holds a body for.
+    /// Unit: count.
+    pub rides_total: u32,
+    /// Rides in the months the destination holds sealed.
+    /// Unit: count.
+    pub rides_backed_up: u32,
+    /// Months with a ride that the destination does not hold sealed.
+    /// Unit: count.
+    pub months_pending: u32,
+    /// When every destination a run reached last took the wellness object, in
+    /// milliseconds since the epoch, or nothing while none holds one.
+    /// Unit: epoch_millisecond.
+    pub wellness_written_at: Option<f64>,
+    /// Rides intervals.icu does not hold: imported from a file, read from a
+    /// Garmin original, or recorded here and never uploaded. A backup that
+    /// carries no ride does not give them back.
+    /// Unit: count.
+    pub rides_not_on_intervals: u32,
+    /// Wellness days no source could give back, by source, while the backup
+    /// does not hold wellness: the scope is off, or no wellness object has
+    /// been written yet. Empty otherwise.
+    pub wellness_unprotected: Vec<FfiWellnessUnprotected>,
+}
+
+/// The wellness days of one source that it could not give back after a lost
+/// library.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiWellnessUnprotected {
+    /// The source: `garmin`, `health_connect`, `apple_health` or `files`.
+    pub source: String,
+    /// Unit: count.
+    pub days: u32,
+    /// The oldest of those days, as `YYYY-MM-DD`.
+    pub oldest_date: String,
+}
+
+/// When one backup destination last took a backup, and how much of the library
+/// it holds.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiBackupDestination {
+    /// The destination: `device`, `webdav`, `folder`, `googleDrive` or `icloud`.
+    pub id: String,
+    /// Unit: epoch_millisecond.
+    pub last_at: f64,
+    /// Rides in the month packs this destination holds, sealed under the
+    /// library's key at the target it writes to now. A destination that took
+    /// no pack holds none.
+    /// Unit: count.
+    pub rides_backed_up: u32,
+}
+
+/// What the record screen offers before a recording starts.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiRecordScreenData {
+    /// Sport types the library holds, the one with most activities first, ties
+    /// in name order. Empty for a library with no activity.
+    pub library_sports: Vec<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiCacheScreenData {
+    /// Unit: byte.
+    pub stream_store_bytes: f64,
+    /// Bytes the kept originals take, deflated, as the originals owner counts them.
+    /// Unit: byte.
+    pub original_store_bytes: f64,
+    pub activity_year_counts: Vec<FfiYearCount>,
+}
+
+/// What the library holds for one year and source, or for a total over them.
+/// A row for a year and source has both set, a total by year has no source, a
+/// total by source has no year and the overall total has neither.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLibraryRow {
+    pub year: Option<u32>,
+    pub source: Option<crate::persistence::SourceKind>,
+    /// Unit: count.
+    pub activities: u32,
+    /// Activities that hold a GPS track. Unit: count.
+    pub with_track: u32,
+    /// Activities that hold at least one stream. Unit: count.
+    pub with_streams: u32,
+    /// Activities that hold a kept original. Unit: count.
+    pub with_original: u32,
+    /// Unit: byte.
+    pub stream_bytes: f64,
+    /// Unit: byte.
+    pub original_bytes: f64,
+    /// Unit: epoch_second.
+    pub first_start: f64,
+    /// Unit: epoch_second.
+    pub last_start: f64,
+}
+
+/// The library by year and by source, with every total the page shows.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLibraryStatus {
+    /// One row for each year and source the library holds, oldest year first.
+    pub rows: Vec<FfiLibraryRow>,
+    pub by_year: Vec<FfiLibraryRow>,
+    pub by_source: Vec<FfiLibraryRow>,
+    pub total: FfiLibraryRow,
+    /// The last check of the library file for damaged pages. `None` when it
+    /// has never run.
+    pub check: Option<crate::persistence::library_check::LibraryCheck>,
+    /// Every source the library has had, each with its own last failure and
+    /// run state.
+    pub sources: Vec<crate::persistence::library_sources::FfiLibrarySourceEntry>,
+    /// What the connected sources say together.
+    pub state: crate::persistence::library_sources::FfiLibraryState,
+}

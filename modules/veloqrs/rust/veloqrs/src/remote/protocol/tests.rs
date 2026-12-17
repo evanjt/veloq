@@ -3879,14 +3879,14 @@ fn route_reads_are_the_phones_reads() {
     );
     assert_eq!(
         attempts,
-        as_json(&crate::FfiRoutePerformanceResult::from(
-            crate::persistence::fitness::performances::route_performances_of(
+        as_json(
+            &crate::persistence::fitness::performances::route_performance_page_of(
                 &engine.db,
                 "g1",
                 Some("r2"),
                 None,
             )
-        ))
+        )
     );
     assert_eq!(attempts["performances"].as_array().map(Vec::len), Some(2));
 }

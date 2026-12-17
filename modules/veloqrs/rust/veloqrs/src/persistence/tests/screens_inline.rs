@@ -61,6 +61,8 @@ fn the_page_preview_names_the_faster_direction_and_the_newest_attempt() {
         records: vec![forward.clone(), reverse.clone(), newest.clone()],
         best_forward_record: Some(forward),
         best_reverse_record: Some(reverse.clone()),
+        best_forward_is_pr: false,
+        best_reverse_is_pr: false,
         forward_stats: None,
         reverse_stats: None,
     };
@@ -76,6 +78,8 @@ fn the_page_preview_names_the_faster_direction_and_the_newest_attempt() {
         records: Vec::new(),
         best_forward_record: None,
         best_reverse_record: None,
+        best_forward_is_pr: false,
+        best_reverse_is_pr: false,
         forward_stats: None,
         reverse_stats: None,
     });

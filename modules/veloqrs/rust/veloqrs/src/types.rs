@@ -135,14 +135,17 @@ pub struct RoutePerformance {
     pub is_record: bool,
 }
 
-/// Complete route performance result.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Route performance result for FFI.
+/// Complete performance data for a route group across all activities.
+/// Replaces the JSON-returning `persistent_engine_get_route_performances_json()`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiRoutePerformanceResult")]
 pub struct RoutePerformanceResult {
     /// Performances sorted by date (oldest first)
     pub performances: Vec<RoutePerformance>,
     /// Activity metrics for all activities in the route (inlined to avoid duplicate FFI call)
-    pub activity_metrics: Vec<ActivityMetrics>,
+    pub activity_metrics: Vec<crate::FfiActivityMetrics>,
     /// Fastest forward performance, or fastest reverse when none ran forward.
     pub best: Option<RoutePerformance>,
     /// Best performance in forward/same direction
@@ -156,12 +159,20 @@ pub struct RoutePerformanceResult {
     /// Summary stats for reverse direction
     pub reverse_stats: Option<DirectionStats>,
     /// Current activity's standing, with rank one reserved for a strict record.
+    /// Unit: index.
     pub current_rank: Option<u32>,
     /// Timed comparable attempts in the current direction.
+    /// Unit: count.
     pub attempt_count: u32,
     /// Share of those attempts slower than the current one, 0 to 100.
     /// `None` for a lone attempt or an activity that is not on the route.
+    /// Unit: percent.
     pub percentile_rank: Option<f64>,
+    /// The trend curve and band over the counted attempts, for the scatter
+    /// chart: the same smoother a section's chart uses.
+    pub trend_curves: crate::FfiSectionTrendCurves,
+    /// The histogram of those attempts' elapsed times, per direction.
+    pub histograms: crate::FfiAttemptHistograms,
 }
 
 // ============================================================================
@@ -332,9 +343,12 @@ pub struct DirectionStats {
     pub outside_band_count: u32,
 }
 
-/// Complete section performance result.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Section performance result for FFI.
+/// Complete performance data for a section across all activities.
+/// Replaces the JSON-returning `persistent_engine_get_section_performances_json()`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiSectionPerformanceResult")]
 pub struct SectionPerformanceResult {
     /// Performance records sorted by date (oldest first)
     pub records: Vec<SectionPerformanceRecord>,
@@ -344,6 +358,10 @@ pub struct SectionPerformanceResult {
     /// Best record in reverse direction
     #[serde(alias = "best_reverse_record")]
     pub best_reverse_record: Option<SectionPerformanceRecord>,
+    /// Whether the forward best strictly beats another forward outing.
+    pub best_forward_is_pr: bool,
+    /// Whether the reverse best strictly beats another reverse outing.
+    pub best_reverse_is_pr: bool,
     /// Summary stats for forward/same direction
     #[serde(alias = "forward_stats")]
     pub forward_stats: Option<DirectionStats>,

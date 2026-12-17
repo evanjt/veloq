@@ -465,6 +465,18 @@ pub fn is_section_record_pr(
     })
 }
 
+/// Marks which of a result's per-direction bests is that direction's record.
+pub(crate) fn stamp_section_bests(result: &mut crate::SectionPerformanceResult) {
+    let is_pr = |best: &Option<crate::SectionPerformanceRecord>| {
+        best.as_ref()
+            .is_some_and(|b| is_section_record_pr(result, b))
+    };
+    let forward = is_pr(&result.best_forward_record);
+    let reverse = is_pr(&result.best_reverse_record);
+    result.best_forward_is_pr = forward;
+    result.best_reverse_is_pr = reverse;
+}
+
 /// A section's headline record, with the direction it was set in: of the two
 /// directions' records that strictly beat another outing in their own
 /// direction, the most recently set.

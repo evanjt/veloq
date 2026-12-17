@@ -145,13 +145,7 @@ pub(crate) mod laps {
     /// answers, rather than a shape with zeroes a caller would read as a
     /// section nobody has ridden.
     pub(crate) fn empty() -> SectionPerformanceResult {
-        SectionPerformanceResult {
-            records: vec![],
-            best_forward_record: None,
-            best_reverse_record: None,
-            forward_stats: None,
-            reverse_stats: None,
-        }
+        SectionPerformanceResult::default()
     }
 
     /// The section's canonical distance, which is what decides whether a lap
@@ -582,13 +576,16 @@ pub(crate) mod laps {
             (!laps.is_empty()).then(|| super::direction_stats(laps, last, 0))
         };
 
-        SectionPerformanceResult {
+        let mut result = SectionPerformanceResult {
             best_forward_record: best_in(best_fwd, "same"),
             best_reverse_record: best_in(best_rev, "reverse"),
             forward_stats: stats_of(&fwd_laps, fwd_last_date),
             reverse_stats: stats_of(&rev_laps, rev_last_date),
             records,
-        }
+            ..Default::default()
+        };
+        crate::persistence::records::stamp_section_bests(&mut result);
+        result
     }
 }
 
@@ -1310,13 +1307,30 @@ impl PersistentEngine {
         current_activity_id: Option<&str>,
         sport_type_filter: Option<&str>,
     ) -> RoutePerformanceResult {
-        route_performances_of(
+        route_performance_page_of(
             &self.db,
             route_group_id,
             current_activity_id,
             sport_type_filter,
         )
     }
+}
+
+/// What the route page reads: [`route_performances_of`] with the trend curves
+/// and histograms of its attempts, which the readers of a route's standings
+/// alone do not pay for.
+pub(crate) fn route_performance_page_of(
+    conn: &rusqlite::Connection,
+    route_group_id: &str,
+    current_activity_id: Option<&str>,
+    sport_type_filter: Option<&str>,
+) -> RoutePerformanceResult {
+    let mut result =
+        route_performances_of(conn, route_group_id, current_activity_id, sport_type_filter);
+    result.trend_curves = crate::stats::trend_curve::route_trend_curves(&result.performances);
+    result.histograms =
+        crate::persistence::sections::attempt_histogram::route_histograms(&result.performances);
+    result
 }
 
 /// A route's attempts as the saved grouping, match rows and metrics hold them.
@@ -1338,7 +1352,8 @@ pub(crate) fn route_performances_of(
             "veloqrs: route performances: group {} not found",
             route_group_id
         );
-        return empty_route_performances();
+        // Nothing, not zeroes a caller would read as a route nobody has ridden.
+        return Default::default();
     };
     let mut member_ids = group.activity_ids.clone();
     member_ids.extend(current_activity_id.map(str::to_string));
@@ -1416,9 +1431,9 @@ where
 
     RoutePerformanceResult {
         performances,
-        activity_metrics: metrics_list,
+        activity_metrics: metrics_list.into_iter().map(Into::into).collect(),
         attempt_count,
-        ..empty_route_performances()
+        ..Default::default()
     }
 }
 
@@ -1818,7 +1833,7 @@ where
 
     RoutePerformanceResult {
         performances,
-        activity_metrics: metrics_list,
+        activity_metrics: metrics_list.into_iter().map(Into::into).collect(),
         best,
         best_forward,
         best_reverse,
@@ -1828,6 +1843,7 @@ where
         current_rank,
         attempt_count,
         percentile_rank,
+        ..Default::default()
     }
 }
 
@@ -1857,24 +1873,6 @@ fn route_direction_stats(
         last_activity.map(|n| n.0),
         outside_band_count,
     ))
-}
-
-/// What a route with no group answers: nothing, rather than a shape with
-/// zeroes in it that a caller would read as a route nobody has ridden.
-fn empty_route_performances() -> RoutePerformanceResult {
-    RoutePerformanceResult {
-        performances: vec![],
-        activity_metrics: vec![],
-        best: None,
-        best_forward: None,
-        best_reverse: None,
-        current_direction_best: None,
-        forward_stats: None,
-        reverse_stats: None,
-        current_rank: None,
-        attempt_count: 0,
-        percentile_rank: None,
-    }
 }
 
 #[cfg(test)]

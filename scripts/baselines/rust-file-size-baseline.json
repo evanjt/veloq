@@ -1,8 +1,8 @@
 {
   "modules/veloqrs/rust/veloqrs/src/net/elevation_backfill.rs": 2475,
-  "modules/veloqrs/rust/veloqrs/src/persistence/cutover.rs": 1601,
+  "modules/veloqrs/rust/veloqrs/src/persistence/cutover.rs": 1600,
   "modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs": 2487,
-  "modules/veloqrs/rust/veloqrs/src/persistence/fitness/performances.rs": 1758,
+  "modules/veloqrs/rust/veloqrs/src/persistence/fitness/performances.rs": 1756,
   "modules/veloqrs/rust/veloqrs/src/persistence/mod.rs": 1989,
   "modules/veloqrs/rust/veloqrs/src/persistence/record_restore.rs": 2283,
   "modules/veloqrs/rust/veloqrs/src/persistence/routes.rs": 1864,

@@ -7,7 +7,7 @@ use crate::units::{pace_unit_metres, sport_pace_text};
 use crate::{
     CalendarDirectionBest, CalendarSummary, DirectionStats, FfiAttemptHistogram, FfiFocusRange,
     FfiPaceText, FfiPaceTick, FfiSectionChartPoint, FfiSectionPerformanceData,
-    FfiSectionPerformanceResult, SectionPerformanceRecord,
+    SectionPerformanceRecord, SectionPerformanceResult,
 };
 
 /// A speed as text for a sport read as a pace, `None` for any other sport.
@@ -66,7 +66,7 @@ fn stamp_calendar(calendar: &mut CalendarSummary, sport: &str) {
     }
 }
 
-fn stamp_performances(performances: &mut FfiSectionPerformanceResult, sport: &str) {
+fn stamp_performances(performances: &mut SectionPerformanceResult, sport: &str) {
     stamp_records(&mut performances.records, sport);
     stamp_record(&mut performances.best_forward_record, sport);
     stamp_record(&mut performances.best_reverse_record, sport);

@@ -241,7 +241,7 @@ where
             cutoff,
             until,
         ),
-        performances: crate::FfiSectionPerformanceResult::from(performances),
+        performances,
         chart_data,
         excluded_points,
         trend_curves,

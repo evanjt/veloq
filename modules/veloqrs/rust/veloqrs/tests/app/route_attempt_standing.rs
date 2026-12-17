@@ -258,7 +258,7 @@ fn test_route_standing_ignores_an_attempt_without_distance() {
         .find(|m| m.activity_id == "attempt_0")
         .unwrap();
     invalid.distance = 0.0;
-    engine.set_activity_metrics(vec![invalid]).unwrap();
+    engine.set_activity_metrics(vec![invalid.into()]).unwrap();
     let result = engine.get_route_performances(&group_id, Some("attempt_0"), None);
     assert_eq!(result.attempt_count, 1);
     assert_eq!(result.current_rank, None);
