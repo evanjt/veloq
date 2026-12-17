@@ -1,6 +1,7 @@
 //! How a target weight is loaded from the athlete's bars and plates. This module is the one
-//! owner of the arithmetic. It works in integer grams so a 1.25 kg plate never drifts, and a
-//! pound setup is converted once, on the way in, through `weight::stored_weight_kg`.
+//! owner of the arithmetic. It works in integer micrograms (a billionth of a kilogram). A pound
+//! plate at half a pound is a whole number of micrograms, so summing such plates adds no rounding.
+//! A pound setup is converted once, on the way in, through `weight::stored_weight_kg`.
 
 use super::catalogue::Equipment;
 use super::weight::{WeightUnit, stored_weight_kg};
@@ -124,19 +125,27 @@ pub enum Loading {
     },
 }
 
-/// A weight converted from pounds lands within a gram or two of the plates that make it.
-const ROUNDING_GRAMS: i64 = 2;
+const MICROGRAMS_PER_KILOGRAM: f64 = 1_000_000_000.0;
 
-/// The whole grams a weight is compared in.
+/// A weight converted from pounds lands within two grams of the plates that make it.
+const ROUNDING: i64 = 2_000_000;
+
+/// The whole micrograms a weight is compared in.
+fn micrograms(kg: f64) -> i64 {
+    (kg * MICROGRAMS_PER_KILOGRAM).round() as i64
+}
+
+fn kg(micrograms: i64) -> f64 {
+    micrograms as f64 / MICROGRAMS_PER_KILOGRAM
+}
+
+/// The whole grams a listed weight is identified by when a setup is stored: a duplicate is one
+/// that rounds to the same gram, and a weight under half a gram is none.
 pub(crate) fn grams(kg: f64) -> i64 {
     (kg * 1000.0).round() as i64
 }
 
-fn kg(grams: i64) -> f64 {
-    grams as f64 / 1000.0
-}
-
-/// Plates on one side: `(grams, count)` heaviest first, with the sum and the plate total.
+/// Plates on one side: `(micrograms, count)` heaviest first, with the plate total.
 struct SideLoad {
     plates: Vec<(i64, u32)>,
     plate_count: u32,
@@ -232,7 +241,7 @@ pub fn load(
                 .collect()
         })
         .unwrap_or_default();
-    fixed.sort_by_key(|f| grams(f.weight_kg));
+    fixed.sort_by_key(|f| micrograms(f.weight_kg));
     // Plates are shared by every side loaded at once: two dumbbells have four.
     let (sides, bars_needed) = match equipment {
         Equipment::Dumbbell if one_sided => (2, 1),
@@ -248,40 +257,37 @@ pub fn load(
     if bars.is_empty() && fixed.is_empty() {
         return None;
     }
-    bars.sort_by_key(|b| grams(b.weight_kg));
+    bars.sort_by_key(|b| micrograms(b.weight_kg));
 
     let mut pool: Vec<(i64, u32)> = setup
         .plates
         .iter()
-        .map(|p| (grams(p.weight_kg), p.count / sides))
+        .map(|p| (micrograms(p.weight_kg), p.count / sides))
         .filter(|&(w, c)| w > 0 && c > 0)
         .collect();
     pool.sort_by_key(|p| std::cmp::Reverse(p.0));
     let sums = side_sums(&pool);
 
-    let target = grams(target_kg);
+    let target = micrograms(target_kg);
     let (mut below, mut above): (Option<i64>, Option<i64>) = (None, None);
     for piece in &fixed {
-        let piece_g = grams(piece.weight_kg);
-        if (piece_g - target).abs() <= ROUNDING_GRAMS {
+        let piece_ug = micrograms(piece.weight_kg);
+        if (piece_ug - target).abs() <= ROUNDING {
             return Some(Loading::Fixed { piece: *piece });
         }
-        if piece_g < target {
-            below = Some(below.map_or(piece_g, |b| b.max(piece_g)));
+        if piece_ug < target {
+            below = Some(below.map_or(piece_ug, |b| b.max(piece_ug)));
         } else {
-            above = Some(above.map_or(piece_g, |a| a.min(piece_g)));
+            above = Some(above.map_or(piece_ug, |a| a.min(piece_ug)));
         }
     }
     for bar in &bars {
-        let bar_g = grams(bar.weight_kg);
-        let wanted = target - bar_g;
+        let bar_ug = micrograms(bar.weight_kg);
+        let wanted = target - bar_ug;
         let near = sums
-            .range(
-                (wanted - ROUNDING_GRAMS + 1).div_euclid(2)
-                    ..=(wanted + ROUNDING_GRAMS).div_euclid(2),
-            )
-            .find(|&(&side, _)| (2 * side - wanted).abs() <= ROUNDING_GRAMS);
-        if let (Some((_, found)), true) = (near, target >= bar_g) {
+            .range((wanted - ROUNDING + 1).div_euclid(2)..=(wanted + ROUNDING).div_euclid(2))
+            .find(|&(&side, _)| (2 * side - wanted).abs() <= ROUNDING);
+        if let (Some((_, found)), true) = (near, target >= bar_ug) {
             return Some(Loading::Exact {
                 bar: *bar,
                 plates_per_side: found
@@ -296,7 +302,7 @@ pub fn load(
             });
         }
         for &side in sums.keys() {
-            let total = bar_g + 2 * side;
+            let total = bar_ug + 2 * side;
             if total < target {
                 below = Some(below.map_or(total, |b| b.max(total)));
             } else if total > target {
@@ -614,6 +620,30 @@ mod tests {
                 assert_eq!(plates_per_side[0].count, 1);
             }
             other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn pound_plates_load_every_five_pound_target_they_sum_to() {
+        let setup = EquipmentSetup::from_entered(
+            WeightUnit::Pound,
+            &[(BarKind::Barbell, 45.0, 1)],
+            &[
+                (45.0, 10),
+                (35.0, 2),
+                (25.0, 2),
+                (10.0, 4),
+                (5.0, 2),
+                (2.5, 2),
+            ],
+            &[],
+        );
+        for lb in (45..=600).step_by(5).map(f64::from) {
+            let target = stored_weight_kg(lb, WeightUnit::Pound);
+            match load(&setup, Equipment::Barbell, false, target) {
+                Some(Loading::Exact { .. }) => {}
+                other => panic!("{lb} lb: expected exact, got {other:?}"),
+            }
         }
     }
 }

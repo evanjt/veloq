@@ -97,8 +97,8 @@ fn add_piece(setup: &mut EquipmentSetup, table: &str, kind: &str, weight_kg: f64
     }
 }
 
-/// The field at fault and why, or `None` when the piece can be owned. Loading works in whole
-/// grams, so a weight under half a gram is none.
+/// The field at fault and why, or `None` when the piece can be owned. A weight that rounds to no
+/// whole gram is none.
 fn piece_refusal(weight_kg: f64, count: u32) -> Option<(&'static str, String)> {
     if !weight_kg.is_finite() || grams(weight_kg) <= 0 {
         return Some((
