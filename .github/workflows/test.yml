@@ -294,7 +294,7 @@ jobs:
 
       - name: Upload test report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: rust-test-report-${{ matrix.partition }}
           path: modules/veloqrs/rust/target/nextest/ci/junit.xml
