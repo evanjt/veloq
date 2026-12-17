@@ -12,11 +12,11 @@ use veloq_link::window::{civil_from_days, wellness_params};
 use super::{Act, Choice, FITNESS, Scroll, View, fitness_screen, period};
 use crate::dash::app::{Ask, Desk, Hit};
 use crate::dash::figures::{
-    Read, count, day_number, hours, month_name, or_none, short_day, signed, spelled, whole,
+    NONE, Read, count, day_number, hours, month_name, or_none, short_day, signed, spelled, whole,
     with_unit,
 };
 use crate::dash::palette::Hue;
-use crate::dash::parts::{Drawn, bar, legend, note, spark, titled};
+use crate::dash::parts::{Measure, bar, headed, note, spark, titled};
 
 pub struct Fitness {
     days: Choice<i64>,
@@ -37,55 +37,90 @@ pub(super) fn wellness(days: i64, desk: &Desk) -> Ask {
     Ask::new("fitness.wellness", wellness_params(desk.now, days as u32)).named(days)
 }
 
-/// Fitness, fatigue and form over the period, as the phone figures them.
+/// A value for each day from the first the phone answered to the last, none for
+/// a day it left out, with the number of the first.
+fn daily(days: &[Value], value: impl Fn(usize) -> Option<f64>) -> (i64, Vec<Option<f64>>) {
+    let dated: Vec<(usize, i64)> = days
+        .iter()
+        .enumerate()
+        .filter_map(|(at, day)| Some((at, day_number(day.word("date"))?)))
+        .collect();
+    let first = dated.iter().map(|(_, date)| *date).min().unwrap_or(0);
+    let last = dated.iter().map(|(_, date)| *date).max().unwrap_or(first);
+    let len = usize::try_from(last - first).unwrap_or(0) + 1;
+    let mut values = vec![None; if dated.is_empty() { 0 } else { len }];
+    for (at, date) in dated {
+        if let Some(held) = values.get_mut(usize::try_from(date - first).unwrap_or(0)) {
+            *held = value(at);
+        }
+    }
+    (first, values)
+}
+
+/// The day and month `at` days after day number `first`.
+fn day_after(first: i64, at: usize) -> String {
+    let (_, month, day) = civil_from_days(first + at as i64);
+    format!("{day} {}", month_name(month))
+}
+
+/// Fitness, fatigue and form over the period, as the phone figures them, one
+/// above the other on the same days.
 pub(super) fn draw_load(days: i64, desk: &Desk, frame: &mut Frame, area: Rect) {
-    let title = format!("Fitness and fatigue, {}", period(days));
-    let inner = titled(desk.paint, frame, area, title);
     let key = wellness(days, desk).key;
     if let Some(words) = desk.missing(&key) {
-        return note(frame, inner, words);
+        let below = headed(
+            frame,
+            area,
+            "Fitness and fatigue",
+            Vec::new(),
+            &period(days),
+        );
+        return note(frame, below, words);
     }
     let answer = desk.at(&key);
     let held = answer.rows("days");
-    let dated: Vec<(usize, f64)> = held
-        .iter()
-        .enumerate()
-        .filter_map(|(at, day)| Some((at, day_number(day.word("date"))? as f64)))
-        .collect();
-    let line = |name: &str, hue: Hue, texts: &str, value: &dyn Fn(usize) -> Option<f64>| {
-        let latest = answer
+    let form = answer.nums("form");
+    let latest = |texts: &str| {
+        answer
             .rows(texts)
             .iter()
             .rev()
             .find_map(Value::as_str)
-            .unwrap_or_default();
-        Drawn {
+            .unwrap_or(NONE)
+            .to_owned()
+    };
+    let measure = |name: &str, hue, texts: &str, signed, value: &dyn Fn(usize) -> Option<f64>| {
+        let (first, values) = daily(held, value);
+        let measure = Measure {
             name: name.to_owned(),
-            latest: latest.to_owned(),
+            latest: latest(texts),
+            period: period(days),
             hue,
-            points: dated.iter().map(|(at, date)| (*date, value(*at))).collect(),
-        }
+            values,
+            signed,
+            said: &whole,
+        };
+        (first, measure)
     };
-    let form = answer.nums("form");
-    let lines = [
-        line("Fitness", Hue::Fitness, "fitnessText", &|at| {
-            held[at].num("ctl")
-        }),
-        line("Fatigue", Hue::Fatigue, "fatigueText", &|at| {
-            held[at].num("atl")
-        }),
-        line("Form", Hue::Form, "formText", &|at| {
-            form.get(at).copied().flatten()
-        }),
-    ];
-    let along = |x: f64| {
-        let (_, month, day) = civil_from_days(x.round() as i64);
-        format!("{day} {}", month_name(month))
-    };
-    let [names, plot] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inner);
-    frame.render_widget(legend(desk.paint, &lines), names);
-    desk.chart(frame, plot, &lines, along, whole);
+    let (first, fitness) = measure("Fitness", Hue::Fitness, "fitnessText", false, &|at| {
+        held[at].num("ctl")
+    });
+    let (_, fatigue) = measure("Fatigue", Hue::Fatigue, "fatigueText", false, &|at| {
+        held[at].num("atl")
+    });
+    let (_, form) = measure("Form", Hue::Form, "formText", true, &|at| {
+        form.get(at).copied().flatten()
+    });
+    if fitness.values.iter().all(Option::is_none) {
+        return note(frame, area, "Nothing to draw for this period.");
+    }
+    desk.areas(frame, area, &[fitness, fatigue, form], |at| {
+        day_after(first, at)
+    });
 }
+
+/// A reading of the body by its member of a day.
+type Reading<'a> = (&'a str, &'a str, Hue, &'a dyn Fn(f64) -> String);
 
 impl Fitness {
     fn draw_body(&self, desk: &Desk, frame: &mut Frame, area: Rect) {
@@ -96,24 +131,39 @@ impl Fitness {
         }
         let days = desk.at(&key).rows("days");
         let units = desk.units();
-        let width = usize::from(inner.width).saturating_sub(14 + 10);
-        let line = |name: &str, member: &str, hue, text: &dyn Fn(Option<f64>) -> String| {
-            let values: Vec<Option<f64>> = days.iter().map(|day| day.num(member)).collect();
-            let latest = values.iter().rev().copied().flatten().next();
-            Line::from(vec![
-                Span::from(format!("{name:<13} {:>8} ", text(latest))),
-                Span::styled(spark(&values, width), desk.paint.fg(hue)),
-            ])
-        };
-        let lines = vec![
-            line("HRV", "hrv", Hue::Speed, &|v| with_unit(v, "ms")),
-            line("Resting heart", "restingHr", Hue::HeartRate, &|v| {
-                with_unit(v, "bpm")
-            }),
-            line("Sleep", "sleepSecs", Hue::Cadence, &hours),
-            line("Weight", "weight", Hue::Elevation, &|v| units.weight(v)),
+        let ms = |v| with_unit(Some(v), "ms");
+        let bpm = |v| with_unit(Some(v), "bpm");
+        let sleep = |v| hours(Some(v));
+        let weight = |v| units.weight(Some(v));
+        let readings: [Reading; 4] = [
+            ("HRV", "hrv", Hue::Speed, &ms),
+            ("Resting heart", "restingHr", Hue::HeartRate, &bpm),
+            ("Sleep", "sleepSecs", Hue::Cadence, &sleep),
+            ("Weight", "weight", Hue::Elevation, &weight),
         ];
-        frame.render_widget(Paragraph::new(lines), inner);
+        let rows: [Rect; 2] = Layout::vertical([Constraint::Fill(1); 2])
+            .spacing(u16::from(inner.height >= 7))
+            .areas(inner);
+        let cells = rows.iter().flat_map(|row| {
+            let halves: [Rect; 2] = Layout::horizontal([Constraint::Fill(1); 2])
+                .spacing(2)
+                .areas(*row);
+            halves
+        });
+        for ((name, member, hue, said), cell) in readings.into_iter().zip(cells) {
+            let (first, values) = daily(days, |at| days[at].num(member));
+            let newest = values.iter().rev().copied().flatten().next();
+            let measure = Measure {
+                name: name.to_owned(),
+                latest: newest.map_or_else(|| NONE.to_owned(), said),
+                period: period(self.days.get()),
+                hue,
+                values,
+                signed: false,
+                said,
+            };
+            desk.areas(frame, cell, &[measure], |at| day_after(first, at));
+        }
     }
 
     fn draw_thresholds(&self, desk: &Desk, frame: &mut Frame, area: Rect) {
@@ -237,7 +287,7 @@ impl View for Fitness {
     fn draw(&self, desk: &Desk, frame: &mut Frame, area: Rect) {
         let [load, middle, weeks] = Layout::vertical([
             Constraint::Fill(2),
-            Constraint::Length(5),
+            Constraint::Length(if area.height >= 30 { 8 } else { 7 }),
             Constraint::Fill(1),
         ])
         .areas(area);

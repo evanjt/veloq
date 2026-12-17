@@ -4,14 +4,16 @@
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Stylize;
 use ratatui::text::Line;
+use ratatui::widgets::Paragraph;
 use serde_json::{Value, json};
 
 use super::{Act, Choice, Cursor, View, period};
 use crate::dash::app::{Ask, Desk, Hit};
-use crate::dash::figures::{Read, count, many, or_none, signed, spelled};
+use crate::dash::figures::{Read, count, many, or_none, signed, spelled, titled as raised};
 use crate::dash::palette::{Hue, Palette};
-use crate::dash::parts::{Column, bar, note, spark, table, titled};
+use crate::dash::parts::{Column, Total, bar, note, spark, table, titled};
 
 const WORKOUTS: &str = "strength.workouts";
 
@@ -56,6 +58,17 @@ impl Strength {
         );
         let inner = titled(desk.paint, frame, area, title);
         let muscles = summary.rows("muscleVolumes");
+        let (inner, weeks) = if inner.height >= 15 {
+            let [list, _, weeks] = Layout::vertical([
+                Constraint::Min(0),
+                Constraint::Length(1),
+                Constraint::Length(7),
+            ])
+            .areas(inner);
+            (list, weeks)
+        } else {
+            (inner, Rect::default())
+        };
         if muscles.is_empty() {
             return note(frame, inner, "No strength sets in this period.");
         }
@@ -105,7 +118,47 @@ impl Strength {
             rows,
             self.muscle.place(muscles.len()),
         );
+        let chosen = self.muscle.at(muscles.len()).map(|at| &muscles[at]);
+        if let Some(muscle) = chosen {
+            draw_weeks(desk, answer, muscle.word("slug"), frame, weeks);
+        }
     }
+}
+
+/// The chosen muscle's sets of each week, the newest week last.
+fn draw_weeks(desk: &Desk, answer: &Value, slug: &str, frame: &mut Frame, area: Rect) {
+    let weeks = answer
+        .rows("progressions")
+        .iter()
+        .find(|progression| progression.word("muscleSlug") == slug)
+        .map(|progression| progression.nums("weeklyWeightedSets"))
+        .unwrap_or_default();
+    let len = weeks.len();
+    let totals: Vec<Total> = weeks
+        .into_iter()
+        .enumerate()
+        .map(|(at, value)| Total {
+            period: match len - 1 - at {
+                0 => "this week".to_owned(),
+                1 => "last week".to_owned(),
+                ago => format!("{ago} weeks ago"),
+            },
+            value,
+        })
+        .collect();
+    let name = format!("{}, sets a week", raised(slug));
+    let said = |value| sets(Some(value));
+    let span = format!("{len} weeks");
+    desk.bars(
+        frame,
+        area,
+        &name,
+        Hue::Strength,
+        &totals,
+        &span,
+        said,
+        said,
+    );
 }
 
 fn draw_balance(paint: Palette, answer: &Value, frame: &mut Frame, area: Rect) {
@@ -114,23 +167,47 @@ fn draw_balance(paint: Palette, answer: &Value, frame: &mut Frame, area: Rect) {
     if pairs.is_empty() {
         return note(frame, inner, "No pair trained yet.");
     }
-    let rows = pairs.iter().map(|pair| {
-        vec![
-            format!(
-                "{}, {}",
-                spelled(pair.word("leftSlug")),
-                spelled(pair.word("rightSlug"))
-            ),
-            format!(
-                "{} : {}",
-                sets(pair.num("leftWeightedSets")),
-                sets(pair.num("rightWeightedSets"))
-            ),
-            spelled(pair.word("status")),
-        ]
-    });
-    let columns = [Column::text("", 10), Column::figure(""), Column::word("")];
-    table(paint, frame, inner, &columns, rows, None);
+    let said: Vec<[String; 3]> = pairs
+        .iter()
+        .map(|pair| {
+            [
+                format!(
+                    "{}, {}",
+                    raised(pair.word("leftSlug")),
+                    spelled(pair.word("rightSlug"))
+                ),
+                format!(
+                    "{} : {}",
+                    sets(pair.num("leftWeightedSets")),
+                    sets(pair.num("rightWeightedSets"))
+                ),
+                spelled(pair.word("status")),
+            ]
+        })
+        .collect();
+    let widest = |at: usize| {
+        said.iter()
+            .map(|row| Line::from(row[at].as_str()).width())
+            .max()
+            .unwrap_or(0)
+    };
+    if widest(0) + widest(1) + widest(2) + 2 <= usize::from(inner.width) {
+        let columns = [Column::text("", 10), Column::figure(""), Column::word("")];
+        let rows = said.into_iter().map(Vec::from);
+        table(paint, frame, inner, &columns, rows, None);
+        return;
+    }
+    // Too narrow for one line a pair: the names take their own, so each is whole.
+    let lines: Vec<Line> = said
+        .into_iter()
+        .flat_map(|[names, figures, status]| {
+            [
+                Line::from(names),
+                Line::from(format!("  {figures}  {status}")).dim(),
+            ]
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 fn draw_workouts(desk: &Desk, top: &std::cell::Cell<usize>, frame: &mut Frame, area: Rect) {

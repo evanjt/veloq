@@ -512,11 +512,19 @@ fn hovering_a_plot_names_the_value_there() {
         "{}",
         desk.screen()
     );
-    let (_, top) = desk.find("Fitness and fatigue");
-    desk.mouse(MouseEventKind::Moved, (117, top + 4));
-    desk.until("12 Jun: Fitness 54");
+    let (_, top) = desk.find("Fatigue ");
+    desk.mouse(MouseEventKind::Moved, (0, top + 2));
+    // The pointer names the day at the right of each area, and its value.
+    desk.until_true("the day under the pointer", |screen| {
+        let named = |start: &str| {
+            screen
+                .lines()
+                .any(|row| row.starts_with(start) && row.trim_end().ends_with("11 Jun"))
+        };
+        named("Fitness 30") && named("Fatigue 95") && named("Form -65")
+    });
     desk.mouse(MouseEventKind::Moved, (0, 0));
-    desk.until_gone("12 Jun: Fitness 54");
+    desk.until_gone("11 Jun");
 }
 
 /// Scenario: a terminal that asks for no colour.
@@ -571,4 +579,194 @@ fn a_key_turns_the_mouse_off_and_on() {
     assert!(!desk.wants_mouse());
     desk.press(KeyCode::Char('m'));
     assert!(desk.wants_mouse());
+}
+
+/// Whether a cell holds part of an area or a bar. An area that hangs below its
+/// zero line ends in a lower block drawn reversed.
+fn filled(row: &str, x: usize) -> bool {
+    row.chars()
+        .nth(x)
+        .is_some_and(|mark| ('▁'..='█').contains(&mark))
+}
+
+/// The rows of the plot under the line that starts with `name`, to the next
+/// header or titled rule, without the blank rows around them.
+fn plot_under(desk: &Desk, name: &str) -> Vec<String> {
+    let rows: Vec<String> = desk
+        .screen()
+        .lines()
+        .skip_while(|row| !row.starts_with(name))
+        .skip(1)
+        .take_while(|row| {
+            !row.contains('─') && !row.starts_with(|mark: char| mark.is_ascii_alphabetic())
+        })
+        .map(str::to_owned)
+        .collect();
+    let blank = |row: &String| row.trim().is_empty();
+    let from = rows.iter().position(|row| !blank(row)).unwrap_or(0);
+    let to = rows
+        .iter()
+        .rposition(|row| !blank(row))
+        .map_or(0, |at| at + 1);
+    rows[from..to].to_vec()
+}
+
+/// The first and last columns any of `rows` draws in.
+fn ends(rows: &[String]) -> (usize, usize) {
+    let drawn = |row: &String| {
+        row.chars()
+            .enumerate()
+            .filter(|(_, mark)| *mark != ' ')
+            .map(|(x, _)| x)
+            .collect::<Vec<_>>()
+    };
+    let columns: Vec<usize> = rows.iter().flat_map(drawn).collect();
+    (
+        *columns.iter().min().expect("a plot"),
+        *columns.iter().max().expect("a plot"),
+    )
+}
+
+fn on_fitness(wellness: serde_json::Value) -> Desk {
+    let mut answers = answers::library();
+    answers.insert("fitness.wellness", wellness);
+    let mut desk = Desk::open(&Phone::with(answers), 120, 40);
+    desk.press(KeyCode::Char('3'));
+    desk.settle();
+    desk
+}
+
+#[test]
+fn fitness_is_drawn_as_areas_and_in_no_dotted_cell() {
+    let mut desk = Desk::open(&Phone::with(answers::library()), 120, 40);
+    desk.press(KeyCode::Char('3'));
+    desk.settle();
+    let screen = desk.screen();
+    let dotted = screen
+        .chars()
+        .any(|mark| ('\u{2801}'..='\u{28ff}').contains(&mark));
+    assert!(!dotted, "{screen}");
+    for name in ["Fitness ", "Fatigue ", "Form "] {
+        let rows = plot_under(&desk, name);
+        assert!(
+            rows.iter().any(|row| row.contains('█')),
+            "no area under {name}:\n{screen}"
+        );
+    }
+}
+
+#[test]
+fn form_below_zero_fills_downward_from_the_zero_line() {
+    let mut wellness = answers::library()["fitness.wellness"].clone();
+    wellness["form"] = json!([20.0, -20.0]);
+    let desk = on_fitness(wellness);
+    let rows = plot_under(&desk, "Form ");
+    let (left, right) = ends(&rows);
+    let (top, bottom) = (&rows[0], &rows[rows.len() - 1]);
+    assert!(
+        filled(top, left) && !filled(bottom, left),
+        "{}",
+        desk.screen()
+    );
+    assert!(
+        filled(bottom, right) && !filled(top, right),
+        "{}",
+        desk.screen()
+    );
+}
+
+#[test]
+fn a_missing_day_leaves_its_column_empty() {
+    let mut wellness = answers::library()["fitness.wellness"].clone();
+    wellness["days"][0]["date"] = json!("2024-06-10");
+    let desk = on_fitness(wellness);
+    let rows = plot_under(&desk, "Fitness ");
+    let (left, right) = ends(&rows);
+    let bottom = &rows[rows.len() - 1];
+    assert!(
+        filled(bottom, left) && filled(bottom, right),
+        "{}",
+        desk.screen()
+    );
+    let middle = usize::midpoint(left, right);
+    assert!(
+        rows.iter().all(|row| !filled(row, middle)),
+        "{}",
+        desk.screen()
+    );
+}
+
+#[test]
+fn weekly_load_draws_one_bar_for_each_week() {
+    let mut desk = Desk::open(&Phone::with(answers::library()), 120, 40);
+    desk.until("Weekly load");
+    desk.settle();
+    let (left, top) = desk.find("Weekly load");
+    let rows: Vec<String> = desk
+        .screen()
+        .lines()
+        .skip(usize::from(top) + 1)
+        .map(|row| row.chars().skip(usize::from(left)).take(55).collect())
+        .collect();
+    let values = rows
+        .iter()
+        .position(|row| row.split_whitespace().eq(["280", "320"]))
+        .unwrap_or_else(|| panic!("no values under the bars:\n{}", desk.screen()));
+    let base = &rows[values - 1];
+    let bars = base.split(' ').filter(|run| !run.is_empty()).count();
+    assert_eq!(bars, 2, "{}", desk.screen());
+}
+
+/// The attempts of the opened section, with the engine's trend when `trend`.
+fn opened_section(trend: bool) -> Desk {
+    let mut answers = answers::library();
+    if !trend {
+        let held = answers.get_mut("section.performance").unwrap();
+        held["trendCurves"]["forwardTime"] = json!(null);
+    }
+    let mut desk = Desk::open(&Phone::with(answers), 120, 40);
+    desk.press(KeyCode::Char('6'));
+    desk.settle();
+    desk.press(KeyCode::Enter);
+    desk.settle();
+    desk
+}
+
+#[test]
+fn a_section_with_a_trend_draws_its_band_under_its_attempts() {
+    let desk = opened_section(true);
+    let screen = desk.screen();
+    assert!(screen.contains('★') && screen.contains('●'), "{screen}");
+    assert!(screen.contains(['▀', '▄', '█']), "{screen}");
+}
+
+#[test]
+fn a_section_with_no_trend_draws_its_attempts_alone() {
+    let desk = opened_section(false);
+    let screen = desk.screen();
+    assert!(screen.contains('★') && screen.contains('●'), "{screen}");
+    assert!(!screen.contains(['▀', '▄', '█', '░', '━']), "{screen}");
+}
+
+#[test]
+fn every_strength_pair_is_named_whole_on_eighty_columns() {
+    let mut answers = answers::library();
+    let pair = |left: &str, right: &str| {
+        json!({
+            "leftSlug": left,
+            "rightSlug": right,
+            "leftWeightedSets": 128.0,
+            "rightWeightedSets": 110.5,
+            "status": "imbalanced",
+        })
+    };
+    let strength = answers.get_mut("strength.screen").unwrap();
+    strength["summary"]["balance"] =
+        json!([pair("quadriceps", "hamstring"), pair("chest", "upper-back")]);
+    let mut desk = Desk::open(&Phone::with(answers), 80, 24);
+    desk.press(KeyCode::Char('0'));
+    desk.settle();
+    for name in ["Quadriceps, hamstring", "Chest, upper back"] {
+        assert!(desk.screen().contains(name), "{}", desk.screen());
+    }
 }

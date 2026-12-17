@@ -4,16 +4,15 @@
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::text::Line;
+use ratatui::widgets::{Paragraph, Wrap};
 use serde_json::{Value, json};
 
 use super::{Act, Choice, Cursor, Pages, View};
 use crate::dash::app::{Ask, Desk};
 use crate::dash::asks::PAGE;
 use crate::dash::figures::{Read, clock, count, day, many, or_none, spelled};
-use crate::dash::palette::Hue;
-use crate::dash::parts::{Column, note, spark, titled};
+use crate::dash::parts::{Attempt, Column, Off, Spread, note, titled};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -243,35 +242,24 @@ impl Sections {
     fn draw_opened(&self, opened: &Opened, desk: &Desk, frame: &mut Frame, area: Rect) {
         let inner = titled(desk.paint, frame, area, opened.name.as_str());
         let [about, rest] =
-            Layout::vertical([Constraint::Length(3), Constraint::Min(0)]).areas(inner);
+            Layout::vertical([Constraint::Length(2), Constraint::Min(0)]).areas(inner);
         let (detail, attempts) = (
             self.kind.detail(&opened.id).key,
             self.kind.attempts(&opened.id).key,
         );
         let records = attempts_of(desk.at(&attempts));
-        let mut lines = vec![Line::from(
+        let line = Line::from(
             desk.missing(&detail)
                 .unwrap_or_else(|| self.about(desk.at(&detail), desk)),
-        )];
-        let times: Vec<Option<f64>> = records
-            .iter()
-            .rev()
-            .map(|record| record.num("bestTime"))
-            .collect();
-        if !times.is_empty() {
-            let width = usize::from(about.width).saturating_sub(6);
-            lines.push(Line::from(vec![
-                Span::from("Times "),
-                Span::styled(spark(&times, width), desk.paint.fg(Hue::Speed)),
-            ]));
-        }
-        frame.render_widget(Paragraph::new(lines), about);
+        );
+        frame.render_widget(Paragraph::new(line).wrap(Wrap { trim: true }), about);
         if let Some(words) = desk.missing(&attempts) {
             return note(frame, rest, words);
         }
         if records.is_empty() {
             return note(frame, rest, "No timed attempt.");
         }
+        let rest = draw_times(desk, desk.at(&attempts), frame, rest);
         let performances = &desk.at(&attempts)["performances"];
         let is_best = |record: &Value| {
             ["bestForwardRecord", "bestReverseRecord"]
@@ -348,6 +336,78 @@ impl Sections {
             }
         }
     }
+}
+
+/// The tallest a plot of attempts is drawn.
+const TIMES: u16 = 16;
+
+/// The engine's attempts of each direction over its trend of them, and what of
+/// `area` is left for the list.
+fn draw_times(desk: &Desk, answer: &Value, frame: &mut Frame, area: Rect) -> Rect {
+    let points = answer["chartData"].rows("points");
+    let held: Vec<(&str, Vec<Attempt>, Vec<Spread>)> = [
+        ("Times", "forwardTime", false),
+        ("Reverse times", "reverseTime", true),
+    ]
+    .into_iter()
+    .filter_map(|(name, curve, reverse)| {
+        let dots: Vec<Attempt> = points
+            .iter()
+            .filter(|point| (point.word("direction") == "reverse") == reverse)
+            .filter_map(|point| {
+                Some(Attempt {
+                    at: point.num("activityDate")?,
+                    secs: point.num("sectionTime")?,
+                    best: point.yes("isBest"),
+                    off: match point.word("offScale") {
+                        "slow" => Off::Slow,
+                        "fast" => Off::Fast,
+                        _ => Off::No,
+                    },
+                })
+            })
+            .collect();
+        let trend = answer["trendCurves"]
+            .rows(curve)
+            .iter()
+            .filter_map(|point| {
+                Some(Spread {
+                    at: point.num("time")?,
+                    value: point.num("value")?,
+                    lower: point.num("lower")?,
+                    upper: point.num("upper")?,
+                })
+            })
+            .collect();
+        (!dots.is_empty()).then_some((name, dots, trend))
+    })
+    .collect();
+    if held.is_empty() {
+        return area;
+    }
+    let count = u16::try_from(held.len()).unwrap_or(1);
+    let height = (area.height / 2).min(TIMES * count);
+    let [plots, _, list] = Layout::vertical([
+        Constraint::Length(height),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ])
+    .areas(area);
+    let parts = Layout::vertical(vec![Constraint::Fill(1); held.len()])
+        .spacing(1)
+        .split(plots);
+    for ((name, dots, trend), part) in held.iter().zip(parts.iter()) {
+        desk.attempts(
+            frame,
+            *part,
+            name,
+            dots,
+            trend,
+            |secs| clock(Some(secs)),
+            |at| day(Some(at)),
+        );
+    }
+    list
 }
 
 /// The attempts of a section or a route, newest first.

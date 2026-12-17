@@ -212,11 +212,32 @@ fn performance() -> Value {
         })
     };
     let best = attempt("i1", "Quarry loop", 1_718_127_000, 238.0);
-    json!({ "performances": {
-        "records": [attempt("i2", "Evening spin", 1_717_522_200, 245.0), best],
-        "bestForwardRecord": best,
-        "bestReverseRecord": null,
-    }})
+    let point = |id: &str, date: i64, time: u32, is_best: bool| {
+        json!({
+            "activityId": id,
+            "activityDate": date,
+            "sectionTime": time,
+            "direction": "same",
+            "isBest": is_best,
+            "offScale": "none",
+        })
+    };
+    let trend = |time: i64, value: f64| json!({ "time": time, "value": value, "upper": value + 4.0, "lower": value - 4.0 });
+    json!({
+        "performances": {
+            "records": [attempt("i2", "Evening spin", 1_717_522_200, 245.0), best],
+            "bestForwardRecord": best,
+            "bestReverseRecord": null,
+        },
+        "chartData": { "points": [
+            point("i2", 1_717_522_200, 245, false),
+            point("i1", 1_718_127_000, 238, true),
+        ]},
+        "trendCurves": {
+            "forwardTime": [trend(1_717_522_200, 245.0), trend(1_718_127_000, 239.0)],
+            "reverseTime": null,
+        },
+    })
 }
 
 fn calendar() -> Value {

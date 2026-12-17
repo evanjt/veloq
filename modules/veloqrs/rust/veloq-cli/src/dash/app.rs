@@ -23,7 +23,9 @@ use veloq_link::window::day_of;
 use super::figures::{Read, Units, day, moment};
 use super::link::{Ended, Moved, News, Order, State, Wanted};
 use super::palette::{Hue, Palette};
-use super::parts::{Column, Drawn, chart, table};
+use super::parts::{
+    Attempt, Column, Drawn, Measure, Spread, Total, areas, attempts, bars, chart, table,
+};
 use super::tabs::{Act, TABS, Tab, View};
 use crate::copy::{Held, HeldCopy, Item, Place};
 use crate::methods;
@@ -219,6 +221,55 @@ impl Desk {
     ) {
         self.hit(area, Hit::Plot);
         chart(self.paint, frame, area, lines, at, up, self.pointer);
+    }
+
+    /// Filled areas over the same steps, which the pointer reads.
+    pub fn areas(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        measures: &[Measure],
+        step: impl Fn(usize) -> String,
+    ) {
+        self.hit(area, Hit::Plot);
+        areas(self.paint, frame, area, measures, step, self.pointer);
+    }
+
+    /// Totals as bars, which the pointer reads.
+    #[allow(clippy::too_many_arguments)]
+    pub fn bars(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        name: &str,
+        hue: Hue,
+        totals: &[Total],
+        span: &str,
+        said: impl Fn(f64) -> String,
+        under: impl Fn(f64) -> String,
+    ) {
+        self.hit(area, Hit::Plot);
+        let (paint, pointer) = (self.paint, self.pointer);
+        bars(
+            paint, frame, area, name, hue, totals, span, said, under, pointer,
+        );
+    }
+
+    /// Attempts over time, which the pointer reads.
+    #[allow(clippy::too_many_arguments)]
+    pub fn attempts(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        name: &str,
+        dots: &[Attempt],
+        trend: &[Spread],
+        said: impl Fn(f64) -> String,
+        day: impl Fn(f64) -> String,
+    ) {
+        self.hit(area, Hit::Plot);
+        let (paint, pointer) = (self.paint, self.pointer);
+        attempts(paint, frame, area, name, dots, trend, said, day, pointer);
     }
 }
 

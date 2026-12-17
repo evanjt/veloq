@@ -11,7 +11,7 @@ use crate::dash::app::{Ask, Desk};
 use crate::dash::asks::span;
 use crate::dash::figures::{Read, hours, whole};
 use crate::dash::palette::Hue;
-use crate::dash::parts::{Column, Drawn, legend, note, table, titled};
+use crate::dash::parts::{Column, Drawn, headed, legend, note, table};
 
 /// A curve by its kind, its sport and its title.
 const CURVES: [(&str, &str, &str); 3] = [
@@ -84,7 +84,7 @@ impl Curves {
             _ => desk.units().speed_unit(),
         };
         let [names, plot] =
-            Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
+            Layout::vertical([Constraint::Length(2), Constraint::Min(0)]).areas(area);
         let lines: Vec<Drawn> = answer
             .rows("curves")
             .iter()
@@ -134,8 +134,7 @@ impl View for Curves {
 
     fn draw(&self, desk: &Desk, frame: &mut Frame, area: Rect) {
         let (_, sport, title) = self.curve.get();
-        let title = format!("{title}, {}", period(self.days.get()));
-        let inner = titled(desk.paint, frame, area, title);
+        let inner = headed(frame, area, title, Vec::new(), &period(self.days.get()));
         let key = self.ask(desk).key;
         if let Some(words) = desk.missing(&key) {
             return note(frame, inner, words);

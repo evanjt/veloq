@@ -19,7 +19,7 @@ use crate::dash::figures::{
     titled as raised, whole, with_unit,
 };
 use crate::dash::palette::Hue;
-use crate::dash::parts::{Column, Drawn, bounds, note, spark, table, thinned, titled};
+use crate::dash::parts::{Column, Measure, bounds, note, spark, table, titled};
 
 /// The sport families a feed is narrowed to, empty for every one.
 const FAMILIES: [&str; 8] = [
@@ -249,7 +249,7 @@ impl Activities {
         if held.is_empty() {
             return note(frame, area, "No streams on the phone for this activity.");
         }
-        if !self.whole && usize::from(area.height) < held.len() * 5 {
+        if !self.whole && usize::from(area.height) < held.len() * 3 {
             let width = usize::from(area.width).saturating_sub(12 + 14);
             let lines: Vec<Line> = held
                 .iter()
@@ -267,30 +267,38 @@ impl Activities {
                 .collect();
             return frame.render_widget(Paragraph::new(lines), area);
         }
-        let shown = held.len().min(usize::from(area.height / 5).max(1));
-        let rows = Layout::vertical(vec![Constraint::Fill(1); shown]).split(area);
-        for (at, (stream, (samples, unit))) in held.into_iter().take(shown).enumerate() {
-            let title = format!("{} ({unit})", stream.title);
-            let inner = titled(desk.paint, frame, rows[at], title);
-            let width = usize::from(inner.width) * 2;
-            let line = Drawn {
-                name: String::new(),
-                latest: String::new(),
-                hue: stream.hue,
-                points: thinned(&samples, width)
-                    .into_iter()
-                    .enumerate()
-                    .map(|(at, value)| (at as f64, value))
-                    .collect(),
-            };
-            let last = line.points.len().saturating_sub(1) as f64;
-            let along = |x: f64| match x {
-                x if x <= 0.0 => "start".to_owned(),
-                x if x >= last => "end".to_owned(),
-                x => format!("{:.0}% in", x / last * 100.0),
-            };
-            desk.chart(frame, inner, &[line], along, whole);
-        }
+        let shown = held.len().min(usize::from(area.height / 3).max(1));
+        let measures: Vec<Measure> = held
+            .iter()
+            .take(shown)
+            .map(|(stream, (samples, unit))| {
+                let newest = samples.iter().rev().copied().flatten().next();
+                let range = bounds(samples.iter().copied().flatten())
+                    .map_or_else(String::new, |(low, high)| {
+                        format!("{}-{}", whole(low), whole(high))
+                    });
+                Measure {
+                    name: format!("{} ({unit})", stream.title),
+                    latest: count(newest),
+                    period: range,
+                    hue: stream.hue,
+                    values: samples.clone(),
+                    signed: false,
+                    said: &whole,
+                }
+            })
+            .collect();
+        let last = measures
+            .iter()
+            .map(|measure| measure.values.len())
+            .max()
+            .unwrap_or(0)
+            .saturating_sub(1);
+        desk.areas(frame, area, &measures, |at| match at {
+            0 => "start".to_owned(),
+            at if at >= last => "end".to_owned(),
+            at => format!("{:.0}% in", at as f64 / last as f64 * 100.0),
+        });
     }
 }
 

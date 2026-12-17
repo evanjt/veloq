@@ -12,9 +12,9 @@ use veloq_link::window::{day_of, end_of_day, start_of_day};
 use super::{Act, Cursor, Scroll, View};
 use crate::dash::app::{Ask, Desk, Hit};
 use crate::dash::asks::DAY;
-use crate::dash::figures::{Read, count, day_number, hours, short_day};
+use crate::dash::figures::{Read, count, day_number, hours, short_day, whole};
 use crate::dash::palette::Hue;
-use crate::dash::parts::{Column, bar, note, titled};
+use crate::dash::parts::{Column, Total, bar, note, titled};
 
 /// The weeks drawn at once, and how many of them lie behind the one now.
 const WEEKS: i64 = 5;
@@ -189,6 +189,38 @@ impl Calendar {
     }
 }
 
+/// The load done each week of the window, a week still to come having none.
+fn draw_loads(answer: &Value, desk: &Desk, frame: &mut Frame, area: Rect) {
+    let today = answer.word("today");
+    let totals: Vec<Total> = answer
+        .rows("weeks")
+        .iter()
+        .map(|week| Total {
+            period: short_day(week.word("start")).trim_start().to_owned(),
+            value: week["comparison"]["currentStats"]
+                .num("totalTss")
+                .filter(|_| week.word("start") <= today),
+        })
+        .collect();
+    // A blank row parts the bars from the days above them.
+    let below = Rect {
+        y: area.y.saturating_add(1).min(area.bottom()),
+        height: area.height.saturating_sub(1),
+        ..area
+    };
+    let span = format!("{} weeks", totals.len());
+    desk.bars(
+        frame,
+        below,
+        "Weekly load",
+        Hue::Fitness,
+        &totals,
+        &span,
+        whole,
+        whole,
+    );
+}
+
 /// Whether the plans on the phone span `date`. One outside them was never
 /// fetched, so an empty day there may still hold one.
 fn plan_reaches(answer: &Value, date: &str) -> bool {
@@ -292,10 +324,15 @@ impl View for Calendar {
             return note(frame, area, words);
         }
         let answer = desk.at(&key);
-        let [weeks, rest] =
-            Layout::vertical([Constraint::Length(WEEKS as u16 + 2), Constraint::Min(0)])
-                .areas(area);
+        let tall = area.height >= WEEKS as u16 + 2 + 14;
+        let [weeks, loads, rest] = Layout::vertical([
+            Constraint::Length(WEEKS as u16 + 2),
+            Constraint::Length(if tall { 7 } else { 0 }),
+            Constraint::Min(0),
+        ])
+        .areas(area);
         self.draw_weeks(answer, desk, frame, weeks);
+        draw_loads(answer, desk, frame, loads);
         let [week, _, ahead] = Layout::horizontal([
             Constraint::Fill(1),
             Constraint::Length(1),

@@ -9,17 +9,14 @@ use serde_json::Value;
 
 use super::{FITNESS, View, fitness, fitness_screen, insights_data, insights_key};
 use crate::dash::app::{Ask, Desk};
-use crate::dash::figures::{Read, count, day, hours, month_name, signed, spelled};
+use crate::dash::figures::{Read, count, day, hours, month_name, signed, spelled, whole};
 use crate::dash::palette::{Hue, Palette};
-use crate::dash::parts::{Column, bar, note, table, titled};
+use crate::dash::parts::{Column, Total, note, table, titled};
 
 pub struct Summary;
 
 /// The period fitness, fatigue and form are drawn over.
 const DAYS: i64 = 90;
-
-/// The cells of the longest week's or month's bar.
-const BAR: usize = 4;
 
 const TOTALS: [Column; 5] = [
     Column::text("Period", 8),
@@ -88,9 +85,8 @@ fn compared(name: &str, comparison: &Value, desk: &Desk) -> Vec<Line<'static>> {
     ]
 }
 
-const RECENT: [Column; 6] = [
+const RECENT: [Column; 5] = [
     Column::text("", 7),
-    Column::word(""),
     Column::figure("Load"),
     Column::figure("Time"),
     Column::figure("Distance"),
@@ -109,21 +105,9 @@ fn recent(
     if let Some(words) = desk.missing(key) {
         return note(frame, inner, words);
     }
-    let most = rows
-        .iter()
-        .filter_map(|(_, stats)| stats.num("totalTss"))
-        .fold(0.0, f64::max);
     let rows = rows.into_iter().map(|(name, stats)| {
         let [activities, time, distance, load] = totals(stats, desk);
-        let share = stats.num("totalTss").unwrap_or(0.0) / most;
-        vec![
-            Line::from(name),
-            Line::styled(bar(share, BAR), desk.paint.fg(Hue::Fitness)),
-            Line::from(load),
-            Line::from(time),
-            Line::from(distance),
-            Line::from(activities),
-        ]
+        vec![name, load, time, distance, activities]
     });
     table(desk.paint, frame, inner, &RECENT, rows, None);
 }
@@ -185,37 +169,102 @@ impl View for Summary {
             );
         }
 
-        // The plot takes what the recent weeks leave, where that is enough to
-        // read.
-        let tables = if rest.height >= 12 {
-            (rest.height / 2).min(12)
+        // The bars come first where the height is short, then the areas, and the
+        // figures under the bars only where the screen is tall.
+        let tables = if rest.height >= 28 {
+            (rest.height - 18).min(12)
         } else {
-            rest.height
+            0
         };
-        let [load, recents] =
-            Layout::vertical([Constraint::Min(0), Constraint::Length(tables)]).areas(rest);
-        if !load.is_empty() {
+        // Ten rows give each area a header and two rows, which form needs to
+        // hang below zero.
+        let bars = if rest.height >= 12 {
+            rest.height.saturating_sub(10).clamp(4, 7)
+        } else {
+            rest.height.min(7)
+        };
+        let [load, recents, figures] = Layout::vertical([
+            Constraint::Min(0),
+            Constraint::Length(bars + 1),
+            Constraint::Length(tables),
+        ])
+        .areas(rest);
+        if load.height >= 6 {
             fitness::draw_load(DAYS, desk, frame, load);
         }
 
-        let [weeks, _, months] = Layout::horizontal([
-            Constraint::Fill(1),
-            Constraint::Length(1),
-            Constraint::Fill(1),
-        ])
-        .areas(recents);
-        let by_week = insights.rows("weeklyTotals").iter().rev().map(|week| {
-            let name = day(week.num("start"));
-            let name = name.rsplit_once(' ').map_or("", |(day, _)| day);
-            let mark = if week.yes("partial") { "…" } else { "" };
-            (format!("{name}{mark}"), &week["stats"])
-        });
-        recent(frame, weeks, desk, "Weeks", &key, by_week.collect());
-        let by_month = screen.rows("months").iter().rev().map(|month| {
-            let name = month_name(month.num("month").unwrap_or(0.0) as i64);
-            let year = month.num("year").unwrap_or(0.0);
-            (format!("{name} {year:.0}"), &month["stats"])
-        });
-        recent(frame, months, desk, "Months", FITNESS, by_month.collect());
+        let halves = |area: Rect| {
+            let [weeks, _, months] = Layout::horizontal([
+                Constraint::Fill(1),
+                Constraint::Length(2),
+                Constraint::Fill(1),
+            ])
+            .areas(area);
+            (weeks, months)
+        };
+        // A blank row parts the bars from what is above them.
+        let recents = Rect {
+            y: recents.y.saturating_add(1).min(recents.bottom()),
+            height: recents.height.saturating_sub(1),
+            ..recents
+        };
+        let by_week: Vec<(String, &Value)> = insights
+            .rows("weeklyTotals")
+            .iter()
+            .map(|week| {
+                let name = day(week.num("start"));
+                let name = name.rsplit_once(' ').map_or("", |(day, _)| day);
+                let mark = if week.yes("partial") { "…" } else { "" };
+                (format!("{name}{mark}"), &week["stats"])
+            })
+            .collect();
+        let by_month: Vec<(String, &Value)> = screen
+            .rows("months")
+            .iter()
+            .map(|month| {
+                let name = month_name(month.num("month").unwrap_or(0.0) as i64);
+                let year = month.num("year").unwrap_or(0.0);
+                (format!("{name} {year:.0}"), &month["stats"])
+            })
+            .collect();
+        let (weeks, months) = halves(recents);
+        load_bars(desk, frame, weeks, "Weekly load", "weeks", &by_week);
+        load_bars(desk, frame, months, "Monthly load", "months", &by_month);
+        if tables > 0 {
+            let (weeks, months) = halves(figures);
+            let by_week = by_week.into_iter().rev().collect();
+            recent(frame, weeks, desk, "Weeks", &key, by_week);
+            let by_month = by_month.into_iter().rev().collect();
+            recent(frame, months, desk, "Months", FITNESS, by_month);
+        }
     }
+}
+
+/// The load of each period as bars, oldest first.
+fn load_bars(
+    desk: &Desk,
+    frame: &mut Frame,
+    area: Rect,
+    name: &str,
+    unit: &str,
+    rows: &[(String, &Value)],
+) {
+    let totals: Vec<Total> = rows
+        .iter()
+        .map(|(period, stats)| Total {
+            period: period.clone(),
+            value: stats.num("totalTss"),
+        })
+        .collect();
+    let span = format!("{} {unit}", totals.len());
+    desk.bars(
+        frame,
+        area,
+        name,
+        Hue::Fitness,
+        &totals,
+        &span,
+        whole,
+        whole,
+    );
 }

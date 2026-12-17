@@ -360,12 +360,15 @@ impl Desk {
             .unwrap_or_else(|| panic!("no {text}:\n{}", self.screen()))
     }
 
-    /// Whether a mark of a plot, a braille dot or a block, is drawn in `colour`.
+    /// Whether a mark of a plot, a braille dot, a block or an attempt, is drawn
+    /// in `colour`.
     pub fn plots(&self, colour: Color) -> bool {
         self.terminal.backend().buffer().content.iter().any(|cell| {
             cell.fg == colour
                 && cell.symbol().chars().all(|mark| {
-                    ('\u{2801}'..='\u{28ff}').contains(&mark) || ('▁'..='▏').contains(&mark)
+                    ('\u{2801}'..='\u{28ff}').contains(&mark)
+                        || ('▁'..='▏').contains(&mark)
+                        || mark == '●'
                 })
         })
     }

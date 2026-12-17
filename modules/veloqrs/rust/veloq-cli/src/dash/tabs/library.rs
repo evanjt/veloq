@@ -10,9 +10,9 @@ use serde_json::{Value, json};
 
 use super::{Act, Cursor, Scroll, View};
 use crate::dash::app::{Ask, Desk, Hit};
-use crate::dash::figures::{Read, count, many, spelled, titled as raised};
+use crate::dash::figures::{Read, count, many, spelled, titled as raised, whole};
 use crate::dash::palette::{Hue, Palette};
-use crate::dash::parts::{Column, bar, note, table, titled};
+use crate::dash::parts::{Column, Total, bar, note, table, titled};
 
 const HELD: &str = "status.library";
 const SYNC: &str = "status.sync";
@@ -68,6 +68,45 @@ fn holdings(
         Column::figure("Original"),
     ];
     (columns, cells.collect())
+}
+
+/// The activities of each year as bars, oldest first, where the height allows,
+/// and what is left for the table.
+fn draw_years(desk: &Desk, rows: &[Value], frame: &mut Frame, area: Rect) -> Rect {
+    if area.height < 14 {
+        return area;
+    }
+    let [bars, _, list] = Layout::vertical([
+        Constraint::Length(7),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ])
+    .areas(area);
+    let mut totals: Vec<Total> = rows
+        .iter()
+        .map(|row| Total {
+            period: row
+                .num("year")
+                .map_or_else(String::new, |year| format!("{year:.0}")),
+            value: row.num("activities"),
+        })
+        .collect();
+    totals.sort_by(|a, b| a.period.cmp(&b.period));
+    let span = match (totals.first(), totals.last()) {
+        (Some(first), Some(last)) => format!("{} – {}", first.period, last.period),
+        _ => String::new(),
+    };
+    desk.bars(
+        frame,
+        bars,
+        "Activities a year",
+        Hue::Series(0),
+        &totals,
+        &span,
+        whole,
+        whole,
+    );
+    list
 }
 
 /// The sync as one line: what it is doing, or when it last finished.
@@ -196,6 +235,7 @@ impl View for Library {
                         .map_or_else(String::new, |y| format!("{y:.0}"))
                 };
                 let (columns, cells) = holdings(desk.paint, rows, name);
+                let inner = draw_years(desk, rows, frame, inner);
                 desk.list(frame, inner, &columns, cells, self.year.place(rows.len()));
                 let inner = titled(desk.paint, frame, by_source, "By source");
                 let (columns, cells) =

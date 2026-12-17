@@ -170,6 +170,26 @@ impl Palette {
         }
     }
 
+    /// Whether a colour can be faded, which takes 24-bit colour.
+    #[must_use]
+    pub fn fades(self) -> bool {
+        self.depth == Depth::Full
+    }
+
+    /// `hue` faded into the ground, `share` of it left. The ground is taken to
+    /// be near black, or near white on a light terminal. Without 24-bit colour
+    /// it is the hue as it stands.
+    #[must_use]
+    pub fn shade(self, hue: Hue, share: f64) -> Color {
+        let Color::Rgb(red, green, blue) = self.of(hue) else {
+            return self.of(hue);
+        };
+        let ground = if self.light { 255.0 } else { 17.0 };
+        let share = share.clamp(0.0, 1.0);
+        let mix = |part: u8| (ground + (f64::from(part) - ground) * share).round() as u8;
+        Color::Rgb(mix(red), mix(green), mix(blue))
+    }
+
     #[must_use]
     pub fn fg(self, hue: Hue) -> Style {
         Style::new().fg(self.of(hue))

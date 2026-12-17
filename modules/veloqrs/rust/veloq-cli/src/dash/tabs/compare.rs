@@ -4,6 +4,8 @@
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Stylize;
+use ratatui::text::Span;
 use ratatui::widgets::{Paragraph, Wrap};
 use serde_json::{Value, json};
 
@@ -11,7 +13,7 @@ use super::{Act, Choice, View};
 use crate::dash::app::{Ask, Desk, Hit};
 use crate::dash::figures::{Read, Units, clock, floats32, whole};
 use crate::dash::palette::Hue;
-use crate::dash::parts::{Drawn, legend, note, titled};
+use crate::dash::parts::{Drawn, bounds, headed, legend, note};
 
 /// A stream by its name in the ask and its title.
 const SERIES: [(&str, &str); 4] = [
@@ -171,8 +173,20 @@ impl View for Compare {
         };
         for ((series, title, lines), area) in held.iter().skip(first).zip(areas.iter()) {
             let (_, unit) = scale(series, desk.units());
-            let title = format!("{title} ({unit})");
-            let inner = titled(desk.paint, frame, *area, title);
+            let newest = lines.iter().flat_map(|line| {
+                let value = line.points.iter().rev().find_map(|(_, y)| *y);
+                value.map(|value| {
+                    Span::styled(format!("{}  ", whole(value)), desk.paint.fg(line.hue)).bold()
+                })
+            });
+            let end = bounds(
+                lines
+                    .iter()
+                    .flat_map(|line| line.points.iter().map(|p| p.0)),
+            )
+            .map_or_else(String::new, |(_, end)| along(end));
+            let name = format!("{title} ({unit})");
+            let inner = headed(frame, *area, &name, newest.collect(), &end);
             desk.chart(frame, inner, lines, along, whole);
         }
     }
