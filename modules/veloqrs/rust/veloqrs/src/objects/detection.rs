@@ -5,8 +5,8 @@ use crate::persistence::sections::DetectionRefusal;
 use crate::persistence::sections::detection_slot::{
     DetectionPoll, LAST_DETECTION_OUTCOME, OUTCOME_COMPLETE, OUTCOME_ERROR, OUTCOME_IDLE,
     RUN_OUTCOMES, SLOT_WAIT_LIMIT, START_WINDOW_CANCELLED, SlotDriver, SlotWait, StartWindow,
-    claim_detect_guarded, outcome_status, record_run_outcome, recorded_run_outcome,
-    settle_claimed_detect, start_window_open, wait_on_slot_with, write_failed_run,
+    claim_detect_guarded, outcome_status, recorded_run_outcome, settle_ended_run,
+    start_window_open, wait_on_slot_with,
 };
 use crate::persistence::start::{FfiStartOutcome, FfiStartResult};
 use crate::poison::Recover;
@@ -147,7 +147,7 @@ fn poll_detection_once_inner(
     follow_idle: bool,
     persist_checkpoints: bool,
 ) -> Result<DetectionPoll, VeloqError> {
-    let mut handle_guard = SECTION_DETECTION_HANDLE.lock_recover();
+    let handle_guard = SECTION_DETECTION_HANDLE.lock_recover();
 
     if handle_guard.is_none() {
         if start_window_open() {
@@ -173,6 +173,11 @@ fn poll_detection_once_inner(
     if install == 0 {
         return Ok(DetectionPoll::Running);
     }
+    // A run whose end a settler has claimed is still releasing its key, and
+    // reads as running until the key is free and its verdict is published.
+    if slot.is_ending() {
+        return Ok(DetectionPoll::Running);
+    }
     let result = handle_guard.as_ref().unwrap().poll_state();
 
     match result {
@@ -185,35 +190,28 @@ fn poll_detection_once_inner(
                 h.get_progress().0 == crate::persistence::sections::detection::PHASE_CANCELLED
             });
             // The worker thread died without sending (panic or early
-            // abort). Clear the handle so the next start() can run,
+            // abort). The handle is cleared so the next start() can run,
             // otherwise detection is blocked for the rest of the session.
             let pool = handle_guard.as_ref().map_or((0, 0), |h| h.progress.pool());
-            *handle_guard = None;
-            record_run_outcome(
-                &slot,
-                if cancelled {
-                    OUTCOME_IDLE
-                } else {
-                    OUTCOME_ERROR
-                },
-            );
-            drop(handle_guard);
+            slot.mark_ending();
             if cancelled {
-                info!("veloqrs: [DetectionManager] Detection cancelled, the slot is free");
                 // A run that was asked to stop did what it was told, so the
                 // key starts clean: backing it off would hold the next detect
                 // back for a cancel the athlete made.
-                settle_claimed_detect(&slot, Release::Done);
+                settle_ended_run(handle_guard, &slot, OUTCOME_IDLE, None, Release::Done);
+                info!("veloqrs: [DetectionManager] Detection cancelled, the slot is free");
             } else {
-                log::error!("veloqrs: [DetectionManager] Detection thread died without a result");
-                write_failed_run(&slot, pool);
-                settle_claimed_detect(
+                settle_ended_run(
+                    handle_guard,
                     &slot,
+                    OUTCOME_ERROR,
+                    Some(pool),
                     Release::failed(
                         FfiStartOutcome::Failed,
                         Some("the detection thread died without a result"),
                     ),
                 );
+                log::error!("veloqrs: [DetectionManager] Detection thread died without a result");
             }
             Ok(DetectionPoll::Died)
         }
@@ -223,44 +221,30 @@ fn poll_detection_once_inner(
                 .map(|h| h.worker_apply())
                 .unwrap_or(crate::persistence::WorkerApply::Caller);
             let pool = handle_guard.as_ref().map_or((0, 0), |h| h.progress.pool());
-            *handle_guard = None;
-            // A new start publishes Idle under this same slot lock. Publish
-            // this run's verdict before the slot is free for that start.
-            record_run_outcome(
-                &slot,
-                if worker_apply == crate::persistence::WorkerApply::Landed {
-                    OUTCOME_COMPLETE
-                } else {
-                    OUTCOME_ERROR
-                },
-            );
-            drop(handle_guard);
-            after_slot_clear();
-            if worker_apply != crate::persistence::WorkerApply::Landed {
-                write_failed_run(&slot, pool);
-            }
-            match worker_apply {
-                crate::persistence::WorkerApply::Landed => {
-                    info!("veloqrs: [DetectionManager] Section detection complete");
-                    settle_claimed_detect(&slot, Release::Done);
-                    Ok(DetectionPoll::Applied)
-                }
-                crate::persistence::WorkerApply::Caller
-                | crate::persistence::WorkerApply::Failed => {
-                    log::error!(
-                        "veloqrs: [DetectionManager] Run in shared slot did not apply on worker"
-                    );
-                    settle_claimed_detect(
-                        &slot,
-                        Release::failed(
-                            FfiStartOutcome::Failed,
-                            Some("the run did not apply on its worker"),
-                        ),
-                    );
-                    Err(VeloqError::database(
-                        "detection did not apply on worker".to_string(),
-                    ))
-                }
+            slot.mark_ending();
+            if worker_apply == crate::persistence::WorkerApply::Landed {
+                settle_ended_run(handle_guard, &slot, OUTCOME_COMPLETE, None, Release::Done);
+                after_slot_clear();
+                info!("veloqrs: [DetectionManager] Section detection complete");
+                Ok(DetectionPoll::Applied)
+            } else {
+                settle_ended_run(
+                    handle_guard,
+                    &slot,
+                    OUTCOME_ERROR,
+                    Some(pool),
+                    Release::failed(
+                        FfiStartOutcome::Failed,
+                        Some("the run did not apply on its worker"),
+                    ),
+                );
+                after_slot_clear();
+                log::error!(
+                    "veloqrs: [DetectionManager] Run in shared slot did not apply on worker"
+                );
+                Err(VeloqError::database(
+                    "detection did not apply on worker".to_string(),
+                ))
             }
         }
         crate::persistence::WorkerPoll::Running => {
@@ -2739,6 +2723,63 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_ready_failure_cannot_overwrite_a_new_runs_idle() {
         ready_verdict_precedes_the_next_runs_idle(false);
+    }
+
+    /// A reader that sees the run over, through the handle or the verdict, may
+    /// start the next run at once. That start must find the detect key free, so
+    /// the key is released before the verdict is published.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_ready_poll_frees_the_detect_key_before_its_verdict_is_published() {
+        let _serial = serial_global_state();
+        let _tmp = seeded_global_engine();
+        clear_detection_handle();
+        let install = crate::persistence::engine_install();
+        assert!(claim_detect_for(install).is_ok());
+        let handle = crate::persistence::SectionDetectionHandle::finished_after_worker_apply();
+        let slot = handle.checkpoint_slot();
+        slot.mark_detect_claimed();
+        slot.mark_installed(install);
+        *SECTION_DETECTION_HANDLE.lock_recover() = Some(handle);
+
+        let polled = poll_detection_once_with(|| {
+            assert!(
+                claim_detect_for(install).is_ok(),
+                "the key was still held when the verdict was published"
+            );
+            settle_detect_for(install, Release::Done);
+        });
+        assert_eq!(polled.expect("applied poll"), DetectionPoll::Applied);
+    }
+
+    /// The worker's own end of a run has the same order as a poll's: the verdict
+    /// publishes and the slot empties before the key is released.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_finished_worker_frees_the_detect_key_before_its_verdict_is_published() {
+        let _serial = serial_global_state();
+        let _tmp = seeded_global_engine();
+        clear_detection_handle();
+        let install = crate::persistence::engine_install();
+        assert!(claim_detect_for(install).is_ok());
+        let handle = crate::persistence::SectionDetectionHandle::finished_after_worker_apply();
+        let slot = handle.checkpoint_slot();
+        slot.mark_detect_claimed();
+        slot.mark_installed(install);
+        *SECTION_DETECTION_HANDLE.lock_recover() = Some(handle);
+
+        settle_finished_worker_with(&slot, || {
+            assert!(
+                claim_detect_for(install).is_ok(),
+                "the key was still held when the verdict was published"
+            );
+            settle_detect_for(install, Release::Done);
+        });
+        assert!(!detection_running());
+        assert_eq!(
+            DetectionManager::new().last_outcome(),
+            FfiDetectionStatus::Complete
+        );
     }
 
     #[test]

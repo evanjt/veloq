@@ -374,46 +374,84 @@ impl Drop for StartWindow {
     }
 }
 
+/// Settle the key and publish the verdict of a run whose end its caller has
+/// claimed with [`CheckpointSlot::mark_ending`].
+///
+/// The failed row and the key are settled while the handle still stands, so the
+/// run reads as running until its key is free. Then the handle is cleared and
+/// the verdict published under one hold of the slot lock, so a start cannot
+/// install until the handle is empty and this verdict cannot overwrite the
+/// reset that start publishes.
+///
+/// Takes the guard by value and returns with the slot lock released, since the
+/// failed row and the release are engine writes.
+pub(crate) fn settle_ended_run(
+    guard: std::sync::MutexGuard<'_, Option<crate::persistence::SectionDetectionHandle>>,
+    slot: &Arc<crate::persistence::CheckpointSlot>,
+    verdict: u8,
+    failed_pool: Option<(u32, u32)>,
+    release: Release,
+) {
+    drop(guard);
+    if let Some(pool) = failed_pool {
+        write_failed_run(slot, pool);
+    }
+    settle_claimed_detect(slot, release);
+    let mut guard = SECTION_DETECTION_HANDLE.lock_recover();
+    if guard
+        .as_ref()
+        .is_some_and(|h| Arc::ptr_eq(&h.checkpoint_slot(), slot))
+    {
+        *guard = None;
+        record_run_outcome(slot, verdict);
+    }
+}
+
 /// Settle only the self-applying run that still owns this slot.
 pub(crate) fn settle_finished_worker(slot: &Arc<crate::persistence::CheckpointSlot>) {
-    let (cancelled, applied, pool) = {
-        let mut guard = SECTION_DETECTION_HANDLE.lock_recover();
-        let Some(handle) = guard.as_ref() else {
-            return;
-        };
-        if !Arc::ptr_eq(&handle.checkpoint_slot(), slot) {
-            return;
-        }
-        let cancelled =
-            handle.get_progress().0 == crate::persistence::sections::detection::PHASE_CANCELLED;
-        let applied = handle.worker_apply() == crate::persistence::WorkerApply::Landed;
-        let pool = handle.progress.pool();
-        *guard = None;
-        record_run_outcome(
-            slot,
-            if cancelled {
-                OUTCOME_IDLE
-            } else if applied {
-                OUTCOME_COMPLETE
-            } else {
-                OUTCOME_ERROR
-            },
-        );
-        (cancelled, applied, pool)
+    settle_finished_worker_with(slot, || {});
+}
+
+/// [`settle_finished_worker`], with `after_slot_clear` run once the slot is
+/// empty and the verdict is published, before the key is released.
+pub(crate) fn settle_finished_worker_with(
+    slot: &Arc<crate::persistence::CheckpointSlot>,
+    after_slot_clear: impl FnOnce(),
+) {
+    let guard = SECTION_DETECTION_HANDLE.lock_recover();
+    let Some(handle) = guard.as_ref() else {
+        return;
     };
-    if cancelled || applied {
-        settle_claimed_detect(slot, Release::Done);
+    if !Arc::ptr_eq(&handle.checkpoint_slot(), slot) || slot.is_ending() {
+        return;
+    }
+    slot.mark_ending();
+    let cancelled =
+        handle.get_progress().0 == crate::persistence::sections::detection::PHASE_CANCELLED;
+    let applied = handle.worker_apply() == crate::persistence::WorkerApply::Landed;
+    let pool = handle.progress.pool();
+    let verdict = if cancelled {
+        OUTCOME_IDLE
+    } else if applied {
+        OUTCOME_COMPLETE
     } else {
-        write_failed_run(slot, pool);
-        settle_claimed_detect(
-            slot,
+        OUTCOME_ERROR
+    };
+    let (failed_pool, release) = if cancelled || applied {
+        (None, Release::Done)
+    } else {
+        (
+            Some(pool),
             Release::failed(
                 FfiStartOutcome::Failed,
                 Some("the detection worker ended without applying"),
             ),
-        );
-    }
+        )
+    };
+    settle_ended_run(guard, slot, verdict, failed_pool, release);
+    after_slot_clear();
 }
+
 pub(crate) fn recorded_run_outcome(run_id: u64) -> Option<u8> {
     RUN_OUTCOMES.lock_recover().terminal.get(&run_id).copied()
 }

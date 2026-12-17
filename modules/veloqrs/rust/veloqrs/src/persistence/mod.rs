@@ -477,6 +477,7 @@ pub struct CheckpointSlot(
     AtomicU64,
     AtomicBool,
     AtomicU64,
+    AtomicBool,
 );
 
 impl CheckpointSlot {
@@ -511,6 +512,18 @@ impl CheckpointSlot {
     /// Whether this run may settle the detection attempt key.
     pub fn detect_claimed(&self) -> bool {
         self.3.load(Ordering::Acquire)
+    }
+
+    /// Record that this run's end has been claimed by one settler. The handle
+    /// still stands until that settler clears it, so the run reads as running
+    /// while its key is released.
+    pub(crate) fn mark_ending(&self) {
+        self.5.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether a settler has claimed this run's end.
+    pub(crate) fn is_ending(&self) -> bool {
+        self.5.load(Ordering::SeqCst)
     }
 
     /// Identity of the detection run holding this slot.
