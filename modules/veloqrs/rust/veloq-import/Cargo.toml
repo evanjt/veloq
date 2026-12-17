@@ -21,7 +21,7 @@ vault = []
 veloq-link = { path = "../veloq-link" }
 # The great-circle distance a track's walked distance is summed with, the one the
 # engine measures every track by.
-tracematch = { path = "../tracematch", version = "2.1.0" }
+tracematch = { path = "../tracematch", version = "2.2.0" }
 chrono = "0.4"
 fitparser = "0.12"
 flate2 = "1"
