@@ -2460,6 +2460,20 @@ describe('autoBackupRidePacks', () => {
       for (const put of [alphaPut, betaPut]) expect(put).not.toHaveBeenCalled();
     });
 
+    it('carries the wellness object with activity data off, and no pack', async () => {
+      mockActivityChosen.value = false;
+      mockWellnessChosen.value = true;
+
+      await performBackup(true);
+
+      expect(mockRunPackBackup).not.toHaveBeenCalled();
+      expect(mockRunWellnessBackup).toHaveBeenCalledWith('/docs/veloq-ride-packs/', SEAL, true);
+      const alphaNames = alphaPut.mock.calls.map((c) => c[0]);
+      expect(alphaNames).toContain(WELLNESS);
+      expect(alphaNames).not.toContain('2025-01.pack');
+      expect(mockMarkPackCarried).toHaveBeenCalledWith(WELLNESS, ['alpha', 'beta'], []);
+    });
+
     it('forgets the packs a carrier was owed once activity data is turned off', async () => {
       let refuse = true;
       alphaPut.mockImplementation(async () => {

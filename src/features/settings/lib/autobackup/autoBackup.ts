@@ -471,7 +471,6 @@ async function carryRidePacks(
   if (seal === undefined || !ridePackStagingUri() || libraryMoved()) return;
   // Objects owed for a scope the athlete has since turned off are not sent.
   await forgetOwedObjectsOutside(scopes, backupCarriers);
-  if (!scopes.activity) return;
   const recipients = backupCarriers.filter((c) => outcomes[c.id]?.status === 'written');
   const absent = backupCarriers
     .filter((c) => holdsObjects(c) && outcomes[c.id]?.status !== 'written')
