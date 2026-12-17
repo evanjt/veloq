@@ -1,0 +1,19 @@
+# Measures the Connect page in a native window around the system webview. Not part of the build.
+[package]
+name = "shell-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+tao = "0.34"
+wry = "0.53"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

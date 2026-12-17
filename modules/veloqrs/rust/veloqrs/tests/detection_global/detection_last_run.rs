@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use crate::fixture_support::line_track;
 use rusqlite::Connection;
 use tempfile::TempDir;
+use veloqrs::FfiDetectionStatus;
 use veloqrs::objects::DetectionManager;
 use veloqrs::persistence::persistent_engine_ffi::{
     persistent_engine_init, persistent_engine_init_without_owed_work,
@@ -46,7 +47,11 @@ fn store(index: i32) {
 
 fn run_to_the_end(detection: &DetectionManager) {
     let deadline = Instant::now() + Duration::from_secs(120);
-    while detection.poll().unwrap_or_default() == "running" || detection.last_outcome() == "idle" {
+    while detection
+        .poll()
+        .is_ok_and(|status| status == FfiDetectionStatus::Running)
+        || detection.last_outcome() == FfiDetectionStatus::Idle
+    {
         assert!(Instant::now() < deadline, "the run never ended");
         std::thread::sleep(Duration::from_millis(10));
     }

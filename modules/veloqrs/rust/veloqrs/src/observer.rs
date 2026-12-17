@@ -82,6 +82,9 @@ pub trait EngineObserver: Send + Sync {
     /// fact that moved, the channel a screen re-reads: `sections`, `groups`,
     /// `activities` or `settings`.
     fn remote_wrote(&self, kind: String);
+    /// A linked device's connection came up or ended. Carries no payload: the
+    /// reader reads the linked devices again.
+    fn remote_connections_changed(&self);
 }
 
 /// One queued event, ready to hand to the observer.
@@ -111,6 +114,7 @@ pub(crate) enum Announcement {
     UploadPermissionRefused,
     RequestBudgetChanged,
     RemoteWrote(String),
+    RemoteConnectionsChanged,
 }
 
 impl Announcement {
@@ -138,6 +142,7 @@ impl Announcement {
             Self::UploadPermissionRefused => observer.upload_permission_refused(),
             Self::RequestBudgetChanged => observer.request_budget_changed(),
             Self::RemoteWrote(kind) => observer.remote_wrote(kind.clone()),
+            Self::RemoteConnectionsChanged => observer.remote_connections_changed(),
         }
     }
 }
@@ -165,6 +170,7 @@ impl Announcement {
             Self::UploadPermissionRefused => "upload_permission_refused",
             Self::RequestBudgetChanged => "request_budget_changed",
             Self::RemoteWrote(_) => "remote_wrote",
+            Self::RemoteConnectionsChanged => "remote_connections_changed",
         }
     }
 }
@@ -705,6 +711,9 @@ pub(crate) mod recorder {
         fn remote_wrote(&self, kind: String) {
             self.push(&format!("remote_wrote:{kind}"));
         }
+        fn remote_connections_changed(&self) {
+            self.push("remote_connections_changed");
+        }
     }
 }
 
@@ -825,6 +834,7 @@ mod tests {
 
         impl EngineObserver for Slow {
             fn remote_wrote(&self, _kind: String) {}
+            fn remote_connections_changed(&self) {}
             fn sync_progress(&self) {
                 self.note("sync_progress");
             }
@@ -1364,6 +1374,7 @@ mod tests {
 
         impl EngineObserver for Exploding {
             fn remote_wrote(&self, _kind: String) {}
+            fn remote_connections_changed(&self) {}
             explode! {
                 sync_progress();
                 sync_settled();

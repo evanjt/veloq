@@ -3,13 +3,15 @@
 
 use super::*;
 
-fn document_size(text: &str) -> Result<(), String> {
-    if text.len() > STRENGTH_DOCUMENT_MAX_BYTES {
+/// The document's bytes: the file's own where it was sent as bytes, else its text.
+fn document<'a>(text: &'a str, bytes: Option<&'a [u8]>) -> Result<&'a [u8], String> {
+    let data = bytes.unwrap_or(text.as_bytes());
+    if data.len() > STRENGTH_DOCUMENT_MAX_BYTES {
         return Err(format!(
             "the document is over {STRENGTH_DOCUMENT_MAX_BYTES} bytes"
         ));
     }
-    Ok(())
+    Ok(data)
 }
 
 fn link_refusal(
@@ -30,6 +32,7 @@ fn link_refusal(
         Refusal::BadRepeat { row } => ("badRepeat", None, Some(row), None),
         Refusal::TooManySteps { .. } => ("tooManySteps", None, None, None),
         Refusal::NotStrength => ("notStrength", None, None, None),
+        Refusal::ActivityFile => ("activityFile", None, None, None),
     };
     FfiLinkStrengthRefusal {
         kind: kind.to_string(),
@@ -66,15 +69,15 @@ pub(in crate::remote::protocol) fn strength_read_session(
 ) -> Result<Value, String> {
     use crate::persistence::export::strength::{StrengthDocumentRead, preview_strength_document};
     let ask: FfiLinkStrengthDocumentAsk = params(ask)?;
-    document_size(&ask.text)?;
+    let data = document(&ask.text, ask.bytes.as_deref())?;
     let kept =
         kept_reason(crate::persistence::recording_destination::recording_destination_from(conn));
-    let (needs_start, needs_length) =
-        crate::strength::recording::document_needs(ask.text.as_bytes(), &ask.file_name);
-    let (preview, refusal) = match preview_strength_document(ask.text.as_bytes(), &ask.file_name) {
+    let (preview, refusal) = match preview_strength_document(data, &ask.file_name) {
         StrengthDocumentRead::Read { preview } => (Some(preview), None),
         StrengthDocumentRead::Refused { refusal } => (None, Some(link_refusal(refusal))),
     };
+    let needs_start = preview.as_ref().is_some_and(|held| held.start.is_none());
+    let needs_length = preview.as_ref().is_some_and(|held| held.needs_length);
     to_result(&FfiLinkStrengthRead {
         outcome: if refusal.is_some() { "refused" } else { "read" }.to_string(),
         preview,
@@ -97,7 +100,7 @@ pub(in crate::remote::protocol) fn strength_import_session(
         Some("finished") => true,
         _ => return Err("as is not workout or finished".into()),
     };
-    document_size(&ask.text)?;
+    document(&ask.text, ask.bytes.as_deref())?;
     if finished {
         import_finished_session(engine, ask)
     } else {
@@ -145,7 +148,13 @@ fn import_workout_session(
     let now = crate::clock::Clock::now().now_seconds;
     let name = ask.name.as_deref().filter(|name| !name.trim().is_empty());
     let saved = engine
-        .import_strength_workout(ask.text.as_bytes(), &ask.file_name, name, &[], now)
+        .import_strength_workout(
+            document(&ask.text, ask.bytes.as_deref())?,
+            &ask.file_name,
+            name,
+            &[],
+            now,
+        )
         .map_err(|error| error.to_string())?;
     match saved {
         Ok(workout) => imported_answer(
@@ -181,7 +190,7 @@ fn import_finished_session(
     let athlete = crate::net::sync::signed_in_athlete_id();
     let outcome = engine
         .import_strength_recording(&ImportRecording {
-            data: ask.text.as_bytes(),
+            data: document(&ask.text, ask.bytes.as_deref())?,
             file_name: &ask.file_name,
             choices: &[],
             name: ask.name.as_deref(),

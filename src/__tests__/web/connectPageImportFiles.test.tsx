@@ -24,6 +24,7 @@ import {
   EMPTY_QUEUE,
   importQueue,
   queueFiles,
+  queueWorkoutFiles,
   setImportQueue,
 } from '../../../web/connect/importQueue';
 import { carriesFiles, dragCounts, takePageDrop } from '../../../web/connect/shell/PageDrop';
@@ -386,6 +387,20 @@ describe('a strength document in the queue', () => {
       queueFiles([entry(name)]);
       expect(importQueue()).toMatchObject({ document: { path: name }, apart: false, entries: [] });
     }
+  });
+
+  it('reads a lone FIT file as a workout only when the workouts page sends it', () => {
+    queueWorkoutFiles([entry('push.fit')]);
+    expect(importQueue()).toMatchObject({ document: { path: 'push.fit' }, entries: [] });
+
+    setImportQueue(EMPTY_QUEUE);
+    queueFiles([entry('push.fit')]);
+    expect(importQueue()).toMatchObject({ document: null });
+    expect(importQueue().entries.map((queued) => queued.path)).toEqual(['push.fit']);
+
+    setImportQueue(EMPTY_QUEUE);
+    queueWorkoutFiles([entry('a.fit'), entry('b.fit')]);
+    expect(importQueue().entries).toHaveLength(2);
   });
 
   it('turns it away beside a recording, and keeps the recording', () => {

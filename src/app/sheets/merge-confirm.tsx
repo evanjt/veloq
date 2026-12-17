@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { decodeCoords, type FfiMergeCandidate } from 'veloqrs';
+import type { FfiMergeCandidate } from 'veloqrs';
 
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
@@ -23,7 +23,7 @@ import {
 } from '@/features/routes';
 import { goBack } from '@/shared/app/navigation';
 import { NameText } from '@/shared/ui/NameText';
-import { shortCoordsFromNative } from '@/shared/ffi/shortPoints';
+import { shortPointsOfEncoded } from '@/features/routes/light';
 
 /**
  * The merge sheet, a sheet route opened with `openSheet` and answered with the section to keep and
@@ -49,7 +49,7 @@ function CandidatePreview({
   isDark: boolean;
 }) {
   const points = useMemo(
-    () => normaliseTrackPoints(shortCoordsFromNative(decodeCoords(candidate.encodedPolyline))),
+    () => normaliseTrackPoints(shortPointsOfEncoded(candidate.encodedPolyline)),
     [candidate.encodedPolyline]
   );
   return (

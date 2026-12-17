@@ -1075,6 +1075,7 @@ vaultDescribe('ratchetBaselineMerge', () => {
       'scripts/baselines/local-card-surface-baseline.json',
       'scripts/baselines/rgba-baseline.json',
       'scripts/baselines/roleless-pressable-baseline.json',
+      'scripts/baselines/route-file-size-baseline.json',
       'scripts/baselines/row-chevron-baseline.json',
       'scripts/baselines/rust-file-size-baseline.json',
       'scripts/baselines/settings-card-baseline.json',

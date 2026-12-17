@@ -152,5 +152,11 @@
   },
   "importCollection": {
     "cancelledTitle": "Import canceled. What was stored stays."
+  },
+  "strength": {},
+  "strengthImport": {
+    "refused": {
+      "unknownExercise": "Row {{row}}: this exercise is not in the catalog."
+    }
   }
 }

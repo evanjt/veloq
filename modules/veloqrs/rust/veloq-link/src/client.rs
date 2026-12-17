@@ -282,6 +282,14 @@ fn direct_answer(offer: &str, description: &str) -> Result<SdpAnswer, Error> {
     SdpAnswer::from_sdp_string(&description).map_err(|e| Error::Answer(e.to_string()))
 }
 
+/// A result with the [`result_digest`](crate::digest::result_digest) of the
+/// text it arrived as, which a later ask names as the one held.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Digested {
+    pub value: Value,
+    pub digest: String,
+}
+
 /// The reads a turn answered: each one's tag, with its result or the phone's
 /// error.
 pub type Answered<T> = Vec<(T, Result<Value, String>)>;
@@ -719,24 +727,43 @@ impl Connection {
     ) -> Result<Value, Error> {
         let key = format!("{method} {params}");
         let have = self.held.get(&key).map(|(digest, _)| digest.clone());
-        let id = self.send_have(method, params, true, have.as_deref())?;
+        match self.ask_unless(method, params, have.as_deref(), wait)? {
+            Some(Digested { value, digest }) => {
+                if !digest.is_empty() {
+                    self.held.insert(key, (digest, value.clone()));
+                }
+                Ok(value)
+            }
+            None => self
+                .held
+                .get(&key)
+                .map(|(_, value)| value.clone())
+                .ok_or_else(|| Error::Unreadable("same answered with nothing held".into())),
+        }
+    }
+
+    /// A read whose result the caller keeps itself, `have` being the digest of
+    /// the one it holds. None when the phone's answer is still that one, which
+    /// is then not sent.
+    pub fn ask_unless(
+        &mut self,
+        method: &str,
+        params: &Value,
+        have: Option<&str>,
+        wait: Duration,
+    ) -> Result<Option<Digested>, Error> {
+        let id = self.send_have(method, params, true, have)?;
         self.pump(Instant::now() + wait, |this| {
             this.answers.contains_key(&id) || this.refused.is_some()
         })?;
         self.refusal()?;
         let answer = self.answers.remove(&id).expect("answered");
-        let digest = self.digests.remove(&id);
+        let digest = self.digests.remove(&id).unwrap_or_default();
         if self.sames.remove(&id) {
-            return match self.held.get(&key) {
-                Some((_, value)) => Ok(value.clone()),
-                None => Err(Error::Unreadable("same answered with nothing held".into())),
-            };
+            return Ok(None);
         }
         let value = answer.map_err(Error::Remote)?;
-        if let Some(digest) = digest.filter(|digest| !digest.is_empty()) {
-            self.held.insert(key, (digest, value.clone()));
-        }
-        Ok(value)
+        Ok(Some(Digested { value, digest }))
     }
 
     /// How many asks the phone answered `same`, with no result sent.

@@ -101,7 +101,7 @@ jest.mock('@/features/routes', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/features/routes', [
     () => jest.requireActual('@/features/routes'),
     () => ({
-      useSectionPerformances: () => ({ records: [], bests: null, isLoading: false }),
+      useSectionSheetReads: () => ({ records: [], bests: null, isLoading: false }),
     }),
   ])
 );

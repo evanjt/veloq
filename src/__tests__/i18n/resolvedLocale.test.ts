@@ -306,6 +306,7 @@ const SPELLING = [
   'common.cancelled',
   'exerciseLabels.scapular_stabilization',
   'importCollection.cancelledTitle',
+  'strengthImport.refused.unknownExercise',
   'connectPage.activity.steps',
   'connectPage.table.colour',
   'connectPage.table.selectGroup',

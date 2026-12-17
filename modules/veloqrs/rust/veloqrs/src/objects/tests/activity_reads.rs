@@ -223,6 +223,7 @@ fn test_detail_track_returns_while_engine_writer_holds() {
             vec![46.0, 7.0, 46.1, 7.1],
             vec![0],
             vec!["Ride".into()],
+            vec![],
         )
         .unwrap();
     let expected_track = crate::with_persistent_engine(|engine| {
@@ -257,6 +258,7 @@ fn test_stored_track_crosses_in_the_wire_stream() {
             ],
             vec![0],
             vec!["Ride".into()],
+            vec![],
         )
         .unwrap();
     let stored: Vec<u8> = crate::with_persistent_engine(|engine| {
@@ -655,4 +657,56 @@ fn test_feed_name_search_and_order_fold_accents() {
     assert_eq!(ids(&page), vec!["epalinges", "ostersund"]);
     assert_eq!(page.matched_count, 5);
     assert!(page.has_more);
+}
+
+/// Scenario: a fractional date below zero, where truncating and flooring differ.
+/// Expected behaviour: the body, the calendar event and the window bound are
+/// each floored to the whole second below.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn test_fractional_dates_are_floored_off_the_wire() {
+    let _serial = serial_global_state();
+    let _dir = init_global_engine("fractional_dates.db");
+    ActivityManager::new()
+        .upsert_activity_bodies(vec![crate::FfiActivityBody {
+            activity_id: "a1".into(),
+            date: -0.5,
+            raw: BODY.into(),
+        }])
+        .unwrap();
+    ActivityManager::new()
+        .replace_calendar_events(
+            -10.0,
+            10.0,
+            vec![crate::FfiCalendarEventBody {
+                event_id: "e1".into(),
+                date: -0.5,
+                raw: "{}".into(),
+            }],
+        )
+        .unwrap();
+
+    assert_eq!(ids(&window(-1, -1)), vec!["a1"]);
+    let events =
+        crate::with_persistent_engine(|engine| engine.get_calendar_event_bodies(-1, -1).unwrap())
+            .unwrap();
+    assert_eq!(events, vec!["{}".to_string()]);
+
+    let from_half = ActivityManager::new()
+        .get_feed_cards(crate::FfiActivityBodiesQuery {
+            filters: Default::default(),
+            oldest_ts: Some(-0.5),
+            newest_ts: None,
+            needle: String::new(),
+            sport_families: vec![],
+            offset: 0,
+            limit: None,
+            min_distance: None,
+            max_distance: None,
+            min_moving_time: None,
+            max_moving_time: None,
+            sort: None,
+        })
+        .unwrap();
+    assert_eq!(ids(&from_half), vec!["a1"]);
 }

@@ -1364,7 +1364,7 @@
       "item": null,
       "clock": [],
       "hold": "live",
-      "description": "What a strength session document, JSON or CSV, holds, and whether a finished session made from it would be uploaded or kept on the phone. Nothing is stored. A document over 128 KiB is refused.",
+      "description": "What a strength session document, JSON or CSV, or a FIT workout file holds, and whether a finished session made from it would be uploaded or kept on the phone. Nothing is stored. A document over 128 KiB is refused.",
       "params": {
         "$ref": "#/$defs/FfiLinkStrengthDocumentAsk"
       },
@@ -2876,7 +2876,7 @@
       "item": null,
       "clock": [],
       "hold": null,
-      "description": "Imports a strength session document, JSON or CSV, as `as` says: `workout` saves a workout to start from, `finished` records training already done, uploaded or kept as the phone's own recordings are. Without a known `as` it is refused, as is a document over 128 KiB.",
+      "description": "Imports a strength session document, JSON or CSV, or a FIT workout file, as `as` says: `workout` saves a workout to start from, `finished` records training already done, uploaded or kept as the phone's own recordings are. A plan is refused as `finished`. Without a known `as` it is refused, as is a document over 128 KiB.",
       "params": {
         "$ref": "#/$defs/FfiLinkStrengthImportAsk"
       },
@@ -8536,6 +8536,10 @@
           "type": "boolean",
           "description": "Whether the activity recorded an `altitude` stream, which makes a zero\nclimb a measurement rather than a missing one."
         },
+        "source": {
+          "$ref": "#/$defs/FfiSourceKind",
+          "description": "The source the ride is named by, as the ride screen names it."
+        },
         "syncFailure": {
           "anyOf": [
             {
@@ -8748,6 +8752,7 @@
         "skyline",
         "hasGps",
         "hasAltitude",
+        "source",
         "syncFailure",
         "stub",
         "heatmapHidden",
@@ -10375,7 +10380,7 @@
         "nearbyDistanceMeters"
       ],
       "additionalProperties": false,
-      "description": "Group summary with the representative polyline for the Routes screen.\nAvoids N separate getRepresentativeRoute() calls."
+      "description": "Group summary with the representative polyline for the Routes screen.\nOne list read carries every line, so a row asks for none of its own."
     },
     "FfiHeartRateCurve": {
       "type": "object",
@@ -18905,14 +18910,25 @@
         },
         "fileName": {
           "type": "string"
+        },
+        "bytes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Base64"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
         "text",
-        "fileName"
+        "fileName",
+        "bytes"
       ],
       "additionalProperties": false,
-      "description": "What `strength.readSession` is asked: a session document, JSON or CSV."
+      "description": "What `strength.readSession` is asked: a session or workout document. JSON and\nCSV go as `text`, a FIT workout file as `bytes` beside an empty `text`."
     },
     "FfiLinkStrengthFile": {
       "type": "object",
@@ -19019,6 +19035,16 @@
         "fileName": {
           "type": "string"
         },
+        "bytes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Base64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "name": {
           "anyOf": [
             {
@@ -19065,6 +19091,7 @@
       "required": [
         "text",
         "fileName",
+        "bytes",
         "name",
         "as",
         "start",
@@ -29120,8 +29147,12 @@
               "type": "null"
             }
           ],
-          "description": "The start, where the document carries one.",
+          "description": "The start, where the document carries a start or set times.",
           "unit": "epoch_second"
+        },
+        "needsLength": {
+          "type": "boolean",
+          "description": "A finished session from this document needs its length given."
         },
         "sport": {
           "anyOf": [
@@ -29167,6 +29198,7 @@
       },
       "required": [
         "start",
+        "needsLength",
         "sport",
         "exerciseCount",
         "setCount",

@@ -91,6 +91,7 @@ const EXPECTED: Record<string, number[] | 'fitToContents'> = {
   'sheets/param-editor': 'fitToContents',
   'sheets/rename': 'fitToContents',
   'sheets/strength-set': 'fitToContents',
+  'sheets/strength-import': [0.6, 1],
   'sheets/threshold-editor': 'fitToContents',
   'sheets/recovery-key': [0.6, 1],
   'sheets/export-form': [0.6, 1],

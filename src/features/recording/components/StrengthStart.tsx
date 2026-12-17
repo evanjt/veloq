@@ -12,6 +12,8 @@ import {
 } from 'veloqrs';
 
 import { useAthlete, useTheme } from '@/shared/app';
+import { pickStrengthImport } from '@/shared/app/openStrengthImport';
+import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { StrengthCardBodies } from '@/features/strength';
 import { BODY_BOX } from '@/features/strength/light';
 import { engineErrorTag } from '@/shared/native/engineError';
@@ -22,6 +24,7 @@ import { MenuPopup } from '@/shared/ui/ContextMenu';
 import { inform } from '@/shared/ui/dialog';
 import { Icon } from '@/shared/ui/Icon';
 import { IconButton } from '@/shared/ui/IconButton';
+import { NOTICE_LONG_MS, showNotice } from '@/shared/ui/Notice';
 import { Row } from '@/shared/ui/Row';
 import { RowGroup } from '@/shared/ui/RowGroup';
 import { SectionTitle } from '@/shared/ui/SectionTitle';
@@ -214,6 +217,16 @@ export function StrengthStart({ start, refused, plan, onLogPast }: StrengthStart
   const { data: athlete } = useAthlete();
   const gender = athlete?.sex === 'F' ? 'female' : 'male';
   const [data, setData] = useState(readStart);
+  const openSheet = useSheetOpener();
+
+  const importFile = async () => {
+    try {
+      const result = await pickStrengthImport(openSheet);
+      if (result?.kind === 'selected') setData(readStart());
+    } catch {
+      showNotice({ message: t('strengthImport.failed'), duration: NOTICE_LONG_MS });
+    }
+  };
 
   const restore = (id: string) => {
     strength.recoverStrengthWorkout(id);
@@ -257,6 +270,13 @@ export function StrengthStart({ start, refused, plan, onLogPast }: StrengthStart
             onPress={onLogPast}
           />
         ) : null}
+        <Button
+          testID="strength-start-import"
+          variant="ghost"
+          size="sm"
+          label={t('strength.recorder.import')}
+          onPress={() => void importFile()}
+        />
       </View>
       {data.groups.length === 0 ? (
         <Text style={[styles.caption, { color: palette.textSecondary }]}>
@@ -358,6 +378,7 @@ const styles = StyleSheet.create({
   heading: { marginTop: spacing.sm },
   previousHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,

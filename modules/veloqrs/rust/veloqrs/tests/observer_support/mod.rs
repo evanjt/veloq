@@ -128,4 +128,7 @@ impl EngineObserver for Recorder {
     fn remote_wrote(&self, kind: String) {
         self.push(format!("remote_wrote:{kind}"));
     }
+    fn remote_connections_changed(&self) {
+        self.push("remote_connections_changed".into());
+    }
 }

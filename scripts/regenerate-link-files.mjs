@@ -43,7 +43,7 @@ const methods = run('cargo', ['run', '-q', '-p', 'veloqrs', '--example', 'link_m
   stdio: ['ignore', 'pipe', 'inherit'],
 });
 writeFileSync(join(ROOT, 'web/connect/methods.json'), methods);
-writeFileSync(join(ROOT, 'python/veloq-link/src/veloq_link/methods.json'), methods);
+writeFileSync(join(ROOT, 'python/veloq/src/veloq/methods.json'), methods);
 const vectors = run('cargo', ['run', '-q', '-p', 'veloqrs', '--example', 'link_vectors_json'], {
   cwd: join(ROOT, 'modules/veloqrs/rust'),
   stdio: ['ignore', 'pipe', 'inherit'],

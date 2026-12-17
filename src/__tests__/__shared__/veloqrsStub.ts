@@ -107,6 +107,7 @@ export enum FfiProviderState_Tags {
   AccessNeeded = 'AccessNeeded',
   Paused = 'Paused',
   Reading = 'Reading',
+  Unavailable = 'Unavailable',
 }
 
 /** `FfiProviderState` as generated: the variants a test builds, each with its tag. */
@@ -116,6 +117,7 @@ export const FfiProviderState = {
   AccessNeeded: { new: () => ({ tag: 'AccessNeeded' }) },
   Paused: { new: (inner: { resumesAtMs: number }) => ({ tag: 'Paused', inner }) },
   Reading: { new: () => ({ tag: 'Reading' }) },
+  Unavailable: { new: () => ({ tag: 'Unavailable' }) },
 };
 
 /** `FfiProviderAction` as generated. */
@@ -919,6 +921,7 @@ export const recordings = {
   wakeUploadSchedule: jest.fn(),
   uploadRecording: jest.fn(),
   finishStrengthRecording: jest.fn(),
+  importStrengthRecording: jest.fn(),
   recordingDestination: jest.fn(() => null),
   writeRecordingFit: jest.fn(),
   recordingWindow: jest.fn(() => undefined),
@@ -955,6 +958,8 @@ export const strength = {
   getStrengthScreenData: jest.fn(),
   getMuscleDetail: jest.fn(),
   hasStrengthData: jest.fn(),
+  readStrengthDocument: jest.fn(),
+  importStrengthWorkout: jest.fn(),
 };
 
 export const sync = {
@@ -1066,6 +1071,7 @@ export const remote = {
   listLinkedDevices: jest.fn(() => []),
   removeLinkedDevice: jest.fn(() => false),
   disconnectLinkedDevice: jest.fn(() => false),
+  disconnectLinkedConnection: jest.fn(() => false),
   renameLinkedDevice: jest.fn(() => false),
   setLinkedDeviceScope: jest.fn(() => false),
   recentWrites: jest.fn(() => []),
@@ -1078,6 +1084,7 @@ export const remote = {
   linkedRooms: jest.fn(() => []),
   relayForRoom: jest.fn(() => 'wss://auth.veloq.fit/link/'),
   setLinkEndpoints: jest.fn((relay?: string, stun?: string) => ({ relay, stun })),
+  probeRelay: jest.fn(async () => true),
   wakeRoom: jest.fn(() => undefined),
   wakeName: jest.fn(() => undefined),
   setWakeToken: jest.fn(),
@@ -1142,7 +1149,6 @@ export const sections = {
   setSectionIsLift: jest.fn(),
   getNamedCorridors: jest.fn(),
   removeNamedCorridor: jest.fn(),
-  getSectionPerformances: jest.fn(),
   getWorkoutSections: jest.fn(() => []),
   excludeActivityFromSection: jest.fn(),
   includeActivityInSection: jest.fn(),

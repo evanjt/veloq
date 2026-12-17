@@ -60,6 +60,7 @@ jobs:
               - 'src/features/maps/**'
               - 'src/features/**/*Map*'
               - 'src/app/\(tabs\)/map.tsx'
+              - 'src/features/maps/screens/MapScreen.tsx'
               - 'src/app/map-settings.tsx'
               - 'src/features/routes/lib/tilePass.ts'
               - 'modules/veloqrs/rust/veloqrs/src/basemap/**'

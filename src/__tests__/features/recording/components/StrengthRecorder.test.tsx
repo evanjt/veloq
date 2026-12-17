@@ -11,11 +11,13 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import type { ReactTestInstance } from 'react-test-renderer';
 import {
   FfiFocusPhase,
+  FfiUploadOutcome,
   type FfiFocusState,
   type FfiLiveStrengthSession,
   type FfiStrengthStartData,
 } from 'veloqrs';
 
+import { StrengthImportSheet } from '@/features/recording/components/StrengthImportSheet';
 import { StrengthRecorder } from '@/features/recording/components/StrengthRecorder';
 import { STRENGTH_NOW_BAR_HEIGHT } from '@/features/recording/components/StrengthNowBar';
 import { KeyboardClearance } from '@/shared/ui/KeyboardClearance';
@@ -47,6 +49,21 @@ jest.mock('expo-router', () => {
   };
   return { ...actual, Stack };
 });
+
+jest.mock('@/shared/native/engine', () => ({
+  ...jest.requireActual('@/shared/native/engine'),
+  getEngine: () => ({ ready: true }),
+}));
+
+const mockPickDocument = jest.fn();
+jest.mock('expo-document-picker', () => ({
+  ...jest.requireActual('expo-document-picker'),
+  getDocumentAsync: (options: unknown) => mockPickDocument(options),
+}));
+jest.mock('expo-file-system', () => ({
+  ...jest.requireActual('expo-file-system'),
+  File: jest.fn(() => ({ bytes: async () => new Uint8Array([123, 125]) })),
+}));
 
 jest.mock('@/features/recording/lib/recordingOwner', () =>
   require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
@@ -154,6 +171,7 @@ const mockFinishSession = jest.fn();
 const mockSavedNoticeKey = jest.fn();
 jest.mock('@/features/recording/lib/strengthFinish', () => ({
   finishStrengthSession: (input: unknown) => mockFinishSession(input),
+  keptReason: () => jest.requireActual('@/features/recording/lib/strengthFinish').keptReason(),
   savedNoticeKey: (outcome: unknown) => mockSavedNoticeKey(outcome),
 }));
 
@@ -162,14 +180,24 @@ jest.mock('@/shared/app/AuthStore', () => ({
 }));
 
 const mockReturnTo = jest.fn();
+const mockNavigate = jest.fn();
 jest.mock('@/shared/app/navigation', () => ({
   returnTo: (path: string) => mockReturnTo(path),
-  navigateTo: jest.fn(),
+  navigateTo: (path: unknown) => mockNavigate(path),
+  goBack: jest.fn(),
 }));
 
 const mockOpenSheet = jest.fn();
+const mockSheetInput = jest.fn();
+const mockResolve = jest.fn();
 jest.mock('@/shared/app/sheetRequest', () => ({
   useSheetOpener: () => mockOpenSheet,
+  useSheetRequest: () => ({ input: mockSheetInput(), missing: false, resolve: mockResolve }),
+}));
+
+const mockUpload = jest.fn();
+jest.mock('@/features/recording/lib/upload/intervalsUploads', () => ({
+  uploadRecordingNow: (id: string) => mockUpload(id),
 }));
 
 const mockShowNotice = jest.fn();
@@ -406,6 +434,42 @@ describe('the start screen', () => {
 
     expect(screen.getByTestId('review-form')).toBeTruthy();
     expect(strength.startLiveStrengthSession).not.toHaveBeenCalled();
+  });
+
+  it('opens the import sheet with the picked file, and re-reads the saved list after it', async () => {
+    mockPickDocument.mockResolvedValue({
+      canceled: false,
+      assets: [{ uri: 'file:///cache/DocumentPicker/s/Press.json', name: 'Press.json' }],
+    });
+    const added = { id: 'w9', name: 'Press', exerciseCount: 1, setCount: 3 };
+    strength.getStrengthStartData
+      .mockReturnValueOnce({ ...START, workouts: [] })
+      .mockReturnValue({ ...START, workouts: [added] });
+    mockOpenSheet.mockResolvedValue({ kind: 'selected', value: true });
+    renderRecorder();
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-start-import'));
+    });
+
+    expect(mockOpenSheet).toHaveBeenCalledWith(
+      'sheets/strength-import',
+      expect.objectContaining({ fileName: 'Press.json' })
+    );
+    expect(screen.getByTestId('strength-start-workout-0')).toBeTruthy();
+  });
+
+  it('changes nothing when the file picker is cancelled', async () => {
+    mockPickDocument.mockResolvedValue({ canceled: true, assets: null });
+    renderRecorder();
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-start-import'));
+    });
+
+    expect(mockOpenSheet).not.toHaveBeenCalled();
+    expect(strength.importStrengthWorkout).not.toHaveBeenCalled();
+    expect(strength.getStrengthStartData).toHaveBeenCalledTimes(1);
   });
 
   it('offers past sessions grouped by their exercises and starts the latest of one', () => {
@@ -1873,5 +1937,314 @@ describe('a forgotten workout', () => {
       'strength.recorder.discardWorkout',
       'strength.recorder.logManually',
     ]);
+  });
+});
+
+/**
+ * The sheet a picked strength file opens. Nothing is chosen beforehand, a saved workout uploads
+ * nothing, a finished session is stored once and uploaded unless the engine keeps it on the
+ * device, and a refusal stores and uploads nothing.
+ */
+describe('the import sheet', () => {
+  const { recordings } = jest.requireMock('veloqrs') as {
+    recordings: Record<string, jest.Mock>;
+  };
+
+  const START = 1_700_000_000;
+
+  function preview(extra: Record<string, unknown> = {}) {
+    return {
+      kind: 'read',
+      preview: {
+        start: START,
+        needsLength: false,
+        exerciseCount: 1,
+        setCount: 3,
+        exerciseNames: ['Bench Press'],
+        unmatched: [],
+        leftOutSetCount: 0,
+        isPlan: false,
+        ...extra,
+      },
+    };
+  }
+
+  const ENTRY = {
+    id: 'strength-import-ab',
+    kind: 'fit',
+    fitPath: 'recordings/a.fit',
+    activityType: 'WeightTraining',
+    name: 'Press',
+    startTime: START * 1000,
+    durationSeconds: 1800,
+    distanceMeters: 0,
+    createdAt: START * 1000,
+    uploadStatus: 'pending',
+    retryCount: 0,
+    uploads: [],
+  };
+
+  const press = async (testID: string) => {
+    await act(async () => {
+      fireEvent.press(screen.getByTestId(testID));
+    });
+  };
+
+  const confirmButton = () => screen.getByTestId('strength-import-confirm');
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    strength.readStrengthDocument.mockReturnValue(preview());
+    strength.importStrengthWorkout.mockReturnValue({ kind: 'saved', workoutId: 'w1' });
+    recordings.importStrengthRecording.mockReturnValue({ kind: 'imported', entry: ENTRY });
+    recordings.recordingDestination.mockReturnValue(null);
+    mockSavedNoticeKey.mockReturnValue('recording.savedLocally');
+    mockSheetInput.mockReturnValue({ fileName: 'Press.csv', data: new ArrayBuffer(2) });
+    mockUpload.mockResolvedValue({ outcome: FfiUploadOutcome.Uploaded });
+  });
+
+  it('keeps Import off until a choice is made, then imports a workout and uploads nothing', async () => {
+    render(<StrengthImportSheet />);
+
+    expect(screen.getByText('Bench Press')).toBeTruthy();
+    expect(confirmButton()).toBeDisabled();
+    await press('strength-import-confirm');
+    expect(strength.importStrengthWorkout).not.toHaveBeenCalled();
+
+    await press('strength-import-workout');
+    await press('strength-import-confirm');
+
+    expect(strength.importStrengthWorkout).toHaveBeenCalledTimes(1);
+    expect(recordings.importStrengthRecording).not.toHaveBeenCalled();
+    expect(mockUpload).not.toHaveBeenCalled();
+    expect(mockResolve).toHaveBeenCalledWith(true);
+  });
+
+  it('imports a finished session once and uploads it', async () => {
+    render(<StrengthImportSheet />);
+
+    await press('strength-import-finished');
+    expect(screen.getByText('strengthImport.willUpload')).toBeTruthy();
+    await press('strength-import-confirm');
+
+    expect(recordings.importStrengthRecording).toHaveBeenCalledTimes(1);
+    expect(recordings.importStrengthRecording.mock.calls[0]![0]).toMatchObject({
+      fileName: 'Press.csv',
+      keepOnDevice: false,
+    });
+    expect(mockUpload).toHaveBeenCalledWith(ENTRY.id);
+    expect(strength.importStrengthWorkout).not.toHaveBeenCalled();
+    expect(mockResolve).toHaveBeenCalledWith(true);
+  });
+
+  it('keeps a finished session on the device with auto-upload off and says so', async () => {
+    recordings.recordingDestination.mockReturnValue('autoUploadOff');
+    render(<StrengthImportSheet />);
+
+    await press('strength-import-finished');
+    expect(screen.getByText('strengthImport.willKeep')).toBeTruthy();
+    await press('strength-import-confirm');
+
+    expect(recordings.importStrengthRecording.mock.calls[0]![0]).toMatchObject({
+      keepOnDevice: true,
+    });
+    expect(mockUpload).not.toHaveBeenCalled();
+    expect(mockShowNotice).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'recording.savedLocally' })
+    );
+  });
+
+  it('asks for the start and the length of a file with no start, and waits for both', async () => {
+    strength.readStrengthDocument.mockReturnValue(preview({ start: undefined, needsLength: true }));
+    render(<StrengthImportSheet />);
+
+    await press('strength-import-finished');
+    expect(confirmButton()).toBeDisabled();
+    fireEvent.changeText(screen.getByTestId('strength-import-date'), '2023-05-04');
+    fireEvent.changeText(screen.getByTestId('strength-import-time'), '18:30');
+    expect(confirmButton()).toBeDisabled();
+    await press('strength-import-confirm');
+    expect(recordings.importStrengthRecording).not.toHaveBeenCalled();
+
+    fireEvent.changeText(screen.getByTestId('strength-import-length'), '45');
+    await press('strength-import-confirm');
+
+    expect(recordings.importStrengthRecording.mock.calls[0]![0]).toMatchObject({
+      start: new Date(2023, 4, 4, 18, 30).getTime() / 1000,
+      lengthSecs: 2700,
+    });
+  });
+
+  it('asks for the length alone of a file with a start and no times', async () => {
+    strength.readStrengthDocument.mockReturnValue(preview({ needsLength: true }));
+    render(<StrengthImportSheet />);
+
+    await press('strength-import-finished');
+    expect(screen.queryByTestId('strength-import-date')).toBeNull();
+    expect(confirmButton()).toBeDisabled();
+
+    fireEvent.changeText(screen.getByTestId('strength-import-length'), '30');
+    await press('strength-import-confirm');
+    expect(recordings.importStrengthRecording.mock.calls[0]![0]).toMatchObject({
+      lengthSecs: 1800,
+    });
+  });
+
+  it('links to the activity that already holds the session and uploads nothing', async () => {
+    recordings.importStrengthRecording.mockReturnValue({ kind: 'alreadyHeld', activityId: 'a7' });
+    render(<StrengthImportSheet />);
+
+    await press('strength-import-finished');
+    await press('strength-import-confirm');
+
+    expect(screen.getByText('strengthImport.alreadyHeld')).toBeTruthy();
+    expect(mockUpload).not.toHaveBeenCalled();
+    expect(mockResolve).not.toHaveBeenCalled();
+    await press('strength-import-open');
+    expect(mockNavigate).toHaveBeenCalledWith('/activity/a7');
+  });
+
+  it('says why a file is refused, with its row, and offers no choice', () => {
+    strength.readStrengthDocument.mockReturnValue({
+      kind: 'refused',
+      refusal: { reason: 'unknownExercise', row: 4 },
+    });
+    render(<StrengthImportSheet />);
+
+    expect(screen.getByText('strengthImport.refused.unknownExercise:4')).toBeTruthy();
+    expect(screen.queryByTestId('strength-import-workout')).toBeNull();
+    expect(screen.queryByTestId('strength-import-confirm')).toBeNull();
+  });
+
+  const UNMATCHED = [
+    { name: 'Hammer Thing', hits: [{ category: 7, name: 3, label: 'Hammer Curl' }] },
+    { name: 'Sled Drag', hits: [] },
+  ];
+
+  function unmatchedPreview(extra: Record<string, unknown> = {}) {
+    return preview({
+      exerciseCount: 2,
+      exerciseNames: ['Hammer Thing', 'Sled Drag'],
+      unmatched: UNMATCHED,
+      ...extra,
+    });
+  }
+
+  const PICKED = { category: 28, name: 9, displayName: 'Sled Push', labelKey: 'sled_push' };
+
+  const CHOICES = [
+    { name: 'Hammer Thing', category: 7, exerciseName: 3 },
+    { name: 'Sled Drag', category: 28, exerciseName: 9 },
+  ];
+
+  it('keeps Import off until each unmatched name has an exercise, then passes both pairs', async () => {
+    strength.readStrengthDocument.mockReturnValue(unmatchedPreview());
+    mockOpenSheet.mockResolvedValue({ kind: 'selected', value: PICKED });
+    render(<StrengthImportSheet />);
+
+    await press('strength-import-workout');
+    expect(confirmButton()).toBeDisabled();
+    await press('strength-import-hit-0-0');
+    expect(confirmButton()).toBeDisabled();
+
+    await press('strength-import-other-1');
+    expect(mockOpenSheet).toHaveBeenCalledWith(
+      'sheets/exercise-picker',
+      expect.objectContaining({ gender: 'male' })
+    );
+    expect(screen.getByText('Sled Push')).toBeTruthy();
+    await press('strength-import-confirm');
+
+    expect(strength.importStrengthWorkout).toHaveBeenCalledWith(
+      expect.any(ArrayBuffer),
+      'Press.csv',
+      expect.any(Number),
+      CHOICES
+    );
+  });
+
+  it('passes the choices to a finished session, and shows a refusal without uploading', async () => {
+    strength.readStrengthDocument.mockReturnValue(unmatchedPreview());
+    mockOpenSheet.mockResolvedValue({ kind: 'selected', value: PICKED });
+    recordings.importStrengthRecording.mockReturnValue({
+      kind: 'refused',
+      refusal: { reason: 'unknownExercise', row: 2 },
+    });
+    render(<StrengthImportSheet />);
+
+    await press('strength-import-finished');
+    await press('strength-import-hit-0-0');
+    await press('strength-import-other-1');
+    await press('strength-import-confirm');
+
+    expect(recordings.importStrengthRecording.mock.calls[0]![0]).toMatchObject({
+      choices: CHOICES,
+    });
+    expect(screen.getByText('strengthImport.refused.unknownExercise:2')).toBeTruthy();
+    expect(mockUpload).not.toHaveBeenCalled();
+    expect(mockResolve).not.toHaveBeenCalled();
+  });
+
+  it('leaves a name unchosen when the picker is dismissed', async () => {
+    strength.readStrengthDocument.mockReturnValue(unmatchedPreview());
+    mockOpenSheet.mockResolvedValue({ kind: 'cancelled' });
+    render(<StrengthImportSheet />);
+
+    await press('strength-import-workout');
+    await press('strength-import-hit-0-0');
+    await press('strength-import-other-1');
+
+    expect(confirmButton()).toBeDisabled();
+  });
+
+  it('offers a plan no choice and imports it as a saved workout', async () => {
+    strength.readStrengthDocument.mockReturnValue(preview({ isPlan: true, start: undefined }));
+    render(<StrengthImportSheet />);
+
+    expect(screen.getByText('strengthImport.planSaved')).toBeTruthy();
+    expect(screen.queryByTestId('strength-import-workout')).toBeNull();
+    expect(screen.queryByTestId('strength-import-finished')).toBeNull();
+    await press('strength-import-confirm');
+
+    expect(strength.importStrengthWorkout).toHaveBeenCalledTimes(1);
+    expect(recordings.importStrengthRecording).not.toHaveBeenCalled();
+    expect(mockResolve).toHaveBeenCalledWith(true);
+  });
+
+  vaultIt('keeps a plan Import off until each unmatched name has an exercise', async () => {
+    strength.readStrengthDocument.mockReturnValue(unmatchedPreview({ isPlan: true }));
+    mockOpenSheet.mockResolvedValue({ kind: 'selected', value: PICKED });
+    render(<StrengthImportSheet />);
+
+    await press('strength-import-hit-0-0');
+    expect(confirmButton()).toBeDisabled();
+    await press('strength-import-other-1');
+    expect(confirmButton()).toBeEnabled();
+  });
+
+  vaultIt('says a recorded activity file is not a workout and offers no import', () => {
+    strength.readStrengthDocument.mockReturnValue({
+      kind: 'refused',
+      refusal: { reason: 'activityFile' },
+    });
+    render(<StrengthImportSheet />);
+
+    expect(screen.getByText('strengthImport.refused.activityFile')).toBeTruthy();
+    expect(screen.queryByTestId('strength-import-confirm')).toBeNull();
+    expect(strength.importStrengthWorkout).not.toHaveBeenCalled();
+  });
+
+  it('shows no matching step and no left-out line for a file with nothing to say', () => {
+    render(<StrengthImportSheet />);
+
+    expect(screen.queryByTestId('strength-import-unmatched')).toBeNull();
+    expect(screen.queryByTestId('strength-import-left-out')).toBeNull();
+  });
+
+  it('says how many sets carried something that is not kept', () => {
+    strength.readStrengthDocument.mockReturnValue(preview({ leftOutSetCount: 2 }));
+    render(<StrengthImportSheet />);
+
+    expect(screen.getByText('strengthImport.leftOut:2')).toBeTruthy();
   });
 });

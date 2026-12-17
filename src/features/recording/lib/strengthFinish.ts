@@ -67,7 +67,7 @@ export async function finishStrengthSession(input: {
 }
 
 /** The translation keys a saved session's notice takes. */
-type SavedNoticeKey =
+export type SavedNoticeKey =
   | 'recording.savedLocally'
   | 'recording.savedLocallyNoScope'
   | 'recording.savedLocallyNoUpload'

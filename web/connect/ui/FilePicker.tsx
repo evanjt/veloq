@@ -18,6 +18,7 @@ export function FilePicker(props: {
   multiple?: boolean;
   directory?: boolean;
   variant?: ButtonVariant;
+  size?: 'sm';
   /** Draws the button but offers no choice, for a browser not allowed to send. */
   disabled?: boolean;
 }) {
@@ -34,6 +35,7 @@ export function FilePicker(props: {
       {...buttonProps}
       id={`${props.id}-choose`}
       variant={variant}
+      {...(props.size ? { size: props.size } : {})}
       {...(props.disabled ? { disabled: true } : {})}
     >
       {props.label}

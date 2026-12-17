@@ -661,6 +661,26 @@ describe('a restored health source that has no access on this phone', () => {
     expect(mockRequestAccess).toHaveBeenCalledTimes(1);
   });
 
+  it('says a source this phone cannot read, offers removal only and no wellness switch', async () => {
+    onPlatform('android');
+    library = [
+      ...library,
+      provider(FfiSourceKind.AppleHealth, {
+        state: FfiProviderState.Unavailable.new(),
+        actions: [FfiProviderAction.Remove],
+      }),
+    ];
+    render(<Sources />);
+    await act(async () => undefined);
+
+    expect(screen.getByTestId('source-state-appleHealth')).toHaveTextContent(
+      'sources.notOnThisPhone'
+    );
+    expect(screen.queryByTestId('source-allow-appleHealth')).toBeNull();
+    expect(screen.queryByTestId('source-wellness-appleHealth')).toBeNull();
+    expect(screen.getByTestId('source-remove-appleHealth')).toBeTruthy();
+  });
+
   it('shows a connected source with access as connected, with no allow action', () => {
     library = [...library, provider(FfiSourceKind.HealthConnect)];
     render(<Sources />);

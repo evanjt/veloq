@@ -41,6 +41,12 @@ export const READABLE_ACCEPT = READABLE_SUFFIXES.join(',');
 /** Whether a file of this name may be a strength session document. */
 export const isStrengthName = (name: string) => endsWithOne(name, STRENGTH_SUFFIXES);
 
+/** Whether a file of this name is a FIT file, a workout file or an activity by where it came in. */
+export const isFitName = (name: string) => endsWithOne(name, ['.fit']);
+
+/** The `accept` list of the workouts' picker. */
+export const WORKOUT_ACCEPT = [...STRENGTH_SUFFIXES, '.fit'].join(',');
+
 /** The `accept` list of a picker that also takes a strength document. */
 export const READABLE_AND_STRENGTH_ACCEPT = [...READABLE_SUFFIXES, ...STRENGTH_SUFFIXES].join(',');
 

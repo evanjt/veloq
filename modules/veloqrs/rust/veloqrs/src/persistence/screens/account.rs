@@ -74,14 +74,16 @@ pub(crate) fn account_screen_from(
             .iter()
             .filter(|source| source.enabled)
             .map(|source| {
-                let state = provider_state(source);
+                let state = provider_state(source, offers);
                 FfiProvider {
                     kind: source.kind,
                     label_key: source.kind.label_key().to_string(),
                     scheme: source.scheme,
                     state,
                     last_read_at: source.last_success_at,
-                    last_error_reason: source.last_error_reason,
+                    last_error_reason: source
+                        .last_error_reason
+                        .filter(|_| state != FfiProviderState::Unavailable),
                     actions: provider_actions(source, state),
                     removal: FfiProviderRemoval::default(),
                 }
@@ -110,8 +112,16 @@ pub(crate) fn account_screen_from(
 
 /// A run in progress or held back outranks the refusal an earlier run left,
 /// since the credential in use now may be a newer one. Nothing outranks a
-/// permission this phone has not given or a credential that is not held.
-fn provider_state(source: &FfiLibrarySourceEntry) -> FfiProviderState {
+/// permission this phone has not given or a credential that is not held, and a
+/// health store this phone cannot read outranks them all.
+fn provider_state(source: &FfiLibrarySourceEntry, offers: &[FfiSourceKind]) -> FfiProviderState {
+    if matches!(
+        source.kind,
+        FfiSourceKind::HealthConnect | FfiSourceKind::AppleHealth
+    ) && !offers.contains(&source.kind)
+    {
+        return FfiProviderState::Unavailable;
+    }
     if source.needs_access {
         return FfiProviderState::AccessNeeded;
     }
@@ -144,6 +154,9 @@ fn provider_actions(
     );
     let permission_withdrawn =
         source.last_error_reason == Some(FfiSyncErrorReason::PermissionWithdrawn);
+    if state == FfiProviderState::Unavailable {
+        return vec![FfiProviderAction::Remove];
+    }
     let mut actions = Vec::new();
     if credential_owed || permission_withdrawn {
         actions.push(FfiProviderAction::Reconnect);

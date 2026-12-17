@@ -228,14 +228,31 @@ jest_zone() {
 # target check. The lane runs inside `lane_time`, where errexit is off, so each run's status is kept
 # by hand: a failing run fails the lane whatever the runs after it do.
 # Only the end of a failing lane's output is kept, so nextest runs last and repeats there what each
-# failing test printed.
+# failing test printed, and the end of each earlier step that failed is printed again after it.
+rust_step() {
+  rs_name=$1
+  shift
+  rs_status=0
+  "$@" >"$logs/rust-step.$rs_name" 2>&1 || rs_status=1
+  cat "$logs/rust-step.$rs_name"
+  if [ "$rs_status" -ne 0 ]; then
+    rt_status=1
+    rt_failed="$rt_failed $rs_name"
+  fi
+}
+empty_targets() { (cd ../../.. && node scripts/lint-empty-test-binaries.js -p veloqrs --features synthetic); }
 rust_tests() {
   cd modules/veloqrs/rust || return 1
   rt_status=0
-  "$LANE_ENV" cargo test -p veloqrs --features synthetic --doc || rt_status=1
-  (cd ../../.. && node scripts/lint-empty-test-binaries.js -p veloqrs --features synthetic) || rt_status=1
+  rt_failed=
+  rust_step doctests "$LANE_ENV" cargo test -p veloqrs --features synthetic --doc
+  rust_step empty-targets empty_targets
   "$LANE_ENV" cargo nextest run -p veloqrs --features synthetic --no-fail-fast \
     --failure-output immediate-final || rt_status=1
+  for rs_name in $rt_failed; do
+    echo "--- rust-tests: $rs_name failed"
+    tail -n 15 "$logs/rust-step.$rs_name"
+  done
   return "$rt_status"
 }
 goldens() { "$LANE_ENV" scripts/canary-goldens.sh; }

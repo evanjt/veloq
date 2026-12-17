@@ -123,7 +123,7 @@ impl Farewell {
             Self::SwitchedOff => "The link is switched off in Veloq: switch it on and try again.",
             Self::Removed => "This device was removed in Veloq: pair it again.",
             Self::Disconnected => {
-                "The connection was ended on the phone: open Veloq and try again."
+                "The connection was ended on the phone: connect again when you want it back."
             }
             Self::Declined => "The pairing was declined on the phone.",
         }

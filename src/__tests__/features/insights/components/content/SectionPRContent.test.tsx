@@ -112,31 +112,6 @@ jest.mock('react-native-body-highlighter', () =>
 jest.mock('@/shared/native/useSectionDetail', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/native/useSectionDetail', [
     () => ({ useSectionDetail: jest.fn() }),
-    () => ({
-      useSectionDetail: () => ({
-        section: { id: 'auto1', sportTypes: ['Ride'], activityPortions: [] },
-      }),
-    }),
-    () => ({
-      useSectionDetail: () => ({
-        section: { id: 'rise', sportTypes: ['Ride'], activityPortions: [] },
-      }),
-    }),
-    () => ({
-      useSectionDetail: () => ({
-        section: {
-          id: 'ridge',
-          sportTypes: ['Ride'],
-          activityPortions: [],
-          polyline: mockPolyline,
-        },
-      }),
-    }),
-    () => ({
-      useSectionDetail: () => ({
-        section: { id: 'climb', sportTypes: ['Ride'], activityPortions: [] },
-      }),
-    }),
   ])
 );
 
@@ -149,27 +124,23 @@ jest.mock('@/features/routes/hooks/useEngine', () =>
   ])
 );
 
-jest.mock('@/features/routes/hooks/useSectionPerformances', () =>
+jest.mock('@/features/routes/hooks/useSectionSheetReads', () =>
   require('@/__tests__/__shared__/moduleVariants').variants(
-    '@/features/routes/hooks/useSectionPerformances',
+    '@/features/routes/hooks/useSectionSheetReads',
     [
       () => ({
-        useSectionPerformances: jest.fn(),
+        useSectionSheetReads: jest.fn(),
       }),
+      () => jest.requireActual('@/features/routes/hooks/useSectionSheetReads'),
       () => ({
-        useSectionPerformances: (section: unknown, sportType?: string) =>
-          mockPerformancesInsightSheetSport(section, sportType),
-      }),
-      () => ({
-        useSectionPerformances: () => ({
+        useSectionSheetReads: () => ({
           records: [],
           bests: { forward: null, reverse: null, forwardIsPr: false, reverseIsPr: false },
           isLoading: false,
         }),
       }),
-      () => jest.requireActual('@/features/routes/hooks/useSectionPerformances'),
       () => ({
-        useSectionPerformances: () => ({
+        useSectionSheetReads: () => ({
           records: mockRecords,
           bests: { forward: mockRecords[0], reverse: null, forwardIsPr: true, reverseIsPr: false },
           isLoading: false,
@@ -197,7 +168,7 @@ jest.mock('@/features/routes', () =>
     [
       () => jest.requireActual('@/features/routes'),
       () => ({
-        useSectionPerformances: () => ({
+        useSectionSheetReads: () => ({
           records: [],
           bests: { forward: null, reverse: null, forwardIsPr: false, reverseIsPr: false },
           isLoading: false,
@@ -216,17 +187,23 @@ const mockRetrySection = jest.fn();
 
 const mockRefetchStreams = jest.fn();
 
-const { useSectionPerformances: mockPerformances } = jest.requireMock(
-  '@/features/routes/hooks/useSectionPerformances'
-) as { useSectionPerformances: jest.Mock };
+const { useSectionSheetReads: mockReads } = jest.requireMock(
+  '@/features/routes/hooks/useSectionSheetReads'
+) as { useSectionSheetReads: jest.Mock };
 
-function performances(overrides: { isLoading?: boolean; error?: string | null } = {}) {
+function sheetReads(overrides: {
+  isLoading?: boolean;
+  sectionError?: unknown;
+  streamsError?: string;
+}) {
   return {
     records: [],
     bests: { forward: null, reverse: null, forwardIsPr: false, reverseIsPr: false },
     isLoading: false,
-    error: null,
-    refetch: mockRefetchStreams,
+    sectionError: undefined,
+    retrySection: mockRetrySection,
+    streamsError: undefined,
+    refetchStreams: mockRefetchStreams,
     ...overrides,
   };
 }
@@ -270,12 +247,6 @@ function insight(category: 'section_pr' | 'section_trend' | 'stale_pr'): Insight
   } as unknown as Insight;
 }
 
-const mockPerformancesInsightSheetSport = jest.fn((_section: unknown, _sportType?: string) => ({
-  records: [],
-  bests: { forward: null, reverse: null, forwardIsPr: false, reverseIsPr: false },
-  isLoading: false,
-}));
-
 function insightInsightSheetSport(
   category: 'section_pr' | 'section_trend',
   sportType?: string
@@ -302,18 +273,6 @@ function insightInsightSheetSport(
     },
   } as Insight;
 }
-
-function sportAsked(): unknown {
-  return mockPerformancesInsightSheetSport.mock.calls.at(-1)?.[1];
-}
-
-const LOOP = [
-  { lat: 46.52, lng: 6.56 },
-  { lat: 46.53, lng: 6.58 },
-  { lat: 46.54, lng: 6.61 },
-];
-
-let mockPolyline: { lat: number; lng: number }[] = LOOP;
 
 const SHEET_WIDTH = 320;
 
@@ -436,7 +395,7 @@ describe('SectionPRContent', () => {
     useVariant('react-native-body-highlighter', 0);
     useVariant('@/shared/native/useSectionDetail', 0);
     useVariant('@/features/routes/hooks/useEngine', 0);
-    useVariant('@/features/routes/hooks/useSectionPerformances', 0);
+    useVariant('@/features/routes/hooks/useSectionSheetReads', 0);
     useVariant('@/shared/app', 0);
     useVariant('@/features/routes', 0);
   });
@@ -454,7 +413,7 @@ describe('SectionPRContent', () => {
       useVariant('react-native-body-highlighter', 0);
       useVariant('@/shared/native/useSectionDetail', 0);
       useVariant('@/features/routes/hooks/useEngine', 0);
-      useVariant('@/features/routes/hooks/useSectionPerformances', 0);
+      useVariant('@/features/routes/hooks/useSectionSheetReads', 0);
       useVariant('@/shared/app', 0);
     });
 
@@ -468,7 +427,7 @@ describe('SectionPRContent', () => {
 
     beforeEach(() => {
       jest.clearAllMocks();
-      mockPerformances.mockReturnValue(performances());
+      mockReads.mockReturnValue(sheetReads({ sectionError: lockFailed }));
       engineHooks.useSectionDetail.mockReturnValue({
         section: null,
         error: lockFailed,
@@ -505,7 +464,7 @@ describe('SectionPRContent', () => {
       });
 
       vaultIt('a read that answers nothing draws no failure', async () => {
-        engineHooks.useSectionDetail.mockReturnValue({ section: null });
+        mockReads.mockReturnValue(sheetReads({}));
         const { queryByTestId } = await render(
           <SectionPRContent insight={insight('section_pr')} />
         );
@@ -520,10 +479,7 @@ describe('SectionPRContent', () => {
 
     describe('insight sheets whose time streams failed', () => {
       beforeEach(() => {
-        engineHooks.useSectionDetail.mockReturnValue({ section: null });
-        mockPerformances.mockReturnValue(
-          performances({ error: 'Failed to load activity streams', isLoading: false })
-        );
+        mockReads.mockReturnValue(sheetReads({ streamsError: 'Failed to load activity streams' }));
       });
 
       it('SectionPRContent shows a retry in place of the timeline', async () => {
@@ -547,7 +503,7 @@ describe('SectionPRContent', () => {
       });
 
       vaultIt('draws no retry while the streams are still loading', async () => {
-        mockPerformances.mockReturnValue(performances({ isLoading: true }));
+        mockReads.mockReturnValue(sheetReads({ isLoading: true }));
         const { queryByTestId } = await render(
           <SectionPRContent insight={insight('section_pr')} />
         );
@@ -584,9 +540,7 @@ describe('SectionPRContent', () => {
       useVariant('expo-router', 1);
       useVariant('@/features/activity', 1);
       useVariant('react-native-body-highlighter', 1);
-      useVariant('@/shared/native/useSectionDetail', 1);
       useVariant('@/features/routes/hooks/useEngine', 1);
-      useVariant('@/features/routes/hooks/useSectionPerformances', 1);
       useVariant('@/shared/app', 1);
     });
 
@@ -603,25 +557,36 @@ describe('SectionPRContent', () => {
     /** The sport the sheet last asked the performance read for. */
 
     describe('an insight sheet', () => {
-      beforeEach(() => mockPerformancesInsightSheetSport.mockClear());
+      const read = () =>
+        (jest.requireMock('veloqrs') as { sections: { getSectionDetailPerformance: jest.Mock } })
+          .sections.getSectionDetailPerformance;
+      /** The arguments of the last performance read: section, range and sport. */
+      const lastRead = () => read().mock.calls.at(-1)?.slice(0, 3);
 
-      it('reads the PR sport the record was set in, not the section own sport', async () => {
+      beforeAll(() => {
+        useVariant('@/features/routes/hooks/useSectionSheetReads', 1);
+      });
+
+      beforeEach(() => read().mockClear());
+
+      it('reads the PR sport the record was set in over all time', async () => {
         await render(<SectionPRContent insight={insightInsightSheetSport('section_pr', 'Run')} />);
-        expect(sportAsked()).toBe('Run');
+        expect(lastRead()).toEqual(['auto1', 0, 'Run']);
       });
 
       it('reads the trend sport the accordion row carries', async () => {
-        const { getByText } = await render(
+        const { getByTestId, getByText } = await render(
           <SectionTrendContent insight={insightInsightSheetSport('section_trend', 'Run')} />
         );
         getByText('t(insights.sectionWithSport)');
-        expect(sportAsked()).toBe('Run');
+        expect(read()).not.toHaveBeenCalled();
+        await fireEvent.press(getByTestId('section-trend-toggle-auto1'));
+        expect(lastRead()).toEqual(['auto1', 0, 'Run']);
       });
 
       it('asks for no sport when the row carries none', async () => {
         await render(<SectionPRContent insight={insightInsightSheetSport('section_pr')} />);
-        expect(mockPerformancesInsightSheetSport).toHaveBeenCalled();
-        expect(sportAsked()).toBeUndefined();
+        expect(lastRead()).toEqual(['auto1', 0, undefined]);
       });
     });
   });
@@ -637,9 +602,8 @@ describe('SectionPRContent', () => {
       useVariant('expo-router', 1);
       useVariant('@/features/activity', 1);
       useVariant('react-native-body-highlighter', 1);
-      useVariant('@/shared/native/useSectionDetail', 2);
       useVariant('@/features/routes/hooks/useEngine', 1);
-      useVariant('@/features/routes/hooks/useSectionPerformances', 2);
+      useVariant('@/features/routes/hooks/useSectionSheetReads', 2);
       useVariant('@/shared/app', 1);
     });
 
@@ -683,9 +647,8 @@ vaultDescribe('SectionPRContent', () => {
     useVariant('expo-router', 1);
     useVariant('@/features/activity', 1);
     useVariant('react-native-body-highlighter', 1);
-    useVariant('@/shared/native/useSectionDetail', 3);
     useVariant('@/features/routes/hooks/useEngine', 1);
-    useVariant('@/features/routes/hooks/useSectionPerformances', 3);
+    useVariant('@/features/routes/hooks/useSectionSheetReads', 2);
     useVariant('@/shared/app', 2);
     useVariant('@/features/routes', 1);
   });
@@ -694,9 +657,8 @@ vaultDescribe('SectionPRContent', () => {
     beforeAll(() => {
       useVariant('veloqrs', 0);
       useVariant('react-native-iap', 0);
-      useVariant('@/shared/native/useSectionDetail', 3);
       useVariant('@/features/routes', 1);
-      useVariant('@/features/routes/hooks/useSectionPerformances', 3);
+      useVariant('@/features/routes/hooks/useSectionSheetReads', 2);
     });
 
     /**
@@ -707,11 +669,6 @@ vaultDescribe('SectionPRContent', () => {
      */
 
     beforeAll(() => initialiseI18n('en-GB'));
-
-    beforeEach(() => {
-      mockPolyline = LOOP;
-    });
-
     it('draws no track in the body of the section record sheet', async () => {
       await render(<SectionPRContent insight={sheet('section_pr')} />);
       await layout();
@@ -723,9 +680,8 @@ vaultDescribe('SectionPRContent', () => {
     beforeAll(() => {
       useVariant('veloqrs', 1);
       useVariant('react-native-iap', 0);
-      useVariant('@/shared/native/useSectionDetail', 4);
       useVariant('@/features/routes', 0);
-      useVariant('@/features/routes/hooks/useSectionPerformances', 4);
+      useVariant('@/features/routes/hooks/useSectionSheetReads', 3);
     });
 
     /**

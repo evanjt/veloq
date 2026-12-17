@@ -3388,7 +3388,8 @@
       "noneTickedTitle": "尚未完成任何一组",
       "noneTickedMessage": "可手动记录，或放弃本次训练。",
       "logManually": "手动记录",
-      "forgottenTitle": "按 {{time}} 结束本次训练？"
+      "forgottenTitle": "按 {{time}} 结束本次训练？",
+      "import": "导入"
     },
     "nowBar": {
       "setOf": "{{exercise}} · 第 {{n}} 组，共 {{total}} 组",
@@ -3935,7 +3936,10 @@
     "directAddressHint": "请在设备的关联设置中输入一次。",
     "directAddressCopy": "复制地址",
     "relayLabel": "中继地址",
-    "relayHint": "以 / 结尾的 WebSocket 地址。留空则使用 Veloq 的地址。",
+    "relayHint": "中继负责让你的两台设备彼此找到对方，不传输任何资料库数据。大多数人将此处留空。如需自行运行，请执行命令 veloq relay，并输入它显示的以 / 结尾的地址。留空即恢复使用 Veloq 的中继。",
+    "relayChecking": "正在检查中继…",
+    "relayAnswered": "中继已响应。",
+    "relayNoAnswer": "中继未响应。",
     "stunLabel": "STUN 服务器",
     "stunHint": "格式为 主机:端口。留空则使用 Veloq 的服务器。",
     "endpointsSave": "保存地址",
@@ -3977,6 +3981,8 @@
     "headerWaiting": "正在等待已关联的设备连接",
     "headerUnreachable": "无法连接到已关联的设备",
     "disconnectAll": "全部断开连接",
+    "upFor": "已连接 {{duration}}",
+    "disconnectDevice": "断开 {{name}} 的全部连接",
     "sheetTitle": "已关联的设备",
     "noChanges": "暂无更改",
     "wrote": "{{browser}}: {{summary}}",
@@ -4116,16 +4122,10 @@
       "skipToContent": "跳到内容"
     },
     "connector": {
-      "button": "Python",
+      "button": "脚本",
       "title": "通过脚本读取手机数据",
       "tabs": "设置脚本的方式",
       "intro": "脚本会请求手机允许其访问。这里不保存任何密钥。",
-      "script": "脚本",
-      "scriptNote": "保存为 veloq.py，然后用 uv 运行，uv 会安装所需的内容。",
-      "notebook": "Notebook",
-      "notebookNote": "打开已准备好该包的 Jupyter。",
-      "pip": "pip",
-      "pipNote": "将该包安装到你正在使用的 Python 中。",
       "copy": "复制",
       "guide": "入门指南"
     },
@@ -4160,7 +4160,7 @@
       "body": "请在手机上打开 Veloq 并保持解锁。此页面会自动连接，无论在同一 Wi-Fi 还是大多数其他网络。",
       "long": "仍在等待。Veloq 必须在手机上打开，而不是只在后台运行。",
       "background": "Veloq 在你的手机上进入了后台。打开它，此页面会继续连接。",
-      "disconnected": "已在手机上断开连接。打开 Veloq 即可重新连接。",
+      "disconnected": "已在手机上断开连接。选择“重试”即可连接。",
       "switchedOff": "手机上已关闭“已关联的设备”。请在“设置”中的“已关联的设备”里打开它。",
       "unreachable": "无法从此处连接到手机。请让两者使用同一 Wi-Fi。",
       "directOnly": "手机没有在其地址上响应。请检查 Veloq 是否已打开并开启直接连接，地址是否仍是手机显示的地址，以及电脑是否在同一网络。"
@@ -5636,7 +5636,10 @@
         "noSets": "文件中没有任何组。",
         "unmatched": "没有与“{{name}}”匹配的动作。请在手机上导入此文件并选择动作。",
         "multiWeek": "多周计划无法作为单个训练导入。",
-        "planNotDone": "计划中没有已完成的内容，因此不能作为完成的训练。"
+        "planSaved": "此文件是一份计划，因此会成为已保存的训练。",
+        "planNotDone": "计划中没有已完成的内容，因此不能作为完成的训练。",
+        "activityFile": "此文件是已记录的活动，不是训练。请将其作为活动导入。",
+        "unmatchedNames": "没有匹配的动作：{{names}}。请在手机上导入此文件并进行选择。"
       }
     },
     "export": {
@@ -7860,6 +7863,7 @@
     "removeOnlyHere_other": "{{count}} 项活动不在其他来源中，会保留在这部手机上",
     "removeProfile": "只会删除它提供的个人资料信息和阈值",
     "needsAccess": "需要在此手机上授予访问权限",
+    "notOnThisPhone": "此手机无法读取",
     "allowAccess": "允许访问",
     "healthBackupTitle": "备份{{name}}数据？",
     "healthBackupMessage": "您的{{name}}数据的密封副本会发送到您选择的备份存储。没有您的备份密钥，那里的任何内容都无法读取。",
@@ -7878,5 +7882,49 @@
       "moveDownNamed": "下移{{name}}",
       "only": "仅从此连接器获取健康数据"
     }
+  },
+  "strengthImport": {
+    "title": "导入训练记录",
+    "confirm": "导入",
+    "workout": "已保存的训练",
+    "workoutHint": "用作起点的训练。不会上传任何内容。",
+    "finished": "已完成的训练",
+    "finishedHint": "已经做过的训练。",
+    "planSaved": "这是一份计划，将添加到已保存的训练中。",
+    "willUpload": "此训练将上传到 intervals.icu。",
+    "willKeep": "此训练将保留在本设备上。",
+    "startDate": "开始日期（YYYY-MM-DD）",
+    "startTime": "开始时间（HH:MM）",
+    "length": "时长（分钟）",
+    "starts": "开始于 {{date}}",
+    "workoutSaved": "训练已保存。",
+    "alreadyHeld": "此训练已在你的资料库中。",
+    "openActivity": "打开活动",
+    "failed": "无法导入该文件。",
+    "refused": {
+      "unreadable": "无法读取该文件。",
+      "unknownFormat": "这不是 Veloq 可读取的力量训练文件。",
+      "newerVersion": "该文件由较新版本的 Veloq 写入。",
+      "missingColumn": "缺少列 {{column}}。",
+      "missingColumnRow": "第 {{row}} 行：缺少列 {{column}}。",
+      "outOfRange": "{{column}} 中有超出范围的值。",
+      "outOfRangeRow": "第 {{row}} 行：{{column}} 中的值超出范围。",
+      "unknownExercise": "第 {{row}} 行：目录中没有此动作。",
+      "noSets": "文件中没有正式组。",
+      "unmatchedExercise": "没有与“{{name}}”匹配的动作。",
+      "multiWeekProgram": "无法导入为期数周的计划。",
+      "planNotDone": "这是计划中的训练，只能保存为训练。",
+      "activityFile": "这是已记录的活动，不是训练。请通过“导入活动文件”添加。",
+      "badRepeat": "第 {{row}} 行：重复步骤没有返回到之前的步骤。",
+      "tooManySteps": "重复后超过 {{limit}} 个步骤。",
+      "notStrength": "这不是力量训练。",
+      "missingLength": "文件中没有时长，请在下方输入。",
+      "missingStart": "请输入训练开始时间。",
+      "futureStart": "开始时间在未来。"
+    },
+    "chooseExercises": "请为文件中 Veloq 没有的每个名称选择一个动作。",
+    "otherExercise": "其他动作",
+    "leftOut_one": "有 {{count}} 组包含 Veloq 不保存的信息。",
+    "leftOut_other": "有 {{count}} 组包含 Veloq 不保存的信息。"
   }
 }

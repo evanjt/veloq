@@ -1,11 +1,10 @@
 use std::sync::Arc;
 
 use super::engine::InFlight;
-use crate::error::{VeloqError, with_engine, with_reader};
+use crate::error::{VeloqError, with_engine, with_engine_try, with_reader, with_reader_try};
 use crate::persistence::sections::history::pooled as history;
 use crate::persistence::sections::lap_curves::pooled::CurveRead;
 use crate::persistence::sections::{SectionNameError, named, pooled, queries};
-use crate::sections::SectionType;
 
 /// The rides an edit took out of a section, named from the library.
 pub(crate) fn departed_rides(
@@ -330,7 +329,10 @@ impl SectionManager {
                     }
                     None => queries::pooled::sections_by_type(
                         conn,
-                        filter.section_type.as_deref().and_then(SectionType::parse),
+                        filter
+                            .section_type
+                            .as_deref()
+                            .and_then(crate::sections::SectionType::parse),
                         &names,
                     ),
                 }
@@ -378,13 +380,14 @@ impl SectionManager {
     }
 }
 
-#[uniffi::export]
 impl SectionManager {
-    #[uniffi::constructor]
     pub fn new() -> Arc<Self> {
         Arc::new(Self { _private: () })
     }
+}
 
+#[uniffi::export]
+impl SectionManager {
     fn get_by_id(&self, section_id: String) -> Result<Option<crate::FfiSection>, VeloqError> {
         with_reader(|conn| {
             let names = named::pooled::overlay_names(conn);
@@ -462,41 +465,12 @@ impl SectionManager {
         })
     }
 
-    /// Read through the pool, so the section detail screen does not wait
-    /// behind a sync writing its pages. The answer is
-    /// `performances::pooled::section_performances`, the same arithmetic the
-    /// engine runs, and `read_cache::performances` is the reader's own LRU
-    /// standing in for the engine's `perf_cache`.
-    fn get_performances(
-        &self,
-        section_id: String,
-        sport_type: Option<String>,
-    ) -> Result<crate::FfiSectionPerformanceResult, VeloqError> {
-        with_reader(|conn| {
-            crate::FfiSectionPerformanceResult::from(
-                crate::persistence::fitness::performances::pooled::cached_section_performances(
-                    conn,
-                    &section_id,
-                    sport_type.as_deref(),
-                )
-                .as_ref()
-                .clone(),
-            )
-        })
-    }
-
     fn accept(&self, section_id: String) -> Result<(), VeloqError> {
-        with_engine(|e| {
-            e.accept_section(&section_id)
-                .map_err(|e| VeloqError::database(e.to_string()))
-        })?
+        with_engine_try(|e| e.accept_section(&section_id))
     }
 
     fn accept_all(&self) -> Result<u32, VeloqError> {
-        with_engine(|e| {
-            e.accept_all_sections()
-                .map_err(|e| VeloqError::database(e.to_string()))
-        })?
+        with_engine_try(|e| e.accept_all_sections())
     }
 
     fn set_name(&self, section_id: String, name: String) -> Result<(), VeloqError> {
@@ -509,10 +483,7 @@ impl SectionManager {
     /// so the engine records an intent as well as the column. Marking it again
     /// takes the intent back off.
     fn set_is_lift(&self, section_id: String, is_lift: bool) -> Result<(), VeloqError> {
-        with_engine(|e| {
-            e.set_section_is_lift(&section_id, is_lift)
-                .map_err(VeloqError::database)
-        })?
+        with_engine_try(|e| e.set_section_is_lift(&section_id, is_lift))
     }
 
     fn get_named_corridors(&self) -> Result<Vec<crate::FfiNamedCorridor>, VeloqError> {
@@ -525,10 +496,7 @@ impl SectionManager {
     }
 
     fn remove_named_corridor(&self, intent_id: String) -> Result<(), VeloqError> {
-        with_engine(|e| {
-            e.remove_named_corridor(&intent_id)
-                .map_err(|e| VeloqError::database(format!("{}", e)))
-        })?
+        with_engine_try(|e| e.remove_named_corridor(&intent_id))
     }
 
     /// Cut a section from an inclusive index range of a stored activity's
@@ -612,10 +580,7 @@ impl SectionManager {
     }
 
     fn unpin(&self, section_id: String) -> Result<(), VeloqError> {
-        with_engine(|e| {
-            e.unpin_section_geometry(&section_id)
-                .map_err(|err| VeloqError::database(err.to_string()))
-        })?
+        with_engine_try(|e| e.unpin_section_geometry(&section_id))
     }
 
     /// The old-versus-new sections map in one read: the retired sections with
@@ -638,7 +603,7 @@ impl SectionManager {
     }
 
     fn delete(&self, section_id: String) -> Result<(), VeloqError> {
-        with_engine(|e| e.delete_section(&section_id).map_err(VeloqError::database))?
+        with_engine_try(|e| e.delete_section(&section_id))
     }
 
     fn get_extension_track(
@@ -646,11 +611,9 @@ impl SectionManager {
         section_id: String,
     ) -> Result<crate::FfiSectionExtensionTrack, VeloqError> {
         with_reader(|conn| {
-            let config = crate::persistence::settings::section_config_from(conn)
-                .map_err(|e| VeloqError::database(e.to_string()))?;
+            let config = crate::persistence::settings::section_config_from(conn)?;
             let (track, start, end) =
-                queries::pooled::section_extension_track(conn, &section_id, &config)
-                    .map_err(VeloqError::database)?;
+                queries::pooled::section_extension_track(conn, &section_id, &config)?;
             Ok(crate::FfiSectionExtensionTrack {
                 encoded_track: crate::persistence::codec::encode_polyline(&track),
                 section_start_idx: start,
@@ -688,11 +651,11 @@ impl SectionManager {
     }
 
     fn disable(&self, section_id: String) -> Result<(), VeloqError> {
-        with_engine(|e| e.disable_section(&section_id).map_err(VeloqError::database))?
+        with_engine_try(|e| e.disable_section(&section_id))
     }
 
     fn enable(&self, section_id: String) -> Result<(), VeloqError> {
-        with_engine(|e| e.enable_section(&section_id).map_err(VeloqError::database))?
+        with_engine_try(|e| e.enable_section(&section_id))
     }
 
     /// Cheap post-ingest indexing for one freshly downloaded activity: match it
@@ -703,14 +666,13 @@ impl SectionManager {
         &self,
         activity_id: String,
     ) -> Result<crate::FfiIndexActivitySummary, VeloqError> {
-        let (summary, scheduled) = with_engine(|engine| {
+        let (summary, scheduled) = with_engine_try(|engine| {
             engine
                 .index_new_activity(&activity_id)
                 .map(|(summary, scheduled)| {
                     (crate::FfiIndexActivitySummary::from(summary), scheduled)
                 })
-        })?
-        .map_err(VeloqError::database)?;
+        })?;
         if let Some(scheduled) = scheduled {
             scheduled.start();
         }
@@ -744,14 +706,13 @@ impl SectionManager {
         primary_id: String,
         secondary_id: String,
     ) -> Result<Vec<crate::FfiMergeDropped>, VeloqError> {
-        with_reader(|conn| {
+        with_reader_try(|conn| {
             crate::persistence::sections::merging::pooled::merge_preview(
                 conn,
                 &primary_id,
                 &secondary_id,
             )
-            .map_err(|e| VeloqError::database(format!("{}", e)))
-        })?
+        })
     }
 
     /// Home-screen "Sections for you" list. Composes the weighted ranking + performance
@@ -1001,13 +962,16 @@ mod tests {
         let _tmp = init_global_engine("section_perf_under_a_writer.db");
         let sections = SectionManager::new();
 
-        let performances = crate::test_globals::read_while_writer_holds(|| {
+        let performance = crate::test_globals::read_while_writer_holds(|| {
             sections
-                .get_performances("s1".to_string(), None)
+                .get_detail_performance("s1".to_string(), 0, None, None)
                 .expect("the section reads while a writer holds the engine")
         });
 
-        assert!(performances.records.is_empty(), "nothing is seeded");
+        assert!(
+            performance.performances.records.is_empty(),
+            "nothing is seeded"
+        );
     }
 
     #[test]

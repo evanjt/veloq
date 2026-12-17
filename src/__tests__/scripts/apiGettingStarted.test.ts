@@ -1,8 +1,8 @@
 /**
- * Scenario: veloq.fit carries a getting-started page for Python beside the method reference.
- * Expected behaviour: the committed page is the render of the shared snippet file and the
- * committed schema, it carries the default snippet verbatim and each step an athlete follows, and
- * the method reference links to it.
+ * Scenario: veloq.fit carries a getting-started page beside the method reference.
+ * Expected behaviour: the committed page is the render of the shared examples and the
+ * committed schema, it carries each example and each step an athlete follows, and the method
+ * reference links to it.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -12,13 +12,16 @@ import { join } from 'node:path';
 const REPO = join(__dirname, '../../..');
 const LIB = join(REPO, 'scripts/lib/gettingStarted.mjs');
 
-type Tab = { id: string; default: boolean; code: string; run: string };
-const snippets = JSON.parse(
-  readFileSync(join(REPO, 'web/connect/pythonSnippets.json'), 'utf8')
-) as {
-  guidePath: string;
-  published: boolean;
-  tabs: Tab[];
+type Example = { id: string; label: string; file: string; setup: string; run: string };
+const manifest = JSON.parse(
+  readFileSync(join(REPO, 'modules/veloqrs/rust/veloqrs/examples/link/examples.json'), 'utf8')
+) as { guidePath: string; published: boolean; examples: Example[] };
+const snippets = {
+  ...manifest,
+  examples: manifest.examples.map((example) => ({
+    ...example,
+    code: readFileSync(join(REPO, example.file), 'utf8'),
+  })),
 };
 const schema = JSON.parse(readFileSync(join(REPO, 'web/connect/schema.json'), 'utf8'));
 
@@ -49,40 +52,31 @@ function render(input: unknown, document: unknown): string {
 
 const page = () => readFileSync(join(REPO, 'docs/api/start/index.html'), 'utf8');
 
-it('has exactly one default snippet', () => {
-  expect(snippets.tabs.filter((t) => t.default)).toHaveLength(1);
+it('is the render of the shared examples and the schema', () => {
+  expect(page()).toBe(render(snippets, schema));
 });
 
-it('is the render of the shared snippets and the schema', () => {
-  expect(page()).toBe(render(snippets, schema));
+it('gives the panel every example with the code its file holds', () => {
+  const panel = JSON.parse(readFileSync(join(REPO, 'web/connect/linkExamples.json'), 'utf8'));
+  expect(panel).toEqual(snippets);
 });
 
 const withPublished = (published: boolean) => ({ ...snippets, published });
 
-it('shows the Python setup only once the package is on an index', () => {
-  const tab = snippets.tabs.find((t) => t.default) as Tab;
+it('shows the setups only once the package is on an index', () => {
   const published = render(withPublished(true), schema);
-  expect(published).toContain(escape(tab.code.trimEnd()));
-  expect(published).toContain('pip install veloq-link');
+  for (const example of snippets.examples) {
+    expect(published).toContain(escape(example.code.trimEnd()));
+    expect(published).toContain(escape(example.run));
+  }
 
   const unpublished = render(withPublished(false), schema);
-  expect(unpublished).not.toContain(escape(tab.code.trimEnd()));
-  expect(unpublished).not.toContain('pip install');
-  expect(unpublished).not.toContain('uv run veloq.py');
-  expect(unpublished).toContain('not yet on a package index');
-});
-
-it('carries the committed page’s state: the default snippet when published, a statement when not', () => {
-  const tab = snippets.tabs.find((t) => t.default) as Tab;
-  if (snippets.published) {
-    expect(page()).toContain(escape(tab.code.trimEnd()));
-    expect(page()).toContain(escape(tab.run));
-  } else {
-    expect(page()).not.toContain(escape(tab.code.trimEnd()));
-    expect(page()).not.toContain('pip install');
-    expect(page()).not.toContain('uv run veloq.py');
-    expect(page()).toContain('not yet on a package index');
+  for (const example of snippets.examples) {
+    expect(unpublished).not.toContain(escape(example.code.trimEnd()));
   }
+  expect(unpublished).not.toContain('cargo install');
+  expect(unpublished).not.toContain('uv run flow.py');
+  expect(unpublished).toContain('not yet on a package index');
 });
 
 it('walks install, approve, read, revoke, the write grant and the protocol range', () => {
@@ -100,9 +94,4 @@ it('is linked from the method reference, and links back', () => {
   const reference = readFileSync(join(REPO, 'docs/api/index.html'), 'utf8');
   expect(reference).toContain('href="start/"');
   expect(page()).toContain('href="../"');
-});
-
-it('renders every tab of the snippet file when the package is published', () => {
-  if (!snippets.published) return;
-  for (const tab of snippets.tabs) expect(page()).toContain(escape(tab.code.trimEnd()));
 });

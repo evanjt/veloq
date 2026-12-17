@@ -1,5 +1,5 @@
 {
-  "src/app/recordings/[id].tsx": "full-screen takeover: the map fills the screen",
+  "src/features/recording/screens/RecordingDetailScreen.tsx": "full-screen takeover: the map fills the screen",
   "src/features/settings/components/LinkedDevices.tsx": "full-screen takeover: the QR camera",
   "src/features/settings/components/WebdavConfigForm.tsx": "full-screen takeover: the QR camera",
   "src/features/settings/components/whatsNew/WhatsNewModal.tsx": "centred tour card over every screen, opened by the store on launch rather than by a route, not a sheet",

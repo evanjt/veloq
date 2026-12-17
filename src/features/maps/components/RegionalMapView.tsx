@@ -96,7 +96,7 @@ import { useSetOwnParams } from '@/shared/app/useSetOwnParams';
 const MAP_TAB_CONTROL_FOOTPRINT = spacing.md + MAP_CONTROL_SIZE;
 const NO_SECTIONS: MapSection[] = [];
 
-interface RegionalMapViewProps {
+export interface RegionalMapViewProps {
   /** Reads the section page's head for the section whose sheet is open, null while none is */
   useSectionPreview?: (sectionId: string | null) => MapSectionPreview;
   /** Reads the activity page's head for the activity whose sheet is open, null while none is */

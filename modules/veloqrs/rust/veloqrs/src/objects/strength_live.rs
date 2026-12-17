@@ -7,7 +7,7 @@
 //! once each see the other's change whole or not at all.
 
 use super::strength::StrengthManager;
-use crate::error::{VeloqError, with_engine, with_reader};
+use crate::error::{VeloqError, with_engine, with_engine_try, with_reader, with_reader_try};
 use crate::persistence::PersistentEngine;
 use crate::persistence::exercise_usage::{LastTime, last_time};
 use crate::persistence::strength_equipment;
@@ -404,9 +404,8 @@ fn live_edit(edit: &FfiLiveEdit, unit: WeightUnit) -> Result<LiveEdit, VeloqErro
 /// The start screen: whether a session is live, the sessions done the same way
 /// before, newest first, and the saved workouts. One read on any connection.
 pub(crate) fn start_data(conn: &Connection, now: i64) -> Result<FfiStrengthStartData, VeloqError> {
-    let live = read_live(conn).map_err(database)?.is_some();
-    let groups = recent(conn, RECENT_GROUP_LIMIT)
-        .map_err(database)?
+    let live = read_live(conn)?.is_some();
+    let groups = recent(conn, RECENT_GROUP_LIMIT)?
         .into_iter()
         .map(|group| FfiStrengthStartGroup {
             exercise_names: exercises_of(&group.signature)
@@ -426,8 +425,8 @@ pub(crate) fn start_data(conn: &Connection, now: i64) -> Result<FfiStrengthStart
                 .collect(),
         })
         .collect();
-    let workouts = saved_rows(saved_workouts(conn).map_err(database)?);
-    let removed = saved_rows(removed_workouts(conn).map_err(database)?);
+    let workouts = saved_rows(saved_workouts(conn)?);
+    let removed = saved_rows(removed_workouts(conn)?);
     Ok(FfiStrengthStartData {
         live,
         groups,
@@ -465,7 +464,7 @@ pub(crate) fn edit_session(
     edit: &FfiLiveEdit,
     now: i64,
 ) -> Result<FfiLiveStrengthOutcome, VeloqError> {
-    let unit = engine.athlete_weight_unit().map_err(database)?;
+    let unit = engine.athlete_weight_unit()?;
     let change = live_edit(edit, unit)?;
     engine
         .edit_live_strength_session(&change, now)
@@ -516,12 +515,7 @@ fn start_session(
                     },
                 })?,
         };
-    session_to_ffi(
-        &started,
-        engine.athlete_weight_unit().map_err(database)?,
-        &engine.db,
-    )
-    .map_err(database)
+    session_to_ffi(&started, engine.athlete_weight_unit()?, &engine.db).map_err(database)
 }
 
 #[uniffi::export]
@@ -530,7 +524,7 @@ impl StrengthManager {
     /// sessions done the same way before with their muscles and equipment, and
     /// the saved workouts. `now` is epoch seconds.
     fn get_strength_start_data(&self, now: f64) -> Result<FfiStrengthStartData, VeloqError> {
-        with_reader(|conn| start_data(conn, now as i64))?
+        with_reader(|conn| start_data(conn, crate::ffi_types::int_from_wire(now)))?
     }
 
     /// Put a removed workout back in the saved list, with its exercises and its
@@ -543,9 +537,8 @@ impl StrengthManager {
     /// up where it was.
     fn get_live_strength_session(&self) -> Result<Option<FfiLiveStrengthSession>, VeloqError> {
         with_reader(|conn| {
-            let unit = athlete_weight_unit_on(conn).map_err(database)?;
-            read_live(conn)
-                .map_err(database)?
+            let unit = athlete_weight_unit_on(conn)?;
+            read_live(conn)?
                 .map(|session| session_to_ffi(&session, unit, conn).map_err(database))
                 .transpose()
         })?
@@ -554,13 +547,12 @@ impl StrengthManager {
     /// What the focus view and the lock screen show of the live session, weights in the
     /// athlete's unit, or none when no session is live.
     fn get_live_focus_state(&self) -> Result<Option<FfiFocusState>, VeloqError> {
-        with_reader(|conn| {
-            let unit = athlete_weight_unit_on(conn).map_err(database)?;
-            let setup = strength_equipment::read(conn).map_err(database)?;
+        with_reader_try(|conn| {
+            let unit = athlete_weight_unit_on(conn)?;
+            let setup = strength_equipment::read(conn)?;
             read_live(conn)
                 .map(|found| found.map(|session| focus_to_ffi(session.focus_state(unit, &setup))))
-                .map_err(database)
-        })?
+        })
     }
 
     /// Start the live session from nothing, a session, a library activity or a
@@ -571,7 +563,7 @@ impl StrengthManager {
         id: Option<String>,
         now: f64,
     ) -> Result<FfiLiveStrengthSession, VeloqError> {
-        with_engine(|engine| start_session(engine, kind, id, now as i64))?
+        with_engine(|engine| start_session(engine, kind, id, crate::ffi_types::int_from_wire(now)))?
     }
 
     /// Start the live session from the lines of a planned workout: each line
@@ -584,8 +576,10 @@ impl StrengthManager {
         now: f64,
     ) -> Result<FfiLiveStrengthSession, VeloqError> {
         with_engine(|engine| {
-            let started =
-                engine.start_live_strength_session(&StartFrom::Plan(lines), now as i64)?;
+            let started = engine.start_live_strength_session(
+                &StartFrom::Plan(lines),
+                crate::ffi_types::int_from_wire(now),
+            )?;
             session_to_ffi(
                 &started,
                 engine.athlete_weight_unit().map_err(database)?,
@@ -602,19 +596,19 @@ impl StrengthManager {
         edit: FfiLiveEdit,
         now: f64,
     ) -> Result<FfiLiveStrengthOutcome, VeloqError> {
-        with_engine(|engine| edit_session(engine, &edit, now as i64))?
+        with_engine(|engine| edit_session(engine, &edit, crate::ffi_types::int_from_wire(now)))?
     }
 
     /// Keep one heart rate reading, taken at `now` epoch seconds, on the live
     /// session. Answers whether it was kept; a reading with no live session,
     /// one stored before its start began it, or that is no heart rate, is dropped.
     fn record_live_heart_rate(&self, bpm: u32, now: f64) -> Result<bool, VeloqError> {
-        with_engine(|engine| record_heart_rate(engine, bpm, now as i64))?
+        with_engine(|engine| record_heart_rate(engine, bpm, crate::ffi_types::int_from_wire(now)))?
     }
 
     /// Drop the live session and everything in it; the library is unchanged.
     fn discard_live_strength_session(&self) -> Result<(), VeloqError> {
-        with_engine(|engine| engine.discard_live_strength_session().map_err(database))?
+        with_engine_try(|engine| engine.discard_live_strength_session())
     }
 }
 

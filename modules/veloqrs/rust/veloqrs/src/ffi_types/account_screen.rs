@@ -107,6 +107,9 @@ pub enum FfiProviderState {
     },
     /// The provider is being read now.
     Reading,
+    /// This phone cannot read the provider at all: a health store of the other
+    /// platform, or one this phone does not carry. It can only be removed.
+    Unavailable,
 }
 
 /// A thing the athlete can do with a connected provider.

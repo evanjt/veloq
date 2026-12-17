@@ -119,7 +119,7 @@ fn a_backup_file_still_validates_after_the_source_became_wal() {
         .unwrap();
     drop(dest);
 
-    veloqrs::ffi::validate_backup_database(backup.to_str().unwrap().to_string())
+    veloqrs::persistence::validate_backup_database(backup.to_str().unwrap().to_string())
         .expect("a backup taken from a WAL database has to validate");
 }
 

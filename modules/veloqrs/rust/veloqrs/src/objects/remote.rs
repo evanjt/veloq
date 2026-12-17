@@ -1,13 +1,11 @@
 //! The linked browsers, as the settings screen reads and edits them.
 
-use crate::error::{VeloqError, with_reader};
+use crate::error::{VeloqError, with_reader_try};
 use crate::persistence::linked_devices::{self, LinkedDevice, LinkedDevicesScreen, RemoteWrite};
 use crate::remote::DisconnectReason;
-use std::sync::Arc;
 
-fn db(error: rusqlite::Error) -> VeloqError {
-    VeloqError::database(error.to_string())
-}
+/// How long a relay has to take the probe's socket.
+const RELAY_PROBE_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// One entry of an announcement's TXT record.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
@@ -72,22 +70,17 @@ pub struct RemoteManager {
 
 #[uniffi::export]
 impl RemoteManager {
-    #[uniffi::constructor]
-    fn new() -> Arc<Self> {
-        Arc::new(Self { _private: () })
-    }
-
     /// Every linked browser, most recently linked first.
     fn list_linked_devices(&self) -> Result<Vec<LinkedDevice>, VeloqError> {
         let connections = crate::remote::service::connections();
         let now = crate::remote::service::now();
-        with_reader(|conn| linked_devices::list(conn, &connections, now).map_err(db))?
+        with_reader_try(|conn| linked_devices::list(conn, &connections, now))
     }
 
     /// The most recent changes one linked browser made, newest first, read on
     /// the read connections so a list never waits behind a write.
     fn recent_writes(&self, device_id: String, limit: u32) -> Result<Vec<RemoteWrite>, VeloqError> {
-        with_reader(|conn| linked_devices::recent_writes(conn, &device_id, limit).map_err(db))?
+        with_reader_try(|conn| linked_devices::recent_writes(conn, &device_id, limit))
     }
 
     /// The linked-devices screen in one read: each browser with its recent
@@ -98,11 +91,11 @@ impl RemoteManager {
         writes_limit: u32,
         connections_limit: u32,
     ) -> Result<LinkedDevicesScreen, VeloqError> {
-        let up = crate::remote::service::connections();
+        let up = crate::remote::service::live_connections();
         let now = crate::remote::service::now();
-        with_reader(|conn| {
-            linked_devices::screen(conn, &up, now, writes_limit, connections_limit).map_err(db)
-        })?
+        with_reader_try(|conn| {
+            linked_devices::screen(conn, &up, now, writes_limit, connections_limit)
+        })
     }
 
     /// Unlink a browser so it can never reconnect, and end its connection
@@ -117,6 +110,12 @@ impl RemoteManager {
     /// connect again. Returns whether the device exists.
     fn disconnect_linked_device(&self, id: String) -> Result<bool, VeloqError> {
         crate::remote::service::disconnect_device(&id)
+    }
+
+    /// End one connection a linked device holds, keeping its link and its
+    /// other connections. Returns whether a connection had that id.
+    fn disconnect_linked_connection(&self, id: u32) -> bool {
+        crate::remote::service::disconnect_connection(id)
     }
 
     /// Give a linked browser a new name. Returns whether it was renamed: a
@@ -210,9 +209,23 @@ impl RemoteManager {
         crate::persistence::settings_conn::with_settings_conn(|conn| {
             crate::persistence::link_endpoints::set_phone(conn, &endpoints)
         })
-        .ok_or_else(crate::error::engine_refused)?
-        .map_err(db)?;
+        .ok_or_else(crate::error::engine_refused)??;
         Ok(endpoints.into())
+    }
+
+    /// Whether the relay the phone's setting names, Veloq's own while unset,
+    /// takes a WebSocket within a few seconds.
+    async fn probe_relay(&self) -> Result<bool, VeloqError> {
+        let endpoints = crate::persistence::settings_conn::with_settings_conn(|conn| {
+            crate::persistence::link_endpoints::phone(conn)
+        })
+        .ok_or_else(crate::error::engine_refused)??;
+        crate::runtime::ASYNC_RUNTIME
+            .spawn(async move {
+                crate::remote::relay_probe::answers(endpoints.relay_base(), RELAY_PROBE_LIMIT).await
+            })
+            .await
+            .map_err(|e| VeloqError::database(format!("the relay probe died: {e}")))
     }
 
     /// The relay room of the live link a wake id belongs to, none when no live

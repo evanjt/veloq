@@ -344,7 +344,7 @@ impl Listener {
         let address = socket.local_addr()?;
         let table: Table = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));
-        let reason = Arc::new(Mutex::new(None));
+        let reason = Arc::new(Mutex::new(Some(DisconnectReason::Disconnected)));
         let shared = Shared {
             socket: Arc::new(socket),
             address,
@@ -377,6 +377,19 @@ impl Listener {
     /// client `reason` first. The port is free when this returns.
     pub fn close(self, reason: DisconnectReason) {
         *self.reason.lock_recover() = Some(reason);
+    }
+
+    /// [`Listener::close`] saying nothing to the clients, which find their
+    /// connections lost and may dial again.
+    pub fn close_silently(self) {
+        *self.reason.lock_recover() = None;
+    }
+
+    /// Take out the connection `id`, for the caller to stop.
+    pub(super) fn take_connection(&self, id: u32) -> Option<Peer> {
+        let mut table = self.table.lock_recover();
+        let at = table.iter().position(|held| held.peer.id() == id)?;
+        Some(table.remove(at).peer)
     }
 
     /// Take out the connections of the client at `fingerprint`, or every one,
@@ -429,12 +442,13 @@ fn listen(shared: &Shared, stop: &AtomicBool, reason: &Mutex<Option<DisconnectRe
             Err(_) => break,
         }
     }
-    let reason = reason
-        .lock_recover()
-        .unwrap_or(DisconnectReason::Disconnected);
+    let reason = *reason.lock_recover();
     let ending: Vec<Held> = std::mem::take(&mut *shared.table.lock_recover());
     for held in ending {
-        held.peer.stop(reason);
+        match reason {
+            Some(reason) => held.peer.stop(reason),
+            None => held.peer.stop_silently(),
+        }
     }
 }
 

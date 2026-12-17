@@ -26,7 +26,12 @@ import type {
 } from '../../types';
 import type { ActivityType } from '@/types';
 import { toActivityType } from '@/types';
-import { activities, recordings } from 'veloqrs';
+import {
+  activities,
+  recordings,
+  type FfiStrengthNameChoice,
+  type StrengthImportResult,
+} from 'veloqrs';
 
 const log = debug.create('RecordingLibrary');
 
@@ -185,6 +190,31 @@ export function finishStrengthRecording(
   if (answer.kind === 'noSets') return null;
   log.log(`Finished strength session as recording ${answer.entry.id} (${params.name})`);
   return toLibraryEntry(answer.entry);
+}
+
+/**
+ * Import a strength file as finished training. The engine stores the FIT, the row and the
+ * activity in one transaction, or nothing. Throws when the engine refuses or is not open.
+ */
+export function importStrengthSession(params: {
+  data: ArrayBuffer;
+  fileName: string;
+  start: number | undefined;
+  lengthSecs: number | undefined;
+  choices: FfiStrengthNameChoice[];
+  keepOnDevice: boolean;
+}):
+  | Exclude<StrengthImportResult, { kind: 'imported' }>
+  | { kind: 'imported'; entry: RecordingLibraryEntry } {
+  const answer = store(true).importStrengthRecording({
+    ...params,
+    athleteId: connectedIntervalsAccount() ?? undefined,
+    nowSeconds: Date.now() / 1000,
+    filesRoot: DOCUMENTS_ROOT,
+  });
+  if (answer.kind !== 'imported') return answer;
+  log.log(`Imported strength session as recording ${answer.entry.id}`);
+  return { kind: 'imported', entry: toLibraryEntry(answer.entry) };
 }
 
 // Keep the FIT and the index until confirmation reads the activity back. The

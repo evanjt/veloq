@@ -418,11 +418,11 @@ pub(crate) fn recorded_run_outcome(run_id: u64) -> Option<u8> {
     RUN_OUTCOMES.lock_recover().terminal.get(&run_id).copied()
 }
 
-pub(crate) fn outcome_name(outcome: u8) -> &'static str {
+pub(crate) fn outcome_status(outcome: u8) -> crate::FfiDetectionStatus {
     match outcome {
-        OUTCOME_COMPLETE => "complete",
-        OUTCOME_ERROR => "error",
-        _ => "idle",
+        OUTCOME_COMPLETE => crate::FfiDetectionStatus::Complete,
+        OUTCOME_ERROR => crate::FfiDetectionStatus::Error,
+        _ => crate::FfiDetectionStatus::Idle,
     }
 }
 

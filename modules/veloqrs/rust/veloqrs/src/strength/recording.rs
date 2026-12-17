@@ -378,39 +378,6 @@ impl PersistentEngine {
     }
 }
 
-/// The start a document gives itself: the session's, else its earliest set's.
-fn document_start(parsed: &ParsedSession) -> Option<i64> {
-    parsed.start.or_else(|| {
-        parsed
-            .exercises
-            .iter()
-            .flat_map(|e| &e.sets)
-            .filter_map(|set| set.start)
-            .min()
-    })
-}
-
-/// Whether any set carries its own time, so the session needs no length.
-fn has_set_times(parsed: &ParsedSession) -> bool {
-    parsed
-        .exercises
-        .iter()
-        .flat_map(|e| &e.sets)
-        .any(|set| set.start.is_some())
-}
-
-/// What a finished import of this document has to be given: a start, a length.
-/// Both false for a document that does not read.
-pub(crate) fn document_needs(data: &[u8], file_name: &str) -> (bool, bool) {
-    read_strength_document(data, file_name).map_or((false, false), |parsed| {
-        let length = parsed.length_secs.filter(|secs| *secs > 0);
-        (
-            document_start(&parsed).is_none(),
-            !has_set_times(&parsed) && length.is_none(),
-        )
-    })
-}
-
 /// The id a document's session and recording are stored under, from its bytes.
 fn document_id(data: &[u8]) -> String {
     let digest = veloq_link::digest::sha256(&[data]);
@@ -430,19 +397,20 @@ fn session_of(
     if parsed_sets().all(|set| set.warm_up) {
         return Err(StrengthImport::NoSets);
     }
-    let start = document_start(&parsed)
+    let start = parsed
+        .began_at()
         .or(input.start)
         .ok_or(StrengthImport::MissingStart)?;
-    let timed = has_set_times(&parsed);
-    let length = if timed {
-        None
-    } else {
+    let length = if parsed_sets().all(|set| set.start.is_none()) {
         let length = parsed
             .length_secs
+            .filter(|secs| *secs > 0)
             .or(input.length_secs)
             .filter(|secs| *secs > 0)
             .ok_or(StrengthImport::MissingLength)?;
         Some(i64::from(length))
+    } else {
+        None
     };
     if start > input.now {
         return Err(StrengthImport::FutureStart);

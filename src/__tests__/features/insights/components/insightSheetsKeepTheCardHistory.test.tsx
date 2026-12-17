@@ -32,7 +32,7 @@ jest.mock('@/shared/native/useSectionDetail', () => ({
   useSectionDetail: () => ({ section: null }),
 }));
 jest.mock('@/features/routes', () => ({
-  useSectionPerformances: () => ({ records: [], bests: null, isLoading: false }),
+  useSectionSheetReads: () => ({ records: [], bests: null, isLoading: false }),
 }));
 
 const DAY = 86_400;

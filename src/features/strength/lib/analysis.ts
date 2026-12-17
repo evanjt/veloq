@@ -20,7 +20,7 @@ import {
 /**
  * Every pair the screen lists and what it is called. The pairs themselves, the
  * volumes on each side and the verdict come from the engine
- * (`objects/strength.rs`, `balance_pairs`), which is where the arithmetic they
+ * (`strength/aggregate.rs`, `balance_pairs`), which is where the arithmetic they
  * are a function of already lived.
  */
 export function listBalancePairNames(t: NameTranslator): { id: string; label: string }[] {

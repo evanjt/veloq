@@ -8,13 +8,14 @@ pub struct MapManager {
     pub(crate) _private: (),
 }
 
-#[uniffi::export]
 impl MapManager {
-    #[uniffi::constructor]
     pub fn new() -> Arc<Self> {
         Arc::new(Self { _private: () })
     }
+}
 
+#[uniffi::export]
+impl MapManager {
     // The FFI signature, which takes each layer switch as its own argument.
     #[allow(clippy::too_many_arguments)]
     /// Everything the map tab paints with: the engine total, the sport types

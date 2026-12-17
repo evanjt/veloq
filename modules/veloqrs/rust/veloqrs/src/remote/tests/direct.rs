@@ -85,12 +85,12 @@ impl Gate for Phone {
         serde_json::json!({ "id": parsed["id"], "result": "read" }).to_string()
     }
 
-    fn connected(&self, _: &str, _: Option<SocketAddr>, _: SocketAddr, route: Route) {
+    fn connected(&self, _: u32, _: &str, _: Option<SocketAddr>, _: SocketAddr, route: Route) {
         self.connected.fetch_add(1, Ordering::SeqCst);
         self.routes.lock().unwrap().push(route);
     }
 
-    fn disconnected(&self, _: &str, reason: Option<DisconnectReason>) {
+    fn disconnected(&self, _: u32, _: &str, reason: Option<DisconnectReason>) {
         self.ended.lock().unwrap().push(reason);
     }
 
@@ -783,10 +783,12 @@ mod engine {
         assert_eq!(moved.ip(), "127.0.0.2".parse::<IpAddr>().unwrap());
         assert_eq!(direct_address(), Some(moved));
         UdpSocket::bind(first).expect("the old port is free");
-        assert_eq!(
+        // A move is not the athlete ending the connection, so the client is
+        // told nothing that would stop it dialling again.
+        assert!(!matches!(
             feed_error(&mut connection),
-            Some(Error::Lost(Some(Farewell::Disconnected)))
-        );
+            None | Some(Error::Lost(Some(_)))
+        ));
         direct_listen_on(false, loopback);
     }
 
@@ -817,10 +819,12 @@ mod engine {
 
         assert_eq!(direct_listen_on(true, || Ok(vec![network])), Some(first));
         assert!(feed(&mut by_network), "the network's connection stays up");
-        assert_eq!(
+        // Losing an address is not the athlete ending the connection, so the
+        // client is told nothing that would stop it dialling again.
+        assert!(!matches!(
             feed_error(&mut by_vpn),
-            Some(Error::Lost(Some(Farewell::Disconnected)))
-        );
+            None | Some(Error::Lost(Some(_)))
+        ));
         UdpSocket::bind(over_vpn).expect("the port on the lost address is free");
 
         assert_eq!(
@@ -920,6 +924,90 @@ mod engine {
         drop(second);
         settles_at(0);
         assert!(crate::remote::service::connected_clients().is_empty());
+        direct_listen_on(false, loopback);
+    }
+
+    /// Scenario: one linked device holds two connections, and the phone ends
+    /// one of them by its id.
+    /// Expected behaviour: the screen read answers both, the other stays up,
+    /// the ended one is told the phone disconnected it, and an id no
+    /// connection holds ends nothing.
+    #[test]
+    fn one_of_a_devices_two_connections_is_ended_by_its_id() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let client = Identity::generate().unwrap();
+        let (phone, _) = library(&dir, &[&client]);
+        let address = direct_listen_on(true, loopback).expect("opens");
+        let mut first = dial(&client, &phone, address, &SECRET, WAIT).unwrap();
+        assert!(feed(&mut first));
+        let (mut second, offer) =
+            Connection::offer(&client, &["127.0.0.1".parse().unwrap()], None).unwrap();
+        let answer = crate::remote::service::accept_offer_with(
+            &offer,
+            Arc::new(crate::remote::service::EngineGate),
+            || {
+                Ok((
+                    certificate().unwrap(),
+                    vec!["127.0.0.1".parse().unwrap()],
+                    None,
+                ))
+            },
+        )
+        .expect("the offer is answered");
+        second.accept_answer(&answer, Some(&phone)).unwrap();
+        second.open(WAIT).unwrap();
+        assert!(feed(&mut second));
+
+        let live = || {
+            crate::error::with_engine(|engine| {
+                crate::persistence::linked_devices::screen(
+                    &engine.db,
+                    &crate::remote::service::live_connections(),
+                    now(),
+                    0,
+                    0,
+                )
+                .unwrap()
+            })
+            .unwrap()
+            .browsers
+            .remove(0)
+            .live
+        };
+        let both = live();
+        assert_eq!(both.len(), 2);
+        assert_ne!(both[0].id, both[1].id);
+        let routes: Vec<_> = both.iter().map(|c| c.route.as_str()).collect();
+        assert_eq!(routes, ["direct", "relay"]);
+        assert!(both.iter().all(|c| c.since > 0.0));
+        assert_eq!(both[0].remote_address.as_deref(), Some("127.0.0.1"));
+
+        let unknown = both[0].id.max(both[1].id) + 1000;
+        assert!(!crate::remote::service::disconnect_connection(unknown));
+        assert_eq!(live().len(), 2);
+
+        assert!(crate::remote::service::disconnect_connection(both[0].id));
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while live().len() != 1 {
+            assert!(Instant::now() < deadline, "still counted after ending");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(live()[0].id, both[1].id);
+        assert!(feed(&mut second));
+        assert!(matches!(
+            first.ask("feed.page", &json!({ "limit": 1 }), WAIT),
+            Err(veloq_link::client::Error::Lost(Some(
+                veloq_link::request::Farewell::Disconnected
+            )))
+        ));
+
+        assert!(crate::remote::service::disconnect_connection(both[1].id));
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !live().is_empty() {
+            assert!(Instant::now() < deadline, "still counted after ending");
+            std::thread::sleep(Duration::from_millis(20));
+        }
         direct_listen_on(false, loopback);
     }
 

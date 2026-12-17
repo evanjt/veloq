@@ -4,7 +4,8 @@
  * Expected behaviour: a cross-feature import goes through the barrel,
  * `@/features/maps`, never a deep path. Any deep import
  * fails, and no baseline file can excuse one. A barrel import, a light entry, a
- * feature reaching into itself and a test file are not counted.
+ * feature reaching into itself and a test file are not counted, nor is a route
+ * under src/app naming a screen module.
  *
  * A `require()` inside a function is a deliberate deferral, so it may stay on its
  * deep path when a permitted-list entry names its file and specifier and gives
@@ -197,6 +198,17 @@ describe('cross-feature import ban', () => {
     const { status, output } = runLint(root);
     expect(status).toBe(1);
     expect(output).toContain('~app -> b  1');
+  });
+
+  it('passes a route naming a screen module, and counts the same path from a feature', () => {
+    const screen = { 'src/features/b/screens/Y.tsx': 'export const Y = 1;\n' };
+    const importer = "import { Y } from '@/features/b/screens/Y';\n";
+
+    expect(runLint(withTree({ ...screen, 'src/app/x.tsx': importer })).status).toBe(0);
+
+    const { status, output } = runLint(withTree({ ...screen, 'src/features/a/x.tsx': importer }));
+    expect(status).toBe(1);
+    expect(output).toContain('a -> b  1');
   });
 
   it('counts a re-export and a dynamic import, which reach as far as an import', () => {

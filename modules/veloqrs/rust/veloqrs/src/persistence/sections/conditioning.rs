@@ -568,7 +568,7 @@ mod tests {
         let manager = crate::objects::DetectionManager::new();
         assert!(manager.start().expect("first run").started());
         drain_detection();
-        assert_eq!(manager.last_outcome(), "complete");
+        assert_eq!(manager.last_outcome(), crate::FfiDetectionStatus::Complete);
 
         with_persistent_engine(|engine| {
             for i in 0..30 {
@@ -591,7 +591,7 @@ mod tests {
         assert!(condition_pending_for_with(None, || {
             assert_eq!(
                 manager.last_outcome(),
-                "idle",
+                crate::FfiDetectionStatus::Idle,
                 "the earlier verdict cannot describe the new run"
             );
         }));

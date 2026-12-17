@@ -44,8 +44,9 @@ const WRITE = process.argv.includes('--write');
 // takes the write one, so it still counts here. A clear's wipe goes through
 // `wipe_with_persistent_engine_for`, the same take with the install moved
 // before the lock is released, and counts the same. `try_with_persistent_engine_for`
-// never waits but is the same take.
-const TAKE = /\b(?:try_|wipe_)?with_(?:persistent_)?engine(?:_at|_blocking|_for)?\s*\(/g;
+// never waits but is the same take, and so is `with_engine_try`, which answers a
+// closure's own error.
+const TAKE = /\b(?:try_|wipe_)?with_(?:persistent_)?engine(?:_at|_blocking|_for|_try)?\s*\(/g;
 // A `#[cfg(test)]` item is cut out first: a fixture that seeds an engine takes
 // the write lock because that is what a write is, and counting it would fail
 // the ratchet for writing a test. Only that item goes, so production takes

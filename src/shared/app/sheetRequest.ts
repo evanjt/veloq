@@ -38,6 +38,12 @@ import type { FfiExercisePickerRow } from 'veloqrs';
 import type { ExplainerInput, ExportSheetInput, LayoutSheetInput } from './sheetInputs';
 import { goBack } from './navigation';
 
+/** The picked strength file the import sheet reads. */
+export interface StrengthImportSheetInput {
+  fileName: string;
+  data: ArrayBuffer;
+}
+
 export type SheetResult<R> = { kind: 'selected'; value: R } | { kind: 'cancelled' };
 
 /**
@@ -70,6 +76,7 @@ export interface SheetContracts {
   'sheets/route-overlay': { input: RouteOverlaySheetInput; result: string | null };
   'sheets/section-chooser': { input: SectionChooserInput; result: string };
   'sheets/strength-set': { input: StrengthSetSheetInput; result: true };
+  'sheets/strength-import': { input: StrengthImportSheetInput; result: true };
   'sheets/smoothing': { input: SmoothingSheetInput; result: SmoothingWindow };
   'sheets/stat-detail': { input: StatDetail; result: never };
   'sheets/threshold-editor': { input: ThresholdEditorInput; result: void };

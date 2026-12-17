@@ -66,7 +66,6 @@ const mockEngine = {
   notifyAll: jest.fn(),
   getSetting: jest.fn().mockReturnValue(null),
   setSetting: jest.fn(),
-  getBackupMetadata: jest.fn().mockReturnValue({ newest_date: 1_760_000_000 }),
   runRecordBackup: jest.fn().mockResolvedValue(undefined),
   runLibraryExport: jest.fn().mockResolvedValue({}),
   checkRecordZip: jest.fn().mockResolvedValue({}),

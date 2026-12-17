@@ -15,9 +15,11 @@ import { pullHealthConnect } from '@/features/health/lib/healthConnectPull';
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 
 const mockRead = jest.fn(
-  async (_options?: { askForRoutes: boolean }): Promise<boolean | undefined> => undefined
+  async (_options?: { askForRoutes: boolean }): Promise<boolean | null | undefined> => undefined
 );
+const mockInstalled = jest.fn(async () => true);
 jest.mock('@/features/health/lib/healthConnectRead', () => ({
+  healthConnectInstalled: () => mockInstalled(),
   readHealthConnect: (options?: { askForRoutes: boolean }) => mockRead(options),
 }));
 
@@ -46,6 +48,8 @@ describe('pullHealthConnect', () => {
     mockRead.mockResolvedValue(undefined);
     jest.mocked(settings.stampSource).mockClear();
     mockAvailability.offered = true;
+    mockInstalled.mockReset();
+    mockInstalled.mockResolvedValue(true);
     setPlatform('android');
   });
 
@@ -83,6 +87,16 @@ describe('pullHealthConnect', () => {
       FfiSourceKind.HealthConnect,
       FfiSyncErrorReason.PermissionWithdrawn
     );
+  });
+
+  vaultIt('stamps nothing on a phone without Health Connect', async () => {
+    mockInstalled.mockResolvedValue(false);
+    holdSources({ ...row(FfiSourceKind.HealthConnect, true), needsAccess: true });
+    await pullHealthConnect();
+    mockRead.mockResolvedValue(null);
+    holdSources(row(FfiSourceKind.HealthConnect, true));
+    await pullHealthConnect();
+    expect(settings.stampSource).not.toHaveBeenCalled();
   });
 
   it('does not read with no row, or when the engine cannot answer', async () => {

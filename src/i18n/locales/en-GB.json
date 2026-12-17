@@ -3388,13 +3388,14 @@
       "noneTickedTitle": "No sets done yet",
       "noneTickedMessage": "Log it as a manual entry or discard the workout.",
       "logManually": "Log as a manual entry",
-      "forgottenTitle": "Finish the workout from {{time}}?"
+      "forgottenTitle": "Finish the workout from {{time}}?",
+      "import": "Import"
     },
     "nowBar": {
-      "setOf": "{{exercise}} · Set {{n}} of {{total}}",
+      "setOf": "{{exercise}} · set {{n}} of {{total}}",
       "grouped": "{{group}} · {{set}}",
       "weightByReps": "{{weight}} × {{reps}}",
-      "restNext": "Rest · Next: {{exercise}} set {{n}}",
+      "restNext": "Rest · next: {{exercise}} set {{n}}",
       "restOver": "Rest over",
       "allDone": "All sets done",
       "totals": "{{sets}} · {{volume}}",
@@ -3935,7 +3936,10 @@
     "directAddressHint": "Type this into the device's link settings once.",
     "directAddressCopy": "Copy address",
     "relayLabel": "Relay address",
-    "relayHint": "A WebSocket address ending in /. Leave blank to use Veloq's.",
+    "relayHint": "A relay introduces your two devices to each other and carries no library data. Most people leave this blank. To run your own, use the command veloq relay and enter the address it prints, ending in /. A blank field returns to Veloq's relay.",
+    "relayChecking": "Checking the relay…",
+    "relayAnswered": "The relay answered.",
+    "relayNoAnswer": "The relay did not answer.",
     "stunLabel": "STUN server",
     "stunHint": "As host:port. Leave blank to use Veloq's.",
     "endpointsSave": "Save addresses",
@@ -3977,6 +3981,8 @@
     "headerWaiting": "Waiting for a linked device to connect",
     "headerUnreachable": "A linked device cannot be reached",
     "disconnectAll": "Disconnect all",
+    "upFor": "Up {{duration}}",
+    "disconnectDevice": "Disconnect all from {{name}}",
     "sheetTitle": "Linked devices",
     "noChanges": "No changes yet",
     "wrote": "{{browser}}: {{summary}}",
@@ -4116,16 +4122,10 @@
       "skipToContent": "Skip to content"
     },
     "connector": {
-      "button": "Python",
+      "button": "Script",
       "title": "Read your phone from a script",
       "tabs": "Ways to set up a script",
       "intro": "A script asks your phone to allow it. Nothing here holds a key.",
-      "script": "Script",
-      "scriptNote": "Save as veloq.py and run it with uv, which installs what it needs.",
-      "notebook": "Notebook",
-      "notebookNote": "Opens Jupyter with the package ready.",
-      "pip": "pip",
-      "pipNote": "Installs the package into the Python you already use.",
       "copy": "Copy",
       "guide": "Getting started"
     },
@@ -4160,7 +4160,7 @@
       "body": "Open Veloq on your phone and keep it unlocked. This page connects on its own, on the same Wi-Fi and on most other networks.",
       "long": "Still waiting. Veloq has to be open on the phone, not just in the background.",
       "background": "Veloq went to the background on your phone. Open it and this page carries on.",
-      "disconnected": "Disconnected on the phone. Open Veloq to connect again.",
+      "disconnected": "Disconnected on the phone. Choose Try again to connect.",
       "switchedOff": "Linked devices is switched off on the phone. Turn it on under Settings, Linked devices.",
       "unreachable": "Could not reach your phone from here. Put both on the same Wi-Fi.",
       "directOnly": "The phone did not answer at its address. Check that Veloq is open with direct connection on, that the address is still the one the phone shows, and that this computer is on the same network."
@@ -5636,7 +5636,10 @@
         "noSets": "The file holds no sets.",
         "unmatched": "No exercise matches “{{name}}”. Import this file on the phone to choose one.",
         "multiWeek": "A program of several weeks cannot be imported as one workout.",
-        "planNotDone": "A plan holds nothing that was done, so it is not a finished session."
+        "planSaved": "This file is a plan, so it becomes a saved workout.",
+        "planNotDone": "A plan holds nothing that was done, so it is not a finished session.",
+        "activityFile": "This file is a recorded activity, not a workout. Import it as an activity.",
+        "unmatchedNames": "No exercise matches: {{names}}. Import this file on the phone to choose them."
       }
     },
     "export": {
@@ -7860,6 +7863,7 @@
     "removeOnlyHere_other": "{{count}} activities are in no other source, and stay on this phone",
     "removeProfile": "Only the profile details and thresholds it supplied are deleted",
     "needsAccess": "Needs access on this phone",
+    "notOnThisPhone": "Cannot be read on this phone",
     "allowAccess": "Allow access",
     "healthBackupTitle": "Back up {{name}} data?",
     "healthBackupMessage": "Sealed copies of your {{name}} data go to the backup storage you chose. Nothing there can be read without your backup key.",
@@ -7878,5 +7882,49 @@
       "moveDownNamed": "Move {{name}} down",
       "only": "Take wellness from this connector only"
     }
+  },
+  "strengthImport": {
+    "title": "Import session",
+    "confirm": "Import",
+    "workout": "Saved workout",
+    "workoutHint": "A workout to start from. Nothing is uploaded.",
+    "finished": "Finished session",
+    "finishedHint": "Training you have already done.",
+    "planSaved": "This is a plan, so it will be added to your saved workouts.",
+    "willUpload": "This session will be uploaded to intervals.icu.",
+    "willKeep": "This session will be kept on this device.",
+    "startDate": "Start date (YYYY-MM-DD)",
+    "startTime": "Start time (HH:MM)",
+    "length": "Length (minutes)",
+    "starts": "Started {{date}}",
+    "workoutSaved": "Workout saved.",
+    "alreadyHeld": "This session is already in your library.",
+    "openActivity": "Open activity",
+    "failed": "The file could not be imported.",
+    "refused": {
+      "unreadable": "This file could not be read.",
+      "unknownFormat": "This is not a strength file Veloq reads.",
+      "newerVersion": "This file was written by a newer version of Veloq.",
+      "missingColumn": "The column {{column}} is missing.",
+      "missingColumnRow": "Row {{row}}: the column {{column}} is missing.",
+      "outOfRange": "A value in {{column}} is out of range.",
+      "outOfRangeRow": "Row {{row}}: a value in {{column}} is out of range.",
+      "unknownExercise": "Row {{row}}: this exercise is not in the catalogue.",
+      "noSets": "The file holds no working sets.",
+      "unmatchedExercise": "No exercise matches “{{name}}”.",
+      "multiWeekProgram": "A program of several weeks cannot be imported.",
+      "planNotDone": "This is a planned workout, so it can only be saved as a workout.",
+      "activityFile": "This is a recorded activity, not a workout. Add it with Import activity files.",
+      "badRepeat": "Row {{row}}: a repeat step does not go back to an earlier step.",
+      "tooManySteps": "The file repeats past the step limit ({{limit}}).",
+      "notStrength": "This is not a strength workout.",
+      "missingLength": "The file has no length. Enter it below.",
+      "missingStart": "Enter when the session started.",
+      "futureStart": "The start is in the future."
+    },
+    "chooseExercises": "Choose an exercise for each name the file uses that Veloq does not have.",
+    "otherExercise": "Other exercise",
+    "leftOut_one": "{{count}} set had details Veloq does not keep.",
+    "leftOut_other": "{{count}} sets had details Veloq does not keep."
   }
 }

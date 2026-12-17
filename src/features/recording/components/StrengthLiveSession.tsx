@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Pressable,
   ScrollView,
   StyleSheet,
   View,
@@ -20,6 +19,7 @@ import { useRestAnnouncements } from '@/features/recording/hooks/useRestAnnounce
 import { useStrengthHeartRate } from '@/features/recording/hooks/useStrengthHeartRate';
 import { dropPoint, resolveDrop, type CardBox } from '@/features/recording/lib/strengthDrop';
 import { Button } from '@/shared/ui/Button';
+import { PressTarget } from '@/shared/ui/PressTarget';
 import { raiseNotices, showNotice } from '@/shared/ui/Notice';
 import { KeyboardClearance } from '@/shared/ui/KeyboardClearance';
 import { formKeyboardProps } from '@/shared/ui/ScreenScrollView';
@@ -343,7 +343,8 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
           scrollEnabled={!dragging}
         >
           {session.notes ? (
-            <Pressable
+            // press-area: the workout notes, which a tap unfolds
+            <PressTarget
               testID="strength-plan-notes"
               accessibilityRole="button"
               accessibilityState={{ expanded: notesOpen }}
@@ -355,7 +356,7 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
               >
                 {session.notes}
               </Text>
-            </Pressable>
+            </PressTarget>
           ) : null}
 
           {exercises.map((exercise, index) => {

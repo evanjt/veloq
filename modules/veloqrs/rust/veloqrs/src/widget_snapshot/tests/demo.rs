@@ -1,8 +1,8 @@
 use super::super::*;
 
 use crate::fit::FitExerciseSet;
-use crate::objects::strength::aggregate_strength_sets;
 use crate::persistence::wellness::WellnessRow;
+use crate::strength::aggregate::aggregate_strength_sets;
 
 // Midnight plus 53 minutes on the wall clock, the same instant the other
 // snapshot tests compose at.

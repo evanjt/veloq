@@ -6,9 +6,8 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useTheme } from '@/shared/app';
 import { SportIcon } from '@/shared/activity/SportIcon';
-import { useSectionPerformances } from '@/features/routes';
+import { useSectionSheetReads } from '@/features/routes';
 import { fromInsightsPath } from '@/shared/app/sectionOrigin';
-import { useSectionDetail } from '@/shared/native/useSectionDetail';
 import { Shimmer } from '@/shared/ui/Shimmer';
 import { navigateTo } from '@/shared/app/navigation';
 import { RecentEffortsList } from './RecentEffortsList';
@@ -84,20 +83,10 @@ const SectionAccordionItem = React.memo(function SectionAccordionItem({
 }) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
-  const {
-    section: fullSection,
-    error: sectionError,
-    retry: retrySection,
-  } = useSectionDetail(expanded ? section.sectionId : null);
   // The trend's sport, which is what the row was ranked under. Read
   // unfiltered, the accordion opened on every sport's efforts.
-  const {
-    records,
-    bests,
-    isLoading,
-    error: streamsError,
-    refetch: refetchStreams,
-  } = useSectionPerformances(expanded ? fullSection : null, section.sportType);
+  const { records, bests, isLoading, sectionError, retrySection, streamsError, refetchStreams } =
+    useSectionSheetReads(expanded ? section.sectionId : null, section.sportType);
 
   const handleToggle = useCallback(() => {
     onToggle(sectionRowKey(section));

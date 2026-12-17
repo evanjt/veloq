@@ -37,6 +37,10 @@ pub const PHONE_LOCKED: &str = "phone locked";
 /// the driver repeats none of them. The connection it returns has said hello.
 pub trait Connector {
     fn connect(&mut self) -> Result<Connection, Error>;
+
+    /// Told of the error that ended a transfer or a read for good, so an
+    /// implementor that keeps something of the link can act on its end.
+    fn ended(&mut self, _error: &Error) {}
 }
 
 /// A connector lent to a driver, so the caller keeps it, and the pairing it
@@ -44,6 +48,10 @@ pub trait Connector {
 impl<C: Connector + ?Sized> Connector for &mut C {
     fn connect(&mut self) -> Result<Connection, Error> {
         (**self).connect()
+    }
+
+    fn ended(&mut self, error: &Error) {
+        (**self).ended(error);
     }
 }
 
@@ -409,17 +417,26 @@ impl<C: Connector> Driver<C> {
                         return Ok(done);
                     }
                     Err(error) => {
-                        let away = Away::of(&error).ok_or(error)?;
+                        let away = self.away(error)?;
                         if away == Away::Locked {
                             self.connection = Some(connection);
                         }
                         away
                     }
                 },
-                Err(error) => Away::of(&error).ok_or(error)?,
+                Err(error) => self.away(error)?,
             };
             self.wait_out(&mut sink, away)?;
         }
+    }
+
+    /// How the phone is away, or the error back once the connector has heard
+    /// that it ends the step.
+    fn away(&mut self, error: Error) -> Result<Away, Error> {
+        Away::of(&error).ok_or_else(|| {
+            self.connector.ended(&error);
+            error
+        })
     }
 
     fn wait_out(&self, sink: &mut Sink<'_>, away: Away) -> Result<(), Error> {

@@ -28,6 +28,25 @@ const DYNAMIC_PREFIXES = [
 // Closed sets, built at runtime from a value the sweep cannot see but whose
 // members are enumerable from the source.
 const DYNAMIC_KEYS = [
+  // `strengthImport.${value}` and `strengthImport.refused.${reason}` in StrengthImportSheet.tsx,
+  // over the two choices and the engine's refusals.
+  'strengthImport.workout',
+  'strengthImport.workoutHint',
+  'strengthImport.finished',
+  'strengthImport.finishedHint',
+  'strengthImport.refused.unreadable',
+  'strengthImport.refused.unknownFormat',
+  'strengthImport.refused.newerVersion',
+  'strengthImport.refused.unknownExercise',
+  'strengthImport.refused.noSets',
+  'strengthImport.refused.multiWeekProgram',
+  'strengthImport.refused.planNotDone',
+  'strengthImport.refused.badRepeat',
+  'strengthImport.refused.notStrength',
+  'strengthImport.refused.activityFile',
+  'strengthImport.refused.missingLength',
+  'strengthImport.refused.missingStart',
+  'strengthImport.refused.futureStart',
   // `strength.picker.equipment.${slug}` in ExercisePicker.tsx, over the equipment kinds.
   'strength.picker.equipment.barbell',
   'strength.picker.equipment.dumbbell',

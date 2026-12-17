@@ -1,5 +1,5 @@
 {
-  "src/app/(tabs)/fitness/index.tsx": {
+  "src/features/fitness/screens/FitnessScreen.tsx": {
     "sites": 1,
     "reason": "the fitness chart's placeholder, as tall as the chart it stands in for"
   },

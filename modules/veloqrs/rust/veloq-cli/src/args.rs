@@ -137,6 +137,19 @@ pub enum Command {
         #[arg(value_name = "JSON")]
         params: Option<String>,
     },
+    /// Watch the library in the terminal: twelve tabs over one held link, reads only. What was
+    /// opened is kept on this computer, sealed, and shown while the phone is away.
+    Dash {
+        /// Leave the mouse to the terminal, so text can be selected.
+        #[arg(long)]
+        no_mouse: bool,
+        /// Keep no copy on this computer, and delete the one kept.
+        #[arg(long)]
+        no_copy: bool,
+    },
+    /// Serve the library to an agent: a Model Context Protocol server on stdio, reads only.
+    /// Pair first with `veloq pair`.
+    Agent,
     /// List every method, the right it needs and what it does.
     Methods,
     /// Serve the Connect page on this computer and open it in the browser.
@@ -265,6 +278,19 @@ mod tests {
                 "{right}"
             );
         }
+    }
+
+    #[test]
+    fn the_dashboard_takes_the_flags_that_reach_the_phone() {
+        let cli = Cli::try_parse_from(["veloq", "dash", "--direct-only"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Dash {
+                no_mouse: false,
+                no_copy: false
+            }
+        ));
+        assert!(cli.global.direct_only);
     }
 
     #[test]

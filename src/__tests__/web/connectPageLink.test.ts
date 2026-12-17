@@ -2000,11 +2000,21 @@ describe('connectPageLink', () => {
           expect(next.effects).toEqual([
             { do: 'hangUp' },
             { do: 'signOut' },
-            { do: 'retry', delay: retryDelay(0) },
+            ...(reason === 'disconnected' ? [] : [{ do: 'retry', delay: retryDelay(0) }]),
           ]);
         }
       }
     );
+
+    it('dials again after a disconnect on the phone only when the athlete asks', () => {
+      const away = step(connected(), { type: 'farewell', reason: 'disconnected' }).state;
+      for (const event of [{ type: 'drop' }, { type: 'relayClosed' }, { type: 'peer' }] as const) {
+        expect(step(away, event)).toEqual({ state: away, effects: [] });
+      }
+      const asked = step(away, { type: 'retry' });
+      expect(asked.state).toEqual({ name: 'waiting', phone: PHONE, attempt: 1 });
+      expect(asked.effects.length).toBeGreaterThan(0);
+    });
 
     it('reads a window that closed as a sync cut short: keeps its rows, retries and asks nothing of the athlete', async () => {
       const next = step(connected(), { type: 'farewell', reason: 'windowClosed' });

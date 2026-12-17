@@ -86,6 +86,25 @@ export const demoRoutes: DemoRoute[] = [
 ];
 
 /**
+ * The ground under the Rio runs: a slope of 3 % rising northwards, inside the
+ * gradient the grade-adjusted scale is trusted to. A height follows from the
+ * position alone, so a way back, a lap and another run over the same stretch
+ * all read one hill.
+ */
+const RIO_GRADIENT = 0.03;
+const RIO_SOUTH_LAT = -22.99;
+const METRES_PER_DEGREE_LAT = 111_320;
+
+/** Height in metres at each point of a track on `routeId`, or null for a route given none. */
+export function getRouteHeights(routeId: string, coords: [number, number][]): number[] | null {
+  if (!routeId.startsWith('route-rio-run-')) return null;
+  return coords.map(([lat]) => {
+    const north = (lat - RIO_SOUTH_LAT) * METRES_PER_DEGREE_LAT;
+    return Math.round((10 + north * RIO_GRADIENT) * 10) / 10;
+  });
+}
+
+/**
  * Get a route's coordinates (exact, no variation)
  */
 export function getRouteCoordinates(routeId: string): [number, number][] {

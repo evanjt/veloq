@@ -1,4 +1,5 @@
 use super::*;
+use crate::strength::aggregate::exercises_by_muscle;
 use crate::test_globals::{init_global_engine, read_while_writer_holds, serial_global_state};
 
 const DAY: i64 = 86_400;

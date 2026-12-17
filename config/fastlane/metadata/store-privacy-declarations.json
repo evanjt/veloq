@@ -4,7 +4,7 @@
     {
       "id": "athleteId",
       "what": "intervals.icu athlete id, the key the push record is filed under",
-      "source": "oauth-proxy/src/worker.ts handleDeviceRegister",
+      "source": "oauth-proxy/src/devices.ts handleDeviceRegister",
       "ephemeral": false,
       "linkedToAthlete": true,
       "deletion": [
@@ -20,7 +20,7 @@
     {
       "id": "pushToken",
       "what": "Expo push token, stored under the athlete id",
-      "source": "oauth-proxy/src/worker.ts handleDeviceRegister",
+      "source": "oauth-proxy/src/devices.ts handleDeviceRegister",
       "ephemeral": false,
       "linkedToAthlete": true,
       "deletion": [
@@ -51,7 +51,7 @@
     {
       "id": "ipRateCounter",
       "what": "IP address as a rate-limit counter for 60 seconds",
-      "source": "oauth-proxy/src/worker.ts checkRateLimit",
+      "source": "oauth-proxy/src/link/room.ts limited",
       "ephemeral": true,
       "linkedToAthlete": false,
       "deletion": [],
@@ -66,7 +66,7 @@
     {
       "id": "oauthState",
       "what": "OAuth state and code verifier for the sign-in in flight, 5 minutes",
-      "source": "oauth-proxy/src/worker.ts handleRegisterState",
+      "source": "oauth-proxy/src/oauth.ts handleRegisterState",
       "ephemeral": true,
       "linkedToAthlete": false,
       "deletion": [],
@@ -77,7 +77,7 @@
     {
       "id": "webhookEvent",
       "what": "athlete id, event type and activity id of a handled webhook, 5 minutes, so a re-delivered event is not pushed twice",
-      "source": "oauth-proxy/src/worker.ts handleIntervalsWebhook",
+      "source": "oauth-proxy/src/webhook.ts handleIntervalsWebhook",
       "ephemeral": true,
       "linkedToAthlete": true,
       "deletion": [],
@@ -88,7 +88,7 @@
     {
       "id": "pushReceipt",
       "what": "a push the webhook path sent, with the athlete id and push token as its metadata, until Expo's receipt for it is read, 3 hours at most",
-      "source": "oauth-proxy/src/worker.ts keepForReceipt",
+      "source": "oauth-proxy/src/webhook.ts keepForReceipt",
       "ephemeral": true,
       "linkedToAthlete": true,
       "deletion": [

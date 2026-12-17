@@ -5,7 +5,14 @@
  * and FIT file parsing.
  */
 
-import { FfiLiveEditKind, FfiStartOutcome, FfiStrengthStartKind } from '../generated/veloqrs';
+import {
+  FfiLiveEditKind,
+  FfiStartOutcome,
+  FfiStrengthDocumentImport_Tags,
+  FfiStrengthDocumentRead_Tags,
+  FfiStrengthStartKind,
+} from '../generated/veloqrs';
+import { strengthRefusal, type StrengthRefusal } from './strengthRefusal';
 import type { DelegateHost } from './host';
 import { startResult } from './start';
 import type {
@@ -20,6 +27,8 @@ import type {
   FfiMuscleGroup,
   FfiMuscleGroupDetail,
   FfiStrengthInsightSeries,
+  FfiStrengthDocumentPreview,
+  FfiStrengthNameChoice,
   FfiStrengthScreenData,
   FfiStrengthStartData,
   FfiStrengthSummary,
@@ -364,4 +373,44 @@ export function recordLiveHeartRate(host: DelegateHost, bpm: number, now: number
   return host.timed('recordLiveHeartRate', () =>
     host.engine.strength().recordLiveHeartRate(bpm, now)
   );
+}
+
+/** What a strength session or workout file holds, or why it cannot be read. */
+export type StrengthDocument =
+  | { kind: 'read'; preview: FfiStrengthDocumentPreview }
+  | { kind: 'refused'; refusal: StrengthRefusal };
+
+/** Read a strength file's contents. Nothing is stored. */
+export function readStrengthDocument(
+  host: DelegateHost,
+  data: ArrayBuffer,
+  fileName: string
+): StrengthDocument {
+  if (!host.ready) throw new Error('Engine not initialised');
+  const answer = host.timed('readStrengthDocument', () =>
+    host.engine.strength().readStrengthDocument(data, fileName)
+  );
+  return answer.tag === FfiStrengthDocumentRead_Tags.Read
+    ? { kind: 'read', preview: answer.inner.preview }
+    : { kind: 'refused', refusal: strengthRefusal(answer.inner.refusal) };
+}
+
+/**
+ * Store a strength file's sets as a new saved workout named after the file. No activity is
+ * created and nothing is uploaded. `nowSeconds` is Unix seconds.
+ */
+export function importStrengthWorkout(
+  host: DelegateHost,
+  data: ArrayBuffer,
+  fileName: string,
+  nowSeconds: number,
+  choices: FfiStrengthNameChoice[]
+): { kind: 'saved'; workoutId: string } | { kind: 'refused'; refusal: StrengthRefusal } {
+  if (!host.ready) throw new Error('Engine not initialised');
+  const answer = host.timed('importStrengthWorkout', () =>
+    host.engine.strength().importStrengthWorkout(data, fileName, undefined, choices, nowSeconds)
+  );
+  return answer.tag === FfiStrengthDocumentImport_Tags.Saved
+    ? { kind: 'saved', workoutId: answer.inner.workoutId }
+    : { kind: 'refused', refusal: strengthRefusal(answer.inner.refusal) };
 }

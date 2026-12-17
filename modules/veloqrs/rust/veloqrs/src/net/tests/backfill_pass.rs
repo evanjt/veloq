@@ -6,14 +6,16 @@
 use super::*;
 use std::sync::Arc;
 
-fn state() -> &'static PassState {
+type Phase = crate::ffi::FfiStreamBackfillPhase;
+
+fn state() -> &'static PassState<Phase> {
     Box::leak(Box::new(PassState::new(
-        "idle",
+        Phase::Idle,
         Announcement::BackfillPhase,
     )))
 }
 
-const STOPPED: (&str, RunOutcome) = ("stopped", RunOutcome::Stopped);
+const STOPPED: (Phase, RunOutcome) = (Phase::Stopped, RunOutcome::Stopped);
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
@@ -31,31 +33,37 @@ fn a_waiting_phase_carries_its_resume_time_under_the_one_lock() {
     let state = state();
     let at = chrono::DateTime::from_timestamp_millis(1_700_000_000_000).unwrap();
     state.set_waiting(at);
-    assert_eq!(state.phase(), (PHASE_WAITING, Some(1_700_000_000_000)));
-    state.set_phase("fetching");
-    assert_eq!(state.phase(), ("fetching", None));
+    assert_eq!(state.phase(), (Phase::Waiting, Some(1_700_000_000_000)));
+    state.set_phase(Phase::Fetching);
+    assert_eq!(state.phase(), (Phase::Fetching, None));
 }
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_outcome_reads_the_phase_the_pass_settled_on() {
-    assert_eq!(run_outcome("stopped", 0, STOPPED), RunOutcome::Stopped);
-    assert_eq!(run_outcome(PHASE_WAITING, 0, STOPPED), RunOutcome::Deferred);
-    assert_eq!(run_outcome(PHASE_FAILED, 0, STOPPED), RunOutcome::Failed);
+    assert_eq!(run_outcome(Phase::Stopped, 0, STOPPED), RunOutcome::Stopped);
     assert_eq!(
-        run_outcome(PHASE_COMPLETE, 0, STOPPED),
+        run_outcome(Phase::Waiting, 0, STOPPED),
+        RunOutcome::Deferred
+    );
+    assert_eq!(run_outcome(Phase::Failed, 0, STOPPED), RunOutcome::Failed);
+    assert_eq!(
+        run_outcome(Phase::Complete, 0, STOPPED),
         RunOutcome::Complete
     );
-    assert_eq!(run_outcome(PHASE_COMPLETE, 2, STOPPED), RunOutcome::Partial);
-    assert_eq!(run_outcome("partial", 0, STOPPED), RunOutcome::Partial);
+    assert_eq!(
+        run_outcome(Phase::Complete, 2, STOPPED),
+        RunOutcome::Partial
+    );
+    assert_eq!(run_outcome(Phase::Partial, 0, STOPPED), RunOutcome::Partial);
 }
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_refused_pass_leaves_no_record_and_a_failed_one_counts_nothing() {
     let job = BackgroundJob::StreamBackfill;
-    assert!(summary(job, &Ended::Refused, PHASE_FAILED, STOPPED, 5).is_none());
-    let failed = summary(job, &Ended::Failed, PHASE_FAILED, STOPPED, 5).unwrap();
+    assert!(summary(job, &Ended::Refused, Phase::Failed, STOPPED, 5).is_none());
+    let failed = summary(job, &Ended::Failed, Phase::Failed, STOPPED, 5).unwrap();
     assert_eq!(failed.outcome, RunOutcome::Failed);
     assert_eq!((failed.handled, failed.failed), (0, 0));
     let ran = Ran {
@@ -65,7 +73,7 @@ fn a_refused_pass_leaves_no_record_and_a_failed_one_counts_nothing() {
         failed: 3,
         ..Ran::default()
     };
-    let done = summary(job, &Ended::Finished(ran), PHASE_COMPLETE, STOPPED, 5).unwrap();
+    let done = summary(job, &Ended::Finished(ran), Phase::Complete, STOPPED, 5).unwrap();
     assert_eq!(done.outcome, RunOutcome::Partial);
     assert_eq!(
         (done.handled, done.changed, done.retired, done.failed),

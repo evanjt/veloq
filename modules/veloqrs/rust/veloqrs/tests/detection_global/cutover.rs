@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tempfile::TempDir;
 use tracematch::GpsPoint;
+use veloqrs::ffi::FfiCutoverPhase;
 use veloqrs::observer::{EngineObserver, set_observer};
 use veloqrs::persistence::cutover::CutoverOutcome;
 use veloqrs::persistence::persistent_engine_ffi::{
@@ -839,7 +840,7 @@ fn diff_write_failure_keeps_cutover_in_flight_for_retry() {
     // must not settle on the phase that says the sections are unchanged.
     assert_eq!(
         veloqrs::persistence::cutover::cutover_phase(),
-        "failed_after_apply"
+        FfiCutoverPhase::FailedAfterApply
     );
     let token: String = db
         .query_row(
@@ -1234,7 +1235,7 @@ fn no_section_keeps_an_older_build_geometry_across_the_cutover() {
 #[derive(Debug)]
 struct Settle {
     running: bool,
-    phase: String,
+    phase: FfiCutoverPhase,
     lock_free: bool,
     diff_readable: bool,
 }
@@ -1263,6 +1264,7 @@ impl SettleRecorder {
 
 impl EngineObserver for SettleRecorder {
     fn remote_wrote(&self, _kind: String) {}
+    fn remote_connections_changed(&self) {}
     fn sync_progress(&self) {}
     fn sync_settled(&self) {}
     fn activities_stored(&self) {}
@@ -1321,7 +1323,7 @@ fn a_completed_cutover_announces_the_settle_once_the_write_is_committed() {
     recorder.with(|settle| {
         assert!(settle.lock_free, "the announce came under the engine lock");
         assert!(!settle.running, "the running flag was still up: {settle:?}");
-        assert_eq!(settle.phase, "complete");
+        assert_eq!(settle.phase, FfiCutoverPhase::Complete);
         assert!(settle.diff_readable, "the diff was not stored yet");
     });
 }
@@ -1371,7 +1373,8 @@ fn a_failed_cutover_announces_the_settle() {
         assert!(settle.lock_free, "the announce came under the engine lock");
         assert!(!settle.running, "the running flag was still up: {settle:?}");
         assert_ne!(
-            settle.phase, "complete",
+            settle.phase,
+            FfiCutoverPhase::Complete,
             "a failed run announced as complete"
         );
     });
@@ -1543,7 +1546,10 @@ fn a_run_that_dies_partway_settles_on_failed() {
     let result = veloqrs::persistence::cutover::run_cutover();
     assert!(result.is_err(), "the archive should have failed");
 
-    assert_eq!(veloqrs::persistence::cutover::cutover_phase(), "failed");
+    assert_eq!(
+        veloqrs::persistence::cutover::cutover_phase(),
+        FfiCutoverPhase::Failed
+    );
     assert!(!veloqrs::persistence::cutover::cutover_running());
     // The token was never promoted, so the next launch retries the whole run.
     assert!(veloqrs::ffi::is_cutover_pending());
@@ -1560,7 +1566,10 @@ fn a_completed_run_settles_on_complete() {
 
     veloqrs::persistence::cutover::run_cutover().expect("cutover");
 
-    assert_eq!(veloqrs::persistence::cutover::cutover_phase(), "complete");
+    assert_eq!(
+        veloqrs::persistence::cutover::cutover_phase(),
+        FfiCutoverPhase::Complete
+    );
     assert!(!veloqrs::persistence::cutover::cutover_running());
 }
 
@@ -1576,7 +1585,10 @@ fn a_run_with_nothing_owed_settles_on_idle() {
     let second = veloqrs::persistence::cutover::run_cutover().expect("second cutover");
     assert_eq!(second, CutoverOutcome::NotOwed);
 
-    assert_eq!(veloqrs::persistence::cutover::cutover_phase(), "idle");
+    assert_eq!(
+        veloqrs::persistence::cutover::cutover_phase(),
+        FfiCutoverPhase::Idle
+    );
 }
 
 /// The blob 0.3.8's settings screen wrote: four sliders away from the
@@ -1714,8 +1726,8 @@ fn a_038_blob_with_retired_fields_still_loads() {
 mod a_cancelled_cutover {
     use super::*;
     use veloqrs::persistence::cutover::{
-        PHASE_ARCHIVING, PHASE_DETECTING, PHASE_DRAINING, cancel_cutover, cutover_cancelled,
-        cutover_run, cutover_running, run_cutover, run_cutover_with,
+        cancel_cutover, cutover_cancelled, cutover_run, cutover_running, run_cutover,
+        run_cutover_with,
     };
 
     fn seeded() -> (TempDir, usize) {
@@ -1739,7 +1751,7 @@ mod a_cancelled_cutover {
         let _serial_state = crate::serial_state();
         let (_dir, before) = seeded();
 
-        let outcome = run_cutover_with(&stop_in(PHASE_DRAINING)).expect("cancelled, not failed");
+        let outcome = run_cutover_with(&stop_in("draining")).expect("cancelled, not failed");
 
         assert_eq!(outcome, CutoverOutcome::Cancelled);
         assert!(veloqrs::ffi::is_cutover_pending(), "still owed");
@@ -1759,7 +1771,7 @@ mod a_cancelled_cutover {
         let _serial_state = crate::serial_state();
         let (_dir, before) = seeded();
 
-        let outcome = run_cutover_with(&stop_in(PHASE_ARCHIVING)).expect("cancelled");
+        let outcome = run_cutover_with(&stop_in("archiving")).expect("cancelled");
 
         assert_eq!(outcome, CutoverOutcome::Cancelled);
         assert!(veloqrs::ffi::is_cutover_pending(), "still owed");
@@ -1777,7 +1789,7 @@ mod a_cancelled_cutover {
         let _serial_state = crate::serial_state();
         let (_dir, _before) = seeded();
 
-        let outcome = run_cutover_with(&stop_in(PHASE_DETECTING)).expect("cancelled");
+        let outcome = run_cutover_with(&stop_in("detecting")).expect("cancelled");
 
         assert_eq!(outcome, CutoverOutcome::Cancelled);
         assert!(
@@ -1794,7 +1806,7 @@ mod a_cancelled_cutover {
         let _serial_state = crate::serial_state();
         let (_dir, _before) = seeded();
 
-        for phase in [PHASE_DRAINING, PHASE_ARCHIVING, PHASE_DETECTING] {
+        for phase in ["draining", "archiving", "detecting"] {
             assert_eq!(
                 run_cutover_with(&stop_in(phase)).expect("cancelled"),
                 CutoverOutcome::Cancelled,

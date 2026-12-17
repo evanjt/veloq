@@ -898,7 +898,7 @@ fn the_probe_reports_the_version_a_fresh_database_gets() {
         .unwrap();
     assert_eq!(stamped, veloqrs::persistence::SUPPORTED_SCHEMA_VERSION);
 
-    let probed = veloqrs::ffi::validate_backup_database(db_str).unwrap();
+    let probed = veloqrs::persistence::validate_backup_database(db_str).unwrap();
     assert_eq!(
         probed.supported_schema_version, stamped,
         "the probe must report this build's version, not the file's"

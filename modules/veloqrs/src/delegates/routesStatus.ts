@@ -12,29 +12,30 @@
 import { getRoutesStatusData as ffiGetRoutesStatusData } from '../generated/veloqrs';
 import type { DelegateHost } from './host';
 import {
-  ELEVATION_PHASES,
+  ELEVATION_PHASE_NAMES,
   type ElevationBackfillPhase,
   type ElevationBackfillProgress,
 } from './elevation';
 import {
-  STREAM_PHASES,
+  STREAM_PHASE_NAMES,
   type StreamBackfillPhase,
   type StreamBackfillProgress,
 } from './streamBackfill';
-import { CUTOVER_PHASES, type CutoverPhase } from './cutover';
+import { CUTOVER_PHASE_NAMES, type CutoverPhase } from './cutover';
+import { DETECTION_STATUS_NAMES, type DetectionStatus } from './detection';
 import type { SectionDetectionProgress } from '../conversions';
 
 export interface RoutesStatus {
   /** The running detection, or null when no run holds the slot. */
   detection: SectionDetectionProgress | null;
   /** How the last finished detect ended: idle, complete or error. */
-  detectionOutcome: string;
-  stream: StreamBackfillProgress & { phase: StreamBackfillPhase };
+  detectionOutcome: DetectionStatus;
+  stream: Omit<StreamBackfillProgress, 'phase'> & { phase: StreamBackfillPhase };
   /** Activities with no stored series, on the elevation count's terms. */
   streamRemaining: number | null;
   /** Bytes those activities' series would download, null on the same terms. */
   streamRemainingBytes: number | null;
-  elevation: ElevationBackfillProgress & { phase: ElevationBackfillPhase };
+  elevation: Omit<ElevationBackfillProgress, 'phase'> & { phase: ElevationBackfillPhase };
   /**
    * Stored tracks still owed a fetch. Null while a pass is running, which
    * reports its own progress, and null when the engine cannot answer, which
@@ -49,11 +50,6 @@ export interface RoutesStatus {
   /** Tiles processed and tiles in the sweep, `[0, 0]` when none runs. */
 }
 
-/** An unrecognised phase reads as idle rather than as a finished run. */
-function narrow<T extends string>(phases: readonly T[], phase: string, fallback: T): T {
-  return phases.includes(phase as T) ? (phase as T) : fallback;
-}
-
 /**
  * Read every figure at once. Null is the engine not being open, and a failed
  * read throws, which each caller reads its own way: a count is not a zero and a
@@ -64,21 +60,21 @@ export function getRoutesStatusData(host: DelegateHost): RoutesStatus | null {
   const status = host.timed('getRoutesStatusData', () => ffiGetRoutesStatusData());
   return {
     detection: status.detection ?? null,
-    detectionOutcome: status.detectionOutcome,
+    detectionOutcome: DETECTION_STATUS_NAMES[status.detectionOutcome],
     stream: {
       ...status.stream,
-      phase: narrow(STREAM_PHASES, status.stream.phase, 'idle'),
+      phase: STREAM_PHASE_NAMES[status.stream.phase],
     },
     streamRemaining: status.streamRemaining ?? null,
     streamRemainingBytes: status.streamRemainingBytes ?? null,
     elevation: {
       ...status.elevation,
-      phase: narrow(ELEVATION_PHASES, status.elevation.phase, 'idle'),
+      phase: ELEVATION_PHASE_NAMES[status.elevation.phase],
     },
     elevationRemaining: status.elevationRemaining ?? null,
     elevationPaused: status.elevationPaused,
     cutover: {
-      phase: narrow(CUTOVER_PHASES, status.cutover.phase, 'idle'),
+      phase: CUTOVER_PHASE_NAMES[status.cutover.phase],
       running: status.cutover.running,
       run: status.cutover.run ?? null,
     },

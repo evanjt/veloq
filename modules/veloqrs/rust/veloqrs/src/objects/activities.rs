@@ -1,4 +1,4 @@
-use crate::error::{VeloqError, with_engine, with_reader};
+use crate::error::{VeloqError, with_engine, with_engine_try, with_reader, with_reader_try};
 use crate::persistence::sections::conditioning;
 use std::sync::Arc;
 
@@ -52,20 +52,32 @@ pub(crate) fn chart_streams_read(
     Ok((streams, stale))
 }
 
-#[uniffi::export]
 impl ActivityManager {
-    #[uniffi::constructor]
     pub fn new() -> Arc<Self> {
         Arc::new(Self { _private: () })
     }
+}
 
+#[uniffi::export]
+impl ActivityManager {
+    /// Store tracks from flat lat/lng pairs, `offsets` naming the pair each
+    /// activity starts at. `elevations` is empty, or holds one recorded height
+    /// in metres for each pair, NaN where there is none.
     pub fn add(
         &self,
         activity_ids: Vec<String>,
         all_coords: Vec<f64>,
         offsets: Vec<u32>,
         sport_types: Vec<String>,
+        elevations: Vec<f64>,
     ) -> Result<(), VeloqError> {
+        if !elevations.is_empty() && elevations.len() != all_coords.len() / 2 {
+            return Err(VeloqError::database(format!(
+                "elevations length {} does not match the {} points",
+                elevations.len(),
+                all_coords.len() / 2
+            )));
+        }
         if offsets.len() != activity_ids.len() {
             return Err(VeloqError::database(format!(
                 "offsets length {} does not match activity_ids length {}",
@@ -88,13 +100,29 @@ impl ActivityManager {
                     .get(i + 1)
                     .map(|&o| o as usize)
                     .unwrap_or(all_coords.len() / 2);
-                let coords = track_of(&all_coords, start, end);
+                let coords = track_of(&all_coords, &elevations, start, end);
                 let sport = sport_types.get(i).cloned().unwrap_or_default();
                 batch.push((id.clone(), coords, sport));
             }
-            let mutated = engine
-                .add_activities_batch(batch)
-                .map_err(|e| VeloqError::database(format!("{}", e)))?;
+            // Read before the batch is consumed, and recorded after it lands,
+            // since storing a track resets both columns.
+            let elevated: Vec<String> = batch
+                .iter()
+                .filter(|(_, coords, _)| coords.iter().any(|p| p.elevation.is_some()))
+                .map(|(id, ..)| id.clone())
+                .collect();
+            let mutated = engine.add_activities_batch(batch)?;
+            let states: Vec<(String, u8)> = elevated
+                .iter()
+                .map(|id| (id.clone(), crate::persistence::ELEVATION_STATE_FETCHED))
+                .collect();
+            let sources: Vec<(String, u8)> = elevated
+                .into_iter()
+                .map(|id| (id, crate::persistence::ELEVATION_SOURCE_DEVICE))
+                .collect();
+            engine
+                .record_elevation_state(&states)
+                .and_then(|()| engine.record_elevation_source(&sources))?;
             // Junction rows now, so a stored ride shows its sections and PRs
             // without waiting on a detect run, which may be suspended.
             let (_, scheduled) = engine.attach_new_activities(&activity_ids);
@@ -168,8 +196,7 @@ impl ActivityManager {
     }
 
     fn get_ids(&self) -> Result<Vec<String>, VeloqError> {
-        with_reader(crate::persistence::activities::pooled::activity_ids)
-            .and_then(|r| r.map_err(|e| VeloqError::database(format!("{}", e))))
+        with_reader_try(crate::persistence::activities::pooled::activity_ids)
     }
 
     /// The tracks a GPS pass still owes between two local days, inclusive,
@@ -216,13 +243,13 @@ impl ActivityManager {
     /// the whole id list. The push task asked `get_ids().includes(id)`, which
     /// lifted every id string across the bridge to decide one thing.
     fn has(&self, activity_id: String) -> Result<bool, VeloqError> {
-        with_reader(|conn| crate::persistence::activities::pooled::has_activity(conn, &activity_id))
-            .and_then(|r| r.map_err(|e| VeloqError::database(format!("{}", e))))
+        with_reader_try(|conn| {
+            crate::persistence::activities::pooled::has_activity(conn, &activity_id)
+        })
     }
 
     pub fn get_count(&self) -> Result<u32, VeloqError> {
-        with_reader(crate::persistence::activities::pooled::activity_count)
-            .and_then(|r| r.map_err(|e| VeloqError::database(format!("{}", e))))
+        with_reader_try(crate::persistence::activities::pooled::activity_count)
     }
 
     /// Store untyped activity bodies. Demo mode seeds the same table a live
@@ -231,14 +258,19 @@ impl ActivityManager {
         if rows.is_empty() {
             return Ok(());
         }
-        with_engine(|e| {
+        with_engine_try(|e| {
             let mapped: Vec<(String, i64, String)> = rows
                 .into_iter()
-                .map(|r| (r.activity_id, r.date as i64, r.raw))
+                .map(|r| {
+                    (
+                        r.activity_id,
+                        crate::ffi_types::int_from_wire(r.date),
+                        r.raw,
+                    )
+                })
                 .collect();
             e.upsert_activity_bodies_with_metrics(&mapped)
-                .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
+        })
     }
 
     /// One stored activity typed as the detail screen reads it, or None when
@@ -254,10 +286,9 @@ impl ActivityManager {
         &self,
         activity_id: String,
     ) -> Result<Option<crate::FfiActivityRecord>, VeloqError> {
-        with_reader(|conn| {
+        with_reader_try(|conn| {
             crate::persistence::activities::pooled::activity_record(conn, &activity_id)
-                .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
+        })
     }
 
     /// The feed's read: one typed card per stored activity in a window,
@@ -268,33 +299,14 @@ impl ActivityManager {
         &self,
         query: crate::FfiActivityBodiesQuery,
     ) -> Result<crate::FfiFeedCardsPage, VeloqError> {
-        with_reader(|conn| {
-            crate::persistence::activities::pooled::feed_card_page(conn, &query)
-                .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
+        with_reader_try(|conn| crate::persistence::activities::pooled::feed_card_page(conn, &query))
     }
 
     /// The span of the library the feed's filter bars draw across. The bars
     /// read it rather than a constant, so a library of ten years and one of
     /// three draw their own range.
     fn get_feed_filter_bounds(&self) -> Result<crate::FfiFeedFilterBounds, VeloqError> {
-        with_reader(|conn| {
-            crate::persistence::screens::pooled::feed_filter_bounds(conn)
-                .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
-    }
-
-    /// The totals of what a feed filter matches, one group per label the
-    /// matched activities carry and one for those with none. An activity with
-    /// two labels is in both groups, and `total` counts it once.
-    fn get_feed_label_totals(
-        &self,
-        query: crate::FfiActivityBodiesQuery,
-    ) -> Result<crate::FfiFeedLabelTotals, VeloqError> {
-        with_reader(|conn| {
-            crate::persistence::activities::pooled::feed_label_totals(conn, &query)
-                .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
+        with_reader_try(crate::persistence::screens::pooled::feed_filter_bounds)
     }
 
     /// Display names for a batch of activity ids, for a caller that holds ids
@@ -310,8 +322,7 @@ impl ActivityManager {
         activity_ids: Vec<String>,
     ) -> Result<Vec<crate::FfiActivityName>, VeloqError> {
         with_reader(|conn| {
-            let named = crate::persistence::strength::pooled::activity_names(conn, &activity_ids)
-                .map_err(|err| VeloqError::database(format!("{}", err)))?;
+            let named = crate::persistence::strength::pooled::activity_names(conn, &activity_ids)?;
             // In the order asked for, so the caller does not re-sort what it
             // already had in the right order.
             Ok(activity_ids
@@ -329,10 +340,7 @@ impl ActivityManager {
 
     /// Store an activity's interval payload directly, for demo seeding.
     fn set_interval_body(&self, activity_id: String, raw: String) -> Result<(), VeloqError> {
-        with_engine(|e| {
-            e.set_interval_body(&activity_id, &raw)
-                .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
+        with_engine_try(|e| e.set_interval_body(&activity_id, &raw))
     }
 
     /// Store a curve payload directly, for demo seeding. `kind` is
@@ -355,10 +363,7 @@ impl ActivityManager {
                 });
             }
         };
-        with_engine(|e| {
-            e.set_curve_body(kind, &sport, days, gap, &raw)
-                .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
+        with_engine_try(|e| e.set_curve_body(kind, &sport, days, gap, &raw))
     }
 
     /// Replace the calendar events in a window, for demo seeding.
@@ -370,14 +375,13 @@ impl ActivityManager {
     ) -> Result<(), VeloqError> {
         let oldest_ts = crate::ffi_types::int_from_wire(oldest_ts);
         let newest_ts = crate::ffi_types::int_from_wire(newest_ts);
-        with_engine(|e| {
+        with_engine_try(|e| {
             let mapped: Vec<(String, i64, String)> = rows
                 .into_iter()
-                .map(|r| (r.event_id, r.date as i64, r.raw))
+                .map(|r| (r.event_id, crate::ffi_types::int_from_wire(r.date), r.raw))
                 .collect();
             e.replace_calendar_events(oldest_ts, newest_ts, &mapped)
-                .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
+        })
     }
 
     /// An activity's chart series for a series selection: from the cached
@@ -392,10 +396,8 @@ impl ActivityManager {
         types: String,
     ) -> Result<Option<crate::FfiActivityStreams>, VeloqError> {
         let install = crate::persistence::engine_install();
-        let (streams, stale) = with_reader(|conn| {
-            chart_streams_read(conn, &activity_id, &types, false)
-                .map_err(|err| VeloqError::database(format!("{}", err)))
-        })??;
+        let (streams, stale) =
+            with_reader_try(|conn| chart_streams_read(conn, &activity_id, &types, false))?;
         if stale {
             let touched = crate::persistence::try_with_persistent_engine_for(install, |engine| {
                 engine.try_touch_stream_body(&activity_id, &types)
@@ -517,16 +519,15 @@ impl ActivityManager {
     }
 
     pub fn remove(&self, activity_id: String) -> Result<(), VeloqError> {
-        with_engine(|e| {
+        with_engine_try(|e| {
             let referencing = e.sections_referencing_activity(&activity_id);
             if !referencing.is_empty() {
                 return Err(VeloqError::ReferenceActivity {
                     msg: referencing.join(","),
                 });
             }
-            e.remove_activity(&activity_id)
-                .map_err(|e| VeloqError::database(format!("{}", e)))
-        })?
+            Ok(e.remove_activity(&activity_id)?)
+        })
     }
 
     /// Set the athlete's name, sport, description and effort on one activity,
@@ -537,7 +538,7 @@ impl ActivityManager {
         activity_id: String,
         edit: crate::persistence::activity_edits::ActivityEdit,
     ) -> Result<(), VeloqError> {
-        with_engine(|e| e.set_activity_edit(&activity_id, &edit))?.map_err(VeloqError::database)
+        with_engine_try(|e| e.set_activity_edit(&activity_id, &edit))
     }
 
     /// Add `add` to every activity in `activity_ids` and take `remove` off
@@ -550,19 +551,18 @@ impl ActivityManager {
         add: Vec<String>,
         remove: Vec<String>,
     ) -> Result<Vec<crate::persistence::activity_labels::LabelChange>, VeloqError> {
-        with_engine(|e| e.set_activity_labels(&activity_ids, &add, &remove))?
-            .map_err(VeloqError::database)
+        with_engine_try(|e| e.set_activity_labels(&activity_ids, &add, &remove))
     }
 
     /// Rename a label on every activity that carries it, merging it into `to`
     /// where `to` is held already. Answers the activities that carried `from`.
     fn rename_label(&self, from: String, to: String) -> Result<Vec<String>, VeloqError> {
-        with_engine(|e| e.rename_label(&from, &to))?.map_err(VeloqError::database)
+        with_engine_try(|e| e.rename_label(&from, &to))
     }
 
     /// Take a label off every activity, answering the ones that carried it.
     fn remove_label(&self, label: String) -> Result<Vec<String>, VeloqError> {
-        with_engine(|e| e.remove_label(&label))?.map_err(VeloqError::database)
+        with_engine_try(|e| e.remove_label(&label))
     }
 
     /// Every label of the library with how many activities carry it, the most
@@ -570,8 +570,7 @@ impl ActivityManager {
     fn library_labels(
         &self,
     ) -> Result<Vec<crate::persistence::activity_labels::LibraryLabel>, VeloqError> {
-        with_reader(crate::persistence::activity_labels::library_labels)?
-            .map_err(|e| VeloqError::database(e.to_string()))
+        with_reader_try(crate::persistence::activity_labels::library_labels)
     }
 
     /// Store an exercise session a health platform handed over, or link it to
@@ -701,8 +700,7 @@ fn join_stored_ride(
     let prepared = prepare_file(activity_id, fit);
     let joined = crate::persistence::with_persistent_engine_for(install, |engine| {
         if engine.has_stored_activity(activity_id)
-            || crate::persistence::strength_sessions::claims(&engine.db, activity_id)
-                .map_err(|e| VeloqError::database(e.to_string()))?
+            || crate::persistence::strength_sessions::claims(&engine.db, activity_id)?
         {
             return Ok(None);
         }
@@ -877,12 +875,22 @@ fn pause_provisional_worker() {}
 
 /// One activity's points out of the flat buffer, held to the same gate as a
 /// downloaded track so a caller that skips its own check stores nothing bad.
-fn track_of(all_coords: &[f64], start: usize, end: usize) -> Vec<crate::GpsPoint> {
+fn track_of(
+    all_coords: &[f64],
+    elevations: &[f64],
+    start: usize,
+    end: usize,
+) -> Vec<crate::GpsPoint> {
     (start..end)
         .filter_map(|j| {
             let lat = *all_coords.get(j * 2)?;
             let lng = *all_coords.get(j * 2 + 1)?;
-            crate::net::types::is_storable(lat, lng).then(|| crate::GpsPoint::new(lat, lng))
+            let elevation = elevations.get(j).copied().filter(|e| e.is_finite());
+            crate::net::types::is_storable(lat, lng).then(|| crate::GpsPoint {
+                latitude: lat,
+                longitude: lng,
+                elevation,
+            })
         })
         .collect()
 }
@@ -968,7 +976,7 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn add_stores_only_the_points_a_downloaded_track_would_store() {
         let coords = [f64::NAN, 0.0, -37.8, 144.9, -37.81, 144.95, 91.0, 0.0];
-        let track = track_of(&coords, 0, 4);
+        let track = track_of(&coords, &[], 0, 4);
         assert_eq!(
             track,
             vec![
@@ -977,11 +985,11 @@ mod tests {
             ]
         );
         assert_eq!(
-            track_of(&coords, 1, 2),
+            track_of(&coords, &[], 1, 2),
             vec![crate::GpsPoint::new(-37.8, 144.9)]
         );
-        assert!(track_of(&coords, 0, 1).is_empty());
-        assert!(track_of(&[], 0, 0).is_empty());
+        assert!(track_of(&coords, &[], 0, 1).is_empty());
+        assert!(track_of(&[], &[], 0, 0).is_empty());
     }
 
     // The flat-buffer guards reject malformed input before touching the engine,
@@ -995,6 +1003,7 @@ mod tests {
             vec![1.0, 2.0],
             vec![0],
             vec!["Ride".to_string()],
+            vec![],
         );
         assert!(result.is_err());
     }
@@ -1008,6 +1017,21 @@ mod tests {
             vec![1.0, 2.0, 3.0],
             vec![0],
             vec!["Ride".to_string()],
+            vec![],
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn add_rejects_elevations_that_do_not_match_the_points() {
+        let mgr = ActivityManager::new();
+        let result = mgr.add(
+            vec!["a".to_string()],
+            vec![1.0, 2.0, 1.1, 2.1],
+            vec![0],
+            vec!["Ride".to_string()],
+            vec![10.0],
         );
         assert!(result.is_err());
     }
@@ -1089,6 +1113,7 @@ mod tests {
                     coords,
                     offsets,
                     vec!["Ride".to_string()],
+                    vec![],
                 )
                 .expect("the add");
         }

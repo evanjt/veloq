@@ -109,8 +109,10 @@ jest.mock('veloqrs', () =>
         remote: {
           linkedDevicesScreen: jest.fn(),
           setLinkEndpoints: jest.fn(),
+          probeRelay: jest.fn(),
           removeLinkedDevice: jest.fn(),
           disconnectLinkedDevice: jest.fn(),
+          disconnectLinkedConnection: jest.fn(),
           renameLinkedDevice: jest.fn(),
           disconnectAll: jest.fn(),
           beginPairing: jest.fn(),
@@ -262,6 +264,7 @@ const held: {
   devices: unknown[];
   writes: (id: string) => unknown[];
   connections: (id: string) => unknown[];
+  live: (id: string) => unknown[];
   refusedToday: number;
   relay: string | undefined;
   stun: string | undefined;
@@ -269,6 +272,7 @@ const held: {
   devices: [],
   writes: () => [],
   connections: () => [],
+  live: () => [],
   refusedToday: 0,
   relay: undefined,
   stun: undefined,
@@ -408,6 +412,7 @@ describe('LinkedDevices', () => {
     held.devices = [LAPTOP];
     held.writes = () => [];
     held.connections = () => [];
+    held.live = () => [];
     held.refusedToday = 0;
     held.relay = undefined;
     held.stun = undefined;
@@ -416,6 +421,7 @@ describe('LinkedDevices', () => {
         device,
         writes: held.writes(device.id),
         connections: held.connections(device.id),
+        live: held.live(device.id),
       })),
       refusedToday: held.refusedToday,
       relay: held.relay,
@@ -425,6 +431,7 @@ describe('LinkedDevices', () => {
       relay,
       stun,
     }));
+    mockRemote.probeRelay.mockResolvedValue(true);
     mockRemote.pairingAsk.mockReturnValue(null);
     mockRemote.beginPairing.mockImplementation((qr: string) => {
       if (qr !== GOOD_CODE) throw new Error('pairing refused: Malformed');
@@ -477,6 +484,52 @@ describe('LinkedDevices', () => {
       await act(async () => fireEvent.press(tree.getByTestId('remote-link-endpoints-save')));
       expect(tree.getByText('relay must start with wss://')).toBeTruthy();
       expect(tree.getByTestId('remote-link-relay').props.value).toBe('ftp://x/');
+    });
+
+    const saveRelay = async (tree: Awaited<ReturnType<typeof render>>, relay: string) => {
+      await act(async () => fireEvent.changeText(tree.getByTestId('remote-link-relay'), relay));
+      await act(async () => fireEvent.press(tree.getByTestId('remote-link-endpoints-save')));
+    };
+
+    it('says a saved relay did not answer', async () => {
+      mockRemote.probeRelay.mockResolvedValue(false);
+      const tree = await render(<LinkedDevices />);
+      await openAdvanced(tree);
+      await saveRelay(tree, 'wss://relay.example.test/rooms/');
+      expect(tree.getByText('remoteLink.relayNoAnswer')).toBeTruthy();
+    });
+
+    vaultIt('says a saved relay answered, until the address is edited', async () => {
+      const tree = await render(<LinkedDevices />);
+      await openAdvanced(tree);
+      await saveRelay(tree, 'wss://relay.example.test/rooms/');
+      expect(tree.getByText('remoteLink.relayAnswered')).toBeTruthy();
+      await act(async () =>
+        fireEvent.changeText(tree.getByTestId('remote-link-relay'), 'wss://other.example.test/')
+      );
+      expect(tree.queryByTestId('remote-link-relay-probe')).toBeNull();
+    });
+
+    vaultIt('asks nothing when the default relay is saved', async () => {
+      const tree = await render(<LinkedDevices />);
+      await openAdvanced(tree);
+      await saveRelay(tree, ' ');
+      expect(mockRemote.probeRelay).not.toHaveBeenCalled();
+      expect(tree.queryByTestId('remote-link-relay-probe')).toBeNull();
+    });
+
+    vaultIt('drops the answer for an address replaced while it was awaited', async () => {
+      let answerFirst: (answered: boolean) => void = () => undefined;
+      mockRemote.probeRelay.mockImplementationOnce(
+        () => new Promise<boolean>((resolve) => (answerFirst = resolve))
+      );
+      const tree = await render(<LinkedDevices />);
+      await openAdvanced(tree);
+      await saveRelay(tree, 'wss://relay.example.test/rooms/');
+      expect(tree.getByText('remoteLink.relayChecking')).toBeTruthy();
+      await saveRelay(tree, 'wss://other.example.test/');
+      await act(async () => answerFirst(false));
+      expect(tree.getByText('remoteLink.relayAnswered')).toBeTruthy();
     });
 
     it('lists a paired watch as a read-only reader the platform owns, with no remove', async () => {
@@ -1122,6 +1175,66 @@ describe('LinkedDevices', () => {
     });
   });
 
+  describe('live connections', () => {
+    const first = {
+      id: 11,
+      since: 1_700_000_000,
+      remoteAddress: '192.0.2.4',
+      route: 'direct',
+    };
+    const second = {
+      id: 12,
+      since: 1_700_000_060,
+      remoteAddress: '198.51.100.20',
+      route: 'relay',
+    };
+
+    it('draws a row for each connection of a device, and ends only the one pressed', async () => {
+      let up = [first, second];
+      held.live = () => up;
+      mockRemote.disconnectLinkedConnection.mockImplementation((id: number) => {
+        up = up.filter((connection) => connection.id !== id);
+        return true;
+      });
+      const tree = await render(<LinkedDevices />);
+      expect(tree.getByTestId('live-connection-11')).toBeTruthy();
+      expect(
+        within(tree.getByTestId('live-connection-12')).getByText(
+          'remoteLink.routeRelay · 198.51.100.20'
+        )
+      ).toBeTruthy();
+      expect(tree.getByTestId('live-connections-disconnect-7')).toBeTruthy();
+
+      await act(async () => fireEvent.press(tree.getByTestId('live-connection-disconnect-11')));
+
+      expect(mockRemote.disconnectLinkedConnection.mock.calls).toEqual([[11]]);
+      expect(mockRemote.disconnectLinkedDevice).not.toHaveBeenCalled();
+      expect(tree.queryByTestId('live-connection-11')).toBeNull();
+      expect(tree.getByTestId('live-connection-12')).toBeTruthy();
+      expect(tree.queryByTestId('live-connections-disconnect-7')).toBeNull();
+    });
+
+    it('ends every connection of a device that holds several', async () => {
+      held.live = () => [first, second];
+      const tree = await render(<LinkedDevices />);
+      await act(async () => fireEvent.press(tree.getByTestId('live-connections-disconnect-7')));
+      expect(mockRemote.disconnectLinkedDevice.mock.calls).toEqual([['7']]);
+    });
+
+    it('shows a connection that comes up, and drops one that ends, while open', async () => {
+      const tree = await render(<LinkedDevices />);
+      expect(tree.queryByTestId('live-connection-11')).toBeNull();
+
+      held.live = () => [first];
+      await act(async () => emit('remoteConnections'));
+      expect(tree.getByTestId('live-connection-11')).toBeTruthy();
+
+      held.live = () => [];
+      await act(async () => emit('remoteConnections'));
+      expect(tree.queryByTestId('live-connection-11')).toBeNull();
+    });
+  });
+
   describe('recent changes', () => {
     beforeEach(() => {
       held.devices = [LAPTOP, TABLET];
@@ -1207,7 +1320,12 @@ describe('LinkedDevicesCopy', () => {
         await changeLanguage('en-GB');
         jest.clearAllMocks();
         mockRemote.linkedDevicesScreen.mockReturnValue({
-          browsers: [LIVE, IDLE].map((device) => ({ device, writes: [], connections: [] })),
+          browsers: [LIVE, IDLE].map((device) => ({
+            device,
+            writes: [],
+            connections: [],
+            live: [],
+          })),
           refusedToday: 0,
         });
         useRemoteLinkStatus.setState({ connected: 1, linked: 2, rooms: 2 });
@@ -1263,7 +1381,7 @@ describe('LinkedDevicesCopy', () => {
 
         it("switches delete on and off from a device's own page", async () => {
           mockRemote.linkedDevicesScreen.mockReturnValue({
-            browsers: [{ device: TABLET, writes: [], connections: [] }],
+            browsers: [{ device: TABLET, writes: [], connections: [], live: [] }],
             refusedToday: 0,
           });
           const tree = await render(<LinkedDeviceScreen id="8" />);

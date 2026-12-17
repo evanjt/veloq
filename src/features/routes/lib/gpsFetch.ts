@@ -140,6 +140,8 @@ export async function fetchDemoGps(
 
   const ids: string[] = [];
   const allCoords: number[] = [];
+  // One per coordinate pair, NaN where the demo ground has no height.
+  const heights: number[] = [];
   const offsets: number[] = [];
   const sportTypes: string[] = [];
 
@@ -170,13 +172,14 @@ export async function fetchDemoGps(
     const startOfTrack = allCoords.length;
 
     // Add coordinates (latlngs are [[lat, lng], ...])
-    for (const coord of map.latlngs) {
+    for (const [index, coord] of map.latlngs.entries()) {
       if (coord && coord.length >= 2) {
         const lat = coord[0];
         const lng = coord[1];
         // Validate coordinate bounds before passing to Rust
         if (isPositioned(lat, lng)) {
           allCoords.push(lat, lng);
+          heights.push(map.heights?.[index] ?? NaN);
         } else {
           skippedInvalidCoords++;
         }
@@ -209,7 +212,7 @@ export async function fetchDemoGps(
     }
 
     // Add to engine
-    await activities.addActivities(ids, allCoords, offsets, sportTypes);
+    await activities.addActivities(ids, allCoords, offsets, sportTypes, heights);
     if (!owns()) return ending('cancelled');
 
     engine.triggerRefresh('activities');

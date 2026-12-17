@@ -11,9 +11,12 @@ import {
   FfiKeptReason,
   FfiRecordingDestination_Tags,
   FfiStrengthFinish_Tags,
+  FfiStrengthImport_Tags,
   FfiUploadOutcome,
 } from '../generated/veloqrs';
+import { strengthRefusal, type StrengthRefusal } from './strengthRefusal';
 import type {
+  FfiStrengthNameChoice,
   FfiLivePace,
   FfiManualEntry,
   FfiRecordingEntry,
@@ -290,6 +293,70 @@ export function finishStrengthRecording(
   return answer.tag === FfiStrengthFinish_Tags.Finished
     ? { kind: 'finished', entry: toEntry(answer.inner.entry) }
     : { kind: 'noSets' };
+}
+
+/** How importing a strength session file ended. Only `imported` stores anything. */
+export type StrengthImportResult =
+  | { kind: 'imported'; entry: RecordingEntry }
+  | { kind: 'noSets' | 'missingStart' | 'missingLength' | 'futureStart' }
+  | { kind: 'refused'; refusal: StrengthRefusal }
+  /** The library already holds the session, as this activity. */
+  | { kind: 'alreadyHeld'; activityId: string };
+
+/**
+ * Import a strength file as finished training. The engine stores the session, its FIT under
+ * `filesRoot`, the recording row and the activity row in one transaction. `start` is Unix
+ * seconds and `lengthSecs` the duration, each needed only where the file has none.
+ */
+export function importStrengthRecording(
+  host: DelegateHost,
+  input: {
+    data: ArrayBuffer;
+    fileName: string;
+    athleteId: string | undefined;
+    nowSeconds: number;
+    start: number | undefined;
+    lengthSecs: number | undefined;
+    /** The exercise for each name the read answered as unmatched. */
+    choices: FfiStrengthNameChoice[];
+    /** The row waits on the device instead of joining the upload queue. */
+    keepOnDevice: boolean;
+    filesRoot: string;
+  }
+): StrengthImportResult {
+  if (!host.ready) throw new Error('Engine not initialised');
+  const answer = host.timed('importStrengthRecording', () =>
+    host.engine
+      .recordings()
+      .importStrengthRecording(
+        input.data,
+        input.fileName,
+        undefined,
+        input.choices,
+        input.athleteId,
+        input.nowSeconds,
+        input.start,
+        input.lengthSecs,
+        input.keepOnDevice,
+        input.filesRoot
+      )
+  );
+  switch (answer.tag) {
+    case FfiStrengthImport_Tags.Imported:
+      return { kind: 'imported', entry: toEntry(answer.inner.entry) };
+    case FfiStrengthImport_Tags.Refused:
+      return { kind: 'refused', refusal: strengthRefusal(answer.inner.refusal) };
+    case FfiStrengthImport_Tags.AlreadyHeld:
+      return { kind: 'alreadyHeld', activityId: answer.inner.activityId };
+    case FfiStrengthImport_Tags.NoSets:
+      return { kind: 'noSets' };
+    case FfiStrengthImport_Tags.MissingStart:
+      return { kind: 'missingStart' };
+    case FfiStrengthImport_Tags.MissingLength:
+      return { kind: 'missingLength' };
+    default:
+      return { kind: 'futureStart' };
+  }
 }
 
 /**

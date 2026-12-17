@@ -87,7 +87,8 @@ type EngineEvent =
   | 'recordingsChanged'
   | 'uploadPermissionRefused'
   | 'requestBudgetChanged'
-  | 'remoteWrote';
+  | 'remoteWrote'
+  | 'remoteConnections';
 
 /** What an announcement carries. Events with no subject carry nothing. */
 type EnginePayload =
@@ -466,10 +467,6 @@ class EngineClient implements DelegateHost {
         console.warn(`[EngineClient] Held write ${name} failed on replay:`, e);
       }
     }
-  }
-
-  isInitialized(): boolean {
-    return this.initialised;
   }
 
   /** Wipe everything the engine can re-derive, resolving with what went. */
@@ -985,12 +982,6 @@ class EngineClient implements DelegateHost {
     await generated.convertLegacyDatabaseToRecordBackup(sourcePath, destPath);
   }
 
-  getBackupMetadata(): Record<string, unknown> {
-    if (!this.ready) return {};
-    const raw = this.timed('getBackupMetadata', () => this.engine.getBackupMetadata());
-    return JSON.parse(raw) as Record<string, unknown>;
-  }
-
   // ==========================================================================
   // Section Bounds Trimming
   // ==========================================================================
@@ -1144,6 +1135,7 @@ class EngineClient implements DelegateHost {
           this.triggerRefresh(kind as RefreshChannel);
         }
       },
+      remoteConnectionsChanged: () => post('remoteConnections'),
     };
   }
 

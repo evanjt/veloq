@@ -1,0 +1,22 @@
+{
+  "limits": {
+    "historyLimit": 20,
+    "rankedLimit": 50,
+    "activeWindowDays": 28,
+    "efficiencyPerSport": 5,
+    "efficiencyMinHrChangeBpm": 1,
+    "efficiencyLimit": 2,
+    "efficiencyMinEfforts": 3,
+    "hrvWindowDays": 7,
+    "sectionChangeWindowDays": 14,
+    "staleThresholdDays": 30,
+    "staleMinGainPercent": 3,
+    "staleMaxOpportunities": 3,
+    "staleMinTraversals": 2,
+    "recentPrWindowDays": 14,
+    "recentPrMinOutings": 3
+  },
+  "wellnessBackDays": 30,
+  "strengthMonthDays": 28,
+  "strengthWeeks": 4
+}

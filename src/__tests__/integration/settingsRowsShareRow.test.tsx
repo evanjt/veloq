@@ -183,9 +183,12 @@ describe('chevrons on the settings screens', () => {
     ).toBeGreaterThan(0);
   });
 
-  vaultIt('draws the shared chevron on the data fields and equipment rows of recording', async () => {
-    expectOnlyRowChevrons(await render(<RecordingSettingsScreen />), 2);
-  });
+  vaultIt(
+    'draws the shared chevron on the data fields and equipment rows of recording',
+    async () => {
+      expectOnlyRowChevrons(await render(<RecordingSettingsScreen />), 2);
+    }
+  );
 
   // The data fields are drawn as the recording screen's tile grid rather than as a list of rows,
   // and a tile wears no chevron.

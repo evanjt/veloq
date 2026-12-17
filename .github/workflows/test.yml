@@ -214,35 +214,41 @@ jobs:
         working-directory: modules/veloqrs/rust
         run: cargo test -p veloqrs --features synthetic --doc
 
-      # The shared link crate and the example clients are not part of veloqrs, so
+      # The shared link crate and the client flow are not part of veloqrs, so
       # no partition above runs them. `vault` adds the digest known answers. The
-      # engine's own tests drive the Rust example client against the phone's side.
+      # engine's own tests drive the Rust client flow against the phone's side.
       # `discover` browses for a test responder on the loopback interface.
       # veloq-unseal compiles the engine's seal sources under its own cfg, so an
       # edit there that breaks that build is seen here rather than on a release tag.
-      - name: Run link crate and example client tests
+      - name: Run link crate and client tests
         if: matrix.partition == 1
         working-directory: modules/veloqrs/rust
         run: |
           cargo test -p veloq-link --features client,discover,vault
-          cargo test -p veloq-link-example
+          cargo test -p veloq-link-client
           cargo test -p veloq-cli --features vault
           cargo test -p veloq-unseal
 
-      # The Go and Node example clients have unit suites of their own: the
-      # protocol, the held reads and the endpoints. Node reads its major from
-      # .nvmrc and imports only its own modules, so it installs nothing.
+      # The command is published to the crate registry as one crate, so it is packed and
+      # installed from the archive here, outside the tree. The Connect page inside it is
+      # built with the npm packages.
+      - name: Install npm dependencies for the Connect page
+        if: matrix.partition == 1
+        uses: ./.github/actions/npm-ci
+
+      - name: Install the veloq command from its packed crate
+        if: matrix.partition == 1
+        run: node scripts/check-cli-package.mjs
+
+      # The Go and Node examples of the one link flow run the veloq command,
+      # against the engine, in the Python step below. Node reads its major from
+      # .nvmrc; neither example installs anything.
       - name: Set up Go
         if: matrix.partition == 1
         uses: actions/setup-go@v6
         with:
-          go-version-file: modules/veloqrs/rust/veloqrs/examples/link/go/go.mod
+          go-version: '1.24'
           cache: false
-
-      - name: Run Go link example client tests
-        if: matrix.partition == 1
-        working-directory: modules/veloqrs/rust/veloqrs/examples/link/go
-        run: go test ./...
 
       - name: Set up Node
         if: matrix.partition == 1
@@ -250,11 +256,6 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-
-      - name: Run Node link example client tests
-        if: matrix.partition == 1
-        working-directory: modules/veloqrs/rust/veloqrs/examples/link/node
-        run: node --test
 
       # The import crate is what a computer scans a collection with, so it has to
       # build and pass with no engine behind it. `cargo test -p` builds only the
@@ -277,15 +278,18 @@ jobs:
       # failure here.
       - name: Run Python package tests against the engine
         if: matrix.partition == 1
-        working-directory: python/veloq-link
+        working-directory: python/veloq
         run: |
           cargo build --manifest-path ../../modules/veloqrs/rust/Cargo.toml -p veloqrs --example link_test_engine
-          python3 -m venv /tmp/veloq-link-venv
-          /tmp/veloq-link-venv/bin/pip install --quiet 'maturin>=1.9.4,<2' 'pytest>=8'
-          VIRTUAL_ENV=/tmp/veloq-link-venv /tmp/veloq-link-venv/bin/maturin develop --quiet
-          /tmp/veloq-link-venv/bin/python -m pytest -q -p no:cacheprovider
+          cargo build --manifest-path ../../modules/veloqrs/rust/Cargo.toml -p veloq-cli -p veloq-link-client --bins --examples
+          python3 -m venv /tmp/veloq-venv
+          /tmp/veloq-venv/bin/pip install --quiet 'maturin>=1.9.4,<2' 'pytest>=8'
+          VIRTUAL_ENV=/tmp/veloq-venv /tmp/veloq-venv/bin/maturin develop --quiet
+          /tmp/veloq-venv/bin/python -m pytest -q -p no:cacheprovider
         env:
           VELOQ_TEST_ENGINE: ${{ github.workspace }}/modules/veloqrs/rust/target/debug/examples/link_test_engine
+          VELOQ_BIN: ${{ github.workspace }}/modules/veloqrs/rust/target/debug/veloq
+          VELOQ_RUST_FLOW: ${{ github.workspace }}/modules/veloqrs/rust/target/debug/examples/link_flow
           VELOQ_REQUIRE_ENGINE: '1'
 
       - name: Upload test report
@@ -318,14 +322,14 @@ jobs:
 
       - name: Check formatting
         working-directory: modules/veloqrs/rust
-        run: cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-example -p veloq-cli -p veloq-python -p veloq-unseal --check
+        run: cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-client -p veloq-cli -p veloq-python -p veloq-unseal --check
 
       # Every target and feature, so a test, bench or example is linted too.
       # This is also the bench type-check: clippy over all targets compiles
       # every bench without linking it, which `cargo check --benches` did.
       - name: Clippy
         working-directory: modules/veloqrs/rust
-        run: cargo clippy -p veloqrs -p veloq-link -p veloq-import -p veloq-link-example -p veloq-cli -p veloq-python -p veloq-unseal --all-targets --all-features -- -D warnings
+        run: cargo clippy -p veloqrs -p veloq-link -p veloq-import -p veloq-link-client -p veloq-cli -p veloq-python -p veloq-unseal --all-targets --all-features -- -D warnings
 
   # Every check that needs only node_modules, behind one install. They were four
   # jobs across two workflows, each paying its own checkout and npm ci, and one

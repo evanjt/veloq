@@ -196,7 +196,13 @@ export default {
         out.push(`${headersFile}  sets largeTitle on ${route}, which has no screen file`);
         continue;
       }
-      const judged = [file, screenFile(sources, file), ...renderedImportFiles(sources, file)];
+      const screen = screenFile(sources, file);
+      const judged = [
+        file,
+        screen,
+        ...renderedImportFiles(sources, file),
+        ...(screen && screen !== file ? renderedImportFiles(sources, screen) : []),
+      ];
       if (!judged.some((f) => f && rendersInsetScroll(sources.get(f)))) {
         out.push(
           `${file}  is a large-title route and renders neither ScreenScrollView nor a list or scroll view spreading screenListInsets`

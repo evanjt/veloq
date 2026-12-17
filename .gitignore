@@ -137,7 +137,7 @@ widget-captures/
 *.md
 # The one README the link examples are documented in.
 !modules/veloqrs/rust/veloqrs/examples/link/README.md
-!python/veloq-link/README.md
+!python/veloq/README.md
 # Tracked Markdown the repository ships, named at the root so nothing else is un-ignored.
 !/README.md
 !/CHANGELOG.md

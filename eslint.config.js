@@ -735,7 +735,7 @@ module.exports = [
     // what brings it back. In each case the effect exists for the arrival, not
     // for the mount.
     files: [
-      'src/app/(tabs)/insights/index.tsx',
+      'src/features/insights/screens/InsightsScreen.tsx',
       'src/features/fitness/components/FormZoneChart.tsx',
       'src/shared/app/useDonation.ts',
       'src/shared/native/useSyncHealth.ts',
@@ -750,9 +750,9 @@ module.exports = [
     // is `__DEV__`.
     files: [
       'src/app/\\(tabs\\)/_layout.tsx',
-      'src/app/\\(tabs\\)/insights/index.tsx',
-      'src/app/\\(tabs\\)/map.tsx',
-      'src/app/\\(tabs\\)/settings/index.tsx',
+      'src/features/insights/screens/InsightsScreen.tsx',
+      'src/features/maps/screens/MapScreen.tsx',
+      'src/features/settings/screens/SettingsTabScreen.tsx',
       'src/features/routes/screens/RouteDetailCard.tsx',
       'src/features/routes/screens/SectionDetailCard.tsx',
       'src/shared/ui/BottomTabBar.tsx',

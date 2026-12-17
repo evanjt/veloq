@@ -11,7 +11,7 @@ import { castOffScale } from '@/shared/ffi/ffiConversions';
 import type { PerformanceDataPoint } from '@/types';
 
 /** `offered` can be chosen, `withheld` is drawn disabled, `none` has no segment. */
-export type GradeAdjustedSegment = 'offered' | 'withheld' | 'none';
+type GradeAdjustedSegment = 'offered' | 'withheld' | 'none';
 
 export function gradeAdjustedSegment(
   switchedOn: boolean,
@@ -41,6 +41,8 @@ function withheldKey(withheld: FfiGradeAdjustedWithheld): ParseKeys | null {
       return 'sections.gradeAdjustedLowCoverage';
     case FfiGradeAdjustedWithheld.TooSteep:
       return 'sections.gradeAdjustedTooSteep';
+    default:
+      return withheld satisfies never;
   }
 }
 

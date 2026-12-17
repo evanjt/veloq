@@ -2228,67 +2228,6 @@ impl PersistentEngine {
             Some((_, None)) => self.evidence_cache().0.dirty_clusters(),
         }
     }
-
-    /// Adopt the persisted evidence cache if it was folded under the config
-    /// now in force. Returns whether it was adopted.
-    ///
-    /// A missing, stale, mistagged or undecodable row leaves the engine cold,
-    /// which is the state every engine started in before this row existed.
-    /// The row is deleted in that case so the next write is a clean insert.
-    pub(crate) fn restore_evidence_cache(&mut self) -> bool {
-        self.evidence_cache_restored = true;
-        let digest = super::section_config_digest(&self.section_config);
-
-        let row: Option<(String, Vec<u8>, Vec<u8>)> = self
-            .db
-            .query_row(
-                "SELECT config_digest, folded_ids, cache FROM evidence_cache WHERE id = 1",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .ok();
-
-        let Some((stored_digest, folded_blob, cache_blob)) = row else {
-            return false;
-        };
-
-        if stored_digest != digest {
-            log::info!("veloqrs: evidence cache was folded under another config, dropping it");
-            self.clear_persisted_evidence_cache();
-            return false;
-        }
-
-        self.evidence_cache_decodes += 1;
-        let decoded = codec::untag_blob(EVIDENCE_CACHE_BLOB_VERSION, &cache_blob)
-            .ok_or_else(|| "cache blob tag".to_string())
-            .and_then(codec::deserialize_gps_composite::<SectionEvidenceCache>)
-            .and_then(|cache| {
-                // The blob tag only frames the row. A layout bump changes what
-                // the decoded cluster shape means, so the cache's own version
-                // is the guard that decides whether it can be trusted.
-                if !cache.is_current() {
-                    return Err("cache layout version".to_string());
-                }
-                let folded = codec::untag_blob(EVIDENCE_CACHE_BLOB_VERSION, &folded_blob)
-                    .ok_or_else(|| "folded blob tag".to_string())
-                    .and_then(codec::deserialize_gps_composite::<Vec<String>>)?;
-                Ok((cache, folded))
-            });
-
-        match decoded {
-            Ok((cache, folded)) => {
-                self.section_evidence_cache = Arc::new(cache);
-                self.cache_folded_ids = Arc::new(folded.into_iter().collect());
-                self.evidence_row_current = true;
-                true
-            }
-            Err(e) => {
-                log::error!("evidence_cache 1: unreadable row, starting cold: {e}");
-                self.clear_persisted_evidence_cache();
-                false
-            }
-        }
-    }
 }
 
 /// Why a detected section cannot enter the visible catalogue, or `None` if
@@ -2880,6 +2819,7 @@ mod tests {
 
     impl crate::observer::EngineObserver for ChannelAtNotice {
         fn remote_wrote(&self, _kind: String) {}
+        fn remote_connections_changed(&self) {}
         fn sync_progress(&self) {}
         fn sync_settled(&self) {}
         fn activities_stored(&self) {}

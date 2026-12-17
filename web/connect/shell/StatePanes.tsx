@@ -143,7 +143,9 @@ export function LinkBanner({ state, onRetry }: { state: State; onRetry: () => vo
         <strong>{label}</strong>
         <span>{t(waitingKey(state))}</span>
       </div>
-      <progress className="link-progress" aria-label={label} />
+      {state.name === 'waiting' && state.reason === 'disconnected' ? null : (
+        <progress className="link-progress" aria-label={label} />
+      )}
       <Button id="link-retry" variant="secondary" size="sm" onClick={onRetry}>
         {t('connectPage.link.retry')}
       </Button>

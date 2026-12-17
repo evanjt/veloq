@@ -1,6 +1,6 @@
 /**
- * Scenario: every Health Connect permission the release manifest declares has
- * console text in the declaration file, and the file names no other permission.
+ * Scenario: every health permission or capability a release build declares has
+ * console text in its store declaration file, and the file names no other.
  * Expected behaviour: the two sets are equal, and each entry has a body.
  */
 
@@ -8,6 +8,17 @@ import fs from 'fs';
 import path from 'path';
 
 import { HEALTH_CONNECT_PERMISSIONS as READ_REQUEST } from '@/features/health/lib/healthConnectPlatform';
+
+type Config = { entitlements?: Record<string, unknown> };
+type Mod = { modResults: Record<string, unknown> };
+
+jest.mock('expo/config-plugins', () => ({
+  ...jest.requireActual('expo/config-plugins'),
+  withEntitlementsPlist: (config: Config, action: (mod: Mod) => Mod) => {
+    config.entitlements = action({ modResults: config.entitlements ?? {} }).modResults;
+    return config;
+  },
+}));
 
 const healthPlugin = require('@/../src/plugins/with-android-health-connect.js');
 
@@ -143,5 +154,49 @@ describe('Health Connect in the app config', () => {
       (name) => `${PERMISSION_PREFIX}${name}`
     );
     expect(needed.filter((name) => !declared.includes(name))).toEqual([]);
+  });
+});
+
+const ROOT = path.join(__dirname, '../..');
+const CAPABILITY_PLUGIN = './src/plugins/with-ios-health';
+const APPLE_DECLARATION_FILE = path.join(ROOT, 'config/fastlane/apple-health-declaration.txt');
+const KEY_HEADING = /^(com\.apple\.|NS)/;
+
+/** Each `## heading` of the declaration file, with the text under it. */
+function appleDeclarationSections(): Map<string, string> {
+  const sections = new Map<string, string>();
+  let current: string | null = null;
+  for (const line of fs.readFileSync(APPLE_DECLARATION_FILE, 'utf8').split('\n')) {
+    const heading = /^##\s+(\S.*?)\s*$/.exec(line);
+    if (heading) {
+      current = heading[1] ?? null;
+      sections.set(current ?? '', '');
+    } else if (current !== null) {
+      sections.set(current, `${sections.get(current)}${line}\n`);
+    }
+  }
+  return sections;
+}
+
+describe('Apple Health declaration for the store consoles', () => {
+  it('names every capability and Info.plist key the build declares, and no other', () => {
+    const plugin = require(path.join(ROOT, CAPABILITY_PLUGIN));
+    const strings = require(path.join(ROOT, 'src/plugins/nativeStrings.js'));
+    const infoKeys: string[] = strings.INFO_PLIST_STRINGS.map(
+      (entry: { key: string }) => entry.key
+    );
+    const declared = [
+      ...Object.keys(plugin({ entitlements: {} }).entitlements),
+      ...infoKeys.filter((key) => key.startsWith('NSHealth')),
+    ].sort();
+    const named = [...appleDeclarationSections().keys()]
+      .filter((heading) => KEY_HEADING.test(heading))
+      .sort();
+    expect(named).toEqual(declared);
+  });
+
+  it('gives the read purpose the same words the athlete reads in the app', () => {
+    const copy = require(path.join(ROOT, 'src/i18n/locales/en-GB.json')).permissions.healthShare;
+    expect(appleDeclarationSections().get('NSHealthShareUsageDescription')?.trim()).toBe(copy);
   });
 });

@@ -2,8 +2,7 @@ import React, { useCallback } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
-import { useSectionPerformances } from '@/features/routes';
-import { useSectionDetail } from '@/shared/native/useSectionDetail';
+import { useSectionSheetReads } from '@/features/routes';
 import { Shimmer } from '@/shared/ui/Shimmer';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { SectionPerformanceTimeline } from './SectionPerformanceTimeline';
@@ -26,15 +25,9 @@ export const SectionPRContent = React.memo(function SectionPRContent({
   const { t } = useTranslation();
   const prData = insight.supportingData?.sections?.[0];
   const sectionId = prData?.sectionId ?? null;
-  const { section, error: sectionError, retry: retrySection } = useSectionDetail(sectionId);
   // The timeline and effort list show the sport the record was set in.
-  const {
-    records,
-    bests,
-    isLoading,
-    error: streamsError,
-    refetch: refetchStreams,
-  } = useSectionPerformances(section, prData?.sportType);
+  const { records, bests, isLoading, sectionError, retrySection, streamsError, refetchStreams } =
+    useSectionSheetReads(sectionId, prData?.sportType);
 
   const traversalCount = prData?.traversalCount;
   const handleOpenSection = useCallback(() => {

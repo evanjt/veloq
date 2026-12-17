@@ -104,16 +104,16 @@ export async function requestHealthConnectAccess(): Promise<boolean> {
  * One read of the sessions and daily vitals Health Connect holds, into the library.
  * Answers whether a route was left that only a read allowed to ask could fetch.
  * `askForRoutes` lets the read show the platform's route dialog, and a read asks without
- * it once every route is shared, when no dialog appears. Does
- * nothing off Android or without Health Connect, and throws
+ * it once every route is shared, when no dialog appears. Reads
+ * nothing and answers null off Android or without Health Connect, and throws
  * `HealthPermissionWithdrawn` without the session read permission. The platform calls are asynchronous and the engine writes are one
  * session each, so the read holds the JS thread no longer than one session at a
  * time.
  */
 export async function readHealthConnect(
   options: { askForRoutes?: boolean } = {}
-): Promise<boolean> {
-  if (!(await healthConnectReady())) return false;
+): Promise<boolean | null> {
+  if (!(await healthConnectReady())) return null;
   if (!(await healthConnectSessionsGranted(api()))) throw new HealthPermissionWithdrawn();
   const withheld = await syncHealthConnect(
     createHealthConnectPlatform(api()),

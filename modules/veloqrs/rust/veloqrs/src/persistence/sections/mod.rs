@@ -569,15 +569,7 @@ impl PersistentEngine {
                         observation_count: row.get::<_, Option<u32>>(8)?.unwrap_or(0),
                         average_spread: row.get::<_, Option<f64>>(9)?.unwrap_or(0.0),
                         point_density,
-                        scale: {
-                            let s: Option<String> = row.get(11)?;
-                            match s {
-                                None => None,
-                                Some(s) => Some(s.parse().map_err(|_| {
-                                    rusqlite::Error::FromSqlConversionFailure(11, Type::Text, Box::new(std::fmt::Error))
-                                })?),
-                            }
-                        },
+                        scale: row.get(11)?,
                         is_user_defined: row.get::<_, Option<i32>>(13)?.unwrap_or(0) != 0,
                         stability: row.get::<_, Option<f64>>(14)?.unwrap_or(0.0),
                         elevation_gain_m: row.get(19)?,
@@ -2428,7 +2420,7 @@ pub(crate) mod pooled {
             observation_count: section.observation_count.unwrap_or(0),
             average_spread: section.average_spread.unwrap_or(0.0),
             point_density: section.point_density.unwrap_or_default(),
-            scale: section.scale.and_then(|s| s.parse().ok()),
+            scale: section.scale,
             is_user_defined: section.is_user_defined,
             stability: section.stability.unwrap_or(0.0),
             elevation_gain_m: section.elevation_gain_m,

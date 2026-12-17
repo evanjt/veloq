@@ -463,6 +463,14 @@ names and sections.
 * Wellness fields such as mood, soreness and stress are stored but only used in the section
   correlations.
 
+## The veloq command
+
+The `veloq` command reaches the library on your phone from a computer: it pairs with the phone,
+imports ride files, exports the library and runs a relay. `veloq --help` lists the commands.
+Each [release](https://github.com/evanjt/veloq/releases) carries it built for Linux, macOS (Apple
+silicon) and Windows, which needs no Rust toolchain. With a Rust toolchain,
+`cargo install veloq-cli` builds it from the crate registry and installs it as `veloq`.
+
 ## Build from source
 
 You need Node (the version in `.nvmrc`), Rust (from `rust-toolchain.toml`, rustup picks it up),

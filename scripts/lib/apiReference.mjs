@@ -169,7 +169,7 @@ function overviewHtml(protocol, minProtocol) {
   return `
 <section id="overview">
   <h2>How the link works</h2>
-  <p>New to it? <a href="start/">Getting started with Python</a> installs the client and reads the library in a few minutes.</p>
+  <p>New to it? <a href="start/">Getting started</a> pairs a computer and reads the library in Python, Rust, a shell, JavaScript or Go.</p>
   <p>The ${SITE_NAME} app on the phone holds the athlete's library. A browser page reads and edits it over a direct, encrypted connection between the browser and the phone. No server holds the library: a relay only introduces the two, and sees neither the requests nor the replies.</p>
 
   <h3 id="pairing">Pairing</h3>

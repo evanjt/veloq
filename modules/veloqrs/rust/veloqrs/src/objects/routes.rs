@@ -1,5 +1,5 @@
 use super::engine::InFlight;
-use crate::error::{VeloqError, with_engine, with_reader};
+use crate::error::{VeloqError, with_engine, with_engine_try, with_reader};
 use crate::persistence::sections::lap_curves::pooled::CurveRead;
 use std::sync::Arc;
 
@@ -88,13 +88,15 @@ pub struct LiveRouteOverlap {
     pub percentage: f64,
 }
 
-#[uniffi::export]
+#[cfg(test)]
 impl RouteManager {
-    #[uniffi::constructor]
     fn new() -> Arc<Self> {
         Arc::new(Self { _private: () })
     }
+}
 
+#[uniffi::export]
+impl RouteManager {
     /// Group summaries with the total count beside them.
     ///
     /// `sort_key` accepts "count" and "name"; anything else, and `None`,
@@ -128,17 +130,6 @@ impl RouteManager {
                 total_count,
                 summaries,
             }
-        })
-    }
-
-    /// The group's representative line, coordinate-encoded. The engine already
-    /// holds `GpsPoint`s, so this encodes them rather than boxing one record
-    /// per point for a caller that unboxed them again.
-    fn get_representative_route(&self, group_id: String) -> Result<Vec<u8>, VeloqError> {
-        with_reader(|conn| {
-            crate::persistence::routes::pooled::representative_route(conn, &group_id)
-                .map(|points| crate::persistence::codec::encode_polyline(&points))
-                .unwrap_or_default()
         })
     }
 
@@ -222,7 +213,7 @@ impl RouteManager {
                 })
             })
             .await
-            .map_err(|error| VeloqError::database(error.to_string()))?
+            .map_err(|e| VeloqError::database(e.to_string()))?
     }
 
     fn get_performances(
@@ -260,17 +251,11 @@ impl RouteManager {
         // so a route edit cannot move a row the rebuild would rewrite. The
         // rebuild was 31 to 39 ms of the JS thread plus a time-stream read,
         // for nothing.
-        with_engine(|e| {
-            e.exclude_activity_from_route(&route_id, &activity_id)
-                .map_err(VeloqError::database)
-        })?
+        with_engine_try(|e| e.exclude_activity_from_route(&route_id, &activity_id))
     }
 
     fn include_activity(&self, route_id: String, activity_id: String) -> Result<(), VeloqError> {
-        with_engine(|e| {
-            e.include_activity_in_route(&route_id, &activity_id)
-                .map_err(VeloqError::database)
-        })?
+        with_engine_try(|e| e.include_activity_in_route(&route_id, &activity_id))
     }
 
     /// Everything the route detail screen paints with that one sport and one
@@ -388,12 +373,6 @@ mod tests {
         let summaries = routes.get_summaries(Some(2), Some("count".into())).unwrap();
         assert_eq!(summaries.total_count, 0);
         assert!(summaries.summaries.is_empty());
-        assert!(
-            routes
-                .get_representative_route("g1".into())
-                .unwrap()
-                .is_empty()
-        );
         assert!(
             with_reader(crate::persistence::routes::pooled::all_route_names)
                 .unwrap()

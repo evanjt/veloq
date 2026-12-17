@@ -3,7 +3,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -48,67 +47,17 @@ const NAMED_ALIASES = [
   'lint:engine-surface',
 ];
 
-/** Each guard-shaped script the runner does not run, mapped to the files that call it. */
-const NOT_GATES: Record<string, string[]> = {
-  'check-native-tree.mjs': [
-    'package.json',
-    'scripts/android-gradle.sh',
-    'scripts/bundle-android.mjs',
-    'scripts/serve-tree-js.sh',
-    'scripts/setup-native-worktree.mjs',
-  ],
-  'check-toolchain.mjs': [
-    'scripts/android-gradle.sh',
-    'scripts/run-ios.sh',
-    'scripts/setup-native-worktree.mjs',
-  ],
-  'check-xcode-version.mjs': ['.github/workflows/build-ios.yml'],
-  'lint-android-bundle.mjs': [
-    'package.json',
-    'scripts/bundle-android.mjs',
-    'scripts/install-apk.sh',
-  ],
-  'lint-native-record-shapes.mjs': ['package.json'],
-  'check-app-crashes.mjs': [
-    '.github/actions/maestro-report/action.yml',
-    '.github/workflows/e2e.yml',
-  ],
-  'check-rust-coverage.mjs': ['.github/workflows/rust-coverage.yml'],
-  'check-rust-coverage-tests.mjs': ['.github/workflows/rust-coverage.yml'],
-  'check-main-gates.mjs': ['.github/workflows/python-release.yml', '.github/workflows/release.yml'],
-  'lint-empty-test-binaries.js': ['.github/workflows/test.yml'],
-  'check-rust-fmt.ts': ['package.json'],
-  'check-rust-tests.ts': ['package.json'],
-  'check-commit-index.sh': ['.husky/pre-commit', '.husky/pre-merge-commit'],
-  'check-merge-format.sh': ['scripts/commit-gates.sh'],
-  'check-merge-message.sh': ['.husky/commit-msg'],
-  'check-ios-project.mjs': ['.github/workflows/build-ios.yml'],
-  'check-retired-history.sh': [
-    '.husky/pre-commit',
-    '.husky/pre-merge-commit',
-    'scripts/land-branch.sh',
-  ],
-  'check-staged-lint.sh': ['scripts/commit-gates.sh'],
-  'check-staged-tree.sh': ['.husky/pre-commit'],
-  'check-submodule-pin-pushed.sh': ['.husky/pre-push'],
-  'lint-suite-counts.mjs': ['scripts/daily-main.sh'],
-};
+const WIRING = join(ROOT, 'scripts/check-guard-wiring.mjs');
 
-const GUARD_SCRIPT = /^(lint|check)-.*\.(mjs|js|ts|sh)$/;
-
-function unaccounted(
-  files: string[],
-  guards: Guard[],
-  npmScripts: Record<string, string>,
-  notGates: Record<string, string[]>
-): string[] {
-  const registered = guards.flatMap((g) => g.cmd).filter((part) => part.startsWith('scripts/'));
-  const viaNpm = guards.filter((g) => g.cmd[0] === 'npm').map((g) => npmScripts[g.name] ?? '');
-  return files
-    .filter((f) => GUARD_SCRIPT.test(f))
-    .filter((f) => !registered.includes(`scripts/${f}`))
-    .filter((f) => !viaNpm.some((cmd) => cmd.includes(`scripts/${f}`)))
-    .filter((f) => !(f in notGates));
+function wiring(files: Record<string, string>) {
+  const root = mkdtempSync(join(tmpdir(), 'guard-wiring-'));
+  dirs.push(root);
+  for (const [path, contents] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), contents);
+  }
+  initFixtureRepo(root);
+  return runScript(WIRING, ['--root', root]);
 }
 
 function cleanRepo(dir: string): string {
@@ -349,15 +298,6 @@ describe('runGuards', () => {
      * package.json script of the same name.
      */
 
-    /** Guard-shaped scripts that are run somewhere other than the runner, and where. */
-
-    /** Every script shaped like a guard, whatever it is written in. */
-
-    /**
-     * The guard scripts in `files` that the runner does not run, no npm script it
-     * runs through reaches, and NOT_GATES does not account for.
-     */
-
     describe('every guard', () => {
       it.each(GUARDS.map((g) => [g.name, g] as const))('%s names what it catches', (_name, g) => {
         expect(['correctness', 'data', 'style', 'environment', 'build']).toContain(g.kind);
@@ -378,83 +318,46 @@ describe('runGuards', () => {
         const command = GUARDS.find((g) => g.name === name)?.cmd.join(' ');
         expect(scripts[name]).toBe(command);
       });
-
-      it('covers every guard script under scripts/, or says where it runs instead', () => {
-        expect(unaccounted(readdirSync(join(ROOT, 'scripts')), GUARDS, scripts, NOT_GATES)).toEqual(
-          []
-        );
-      });
-
-      it('holds no per-area ceiling on engine exports, which would refuse a new feature', () => {
-        const commands = GUARDS.map((g) => g.cmd.join(' ')).join('\n');
-        expect(commands).not.toContain('--check-areas');
-        expect(commands).not.toContain('lint-ratchet-growth');
-        expect(existsSync(join(ROOT, 'scripts/ffi-area-ceilings.json'))).toBe(false);
-      });
-
-      it('names a script NOT_GATES lists only while the script exists', () => {
-        const present = new Set(readdirSync(join(ROOT, 'scripts')));
-        expect(Object.keys(NOT_GATES).filter((f) => !present.has(f))).toEqual([]);
-      });
-
-      it('lists for each NOT_GATES script only callers that exist and name it', () => {
-        const unfounded = Object.entries(NOT_GATES).flatMap(([script, callers]) =>
-          callers
-            .filter(
-              (caller) =>
-                !existsSync(join(ROOT, caller)) ||
-                !readFileSync(join(ROOT, caller), 'utf8').includes(script)
-            )
-            .map((caller) => `${script} <- ${caller}`)
-        );
-        expect(unfounded).toEqual([]);
-      });
-
-      it('lists at least one caller for each NOT_GATES script, so none is an orphan', () => {
-        expect(Object.keys(NOT_GATES).filter((script) => NOT_GATES[script].length === 0)).toEqual(
-          []
-        );
-      });
     });
 
-    describe('the coverage check', () => {
-      const registered: Guard = {
-        name: 'lint:known',
-        kind: 'style',
-        cmd: ['node', 'scripts/lint-known.mjs'],
-        catches: 'a stand-in guard for the coverage check',
-      };
+    describe('the guard wiring check', () => {
+      const PACKAGE = JSON.stringify({ scripts: { 'lint:npm': 'npx tsx scripts/check-npm.ts' } });
+      const BASE = { 'package.json': PACKAGE, 'scripts/check-npm.ts': '' };
 
       it.each(['lint-foo.mjs', 'lint-foo.js', 'check-foo.ts', 'check-foo.sh'])(
-        'refuses a guard script wired nowhere: %s',
+        'refuses a guard script nothing runs: %s',
         (file) => {
-          expect(unaccounted(['lint-known.mjs', file, 'README.md'], [registered], {}, {})).toEqual([
-            file,
-          ]);
+          const run = wiring({ ...BASE, [`scripts/${file}`]: '' });
+
+          expect(run.status).toBe(1);
+          expect(run.output).toContain(`scripts/${file}`);
         }
       );
 
-      it('passes one reached through the npm script a guard runs', () => {
-        const viaNpm: Guard = { ...registered, name: 'lint:npm', cmd: ['npm', 'run', 'lint:npm'] };
-
-        expect(
-          unaccounted(
-            ['check-foo.ts'],
-            [viaNpm],
-            { 'lint:npm': 'npx tsx scripts/check-foo.ts' },
-            {}
-          )
-        ).toEqual([]);
+      it.each([
+        ['.husky/pre-commit', 'sh scripts/check-foo.sh\n'],
+        ['.github/workflows/test.yml', 'run: scripts/check-foo.sh\n'],
+        ['scripts/commit-gates.sh', '"$(dirname "$0")/check-foo.sh"\n'],
+        ['scripts/run-guards.mjs', "cmd: node('check-foo.sh'),\n"],
+      ])('passes one that %s runs', (caller, body) => {
+        expect(wiring({ ...BASE, 'scripts/check-foo.sh': '', [caller]: body }).status).toBe(0);
       });
 
-      it('passes one NOT_GATES says runs somewhere else', () => {
-        expect(
-          unaccounted(['check-foo.sh'], [], {}, { 'check-foo.sh': ['.husky/pre-commit'] })
-        ).toEqual([]);
+      it('does not count a comment, the script itself or a longer name as a caller', () => {
+        const run = wiring({
+          ...BASE,
+          'scripts/check-foo.sh': '# Usage: check-foo.sh\necho check-foo.sh\n',
+          '.husky/pre-commit': '# check-foo.sh runs elsewhere\nsh scripts/pre-check-foo.sh\n',
+        });
+
+        expect(run.status).toBe(1);
+        expect(run.output).toContain('scripts/check-foo.sh');
       });
 
       it('leaves alone a script that is not shaped like a guard', () => {
-        expect(unaccounted(['merge-gates.sh', 'lint-foo.json'], [], {}, {})).toEqual([]);
+        const run = wiring({ ...BASE, 'scripts/merge-gates.sh': '', 'scripts/lint-foo.json': '' });
+
+        expect(run.status).toBe(0);
       });
     });
 

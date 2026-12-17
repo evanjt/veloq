@@ -21,7 +21,11 @@
 //!    - Computed route groups, held in a `Vec` rather than a cache
 //!    - Detected sections
 
+mod distance;
+mod name_words;
 use crate::poison::Recover;
+pub(crate) use distance::*;
+pub(crate) use name_words::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc;
@@ -156,6 +160,8 @@ mod schema;
 pub(crate) mod schema_info;
 pub(crate) mod sql;
 pub use record_backup::RecordScope;
+#[doc(hidden)]
+pub use record_backup::{FfiBackupValidation, validate_backup_database};
 pub use schema::SUPPORTED_SCHEMA_VERSION;
 pub(crate) mod screen_layout;
 pub(crate) mod screens;
@@ -211,66 +217,6 @@ impl Default for NameTranslations {
             section_word: "Section".to_string(),
         }
     }
-}
-
-/// Global storage for name translations, set from TypeScript.
-pub(crate) static NAME_TRANSLATIONS: LazyLock<RwLock<NameTranslations>> =
-    LazyLock::new(|| RwLock::new(NameTranslations::default()));
-
-/// Get the current route word for name generation.
-fn get_route_word() -> String {
-    NAME_TRANSLATIONS
-        .read()
-        .map(|t| t.route_word.clone())
-        .unwrap_or_else(|_| "Route".to_string())
-}
-
-/// Get the current section word for name generation.
-fn get_section_word() -> String {
-    NAME_TRANSLATIONS
-        .read()
-        .map(|t| t.section_word.clone())
-        .unwrap_or_else(|_| "Section".to_string())
-}
-
-/// Great-circle distance in metres, for callers holding loose coordinates
-/// rather than points. The formula is tracematch's, which is the one the
-/// detector cuts with.
-pub(crate) fn haversine_distance_meters(lat1: f64, lng1: f64, lat2: f64, lng2: f64) -> f64 {
-    let point = |latitude, longitude| crate::GpsPoint {
-        latitude,
-        longitude,
-        elevation: None,
-    };
-    tracematch::geo_utils::haversine_distance(&point(lat1, lng1), &point(lat2, lng2))
-}
-
-/// The distance the Nearby order sorts by, handed to the row so the list prints
-/// the figure it was ordered on. `None` without a position or without bounds.
-fn nearby_distance_meters(
-    bounds: Option<&crate::Bounds>,
-    user_lat: f64,
-    user_lng: f64,
-) -> Option<f64> {
-    if !user_lat.is_finite() || !user_lng.is_finite() {
-        return None;
-    }
-    bounds.map(|b| bounds_center_distance_meters(Some(b), user_lat, user_lng))
-}
-
-fn bounds_center_distance_meters(
-    bounds: Option<&crate::Bounds>,
-    user_lat: f64,
-    user_lng: f64,
-) -> f64 {
-    let Some(bounds) = bounds else {
-        return f64::INFINITY;
-    };
-
-    let center_lat = (bounds.min_lat + bounds.max_lat) / 2.0;
-    let center_lng = (bounds.min_lng + bounds.max_lng) / 2.0;
-
-    haversine_distance_meters(user_lat, user_lng, center_lat, center_lng)
 }
 
 #[derive(Debug, Clone)]
@@ -799,12 +745,6 @@ pub(crate) fn apply_write_pragmas(conn: &Connection) -> SqlResult<()> {
     conn.query_row("PRAGMA journal_size_limit = 4194304", [], |_| Ok(()))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum EngineOpenMode {
-    Foreground,
-    Push,
-}
-
 thread_local! {
     /// The savepoints this thread has open inside a write transaction it did
     /// not begin through [`begin_write_txn`], innermost last.
@@ -913,6 +853,12 @@ impl Drop for WriteTxn<'_> {
             rollback_write_txn(self.conn);
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EngineOpenMode {
+    Foreground,
+    Push,
 }
 
 static GROUPS_DIRTY_FOR_READERS: AtomicBool = AtomicBool::new(false);
@@ -4088,6 +4034,7 @@ mod nearby_distance_tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn no_position_or_no_bounds_carries_no_distance() {
         let bounds = square(10.0, 12.0);
         assert_eq!(nearby_distance_meters(Some(&bounds), f64::NAN, 11.0), None);

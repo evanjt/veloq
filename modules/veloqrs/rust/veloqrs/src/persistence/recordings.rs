@@ -458,7 +458,7 @@ fn upload_of_entry(entry: &FfiRecordingEntry) -> RideUpload {
     RideUpload {
         upstream_ref: held.and_then(|u| u.upstream_ref.clone()),
         attempts: entry.retry_count,
-        last_attempt_at: entry.last_attempt_at.map(|at| at as i64),
+        last_attempt_at: entry.last_attempt_at.map(crate::ffi_types::int_from_wire),
         last_error: entry.last_error.clone(),
         linked: held.is_some_and(|u| u.linked),
         effort_sent: held.is_some_and(|u| u.effort_sent),
@@ -472,7 +472,7 @@ fn eligible_at(entry: &FfiRecordingEntry) -> Option<i64> {
     ride_uploads::eligible_at(
         &entry.upload_status,
         entry.retry_count,
-        entry.last_attempt_at.map(|at| at as i64),
+        entry.last_attempt_at.map(crate::ffi_types::int_from_wire),
     )
 }
 

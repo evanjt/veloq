@@ -76,7 +76,6 @@ jest.mock('@/shared/native/engine', () =>
           }
           return Promise.resolve();
         },
-        getBackupMetadata: () => ({ schema_version: '14', activity_count: '1', athlete_id: 'i1' }),
       }),
     }),
     () => ({

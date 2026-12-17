@@ -554,6 +554,29 @@ describe('canary engine test lane', () => {
     expect(`${result.stdout}${result.stderr}`).toContain('panicked: the heron never landed');
   });
 
+  vaultIt.each([
+    ['the doctests', 'error: the heron doctest failed', 'exit 0'],
+    ['the empty target check', 'exit 0', 'the plover target executes nothing'],
+  ])('repeats what %s printed after a passing test run', (_step, doctest, emptyCheck) => {
+    const { root } = fixtureWithCargo();
+    const doc = doctest === 'exit 0' ? 'exit 0' : `echo "${doctest}"; exit 1`;
+    write(
+      root,
+      'bin/cargo',
+      `#!/bin/sh\ncase " $* " in *" --doc "*) ${doc} ;; *" nextest "*) seq 1 60 ;; esac\nexit 0\n`
+    );
+    write(
+      root,
+      'scripts/lint-empty-test-binaries.js',
+      emptyCheck === 'exit 0' ? '' : `console.log('${emptyCheck}');\nprocess.exit(1);\n`
+    );
+    const result = canary(root);
+    expect(`${result.stdout}${result.stderr}`).toContain('--- gate: rust-tests failed');
+    expect(`${result.stdout}${result.stderr}`).toContain(
+      doctest === 'exit 0' ? emptyCheck : doctest
+    );
+  });
+
   it('runs every engine test binary, not the library alone', () => {
     const { root, calls } = fixtureWithCargo();
     canary(root);
@@ -759,8 +782,11 @@ describe('canary covers the core CI steps', () => {
     },
     { ci: /^npm run test:map-pages/, local: null, why: 'needs a headless Chromium' },
     { ci: /^cargo test -p veloq-link /, local: null, why: 'link crates, not the app engine' },
-    { ci: /^go test /, local: null, why: 'Go toolchain example client' },
-    { ci: /^node --test/, local: null, why: 'Node example client' },
+    {
+      ci: /^node scripts\/check-cli-package\.mjs/,
+      local: null,
+      why: 'installs the packed command crate, not the app engine',
+    },
     { ci: /^if cargo tree -p veloq-import/, local: null, why: 'import crate, not the app engine' },
     {
       ci: /^cargo build --manifest-path .*link_test_engine/,
@@ -804,7 +830,7 @@ describe('canary covers the core CI steps', () => {
 
 /**
  * Scenario: the landing gate's Rust lane checked the engine library alone, so a test that no longer
- * compiled (a renamed variant, a new record field a test initializer lacks) reached main.
+ * compiled (a renamed variant, a new record field a test initialiser lacks) reached main.
  * Expected behaviour: with a Rust path in the batch the lane compiles the engine's test targets
  * with the synthetic feature, and a test target that fails to compile fails the gate with
  * `--- gate: rust-check failed`.

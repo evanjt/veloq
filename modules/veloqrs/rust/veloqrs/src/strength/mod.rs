@@ -1,5 +1,6 @@
 //! Strength training reference data.
 
+pub mod aggregate;
 pub mod catalogue;
 mod catalogue_table;
 pub(crate) mod demo;

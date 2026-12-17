@@ -33,7 +33,7 @@ fn entry(kind: FfiSourceKind, reason: Option<FfiSyncErrorReason>) -> FfiLibraryS
 }
 
 fn only(source: FfiLibrarySourceEntry) -> FfiProvider {
-    let mut data = account_screen_from(&[source], &[]);
+    let mut data = account_screen_from(&[source], &FfiSourceKind::ADDABLE);
     assert_eq!(data.providers.len(), 1);
     data.providers.remove(0)
 }
@@ -251,4 +251,19 @@ fn removing_a_provider_is_told_by_holder_before_it_is_done() {
     let done = remove_source(db, Garmin, 300).unwrap();
     assert_eq!(done.rides_left_unheld, 2);
     assert_eq!(told(Intervals), (vec![], 3, false));
+}
+
+#[test]
+fn a_health_source_this_phone_cannot_read_offers_removal_only() {
+    for (held, offered) in [(AppleHealth, HealthConnect), (HealthConnect, AppleHealth)] {
+        for needs_access in [true, false] {
+            let mut source = entry(held, Some(FfiSyncErrorReason::PermissionWithdrawn));
+            source.needs_access = needs_access;
+            let mut data = account_screen_from(&[source], &[offered, Files]);
+            let provider = data.providers.remove(0);
+            assert_eq!(provider.state, State::Unavailable);
+            assert_eq!(provider.actions, vec![Action::Remove]);
+            assert_eq!(provider.last_error_reason, None);
+        }
+    }
 }

@@ -1,5 +1,6 @@
 //! A save that skips a section for having no pooled portion leaves memory and
-//! the `sections` table agreeing: the skipped section is in neither.
+//! the `sections` table agreeing: the skipped section is in neither. A saved
+//! section's scale reads back as the text that was stored.
 
 use std::collections::HashMap;
 
@@ -99,4 +100,21 @@ fn a_second_save_keeps_the_section_that_is_pooled() {
     engine.save_sections_with_events(&[]).unwrap();
     assert_eq!(memory_ids(&engine), vec!["s_kept"]);
     assert_eq!(stored_ids(&engine), vec!["s_kept"]);
+}
+
+#[test]
+fn a_saved_scale_reads_back_as_stored() {
+    let mut engine = engine_with_sections();
+    let mut kept = section("s_kept", &["a0", "a1"]);
+    kept.scale = Some("legacy_band".to_string());
+    engine.sections = vec![kept.into()];
+    engine.save_sections_with_events(&[]).unwrap();
+
+    engine.load_sections().unwrap();
+    let scales: Vec<Option<String>> = engine
+        .get_sections()
+        .iter()
+        .map(|s| s.scale.clone())
+        .collect();
+    assert_eq!(scales, vec![Some("legacy_band".to_string())]);
 }

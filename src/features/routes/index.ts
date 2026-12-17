@@ -51,7 +51,7 @@ export {
   useRetiredSectionCount,
   useRoutesScreenData,
   useSectionMatches,
-  useSectionPerformances,
+  useSectionSheetReads,
   useSectionRescan,
 } from './hooks';
 export { useCutoverSummary, type CutoverSummary } from './hooks/useCutoverSummary';

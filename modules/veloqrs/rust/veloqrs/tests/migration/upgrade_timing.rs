@@ -15,6 +15,7 @@ use log::{Level, Log, Metadata, Record};
 use migration_support::seed_at_version;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use tempfile::TempDir;
+use veloqrs::ffi::FfiCutoverPhase;
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
 use veloqrs::persistence::with_persistent_engine;
 
@@ -230,7 +231,10 @@ fn the_cutover_logs_a_duration_for_every_phase_and_for_the_run() {
     while veloqrs::ffi::get_cutover_progress().running {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    assert_eq!(veloqrs::ffi::get_cutover_progress().phase, "complete");
+    assert_eq!(
+        veloqrs::ffi::get_cutover_progress().phase,
+        FfiCutoverPhase::Complete
+    );
 
     // Every phase the user waits through, not only the one that is usually
     // slowest: a report naming the wrong phase is worse than no report.

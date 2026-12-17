@@ -9,9 +9,11 @@
 //! loaded from, and the engine methods above are the same query on the write
 //! connection.
 
+mod section_detail;
 use crate::persistence::ride_parts::Part as RidePart;
 use crate::persistence::{Origin, SourceKind};
 use rusqlite::Connection;
+pub use section_detail::*;
 
 mod calendar;
 pub use calendar::*;
@@ -65,7 +67,12 @@ pub fn fitness_screen_data(
     });
     let (calendar_first_day, calendar_older_owed) =
         calendar_span(conn, today_date, &windows.heatmap_first_day)?;
-    let span = |r: &crate::FfiTimestampRange| (r.start_ts as i64, r.end_ts as i64);
+    let span = |r: &crate::FfiTimestampRange| {
+        (
+            crate::ffi_types::int_from_wire(r.start_ts),
+            crate::ffi_types::int_from_wire(r.end_ts),
+        )
+    };
     let (months_start, months_end) = span(&windows.months);
     let now_wall_seconds = crate::ffi_types::int_from_wire(windows.now_wall_seconds);
     let season = super::season_windows(now_wall_seconds);
@@ -1253,10 +1260,9 @@ pub(crate) fn activity_detail_data_with_key(
     crate::FfiActivityDetailData {
         exercise_groups: crate::persistence::strength::pooled::exercise_sets(conn, activity_id)
             .map(|sets| {
-                crate::objects::strength::summarise_session(crate::objects::strength::sets_to_ffi(
-                    activity_id,
-                    &sets,
-                ))
+                crate::strength::aggregate::summarise_session(
+                    crate::objects::strength::sets_to_ffi(activity_id, &sets),
+                )
                 .groups
             })
             .unwrap_or_default(),
@@ -1415,16 +1421,26 @@ pub(super) fn insights_data_at(
     let now_ts = p.current_end;
 
     // Period stats (4 queries, all in one engine lock)
-    let current_week =
-        derivations::period_stats(conn, p.current_start as i64, p.current_end as i64);
+    let current_week = derivations::period_stats(
+        conn,
+        crate::ffi_types::int_from_wire(p.current_start),
+        crate::ffi_types::int_from_wire(p.current_end),
+    );
     let previous_week = derivations::period_stats(
         conn,
-        p.prev_start as i64,
+        crate::ffi_types::int_from_wire(p.prev_start),
         super::previous_week_end(p, &current_week),
     );
-    let last_week = derivations::window_stats(conn, p.prev_start as i64, p.current_start as i64);
-    let chronic_period =
-        derivations::window_stats(conn, p.chronic_start as i64, p.prev_start as i64);
+    let last_week = derivations::window_stats(
+        conn,
+        crate::ffi_types::int_from_wire(p.prev_start),
+        crate::ffi_types::int_from_wire(p.current_start),
+    );
+    let chronic_period = derivations::window_stats(
+        conn,
+        crate::ffi_types::int_from_wire(p.chronic_start),
+        crate::ffi_types::int_from_wire(p.prev_start),
+    );
 
     // Trends
     let ftp_trend = derivations::ftp_trend_to(conn, &crate::persistence::wellness::today_iso());
@@ -1435,7 +1451,7 @@ pub(super) fn insights_data_at(
     let available_sports = available_sport_types(conn);
     for_each_recent_record(
         conn,
-        now_ts as i64,
+        crate::ffi_types::int_from_wire(now_ts),
         p.recent_pr_window_days,
         p.recent_pr_min_outings,
         &names,
@@ -1759,8 +1775,8 @@ pub(super) fn insights_data_at(
     let route_slower_count = route_insights.iter().filter(|r| r.trend < 0).count() as u32;
     let (veloq_scored_rides, served_rides) = scored_rides_between(
         conn,
-        p.current_end as i64 - i64::from(p.active_window_days) * 86_400,
-        p.current_end as i64,
+        crate::ffi_types::int_from_wire(p.current_end) - i64::from(p.active_window_days) * 86_400,
+        crate::ffi_types::int_from_wire(p.current_end),
     )
     .unwrap_or_else(|e| {
         log::warn!("veloqrs: [insights] scored ride counts failed: {e}");
@@ -1930,11 +1946,11 @@ fn strength_insight_series(
     month: &crate::FfiTimestampRange,
     weeks: &[crate::FfiTimestampRange],
 ) -> Option<crate::FfiStrengthInsightSeries> {
-    let monthly = crate::objects::strength::aggregate_strength_sets(
+    let monthly = crate::strength::aggregate::aggregate_strength_sets(
         &crate::persistence::strength::pooled::exercise_sets_in_range(
             conn,
-            month.start_ts as i64,
-            month.end_ts as i64,
+            crate::ffi_types::int_from_wire(month.start_ts),
+            crate::ffi_types::int_from_wire(month.end_ts),
         )
         .ok()?,
     );
@@ -1942,15 +1958,15 @@ fn strength_insight_series(
     for range in weeks {
         let sets = crate::persistence::strength::pooled::exercise_sets_in_range(
             conn,
-            range.start_ts as i64,
-            range.end_ts as i64,
+            crate::ffi_types::int_from_wire(range.start_ts),
+            crate::ffi_types::int_from_wire(range.end_ts),
         )
         .ok()?;
-        let mut summary = crate::objects::strength::aggregate_strength_sets(&sets);
+        let mut summary = crate::strength::aggregate::aggregate_strength_sets(&sets);
         summary.start_ts = range.start_ts;
         weekly.push(summary);
     }
-    let progressions = crate::objects::strength::strength_progressions(&monthly, &weekly);
+    let progressions = crate::strength::aggregate::strength_progressions(&monthly, &weekly);
     Some(crate::FfiStrengthInsightSeries {
         monthly,
         weekly,
@@ -1990,131 +2006,6 @@ pub fn retired_map_data(conn: &Connection) -> std::sync::Arc<crate::FfiRetiredMa
     crate::persistence::read_cache::retired_map(conn, || {
         crate::persistence::sections::retired_map::retired_map_data(conn)
     })
-}
-
-/// Everything the section detail screen paints with.
-///
-/// Every read here is committed rows. What the engine path answers from
-/// memory is the activity count, the per-activity metrics and the section
-/// record itself, and each of those is loaded from the same table at init,
-/// so the pooled answers are the rows the memory tier is a copy of. The
-/// one place the two can differ is a catalogue a detection has computed
-/// and not yet saved, which is the deferred-regroup staleness the route
-/// detail read above already records.
-pub fn section_detail_data(conn: &Connection, section_id: &str) -> crate::FfiSectionDetailData {
-    use crate::persistence::activities::pooled as activities;
-    use crate::persistence::sections::merging::pooled as merging;
-    use crate::persistence::sections::named::pooled as named;
-    use crate::persistence::sections::pooled as sections_mod;
-    use crate::persistence::sections::queries::pooled as sections;
-
-    let names = named::overlay_names(conn);
-    let section = sections::section(conn, section_id, &names).map(|raw| {
-        crate::FfiSection::from(raw)
-            .with_portions(sections_mod::section_portions(conn, section_id))
-            .with_last_date(sections_mod::section_last_date(conn, section_id))
-    });
-
-    let activity_ids: Vec<String> = section
-        .as_ref()
-        .map(|s| s.activity_ids.clone())
-        .unwrap_or_default();
-    let portion_activity_ids: Vec<String> = section
-        .as_ref()
-        .map(|s| {
-            let mut seen = std::collections::HashSet::new();
-            s.activity_portions
-                .iter()
-                .filter(|p| seen.insert(p.activity_id.clone()))
-                .map(|p| p.activity_id.clone())
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let mut metrics = activities::metrics_for_ids(conn, &activity_ids);
-    let activity_rows: Vec<crate::FfiSectionActivityRow> = activity_ids
-        .iter()
-        .filter_map(|id| metrics.remove(id))
-        .map(|m| crate::FfiSectionActivityRow {
-            activity_id: m.activity_id,
-            name: m.name,
-            sport_type: m.sport_type,
-            start_time: m.date as f64,
-            distance: m.distance,
-            moving_time: m.moving_time,
-            average_speed: if m.moving_time > 0 {
-                m.distance / f64::from(m.moving_time)
-            } else {
-                0.0
-            },
-        })
-        .collect();
-
-    let pinned_version =
-        crate::persistence::sections::history::pooled::pinned_section_version(conn, section_id);
-
-    let retirement = if section.is_some() {
-        None
-    } else {
-        crate::persistence::sections::history::pooled::retirement_of(conn, section_id).map(|r| {
-            let into_name = r
-                .into
-                .as_ref()
-                .and_then(|id| sections::section(conn, id, &names))
-                .and_then(|s| s.name);
-            crate::FfiSectionRetirement {
-                kind: r.kind,
-                at: r.at,
-                into: r.into,
-                into_name,
-            }
-        })
-    };
-
-    crate::FfiSectionDetailData {
-        activity_count: activity_count(conn),
-        retirement,
-        merge_candidates: merging::merge_candidates(conn, section_id, &names),
-        excluded_activity_ids: sections::excluded_activity_ids(conn, section_id),
-        has_original_bounds: sections::has_original_bounds(conn, section_id),
-        activity_rows,
-        map_signatures: activities::map_signatures_for_ids(conn, &activity_ids),
-        missing_time_stream_ids: activities::activities_missing_time_streams(
-            conn,
-            &portion_activity_ids,
-        ),
-        history: crate::persistence::sections::history::pooled::linked_section_history(
-            conn, section_id, &names,
-        ),
-        geometry_versions:
-            crate::persistence::sections::history::pooled::section_geometry_versions(
-                conn, section_id,
-            )
-            .into_iter()
-            .map(|v| crate::FfiSectionGeometryVersion {
-                pinned: pinned_version == Some(v.version),
-                version: v.version as f64,
-                created_at: v.created_at,
-                milestone: v.milestone,
-            })
-            .collect(),
-        pinned_version: pinned_version.map(|v| v as f64),
-        blocks: crate::persistence::screen_layout::read(
-            conn,
-            crate::persistence::screen_layout::Screen::Section,
-        ),
-        imagery_sharp: section.as_ref().and_then(|s| {
-            let points = crate::persistence::codec::decode_polyline(&s.encoded_polyline)?;
-            let bounds = crate::Bounds::from_points(&points)?;
-            crate::basemap::regional_imagery_covers(&crate::basemap::GeoBox {
-                south: bounds.min_lat,
-                north: bounds.max_lat,
-                west: bounds.min_lng,
-                east: bounds.max_lng,
-            })
-        }),
-        section,
-    }
 }
 
 /// The feed's first paint: the summary card and the preview tracks.

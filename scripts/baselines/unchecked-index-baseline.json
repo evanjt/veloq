@@ -14,7 +14,7 @@
   "src/features/recording/lib/liveActivity": 2,
   "src/features/recording/stores": 2,
   "src/features/routes/components": 2,
-  "src/features/routes/lib": 9,
+  "src/features/routes/lib": 6,
   "src/features/sensors/lib": 13,
   "src/features/settings/components/whatsNew": 3,
   "src/features/settings/lib/backup": 1,

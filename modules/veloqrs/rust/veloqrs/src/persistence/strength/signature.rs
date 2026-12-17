@@ -271,6 +271,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_session_with_no_named_active_set_has_no_group() {
         let (_dir, engine) = engine();
         dated(&engine, "rest", NOW);

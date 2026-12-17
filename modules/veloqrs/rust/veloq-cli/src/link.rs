@@ -8,10 +8,13 @@ use std::time::Duration;
 use veloq_link::client::{Connection, Error, Hello, offered_addresses};
 use veloq_link::driver::Connector;
 use veloq_link::endpoints::Endpoints;
+use veloq_link::request::Farewell;
 use veloq_link::stun::Stun;
-use veloq_link_example::flow::{Settings, browse, pair_asking, reconnect_kept};
-use veloq_link_example::relay::Relay;
-use veloq_link_example::saved::Saved;
+use veloq_link_client::flow::{Settings, browse, pair_asking, reconnect_kept};
+use veloq_link_client::relay::Relay;
+use veloq_link_client::saved::Saved;
+
+use crate::copy;
 
 /// How long one ask may take, and how long a relayed setup waits for the phone.
 pub const ASK_WAIT: Duration = Duration::from_secs(20);
@@ -82,8 +85,8 @@ impl Reach {
             version: env!("CARGO_PKG_VERSION").into(),
             phone_address: self.phone,
             direct_only: self.direct_only,
-            direct_wait: veloq_link_example::flow::DIRECT_WAIT,
-            discover_wait: veloq_link_example::flow::DISCOVER_WAIT,
+            direct_wait: veloq_link_client::flow::DIRECT_WAIT,
+            discover_wait: veloq_link_client::flow::DISCOVER_WAIT,
             endpoints: endpoints.clone(),
         };
         Ok((settings, endpoints))
@@ -131,6 +134,15 @@ impl<R: Relay> Connector for Link<R> {
         }
         Ok(connection)
     }
+
+    /// A link the phone removed leaves no copy of its library here.
+    fn ended(&mut self, error: &Error) {
+        if let (Error::Lost(Some(Farewell::Removed)), Some(path)) = (error, &self.path)
+            && let Err(left) = copy::erase(&copy::beside(path))
+        {
+            eprintln!("{left}");
+        }
+    }
 }
 
 /// The pairing kept at `path`.
@@ -149,11 +161,13 @@ pub fn load(path: &Path) -> Result<Saved, String> {
 }
 
 /// Link this computer to the phone asking `scope`, show the invitation through
-/// `show`, and keep the pairing at `path`.
+/// `show`, and keep the pairing at `path` in place of the one there, whose copy
+/// of the library goes with it.
 ///
 /// # Errors
 ///
-/// When the pairing fails or is declined, or the file cannot be written.
+/// When the pairing fails or is declined, the file cannot be written, or the
+/// earlier pairing's copy cannot be deleted.
 pub fn pair(
     relay: &mut dyn Relay,
     settings: &Settings,
@@ -165,5 +179,73 @@ pub fn pair(
     let (saved, _connection, hello) =
         pair_asking(relay, settings, now, scope, show).map_err(|e| e.to_string())?;
     saved.save(path)?;
+    copy::erase(&copy::beside(path))?;
     Ok(hello)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::IpAddr;
+
+    use serde_json::Value;
+    use veloq_link::client::Identity;
+    use veloq_link::driver::{Driver, Options};
+
+    use super::*;
+
+    struct Answers(Error);
+
+    impl Relay for Answers {
+        fn exchange(&mut self, _: &str, _: &str, _: Duration) -> Result<String, Error> {
+            Err(self.0.clone())
+        }
+    }
+
+    fn settings() -> Settings {
+        Settings {
+            addresses: || vec![IpAddr::from([127, 0, 0, 1])],
+            stun: None,
+            wait: Duration::from_secs(1),
+            name: "a test".into(),
+            version: "1".into(),
+            phone_address: None,
+            direct_only: false,
+            direct_wait: Duration::ZERO,
+            discover_wait: Duration::ZERO,
+            endpoints: Endpoints::default(),
+        }
+    }
+
+    /// Scenario: a command that is not the dashboard is told the link is gone,
+    /// or that the phone switched the link off.
+    /// Expected behaviour: the first deletes the dashboard's copy, and the
+    /// second, which the athlete can undo, keeps it.
+    #[test]
+    fn any_command_told_the_link_was_removed_deletes_the_copy() {
+        for (reason, kept) in [(Farewell::Removed, false), (Farewell::SwitchedOff, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("pairing.json");
+            let copy = copy::beside(&path);
+            std::fs::create_dir(&copy).unwrap();
+            std::fs::write(copy.join("an answer"), "sealed").unwrap();
+            let saved = Saved {
+                identity: Identity::generate().unwrap(),
+                secret: [7; 32],
+                phone: "sha-256 00".into(),
+                phone_addresses: Vec::new(),
+            };
+            let link = Link::new(
+                Answers(Error::Lost(Some(reason))),
+                settings(),
+                saved,
+                Some(path),
+            );
+            let mut driver = Driver::new(link, Options::default());
+            assert_eq!(
+                driver.ask("feed.page", &Value::Null, |_| {}),
+                Err(Error::Lost(Some(reason)))
+            );
+            assert_eq!(copy.exists(), kept, "{reason:?}");
+        }
+    }
 }

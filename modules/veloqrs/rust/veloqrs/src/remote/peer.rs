@@ -8,7 +8,7 @@
 use crate::poison::Recover;
 use std::collections::VecDeque;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -272,6 +272,7 @@ pub trait Gate: Send + Sync + 'static {
     /// socket address, and `route` how the connection was set up.
     fn connected(
         &self,
+        connection: u32,
         fingerprint: &str,
         from: Option<SocketAddr>,
         local: SocketAddr,
@@ -279,7 +280,7 @@ pub trait Gate: Send + Sync + 'static {
     );
     /// A pinned peer's connection ended. `reason` is why the phone ended it,
     /// none when the peer left or the connection failed.
-    fn disconnected(&self, fingerprint: &str, reason: Option<DisconnectReason>);
+    fn disconnected(&self, connection: u32, fingerprint: &str, reason: Option<DisconnectReason>);
     /// A stamp that differs from the last one when the library has changed,
     /// or nothing when it cannot be read.
     fn changed(&self) -> Option<u64>;
@@ -306,6 +307,8 @@ pub enum Refusal {
 /// A served connection. Dropping it leaves the thread running until the peer
 /// leaves; `stop` ends it now.
 pub struct Peer {
+    /// Names this connection to the gate and to whoever ends it.
+    id: u32,
     stop: Arc<AtomicBool>,
     reason: Arc<Mutex<Option<DisconnectReason>>>,
     /// Set once the connection is admitted. Before that it is a pending setup.
@@ -326,11 +329,33 @@ fn wake_address(bound: SocketAddr) -> SocketAddr {
     SocketAddr::new(ip, bound.port())
 }
 
+/// The id of the next connection, unique for the life of the process.
+static NEXT_ID: AtomicU32 = AtomicU32::new(1);
+
+fn next_id() -> u32 {
+    NEXT_ID.fetch_add(1, Ordering::Relaxed)
+}
+
 impl Peer {
+    /// The id the gate was told when this connection came up.
+    pub fn id(&self) -> u32 {
+        self.id
+    }
+
     /// End the connection and wait for its thread. The browser is told
     /// `reason` on the open channel first, within a bounded time.
-    pub fn stop(mut self, reason: DisconnectReason) {
+    pub fn stop(self, reason: DisconnectReason) {
         *self.reason.lock_recover() = Some(reason);
+        self.end();
+    }
+
+    /// End the connection and wait for its thread, saying nothing to the
+    /// client, which finds the connection lost and may dial again.
+    pub fn stop_silently(self) {
+        self.end();
+    }
+
+    fn end(mut self) {
         self.stop.store(true, Ordering::Relaxed);
         // An empty datagram ends the thread's read now; the loop drops it.
         match &self.wake {
@@ -376,6 +401,7 @@ impl Peer {
         };
         let reason = Arc::new(Mutex::new(None));
         let peer = Peer {
+            id: next_id(),
             stop,
             reason: Arc::clone(&reason),
             up: Arc::new(AtomicBool::new(true)),
@@ -521,10 +547,12 @@ pub(super) fn spawn<T: Transport>(
     let up = Arc::new(AtomicBool::new(false));
     let came_up = Arc::clone(&up);
     let said = Arc::clone(&reason);
+    let id = next_id();
     let thread = std::thread::Builder::new()
         .name("remote-peer".into())
         .spawn(move || {
             serve(
+                id,
                 rtc,
                 transport,
                 gate,
@@ -542,6 +570,7 @@ pub(super) fn spawn<T: Transport>(
         })
         .map_err(|error| Refusal::Network(error.to_string()))?;
     Ok(Peer {
+        id,
         stop,
         reason,
         up,
@@ -574,6 +603,7 @@ impl Admitted {
 
 #[allow(clippy::too_many_arguments)]
 fn serve<T: Transport>(
+    id: u32,
     mut rtc: Rtc,
     mut transport: T,
     gate: Arc<dyn Gate>,
@@ -627,6 +657,7 @@ fn serve<T: Transport>(
                     channel = Some(*id);
                 }
                 if !on_event(
+                    id,
                     &mut rtc,
                     event,
                     &gate,
@@ -715,7 +746,7 @@ fn serve<T: Transport>(
     rtc.disconnect();
     if let Some(admitted) = admitted {
         admitted.asks.close();
-        gate.disconnected(&admitted.fingerprint, reason);
+        gate.disconnected(id, &admitted.fingerprint, reason);
     }
 }
 
@@ -771,6 +802,7 @@ fn announcement(generation: u64, revision: Option<u64>) -> String {
 /// Act on one event. False ends the connection.
 #[allow(clippy::too_many_arguments)]
 fn on_event(
+    id: u32,
     rtc: &mut Rtc,
     event: Event,
     gate: &Arc<dyn Gate>,
@@ -792,7 +824,7 @@ fn on_event(
                 });
             match presented {
                 Some(fingerprint) if gate.is_pinned(&fingerprint) => {
-                    gate.connected(&fingerprint, link.0, link.1, link.2);
+                    gate.connected(id, &fingerprint, link.0, link.1, link.2);
                     let (asks, replies) = Conn::new(Arc::clone(gate), &fingerprint, local);
                     *admitted = Some(Admitted {
                         fingerprint,

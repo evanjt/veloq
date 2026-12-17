@@ -4,7 +4,8 @@ export { useRouteGroupingPreview } from './useRouteGroupingPreview';
 export { usePreviewLeaveGuard } from './usePreviewLeaveGuard';
 export { useRouteMatch } from './useRouteMatch';
 export { useSectionMatches } from './useSectionMatches';
-export { useSectionPerformances, type SectionPerformanceRecord } from './useSectionPerformances';
+export { type SectionPerformanceRecord } from './useSectionPerformances';
+export { useSectionSheetReads } from './useSectionSheetReads';
 export { useCustomSections } from './useCustomSections';
 export {
   useArchivedRetiredCount,

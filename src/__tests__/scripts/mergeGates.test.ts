@@ -290,7 +290,7 @@ vaultDescribe('mergeRustFmt', () => {
 
   describe('a merge cannot carry unformatted Rust', () => {
     const FMT =
-      'cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-example -p veloq-cli -p veloq-python -p veloq-unseal -- --check';
+      'cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-client -p veloq-cli -p veloq-python -p veloq-unseal -- --check';
     it('is checked over the crate by the daily run, not the staged set, which a merge leaves empty', () => {
       const run = runDaily({ cargoFmtStatus: 0 });
       expect(run.calls).toContain(FMT);

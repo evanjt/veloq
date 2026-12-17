@@ -19,6 +19,21 @@ pub struct Method {
     pub write: bool,
     /// Whether it answers raw bytes in place of JSON.
     pub raw: bool,
+    /// The domains of the library its answer is read from, none for an answer
+    /// that is live.
+    pub reads: Vec<String>,
+    /// Whether a client may keep its answer.
+    pub held: bool,
+    /// The one item of the library its answer is about, none for an answer
+    /// about the library at large.
+    pub item: Option<ItemOf>,
+}
+
+/// Which argument names the item a method answers about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemOf {
+    pub domain: String,
+    pub argument: String,
 }
 
 /// Every method the phone answers, in the table's order.
@@ -36,6 +51,23 @@ pub static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
                 scope: text("scope"),
                 write: row["write"] == true,
                 raw: row["result"] == "FfiLinkExportBytes",
+                reads: row["reads"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|domain| domain.as_str().map(str::to_owned))
+                    .collect(),
+                held: matches!(row["hold"].as_str(), Some("held" | "stored")),
+                item: row["item"].is_object().then(|| ItemOf {
+                    domain: row["item"]["domain"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    argument: row["item"]["argument"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                }),
             }
         })
         .collect()

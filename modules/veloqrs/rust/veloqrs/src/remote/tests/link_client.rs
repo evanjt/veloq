@@ -16,9 +16,9 @@ use veloq_link::client::{Connection, Error};
 use veloq_link::endpoints::Endpoints;
 use veloq_link::pairing::{direct_credentials, room_for};
 use veloq_link::request::Farewell;
-use veloq_link_example::flow::{Settings, pair, read_library, reconnect, reconnect_kept};
-use veloq_link_example::relay::Relay;
-use veloq_link_example::saved::Saved;
+use veloq_link_client::flow::{Settings, pair, read_library, reconnect, reconnect_kept};
+use veloq_link_client::relay::Relay;
+use veloq_link_client::saved::Saved;
 
 const FEED: &str = r#"{"limit":5}"#;
 const NOW_WALL: i64 = 1_737_100_000;
@@ -138,8 +138,8 @@ impl Gate for Phone {
         .to_string()
     }
 
-    fn connected(&self, _: &str, _: Option<SocketAddr>, _: SocketAddr, _: Route) {}
-    fn disconnected(&self, _: &str, _: Option<DisconnectReason>) {}
+    fn connected(&self, _: u32, _: &str, _: Option<SocketAddr>, _: SocketAddr, _: Route) {}
+    fn disconnected(&self, _: u32, _: &str, _: Option<DisconnectReason>) {}
     fn changed(&self) -> Option<u64> {
         None
     }
@@ -246,7 +246,7 @@ fn settings() -> Settings {
     }
 }
 
-fn paired() -> (Arc<Phone>, InProcess, veloq_link_example::saved::Saved) {
+fn paired() -> (Arc<Phone>, InProcess, veloq_link_client::saved::Saved) {
     let phone = Phone::new();
     let mut relay = in_process(&phone);
     let (saved, connection, hello) =
@@ -1024,7 +1024,7 @@ fn a_client_and_a_phone_link_through_a_relay_the_invitation_names() {
     let endpoints = Endpoints::checked(Some(&base), None).unwrap();
     let phone = Phone::new();
     let joined = Mutex::new(None);
-    let mut route = veloq_link_example::ws::WsRelay {
+    let mut route = veloq_link_client::ws::WsRelay {
         base: endpoints.relay_base().to_owned(),
     };
     let settings = Settings {
@@ -1069,4 +1069,24 @@ fn an_invitation_naming_no_endpoints_is_the_second_version_and_names_neither() {
     assert!(parsed.get("relay").is_none() && parsed.get("stun").is_none());
     let invitation = Invitation::parse(&text, now_utc()).unwrap();
     assert_eq!((invitation.relay, invitation.stun), (None, None));
+}
+
+/// A relay that answers is told apart from a port nothing listens on and from
+/// one that accepts and then says nothing, which the limit ends.
+#[test]
+fn a_relay_probe_reports_answered_only_for_a_relay_that_takes_the_socket() {
+    let listen = || std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+    let relay = veloq_link::relay::serve(listen()).expect("a relay");
+    let silent = listen();
+    let closed = listen().local_addr().unwrap();
+    let probe = |address: SocketAddr| {
+        crate::runtime::ASYNC_RUNTIME.block_on(crate::remote::relay_probe::answers(
+            &format!("ws://{address}/link/"),
+            Duration::from_millis(500),
+        ))
+    };
+
+    assert!(probe(relay.address));
+    assert!(!probe(silent.local_addr().unwrap()));
+    assert!(!probe(closed));
 }

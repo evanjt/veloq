@@ -39,6 +39,7 @@ import testContrastCopies from './test-contrast-copies.mjs';
 import connectRootScale from './connect-root-scale.mjs';
 import handsetAppId from './handset-app-id.mjs';
 import routeDefaultExports from './route-default-exports.mjs';
+import sheetCardNavigation from './sheet-card-navigation.mjs';
 
 export const RULES = {
   'counted-translation': countedTranslation,
@@ -80,4 +81,5 @@ export const RULES = {
   'connect-root-scale': connectRootScale,
   'handset-app-id': handsetAppId,
   'route-default-exports': routeDefaultExports,
+  'sheet-card-navigation': sheetCardNavigation,
 };

@@ -45,7 +45,7 @@ const firstParty = new Set([
   'tracematch',
   'veloq-link',
   'veloq-import',
-  'veloq-link-example',
+  'veloq-link-client',
 ]);
 
 // The manifests of the released binaries and the Python wheel, with the link client they build

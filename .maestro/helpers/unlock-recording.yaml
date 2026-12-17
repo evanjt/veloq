@@ -1,7 +1,7 @@
 # Unlock the live recording screen and wait for the control bar.
 #
 # The lock auto-engages on recording start, and the whole bar is swapped for
-# the slide track while it holds (`src/app/recording/[type].tsx`), so nothing
+# the slide track while it holds (`src/features/recording/screens/LiveRecordingScreen.tsx`), so nothing
 # is tappable until this runs.
 
 appId: ${APP_ID}

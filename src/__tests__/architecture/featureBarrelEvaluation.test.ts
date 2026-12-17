@@ -83,7 +83,7 @@ const ROUTES_NAMES = [
   'useSectionDisplayNames',
   'useSectionLedger',
   'useSectionMatches',
-  'useSectionPerformances',
+  'useSectionSheetReads',
   'useSectionRescan',
   'useSectionSummaries',
 ];

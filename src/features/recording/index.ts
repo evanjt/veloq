@@ -149,3 +149,4 @@ export {
   type KeypadMode,
   type KeypadState,
 } from './lib/keypadEntry';
+export { StrengthImportSheet } from './components/StrengthImportSheet';

@@ -1,6 +1,7 @@
 //! Embeds the connect page's build in the binary: every file under the folder named by
-//! `VELOQ_CONNECT_PAGE`, or `connect-page` at the repository root, which
-//! `scripts/package-connect-page.mjs --dir connect-page` writes. A release build without it fails.
+//! `VELOQ_CONNECT_PAGE`, else `connect-page` in the crate, else `connect-page` at the repository
+//! root, which `scripts/package-connect-page.mjs --dir connect-page` writes. A release build
+//! without it fails.
 
 use std::env;
 use std::fmt::Write as _;
@@ -36,8 +37,18 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/embed_check.rs");
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
-    let dir = env::var_os("VELOQ_CONNECT_PAGE")
-        .map_or_else(|| manifest.join("../../../../connect-page"), PathBuf::from);
+    // The published crate holds the page beside its manifest.
+    let packed = manifest.join("connect-page");
+    let dir = env::var_os("VELOQ_CONNECT_PAGE").map_or_else(
+        || {
+            if packed.is_dir() {
+                packed
+            } else {
+                manifest.join("../../../../connect-page")
+            }
+        },
+        PathBuf::from,
+    );
     if let Some(watched) = embed_check::watched_page(&dir) {
         println!("cargo:rerun-if-changed={}", watched.display());
     }

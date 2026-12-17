@@ -115,7 +115,11 @@ pub(super) fn weekly_totals(
     last_week: &crate::FfiPeriodStats,
     mut stats: impl FnMut(i64, i64) -> crate::FfiPeriodStats,
 ) -> Vec<crate::FfiWeeklyTotal> {
-    let mut weeks = chronic_weeks(p.chronic_start as i64, p.prev_start as i64, &mut stats);
+    let mut weeks = chronic_weeks(
+        crate::ffi_types::int_from_wire(p.chronic_start),
+        crate::ffi_types::int_from_wire(p.prev_start),
+        &mut stats,
+    );
     weeks.push(crate::FfiWeeklyTotal {
         start: p.prev_start,
         stats: last_week.clone(),
@@ -222,9 +226,9 @@ pub(super) fn previous_week_end(
     current: &crate::FfiPeriodStats,
 ) -> i64 {
     if current.count == 0 {
-        p.current_start as i64
+        crate::ffi_types::int_from_wire(p.current_start)
     } else {
-        p.prev_end as i64
+        crate::ffi_types::int_from_wire(p.prev_end)
     }
 }
 
@@ -246,9 +250,16 @@ pub(super) fn complete_period_comparisons(
 ) {
     use crate::persistence::activities::pooled::period_is_covered;
 
-    let current_complete = period_is_covered(conn, p.current_start as i64, p.current_end as i64);
-    let previous_complete =
-        period_is_covered(conn, p.prev_start as i64, previous_week_end(p, current));
+    let current_complete = period_is_covered(
+        conn,
+        crate::ffi_types::int_from_wire(p.current_start),
+        crate::ffi_types::int_from_wire(p.current_end),
+    );
+    let previous_complete = period_is_covered(
+        conn,
+        crate::ffi_types::int_from_wire(p.prev_start),
+        previous_week_end(p, current),
+    );
     if !current_complete || !previous_complete {
         // The empty-current-week branch also needs proof of that emptiness.
         return (None, None);
@@ -260,8 +271,16 @@ pub(super) fn complete_period_comparisons(
         chronic,
         (p.current_start, p.prev_start),
     );
-    let last_week_complete = period_is_covered(conn, p.prev_start as i64, p.current_start as i64);
-    let chronic_complete = period_is_covered(conn, p.chronic_start as i64, p.prev_start as i64);
+    let last_week_complete = period_is_covered(
+        conn,
+        crate::ffi_types::int_from_wire(p.prev_start),
+        crate::ffi_types::int_from_wire(p.current_start),
+    );
+    let chronic_complete = period_is_covered(
+        conn,
+        crate::ffi_types::int_from_wire(p.chronic_start),
+        crate::ffi_types::int_from_wire(p.prev_start),
+    );
     (
         weekly,
         if last_week_complete && chronic_complete {

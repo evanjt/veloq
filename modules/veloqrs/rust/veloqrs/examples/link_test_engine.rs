@@ -13,6 +13,8 @@
 //!   address the listener bound, which is `ready`'s port unless that port was
 //!   taken.
 //! - `background`: the app leaves the front, ending every connection.
+//! - `disconnect`: the athlete disconnects every client on the phone.
+//! - `connected`: answers `connected N`, the number of clients connected.
 //! - `front`: the app comes back; answers `listening ADDRESS:PORT` while the
 //!   listener is wanted.
 //! - `ride PATH START [SECONDS]`: writes a ride starting at START, Unix
@@ -30,8 +32,8 @@ use veloqrs::fit::recording::{FfiRecordingFit, FfiRecordingStreams};
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work;
 use veloqrs::remote::DisconnectReason;
 use veloqrs::remote::service::{
-    begin_pairing, confirm_pairing_granting, direct_listen_on, disconnect, pairing_ask,
-    set_in_front,
+    begin_pairing, confirm_pairing_granting, connected_clients, direct_listen_on, disconnect,
+    pairing_ask, set_in_front,
 };
 
 fn loopback() -> Result<Vec<IpAddr>, String> {
@@ -90,6 +92,11 @@ fn answer(line: &str) -> Option<String> {
             disconnect(None, DisconnectReason::Background);
             "ok".into()
         }
+        "disconnect" => {
+            disconnect(None, DisconnectReason::Disconnected);
+            "ok".into()
+        }
+        "connected" => format!("connected {}", connected_clients().len()),
         "front" => {
             set_in_front(true);
             listening()

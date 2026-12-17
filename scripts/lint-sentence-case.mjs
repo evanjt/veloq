@@ -21,6 +21,7 @@
 
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
+import { flatten } from './lib/localeBundles.mjs';
 
 const ROOT = guardRoot(import.meta.url);
 
@@ -114,27 +115,17 @@ function titleCaseWords(value) {
 
 const failures = [];
 
-function walk(node, path, file) {
-  for (const [key, value] of Object.entries(node)) {
-    const here = path ? `${path}.${key}` : key;
-    if (value !== null && typeof value === 'object') {
-      walk(value, here, file);
-    } else if (typeof value === 'string') {
-      if (EXEMPT_KEYS.has(here) || EXEMPT_PREFIXES.some((p) => here.startsWith(p))) continue;
-      const words = titleCaseWords(value);
-      if (words.length > 0) {
-        failures.push(`${file}  ${here} = "${value}"  (${words.join(', ')})`);
-      }
-    }
-  }
-}
-
 const sources = treeSources(ROOT, ['src/i18n/locales']);
 refuseEmptyListing(sources, 'Sentence-case guard');
 
 for (const [file, bytes] of sources) {
   if (!LOCALES.test(file)) continue;
-  walk(JSON.parse(bytes.toString('utf8')), '', file);
+  for (const [key, value] of flatten(JSON.parse(bytes.toString('utf8')))) {
+    if (typeof value !== 'string') continue;
+    if (EXEMPT_KEYS.has(key) || EXEMPT_PREFIXES.some((p) => key.startsWith(p))) continue;
+    const words = titleCaseWords(value);
+    if (words.length > 0) failures.push(`${file}  ${key} = "${value}"  (${words.join(', ')})`);
+  }
 }
 
 if (failures.length > 0) {

@@ -959,8 +959,14 @@ fn scan_totals(
         columns = matcher.columns(),
     ))?;
     let mut args: Vec<rusqlite::types::Value> = vec![
-        query.oldest_ts.map_or(i64::MIN, |ts| ts as i64).into(),
-        query.newest_ts.map_or(i64::MAX, |ts| ts as i64).into(),
+        query
+            .oldest_ts
+            .map_or(i64::MIN, crate::ffi_types::int_from_wire)
+            .into(),
+        query
+            .newest_ts
+            .map_or(i64::MAX, crate::ffi_types::int_from_wire)
+            .into(),
     ];
     args.extend(ids.into_iter().flatten().map(|id| id.clone().into()));
     let mut rows = stmt.query(rusqlite::params_from_iter(args))?;
@@ -1058,8 +1064,12 @@ pub(crate) fn family_counts(
         columns = matcher.columns(),
     ))?;
     let mut rows = stmt.query(params![
-        query.oldest_ts.map_or(i64::MIN, |ts| ts as i64),
-        query.newest_ts.map_or(i64::MAX, |ts| ts as i64)
+        query
+            .oldest_ts
+            .map_or(i64::MIN, crate::ffi_types::int_from_wire),
+        query
+            .newest_ts
+            .map_or(i64::MAX, crate::ffi_types::int_from_wire)
     ])?;
     let mut counts = [0u32; crate::FfiSportFamily::ALL.len()];
     while let Some(row) = rows.next()? {
@@ -1174,8 +1184,12 @@ fn page_bodies(
         order = order_clause(query.sort),
     ))?;
     let mut rows = stmt.query(params![
-        query.oldest_ts.map_or(i64::MIN, |ts| ts as i64),
-        query.newest_ts.map_or(i64::MAX, |ts| ts as i64)
+        query
+            .oldest_ts
+            .map_or(i64::MIN, crate::ffi_types::int_from_wire),
+        query
+            .newest_ts
+            .map_or(i64::MAX, crate::ffi_types::int_from_wire)
     ])?;
     let by_name = query
         .sort

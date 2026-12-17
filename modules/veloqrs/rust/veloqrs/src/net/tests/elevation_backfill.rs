@@ -280,7 +280,7 @@ fn a_final_recut_clears_the_previous_runs_outcome() {
     let manager = crate::objects::DetectionManager::new();
     assert!(manager.start().expect("first run").started());
     drain_detection();
-    assert_eq!(manager.last_outcome(), "complete");
+    assert_eq!(manager.last_outcome(), crate::FfiDetectionStatus::Complete);
 
     with_persistent_engine(|engine| {
         for i in 0..30 {
@@ -296,7 +296,7 @@ fn a_final_recut_clears_the_previous_runs_outcome() {
     assert!(start_final_detect(engine_install()));
     assert_eq!(
         manager.last_outcome(),
-        "idle",
+        crate::FfiDetectionStatus::Idle,
         "the previous verdict cannot describe the re-cut"
     );
     drain_detection();

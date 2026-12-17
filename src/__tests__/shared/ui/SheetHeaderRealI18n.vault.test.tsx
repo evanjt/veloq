@@ -38,6 +38,15 @@ jest.mock('expo-router', () => ({
   useIsFocused: () => true,
   Stack: { Screen: () => null },
 }));
+jest.mock('veloqrs', () => {
+  const stub = require('@/__tests__/__shared__/veloqrsStub');
+  return stub.withOverrides({
+    strength: {
+      ...stub.strength,
+      readStrengthDocument: () => ({ kind: 'refused', refusal: { reason: 'unreadable' } }),
+    },
+  });
+});
 jest.mock('@/features/recording/hooks/useLiveStrengthSession', () => ({
   useLiveStrengthSession: () => ({
     session: {
@@ -180,6 +189,11 @@ const SHEETS: Record<
     load: () => require('@/app/sheets/strength-set').default,
     input: { exercise: 0, set: 0, field: 'reps' },
     dismiss: 'own',
+  },
+  'sheets/strength-import': {
+    load: () => require('@/app/sheets/strength-import').default,
+    input: { fileName: 'Press.csv', data: new ArrayBuffer(0) },
+    dismiss: 'cancel',
   },
   'sheets/threshold-editor': {
     load: () => require('@/app/sheets/threshold-editor').default,

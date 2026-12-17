@@ -7,6 +7,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
+import { fixture, removeFixtures, runRule } from '../__shared__/sourceRulesFixture';
 
 jest.mock('@/shared/ui/haptics', () =>
   require('../__shared__/moduleVariants').variants('@/shared/ui/haptics', [
@@ -33,27 +34,13 @@ function expectNoHaptic(): void {
   expect(mockedHaptics.success).not.toHaveBeenCalled();
 }
 
-const script = join(__dirname, '../../../scripts/lint-sheet-card-navigation.mjs');
-
 const REGISTRY = 'src/features/routes/screens/DetailCardStack.tsx';
 
 const BARREL = 'src/features/routes/components/index.ts';
 
 function check(files: Record<string, string>) {
-  const root = mkdtempSync(join(tmpdir(), 'sheet-card-navigation-'));
-  for (const [rel, source] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, rel)), { recursive: true });
-    writeFileSync(join(root, rel), source);
-  }
-  try {
-    execFileSync('node', [script, '--root', root], { stdio: ['ignore', 'pipe', 'pipe'] });
-    return { failed: false, output: '' };
-  } catch (error) {
-    const failure = error as { stderr?: Buffer };
-    return { failed: true, output: failure.stderr?.toString() ?? '' };
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const { status, output } = runRule('sheet-card-navigation', fixture(files));
+  return { failed: status !== 0, output: status === 0 ? '' : output };
 }
 
 const registry = [
@@ -121,6 +108,7 @@ function tree(call: string, extra: Record<string, string> = {}) {
 }
 
 afterAll(settleVariants);
+afterAll(removeFixtures);
 
 describe('typed routes', () => {
   it('refuses a route no file under src/app declares', () => {
@@ -317,7 +305,7 @@ describe('sheetCardNavigationGuard', () => {
 
     expect(result.failed).toBe(true);
     expect(result.output).toContain(
-      'src/features/routes/components/DamsonRow.tsx:5: navigateTo to /activity/a_plum'
+      'src/features/routes/components/DamsonRow.tsx:5  navigateTo to /activity/a_plum'
     );
   });
 

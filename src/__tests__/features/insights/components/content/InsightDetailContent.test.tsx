@@ -61,7 +61,7 @@ jest.mock('@/features/routes', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/features/routes', [
     () => jest.requireActual('@/features/routes'),
     () => ({
-      useSectionPerformances: () => ({
+      useSectionSheetReads: () => ({
         records: [],
         bests: { forward: null, reverse: null, forwardIsPr: false, reverseIsPr: false },
         isLoading: false,
@@ -96,13 +96,13 @@ jest.mock('@/features/insights/components/content/SectionPRContent', () =>
   )
 );
 
-jest.mock('@/features/routes/hooks/useSectionPerformances', () =>
+jest.mock('@/features/routes/hooks/useSectionSheetReads', () =>
   require('@/__tests__/__shared__/moduleVariants').variants(
-    '@/features/routes/hooks/useSectionPerformances',
+    '@/features/routes/hooks/useSectionSheetReads',
     [
-      () => jest.requireActual('@/features/routes/hooks/useSectionPerformances'),
+      () => jest.requireActual('@/features/routes/hooks/useSectionSheetReads'),
       () => ({
-        useSectionPerformances: () => ({
+        useSectionSheetReads: () => ({
           records: [],
           bests: { forward: null, reverse: null, forwardIsPr: false, reverseIsPr: false },
           isLoading: false,
@@ -511,7 +511,7 @@ describe('InsightDetailContent', () => {
     useVariant('@/features/routes', 0);
     useVariant('@/features/insights/components/content/InsightDetailContent', 0);
     useVariant('@/features/insights/components/content/SectionPRContent', 0);
-    useVariant('@/features/routes/hooks/useSectionPerformances', 0);
+    useVariant('@/features/routes/hooks/useSectionSheetReads', 0);
   });
 
   describe('insightDetailContent', () => {
@@ -776,7 +776,7 @@ describe('InsightDetailSheet', () => {
     useVariant('@/features/routes', 0);
     useVariant('@/features/insights/components/content/InsightDetailContent', 1);
     useVariant('@/features/insights/components/content/SectionPRContent', 1);
-    useVariant('@/features/routes/hooks/useSectionPerformances', 1);
+    useVariant('@/features/routes/hooks/useSectionSheetReads', 1);
   });
 
   describe('InsightDetailSheet', () => {
@@ -784,7 +784,7 @@ describe('InsightDetailSheet', () => {
       useVariant('@/features/insights/components/content/InsightDetailContent', 1);
       useVariant('@/features/insights/components/content/SectionPRContent', 1);
       useVariant('@/shared/native/useSectionDetail', 2);
-      useVariant('@/features/routes/hooks/useSectionPerformances', 1);
+      useVariant('@/features/routes/hooks/useSectionSheetReads', 1);
     });
 
     /**
@@ -1024,7 +1024,7 @@ describe('InsightDetailSheet', () => {
       useVariant('@/features/insights/components/content/InsightDetailContent', 0);
       useVariant('@/features/insights/components/content/SectionPRContent', 0);
       useVariant('@/shared/native/useSectionDetail', 0);
-      useVariant('@/features/routes/hooks/useSectionPerformances', 0);
+      useVariant('@/features/routes/hooks/useSectionSheetReads', 0);
     });
 
     /**

@@ -26,6 +26,22 @@ macro_rules! live {
     };
 }
 
+/// One connection a linked device holds now.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiLiveConnection")]
+pub struct LiveConnection {
+    /// Names the connection while it is up, to end it by.
+    pub id: u32,
+    /// Unix seconds when it came up.
+    /// Unit: epoch_second.
+    pub since: f64,
+    /// The address it came from, none before a packet had one.
+    pub remote_address: Option<String>,
+    /// How it was set up: `direct` or `relay`.
+    pub route: String,
+}
+
 /// A browser linked to this phone.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -874,6 +890,8 @@ pub struct LinkedBrowser {
     pub writes: Vec<RemoteWrite>,
     /// Its most recent connections, newest first.
     pub connections: Vec<LinkedConnection>,
+    /// Its connections that are up now, in the order they came up.
+    pub live: Vec<LiveConnection>,
 }
 
 /// Everything the linked-devices screen shows, in one read.
@@ -881,7 +899,8 @@ pub struct LinkedBrowser {
 #[serde(rename_all = "camelCase")]
 #[uniffi(name = "FfiLinkedDevicesScreen")]
 pub struct LinkedDevicesScreen {
-    /// Every linked browser, most recently linked first.
+    /// Every linked browser: those connected now first, each group most
+    /// recently linked first.
     pub browsers: Vec<LinkedBrowser>,
     /// Offers from an unlinked certificate refused today.
     pub refused_today: u32,
@@ -893,25 +912,37 @@ pub struct LinkedDevicesScreen {
     pub stun: Option<String>,
 }
 
-/// The linked-devices screen: each browser with its recent changes and
-/// connections, and how many offers were refused on the day of `now`.
+/// The linked-devices screen: each browser with its recent changes,
+/// connections and the ones up now according to `up`, and how many offers were
+/// refused on the day of `now`.
 pub fn screen(
     conn: &Connection,
-    connections_up: &[(String, i64)],
+    up: &[(String, LiveConnection)],
     now: i64,
     writes_limit: u32,
     connections_limit: u32,
 ) -> SqlResult<LinkedDevicesScreen> {
-    let browsers = list(conn, connections_up, now)?
+    let connections_up: Vec<(String, i64)> = up
+        .iter()
+        .map(|(fingerprint, live)| (fingerprint.clone(), live.since as i64))
+        .collect();
+    let mut browsers = list(conn, &connections_up, now)?
         .into_iter()
         .map(|device| {
+            let fingerprint = fingerprint_of(conn, &device.id)?;
             Ok(LinkedBrowser {
+                live: up
+                    .iter()
+                    .filter(|(presented, _)| fingerprint.as_ref() == Some(presented))
+                    .map(|(_, live)| live.clone())
+                    .collect(),
                 writes: recent_writes(conn, &device.id, writes_limit)?,
                 connections: recent_connections(conn, &device.id, connections_limit)?,
                 device,
             })
         })
         .collect::<SqlResult<Vec<_>>>()?;
+    browsers.sort_by_key(|browser| browser.live.is_empty());
     let endpoints = crate::persistence::link_endpoints::phone(conn)?;
     Ok(LinkedDevicesScreen {
         browsers,
@@ -1146,14 +1177,26 @@ mod tests {
         count_refusal(&engine.db, day + 60).expect("refuse");
         count_refusal(&engine.db, day - 200_000).expect("refuse");
 
-        let read = screen(
-            &engine.db,
-            &[("bb:bb".to_owned(), day + 30)],
-            day + 100,
-            5,
-            20,
-        )
-        .expect("screen");
+        let up = |fingerprint: &str| {
+            (
+                fingerprint.to_owned(),
+                super::LiveConnection {
+                    id: 1,
+                    since: (day + 30) as f64,
+                    remote_address: Some("203.0.113.9".to_owned()),
+                    route: "relay".to_owned(),
+                },
+            )
+        };
+        let older_up = screen(&engine.db, &[up("aa:aa")], day + 100, 0, 0).expect("screen");
+        let ids: Vec<&str> = older_up
+            .browsers
+            .iter()
+            .map(|b| b.device.id.as_str())
+            .collect();
+        assert_eq!(ids, [laptop.as_str(), tablet.as_str()]);
+
+        let read = screen(&engine.db, &[up("bb:bb")], day + 100, 5, 20).expect("screen");
 
         assert_eq!(read.refused_today, 2);
         let ids: Vec<&str> = read.browsers.iter().map(|b| b.device.id.as_str()).collect();

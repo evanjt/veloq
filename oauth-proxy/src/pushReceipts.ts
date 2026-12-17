@@ -36,13 +36,6 @@ export interface PushRefusal {
   legacy: boolean;
 }
 
-export const RECEIPT_PREFIX = 'receipt:';
-
-/** A sent push waiting for its receipt, in the `DEVICE_TOKENS` namespace. */
-export function receiptKey(ticketId: string): string {
-  return `${RECEIPT_PREFIX}${ticketId}`;
-}
-
 /**
  * How long a sent push waits for its receipt. Expo has most receipts within
  * fifteen minutes and keeps them a day, so a few hours gives the check several

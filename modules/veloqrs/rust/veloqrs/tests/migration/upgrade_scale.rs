@@ -17,6 +17,7 @@ use rusqlite::{Connection, params};
 use std::path::Path;
 use tempfile::TempDir;
 use tracematch::GpsPoint;
+use veloqrs::ffi::FfiCutoverPhase;
 use veloqrs::persistence::codec;
 
 const POINTS_PER_TRACK: usize = 400;
@@ -300,7 +301,7 @@ fn report() {
                 while veloqrs::ffi::get_cutover_progress().running {
                     std::thread::sleep(std::time::Duration::from_millis(20));
                 }
-                veloqrs::ffi::get_cutover_progress().phase != "complete" && {
+                veloqrs::ffi::get_cutover_progress().phase != FfiCutoverPhase::Complete && {
                     resumes += 1;
                     resumes < 20
                 }
@@ -314,7 +315,7 @@ fn report() {
              db_after_kb={after_kb} pre_upgrade_copy_kb={copy_kb} \
              rss_hwm_kb_before={rss_before} rss_hwm_kb_open={rss_open} \
              cutover_owed={owed} cutover_ms={cutover_ms} cutover_resumes={resumes} \
-             cutover_phase={phase} rss_hwm_kb_after={}",
+             cutover_phase={phase:?} rss_hwm_kb_after={}",
             peak_rss_kb()
         );
     }

@@ -1,15 +1,16 @@
-use crate::error::{VeloqError, with_engine, with_reader};
+use crate::error::{VeloqError, with_engine, with_engine_try, with_reader_try};
 use crate::persistence::attempts::Release;
 use crate::persistence::persistent_engine_ffi::SECTION_DETECTION_HANDLE;
 use crate::persistence::sections::DetectionRefusal;
 use crate::persistence::sections::detection_slot::{
     DetectionPoll, LAST_DETECTION_OUTCOME, OUTCOME_COMPLETE, OUTCOME_ERROR, OUTCOME_IDLE,
     RUN_OUTCOMES, SLOT_WAIT_LIMIT, START_WINDOW_CANCELLED, SlotDriver, SlotWait, StartWindow,
-    claim_detect_guarded, outcome_name, record_run_outcome, recorded_run_outcome,
+    claim_detect_guarded, outcome_status, record_run_outcome, recorded_run_outcome,
     settle_claimed_detect, start_window_open, wait_on_slot_with, write_failed_run,
 };
 use crate::persistence::start::{FfiStartOutcome, FfiStartResult};
 use crate::poison::Recover;
+use crate::{FfiDetectionStatus, FfiFollowedRun};
 use log::{info, warn};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -68,17 +69,21 @@ fn poll_detection_once_for_caller() -> Result<DetectionPoll, VeloqError> {
     poll_detection_once_inner(|| {}, true, false)
 }
 
-fn poll_followed_run(run_id: &str) -> Result<String, VeloqError> {
-    poll_followed_run_with(run_id, || {})
+fn poll_followed_run(run: u64) -> Result<FfiFollowedRun, VeloqError> {
+    poll_followed_run_with(run, || {})
 }
 
-fn poll_followed_run_with(run_id: &str, after_prior: impl FnOnce()) -> Result<String, VeloqError> {
+/// `run` is the run being followed, or 0 to bind to the current one.
+fn poll_followed_run_with(
+    run: u64,
+    after_prior: impl FnOnce(),
+) -> Result<FfiFollowedRun, VeloqError> {
     let current = {
         let guard = SECTION_DETECTION_HANDLE.lock_recover();
         // A start is building the next run: the recorded outcome belongs to
         // the run before it, so an unbound follower reports a run in flight.
-        if run_id.is_empty() && guard.is_none() && start_window_open() {
-            return Ok("0:running".to_string());
+        if run == 0 && guard.is_none() && start_window_open() {
+            return Ok(followed(0, FfiDetectionStatus::Running));
         }
         guard
             .as_ref()
@@ -86,38 +91,53 @@ fn poll_followed_run_with(run_id: &str, after_prior: impl FnOnce()) -> Result<St
             .unwrap_or(0)
     };
     let latest = RUN_OUTCOMES.lock_recover().latest;
-    let expected = if run_id.is_empty() {
-        if current == 0 { latest } else { current }
-    } else {
-        run_id.parse::<u64>().unwrap_or(0)
+    let expected = match run {
+        0 if current == 0 => latest,
+        0 => current,
+        named => named,
     };
     let prior = recorded_run_outcome(expected);
     if let Some(outcome) = prior {
-        return Ok(format!("{expected}:{}", outcome_name(outcome)));
+        return Ok(followed(expected, outcome_status(outcome)));
     }
     after_prior();
     let polled = match poll_detection_once_for_caller() {
         Ok(polled) => polled,
         Err(error) => {
             if let Some(outcome) = recorded_run_outcome(expected) {
-                return Ok(format!("{expected}:{}", outcome_name(outcome)));
+                return Ok(followed(expected, outcome_status(outcome)));
             }
             return Err(error);
         }
     };
     let terminal = recorded_run_outcome(expected);
     let status = match terminal {
-        Some(outcome) => outcome_name(outcome),
-        _ if expected == current && current != 0 => "running",
+        Some(outcome) => outcome_status(outcome),
+        _ if expected == current && current != 0 => FfiDetectionStatus::Running,
         _ if expected == 0 => match polled {
-            DetectionPoll::Applied => "complete",
-            DetectionPoll::Died => "error",
-            DetectionPoll::Running => "running",
-            DetectionPoll::Idle => "idle",
+            polled => polled.into(),
         },
-        _ => "error",
+        _ => FfiDetectionStatus::Error,
     };
-    Ok(format!("{expected}:{status}"))
+    Ok(followed(expected, status))
+}
+
+fn followed(run: u64, status: FfiDetectionStatus) -> FfiFollowedRun {
+    FfiFollowedRun {
+        run: run as f64,
+        status,
+    }
+}
+
+impl From<DetectionPoll> for FfiDetectionStatus {
+    fn from(polled: DetectionPoll) -> Self {
+        match polled {
+            DetectionPoll::Idle => Self::Idle,
+            DetectionPoll::Running => Self::Running,
+            DetectionPoll::Applied => Self::Complete,
+            DetectionPoll::Died => Self::Error,
+        }
+    }
 }
 
 fn poll_detection_once_with(after_slot_clear: impl FnOnce()) -> Result<DetectionPoll, VeloqError> {
@@ -627,38 +647,30 @@ impl DetectionManager {
     /// follower is waiting on, which is what `poll` is for and why only the
     /// follower calls it. Not exported: the status read is its one production
     /// reader.
-    pub fn last_outcome(&self) -> String {
-        match LAST_DETECTION_OUTCOME.load(Ordering::Relaxed) {
-            OUTCOME_COMPLETE => "complete".to_string(),
-            OUTCOME_ERROR => "error".to_string(),
-            _ => "idle".to_string(),
-        }
+    pub fn last_outcome(&self) -> FfiDetectionStatus {
+        outcome_status(LAST_DETECTION_OUTCOME.load(Ordering::Relaxed))
+    }
+}
+
+impl DetectionManager {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self { _private: () })
     }
 }
 
 #[uniffi::export]
 impl DetectionManager {
-    #[uniffi::constructor]
-    pub fn new() -> Arc<Self> {
-        Arc::new(Self { _private: () })
-    }
-
     pub fn start(&self) -> Result<FfiStartResult, VeloqError> {
         start_with(|| {})
     }
 
-    pub fn poll(&self) -> Result<String, VeloqError> {
-        Ok(match poll_detection_once_for_caller()? {
-            DetectionPoll::Idle => "idle".to_string(),
-            DetectionPoll::Running => "running".to_string(),
-            DetectionPoll::Applied => "complete".to_string(),
-            DetectionPoll::Died => "error".to_string(),
-        })
+    pub fn poll(&self) -> Result<FfiDetectionStatus, VeloqError> {
+        Ok(poll_detection_once_for_caller()?.into())
     }
 
-    /// Polls the run named by `run_id`, or binds to the current run when empty.
-    pub fn poll_followed(&self, run_id: String) -> Result<String, VeloqError> {
-        poll_followed_run(&run_id)
+    /// Polls the run named by `run`, or binds to the current run when 0.
+    pub fn poll_followed(&self, run: f64) -> Result<FfiFollowedRun, VeloqError> {
+        poll_followed_run(run as u64)
     }
 
     /// How many stored activities have never been through a detect.
@@ -669,10 +681,9 @@ impl DetectionManager {
     /// counted against the persisted processed set, and it is what a resting
     /// row on the jobs screen rests on.
     pub fn awaiting_count(&self) -> Result<u32, VeloqError> {
-        let owed = crate::error::with_reader(
+        let owed = crate::error::with_reader_try(
             crate::persistence::sections::pooled::activities_awaiting_detection,
-        )?
-        .map_err(|e| VeloqError::database(format!("{}", e)))?;
+        )?;
         Ok(owed.try_into().unwrap_or(u32::MAX))
     }
 
@@ -739,11 +750,10 @@ impl DetectionManager {
     }
 
     pub fn get_config(&self) -> Result<crate::FfiSectionConfig, VeloqError> {
-        with_reader(|conn| {
+        with_reader_try(|conn| {
             crate::persistence::settings::section_config_from(conn)
                 .map(|config| crate::FfiSectionConfig::from(&config))
-                .map_err(|e| VeloqError::database(e.to_string()))
-        })?
+        })
     }
 
     pub fn set_match_strictness(
@@ -751,21 +761,18 @@ impl DetectionManager {
         min_match_pct: f64,
         endpoint_threshold: f64,
     ) -> Result<(), VeloqError> {
-        with_engine(|e| {
-            e.set_match_strictness(min_match_pct, endpoint_threshold)
-                .map_err(|e| VeloqError::database(e.to_string()))
-        })?
+        with_engine_try(|e| e.set_match_strictness(min_match_pct, endpoint_threshold))
     }
 
     pub fn get_match_strictness(&self) -> Result<crate::FfiMatchStrictness, VeloqError> {
-        with_reader(|conn| {
-            crate::persistence::settings::match_config_from(conn)
-                .map(|config| crate::FfiMatchStrictness {
+        with_reader_try(|conn| {
+            crate::persistence::settings::match_config_from(conn).map(|config| {
+                crate::FfiMatchStrictness {
                     min_match_pct: config.min_match_percentage,
                     endpoint_threshold: config.endpoint_threshold,
-                })
-                .map_err(|e| VeloqError::database(e.to_string()))
-        })?
+                }
+            })
+        })
     }
 }
 
@@ -1192,10 +1199,14 @@ mod tests {
         *SECTION_DETECTION_HANDLE.lock_recover() = Some(successor);
         successor_slot.mark_installed(install);
         assert_eq!(
-            poll_followed_run(&followed_id.to_string()).expect("followed verdict"),
-            format!(
-                "{followed_id}:{}",
-                if first_applied { "complete" } else { "error" }
+            poll_followed_run(followed_id).expect("followed verdict"),
+            followed(
+                followed_id,
+                if first_applied {
+                    FfiDetectionStatus::Complete
+                } else {
+                    FfiDetectionStatus::Error
+                },
             ),
             "a successor cannot change the followed run's verdict"
         );
@@ -1227,8 +1238,11 @@ mod tests {
         record_started_run(&first_slot);
         *SECTION_DETECTION_HANDLE.lock_recover() = Some(first);
         first_slot.mark_installed(install);
-        let bound = poll_followed_run("").expect("first poll");
-        assert_eq!(bound, format!("{}:running", first_slot.run_id()));
+        let bound = poll_followed_run(0).expect("first poll");
+        assert_eq!(
+            bound,
+            followed(first_slot.run_id(), FfiDetectionStatus::Running)
+        );
 
         drop(sender);
         drop(cache_sender);
@@ -1242,8 +1256,8 @@ mod tests {
         *SECTION_DETECTION_HANDLE.lock_recover() = Some(successor);
         successor_slot.mark_installed(install);
         assert_eq!(
-            poll_followed_run(&first_slot.run_id().to_string()).expect("followed poll"),
-            format!("{}:error", first_slot.run_id())
+            poll_followed_run(first_slot.run_id()).expect("followed poll"),
+            followed(first_slot.run_id(), FfiDetectionStatus::Error)
         );
         clear_detection_handle();
     }
@@ -1264,14 +1278,14 @@ mod tests {
 
         let window = StartWindow::open().expect("slot is free");
         assert_eq!(
-            poll_followed_run("").expect("poll while building"),
-            "0:running",
+            poll_followed_run(0).expect("poll while building"),
+            followed(0, FfiDetectionStatus::Running),
             "an unbound follower must not take the previous run's verdict while the next run builds"
         );
         drop(window);
         assert_eq!(
-            poll_followed_run("").expect("poll after window"),
-            format!("{finished_id}:complete")
+            poll_followed_run(0).expect("poll after window"),
+            followed(finished_id, FfiDetectionStatus::Complete)
         );
         clear_detection_handle();
     }
@@ -1290,7 +1304,7 @@ mod tests {
         first_slot.mark_installed(install);
         let followed_id = first_slot.run_id();
 
-        let verdict = poll_followed_run_with(&followed_id.to_string(), || {
+        let verdict = poll_followed_run_with(followed_id, || {
             first_slot.mark_worker_finished();
             let successor =
                 crate::persistence::SectionDetectionHandle::finished_without_its_worker_apply();
@@ -1301,7 +1315,7 @@ mod tests {
         });
         assert_eq!(
             verdict.expect("followed verdict"),
-            format!("{followed_id}:complete")
+            followed(followed_id, FfiDetectionStatus::Complete)
         );
         clear_detection_handle();
     }
@@ -1500,7 +1514,7 @@ mod tests {
     pub fn wait_for_the_run_to_apply(manager: &DetectionManager) -> String {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
-            if manager.last_outcome() == "complete" {
+            if manager.last_outcome() == crate::FfiDetectionStatus::Complete {
                 crate::test_globals::wait_for_detection_workers();
                 return "complete".to_string();
             }
@@ -1565,7 +1579,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(!detection_running(), "the worker frees its own slot");
-        assert_eq!(manager.last_outcome(), "complete");
+        assert_eq!(manager.last_outcome(), crate::FfiDetectionStatus::Complete);
         assert!(manager.get_progress().expect("progress").is_none());
         assert!(manager.start().expect("restart").started());
         poll_to_completion();
@@ -1593,7 +1607,7 @@ mod tests {
         let manager = DetectionManager::new();
         assert_eq!(
             manager.last_outcome(),
-            "idle",
+            crate::FfiDetectionStatus::Idle,
             "nothing has finished in this process yet"
         );
 
@@ -1604,7 +1618,7 @@ mod tests {
         for _ in 0..5 {
             assert_eq!(
                 manager.last_outcome(),
-                "complete",
+                crate::FfiDetectionStatus::Complete,
                 "the worker has settled its own run"
             );
         }
@@ -1612,12 +1626,12 @@ mod tests {
         assert_eq!(poll_to_completion(), DetectionPoll::Idle);
         assert_eq!(
             manager.last_outcome(),
-            "complete",
+            crate::FfiDetectionStatus::Complete,
             "and how it ended is readable afterwards"
         );
         assert_eq!(
             manager.last_outcome(),
-            "complete",
+            crate::FfiDetectionStatus::Complete,
             "reading it does not consume it either"
         );
 
@@ -1627,7 +1641,7 @@ mod tests {
         );
         assert_eq!(
             manager.last_outcome(),
-            "idle",
+            crate::FfiDetectionStatus::Idle,
             "a started run has not finished, so the previous outcome stops being the answer"
         );
         wait_for_the_run_to_apply(&manager);
@@ -1654,12 +1668,16 @@ mod tests {
         assert!(manager.start().expect("start").started(), "the run starts");
         wait_for_the_run_to_apply(&manager);
         assert_eq!(poll_to_completion(), DetectionPoll::Idle);
-        assert_eq!(manager.last_outcome(), "complete", "the run finished");
+        assert_eq!(
+            manager.last_outcome(),
+            crate::FfiDetectionStatus::Complete,
+            "the run finished"
+        );
 
         clear_detection_handle();
         assert_eq!(
             manager.last_outcome(),
-            "idle",
+            crate::FfiDetectionStatus::Idle,
             "the outcome outlived the handle, so the next test to clear the \
              handle starts on this run's result"
         );
@@ -1761,7 +1779,10 @@ mod tests {
         });
 
         let manager = DetectionManager::new();
-        assert_eq!(manager.poll().expect("poll"), "running");
+        assert_eq!(
+            manager.poll().expect("poll"),
+            crate::FfiDetectionStatus::Running
+        );
         assert!(
             slot.take().is_some(),
             "the poll left the checkpoint in the slot for the driver"
@@ -1773,7 +1794,7 @@ mod tests {
             checkpoint: true,
             boundaries: Vec::new(),
         });
-        manager.poll_followed(String::new()).expect("poll followed");
+        manager.poll_followed(0.0).expect("poll followed");
         assert!(slot.take().is_some(), "a followed poll leaves it too");
         clear_detection_handle();
     }
@@ -1796,7 +1817,7 @@ mod tests {
 
         assert_eq!(
             manager.last_outcome(),
-            "complete",
+            crate::FfiDetectionStatus::Complete,
             "the worker's outcome stays visible after the follower stops"
         );
         assert!(!detection_running());
@@ -2370,7 +2391,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(!detection_running());
-        assert_eq!(DetectionManager::new().last_outcome(), "idle");
+        assert_eq!(
+            DetectionManager::new().last_outcome(),
+            crate::FfiDetectionStatus::Idle
+        );
     }
 
     /// A section standing on the fixture's own activities, so a catalogue can
@@ -2511,7 +2535,10 @@ mod tests {
             .expect("engine");
             assert!(manager.start().expect("warm detect").started());
             assert_eq!(wait_for_the_run_to_apply(&manager), "complete");
-            assert_eq!(manager.poll().expect("follower"), "complete");
+            assert_eq!(
+                manager.poll().expect("follower"),
+                crate::FfiDetectionStatus::Complete
+            );
             assert_eq!(
                 with_engine(|e| serde_json::to_value(e.get_sections()).expect("catalogue"))
                     .expect("engine"),
@@ -2627,7 +2654,10 @@ mod tests {
 
         slot.mark_installed(install);
         assert!(!detection_running(), "the install settles the finished run");
-        assert_eq!(DetectionManager::new().last_outcome(), "complete");
+        assert_eq!(
+            DetectionManager::new().last_outcome(),
+            crate::FfiDetectionStatus::Complete
+        );
         assert!(
             claim_detect_for(install).is_ok(),
             "the lease went back with the run"
@@ -2684,7 +2714,7 @@ mod tests {
         }
         assert_eq!(
             DetectionManager::new().last_outcome(),
-            "idle",
+            crate::FfiDetectionStatus::Idle,
             "the old Ready verdict cannot overwrite the new run's reset"
         );
         assert_eq!(
@@ -2692,7 +2722,10 @@ mod tests {
             DetectionPoll::Running,
             "the second poll observes the new run"
         );
-        assert_eq!(DetectionManager::new().last_outcome(), "idle");
+        assert_eq!(
+            DetectionManager::new().last_outcome(),
+            crate::FfiDetectionStatus::Idle
+        );
         clear_detection_handle();
         drop(next_tx);
         drop(next_cache_tx);
@@ -2726,7 +2759,10 @@ mod tests {
         slot.mark_worker_finished();
 
         assert!(!detection_running(), "the failed worker frees its slot");
-        assert_eq!(DetectionManager::new().last_outcome(), "error");
+        assert_eq!(
+            DetectionManager::new().last_outcome(),
+            crate::FfiDetectionStatus::Error
+        );
         assert_eq!(
             with_engine(|e| e.get_sections().len()).expect("engine"),
             held
@@ -2751,7 +2787,10 @@ mod tests {
         slot.mark_worker_finished();
 
         assert!(!detection_running());
-        assert_eq!(DetectionManager::new().last_outcome(), "error");
+        assert_eq!(
+            DetectionManager::new().last_outcome(),
+            crate::FfiDetectionStatus::Error
+        );
         assert!(
             claim_detect_for(install).is_err(),
             "a claimed failure backs off the next start"
@@ -2782,7 +2821,11 @@ mod tests {
 
             assert_eq!(
                 DetectionManager::new().poll().expect("FFI poll"),
-                if applied { "complete" } else { "error" },
+                if applied {
+                    crate::FfiDetectionStatus::Complete
+                } else {
+                    crate::FfiDetectionStatus::Error
+                },
                 "the FFI follower reads the terminal outcome with the empty slot"
             );
 
@@ -2823,7 +2866,7 @@ mod tests {
         let manager = DetectionManager::new();
         assert_eq!(manager.start().expect("start"), FfiStartOutcome::Started);
         drain_detection();
-        assert_eq!(manager.last_outcome(), "complete");
+        assert_eq!(manager.last_outcome(), crate::FfiDetectionStatus::Complete);
         assert!(
             claim_detect().is_ok(),
             "an empty usable pool has no backoff"
@@ -2841,7 +2884,7 @@ mod tests {
         let manager = DetectionManager::new();
         assert_eq!(manager.start().expect("start"), FfiStartOutcome::Started);
         drain_detection();
-        assert_eq!(manager.last_outcome(), "complete");
+        assert_eq!(manager.last_outcome(), crate::FfiDetectionStatus::Complete);
         assert!(claim_detect().is_ok(), "an empty library has no backoff");
         settle_detect(Release::Done);
     }
@@ -2859,7 +2902,7 @@ mod tests {
         let manager = DetectionManager::new();
         assert_eq!(manager.start().expect("start"), FfiStartOutcome::Started);
         drain_detection();
-        assert_eq!(manager.last_outcome(), "error");
+        assert_eq!(manager.last_outcome(), crate::FfiDetectionStatus::Error);
         assert_eq!(manager.start().expect("retry"), FfiStartOutcome::Held);
         settle_detect(Release::Done);
     }
@@ -2889,7 +2932,7 @@ mod tests {
         let manager = DetectionManager::new();
         assert_eq!(manager.start().expect("start"), FfiStartOutcome::Started);
         drain_detection();
-        assert_eq!(manager.last_outcome(), "error");
+        assert_eq!(manager.last_outcome(), crate::FfiDetectionStatus::Error);
         assert_eq!(manager.start().expect("retry"), FfiStartOutcome::Held);
         settle_detect(Release::Done);
     }
@@ -2927,7 +2970,7 @@ mod tests {
             FfiStartOutcome::Started
         );
         drain_detection();
-        assert_eq!(manager.last_outcome(), "error");
+        assert_eq!(manager.last_outcome(), crate::FfiDetectionStatus::Error);
         with_engine(|engine| {
             engine
                 .save_processed_activity_ids(&["a0".to_string()])
@@ -3079,7 +3122,7 @@ mod tests {
 
             assert_eq!(
                 manager.last_outcome(),
-                "complete",
+                crate::FfiDetectionStatus::Complete,
                 "the worker settles this run without a poll"
             );
             assert_eq!(

@@ -1257,6 +1257,64 @@ pub(crate) fn names_setting(row: &RecordRow, keys: &[&str]) -> bool {
     row.table == "settings" && string(&row.values, "key").is_some_and(|key| keys.contains(&key))
 }
 
+/// What a picked backup file says about itself, read without touching the
+/// global engine.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiBackupValidation {
+    /// The file's own schema version, as it stores it. `"0"` when the file
+    /// carries no `schema_info` row at all.
+    pub schema_version: String,
+    /// Who the backup belongs to, or `None` for a file that stored no athlete.
+    pub athlete_id: Option<String>,
+    pub activity_count: u32,
+    /// What the athlete recognises the file by. `None` for a backup whose
+    /// activities carry no date, which reads as "unknown" rather than as new.
+    pub newest_activity: Option<f64>,
+    /// This build's own version, not the file's. It is the only honest thing
+    /// to compare a backup against: the live database is the other candidate
+    /// and a fresh install cannot read one.
+    pub supported_schema_version: i32,
+}
+
+/// Validate a backup database file without touching the global engine.
+///
+/// Opens the file read-only. Test support: the Rust tests that open a backup
+/// copy are its only callers.
+pub fn validate_backup_database(path: String) -> Result<FfiBackupValidation, crate::VeloqError> {
+    use rusqlite::{Connection, OpenFlags};
+
+    let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| crate::VeloqError::database(format!("Cannot open backup: {}", e)))?;
+
+    let schema_version: String = super::schema_info::get(&conn, "schema_version")
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "0".to_string());
+
+    let athlete_id = super::library::identity::backup_account(&conn);
+
+    let activity_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM activities", [], |row| row.get(0))
+        .unwrap_or(0);
+
+    // What the athlete recognises the file by. Null for a backup whose
+    // activities carry no date, which reads as "unknown" rather than as new.
+    let newest_activity: Option<i64> = conn
+        .query_row("SELECT MAX(date) FROM activity_metrics", [], |row| {
+            row.get(0)
+        })
+        .unwrap_or(None);
+
+    Ok(FfiBackupValidation {
+        schema_version,
+        athlete_id,
+        activity_count: activity_count.max(0) as u32,
+        newest_activity: newest_activity.map(|v| v as f64),
+        supported_schema_version: super::SUPPORTED_SCHEMA_VERSION,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use crate::persistence::SourceKind;

@@ -457,7 +457,7 @@ pub(super) const CHANGES: &[Method] = &[
     },
     Method {
         name: "strength.importSession",
-        doc: "Imports a strength session document, JSON or CSV, as `as` says: `workout` saves a workout to start from, `finished` records training already done, uploaded or kept as the phone's own recordings are. Without a known `as` it is refused, as is a document over 128 KiB.",
+        doc: "Imports a strength session document, JSON or CSV, or a FIT workout file, as `as` says: `workout` saves a workout to start from, `finished` records training already done, uploaded or kept as the phone's own recordings are. A plan is refused as `finished`. Without a known `as` it is refused, as is a document over 128 KiB.",
         params: "FfiLinkStrengthImportAsk",
         result: "FfiLinkStrengthImported",
         read: None,

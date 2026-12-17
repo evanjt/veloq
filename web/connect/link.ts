@@ -134,6 +134,13 @@ export function bytesOf(text: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
 }
 
+/** `bytes` as the base64 string a byte field crosses the link in. */
+export function base64Of(bytes: Uint8Array): string {
+  let text = '';
+  for (const byte of bytes) text += String.fromCharCode(byte);
+  return btoa(text);
+}
+
 /** A run of 32-bit floats the engine wrote as its little-endian bytes. */
 export function floatsOf(text: string): Float32Array<ArrayBuffer> {
   const bytes = bytesOf(text);
@@ -756,6 +763,8 @@ export function step(state: State, event: Event): Step {
     case 'waiting':
       // A wake the helper server answered as gone arrives as the farewell the phone would have sent.
       if (event.type === 'farewell') return left(state.phone, state.attempt, event.reason);
+      // The athlete ended the connection: nothing dials until they ask.
+      if (state.reason === 'disconnected') return to(state);
       if (event.type === 'stillWaiting') return to({ ...state, long: true });
       if (event.type === 'tryDirect') {
         return tryAddress(state.phone, state.attempt, event.direct, []);
@@ -941,7 +950,8 @@ function reload(phone: string): Step {
  * once rather than when the connection times out. A removal is final: the
  * phone no longer holds this browser, so it is forgotten and pairs afresh. A
  * disconnect or switch-off the athlete made on the phone signs the page out and
- * clears every fetched row; the phone going to the background keeps them, as
+ * clears every fetched row, and after a disconnect the page dials again only when
+ * the athlete asks; the phone going to the background keeps them, as
  * a drop does, until it answers again. So does a woken phone whose window
  * closed: the sync was cut short, and the page keeps its place.
  */
@@ -951,7 +961,7 @@ function left(phone: string, attempt: number, reason: Farewell): Step {
   }
   const effects: Effect[] = [{ do: 'hangUp' }];
   if (reason !== 'background' && reason !== 'windowClosed') effects.push({ do: 'signOut' });
-  effects.push({ do: 'retry', delay: retryDelay(attempt) });
+  if (reason !== 'disconnected') effects.push({ do: 'retry', delay: retryDelay(attempt) });
   return to({ name: 'waiting', phone, attempt: attempt + 1, reason }, effects);
 }
 

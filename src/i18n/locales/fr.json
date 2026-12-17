@@ -3476,7 +3476,8 @@
       "noneTickedTitle": "Aucune série faite",
       "noneTickedMessage": "Saisissez-la manuellement ou abandonnez la séance.",
       "logManually": "Saisir manuellement",
-      "forgottenTitle": "Terminer la séance à partir de {{time}} ?"
+      "forgottenTitle": "Terminer la séance à partir de {{time}} ?",
+      "import": "Importer"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Série {{n}} sur {{total}}",
@@ -4042,7 +4043,10 @@
     "directAddressHint": "Saisissez ceci une fois dans les réglages d'association de l'appareil.",
     "directAddressCopy": "Copier l'adresse",
     "relayLabel": "Adresse du relais",
-    "relayHint": "Une adresse WebSocket se terminant par /. Laissez vide pour utiliser celle de Veloq.",
+    "relayHint": "Un relais présente vos deux appareils l'un à l'autre et ne transporte aucune donnée de votre bibliothèque. La plupart des gens laissent ce champ vide. Pour utiliser le vôtre, lancez la commande veloq relay et saisissez l'adresse qu'elle affiche, terminée par /. Un champ vide revient au relais de Veloq.",
+    "relayChecking": "Vérification du relais…",
+    "relayAnswered": "Le relais a répondu.",
+    "relayNoAnswer": "Le relais n’a pas répondu.",
     "stunLabel": "Serveur STUN",
     "stunHint": "Sous la forme hôte:port. Laissez vide pour utiliser celui de Veloq.",
     "endpointsSave": "Enregistrer les adresses",
@@ -4084,6 +4088,8 @@
     "headerWaiting": "En attente de la connexion d’un appareil associé",
     "headerUnreachable": "Un appareil associé est injoignable",
     "disconnectAll": "Tout déconnecter",
+    "upFor": "Connecté depuis {{duration}}",
+    "disconnectDevice": "Tout déconnecter pour {{name}}",
     "sheetTitle": "Appareils associés",
     "noChanges": "Aucune modification pour le moment",
     "wrote": "{{browser}}: {{summary}}",
@@ -4223,16 +4229,10 @@
       "skipToContent": "Aller au contenu"
     },
     "connector": {
-      "button": "Python",
+      "button": "Script",
       "title": "Lire les données de votre téléphone depuis un script",
       "tabs": "Façons de configurer un script",
       "intro": "Un script demande à votre téléphone de l'autoriser. Aucune clé n'est conservée ici.",
-      "script": "Script",
-      "scriptNote": "Enregistrez-le sous veloq.py et lancez-le avec uv, qui installe ce dont il a besoin.",
-      "notebook": "Notebook",
-      "notebookNote": "Ouvre Jupyter avec le paquet déjà prêt.",
-      "pip": "pip",
-      "pipNote": "Installe le paquet dans le Python que vous utilisez déjà.",
       "copy": "Copier",
       "guide": "Premiers pas"
     },
@@ -4267,7 +4267,7 @@
       "body": "Ouvrez Veloq sur votre téléphone et gardez-le déverrouillé. Cette page se connecte toute seule, sur le même Wi-Fi et sur la plupart des autres réseaux.",
       "long": "Toujours en attente. Veloq doit être ouvert sur le téléphone, pas seulement en arrière-plan.",
       "background": "Veloq est passé en arrière-plan sur votre téléphone. Ouvrez-le et cette page reprend.",
-      "disconnected": "Déconnecté sur le téléphone. Ouvrez Veloq pour vous reconnecter.",
+      "disconnected": "Déconnecté sur le téléphone. Choisissez Réessayer pour vous connecter.",
       "switchedOff": "Appareils associés est désactivé sur le téléphone. Activez-le dans Réglages, Appareils associés.",
       "unreachable": "Impossible de joindre votre téléphone d'ici. Placez les deux sur le même Wi-Fi.",
       "directOnly": "Le téléphone n'a pas répondu à son adresse. Vérifiez que Veloq est ouvert avec la connexion directe activée, que l'adresse est toujours celle qu'affiche le téléphone et que l'ordinateur est sur le même réseau."
@@ -5756,7 +5756,10 @@
         "noSets": "Le fichier ne contient aucune série.",
         "unmatched": "Aucun exercice ne correspond à « {{name}} ». Importez ce fichier sur le téléphone pour en choisir un.",
         "multiWeek": "Un programme de plusieurs semaines ne peut pas être importé comme un seul entraînement.",
-        "planNotDone": "Un plan ne contient rien de réalisé, ce n’est donc pas une séance réalisée."
+        "planSaved": "Ce fichier est un plan, il devient donc une séance enregistrée.",
+        "planNotDone": "Un plan ne contient rien de réalisé, ce n’est donc pas une séance réalisée.",
+        "activityFile": "Ce fichier est une activité enregistrée, pas un entraînement. Importez-le comme activité.",
+        "unmatchedNames": "Aucun exercice ne correspond à : {{names}}. Importez ce fichier sur le téléphone pour les choisir."
       }
     },
     "export": {
@@ -7982,6 +7985,7 @@
     "removeOnlyHere_other": "{{count}} activités ne sont dans aucune autre source et restent sur ce téléphone",
     "removeProfile": "Seuls les informations de profil et les seuils qu'elle a fournis sont supprimés",
     "needsAccess": "Nécessite un accès sur ce téléphone",
+    "notOnThisPhone": "Lecture impossible sur ce téléphone",
     "allowAccess": "Autoriser l’accès",
     "healthBackupTitle": "Sauvegarder les données {{name}} ?",
     "healthBackupMessage": "Des copies scellées de vos données {{name}} sont envoyées vers l’espace de sauvegarde que vous avez choisi. Rien n’y est lisible sans votre clé de sauvegarde.",
@@ -8000,5 +8004,49 @@
       "moveDownNamed": "Descendre {{name}}",
       "only": "Prendre le bien-être de ce connecteur uniquement"
     }
+  },
+  "strengthImport": {
+    "title": "Importer une séance",
+    "confirm": "Importer",
+    "workout": "Entraînement enregistré",
+    "workoutHint": "Un entraînement comme point de départ. Rien n’est envoyé.",
+    "finished": "Séance terminée",
+    "finishedHint": "Un entraînement déjà effectué.",
+    "planSaved": "C’est un plan : il sera ajouté à vos entraînements enregistrés.",
+    "willUpload": "Cette séance sera envoyée à intervals.icu.",
+    "willKeep": "Cette séance restera sur cet appareil.",
+    "startDate": "Date de début (AAAA-MM-JJ)",
+    "startTime": "Heure de début (HH:MM)",
+    "length": "Durée (minutes)",
+    "starts": "Commencée le {{date}}",
+    "workoutSaved": "Entraînement enregistré.",
+    "alreadyHeld": "Cette séance est déjà dans votre bibliothèque.",
+    "openActivity": "Ouvrir l’activité",
+    "failed": "Le fichier n’a pas pu être importé.",
+    "refused": {
+      "unreadable": "Ce fichier n’a pas pu être lu.",
+      "unknownFormat": "Ce n’est pas un fichier de musculation lisible par Veloq.",
+      "newerVersion": "Ce fichier vient d’une version plus récente de Veloq.",
+      "missingColumn": "La colonne {{column}} est absente.",
+      "missingColumnRow": "Ligne {{row}} : la colonne {{column}} est absente.",
+      "outOfRange": "Une valeur de {{column}} est hors limites.",
+      "outOfRangeRow": "Ligne {{row}} : une valeur de {{column}} est hors limites.",
+      "unknownExercise": "Ligne {{row}} : cet exercice n’est pas au catalogue.",
+      "noSets": "Le fichier ne contient aucune série de travail.",
+      "unmatchedExercise": "Aucun exercice ne correspond à « {{name}} ».",
+      "multiWeekProgram": "Un programme de plusieurs semaines ne peut pas être importé.",
+      "planNotDone": "C’est un entraînement prévu : il ne peut être enregistré que comme entraînement.",
+      "activityFile": "C’est une activité enregistrée, pas un entraînement. Ajoutez-la avec Importer des fichiers d'activité.",
+      "badRepeat": "Ligne {{row}} : une répétition ne revient pas à une étape antérieure.",
+      "tooManySteps": "Les répétitions dépassent {{limit}} étapes.",
+      "notStrength": "Ce n’est pas un entraînement de musculation.",
+      "missingLength": "Le fichier n’indique pas la durée. Saisissez-la ci-dessous.",
+      "missingStart": "Saisissez le début de la séance.",
+      "futureStart": "Le début est dans le futur."
+    },
+    "chooseExercises": "Choisissez un exercice pour chaque nom du fichier que Veloq ne connaît pas.",
+    "otherExercise": "Autre exercice",
+    "leftOut_one": "{{count}} série contenait des informations que Veloq ne conserve pas.",
+    "leftOut_other": "{{count}} séries contenaient des informations que Veloq ne conserve pas."
   }
 }

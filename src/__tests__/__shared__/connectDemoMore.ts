@@ -2575,6 +2575,7 @@ export function moreResults(
       outcome: 'read',
       preview: {
         start: null,
+        needsLength: true,
         sport: null,
         exerciseCount: 1,
         setCount: 3,

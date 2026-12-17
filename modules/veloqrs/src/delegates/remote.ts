@@ -66,6 +66,14 @@ export function disconnectLinkedDevice(host: DelegateHost, id: string): boolean 
   );
 }
 
+/** End one live connection, keeping the device's link. False when none had that id. */
+export function disconnectLinkedConnection(host: DelegateHost, id: number): boolean {
+  if (!host.ready) throw new Error('Engine not initialised');
+  return host.timed('disconnectLinkedConnection', () =>
+    host.engine.remote().disconnectLinkedConnection(id)
+  );
+}
+
 /** Give a linked browser a new name. False for a blank name or an id none has. */
 export function renameLinkedDevice(host: DelegateHost, id: string, name: string): boolean {
   if (!host.ready) throw new Error('Engine not initialised');
@@ -120,6 +128,12 @@ export function setLinkEndpoints(
 ): FfiLinkEndpoints {
   if (!host.ready) throw new Error('Engine not initialised');
   return host.timed('setLinkEndpoints', () => host.engine.remote().setLinkEndpoints(relay, stun));
+}
+
+/** Whether the saved relay takes a WebSocket within a short limit. */
+export function probeRelay(host: DelegateHost): Promise<boolean> {
+  if (!host.ready) return Promise.reject(new Error('Engine not initialised'));
+  return host.timedAsync('probeRelay', () => host.engine.remote().probeRelay());
 }
 
 /**

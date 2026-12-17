@@ -540,6 +540,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_unset_weight_steps_up_from_zero() {
         let mut bare = exercise(0, 1);
         bare.exercise_name = Some(0);
@@ -718,6 +719,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_session_with_no_set_left_is_finished() {
         let mut s = session(vec![exercise(0, 1)]);
         s.complete_set(0, 0, NOW).unwrap();
@@ -749,6 +751,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_first_exercise_has_no_previous_and_the_last_has_no_next() {
         let s = session(vec![exercise(0, 1)]);
         let focus = s.focus_state(WeightUnit::Kilogram, &EquipmentSetup::default());

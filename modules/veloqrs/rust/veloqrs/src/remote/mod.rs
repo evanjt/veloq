@@ -15,6 +15,7 @@ pub mod peer;
 pub mod phone_ask;
 pub mod preferences;
 pub mod protocol;
+pub mod relay_probe;
 pub mod scope;
 pub mod service;
 pub mod stun;

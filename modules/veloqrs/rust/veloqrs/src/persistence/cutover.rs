@@ -333,25 +333,26 @@ impl ChangeCardSupport {
 /// Where a run has got to, for the settings status line. Terminal phases are
 /// set before the guard drops, so a reader never sees `running = false` beside
 /// a phase that is still mid-flight.
-pub const PHASE_IDLE: &str = "idle";
-pub const PHASE_DRAINING: &str = "draining";
-pub const PHASE_ARCHIVING: &str = "archiving";
-pub const PHASE_DETECTING: &str = "detecting";
-pub const PHASE_DIFFING: &str = "diffing";
-pub const PHASE_COMPLETE: &str = "complete";
-pub const PHASE_FAILED: &str = "failed";
+pub const PHASE_IDLE: crate::ffi::FfiCutoverPhase = crate::ffi::FfiCutoverPhase::Idle;
+pub const PHASE_DRAINING: crate::ffi::FfiCutoverPhase = crate::ffi::FfiCutoverPhase::Draining;
+pub const PHASE_ARCHIVING: crate::ffi::FfiCutoverPhase = crate::ffi::FfiCutoverPhase::Archiving;
+pub const PHASE_DETECTING: crate::ffi::FfiCutoverPhase = crate::ffi::FfiCutoverPhase::Detecting;
+pub const PHASE_DIFFING: crate::ffi::FfiCutoverPhase = crate::ffi::FfiCutoverPhase::Diffing;
+pub const PHASE_COMPLETE: crate::ffi::FfiCutoverPhase = crate::ffi::FfiCutoverPhase::Complete;
+pub const PHASE_FAILED: crate::ffi::FfiCutoverPhase = crate::ffi::FfiCutoverPhase::Failed;
 /// Failed after the new catalogue was applied: the sections were re-cut and
 /// only the summary of the change is still owed, which the next launch writes.
-pub const PHASE_FAILED_AFTER_APPLY: &str = "failed_after_apply";
+pub const PHASE_FAILED_AFTER_APPLY: crate::ffi::FfiCutoverPhase =
+    crate::ffi::FfiCutoverPhase::FailedAfterApply;
 
-static CUTOVER_PHASE: Mutex<&'static str> = Mutex::new(PHASE_IDLE);
+static CUTOVER_PHASE: Mutex<crate::ffi::FfiCutoverPhase> = Mutex::new(PHASE_IDLE);
 
-fn set_phase(phase: &'static str) {
+fn set_phase(phase: crate::ffi::FfiCutoverPhase) {
     *CUTOVER_PHASE.lock_recover() = phase;
 }
 
 /// The current phase, for the status surface.
-pub fn cutover_phase() -> &'static str {
+pub fn cutover_phase() -> crate::ffi::FfiCutoverPhase {
     *CUTOVER_PHASE.lock_recover()
 }
 
@@ -363,7 +364,7 @@ pub fn cutover_phase() -> &'static str {
 /// and the drop closes the open phase when a run fails partway, which is the
 /// run whose duration matters most.
 struct PhaseClock {
-    phase: &'static str,
+    phase: crate::ffi::FfiCutoverPhase,
     started: std::time::Instant,
     run_started: std::time::Instant,
     /// Whether the new catalogue has replaced the old one, so a failure from
@@ -383,7 +384,7 @@ impl PhaseClock {
     }
 
     /// Close the phase in progress and open `next`.
-    fn enter(&mut self, next: &'static str) {
+    fn enter(&mut self, next: crate::ffi::FfiCutoverPhase) {
         self.close();
         self.phase = next;
         self.started = std::time::Instant::now();
@@ -392,7 +393,7 @@ impl PhaseClock {
 
     /// Close the phase in progress and settle on a terminal phase, which has no
     /// duration of its own.
-    fn finish(mut self, terminal: &'static str) {
+    fn finish(mut self, terminal: crate::ffi::FfiCutoverPhase) {
         self.close();
         self.phase = PHASE_IDLE;
         set_phase(terminal);
@@ -404,7 +405,7 @@ impl PhaseClock {
         }
         info!(
             "veloqrs: [cutover] Phase {} took {}ms",
-            self.phase,
+            self.phase.name(),
             crate::elapsed_ms(self.started)
         );
     }
@@ -1463,10 +1464,10 @@ fn run_cutover_claimed_with(
     /// its own: the token is untouched and the next launch runs it again.
     macro_rules! stop_if_cancelled {
         ($guard:ident, $phase:expr, $clock:expr) => {
-            if should_stop($phase) {
+            if should_stop($phase.name()) {
                 info!(
                     "veloqrs: [cutover] Stopped at the athlete's request in {}",
-                    $phase
+                    $phase.name()
                 );
                 $clock;
                 $guard.ended = Some((RunOutcome::Stopped, None));

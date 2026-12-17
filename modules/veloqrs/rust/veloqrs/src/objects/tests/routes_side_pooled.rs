@@ -1,7 +1,6 @@
-//! The route side reads that answer from committed rows: one group, its
-//! representative line, the names and the exclusions. The representative line
-//! is read once per route row on mount, so a sync page in flight used to hold
-//! the whole routes list behind its write.
+//! The route side reads that answer from committed rows: one group, the names
+//! and the exclusions, so a sync page in flight does not hold them behind its
+//! write.
 
 use super::*;
 use crate::test_globals::{
@@ -36,18 +35,6 @@ fn seed_groups() {
             .unwrap();
     })
     .unwrap();
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_get_representative_route_writer_held() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("route_representative_under_writer.db");
-    let routes = RouteManager::new();
-    assert!(
-        read_while_writer_holds(|| routes.get_representative_route("g1".into()).unwrap())
-            .is_empty()
-    );
 }
 
 #[test]
@@ -102,17 +89,6 @@ fn test_route_side_reads_match_the_engine() {
     assert_eq!(group.activity_ids, locked.activity_ids);
     assert_eq!(group.custom_name.as_deref(), Some("Lake loop"));
     assert_eq!(group.custom_name, locked.custom_name);
-
-    let line = routes.get_representative_route("g1".into()).unwrap();
-    assert!(!line.is_empty(), "a0 carries a stored track");
-    assert_eq!(
-        line,
-        crate::with_persistent_engine(|e| e
-            .get_representative_route("g1")
-            .map(|points| crate::persistence::codec::encode_polyline(&points))
-            .unwrap_or_default())
-        .unwrap()
-    );
 
     assert_eq!(
         with_reader(crate::persistence::routes::pooled::all_route_names).unwrap(),

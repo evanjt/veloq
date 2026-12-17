@@ -17,9 +17,9 @@ use veloq_link::client::{Connection, DRAIN_TO, Error};
 use veloq_link::driver::{Away, Connector, Driver, Options, Progress};
 use veloq_link::frames::{IMPORT_PAYLOAD_BYTES, import_frame};
 use veloq_link::transfer;
-use veloq_link_example::flow::{Settings, pair_asking};
-use veloq_link_example::relay::Relay;
-use veloq_link_example::saved::Saved;
+use veloq_link_client::flow::{Settings, pair_asking};
+use veloq_link_client::relay::Relay;
+use veloq_link_client::saved::Saved;
 
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -236,7 +236,7 @@ impl Connector for Reconnecting {
         if !IN_FRONT.load(std::sync::atomic::Ordering::Acquire) {
             return Err(Error::TimedOut);
         }
-        veloq_link_example::flow::reconnect(&mut ToEngine, &self.settings, &self.saved)
+        veloq_link_client::flow::reconnect(&mut ToEngine, &self.settings, &self.saved)
             .map(|(connection, _)| connection)
     }
 }
@@ -530,7 +530,7 @@ fn a_client_pairs_by_a_typed_code_and_reads() {
     let athlete = athlete_accepts(&[]);
     let mut shown = String::new();
     let (saved, mut connection, hello) =
-        veloq_link_example::flow::pair_by_code(&mut ToEngine, &settings, &["read"], |code| {
+        veloq_link_client::flow::pair_by_code(&mut ToEngine, &settings, &["read"], |code| {
             shown = code.to_owned();
             begin_pairing(code).expect("the typed code opens a pairing");
         })
@@ -573,7 +573,7 @@ fn a_client_pairing_by_code_holds_the_import_right_it_asked() {
         endpoints: veloq_link::endpoints::Endpoints::default(),
     };
     let athlete = athlete_accepts(&["import"]);
-    let (_saved, mut connection, _) = veloq_link_example::flow::pair_by_code(
+    let (_saved, mut connection, _) = veloq_link_client::flow::pair_by_code(
         &mut ToEngine,
         &settings,
         &["read", "import"],
@@ -852,4 +852,113 @@ fn the_call_command_names_the_missing_right_and_where_to_grant_it() {
     assert!(refused.contains("Linked devices"), "{refused}");
     assert!(refused.contains("Allow changes"), "{refused}");
     assert_eq!(name.as_deref(), Some("Climb 1"));
+}
+
+/// Scenario: the dashboard over the engine's own link, on a library of two
+/// rides and a section, with every tab opened, its first row entered, and the
+/// two rides compared.
+/// Expected behaviour: the engine takes the params of every read, so no tab
+/// says one was not answered, and a dashboard with no phone opens from them.
+#[test]
+fn the_dashboards_reads_are_all_answered_by_the_engine() {
+    use veloq_cli::copy::HeldCopy;
+    use veloq_cli::dash::ratatui::Terminal;
+    use veloq_cli::dash::ratatui::backend::TestBackend;
+    use veloq_cli::dash::ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use veloq_cli::dash::{
+        Session,
+        link::{Dial, Pace},
+        tabs::TABS,
+    };
+
+    struct Nobody;
+
+    impl Dial for Nobody {
+        type Line = Connection;
+
+        fn dial(&mut self) -> Result<Connection, Error> {
+            Err(Error::NeverJoined)
+        }
+    }
+
+    fn settled(session: &mut Session) -> String {
+        let deadline = Instant::now() + WAIT;
+        let mut terminal = Terminal::new(TestBackend::new(140, 50)).unwrap();
+        loop {
+            session.step(Duration::from_millis(10));
+            if session.settled() {
+                break;
+            }
+            terminal.draw(|frame| session.draw(frame)).unwrap();
+            assert!(
+                Instant::now() < deadline,
+                "a tab never settled:\n{}",
+                terminal.backend()
+            );
+        }
+        terminal.draw(|frame| session.draw(frame)).unwrap();
+        terminal.backend().to_string()
+    }
+
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut client = paired_client(dir.path());
+    stock_library(&mut client, dir.path());
+    stock_section();
+    // Detection runs after the import and replaces the sections it found, so
+    // the one listed is the athlete's own.
+    crate::error::with_engine(|engine| {
+        engine
+            .db
+            .execute(
+                "UPDATE sections SET section_type = 'custom', is_user_defined = 1",
+                [],
+            )
+            .expect("the section is the athlete's");
+    })
+    .expect("the engine");
+    let Reconnecting { saved, settings } = client;
+    let secret = saved.secret;
+    let link = veloq_cli::link::Link::new(FrontOnly, settings, saved, None);
+    let wall = 1_773_565_200;
+    let copy = || HeldCopy::open(dir.path().join("pairing.copy"), &secret, wall).ok();
+    let mut session = Session::new(link, Pace::default(), copy(), move || (wall, wall));
+    let press = |session: &mut Session, code| {
+        session.key(KeyEvent::new(code, KeyModifiers::NONE));
+        let screen = settled(session);
+        assert!(!screen.contains("Not answered"), "{code:?}:\n{screen}");
+        assert!(!screen.contains("Not reloaded"), "{code:?}:\n{screen}");
+        screen
+    };
+
+    for tab in TABS {
+        press(&mut session, KeyCode::Char(tab.key()));
+        press(&mut session, KeyCode::Enter);
+        press(&mut session, KeyCode::Esc);
+    }
+    press(&mut session, KeyCode::Char('2'));
+    press(&mut session, KeyCode::Char(' '));
+    press(&mut session, KeyCode::Down);
+    press(&mut session, KeyCode::Char(' '));
+    let compared = press(&mut session, KeyCode::Char('-'));
+    assert!(compared.contains("Heart rate (bpm)"), "{compared}");
+    let listed = press(&mut session, KeyCode::Char('6'));
+    assert!(listed.contains("Climb 1"), "{listed}");
+    let opened = press(&mut session, KeyCode::Enter);
+    assert!(opened.contains("No timed attempt."), "{opened}");
+    press(&mut session, KeyCode::Esc);
+    for key in ['v', '9', 's', 's', '8', 's'] {
+        press(&mut session, KeyCode::Char(key));
+    }
+    session.close();
+    disconnect(None, DisconnectReason::Disconnected);
+
+    let mut alone = Session::new(Nobody, Pace::default(), copy(), move || (wall, wall));
+    alone.key(KeyEvent::new(KeyCode::Char('6'), KeyModifiers::NONE));
+    alone.step(Duration::from_millis(10));
+    let mut terminal = Terminal::new(TestBackend::new(140, 50)).unwrap();
+    terminal.draw(|frame| alone.draw(frame)).unwrap();
+    let held = terminal.backend().to_string();
+    assert!(held.contains("Climb 1"), "{held}");
+    assert!(held.contains("Read from the phone"), "{held}");
 }

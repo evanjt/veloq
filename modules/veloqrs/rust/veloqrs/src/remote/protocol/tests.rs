@@ -9351,6 +9351,46 @@ fn a_session_import_without_a_known_as_or_over_the_size_is_refused_by_name() {
     assert_eq!(strength_rows(&engine), (0, 0, 0));
 }
 
+/// The session document's sets planned in a FIT workout file, as base64.
+fn plan_fit_base64() -> String {
+    use base64::Engine as _;
+
+    let (_dir, mut engine) = library_on_disk(&["read", "import"]);
+    let saved = import_session(&mut engine, json!({ "as": "workout", "name": "Monday" }));
+    let id = saved["result"]["workoutId"].as_str().expect("an id");
+    let fit = engine.export_strength_workout_fit(id).expect("the fit");
+    base64::engine::general_purpose::STANDARD.encode(fit)
+}
+
+#[test]
+fn a_plan_is_refused_as_finished_and_saved_as_a_workout() {
+    let ask = json!({ "text": "", "bytes": plan_fit_base64(), "fileName": "monday.fit" });
+    let (_dir, mut engine) = library_on_disk(&["read", "import"]);
+
+    let read = result_of(&engine, "strength.readSession", &ask.to_string());
+    assert_eq!(read["preview"]["isPlan"], true, "{read}");
+
+    let mut finished = ask.clone();
+    finished["as"] = json!("finished");
+    finished["start"] = json!(1_700_000_000);
+    finished["lengthSecs"] = json!(600);
+    let got = written(
+        &mut engine,
+        &write_request("strength.importSession", &finished.to_string()),
+    );
+    assert_eq!(got["result"]["refusal"]["kind"], "planNotDone", "{got}");
+    assert_eq!(strength_rows(&engine), (0, 0, 0));
+
+    let mut workout = ask;
+    workout["as"] = json!("workout");
+    let got = written(
+        &mut engine,
+        &write_request("strength.importSession", &workout.to_string()),
+    );
+    assert_eq!(got["result"]["outcome"], "saved", "{got}");
+    assert_eq!(strength_rows(&engine), (1, 0, 0));
+}
+
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_browser_without_the_import_scope_is_refused_both_session_methods() {

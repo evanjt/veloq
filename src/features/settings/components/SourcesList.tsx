@@ -268,7 +268,10 @@ export function SourceDetail({ kind }: { kind: FfiSourceKind }) {
               {syncErrorLine(t, kind, provider.lastErrorReason)}
             </Text>
           ) : null}
-          {provider && kind === FfiSourceKind.AppleHealth && APPLE_HEALTH_AVAILABLE ? (
+          {provider &&
+          kind === FfiSourceKind.AppleHealth &&
+          APPLE_HEALTH_AVAILABLE &&
+          provider.state.tag !== FfiProviderState_Tags.Unavailable ? (
             <SwitchRow
               title={t('sources.wellnessTitle')}
               description={t('sources.wellnessDescription')}

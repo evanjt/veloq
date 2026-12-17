@@ -86,6 +86,18 @@ describe('retiredNamesGuard', () => {
     expect(output).toContain('modules/veloqrs/rust/veloqrs/tests/retention.rs:1');
   });
 
+  it.each(['--check-areas', 'lint-ratchet-growth', 'ffi-area-ceilings'])(
+    'fails the per-area export ceiling coming back as %s',
+    (name) => {
+      const root = fixture({ ...CLEAN, 'scripts/run-guards.mjs': `run('${name}');\n` });
+
+      const { status, output } = runGuard(root);
+
+      expect(status).toBe(1);
+      expect(output).toContain('scripts/run-guards.mjs:1');
+    }
+  );
+
   it('leaves tests, generated bindings and other file types alone', () => {
     const root = fixture({
       ...CLEAN,

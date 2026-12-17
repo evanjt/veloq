@@ -66,6 +66,7 @@ impl Gate for TestGate {
     }
     fn connected(
         &self,
+        _: u32,
         _fingerprint: &str,
         _from: Option<SocketAddr>,
         _local: SocketAddr,
@@ -74,7 +75,7 @@ impl Gate for TestGate {
         self.connected.fetch_add(1, Ordering::SeqCst);
         self.routes.lock().unwrap().push(route);
     }
-    fn disconnected(&self, _fingerprint: &str, _reason: Option<DisconnectReason>) {
+    fn disconnected(&self, _: u32, _fingerprint: &str, _reason: Option<DisconnectReason>) {
         self.disconnected.fetch_add(1, Ordering::SeqCst);
     }
     fn changed(&self) -> Option<u64> {
@@ -366,6 +367,7 @@ fn stop_ends_a_read_that_would_otherwise_never_return() {
         let _ = socket.recv_from(&mut buf);
     });
     Peer {
+        id: 0,
         stop: Arc::new(AtomicBool::new(false)),
         reason: Arc::new(Mutex::new(None)),
         up: Arc::new(AtomicBool::new(false)),

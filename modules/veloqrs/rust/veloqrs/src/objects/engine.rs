@@ -1,10 +1,11 @@
-use crate::error::{VeloqError, with_engine, with_reader};
+mod record_payload;
+use crate::error::{VeloqError, with_engine, with_reader, with_reader_try};
 use crate::init_logging;
 use crate::persistence::library::identity::{Accounts, record_accounts};
-use crate::persistence::schema_info;
 use crate::persistence::{NAME_TRANSLATIONS, PERSISTENT_ENGINE, PersistentEngineStats};
 use crate::poison::Recover;
 use log::info;
+use record_payload::*;
 use std::sync::Arc;
 
 /// What the clear-cache wipe removed.
@@ -344,8 +345,7 @@ impl From<crate::persistence::seal::Sealing> for FfiSeal {
 }
 
 fn platform_key_from(bytes: &[u8]) -> Result<crate::persistence::seal::PlatformKey, VeloqError> {
-    crate::persistence::seal::PlatformKey::from_slice(bytes)
-        .map_err(|e| VeloqError::database(e.to_string()))
+    crate::persistence::seal::PlatformKey::from_slice(bytes).map_err(seal_error)
 }
 
 /// The checks a restore of the record would run, and what it would place.
@@ -353,14 +353,13 @@ fn check_record_payload(
     payload: &crate::persistence::record_backup::RecordPayload,
     sealed: bool,
 ) -> Result<FfiRecordCheck, VeloqError> {
-    crate::persistence::record_restore::check_record_rows(payload).map_err(VeloqError::database)?;
+    crate::persistence::record_restore::check_record_rows(payload)?;
     let imported = payload.athlete_id.as_deref();
     let named = record_accounts(imported, &payload.entries);
     refuse_another_signed_in_athlete(&named)?;
-    with_reader(|conn| {
+    with_reader_try(|conn| {
         crate::persistence::record_restore::check_record_athlete_from_conn(conn, &named, None)
-    })?
-    .map_err(VeloqError::database)?;
+    })?;
     let counts = crate::persistence::record_restore::record_counts(payload);
     Ok(FfiRecordCheck {
         names_account: imported.is_some_and(|id| !id.is_empty()),
@@ -562,14 +561,13 @@ fn refuse_another_signed_in_athlete(named: &Accounts) -> Result<(), VeloqError> 
             msg: "Sign in before importing a backup".to_string(),
         });
     };
-    with_reader(|conn| {
+    with_reader_try(|conn| {
         crate::persistence::record_restore::check_record_athlete_from_conn(
             conn,
             named,
             Some(&signed_in),
         )
-    })?
-    .map_err(VeloqError::database)
+    })
 }
 
 /// Ask every running job to stop, without waiting for any of them.
@@ -1072,8 +1070,7 @@ impl VeloqEngine {
                 Ok::<u32, String>(written)
             })
             .await
-            .map_err(|e| VeloqError::database(e.to_string()))?
-            .map_err(VeloqError::database)?;
+            .map_err(|e| VeloqError::database(e.to_string()))??;
         if written > 0 {
             crate::observer::notify(crate::observer::Announcement::BodyStored {
                 kind: "wellness".to_string(),
@@ -1096,8 +1093,7 @@ impl VeloqEngine {
                 crate::persistence::seal::activity::read_activity(&bytes, &seal.dek)
             })
             .await
-            .map_err(|e| VeloqError::database(e.to_string()))?
-            .map_err(VeloqError::database)?;
+            .map_err(|e| VeloqError::database(e.to_string()))??;
         let named = record_accounts(payload.athlete_id.as_deref(), &payload.entries);
         crate::runtime::ASYNC_RUNTIME
             .spawn_blocking(move || refuse_another_signed_in_athlete(&named))
@@ -1108,8 +1104,7 @@ impl VeloqEngine {
             engine.restore_activity_payload(payload)
         })
         .await
-        .ok_or(VeloqError::NotInitialized)?
-        .map_err(VeloqError::database)?;
+        .ok_or(VeloqError::NotInitialized)??;
         crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         Ok(result.placed)
     }
@@ -1173,8 +1168,7 @@ impl VeloqEngine {
                             })
                             .map(|payload| (payload, false))
                     }
-                }
-                .map_err(VeloqError::database)?;
+                }?;
                 check_record_payload(&payload, sealed)
             })
             .await
@@ -1193,8 +1187,7 @@ impl VeloqEngine {
             .spawn_blocking(move || {
                 let opened = crate::persistence::record_backup::read_record_file_with_platform_key(
                     &path, &key,
-                )
-                .map_err(VeloqError::database)?;
+                )?;
                 check_record_payload(&opened.payload, opened.sealed)
             })
             .await
@@ -1206,7 +1199,7 @@ impl VeloqEngine {
         let mut rng = crate::persistence::seal::OsRandom;
         crate::persistence::seal::make_platform_key(&mut rng)
             .map(|key| key.as_bytes().to_vec())
-            .map_err(|e| VeloqError::database(e.to_string()))
+            .map_err(seal_error)
     }
 
     /// The same data key with its platform wrap made or replaced under
@@ -1221,7 +1214,7 @@ impl VeloqEngine {
         let mut rng = crate::persistence::seal::OsRandom;
         crate::persistence::seal::rewrap_platform(&sealing, &key, &mut rng)
             .map(FfiSeal::from)
-            .map_err(|e| VeloqError::database(e.to_string()))
+            .map_err(seal_error)
     }
 
     /// The id of the data key a sealed file is sealed under, which names the
@@ -1307,8 +1300,7 @@ impl VeloqEngine {
                 crate::persistence::seal::pack_restore::import_pack(&conn, &bytes, &seal.dek)
             })
             .await
-            .map_err(|e| VeloqError::database(e.to_string()))?
-            .map_err(VeloqError::database)?;
+            .map_err(|e| VeloqError::database(e.to_string()))??;
         // Screens open on the library while its rides come back.
         if done.stored > 0 {
             crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
@@ -1321,7 +1313,7 @@ impl VeloqEngine {
     /// nothing is owed. The caller fetches each and hands it to
     /// `repair_from_pack`.
     fn packs_owed_repair(&self) -> Result<Vec<String>, VeloqError> {
-        with_reader(crate::net::import::repair::packs_owed_repair)?.map_err(VeloqError::database)
+        with_reader_try(crate::net::import::repair::packs_owed_repair)
     }
 
     /// Record that the destinations in `took` hold a staged object, and mark
@@ -1363,8 +1355,7 @@ impl VeloqEngine {
         &self,
         json: String,
     ) -> Result<FfiRecordRestoreResult, VeloqError> {
-        let payload = crate::persistence::record_restore::parse_record_payload(&json)
-            .map_err(VeloqError::database)?;
+        let payload = crate::persistence::record_restore::parse_record_payload(&json)?;
         let _writer = claim_record_restore()?;
         restore_record_payload(payload).await
     }
@@ -1397,31 +1388,6 @@ impl VeloqEngine {
             .await
             .map_err(|e| VeloqError::database(e.to_string()))??
             .map_err(VeloqError::database)
-    }
-
-    /// Get backup metadata as JSON for validation before restore.
-    /// Returns: {"schema_version", "activity_count", "section_count", "athlete_id"}.
-    fn get_backup_metadata(&self) -> Result<String, VeloqError> {
-        with_engine(|e| {
-            let stats = e.stats()?;
-            let athlete_id: Option<String> =
-                crate::persistence::library::identity::backup_account(&e.db);
-            let schema_version = schema_info::get(&e.db, "schema_version")
-                .ok()
-                .flatten()
-                .unwrap_or_else(|| "0".to_string());
-
-            let metadata = serde_json::json!({
-                "schema_version": schema_version,
-                "activity_count": stats.activity_count,
-                "section_count": stats.section_count,
-                "gps_track_count": stats.gps_track_count,
-                "oldest_date": stats.oldest_date,
-                "newest_date": stats.newest_date,
-                "athlete_id": athlete_id,
-            });
-            Ok(metadata.to_string())
-        })?
     }
 
     /// Write the whole library to one zip, from a start date on when one is
@@ -1488,8 +1454,7 @@ pub(crate) async fn import_prepared(
     let rides = crate::runtime::ASYNC_RUNTIME
         .spawn_blocking(move || crate::net::import::archive::rides(install, &path, &prepared))
         .await
-        .map_err(|e| VeloqError::database(e.to_string()))?
-        .map_err(VeloqError::database)?;
+        .map_err(|e| VeloqError::database(e.to_string()))??;
     crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
     Ok(FfiArchiveImport {
         form,
@@ -1522,8 +1487,7 @@ async fn import_archive_with(
             prepare(&opened, key)
         })
         .await
-        .map_err(|e| VeloqError::database(e.to_string()))?
-        .map_err(VeloqError::database)?;
+        .map_err(|e| VeloqError::database(e.to_string()))??;
     if prepared.form == ArchiveForm::Files {
         let install = crate::persistence::engine_install();
         return Ok(FfiArchiveImport {
@@ -1557,49 +1521,6 @@ enum ArchiveSecret {
     None,
     Typed(Vec<u8>),
     Platform(crate::persistence::seal::PlatformKey),
-}
-
-/// Apply a parsed record payload off the JS thread, for both the JSON and the
-/// zip path, refusing a record or a paused import of another signed-in athlete.
-async fn restore_record_payload(
-    payload: crate::persistence::record_backup::RecordPayload,
-) -> Result<FfiRecordRestoreResult, VeloqError> {
-    let named = record_accounts(payload.athlete_id.as_deref(), &payload.entries);
-    // A paused import this one carries is held to the same check.
-    crate::runtime::ASYNC_RUNTIME
-        .spawn_blocking(move || {
-            refuse_another_signed_in_athlete(&named)?;
-            let paused =
-                with_reader(crate::persistence::record_restore::paused_import_accounts_from_conn)?
-                    .map_err(VeloqError::database)?;
-            refuse_another_signed_in_athlete(&paused)
-        })
-        .await
-        .map_err(|e| VeloqError::database(e.to_string()))??;
-    let (result, not_restored, names_not_restored) =
-        crate::persistence::with_persistent_engine_blocking(move |engine| {
-            let result = engine.restore_record_payload(payload)?;
-            Ok::<_, String>((
-                result,
-                engine.not_restored_history_count()?,
-                engine.not_restored_name_count()?,
-            ))
-        })
-        .await
-        .ok_or(VeloqError::NotInitialized)?
-        .map_err(VeloqError::database)?;
-    crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
-    crate::observer::notify(crate::observer::Announcement::GroupsChanged);
-    crate::observer::notify(crate::observer::Announcement::DetectionApplied);
-    crate::observer::notify(crate::observer::Announcement::SyncSettled);
-    Ok(FfiRecordRestoreResult {
-        placed: result.placed,
-        unplaced: result.unplaced,
-        missing_activity_ids: result.missing_activity_ids,
-        not_restored,
-        names_not_restored,
-        export_home_left_out: result.export_home_left_out,
-    })
 }
 
 /// What an export answers once its worker has ended. A library wiped while it
@@ -1800,7 +1721,8 @@ mod tests {
         // else the machine is doing. The deadline only bounds a hang; the
         // condition waited on is the run finishing and the debt being paid.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-        while (crate::objects::detection::DetectionManager::new().last_outcome() != "complete"
+        while (crate::objects::detection::DetectionManager::new().last_outcome()
+            != crate::FfiDetectionStatus::Complete
             || with_persistent_engine(|e| e.detection_owed()).expect("engine"))
             && std::time::Instant::now() < deadline
         {
@@ -1813,7 +1735,7 @@ mod tests {
         );
         assert_eq!(
             crate::objects::detection::DetectionManager::new().last_outcome(),
-            "complete"
+            crate::FfiDetectionStatus::Complete
         );
         engine.destroy();
     }
@@ -2575,7 +2497,7 @@ mod tests {
     }
 
     #[test]
-    fn backup_runs_once_at_a_time_and_reports_its_metadata() {
+    fn backup_runs_once_at_a_time_and_holds_the_library() {
         let _guard = serial_global_state();
         let tmp = init_global_engine("engine.db");
         let engine = VeloqEngine;
@@ -2629,12 +2551,10 @@ mod tests {
         crate::runtime::block_on(engine.write_clear_snapshot(dest.clone()))
             .expect("a finished copy does not block the next one");
 
-        let metadata: serde_json::Value =
-            serde_json::from_str(&engine.get_backup_metadata().unwrap()).unwrap();
-        assert_eq!(metadata["activity_count"], 1);
-        assert_eq!(metadata["gps_track_count"], 1);
-        assert_ne!(metadata["schema_version"], "0");
-        assert!(metadata["athlete_id"].is_null());
+        let copy = crate::persistence::validate_backup_database(dest).unwrap();
+        assert_eq!(copy.activity_count, 1);
+        assert_ne!(copy.schema_version, "0");
+        assert!(copy.athlete_id.is_none());
     }
 
     fn export_options() -> crate::persistence::library_export::LibraryExportOptions {

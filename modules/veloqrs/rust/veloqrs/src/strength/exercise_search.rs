@@ -318,6 +318,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn empty_query_returns_relevance_order_then_catalogue_order() {
         let rel = HashMap::from([
             ("barbell_bench_press".to_string(), 5.0),

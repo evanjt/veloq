@@ -570,7 +570,7 @@ impl PersistentEngine {
                 "provisional activity id mismatch".into(),
             ));
         }
-        let metrics = metrics_from_body(&body.raw, body.date as i64, id)?;
+        let metrics = metrics_from_body(&body.raw, crate::ffi_types::int_from_wire(body.date), id)?;
         // The recording key is stable. A committed retry has nothing left to write,
         // including the heatmap count, which must only increase once per ride.
         if self.get_activity_body(id).is_some() && self.activity_metrics.contains_key(id) {
@@ -643,7 +643,7 @@ impl PersistentEngine {
         self.db.execute(
             "INSERT INTO activity_bodies (activity_id, date, raw, updated_at) VALUES (?1, ?2, ?3, strftime('%s', 'now'))
              ON CONFLICT(activity_id) DO UPDATE SET date=excluded.date, raw=excluded.raw, updated_at=excluded.updated_at",
-            params![id, body.date as i64, body.raw],
+            params![id, crate::ffi_types::int_from_wire(body.date), body.raw],
         )?;
         super::body_check::stamp(&self.db, id)?;
         self.write_activity_metrics(&[metrics], true)?;
@@ -658,7 +658,7 @@ impl PersistentEngine {
         body: &crate::FfiActivityBody,
     ) -> SqlResult<ActivityMetrics> {
         let id = body.activity_id.as_str();
-        let metrics = metrics_from_body(&body.raw, body.date as i64, id)?;
+        let metrics = metrics_from_body(&body.raw, crate::ffi_types::int_from_wire(body.date), id)?;
         self.write_body_rows(id, body, &metrics)?;
         Ok(metrics)
     }
@@ -824,7 +824,7 @@ impl PersistentEngine {
             .unwrap_or(crate::sport::UNKNOWN)
             .to_string();
         let raw = serde_json::Value::Object(raw).to_string();
-        let metrics = metrics_from_body(&raw, body.date as i64, id)?;
+        let metrics = metrics_from_body(&raw, crate::ffi_types::int_from_wire(body.date), id)?;
         crate::persistence::begin_write_txn(&self.db)?;
         let result = (|| {
             self.db.execute(

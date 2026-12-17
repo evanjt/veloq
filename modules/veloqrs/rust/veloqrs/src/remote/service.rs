@@ -13,19 +13,25 @@ use super::direct::{DirectLink, DirectLinks, Listener};
 use super::pairing::{self, Invitation, Pairing, PairingRefusal, SpentSecrets};
 use super::peer::{self, Gate, Peer, Refusal};
 use super::scope::Scopes;
+use crate::observer::{Announcement, notify};
+use crate::persistence::linked_devices::LiveConnection;
 use crate::persistence::{link_endpoints, linked_devices, read_pool, settings_conn};
 use veloq_link::endpoints::Endpoints;
 
 /// The connections being served, each under the fingerprint it presented.
 static PEERS: Mutex<Vec<(Option<String>, Peer)>> = Mutex::new(Vec::new());
 
-/// The connections that are up, each with the Unix seconds it came up, in the
-/// order they came up.
-static CONNECTED: Mutex<Vec<(String, i64)>> = Mutex::new(Vec::new());
+/// One connection that is up.
+struct Up {
+    live: LiveConnection,
+    /// The fingerprint it presented.
+    fingerprint: String,
+    /// Its history row, when one was opened.
+    row: Option<i64>,
+}
 
-/// The history row of each connection that is up, under the fingerprint it
-/// presented, in the order they came up.
-static OPEN_ROWS: Mutex<Vec<(String, i64)>> = Mutex::new(Vec::new());
+/// The connections that are up, in the order they came up.
+static CONNECTED: Mutex<Vec<Up>> = Mutex::new(Vec::new());
 
 /// Set once this process has ended the rows a past process left open.
 static STALE_CLOSED: AtomicBool = AtomicBool::new(false);
@@ -116,7 +122,7 @@ pub const PHONE_LOCKED: &str = "phone locked";
 pub fn set_in_front(in_front: bool) {
     IN_FRONT.store(in_front, Ordering::Release);
     if !in_front {
-        close_direct(DisconnectReason::Background);
+        close_direct(Some(DisconnectReason::Background));
     }
 }
 
@@ -250,32 +256,42 @@ impl Gate for EngineGate {
 
     fn connected(
         &self,
+        connection: u32,
         fingerprint: &str,
         from: Option<SocketAddr>,
         local: SocketAddr,
         route: super::Route,
     ) {
         let now = now();
+        let mut row = None;
         let _ = settings_conn::with_settings_conn(|conn| {
             linked_devices::touch(conn, fingerprint, now)?;
             if !STALE_CLOSED.swap(true, Ordering::AcqRel) {
                 linked_devices::close_open_connections(conn, now)?;
             }
-            if let Some(from) = from
-                && let Some(row) = linked_devices::open_connection(
+            if let Some(from) = from {
+                row = linked_devices::open_connection(
                     conn,
                     fingerprint,
                     from.ip(),
                     (!local.ip().is_unspecified()).then_some(local.ip()),
                     route,
                     now,
-                )?
-            {
-                OPEN_ROWS.lock_recover().push((fingerprint.to_owned(), row));
+                )?;
             }
             Ok::<(), rusqlite::Error>(())
         });
-        CONNECTED.lock_recover().push((fingerprint.to_owned(), now));
+        CONNECTED.lock_recover().push(Up {
+            live: LiveConnection {
+                id: connection,
+                since: now as f64,
+                remote_address: from.map(|from| from.ip().to_string()),
+                route: route.word().to_owned(),
+            },
+            fingerprint: fingerprint.to_owned(),
+            row,
+        });
+        notify(Announcement::RemoteConnectionsChanged);
         // The connection renewed the link, so its wake record lapses later.
         super::wake_registry::kick();
     }
@@ -297,19 +313,15 @@ impl Gate for EngineGate {
         }
     }
 
-    fn disconnected(&self, fingerprint: &str, reason: Option<DisconnectReason>) {
-        let mut connected = CONNECTED.lock_recover();
-        if let Some(at) = connected.iter().position(|(f, _)| f == fingerprint) {
-            connected.remove(at);
-        }
-        drop(connected);
-        let row = {
-            let mut open = OPEN_ROWS.lock_recover();
-            open.iter()
-                .position(|(f, _)| f == fingerprint)
-                .map(|at| open.remove(at).1)
+    fn disconnected(&self, connection: u32, _: &str, reason: Option<DisconnectReason>) {
+        let ended = {
+            let mut connected = CONNECTED.lock_recover();
+            connected
+                .iter()
+                .position(|up| up.live.id == connection)
+                .map(|at| connected.remove(at))
         };
-        if let Some(row) = row {
+        if let Some(row) = ended.and_then(|up| up.row) {
             let now = now();
             let _ = settings_conn::with_settings_conn(|conn| {
                 linked_devices::close_connection(
@@ -320,6 +332,7 @@ impl Gate for EngineGate {
                 )
             });
         }
+        notify(Announcement::RemoteConnectionsChanged);
     }
 }
 
@@ -359,12 +372,12 @@ fn keep_client(fingerprint: &str, request: &serde_json::Value) {
     let Some(client) = super::client::describe(&client) else {
         return;
     };
-    let Some(row) = OPEN_ROWS
+    let Some(row) = CONNECTED
         .lock_recover()
         .iter()
         .rev()
-        .find(|(f, _)| f == fingerprint)
-        .map(|(_, row)| *row)
+        .filter(|up| up.fingerprint == fingerprint)
+        .find_map(|up| up.row)
     else {
         return;
     };
@@ -1138,14 +1151,15 @@ pub fn direct_listen_on(
         Vec::new()
     };
     if wanted.is_empty() {
+        // A lost network is no one's choice either.
         close_direct(if !open {
-            DisconnectReason::SwitchedOff
+            Some(DisconnectReason::SwitchedOff)
         } else if !in_front {
-            DisconnectReason::Background
+            Some(DisconnectReason::Background)
         } else if !direct_wanted() {
-            DisconnectReason::SwitchedOff
+            Some(DisconnectReason::SwitchedOff)
         } else {
-            DisconnectReason::Disconnected
+            None
         });
         return None;
     }
@@ -1156,8 +1170,10 @@ pub fn direct_listen_on(
             .collect();
         (gone, held.iter().map(Listener::address).collect())
     };
+    // A moved or lost address is no one's choice to end a connection, so it
+    // says nothing and the client dials again.
     for listener in gone {
-        listener.close(DisconnectReason::Disconnected);
+        listener.close_silently();
     }
     let missing: Vec<IpAddr> = wanted
         .iter()
@@ -1178,7 +1194,7 @@ pub fn direct_listen_on(
     super::protocol::set_direct_addresses(bound);
     if !IN_FRONT.load(Ordering::Acquire) {
         // The app left the foreground while the sockets were being opened.
-        close_direct(DisconnectReason::Background);
+        close_direct(Some(DisconnectReason::Background));
         return None;
     }
     first
@@ -1224,13 +1240,16 @@ pub fn direct_announcement() -> Option<veloq_link::discovery::Announcement> {
     ))
 }
 
-/// Close every direct listener, telling every client they carried `reason`.
-/// The ports are free when this returns.
-fn close_direct(reason: DisconnectReason) {
+/// Close every direct listener, telling every client they carried `reason`,
+/// when there is one. The ports are free when this returns.
+fn close_direct(reason: Option<DisconnectReason>) {
     let held = std::mem::take(&mut *DIRECT.lock_recover());
     super::protocol::set_direct_addresses(Vec::new());
     for listener in held {
-        listener.close(reason);
+        match reason {
+            Some(reason) => listener.close(reason),
+            None => listener.close_silently(),
+        }
     }
 }
 
@@ -1252,7 +1271,7 @@ pub fn disconnect(fingerprint: Option<&str>, reason: DisconnectReason) {
         peer.stop(reason);
     }
     if fingerprint.is_none() {
-        close_direct(reason);
+        close_direct(Some(reason));
         return;
     }
     let direct: Vec<Peer> = DIRECT
@@ -1263,6 +1282,29 @@ pub fn disconnect(fingerprint: Option<&str>, reason: DisconnectReason) {
     for peer in direct {
         peer.stop(reason);
     }
+}
+
+/// End the one connection `id`, keeping the device's link and any other
+/// connection it holds. Returns whether a connection had that id.
+pub fn disconnect_connection(id: u32) -> bool {
+    let held = {
+        let mut peers = PEERS.lock_recover();
+        peers
+            .iter()
+            .position(|(_, peer)| peer.id() == id)
+            .map(|at| peers.remove(at).1)
+    };
+    let held = held.or_else(|| {
+        DIRECT
+            .lock_recover()
+            .iter()
+            .find_map(|listener| listener.take_connection(id))
+    });
+    let found = held.is_some();
+    if let Some(peer) = held {
+        peer.stop(DisconnectReason::Disconnected);
+    }
+    found
 }
 
 /// A client that is connected now.
@@ -1353,7 +1395,21 @@ pub fn transfer_under_way() -> bool {
 
 /// Every connection that is up, with the Unix seconds it came up.
 pub fn connections() -> Vec<(String, i64)> {
-    CONNECTED.lock_recover().clone()
+    CONNECTED
+        .lock_recover()
+        .iter()
+        .map(|up| (up.fingerprint.clone(), up.live.since as i64))
+        .collect()
+}
+
+/// Every connection that is up, each under the fingerprint it presented, in
+/// the order they came up.
+pub fn live_connections() -> Vec<(String, LiveConnection)> {
+    CONNECTED
+        .lock_recover()
+        .iter()
+        .map(|up| (up.fingerprint.clone(), up.live.clone()))
+        .collect()
 }
 
 #[cfg(test)]

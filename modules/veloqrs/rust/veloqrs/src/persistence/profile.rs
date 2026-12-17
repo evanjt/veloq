@@ -13,7 +13,7 @@ use chrono::Datelike;
 use rusqlite::{Connection, params};
 
 use super::fitness::sport_settings::{ThresholdSource, thresholds_for};
-use super::library_sources::FfiSourceKind;
+use super::library_sources::{self, FfiSourceKind};
 use super::settings::{AthleteProfile, intervals_profile};
 
 /// A profile field a source or the athlete can supply.
@@ -213,7 +213,8 @@ pub fn profile_fields(conn: &Connection) -> Vec<FfiProfileFieldEntry> {
 /// lock. Name, sex and birth date are the athlete's, else the first source's;
 /// weight and resting heart rate are what the thresholds resolve, the athlete's
 /// figure first; every other field is the stored intervals.icu body's, and `id`
-/// is only ever intervals.icu's. `None` when there is no body and no field
+/// is only ever intervals.icu's. The Garmin switches are absent while the
+/// intervals.icu source is removed. `None` when there is no body and no field
 /// resolves.
 pub fn athlete_profile(conn: &Connection) -> Option<AthleteProfile> {
     athlete_profile_on(conn, chrono::Local::now().date_naive())
@@ -247,6 +248,18 @@ pub fn athlete_profile_on(conn: &Connection, today: chrono::NaiveDate) -> Option
         if entry.field == FfiProfileField::Name {
             profile.name_source = entry.origin();
         }
+    }
+    // The switches describe the intervals.icu account, which the library no
+    // longer holds once that source is removed; the stored body keeps them.
+    let intervals_removed = library_sources::is_removed(conn, FfiSourceKind::Intervals)
+        .unwrap_or_else(|e| {
+            log::warn!("veloqrs: [profile] source read failed: {e}");
+            false
+        });
+    if intervals_removed {
+        profile.garmin_syncs_activities = None;
+        profile.garmin_downloads_wellness = None;
+        profile.garmin_uploads_workouts = None;
     }
     let (system, source) = super::settings::resolve_unit_system(conn);
     profile.unit_system = Some(system.to_string());

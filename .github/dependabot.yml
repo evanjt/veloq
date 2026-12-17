@@ -77,15 +77,6 @@ updates:
       oauth-proxy-patch:
         update-types: ["patch"]
 
-  - package-ecosystem: "npm"
-    directory: "/modules/veloqrs/rust/veloqrs/examples/link/node"
-    schedule:
-      interval: "monthly"
-    open-pull-requests-limit: 3
-    groups:
-      link-node-patch:
-        update-types: ["patch"]
-
   - package-ecosystem: "cargo"
     directory: "/modules/veloqrs/rust"
     schedule:
@@ -118,15 +109,6 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "rstar"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
-
-  - package-ecosystem: "gomod"
-    directory: "/modules/veloqrs/rust/veloqrs/examples/link/go"
-    schedule:
-      interval: "monthly"
-    open-pull-requests-limit: 3
-    groups:
-      gomod-patch:
-        update-types: ["patch"]
 
   - package-ecosystem: "cargo"
     directory: "/measure/wasm-probe/shell"

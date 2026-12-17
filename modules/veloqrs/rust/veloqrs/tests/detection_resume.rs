@@ -13,6 +13,7 @@ use lifecycle_support::*;
 use rusqlite::Connection;
 use tracematch::scenarios::{LifecycleActivity, LifecycleConfig, LifecycleCorpus};
 use tracematch::{GpsPoint, SectionEvidenceCache, detect_fold};
+use veloqrs::FfiDetectionStatus;
 use veloqrs::objects::{DetectionManager, VeloqEngine};
 use veloqrs::persistence::{CacheUpdate, PersistentEngine, with_persistent_engine};
 
@@ -206,12 +207,15 @@ fn a_run_killed_after_its_first_checkpoint_resumes_where_it_stopped() {
     // Next launch: create starts the owed run without stores or a manual detect.
     let _reopened = VeloqEngine::create(path.to_string_lossy().into_owned());
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while DetectionManager::new().last_outcome() != "complete"
+    while DetectionManager::new().last_outcome() != FfiDetectionStatus::Complete
         && std::time::Instant::now() < deadline
     {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    assert_eq!(DetectionManager::new().last_outcome(), "complete");
+    assert_eq!(
+        DetectionManager::new().last_outcome(),
+        FfiDetectionStatus::Complete
+    );
     let after = with_persistent_engine(snapshot).expect("engine");
     assert_eq!(
         with_persistent_engine(|e| e.evidence_cache_dirty_clusters()).expect("engine"),

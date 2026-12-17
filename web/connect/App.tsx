@@ -43,6 +43,7 @@ import { registerShortcuts, useSingleKeyShortcuts } from './shortcuts';
 import { documentTitle } from './shell/documentTitle';
 import { PageBoundary } from './shell/PageBoundary';
 import { OpenPaletteContext } from './shell/openPalette';
+import { STRENGTH_METHOD } from './importFiles';
 import { PageDrop } from './shell/PageDrop';
 import { PageNameContext } from './shell/pageName';
 import { Sidebar, useCollapsed } from './shell/Sidebar';
@@ -356,7 +357,10 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
       }
     >
       <div id="content" tabIndex={-1}>
-        <PageDrop enabled={connected} />
+        <PageDrop
+          enabled={connected}
+          workouts={route.screen === 'workouts' && session.queries.lists(STRENGTH_METHOD)}
+        />
         {view === 'failed' ? <UnsupportedPane onRetry={() => void session.start()} /> : null}
         {pairing && snapshot.started && view !== 'failed' ? (
           <PairPane

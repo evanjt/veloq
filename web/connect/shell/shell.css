@@ -226,7 +226,8 @@ body {
 
 .connector #connector-help pre {
   margin: 0;
-  overflow-x: auto;
+  max-height: 16rem;
+  overflow: auto;
 }
 
 .connector #connector-help .note {

@@ -3377,7 +3377,10 @@
     "directAddressHint": "Gib das einisch i de Verchnüpfigsiistellige vom Gerät ii.",
     "directAddressCopy": "Adrässe kopiere",
     "relayLabel": "Relay-Adresse",
-    "relayHint": "Es WebSocket-Adrässe, wo mit / ufhört. Leer la, für die vo Veloq z bruuche.",
+    "relayHint": "Es Relay macht dini zwöi Grät mitenand bekannt und überträit kei Date us dinere Bibliothek. Di meischte lönd das Fäld leer. Für es eigets füersch de Befehl veloq relay uus und gisch d Adrässe i, wo er azeigt und wo mit / ufhört. Es leers Fäld goht zrugg zum Relay vo Veloq.",
+    "relayChecking": "Relay wird geprüft…",
+    "relayAnswered": "Das Relay hat geantwortet.",
+    "relayNoAnswer": "Das Relay hat nicht geantwortet.",
     "stunLabel": "STUN-Server",
     "stunHint": "Als Host:Port. Leer la, für de vo Veloq z bruuche.",
     "endpointsSave": "Adrässe spichere",
@@ -3418,6 +3421,8 @@
     "headerWaiting": "Wartet uf es verchnüpfts Grät",
     "headerUnreachable": "Es verchnüpfts Grät isch nid erreichbar",
     "disconnectAll": "Alli trenne",
+    "upFor": "Verbunde sit {{duration}}",
+    "disconnectDevice": "Alli vo {{name}} trenne",
     "sheetTitle": "Verchnüpfti Grät",
     "noChanges": "Noch keine Änderungen",
     "wrote": "{{browser}}: {{summary}}",
@@ -3537,16 +3542,10 @@
       "skipToContent": "Zum Inhalt spränge"
     },
     "connector": {
-      "button": "Python",
+      "button": "Skript",
       "title": "Lies dis Handy uus emene Skript",
       "tabs": "Wäg, es Skript iizrichte",
       "intro": "Es Skript bittet dis Handy um d Erlaubnis. Hier wird kei Schlüssel gspeicheret.",
-      "script": "Skript",
-      "scriptNote": "Speicher s als veloq.py ab und start s mit uv, das installiert, was es bruucht.",
-      "notebook": "Notebook",
-      "notebookNote": "Öffnet Jupyter mit em Paket scho bereit.",
-      "pip": "pip",
-      "pipNote": "Installiert s Paket i de Python, wo du scho bruuchsch.",
       "copy": "Kopiere",
       "guide": "Erschti Schritt"
     },
@@ -3581,7 +3580,7 @@
       "body": "Öffne Veloq uf dim Handy und lass es entsperrt. Die Siite verbindet sich vo sälber, im gliiche WLAN und i de meischte andere Netzwerk.",
       "long": "Immer no am Warte. Veloq muess uf em Handy offe sii, nöd nume im Hindergrund.",
       "background": "Veloq isch uf dim Handy is Hindergrund gwächslet. Öffne es, dänn gaht es uf dere Siite wiiter.",
-      "disconnected": "Uf em Handy trennt. Öffne Veloq, zum dich wieder z verbinde.",
+      "disconnected": "Uf em Handy trennt. Wähl Nomal probiere, zum verbinde.",
       "switchedOff": "Verchnüpfti Grät isch uf em Handy usgschaltet. Schalt es under Istellige, Verchnüpfti Grät ii.",
       "unreachable": "Dis Handy isch vo da us nöd erreichbar. Verbind beidi mit em gliiche WLAN.",
       "directOnly": "S Telefon het uf siner Adrässe nid gantwortet. Prüef, dass Veloq offe isch und d direkt Verbindig iigschaltet isch, dass d Adrässe no die isch, wo s Telefon aazeigt, und dass dr Computer im glyche Netzwärk isch."
@@ -4673,7 +4672,10 @@
         "noSets": "Die Datei enthält keine Sätze.",
         "unmatched": "Keine Übung passt zu „{{name}}“. Importiere die Datei auf dem Telefon, um eine zu wählen.",
         "multiWeek": "Ein Programm über mehrere Wochen kann nicht als ein Workout importiert werden.",
-        "planNotDone": "Ein Plan enthält nichts Absolviertes und ist daher keine absolvierte Einheit."
+        "planSaved": "D Datei isch en Plan und wird drum es gspeicherets Workout.",
+        "planNotDone": "Ein Plan enthält nichts Absolviertes und ist daher keine absolvierte Einheit.",
+        "activityFile": "Die Datei isch e ufzeichneti Aktivität und keis Workout. Importier si als Aktivität.",
+        "unmatchedNames": "Keine Übung passt zu: {{names}}. Importiere diese Datei auf dem Telefon, um sie zuzuordnen."
       }
     },
     "export": {
@@ -4915,5 +4917,15 @@
       "activity": "Aktivität",
       "feed_card": "Aktuell-Karte"
     }
+  },
+  "strengthImport": {
+    "refused": {
+      "outOfRange": "Ein Wert in {{column}} liegt ausserhalb des Bereichs.",
+      "outOfRangeRow": "Zeile {{row}}: Ein Wert in {{column}} liegt ausserhalb des Bereichs."
+    },
+    "chooseExercises": "Wähle eine Übung für jeden Namen aus der Datei, den Veloq nicht kennt.",
+    "otherExercise": "Andere Übung",
+    "leftOut_one": "{{count}} Satz enthielt Angaben, die Veloq nicht speichert.",
+    "leftOut_other": "{{count}} Sätze enthielten Angaben, die Veloq nicht speichert."
   }
 }

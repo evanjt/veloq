@@ -7,6 +7,7 @@
  * so nothing here holds a native import. Without a registered reader the source
  * reads nothing.
  */
+import { Platform } from 'react-native';
 import { FfiSourceAdd, FfiSourceKind, settings } from 'veloqrs';
 
 import { APPLE_HEALTH_AVAILABLE } from './appleHealthAvailable';
@@ -66,12 +67,16 @@ export function authoriseAppleHealth(): boolean {
 }
 
 /**
- * Add Apple Health as a source: show the sheet for the workout types, connect the
- * source once it was answered, and register the workout read when the build holds
- * one. False when the sheet was not answered or the source was already connected.
+ * Add Apple Health as a source, or allow access to one already held: show the
+ * sheet for the workout types, then the one for the wellness types while the
+ * library has wellness on, connect the source and register the workout read when
+ * the build holds one. False when the workout sheet was not answered or the source
+ * was already connected.
  */
 export async function connectAppleHealth(): Promise<boolean> {
   if (!(await requestAppleHealthAccess())) return false;
+  // A restore carries the switch but not this phone's grant.
+  if (await appleWellnessStore.isEnabled()) await requestAppleWellnessAccess();
   const added = authoriseAppleHealth();
   if (added && nativeAppleHealth)
     registerAppleHealthReader({ platform: nativeAppleHealth, engine: appleHealthEngine });
@@ -142,7 +147,7 @@ async function readWellness(): Promise<void> {
 let reading: Promise<boolean> | null = null;
 
 /**
- * Run the read when the source is connected and the build offers it: the
+ * Run the read on iOS when the source is connected and the build offers it: the
  * workouts, then the wellness while it is on. A source a restore placed that
  * the athlete has not allowed on this phone is skipped and stamped. Resolves true when the workout
  * read ran to its end, and false when none ran or it failed; the anchor stays at
@@ -150,7 +155,7 @@ let reading: Promise<boolean> | null = null;
  * never stops the other. A read still running answers the next ask.
  */
 export async function readAppleHealthIfEnabled(): Promise<boolean> {
-  if (!APPLE_HEALTH_AVAILABLE) return false;
+  if (Platform.OS !== 'ios' || !APPLE_HEALTH_AVAILABLE) return false;
   const source = connectedSource();
   if (!source) return false;
   if (source.needsAccess) {

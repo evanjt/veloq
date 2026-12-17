@@ -151,9 +151,9 @@ describe('banner-live-region', () => {
   const STATUS_OWNER = 'src/shared/ui/StatusLine.tsx';
   const INLINE_OWNER = 'src/shared/ui/InlineNotice.tsx';
   const STATUS = [
-    'src/app/login.tsx',
+    'src/features/auth/screens/LoginScreen.tsx',
     'src/app/detection-settings.tsx',
-    'src/app/recording/review.tsx',
+    'src/features/recording/screens/ReviewScreen.tsx',
     'src/features/auth/components/SessionExpiredNotice.tsx',
     'src/features/settings/components/backup/BackupSummary.tsx',
     'src/features/settings/components/backup/BackupExport.tsx',
@@ -666,6 +666,24 @@ describe('large-title-scroll', () => {
       'src/shared/app/screenHeaders.ts': headers(false).replace('largeTitle: true', 'x: 1'),
       'src/app/about.tsx': 'export default () => <ScrollView />;\n',
       'src/app/best-efforts/index.tsx': 'export default () => <ScrollView />;\n',
+    });
+
+    expect(runRule('large-title-scroll', root).status).toBe(0);
+  });
+
+  it('follows a route to the component its imported screen renders', () => {
+    const root = fixture({
+      ...CLEAN,
+      'src/app/about.tsx': [
+        "import { AboutScreen } from '@/features/about';",
+        'export default AboutScreen;',
+      ].join('\n'),
+      'src/features/about/index.ts': "export { AboutScreen } from './screens/AboutScreen';\n",
+      'src/features/about/screens/AboutScreen.tsx': [
+        "import { Frame } from './Frame';",
+        'export const AboutScreen = () => <Frame />;',
+      ].join('\n'),
+      'src/features/about/screens/Frame.tsx': SCROLL,
     });
 
     expect(runRule('large-title-scroll', root).status).toBe(0);

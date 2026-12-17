@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tracematch::Bounds;
 
 /// Group summary with the representative polyline for the Routes screen.
-/// Avoids N separate getRepresentativeRoute() calls.
+/// One list read carries every line, so a row asks for none of its own.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiGroupWithPolyline {

@@ -29,26 +29,30 @@ const FOLLOW_MS = 5000;
  * demo has no Garmin account, and a health store needs its platform and the
  * build's permissions. Health Connect waits for the phone to say it has it.
  */
-function useOfferedKinds(): FfiSourceKind[] {
+function useOfferedKinds(): FfiSourceKind[] | undefined {
   const garmin = useGarminAccountShown();
-  const [healthConnect, setHealthConnect] = useState(false);
+  // Null until the phone has answered, since the engine reads a health store
+  // left out of the kinds as one this phone cannot read.
+  const [healthConnect, setHealthConnect] = useState<boolean | null>(() =>
+    Platform.OS === 'android' && HEALTH_CONNECT_AVAILABLE ? null : false
+  );
   useEffect(() => {
     if (Platform.OS !== 'android' || !HEALTH_CONNECT_AVAILABLE) return;
     // empty-on-error: a phone whose status cannot be read is offered no Health Connect row.
-    healthConnectInstalled().then(setHealthConnect, () => undefined);
+    healthConnectInstalled().then(setHealthConnect, () => setHealthConnect(false));
   }, []);
   const appleHealth = Platform.OS === 'ios' && APPLE_HEALTH_AVAILABLE;
 
-  return useMemo(
-    () => [
+  return useMemo(() => {
+    if (healthConnect === null) return undefined;
+    return [
       FfiSourceKind.Intervals,
       ...(garmin ? [FfiSourceKind.Garmin] : []),
       FfiSourceKind.Files,
       ...(healthConnect ? [FfiSourceKind.HealthConnect] : []),
       ...(appleHealth ? [FfiSourceKind.AppleHealth] : []),
-    ],
-    [garmin, healthConnect, appleHealth]
-  );
+    ];
+  }, [garmin, healthConnect, appleHealth]);
 }
 
 /** The connected provider of `kind`, or undefined when the library has none. */
@@ -59,24 +63,14 @@ export function providerOf(
   return data?.providers.find((provider) => provider.kind === kind);
 }
 
-/** Whether `kind` is connected or can be connected here. */
-export function providerShown(
-  data: FfiAccountScreenData | undefined,
-  kind: FfiSourceKind
-): boolean {
-  return (
-    providerOf(data, kind) !== undefined ||
-    data?.addable.some((provider) => provider.kind === kind) === true
-  );
-}
-
 /**
  * The library's providers from the engine's account screen read, the one
  * reader the Settings hub, the account page and Sources share. It is read again
  * when the screen comes back into view, when the sync starts, settles or is
  * held, and when a Garmin key is connected, restored or removed. No engine
  * event announces the Garmin pull, so a running or held one is read on a short
- * timer while the screen is in view. Undefined while the engine cannot answer.
+ * timer while the screen is in view. Undefined while the engine cannot answer
+ * or the phone has not said whether it has Health Connect.
  */
 export function useAccountScreen(): {
   data: FfiAccountScreenData | undefined;
@@ -95,6 +89,7 @@ export function useAccountScreen(): {
   const data = useMemo(
     () =>
       readEngine(() => {
+        if (!offers) return undefined;
         try {
           return settings.getAccountScreenData(offers);
         } catch {

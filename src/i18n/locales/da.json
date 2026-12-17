@@ -3388,7 +3388,8 @@
       "noneTickedTitle": "Ingen sæt udført endnu",
       "noneTickedMessage": "Registrer det manuelt, eller kassér træningen.",
       "logManually": "Registrer manuelt",
-      "forgottenTitle": "Afslut træningen fra {{time}}?"
+      "forgottenTitle": "Afslut træningen fra {{time}}?",
+      "import": "Importér"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Sæt {{n}} af {{total}}",
@@ -3935,7 +3936,10 @@
     "directAddressHint": "Skriv dette én gang i enhedens indstillinger for tilknytning.",
     "directAddressCopy": "Kopiér adresse",
     "relayLabel": "Relæadresse",
-    "relayHint": "En WebSocket-adresse, der ender på /. Lad feltet stå tomt for at bruge Veloqs.",
+    "relayHint": "Et relæ præsenterer dine to enheder for hinanden og bærer ingen data fra dit bibliotek. De fleste lader feltet stå tomt. Vil du køre dit eget, så kør kommandoen veloq relay og indtast den adresse, den viser, som ender på /. Et tomt felt går tilbage til Veloqs relæ.",
+    "relayChecking": "Kontrollerer relæet…",
+    "relayAnswered": "Relæet svarede.",
+    "relayNoAnswer": "Relæet svarede ikke.",
     "stunLabel": "STUN-server",
     "stunHint": "Som vært:port. Lad feltet stå tomt for at bruge Veloqs.",
     "endpointsSave": "Gem adresser",
@@ -3977,6 +3981,8 @@
     "headerWaiting": "Venter på, at en tilknyttet enhed forbinder",
     "headerUnreachable": "En tilknyttet enhed kan ikke nås",
     "disconnectAll": "Afbryd alle",
+    "upFor": "Forbundet i {{duration}}",
+    "disconnectDevice": "Afbryd alle fra {{name}}",
     "sheetTitle": "Tilknyttede enheder",
     "noChanges": "Ingen ændringer endnu",
     "wrote": "{{browser}}: {{summary}}",
@@ -4116,16 +4122,10 @@
       "skipToContent": "Gå til indholdet"
     },
     "connector": {
-      "button": "Python",
+      "button": "Script",
       "title": "Læs din telefon fra et script",
       "tabs": "Måder at opsætte et script på",
       "intro": "Et script beder din telefon om at tillade det. Her gemmes ingen nøgle.",
-      "script": "Script",
-      "scriptNote": "Gem som veloq.py og kør det med uv, som installerer det, der skal bruges.",
-      "notebook": "Notebook",
-      "notebookNote": "Åbner Jupyter med pakken klar.",
-      "pip": "pip",
-      "pipNote": "Installerer pakken i den Python, du allerede bruger.",
       "copy": "Kopiér",
       "guide": "Kom i gang"
     },
@@ -4160,7 +4160,7 @@
       "body": "Åbn Veloq på din telefon, og lad den være låst op. Denne side forbinder af sig selv, på samme Wi-Fi og på de fleste andre netværk.",
       "long": "Venter stadig. Veloq skal være åben på telefonen, ikke kun i baggrunden.",
       "background": "Veloq gik i baggrunden på din telefon. Åbn den, så fortsætter denne side.",
-      "disconnected": "Afbrudt på telefonen. Åbn Veloq for at forbinde igen.",
+      "disconnected": "Afbrudt på telefonen. Vælg Prøv igen for at forbinde.",
       "switchedOff": "Tilknyttede enheder er slået fra på telefonen. Slå det til under Indstillinger, Tilknyttede enheder.",
       "unreachable": "Kunne ikke nå din telefon herfra. Sæt begge på samme Wi-Fi.",
       "directOnly": "Telefonen svarede ikke på sin adresse. Tjek, at Veloq er åben med direkte forbindelse slået til, at adressen stadig er den, telefonen viser, og at computeren er på samme netværk."
@@ -5636,7 +5636,10 @@
         "noSets": "Filen indeholder ingen sæt.",
         "unmatched": "Ingen øvelse matcher “{{name}}”. Importér filen på telefonen for at vælge en.",
         "multiWeek": "Et program over flere uger kan ikke importeres som én træning.",
-        "planNotDone": "En plan indeholder intet gennemført, så den er ikke et gennemført pas."
+        "planSaved": "Filen er en plan, så den bliver til et gemt træningspas.",
+        "planNotDone": "En plan indeholder intet gennemført, så den er ikke et gennemført pas.",
+        "activityFile": "Filen er en registreret aktivitet, ikke et træningspas. Importér den som aktivitet.",
+        "unmatchedNames": "Ingen øvelse passer til: {{names}}. Importér filen på telefonen for at vælge dem."
       }
     },
     "export": {
@@ -7860,6 +7863,7 @@
     "removeOnlyHere_other": "{{count}} aktiviteter er ikke i nogen anden kilde og bliver på denne telefon",
     "removeProfile": "Kun de profiloplysninger og tærskler, den har leveret, slettes",
     "needsAccess": "Kræver adgang på denne telefon",
+    "notOnThisPhone": "Kan ikke læses på denne telefon",
     "allowAccess": "Giv adgang",
     "healthBackupTitle": "Sikkerhedskopiér data fra {{name}}?",
     "healthBackupMessage": "Forseglede kopier af dine data fra {{name}} sendes til det lager til sikkerhedskopier, du har valgt. Intet dér kan læses uden din sikkerhedskopinøgle.",
@@ -7878,5 +7882,49 @@
       "moveDownNamed": "Flyt {{name}} ned",
       "only": "Hent kun wellness fra denne forbindelse"
     }
+  },
+  "strengthImport": {
+    "title": "Importér træning",
+    "confirm": "Importér",
+    "workout": "Gemt træningspas",
+    "workoutHint": "Et træningspas at starte fra. Intet uploades.",
+    "finished": "Gennemført træning",
+    "finishedHint": "Træning, du allerede har lavet.",
+    "planSaved": "Det er en plan, så den føjes til dine gemte træningspas.",
+    "willUpload": "Denne træning uploades til intervals.icu.",
+    "willKeep": "Denne træning bliver på denne enhed.",
+    "startDate": "Startdato (ÅÅÅÅ-MM-DD)",
+    "startTime": "Starttidspunkt (TT:MM)",
+    "length": "Varighed (minutter)",
+    "starts": "Startet {{date}}",
+    "workoutSaved": "Træningspasset er gemt.",
+    "alreadyHeld": "Denne træning findes allerede i dit bibliotek.",
+    "openActivity": "Åbn aktivitet",
+    "failed": "Filen kunne ikke importeres.",
+    "refused": {
+      "unreadable": "Filen kunne ikke læses.",
+      "unknownFormat": "Dette er ikke en styrkefil, som Veloq kan læse.",
+      "newerVersion": "Filen er skrevet af en nyere version af Veloq.",
+      "missingColumn": "Kolonnen {{column}} mangler.",
+      "missingColumnRow": "Række {{row}}: kolonnen {{column}} mangler.",
+      "outOfRange": "En værdi i {{column}} er uden for området.",
+      "outOfRangeRow": "Række {{row}}: en værdi i {{column}} er uden for området.",
+      "unknownExercise": "Række {{row}}: øvelsen findes ikke i kataloget.",
+      "noSets": "Filen indeholder ingen arbejdssæt.",
+      "unmatchedExercise": "Ingen øvelse passer til “{{name}}”.",
+      "multiWeekProgram": "Et program over flere uger kan ikke importeres.",
+      "planNotDone": "Dette er et planlagt træningspas, så det kan kun gemmes som træningspas.",
+      "activityFile": "Det er en registreret aktivitet, ikke et træningspas. Tilføj den med Importér aktivitetsfiler.",
+      "badRepeat": "Række {{row}}: et gentagelsestrin går ikke tilbage til et tidligere trin.",
+      "tooManySteps": "Filens gentagelser giver mere end {{limit}} trin.",
+      "notStrength": "Dette er ikke et styrketræningspas.",
+      "missingLength": "Filen har ingen varighed. Angiv den nedenfor.",
+      "missingStart": "Angiv, hvornår træningen startede.",
+      "futureStart": "Starttidspunktet ligger i fremtiden."
+    },
+    "chooseExercises": "Vælg en øvelse for hvert navn i filen, som Veloq ikke har.",
+    "otherExercise": "Anden øvelse",
+    "leftOut_one": "{{count}} sæt havde oplysninger, som Veloq ikke gemmer.",
+    "leftOut_other": "{{count}} sæt havde oplysninger, som Veloq ikke gemmer."
   }
 }

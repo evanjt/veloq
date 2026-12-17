@@ -52,6 +52,20 @@ impl VeloqError {
     }
 }
 
+impl From<rusqlite::Error> for VeloqError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::database(error.to_string())
+    }
+}
+
+/// A bare message is a database failure. An error that means something else,
+/// such as a cancelled job, is mapped at its site.
+impl From<String> for VeloqError {
+    fn from(msg: String) -> Self {
+        Self::database(msg)
+    }
+}
+
 /// The answer for a call the engine gate refused and gave no engine for.
 ///
 /// `Suspended` while the engine is suspended, since the app left the
@@ -85,6 +99,17 @@ where
         .ok_or_else(engine_refused)
 }
 
+/// [`with_engine`] for a closure that can fail, answering one `Result` with the
+/// closure's error converted.
+#[track_caller]
+pub fn with_engine_try<F, R, E>(f: F) -> Result<R, VeloqError>
+where
+    F: FnOnce(&mut crate::persistence::PersistentEngine) -> Result<R, E>,
+    E: Into<VeloqError>,
+{
+    with_engine(f)?.map_err(Into::into)
+}
+
 /// Execute a closure against a read-only connection, with **no engine lock**.
 ///
 /// This is the path for a screen read that only needs SQLite. It does not wait
@@ -98,6 +123,16 @@ where
     F: FnOnce(&rusqlite::Connection) -> R,
 {
     crate::persistence::read_pool::with_read_conn(f).ok_or(VeloqError::NotInitialized)
+}
+
+/// [`with_reader`] for a closure that can fail, answering one `Result` with the
+/// closure's error converted.
+pub fn with_reader_try<F, R, E>(f: F) -> Result<R, VeloqError>
+where
+    F: FnOnce(&rusqlite::Connection) -> Result<R, E>,
+    E: Into<VeloqError>,
+{
+    with_reader(f)?.map_err(Into::into)
 }
 
 #[cfg(test)]
@@ -124,5 +159,17 @@ mod tests {
         let error = VeloqError::database("");
 
         assert_eq!(error.to_string(), "Database error: ");
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_storage_error_and_a_message_convert_to_a_database_error() {
+        let storage = VeloqError::from(rusqlite::Error::QueryReturnedNoRows);
+        let message = VeloqError::from(String::from("disk I/O failed"));
+
+        assert!(
+            matches!(&storage, VeloqError::Database { msg } if msg == "Query returned no rows")
+        );
+        assert!(matches!(&message, VeloqError::Database { msg } if msg == "disk I/O failed"));
     }
 }

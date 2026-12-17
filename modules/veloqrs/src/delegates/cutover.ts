@@ -10,6 +10,7 @@ import {
   isCutoverHeld as ffiIsCutoverHeld,
   getCutoverDiff as ffiGetCutoverDiff,
   type FfiCatalogueCounts,
+  FfiCutoverPhase,
 } from '../generated/veloqrs';
 import type { DelegateHost } from './host';
 
@@ -63,22 +64,31 @@ export function isCutoverHeld(host: DelegateHost): boolean {
   }
 }
 
-/** Every phase the engine reports. Anything else reads as idle. */
-export const CUTOVER_PHASES = [
-  'idle',
-  'draining',
-  'archiving',
-  'detecting',
-  'diffing',
-  'complete',
-  'failed',
-  // Failed once the new catalogue had landed: the sections were re-cut and
-  // only the summary of the change is still owed.
-  'failed_after_apply',
-] as const;
+/**
+ * How far a running cutover has got. `failed_after_apply` is a failure once
+ * the new catalogue had landed: the sections were re-cut and only the summary
+ * of the change is still owed.
+ */
+export type CutoverPhase =
+  | 'idle'
+  | 'draining'
+  | 'archiving'
+  | 'detecting'
+  | 'diffing'
+  | 'complete'
+  | 'failed'
+  | 'failed_after_apply';
 
-/** How far a running cutover has got. */
-export type CutoverPhase = (typeof CUTOVER_PHASES)[number];
+export const CUTOVER_PHASE_NAMES: Record<FfiCutoverPhase, CutoverPhase> = {
+  [FfiCutoverPhase.Idle]: 'idle',
+  [FfiCutoverPhase.Draining]: 'draining',
+  [FfiCutoverPhase.Archiving]: 'archiving',
+  [FfiCutoverPhase.Detecting]: 'detecting',
+  [FfiCutoverPhase.Diffing]: 'diffing',
+  [FfiCutoverPhase.Complete]: 'complete',
+  [FfiCutoverPhase.Failed]: 'failed',
+  [FfiCutoverPhase.FailedAfterApply]: 'failed_after_apply',
+};
 
 /**
  * The stored diff, so the change card survives a restart.

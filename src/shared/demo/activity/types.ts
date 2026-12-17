@@ -66,6 +66,8 @@ export interface ApiActivityMap {
   latlngs: [number, number][] | null;
   route: null;
   weather: null;
+  /** Metres at each of `latlngs`, for a track whose ground demo knows. */
+  heights?: number[] | null;
 }
 
 export interface ApiActivityStreams {

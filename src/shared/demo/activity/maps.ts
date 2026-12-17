@@ -3,6 +3,7 @@ import {
   getRouteBounds,
   getRouteCoordinates,
   getRouteCoordinatesWithVariation,
+  getRouteHeights,
 } from '@/shared/demo/routes/routes';
 import { createSeededRandom } from '@/shared/demo/random';
 
@@ -36,6 +37,7 @@ export function getActivityMap(id: string, boundsOnly = false): ApiActivityMap |
     return {
       bounds,
       latlngs: boundsOnly ? null : coords,
+      heights: boundsOnly ? null : getRouteHeights(routeId, coords),
       route: null,
       weather: null,
     };

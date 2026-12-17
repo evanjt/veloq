@@ -161,13 +161,15 @@ pub(crate) fn resume_sync_after_clear(interrupted: Option<Interrupted>) {
     });
 }
 
-#[uniffi::export]
+#[cfg(test)]
 impl SyncManager {
-    #[uniffi::constructor]
     pub(super) fn new() -> Arc<Self> {
         Arc::new(Self { _private: () })
     }
+}
 
+#[uniffi::export]
+impl SyncManager {
     /// Set the credential once (method = "oauth" | "api_key"). Never passed per request.
     pub(super) fn set_credentials(
         &self,

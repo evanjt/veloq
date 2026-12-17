@@ -11,19 +11,19 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const ROOT = join(__dirname, '../../..');
-const PACKAGE = join(ROOT, 'python/veloq-link');
+const PACKAGE = join(ROOT, 'python/veloq');
 
-describe('veloq-link Python package', () => {
+describe('veloq Python package', () => {
   it('carries the published method table unchanged', () => {
     const published = readFileSync(join(ROOT, 'web/connect/methods.json'), 'utf8');
-    const copy = readFileSync(join(PACKAGE, 'src/veloq_link/methods.json'), 'utf8');
+    const copy = readFileSync(join(PACKAGE, 'src/veloq/methods.json'), 'utf8');
     // Refreshed with the other link files: node scripts/regenerate-link-files.mjs
     expect(copy).toBe(published);
   });
 
   it('speaks the protocol range the page speaks', () => {
     const link = readFileSync(join(ROOT, 'web/connect/link.ts'), 'utf8');
-    const table = JSON.parse(readFileSync(join(PACKAGE, 'src/veloq_link/methods.json'), 'utf8'));
+    const table = JSON.parse(readFileSync(join(PACKAGE, 'src/veloq/methods.json'), 'utf8'));
     expect(table.protocol).toBe(Number(/PAGE_PROTOCOL = (\d+)/.exec(link)?.[1]));
     expect(table.minProtocol).toBe(Number(/PAGE_MIN_PROTOCOL = (\d+)/.exec(link)?.[1]));
   });

@@ -1129,6 +1129,56 @@ mod tests {
         assert_eq!(profile.garmin_uploads_workouts, None);
     }
 
+    /// Expected behaviour: the Garmin switches describe the intervals.icu
+    /// account, so once that source is removed they read as unknown while the
+    /// stored body still holds them. Connecting it again restores them.
+    #[test]
+    fn the_garmin_switches_read_unknown_while_the_intervals_source_is_removed() {
+        let (_dir, engine) = engine_holding_profile(
+            r#"{"name":"Test Rider","icu_garmin_sync_activities":true,"icu_garmin_download_wellness":false,"icu_garmin_upload_workouts":true}"#,
+        );
+        library_sources::add(
+            &engine.db,
+            FfiSourceKind::Intervals,
+            Some(FfiSourceScheme::ApiKey),
+            None,
+            1,
+        )
+        .unwrap();
+        library_sources::remove_source(&engine.db, FfiSourceKind::Intervals, 2).unwrap();
+
+        let profile = athlete_profile(&engine.db).unwrap();
+        assert_eq!(profile.garmin_syncs_activities, None);
+        assert_eq!(profile.garmin_downloads_wellness, None);
+        assert_eq!(profile.garmin_uploads_workouts, None);
+        assert_eq!(profile.name.as_deref(), Some("Test Rider"));
+
+        library_sources::add(
+            &engine.db,
+            FfiSourceKind::Intervals,
+            Some(FfiSourceScheme::ApiKey),
+            None,
+            3,
+        )
+        .unwrap();
+        let profile = athlete_profile(&engine.db).unwrap();
+        assert_eq!(profile.garmin_syncs_activities, Some(true));
+        assert_eq!(profile.garmin_downloads_wellness, Some(false));
+        assert_eq!(profile.garmin_uploads_workouts, Some(true));
+    }
+
+    /// Expected behaviour: a library with a body and no intervals.icu source
+    /// row, as an upgraded library reads before its first credential push,
+    /// keeps the switches the body holds.
+    #[test]
+    fn the_garmin_switches_hold_for_a_body_with_no_intervals_source_row() {
+        let (_dir, engine) = engine_holding_profile(r#"{"icu_garmin_sync_activities":true}"#);
+        assert_eq!(
+            athlete_profile(&engine.db).unwrap().garmin_syncs_activities,
+            Some(true)
+        );
+    }
+
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_empty_athlete_body_reads_as_a_profile_of_absent_fields() {

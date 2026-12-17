@@ -152,7 +152,11 @@ fn detect_under_probe(label: &str, applied: &Arc<Recorder>, force: bool) {
     let wall = started.elapsed();
     done.store(true, Ordering::SeqCst);
     let samples = prober.join().expect("prober");
-    assert_eq!(detection.poll().expect("poll"), "complete", "{label}");
+    assert_eq!(
+        detection.poll().expect("poll"),
+        veloqrs::FfiDetectionStatus::Complete,
+        "{label}"
+    );
     report(label, wall, &samples);
 }
 

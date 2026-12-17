@@ -1,4 +1,4 @@
-use crate::error::{VeloqError, with_engine, with_reader};
+use crate::error::{VeloqError, with_engine, with_engine_try, with_reader, with_reader_try};
 use crate::net::upload_recording::{
     FfiUploadOutcome, FfiUploadResult, Live, set_files_root, upload_ride,
 };
@@ -11,10 +11,6 @@ use crate::persistence::recording_destination::{
 };
 use crate::persistence::recordings::pooled;
 use std::sync::Arc;
-
-fn db(err: rusqlite::Error) -> VeloqError {
-    VeloqError::database(err.to_string())
-}
 
 /// How finishing a live strength session ended.
 #[derive(serde::Serialize, uniffi::Enum)]
@@ -29,7 +25,8 @@ pub enum FfiStrengthFinish {
 }
 
 /// How importing a strength session file ended. Only `Imported` stores anything.
-#[derive(uniffi::Enum)]
+#[derive(uniffi::Enum, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 // An exported enum cannot box its payload: uniffi has no `Box` converter.
 #[allow(clippy::large_enum_variant)]
 pub enum FfiStrengthImport {
@@ -68,18 +65,20 @@ pub struct RecordingManager {
     pub(crate) _private: (),
 }
 
-#[uniffi::export]
+#[cfg(test)]
 impl RecordingManager {
-    #[uniffi::constructor]
     fn new() -> Arc<Self> {
         Arc::new(Self { _private: () })
     }
+}
 
+#[uniffi::export]
+impl RecordingManager {
     /// Add a recording, or leave an existing row with the same id alone.
     /// Returns whether a row was written, which is what the one-off adoption
     /// of the AsyncStorage index counts.
     fn add_recording(&self, entry: FfiRecordingEntry) -> Result<bool, VeloqError> {
-        with_engine(|e| e.insert_recording(&entry).map_err(db))?
+        with_engine_try(|e| e.insert_recording(&entry))
     }
 
     /// Add a manual recording with the values the athlete typed, in one write.
@@ -90,21 +89,21 @@ impl RecordingManager {
         entry: FfiRecordingEntry,
         manual: FfiManualEntry,
     ) -> Result<bool, VeloqError> {
-        with_engine(|e| e.insert_manual_recording(&entry, &manual).map_err(db))?
+        with_engine_try(|e| e.insert_manual_recording(&entry, &manual))
     }
 
     /// Every recording, newest first.
     fn list_recordings(&self) -> Result<Vec<FfiRecordingEntry>, VeloqError> {
-        with_reader(|conn| pooled::list(conn).map_err(db))?
+        with_reader_try(pooled::list)
     }
 
     fn get_recording(&self, id: String) -> Result<Option<FfiRecordingEntry>, VeloqError> {
-        with_reader(|conn| pooled::recording(conn, &id).map_err(db))?
+        with_reader_try(|conn| pooled::recording(conn, &id))
     }
 
     /// Recordings intervals.icu does not hold yet.
     fn unuploaded_count(&self) -> Result<u32, VeloqError> {
-        with_reader(|conn| pooled::unuploaded_count(conn).map_err(db))?
+        with_reader_try(pooled::unuploaded_count)
     }
 
     /// Remember the engine key the recording was written under. A ride whose
@@ -115,25 +114,19 @@ impl RecordingManager {
         id: String,
         engine_activity_id: String,
     ) -> Result<(), VeloqError> {
-        with_engine(|e| {
-            e.set_recording_engine_activity(&id, &engine_activity_id)
-                .map_err(db)
-        })?
+        with_engine_try(|e| e.set_recording_engine_activity(&id, &engine_activity_id))
     }
 
     /// An athlete signed in: stop auto-uploading every ride that is not
     /// theirs, unstamped ones included. Returns how many were held.
     fn hold_other_athletes(&self, athlete_id: String) -> Result<u32, VeloqError> {
-        with_engine(|e| e.hold_recordings_of_other_athletes(&athlete_id).map_err(db))?
+        with_engine_try(|e| e.hold_recordings_of_other_athletes(&athlete_id))
     }
 
     /// After an OAuth write upgrade, the upgrading athlete's permission-blocked
     /// rides become uploadable again, and nobody else's. Returns how many moved.
     fn clear_permission_blocked(&self, athlete_id: String) -> Result<u32, VeloqError> {
-        with_engine(|e| {
-            e.clear_recording_permission_blocked(&athlete_id)
-                .map_err(db)
-        })?
+        with_engine_try(|e| e.clear_recording_permission_blocked(&athlete_id))
     }
 
     /// Start the upload schedule if it is not running, and wake it. Called when
@@ -200,7 +193,7 @@ impl RecordingManager {
                 recording_id: &recording_id,
                 name: &name,
                 athlete_id: athlete_id.as_deref(),
-                now: now as i64,
+                now: crate::ffi_types::int_from_wire(now),
                 rpe,
                 keep_on_device,
                 files_root: std::path::Path::new(&files_root),
@@ -254,10 +247,10 @@ impl RecordingManager {
                 choices: &choices,
                 name: name.as_deref(),
                 athlete_id: athlete_id.as_deref(),
-                now: now as i64,
+                now: crate::ffi_types::int_from_wire(now),
                 keep_on_device,
                 files_root: std::path::Path::new(&files_root),
-                start: start.map(|at| at as i64),
+                start: start.map(crate::ffi_types::int_from_wire),
                 length_secs,
             })
         })?;
@@ -321,7 +314,7 @@ impl RecordingManager {
     /// Remove one recording, handing back the row so the caller can delete
     /// the files it names. An id with no row answers `None`.
     fn delete_recording(&self, id: String) -> Result<Option<FfiRecordingEntry>, VeloqError> {
-        with_engine(|e| e.delete_recording(&id).map_err(db))?
+        with_engine_try(|e| e.delete_recording(&id))
     }
 }
 

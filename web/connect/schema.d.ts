@@ -2799,6 +2799,10 @@ export type FfiFeedCard = {
    */
   hasAltitude: boolean;
   /**
+   * The source the ride is named by, as the ride screen names it.
+   */
+  source: FfiSourceKind;
+  /**
    * The fault the last sync met readying this activity, which the card
    * marks with a retry. None when its last readying was clean.
    */
@@ -3778,7 +3782,7 @@ export type FfiGroupSort = 'nearby' | 'activities' | 'distance' | 'name';
 
 /**
  * Group summary with the representative polyline for the Routes screen.
- * Avoids N separate getRepresentativeRoute() calls.
+ * One list read carries every line, so a row asks for none of its own.
  */
 export type FfiGroupWithPolyline = {
   groupId: string;
@@ -8181,11 +8185,13 @@ export type FfiLinkStrengthAsk = {
 };
 
 /**
- * What `strength.readSession` is asked: a session document, JSON or CSV.
+ * What `strength.readSession` is asked: a session or workout document. JSON and
+ * CSV go as `text`, a FIT workout file as `bytes` beside an empty `text`.
  */
 export type FfiLinkStrengthDocumentAsk = {
   text: string;
   fileName: string;
+  bytes: Base64 | null;
 };
 
 /**
@@ -8243,6 +8249,7 @@ export type FfiLinkStrengthGroups = {
 export type FfiLinkStrengthImportAsk = {
   text: string;
   fileName: string;
+  bytes: Base64 | null;
   name: string | null;
   as: string | null;
   /**
@@ -13526,10 +13533,14 @@ export type FfiStrengthCardSummary = {
  */
 export type FfiStrengthDocumentPreview = {
   /**
-   * The start, where the document carries one.
+   * The start, where the document carries a start or set times.
    * Unit: epoch_second.
    */
   start: number | null;
+  /**
+   * A finished session from this document needs its length given.
+   */
+  needsLength: boolean;
   sport: string | null;
   /**
    * Unit: count.

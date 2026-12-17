@@ -15,7 +15,7 @@ function engineWith(overrides: Record<string, unknown> = {}) {
       return () => delete listeners[event];
     }),
     pollSectionDetection: jest.fn(() => 'running'),
-    pollSectionDetectionRun: jest.fn((_runId: string) => '1:running'),
+    pollSectionDetectionRun: jest.fn((_run: number) => ({ run: 1, status: 'running' })),
     getSectionDetectionProgress: jest.fn(() => ({
       phase: 'analyzing',
       completed: 3,
@@ -24,9 +24,10 @@ function engineWith(overrides: Record<string, unknown> = {}) {
     })),
     ...overrides,
   };
-  engine.pollSectionDetectionRun = jest.fn(
-    (runId: string) => `${runId || '1'}:${engine.pollSectionDetection()}`
-  );
+  engine.pollSectionDetectionRun = jest.fn((run: number) => ({
+    run: run || 1,
+    status: engine.pollSectionDetection(),
+  }));
   return { engine, announce: () => listeners.detectionApplied?.() };
 }
 
@@ -123,16 +124,16 @@ describe('following a detection run', () => {
     async (followed, successor) => {
       const { engine, announce } = engineWith();
       engine.pollSectionDetection.mockReturnValueOnce('running').mockReturnValueOnce(successor);
-      engine.pollSectionDetectionRun.mockImplementation((runId: string) => {
-        if (!runId) return '7:running';
-        return runId === '7' ? `7:${followed}` : `8:${successor}`;
+      engine.pollSectionDetectionRun.mockImplementation((run: number) => {
+        if (!run) return { run: 7, status: 'running' };
+        return run === 7 ? { run: 7, status: followed } : { run: 8, status: successor };
       });
       const { settled } = followDetection(engine as never);
 
       announce();
 
       await expect(settled).resolves.toBe(followed);
-      expect(engine.pollSectionDetectionRun.mock.calls.map(([id]) => id)).toEqual(['', '7']);
+      expect(engine.pollSectionDetectionRun.mock.calls.map(([run]) => run)).toEqual([0, 7]);
     }
   );
 

@@ -11,6 +11,7 @@ import {
   resumeElevationBackfill as ffiResumeElevationBackfill,
   retryDownloadsNow as ffiRetryDownloadsNow,
   type ElevationBackfillProgress,
+  FfiElevationBackfillPhase,
   type FfiRetryNow,
 } from '../generated/veloqrs';
 import type { DelegateHost } from './host';
@@ -21,17 +22,19 @@ import type { DelegateHost } from './host';
  * `waiting` is the request budget or intervals.icu holding the rest, and the
  * progress carries when it resumes.
  */
-export const ELEVATION_PHASES = [
-  'idle',
-  'fetching',
-  'complete',
-  'partial',
-  'failed',
-  'paused',
-  'waiting',
-] as const;
 
-export type ElevationBackfillPhase = (typeof ELEVATION_PHASES)[number];
+export type ElevationBackfillPhase =
+  'idle' | 'fetching' | 'complete' | 'partial' | 'failed' | 'paused' | 'waiting';
+
+export const ELEVATION_PHASE_NAMES: Record<FfiElevationBackfillPhase, ElevationBackfillPhase> = {
+  [FfiElevationBackfillPhase.Idle]: 'idle',
+  [FfiElevationBackfillPhase.Fetching]: 'fetching',
+  [FfiElevationBackfillPhase.Complete]: 'complete',
+  [FfiElevationBackfillPhase.Partial]: 'partial',
+  [FfiElevationBackfillPhase.Failed]: 'failed',
+  [FfiElevationBackfillPhase.Paused]: 'paused',
+  [FfiElevationBackfillPhase.Waiting]: 'waiting',
+};
 
 export type { ElevationBackfillProgress };
 

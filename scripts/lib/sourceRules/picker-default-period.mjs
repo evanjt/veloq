@@ -4,7 +4,7 @@ const PICKER_OPENINGS = {
   'src/features/fitness/hooks/useFitnessWindow.ts': 'FITNESS_DEFAULT_PERIOD',
   'src/features/routes/hooks/useSectionUIState.ts': 'DEFAULT_PERIOD',
   'src/features/insights/components/StrengthTab.tsx': 'DEFAULT_PERIOD',
-  'src/app/(tabs)/map.tsx': 'DEFAULT_MAP_PERIOD',
+  'src/features/maps/screens/MapScreen.tsx': 'DEFAULT_MAP_PERIOD',
 };
 
 // Every picker opens on the shared period, and the map on its own. A literal

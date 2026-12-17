@@ -470,7 +470,6 @@ describe('an export during the auto-backup', () => {
       setSetting: (key: string, value: string) => settings.set(key, value),
       runRecordBackup: (path: string) => claimSlot(path),
       runLibraryExport: (path: string) => claimSlot(path),
-      getBackupMetadata: () => ({ schema_version: '14', activity_count: '1', athlete_id: 'i1' }),
     };
   });
 

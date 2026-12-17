@@ -19,6 +19,8 @@ import {
 import { importPickedArchive } from '@/features/settings/lib/backup/backup';
 import { deleteOpenedPreview } from '@/features/settings/lib/backup/openedBackup';
 import { describeBackupFailure } from '@/features/settings/lib/backup/backupFailure';
+import { openStrengthImport, STRENGTH_FILE } from '@/shared/app/openStrengthImport';
+import { useSheetOpener } from '@/shared/app/sheetRequest';
 import {
   cancelCollectionImport,
   confirmCollectionImport,
@@ -322,6 +324,7 @@ export function useImportCollection(openedRunId?: number) {
   const folderInUse = useRef<{ uri: string; name: string } | null>(null);
   const copies = useRef<string[]>([]);
   const openedRun = useRef<number | undefined>(openedRunId);
+  const openSheet = useSheetOpener();
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const stopFollowing = useCallback(() => {
@@ -553,6 +556,11 @@ export function useImportCollection(openedRunId?: number) {
       const assets = result.assets;
       const [firstAsset] = assets;
       if (!firstAsset) return;
+      // A lone set list is no recording: its own sheet asks what it becomes.
+      if (gather && assets.length === 1 && STRENGTH_FILE.test(firstAsset.name)) {
+        await openStrengthImport(openSheet, firstAsset);
+        return;
+      }
       setScanning(true);
       try {
         if (!(await hasSpaceFor(assets.reduce((sum, a) => sum + (a.size ?? 0), 0)))) {
@@ -576,7 +584,7 @@ export function useImportCollection(openedRunId?: number) {
         setScanning(false);
       }
     },
-    [busy, reset, scanPick]
+    [busy, openSheet, reset, scanPick]
   );
 
   const pickFiles = useCallback(() => pick({ multiple: true, type: '*/*' }, true), [pick]);

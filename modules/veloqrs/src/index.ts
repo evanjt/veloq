@@ -126,11 +126,19 @@ export { isRetryableStart, hasStarted, startOutcome } from './delegates/start';
 // `delegates/init.ts`.
 export { isRetryableInit, hasOpened } from './delegates/init';
 
+// Where a detection run stands, and the run being followed
+export type { DetectionStatus, FollowedDetectionRun } from './delegates/detection';
+
 // Elevation backfill consumer types
 export type { ElevationBackfillPhase } from './delegates/elevation';
 export type { RoutesStatus } from './delegates/routesStatus';
 export type { StreamBackfillPhase } from './delegates/streamBackfill';
 export type { SectionBoundsEdit } from './delegates/sections';
+
+// Strength file import consumer types
+export type { StrengthDocument } from './delegates/strength';
+export type { StrengthImportResult } from './delegates/recordings';
+export type { StrengthRefusal } from './delegates/strengthRefusal';
 
 // Detector cutover consumer types
 export type {

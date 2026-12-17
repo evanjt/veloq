@@ -8,6 +8,7 @@
 
 import type { SectionDetectionProgress } from '../conversions';
 import {
+  FfiDetectionStatus,
   FfiStartOutcome,
   type FfiStartResult,
   type FfiMatchStrictness,
@@ -32,10 +33,27 @@ export function cancelSectionDetection(host: DelegateHost): boolean {
   return host.timed('cancelSectionDetection', () => host.engine.detection().cancel());
 }
 
-export function pollSectionDetection(host: DelegateHost): string {
+/** Where a detection run stands. */
+export type DetectionStatus = 'idle' | 'running' | 'complete' | 'error';
+
+export const DETECTION_STATUS_NAMES: Record<FfiDetectionStatus, DetectionStatus> = {
+  [FfiDetectionStatus.Idle]: 'idle',
+  [FfiDetectionStatus.Running]: 'running',
+  [FfiDetectionStatus.Complete]: 'complete',
+  [FfiDetectionStatus.Error]: 'error',
+};
+
+/** A followed run and where it stands. `run` is 0 when none is bound. */
+export interface FollowedDetectionRun {
+  run: number;
+  status: DetectionStatus;
+}
+
+export function pollSectionDetection(host: DelegateHost): DetectionStatus {
   if (!host.ready) return 'idle';
   try {
-    return host.timed('pollSectionDetection', () => host.engine.detection().poll());
+    const status = host.timed('pollSectionDetection', () => host.engine.detection().poll());
+    return DETECTION_STATUS_NAMES[status];
   } catch (e) {
     // Logging the underlying error before collapsing to "error" - without
     // this, a Rust-side panic or DB failure in the detection apply path
@@ -46,13 +64,16 @@ export function pollSectionDetection(host: DelegateHost): string {
   }
 }
 
-export function pollSectionDetectionRun(host: DelegateHost, runId: string): string {
-  if (!host.ready) return '0:idle';
+export function pollSectionDetectionRun(host: DelegateHost, run: number): FollowedDetectionRun {
+  if (!host.ready) return { run: 0, status: 'idle' };
   try {
-    return host.timed('pollSectionDetectionRun', () => host.engine.detection().pollFollowed(runId));
+    const followed = host.timed('pollSectionDetectionRun', () =>
+      host.engine.detection().pollFollowed(run)
+    );
+    return { run: followed.run, status: DETECTION_STATUS_NAMES[followed.status] };
   } catch (e) {
     console.error('[Engine] pollSectionDetectionRun threw:', e);
-    return '0:error';
+    return { run: 0, status: 'error' };
   }
 }
 

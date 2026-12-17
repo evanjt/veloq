@@ -21,11 +21,12 @@ import { initialiseI18n, changeLanguage } from '@/i18n';
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/veloqrsStub').withOverrides({
-    remote: { linkedDevicesScreen: jest.fn() },
+    remote: { linkedDevicesScreen: jest.fn(), disconnectLinkedConnection: jest.fn() },
   })
 );
 jest.mock('@/features/settings/lib/deviceLink/remoteLinkSession', () => ({
   disconnectRemoteLink: jest.fn(),
+  remoteLink: { refresh: jest.fn() },
 }));
 jest.mock('@/shared/app/navigation', () => ({
   navigateTo: jest.fn(),
@@ -62,7 +63,12 @@ beforeEach(async () => {
   await changeLanguage('en-GB');
   jest.clearAllMocks();
   mockRemote.linkedDevicesScreen.mockReturnValue({
-    browsers: [DESKTOP, TABLET].map((device) => ({ device, writes: [], connections: [] })),
+    browsers: [DESKTOP, TABLET].map((device) => ({
+      device,
+      writes: [],
+      connections: [],
+      live: [],
+    })),
     refusedToday: 0,
   });
   useRemoteLinkStatus.setState({ connected: 1, linked: 2, rooms: 2 });
@@ -91,6 +97,23 @@ describe('RemoteLinkSheet', () => {
     useRemoteLinkStatus.setState({ connected: 0, linked: 2, rooms: 2 });
     const tree = render(<RemoteLinkSheet />);
     expect(tree.queryByTestId('remote-link-sheet-disconnect')).toBeNull();
+  });
+
+  it('draws a row with Disconnect for each live connection of a connected browser', () => {
+    mockRemote.linkedDevicesScreen.mockReturnValue({
+      browsers: [
+        {
+          device: DESKTOP,
+          writes: [],
+          connections: [],
+          live: [{ id: 3, since: CONNECTED_SINCE, remoteAddress: '192.0.2.4', route: 'direct' }],
+        },
+      ],
+      refusedToday: 0,
+    });
+    const tree = render(<RemoteLinkSheet />);
+    fireEvent.press(tree.getByTestId('live-connection-disconnect-3'));
+    expect(mockRemote.disconnectLinkedConnection).toHaveBeenCalledWith(3);
   });
 
   it('closes the sheet and opens the linked devices screen to manage them', () => {

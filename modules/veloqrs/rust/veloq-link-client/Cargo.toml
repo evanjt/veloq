@@ -1,16 +1,16 @@
 [package]
-name = "veloq-link-example"
+name = "veloq-link-client"
 version.workspace = true
 edition.workspace = true
 authors = ["Evan Thomas <evan@evanjt.com>"]
 license.workspace = true
 publish = false
-description = "Example clients for the Veloq link: pair by terminal QR, read the library, serve it to an agent"
+description = "The client half of the Veloq link in Rust: pair by terminal QR, read the library, answer an agent"
 
 [features]
 default = ["relay"]
-# The terminal tools: the relay WebSocket and the QR printer. The flow the tools
-# run is in the library without them, so the engine's tests need neither.
+# The terminal client: the relay WebSocket and the QR printer. The flow it
+# runs is in the library without them, so the engine's tests need neither.
 relay = ["dep:tungstenite", "dep:qrcode", "dep:rustls", "veloq-link/relay"]
 
 # Browses the local network for the phone before the relay is used. The engine
@@ -26,17 +26,6 @@ tungstenite = { version = "0.30", optional = true, features = ["rustls-tls-webpk
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
 qrcode = { version = "0.15", optional = true, default-features = false, features = ["std"] }
 
-[[bin]]
-name = "veloq-link-read"
-path = "src/bin/read.rs"
-required-features = ["relay"]
-
-[[bin]]
-name = "veloq-link-relay"
-path = "src/bin/relay.rs"
-required-features = ["relay"]
-
-[[bin]]
-name = "veloq-link-agent"
-path = "src/bin/agent.rs"
+[[example]]
+name = "link_flow"
 required-features = ["relay"]

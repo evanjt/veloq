@@ -41,10 +41,11 @@ export async function addActivities(
   activityIds: string[],
   allCoords: number[],
   offsets: number[],
-  sportTypes: string[]
+  sportTypes: string[],
+  elevations: number[]
 ): Promise<void> {
   host.write('addActivities', () => {
-    host.engine.activities().add(activityIds, allCoords, offsets, sportTypes);
+    host.engine.activities().add(activityIds, allCoords, offsets, sportTypes, elevations);
     host.notifyAll('activities', 'groups');
   });
 }

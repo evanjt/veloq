@@ -52,7 +52,9 @@ export function getActivityStreams(id: string): ApiActivityStreams | null {
   // The track is what the engine stores, and it refuses to compute a lap time
   // when the time stream is not the same length (persistence/sections/mod.rs).
   // So a tracked activity takes its resolution from the track, not from a rate.
-  const track = getActivityMap(id, false)?.latlngs ?? null;
+  const map = getActivityMap(id, false);
+  const track = map?.latlngs ?? null;
+  const heights = map?.heights ?? null;
   const points = track ? track.length : Math.min(Math.max(Math.round(duration / 5), 100), 1000); // ~5 sec intervals
   const interval = Math.ceil(duration / points);
 
@@ -96,7 +98,9 @@ export function getActivityStreams(id: string): ApiActivityStreams | null {
     const baseAltitude = 50; // Starting altitude in meters
 
     // Create a more realistic elevation profile with multiple hills
-    streams.altitude = streams.time.map((t) => {
+    // A track with known ground reads its heights, the ones the engine stores.
+    streams.altitude = streams.time.map((t, i) => {
+      if (heights) return heights[Math.min(i, heights.length - 1)] ?? 0;
       const progress = t / duration;
       // Multiple hills with different frequencies
       const hill1 = Math.sin(progress * Math.PI * 2) * (maxElev / 3);

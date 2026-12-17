@@ -86,7 +86,8 @@ fn an_idle_library_reports_no_detection() {
     );
     assert_eq!(status.stream_remaining, Some(0));
     assert_eq!(
-        status.detection_outcome, "idle",
+        status.detection_outcome,
+        veloqrs::FfiDetectionStatus::Idle,
         "no run has finished in this process, which is not the same as one that failed"
     );
 }

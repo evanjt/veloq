@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Writes docs/api/index.html, the link's API reference, from web/connect/schema.json.
+// Writes docs/api/index.html, the link's API reference, from web/connect/schema.json, and the
+// getting-started page, the panel's data and the link README's examples from the example files.
 //
 // Usage: node scripts/build-api-reference.mjs [--check]
-//   --check  exit 1 when the page is not the render of the schema, both as the tree records them
+//   --check  exit 1 when a written file is not the render of its sources, both as the tree records them
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -11,12 +12,20 @@ import { fileURLToPath } from 'node:url';
 import { renderApiReference } from './lib/apiReference.mjs';
 import { renderGettingStarted } from './lib/gettingStarted.mjs';
 import { trackedText } from './lib/indexedSources.mjs';
+import {
+  EXAMPLES_JSON,
+  PUBLISHED_JSON,
+  README,
+  examplesJson,
+  loadExamples,
+  publishedJson,
+  renderReadme,
+} from './lib/linkExamples.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PAGE = 'docs/api/index.html';
 const START = 'docs/api/start/index.html';
 const SCHEMA = 'web/connect/schema.json';
-const SNIPPETS = 'web/connect/pythonSnippets.json';
 
 // The check reads the index, so an unsaved edit in this checkout is not what a landing is judged
 // on. The write path keeps the disk: it renders the schema the developer has just edited into the
@@ -34,22 +43,30 @@ if (process.argv.includes('--check')) {
     console.error('docs/api/index.html is out of date; run: node scripts/build-api-reference.mjs');
     process.exit(1);
   }
-  const snippetText = trackedText(ROOT, SNIPPETS);
-  if (snippetText === undefined) {
-    console.error(`${SNIPPETS} is not in the tree`);
-    process.exit(1);
-  }
-  const start = renderGettingStarted(JSON.parse(snippetText), JSON.parse(schemaText));
-  if ((trackedText(ROOT, START) ?? '') !== start) {
-    console.error(`${START} is out of date; run: node scripts/build-api-reference.mjs`);
-    process.exit(1);
+  const examples = loadExamples((path) => trackedText(ROOT, path));
+  const readme = trackedText(ROOT, README) ?? '';
+  const rendered = [
+    [START, renderGettingStarted(examples, JSON.parse(schemaText))],
+    [EXAMPLES_JSON, examplesJson(examples)],
+    [PUBLISHED_JSON, publishedJson(examples)],
+    [README, renderReadme(readme, examples)],
+  ];
+  for (const [path, text] of rendered) {
+    if ((trackedText(ROOT, path) ?? '') !== text) {
+      console.error(`${path} is out of date; run: node scripts/build-api-reference.mjs`);
+      process.exit(1);
+    }
   }
 } else {
   const schema = JSON.parse(readFileSync(join(ROOT, SCHEMA), 'utf8'));
   const html = renderApiReference(schema);
   mkdirSync(dirname(join(ROOT, PAGE)), { recursive: true });
   writeFileSync(join(ROOT, PAGE), html);
-  const snippets = JSON.parse(readFileSync(join(ROOT, SNIPPETS), 'utf8'));
+  const read = (path) => readFileSync(join(ROOT, path), 'utf8');
+  const examples = loadExamples(read);
+  writeFileSync(join(ROOT, EXAMPLES_JSON), examplesJson(examples));
+  writeFileSync(join(ROOT, PUBLISHED_JSON), publishedJson(examples));
+  writeFileSync(join(ROOT, README), renderReadme(read(README), examples));
   mkdirSync(dirname(join(ROOT, START)), { recursive: true });
-  writeFileSync(join(ROOT, START), renderGettingStarted(snippets, schema));
+  writeFileSync(join(ROOT, START), renderGettingStarted(examples, schema));
 }

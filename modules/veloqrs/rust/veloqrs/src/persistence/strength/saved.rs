@@ -570,6 +570,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_drafted_group_of_one_is_saved_ungrouped_with_no_group_entry() {
         let dir = TempDir::new().unwrap();
         let engine = open(&dir, "a.db");

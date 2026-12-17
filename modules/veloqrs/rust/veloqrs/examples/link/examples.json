@@ -1,0 +1,41 @@
+{
+  "guidePath": "/api/start/",
+  "published": false,
+  "examples": [
+    {
+      "id": "python",
+      "label": "Python",
+      "file": "python/veloq/examples/flow.py",
+      "setup": "# Install uv: https://docs.astral.sh/uv/\n# then save the code below as flow.py",
+      "run": "uv run flow.py"
+    },
+    {
+      "id": "rust",
+      "label": "Rust",
+      "file": "modules/veloqrs/rust/veloq-link-client/examples/link_flow.rs",
+      "setup": "git clone --recurse-submodules https://github.com/evanjt/veloq\ncd veloq/modules/veloqrs/rust",
+      "run": "cargo run -p veloq-link-client --example link_flow"
+    },
+    {
+      "id": "shell",
+      "label": "Shell",
+      "file": "modules/veloqrs/rust/veloqrs/examples/link/flow.sh",
+      "setup": "git clone --recurse-submodules https://github.com/evanjt/veloq\ncargo install --debug --path veloq/modules/veloqrs/rust/veloq-cli\n# install jq, then save the code below as flow.sh",
+      "run": "sh flow.sh"
+    },
+    {
+      "id": "javascript",
+      "label": "JavaScript",
+      "file": "modules/veloqrs/rust/veloqrs/examples/link/flow.mjs",
+      "setup": "git clone --recurse-submodules https://github.com/evanjt/veloq\ncargo install --debug --path veloq/modules/veloqrs/rust/veloq-cli\n# install Node 18 or later, then save the code below as flow.mjs",
+      "run": "node flow.mjs"
+    },
+    {
+      "id": "go",
+      "label": "Go",
+      "file": "modules/veloqrs/rust/veloqrs/examples/link/flow.go",
+      "setup": "git clone --recurse-submodules https://github.com/evanjt/veloq\ncargo install --debug --path veloq/modules/veloqrs/rust/veloq-cli\n# install Go, then save the code below as flow.go",
+      "run": "go run flow.go"
+    }
+  ]
+}

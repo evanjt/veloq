@@ -3388,7 +3388,8 @@
       "noneTickedTitle": "Nog geen sets gedaan",
       "noneTickedMessage": "Voer het handmatig in of gooi de training weg.",
       "logManually": "Handmatig invoeren",
-      "forgottenTitle": "Training afronden vanaf {{time}}?"
+      "forgottenTitle": "Training afronden vanaf {{time}}?",
+      "import": "Importeren"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Set {{n}} van {{total}}",
@@ -3935,7 +3936,10 @@
     "directAddressHint": "Typ dit één keer in de koppelinstellingen van het apparaat.",
     "directAddressCopy": "Adres kopiëren",
     "relayLabel": "Relay-adres",
-    "relayHint": "Een WebSocket-adres dat eindigt op /. Laat leeg om dat van Veloq te gebruiken.",
+    "relayHint": "Een relay stelt je twee apparaten aan elkaar voor en vervoert geen gegevens uit je bibliotheek. De meeste mensen laten dit veld leeg. Wil je een eigen relay, voer dan de opdracht veloq relay uit en vul het adres in dat die toont, eindigend op /. Een leeg veld gaat terug naar de relay van Veloq.",
+    "relayChecking": "Relay controleren…",
+    "relayAnswered": "De relay heeft geantwoord.",
+    "relayNoAnswer": "De relay heeft niet geantwoord.",
     "stunLabel": "STUN-server",
     "stunHint": "Als host:poort. Laat leeg om die van Veloq te gebruiken.",
     "endpointsSave": "Adressen opslaan",
@@ -3977,6 +3981,8 @@
     "headerWaiting": "Wachten tot een gekoppeld apparaat verbinding maakt",
     "headerUnreachable": "Een gekoppeld apparaat is niet bereikbaar",
     "disconnectAll": "Alles loskoppelen",
+    "upFor": "{{duration}} verbonden",
+    "disconnectDevice": "Alles van {{name}} loskoppelen",
     "sheetTitle": "Gekoppelde apparaten",
     "noChanges": "Nog geen wijzigingen",
     "wrote": "{{browser}}: {{summary}}",
@@ -4116,16 +4122,10 @@
       "skipToContent": "Naar de inhoud springen"
     },
     "connector": {
-      "button": "Python",
+      "button": "Script",
       "title": "Lees je telefoon uit via een script",
       "tabs": "Manieren om een script in te stellen",
       "intro": "Een script vraagt je telefoon om het toe te staan. Er wordt hier geen sleutel bewaard.",
-      "script": "Script",
-      "scriptNote": "Sla op als veloq.py en start met uv, dat installeert wat nodig is.",
-      "notebook": "Notebook",
-      "notebookNote": "Opent Jupyter met het pakket al klaar.",
-      "pip": "pip",
-      "pipNote": "Installeert het pakket in de Python die je al gebruikt.",
       "copy": "Kopiëren",
       "guide": "Aan de slag"
     },
@@ -4160,7 +4160,7 @@
       "body": "Open Veloq op je telefoon en houd hem ontgrendeld. Deze pagina maakt zelf verbinding, via hetzelfde wifi-netwerk en via de meeste andere netwerken.",
       "long": "Nog steeds aan het wachten. Veloq moet op de telefoon geopend zijn, niet alleen op de achtergrond.",
       "background": "Veloq is op je telefoon naar de achtergrond gegaan. Open de app en deze pagina gaat verder.",
-      "disconnected": "Op de telefoon losgekoppeld. Open Veloq om opnieuw verbinding te maken.",
+      "disconnected": "Op de telefoon losgekoppeld. Kies Opnieuw proberen om te verbinden.",
       "switchedOff": "Gekoppelde apparaten staat uit op de telefoon. Zet het aan onder Instellingen, Gekoppelde apparaten.",
       "unreachable": "Je telefoon is vanaf hier niet bereikbaar. Zet beide op hetzelfde wifi-netwerk.",
       "directOnly": "De telefoon antwoordde niet op zijn adres. Controleer of Veloq open is met directe verbinding aan, of het adres nog hetzelfde is als op de telefoon, en of de computer op hetzelfde netwerk zit."
@@ -5636,7 +5636,10 @@
         "noSets": "Het bestand bevat geen sets.",
         "unmatched": "Geen oefening komt overeen met “{{name}}”. Importeer het bestand op de telefoon om er een te kiezen.",
         "multiWeek": "Een programma van meerdere weken kan niet als één training worden geïmporteerd.",
-        "planNotDone": "Een plan bevat niets dat gedaan is, dus is het geen voltooide sessie."
+        "planSaved": "Dit bestand is een plan en wordt daarom een opgeslagen training.",
+        "planNotDone": "Een plan bevat niets dat gedaan is, dus is het geen voltooide sessie.",
+        "activityFile": "Dit bestand is een opgenomen activiteit, geen training. Importeer het als activiteit.",
+        "unmatchedNames": "Geen oefening komt overeen met: {{names}}. Importeer dit bestand op de telefoon om ze te kiezen."
       }
     },
     "export": {
@@ -7860,6 +7863,7 @@
     "removeOnlyHere_other": "{{count}} activiteiten staan in geen andere bron en blijven op deze telefoon",
     "removeProfile": "Alleen de profielgegevens en drempelwaarden die de bron leverde, worden verwijderd",
     "needsAccess": "Heeft toegang nodig op deze telefoon",
+    "notOnThisPhone": "Kan niet worden gelezen op deze telefoon",
     "allowAccess": "Toegang toestaan",
     "healthBackupTitle": "Back-up van {{name}}-gegevens maken?",
     "healthBackupMessage": "Verzegelde kopieën van je {{name}}-gegevens gaan naar de back-upopslag die je hebt gekozen. Zonder je back-upsleutel is daar niets leesbaar.",
@@ -7878,5 +7882,49 @@
       "moveDownNamed": "{{name}} omlaag",
       "only": "Wellness alleen van deze connector halen"
     }
+  },
+  "strengthImport": {
+    "title": "Sessie importeren",
+    "confirm": "Importeren",
+    "workout": "Opgeslagen workout",
+    "workoutHint": "Een workout om mee te beginnen. Er wordt niets geüpload.",
+    "finished": "Voltooide sessie",
+    "finishedHint": "Training die al gedaan is.",
+    "planSaved": "Dit is een plan en wordt daarom aan je opgeslagen workouts toegevoegd.",
+    "willUpload": "Deze sessie wordt geüpload naar intervals.icu.",
+    "willKeep": "Deze sessie blijft op dit apparaat.",
+    "startDate": "Startdatum (JJJJ-MM-DD)",
+    "startTime": "Starttijd (UU:MM)",
+    "length": "Duur (minuten)",
+    "starts": "Gestart {{date}}",
+    "workoutSaved": "Workout opgeslagen.",
+    "alreadyHeld": "Deze sessie staat al in je bibliotheek.",
+    "openActivity": "Activiteit openen",
+    "failed": "Het bestand kon niet worden geïmporteerd.",
+    "refused": {
+      "unreadable": "Dit bestand kon niet worden gelezen.",
+      "unknownFormat": "Dit is geen krachtbestand dat Veloq kan lezen.",
+      "newerVersion": "Dit bestand komt van een nieuwere versie van Veloq.",
+      "missingColumn": "De kolom {{column}} ontbreekt.",
+      "missingColumnRow": "Rij {{row}}: de kolom {{column}} ontbreekt.",
+      "outOfRange": "Een waarde in {{column}} valt buiten het bereik.",
+      "outOfRangeRow": "Rij {{row}}: een waarde in {{column}} valt buiten het bereik.",
+      "unknownExercise": "Rij {{row}}: deze oefening staat niet in de catalogus.",
+      "noSets": "Het bestand bevat geen werksets.",
+      "unmatchedExercise": "Geen oefening komt overeen met “{{name}}”.",
+      "multiWeekProgram": "Een programma van meerdere weken kan niet worden geïmporteerd.",
+      "planNotDone": "Dit is een geplande workout en kan alleen als workout worden opgeslagen.",
+      "activityFile": "Dit is een opgenomen activiteit, geen workout. Voeg die toe met Activiteitsbestanden importeren.",
+      "badRepeat": "Rij {{row}}: een herhaalstap gaat niet terug naar een eerdere stap.",
+      "tooManySteps": "De herhalingen leveren meer dan {{limit}} stappen op.",
+      "notStrength": "Dit is geen krachtworkout.",
+      "missingLength": "Het bestand heeft geen duur. Vul die hieronder in.",
+      "missingStart": "Vul in wanneer de sessie begon.",
+      "futureStart": "De start ligt in de toekomst."
+    },
+    "chooseExercises": "Kies een oefening voor elke naam in het bestand die Veloq niet kent.",
+    "otherExercise": "Andere oefening",
+    "leftOut_one": "{{count}} set bevatte gegevens die Veloq niet bewaart.",
+    "leftOut_other": "{{count}} sets bevatten gegevens die Veloq niet bewaart."
   }
 }

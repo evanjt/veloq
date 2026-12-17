@@ -3189,6 +3189,73 @@ fn graded_section(
     engine
 }
 
+/// Scenario: a run section run both ways has its tracks stored through the
+/// bridge with a height per point.
+///
+/// Expected behaviour: the tracks keep those heights as recorded elevation,
+/// owed to no elevation pass, and the section offers the grade-adjusted scale.
+#[test]
+fn heights_stored_with_a_track_offer_the_grade_adjusted_scale() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _suspended = crate::persistence::sections::conditioning::suspend_detection();
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let path = dir.path().join("stored_heights.db");
+    let path = path.to_str().expect("utf-8");
+    let flat = kilometre(None);
+    let passes = UP_AND_DOWN;
+    let engine = graded_section(path, "Run", &flat, &passes);
+    // No cached line, so the section reads the stretch of its reference track.
+    engine
+        .db
+        .execute("UPDATE sections SET polyline_json = '[]'", [])
+        .expect("no cached line");
+    drop(engine);
+    assert!(crate::persistence::persistent_engine_ffi::persistent_engine_init(path.to_string()));
+
+    let ids: Vec<String> = (0..passes.len()).map(|i| format!("pass{i}")).collect();
+    let (mut coords, mut heights, mut times) = (Vec::new(), Vec::new(), Vec::new());
+    for (direction, seconds, _) in passes {
+        let mut line = kilometre(Some(0.05));
+        if direction == "reverse" {
+            line.reverse();
+        }
+        for (i, p) in line.iter().enumerate() {
+            coords.extend([p.latitude, p.longitude]);
+            heights.push(p.elevation.expect("height"));
+            times.push((i as f64 * seconds / 100.0).round() as u32);
+        }
+    }
+    let offsets: Vec<u32> = (0..passes.len()).map(|i| (i * flat.len()) as u32).collect();
+    crate::objects::activities::ActivityManager::new()
+        .add(
+            ids.clone(),
+            coords,
+            offsets.clone(),
+            vec!["Run".to_string(); passes.len()],
+            heights,
+        )
+        .expect("the add");
+    crate::persistence::with_persistent_engine(|engine| {
+        engine.set_time_streams_flat(&ids, &times, &offsets);
+    })
+    .expect("engine");
+
+    crate::persistence::with_persistent_engine(|engine| {
+        assert_eq!(
+            engine.elevation_source_of_track("pass0"),
+            Some(crate::persistence::ELEVATION_SOURCE_DEVICE)
+        );
+        assert_eq!(
+            engine.elevation_state_of_track("pass0"),
+            Some(crate::persistence::ELEVATION_STATE_FETCHED)
+        );
+        let data = performance_detail(engine, 0, None);
+        assert_eq!(data.grade_adjusted_withheld, None);
+        assert!(data.grade_adjusted.is_some());
+    })
+    .expect("engine");
+}
+
 /// A read as JSON without its grade-adjusted answer.
 fn without_grade_adjusted(data: &crate::FfiSectionPerformanceData) -> serde_json::Value {
     let mut json = serde_json::to_value(data).expect("json");

@@ -3,9 +3,8 @@ import { Stack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { remote, type FfiLinkedDevicesScreen } from 'veloqrs';
 import { goBack } from '@/shared/app/navigation';
-import { getEngine } from '@/shared/native/engine';
-import { useEngineReady } from '@/shared/native/useEngineReady';
 import { confirmAction } from '@/shared/ui/dialog';
+import { useLinkedDeviceChanges } from '../hooks/useLinkedDeviceChanges';
 import { remoteLink } from '../lib/deviceLink/remoteLinkSession';
 import { LinkedDeviceDetail } from './LinkedDeviceDetail';
 
@@ -19,7 +18,6 @@ function readScreen(): FfiLinkedDevicesScreen {
 /** One linked device's own screen: its name as the header, with rename, disconnect and remove. */
 export function LinkedDeviceScreen({ id }: { id: string }) {
   const { t } = useTranslation();
-  const ready = useEngineReady();
   const [screen, setScreen] = useState<FfiLinkedDevicesScreen>(readScreen);
   const entry = screen.browsers.find(({ device }) => device.id === id);
 
@@ -28,11 +26,8 @@ export function LinkedDeviceScreen({ id }: { id: string }) {
     remoteLink.refresh();
   }, []);
 
-  useEffect(() => {
-    const engine = getEngine();
-    if (!ready || !engine) return undefined;
-    return engine.subscribe('remoteWrote', () => setScreen(readScreen()));
-  }, [ready]);
+  const reread = useCallback(() => setScreen(readScreen()), []);
+  useLinkedDeviceChanges(reread);
 
   // A device removed elsewhere leaves nothing to show.
   const gone = entry === undefined;

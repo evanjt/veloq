@@ -83,7 +83,13 @@ fn store_through_the_ffi(id: &str, track: &[GpsPoint]) {
         .flat_map(|p| [p.latitude, p.longitude])
         .collect();
     crate::objects::activities::ActivityManager::new()
-        .add(vec![id.to_string()], coords, vec![0], vec!["Ride".into()])
+        .add(
+            vec![id.to_string()],
+            coords,
+            vec![0],
+            vec!["Ride".into()],
+            vec![],
+        )
         .expect("the batch is stored");
 }
 

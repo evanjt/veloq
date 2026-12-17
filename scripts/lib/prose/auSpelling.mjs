@@ -105,6 +105,7 @@ const TS_EXEMPT = [
   'default: { initialize:',
   'initialize: jest.fn()',
   'initialize: () => {',
+  'initialize: async () =>',
   // react-native-health-connect's own call that opens its client, by the
   // module's name or through the loader that requires it lazily.
   'healthconnect.initialize()',

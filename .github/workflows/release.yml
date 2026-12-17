@@ -346,7 +346,7 @@ jobs:
             - **Android AAB**: For Play Store upload
             - **iOS Simulator**: For testing
             - **Connect page**: A zip of the page to serve from your own HTTPS host or localhost. A new origin pairs again.
-            - **veloq command**: For Linux, macOS (Apple silicon) and Windows. Pairs this computer with the phone, imports ride files, exports the library and runs a relay. `veloq --help` lists the commands.
+            - **veloq command**: For Linux, macOS (Apple silicon) and Windows. Pairs this computer with the phone, imports ride files, exports the library and runs a relay. `veloq --help` lists the commands. With a Rust toolchain, `cargo install veloq-cli` builds it from the crate registry instead.
 
             ---
             Built from commit: ${{ github.sha }}

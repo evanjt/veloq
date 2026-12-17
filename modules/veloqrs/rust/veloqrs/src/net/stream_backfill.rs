@@ -80,29 +80,38 @@ pub const MAX_CONSECUTIVE_FAILURES: usize = BATCH;
 pub const STREAM_ATTEMPT_LIMIT: u32 = 3;
 
 /// Nothing is running.
-pub const STREAM_PHASE_IDLE: &str = "idle";
+pub const STREAM_PHASE_IDLE: crate::ffi::FfiStreamBackfillPhase =
+    crate::ffi::FfiStreamBackfillPhase::Idle;
 /// A pass is asking upstream.
-pub const STREAM_PHASE_FETCHING: &str = "fetching";
+pub const STREAM_PHASE_FETCHING: crate::ffi::FfiStreamBackfillPhase =
+    crate::ffi::FfiStreamBackfillPhase::Fetching;
 /// A pass reached the end of its queue.
-pub const STREAM_PHASE_COMPLETE: &str = "complete";
+pub const STREAM_PHASE_COMPLETE: crate::ffi::FfiStreamBackfillPhase =
+    crate::ffi::FfiStreamBackfillPhase::Complete;
 /// A pass ended before its queue did, and the rows it did not reach are
 /// unchanged, so the next pass asks about them.
-pub const STREAM_PHASE_PARTIAL: &str = "partial";
+pub const STREAM_PHASE_PARTIAL: crate::ffi::FfiStreamBackfillPhase =
+    crate::ffi::FfiStreamBackfillPhase::Partial;
 /// The queue is past the large-download threshold and the athlete has not said
 /// yes, so nothing is fetched.
-pub const STREAM_PHASE_AWAITING_CONSENT: &str = "awaiting_consent";
+pub const STREAM_PHASE_AWAITING_CONSENT: crate::ffi::FfiStreamBackfillPhase =
+    crate::ffi::FfiStreamBackfillPhase::AwaitingConsent;
 /// The athlete stopped it.
-pub const STREAM_PHASE_STOPPED: &str = "stopped";
+pub const STREAM_PHASE_STOPPED: crate::ffi::FfiStreamBackfillPhase =
+    crate::ffi::FfiStreamBackfillPhase::Stopped;
 /// Series are owed and the automatic start is waiting for the elevation
 /// backfill or the detector cutover to finish first. Nothing is fetched, and
 /// the athlete can start the pass by hand.
-pub const STREAM_PHASE_DEFERRED: &str = "deferred";
+pub const STREAM_PHASE_DEFERRED: crate::ffi::FfiStreamBackfillPhase =
+    crate::ffi::FfiStreamBackfillPhase::Deferred;
 /// A pass could not proceed at all.
-pub const STREAM_PHASE_FAILED: &str = "failed";
+pub const STREAM_PHASE_FAILED: crate::ffi::FfiStreamBackfillPhase =
+    crate::ffi::FfiStreamBackfillPhase::Failed;
 /// intervals.icu refused, or the request budget deferred, the pass. The rows
 /// it did not reach are owed, and the engine resumes it when the refusal
 /// lifts.
-pub const STREAM_PHASE_WAITING: &str = "waiting";
+pub const STREAM_PHASE_WAITING: crate::ffi::FfiStreamBackfillPhase =
+    crate::ffi::FfiStreamBackfillPhase::Waiting;
 
 /// Activities owed at or below which the automatic start needs no answer. The
 /// same figure as the history slider's large-download threshold.
@@ -152,7 +161,7 @@ pub(crate) fn queue_estimate(conn: &rusqlite::Connection) -> rusqlite::Result<(u
 }
 
 struct BackfillState {
-    pass: PassState,
+    pass: PassState<crate::ffi::FfiStreamBackfillPhase>,
     cancelled: AtomicBool,
     /// The last pass ended because the connection was gone, and none has
     /// started since. Read by the online edge to ask for the pass again.
@@ -163,8 +172,8 @@ struct BackfillState {
 }
 
 impl std::ops::Deref for BackfillState {
-    type Target = PassState;
-    fn deref(&self) -> &PassState {
+    type Target = PassState<crate::ffi::FfiStreamBackfillPhase>;
+    fn deref(&self) -> &Self::Target {
         &self.pass
     }
 }
@@ -178,7 +187,7 @@ static BACKFILL: BackfillState = BackfillState {
     estimate_bytes: AtomicU64::new(0),
 };
 
-pub(crate) fn set_phase(phase: &'static str) {
+pub(crate) fn set_phase(phase: crate::ffi::FfiStreamBackfillPhase) {
     BACKFILL.set_phase(phase);
 }
 
@@ -190,7 +199,7 @@ fn set_waiting(at: chrono::DateTime<chrono::Utc>) {
 /// What a poller sees while the pass runs and after it settles.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamBackfillSnapshot {
-    pub phase: &'static str,
+    pub phase: crate::ffi::FfiStreamBackfillPhase,
     /// Activities this pass has finished with, however they ended.
     pub completed: u32,
     /// Activities the pass started with.

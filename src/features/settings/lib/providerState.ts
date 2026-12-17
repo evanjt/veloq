@@ -13,6 +13,8 @@ export function providerStateText(
   provider: Pick<FfiProvider, 'kind' | 'state'>
 ): string {
   switch (provider.state.tag) {
+    case FfiProviderState_Tags.Unavailable:
+      return t('sources.notOnThisPhone');
     case FfiProviderState_Tags.AccessNeeded:
       return t('sources.needsAccess');
     case FfiProviderState_Tags.Reading:

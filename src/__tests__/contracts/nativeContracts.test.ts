@@ -414,7 +414,7 @@ const CONTRACTS: Contract[] = [
     ['ACTIVITY_UPLOADED', 'ACTIVITY_ANALYZED'].map((event) => ({
       agree: `${path.basename(parser.file)} enriches ${event}, which the worker sends`,
       a: { file: parser.file, has: `"${event}"` },
-      b: { file: 'oauth-proxy/src/worker.ts', has: quoted(event) },
+      b: { file: 'oauth-proxy/src/webhook.ts', has: quoted(event) },
     }))
   ),
   {
@@ -1214,7 +1214,7 @@ const CONTRACTS: Contract[] = [
     agree:
       'the privacy page claims the shared-secret webhook check the worker makes, and no signature',
     a: {
-      file: 'oauth-proxy/src/worker.ts',
+      file: 'oauth-proxy/src/webhook.ts',
       has: 'secretsMatch(payload.secret, env.WEBHOOK_SECRET)',
     },
     b: {
@@ -1226,7 +1226,7 @@ const CONTRACTS: Contract[] = [
   {
     agree: 'every language on the privacy page names the shared secret the worker checks',
     a: {
-      file: 'oauth-proxy/src/worker.ts',
+      file: 'oauth-proxy/src/webhook.ts',
       has: 'secretsMatch(payload.secret, env.WEBHOOK_SECRET)',
     },
     b: {
@@ -1237,7 +1237,7 @@ const CONTRACTS: Contract[] = [
   ...['shared secret', 'secreto compartido', 'secret partagé'].map((claim) => ({
     agree: `the privacy page's "${claim}" claim is the check the worker makes`,
     a: {
-      file: 'oauth-proxy/src/worker.ts',
+      file: 'oauth-proxy/src/webhook.ts',
       has: 'secretsMatch(payload.secret, env.WEBHOOK_SECRET)',
     },
     b: {
@@ -1257,10 +1257,10 @@ const CONTRACTS: Contract[] = [
       file: 'docs/privacy/index.html',
       has: new RegExp(`"${key}":\\s*"[^"]*${text}[^"]*"`),
     });
-    const rate = { file: 'oauth-proxy/src/worker.ts', has: 'RATE_LIMIT_WINDOW_SECONDS = 60;' };
-    const seen = { file: 'oauth-proxy/src/worker.ts', has: '{ expirationTtl: 300 }' };
+    const rate = { file: 'oauth-proxy/src/http.ts', has: 'RATE_LIMIT_WINDOW_SECONDS = 60;' };
+    const seen = { file: 'oauth-proxy/src/webhook.ts', has: '{ expirationTtl: 300 }' };
     const exchange = {
-      file: 'oauth-proxy/src/worker.ts',
+      file: 'oauth-proxy/src/oauth.ts',
       has: 'EXCHANGE_CODE_TTL_SECONDS = 120;',
     };
     return [
@@ -3151,6 +3151,34 @@ describe('every exercise in the engine catalogue has a label in every locale', (
         .map((key) => `${locale}: ${key}`)
     );
     expect(stray).toEqual([]);
+  });
+});
+
+describe("the relay command and the phone's relay setting name each other", () => {
+  const shared = require('@/../modules/veloqrs/rust/veloqrs/examples/link/relay-guidance.json') as {
+    command: string;
+    labels: Record<string, string>;
+  };
+  const textAt = (locale: SupportedLocale, key: string): unknown =>
+    key
+      .split('.')
+      .reduce<unknown>(
+        (node, part) => (node as Record<string, unknown> | undefined)?.[part],
+        loadLocale(locale)
+      );
+
+  it('quotes each label the command names in the words of the app', () => {
+    const quoted = Object.entries(shared.labels);
+    expect(quoted.map(([key]) => [key, textAt('en-GB', key)])).toEqual(quoted);
+  });
+
+  vaultIt('names the command in every relay hint', () => {
+    const hints = loadableLocales()
+      .map((locale) => [locale, textAt(locale, 'remoteLink.relayHint')] as const)
+      .filter(([, hint]) => hint !== undefined);
+    expect(hints.map(([locale]) => locale)).toContain('en-GB');
+    const unnamed = hints.filter(([, hint]) => !String(hint).includes(shared.command));
+    expect(unnamed.map(([locale]) => locale)).toEqual([]);
   });
 });
 

@@ -830,7 +830,7 @@ const READS: &[Method] = &[
     },
     Method {
         name: "strength.readSession",
-        doc: "What a strength session document, JSON or CSV, holds, and whether a finished session made from it would be uploaded or kept on the phone. Nothing is stored. A document over 128 KiB is refused.",
+        doc: "What a strength session document, JSON or CSV, or a FIT workout file holds, and whether a finished session made from it would be uploaded or kept on the phone. Nothing is stored. A document over 128 KiB is refused.",
         params: "FfiLinkStrengthDocumentAsk",
         result: "FfiLinkStrengthRead",
         read: Some(Reading::LIVE),

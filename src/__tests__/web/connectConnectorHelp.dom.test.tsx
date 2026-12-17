@@ -2,11 +2,10 @@
  * @jest-environment jsdom
  *
  * Scenario: a connector icon in the corner of the Connect page opens a help panel with the
- * three Python setups as tabs.
+ * example in each language as a tab.
  *
- * Expected behaviour: the icon opens a panel showing the default script tab; each tab shows its
- * own snippet; Copy writes exactly that snippet to the clipboard; the panel links the
- * getting-started page.
+ * Expected behaviour: every language in the source has a tab with its setup and its code; Copy
+ * writes the code on view to the clipboard; the panel links the getting-started page.
  */
 
 import { fireEvent, screen, within } from '@testing-library/react';
@@ -15,8 +14,14 @@ import { initReactI18next } from 'react-i18next';
 
 import english from '../../i18n/locales/en-GB.json';
 import { ConnectorHelp } from '../../../web/connect/shell/ConnectorHelp';
-import { GETTING_STARTED_URL, SNIPPETS } from '../../../web/connect/pythonSnippets';
+import linkExamples from '../../../web/connect/linkExamples.json';
+import { GETTING_STARTED_URL } from '../../../web/connect/linkExamples';
 import { renderConnect } from '../__shared__/connectMantine';
+
+// Jest runs no dynamic import, so the panel's chunk is the component itself.
+jest.mock('../../../web/connect/shell/connectorExamplesChunk', () =>
+  require('../../../web/connect/shell/ConnectorExamples')
+);
 
 beforeAll(async () => {
   await createInstance()
@@ -42,26 +47,30 @@ describe('the connector help panel', () => {
     expect(document.getElementById('connector-help')).toBeNull();
   });
 
-  vaultIt('opens on the script tab with the default snippet', () => {
+  it('gives every language a tab with its setup and its code', () => {
     open();
-
-    const panel = document.getElementById('connector-help') as HTMLElement;
-    expect(within(panel).getByRole('tab', { selected: true }).textContent).toBe('Script');
-    expect(panel.textContent).toContain('uv run veloq.py');
-    expect(panel.textContent).toContain('dependencies = ["veloq-link"]');
+    const labels = screen.getAllByRole('tab').map((tab) => tab.textContent);
+    expect(labels).toEqual(['Python', 'Rust', 'Shell', 'JavaScript', 'Go']);
+    for (const example of linkExamples.examples) {
+      fireEvent.click(screen.getByRole('tab', { name: example.label }));
+      const text = document.getElementById('connector-help')?.textContent ?? '';
+      expect(text).toContain(example.setup);
+      expect(text).toContain(example.run);
+      expect(text).toContain(example.code);
+    }
   });
 
-  it('copies the snippet of the tab on view', async () => {
+  it('copies the code of the tab on view', () => {
     const writeText = jest.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     open();
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
-    expect(writeText).toHaveBeenLastCalledWith(SNIPPETS[0]!.code);
+    expect(writeText).toHaveBeenLastCalledWith(linkExamples.examples[0]!.code);
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Notebook' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Go' }));
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
-    expect(writeText).toHaveBeenLastCalledWith(SNIPPETS[1]!.command);
+    expect(writeText).toHaveBeenLastCalledWith(linkExamples.examples[4]!.code);
   });
 
   it('links the getting-started page', () => {

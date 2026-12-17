@@ -1,5 +1,4 @@
-use crate::error::{VeloqError, with_engine, with_reader};
-use std::sync::Arc;
+use crate::error::{VeloqError, with_engine_try, with_reader, with_reader_try};
 
 pub(crate) fn with_week_bounds(mut params: crate::FfiInsightsParams) -> crate::FfiInsightsParams {
     let (current_start, current_end, prev_start, prev_end, chronic_start) =
@@ -29,13 +28,15 @@ pub struct FitnessManager {
     pub(crate) _private: (),
 }
 
+#[cfg(test)]
+impl FitnessManager {
+    fn new() -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self { _private: () })
+    }
+}
+
 #[uniffi::export]
 impl FitnessManager {
-    #[uniffi::constructor]
-    fn new() -> Arc<Self> {
-        Arc::new(Self { _private: () })
-    }
-
     /// A stored power curve, parsed, or `None` when that sport and window have
     /// never been fetched or the body will not parse. `None` means "ask for
     /// it", not "no data".
@@ -51,15 +52,14 @@ impl FitnessManager {
         days: f64,
     ) -> Result<Option<crate::persistence::curves::FfiPowerCurve>, VeloqError> {
         let days = crate::ffi_types::int_from_wire(days);
-        let (_, curve) = with_reader(|conn| {
+        let (_, curve) = with_reader_try(|conn| {
             crate::persistence::curves::pooled::power_curve_with_unserved(
                 conn,
                 &sport,
                 days,
                 crate::clock::Clock::now(),
             )
-            .map_err(|err| VeloqError::database(err.to_string()))
-        })??;
+        })?;
         Ok(curve)
     }
 
@@ -69,10 +69,9 @@ impl FitnessManager {
     fn get_best_efforts_data(&self, days: f64) -> Result<crate::FfiBestEffortsData, VeloqError> {
         let days = crate::ffi_types::int_from_wire(days);
         let clock = crate::clock::Clock::now();
-        with_reader(|conn| {
+        with_reader_try(|conn| {
             crate::persistence::screens::pooled::best_efforts_data(conn, days, clock)
-                .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
+        })
     }
 
     /// A stored pace curve, parsed, keyed by sport, window and the gap flag,
@@ -84,7 +83,7 @@ impl FitnessManager {
         gap: bool,
     ) -> Result<Option<crate::persistence::curves::FfiPaceCurve>, VeloqError> {
         let days = crate::ffi_types::int_from_wire(days);
-        let (_, curve) = with_reader(|conn| {
+        let (_, curve) = with_reader_try(|conn| {
             crate::persistence::curves::pooled::pace_curve_with_unserved(
                 conn,
                 &sport,
@@ -92,8 +91,7 @@ impl FitnessManager {
                 gap,
                 crate::clock::Clock::now(),
             )
-            .map_err(|err| VeloqError::database(err.to_string()))
-        })??;
+        })?;
         Ok(curve)
     }
 
@@ -102,10 +100,9 @@ impl FitnessManager {
         &self,
         activity_id: String,
     ) -> Result<Option<crate::persistence::intervals::FfiActivityIntervals>, VeloqError> {
-        with_reader(|conn| {
+        with_reader_try(|conn| {
             crate::persistence::intervals::activity_intervals(conn, &activity_id)
-                .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
+        })
     }
 
     /// The calendar events over an inclusive window, oldest first, each
@@ -118,10 +115,9 @@ impl FitnessManager {
     ) -> Result<Vec<crate::persistence::calendar::FfiPlannedEvent>, VeloqError> {
         let oldest_ts = crate::ffi_types::int_from_wire(oldest_ts);
         let newest_ts = crate::ffi_types::int_from_wire(newest_ts);
-        with_reader(|conn| {
+        with_reader_try(|conn| {
             crate::persistence::calendar::pooled::planned_events(conn, oldest_ts, newest_ts)
-                .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
+        })
     }
 
     fn get_zone_distribution(
@@ -157,15 +153,14 @@ impl FitnessManager {
         span_days: Vec<u32>,
         windows: crate::FfiFitnessScreenWindows,
     ) -> Result<crate::FfiFitnessScreenData, VeloqError> {
-        with_reader(|conn| {
+        with_reader_try(|conn| {
             crate::persistence::screens::pooled::fitness_screen_data(
                 conn,
                 &crate::persistence::wellness::today_iso(),
                 &span_days,
                 &windows,
             )
-            .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
+        })
     }
 
     fn get_summary_card_data(
@@ -208,10 +203,7 @@ impl FitnessManager {
     /// finds none marked. One row write.
     fn begin_best_efforts_visit(&self) -> Result<(), VeloqError> {
         let now = crate::clock::Clock::now().now_seconds;
-        with_engine(|e| {
-            e.begin_best_efforts_visit(now)
-                .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
+        with_engine_try(|e| e.begin_best_efforts_visit(now))
     }
 
     /// Sync a batch of wellness rows from the intervals.icu API into SQLite.
@@ -220,10 +212,7 @@ impl FitnessManager {
         &self,
         rows: Vec<crate::persistence::wellness::WellnessRow>,
     ) -> Result<(), VeloqError> {
-        with_engine(|e| {
-            e.upsert_wellness(&rows)
-                .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
+        with_engine_try(|e| e.upsert_wellness(&rows))
     }
 
     /// Store the days the health platform `source` measured: resting HR, HRV with the
@@ -234,10 +223,7 @@ impl FitnessManager {
         source: crate::persistence::library_sources::FfiSourceKind,
         days: Vec<crate::persistence::wellness::HealthPlatformDay>,
     ) -> Result<(), VeloqError> {
-        let changed = with_engine(|e| {
-            e.upsert_health_platform_wellness(source, &days)
-                .map_err(|err| VeloqError::database(format!("{}", err)))
-        })??;
+        let changed = with_engine_try(|e| e.upsert_health_platform_wellness(source, &days))?;
         // One announcement for the write, and none when it changed no day, so
         // a screen refreshes exactly when what it shows moved.
         if !changed.is_empty() {
@@ -259,10 +245,9 @@ impl FitnessManager {
         oldest: String,
         newest: String,
     ) -> Result<crate::FfiWellnessDays, VeloqError> {
-        with_reader(|conn| {
+        with_reader_try(|conn| {
             crate::persistence::wellness::pooled::days_with_coverage(conn, &oldest, &newest)
-                .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
+        })
     }
 
     /// Sparkline arrays (fitness/fatigue/form/hrv/rhr) over the trailing
@@ -273,14 +258,13 @@ impl FitnessManager {
         &self,
         days: u32,
     ) -> Result<Option<crate::FfiWellnessSparklines>, VeloqError> {
-        with_reader(|conn| {
+        with_reader_try(|conn| {
             crate::persistence::wellness::pooled::sparklines_to(
                 conn,
                 days,
                 &crate::persistence::wellness::today_iso(),
             )
-            .map_err(|err| VeloqError::database(format!("{}", err)))
-        })?
+        })
     }
 
     /// Batch insights data: combines period stats, trends, recent PRs
@@ -319,10 +303,10 @@ impl FitnessManager {
         let (data, refilled) = with_reader(|conn| {
             crate::persistence::screens::pooled::startup_data_refilling(
                 conn,
-                params.current_start as i64,
-                params.current_end as i64,
-                params.prev_start as i64,
-                params.prev_end as i64,
+                crate::ffi_types::int_from_wire(params.current_start),
+                crate::ffi_types::int_from_wire(params.current_end),
+                crate::ffi_types::int_from_wire(params.prev_start),
+                crate::ffi_types::int_from_wire(params.prev_end),
                 &preview_activity_ids,
                 remote_search,
             )
@@ -371,7 +355,13 @@ impl FitnessManager {
                 activities: sample
                     .activities
                     .into_iter()
-                    .map(|r| (r.activity_id, r.date as i64, r.raw))
+                    .map(|r| {
+                        (
+                            r.activity_id,
+                            crate::ffi_types::int_from_wire(r.date),
+                            r.raw,
+                        )
+                    })
                     .collect(),
                 exercise_sets,
             };
@@ -407,10 +397,7 @@ impl FitnessManager {
         if held.as_deref() == Some(context_json.as_str()) {
             return Ok(false);
         }
-        with_engine(|e| {
-            e.set_widget_context(&ctx)
-                .map_err(|e| VeloqError::database(format!("{e}")))
-        })?
+        with_engine_try(|e| e.set_widget_context(&ctx))
     }
 }
 

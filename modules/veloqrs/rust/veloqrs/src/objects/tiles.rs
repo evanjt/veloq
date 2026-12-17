@@ -1,4 +1,4 @@
-use crate::error::{VeloqError, with_engine};
+use crate::error::{VeloqError, with_engine, with_engine_try};
 use crate::persistence::run::{FfiRunProgress, FfiRunState};
 use crate::persistence::start::{FfiStartOutcome, FfiStartResult};
 use crate::poison::Recover;
@@ -54,13 +54,15 @@ pub(crate) fn tile_generation_progress() -> (u32, u32) {
         .map_or((0, 0), |handle| handle.get_progress())
 }
 
-#[uniffi::export]
+#[cfg(test)]
 impl HeatmapManager {
-    #[uniffi::constructor]
     fn new() -> Arc<Self> {
         Arc::new(Self { _private: () })
     }
+}
 
+#[uniffi::export]
+impl HeatmapManager {
     /// Set the filesystem path for heatmap tile storage.
     /// Called once at engine init from JS (documentDirectory + "heatmap-tiles/").
     fn set_tiles_path(&self, path: String) -> Result<(), VeloqError> {
@@ -89,8 +91,7 @@ impl HeatmapManager {
     /// again, by the sweep and the pass behind it. The activity stays in every
     /// list, statistic and section.
     fn set_activity_hidden(&self, activity_id: String, hidden: bool) -> Result<(), VeloqError> {
-        with_engine(|e| e.set_heatmap_hidden(&activity_id, hidden))?
-            .map_err(|e| VeloqError::database(format!("{e}")))
+        with_engine_try(|e| e.set_heatmap_hidden(&activity_id, hidden))
     }
 
     /// The activities hidden from the heatmap, newest first. Takes no engine

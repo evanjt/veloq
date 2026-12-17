@@ -29,7 +29,6 @@ jest.mock('@/shared/native/engine', () => ({
     deleteSetting: (key: string) => mockSettings.delete(key),
     engineInstall: () => 1,
     runRecordBackup: (path: string) => mockRunRecordBackup(path),
-    getBackupMetadata: () => ({ schema_version: '14', activity_count: '1', athlete_id: 'i1' }),
   }),
 }));
 

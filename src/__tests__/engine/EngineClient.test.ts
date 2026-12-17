@@ -34,6 +34,7 @@ jest.mock('../../../modules/veloqrs/src/generated/veloqrs', () =>
         __esModule: true,
         default: { initialize: jest.fn() },
         FfiInitOutcome: { Opened: 1, NotAttempted: 5, Failed: 6 },
+        ...require('../__shared__/bindingMock').loadedEnums(),
         VeloqEngine: {
           create: (path: string) => mockCreate(path),
         },
@@ -42,6 +43,7 @@ jest.mock('../../../modules/veloqrs/src/generated/veloqrs', () =>
         __esModule: true,
         default: mockGenerated,
         FfiInitOutcome: { Opened: 1, NotAttempted: 5, Failed: 6 },
+        ...require('../__shared__/bindingMock').loadedEnums(),
         VeloqEngine: mockGenerated.VeloqEngine,
       }),
       () =>
@@ -56,6 +58,7 @@ jest.mock('../../../modules/veloqrs/src/generated/veloqrs', () =>
           __esModule: true,
           default: { initialize: () => {} },
           FfiInitOutcome: { Opened: 1, NotAttempted: 5, Failed: 6 },
+          ...require('../__shared__/bindingMock').loadedEnums(),
           FfiStartOutcome: { NotReady: 0, Failed: 1 },
           VeloqEngine: { create: () => mockNativeEngineEngineReadFailures },
           SectionPreview: class {
@@ -71,6 +74,7 @@ jest.mock('../../../modules/veloqrs/src/generated/veloqrs', () =>
       () => ({
         __esModule: true,
         FfiInitOutcome: { Opened: 1, NotAttempted: 5, Failed: 6 },
+        ...require('../__shared__/bindingMock').loadedEnums(),
         VeloqEngine: {
           create: () => mockNativeEngineObserverRegistration,
         },
@@ -107,6 +111,7 @@ jest.mock('../../../modules/veloqrs/src/generated/veloqrs', () =>
       () => ({
         __esModule: true,
         FfiInitOutcome: { Opened: 1, NotAttempted: 5, Failed: 6 },
+        ...require('../__shared__/bindingMock').loadedEnums(),
         VeloqEngine: {
           create: () => mockNativeEngineEngineEventDiagnostics,
         },
@@ -340,7 +345,6 @@ const READS: [string, (client: EngineClient) => unknown][] = [
   ['getStats', (c) => c.getStats()],
   ['dashboardData', (c) => c.dashboardData()],
   ['getActivitiesNeedingTimeStreams', (c) => c.getActivitiesNeedingTimeStreams()],
-  ['getBackupMetadata', (c) => c.getBackupMetadata()],
   ['getCutoverDiff', (c) => bindDelegates(c, cutoverDelegates).getCutoverDiff()],
   [
     'sectionDetectionAwaiting',
@@ -860,7 +864,7 @@ describe('EngineClient', () => {
           const client = freshClient();
           expect(client.initWithPath('/tmp/b.db')).toBe(false);
           expect(calls).toEqual(['initialise']);
-          expect(client.isInitialized()).toBe(false);
+          expect(client.ready).toBe(false);
           expect(client.initOutcome()).toBe(6);
         });
 
@@ -1163,7 +1167,7 @@ describe('EngineClient', () => {
 
           await client.clear();
 
-          expect(client.isInitialized()).toBe(true);
+          expect(client.ready).toBe(true);
           expect(mockNativeEngine.runClearAll).toHaveBeenCalledTimes(1);
           expect(mockCreate).toHaveBeenLastCalledWith(DB);
         });
@@ -1208,7 +1212,7 @@ describe('EngineClient', () => {
             jest.advanceTimersByTime(3 * 60 * 1000);
             finish();
             await expect(cleared).resolves.toBeUndefined();
-            expect(client.isInitialized()).toBe(true);
+            expect(client.ready).toBe(true);
           } finally {
             jest.useRealTimers();
           }
@@ -1230,7 +1234,7 @@ describe('EngineClient', () => {
 
           await expect(client.clear()).rejects.toMatchObject({ tag: 'Busy' });
 
-          expect(client.isInitialized()).toBe(true);
+          expect(client.ready).toBe(true);
           expect(mockCreate).toHaveBeenLastCalledWith(DB);
         });
 
@@ -1294,7 +1298,7 @@ describe('EngineClient', () => {
 
           await client.clear();
 
-          expect(client.isInitialized()).toBe(false);
+          expect(client.ready).toBe(false);
           expect(
             bindDelegates(client, settingsDelegates).getSetting('__library_id')
           ).toBeUndefined();
@@ -1316,7 +1320,7 @@ describe('EngineClient', () => {
           await expect(client.clear()).rejects.toThrow();
 
           expect(mockCreate).not.toHaveBeenCalled();
-          expect(client.isInitialized()).toBe(false);
+          expect(client.ready).toBe(false);
         });
 
         it('destroyEngine still leaves the engine closed, since a restore replaces the file', () => {
@@ -1326,7 +1330,7 @@ describe('EngineClient', () => {
           client.destroyEngine();
 
           expect(mockCreate).not.toHaveBeenCalled();
-          expect(client.isInitialized()).toBe(false);
+          expect(client.ready).toBe(false);
         });
       });
 
@@ -1611,7 +1615,7 @@ describe('EngineClient', () => {
 
           expect(mockProgress).not.toHaveBeenCalled();
           expect(mockCreateOpenWithPath).toHaveBeenCalledTimes(1);
-          expect(client.isInitialized()).toBe(true);
+          expect(client.ready).toBe(true);
         });
 
         it('polls an upgrading open to its end and builds the handle only after it', async () => {
@@ -1627,13 +1631,13 @@ describe('EngineClient', () => {
           await jest.advanceTimersByTimeAsync(0);
           expect(mockStart).toHaveBeenCalledWith(DB);
           expect(mockCreateOpenWithPath).not.toHaveBeenCalled();
-          expect(client.isInitialized()).toBe(false);
+          expect(client.ready).toBe(false);
 
           await jest.advanceTimersByTimeAsync(1_000);
 
           await expect(opened).resolves.toBe(true);
           expect(mockCreateOpenWithPath).toHaveBeenCalledTimes(1);
-          expect(client.isInitialized()).toBe(true);
+          expect(client.ready).toBe(true);
         });
 
         it('reports the reason and stays closed when the upgrade could not open the file', async () => {
@@ -1647,7 +1651,7 @@ describe('EngineClient', () => {
 
           await expect(opened).resolves.toBe(false);
           expect(client.initOutcome()).toBe(BUSY);
-          expect(client.isInitialized()).toBe(false);
+          expect(client.ready).toBe(false);
           expect(mockCreateOpenWithPath).not.toHaveBeenCalled();
         });
 
@@ -1662,7 +1666,7 @@ describe('EngineClient', () => {
 
           await expect(opened).resolves.toBe(false);
           expect(mockCreateOpenWithPath).not.toHaveBeenCalled();
-          expect(client.isInitialized()).toBe(false);
+          expect(client.ready).toBe(false);
         });
 
         it('keeps waiting when the clock jumps past the deadline in one tick, as a suspension does', async () => {
@@ -1679,7 +1683,7 @@ describe('EngineClient', () => {
           await jest.advanceTimersByTimeAsync(200);
 
           await expect(opened).resolves.toBe(true);
-          expect(client.isInitialized()).toBe(true);
+          expect(client.ready).toBe(true);
         });
 
         it('waits on an open already running rather than starting a second', async () => {

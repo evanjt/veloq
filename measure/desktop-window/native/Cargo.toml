@@ -1,0 +1,24 @@
+# Measures a window that draws Activities, one activity and Fitness itself, over the terminal
+# dashboard's own link, asks and figures, included by path. Not part of the build.
+[package]
+name = "native-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
+egui_plot = "0.39"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+base64 = "0.23"
+veloq-link = { path = "../../../modules/veloqrs/rust/veloq-link", features = ["client", "relay", "discover"] }
+veloq-link-example = { path = "../../../modules/veloqrs/rust/veloq-link-client", features = ["relay", "discover"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

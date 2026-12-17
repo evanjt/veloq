@@ -25,6 +25,12 @@ jest.mock('expo-document-picker', () => ({
   ...jest.requireActual('expo-document-picker'),
   getDocumentAsync: jest.fn(),
 }));
+const mockOpenSheet = jest.fn(async () => ({ kind: 'cancelled' }));
+jest.mock('@/shared/app/sheetRequest', () => ({ useSheetOpener: () => mockOpenSheet }));
+jest.mock('expo-file-system', () => ({
+  ...jest.requireActual('expo-file-system'),
+  File: jest.fn(() => ({ bytes: async () => new Uint8Array([123, 125]) })),
+}));
 jest.mock('expo-file-system/legacy', () => ({
   ...jest.requireActual('expo-file-system/legacy'),
   cacheDirectory: 'file:///cache/',
@@ -241,6 +247,23 @@ it('refuses a pick the free space cannot hold and copies nothing', async () => {
   });
   expect(scan).not.toHaveBeenCalled();
   expect(result.current.lowSpace).toBe(true);
+});
+
+it('opens the strength sheet for a single picked set list and scans nothing', async () => {
+  picker.mockResolvedValue({
+    canceled: false,
+    assets: [{ uri: 'file:///cache/DocumentPicker/s/Press.csv', name: 'Press.csv', size: 2 }],
+  });
+  const { result } = await renderHook(() => useImportCollection());
+  await act(async () => {
+    await result.current.pickFiles();
+  });
+  expect(mockOpenSheet).toHaveBeenCalledTimes(1);
+  expect(mockOpenSheet).toHaveBeenCalledWith(
+    'sheets/strength-import',
+    expect.objectContaining({ fileName: 'Press.csv' })
+  );
+  expect(scan).not.toHaveBeenCalled();
 });
 
 it('cancels a running confirm', async () => {

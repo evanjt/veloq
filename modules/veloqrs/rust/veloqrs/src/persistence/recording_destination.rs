@@ -10,7 +10,8 @@ const PREFERENCES_KEY: &str = "veloq-recording-preferences";
 const PERMISSION_KEY: &str = "veloq-upload-permission";
 
 /// Why a recording stays on the device instead of going to intervals.icu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum FfiKeptReason {
     /// No credential that can upload is held: nobody is signed in, or the source has nowhere to
     /// send a recording.
@@ -22,7 +23,8 @@ pub enum FfiKeptReason {
 }
 
 /// Where a new recording goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum FfiRecordingDestination {
     /// The recording is queued for upload.
     Upload,

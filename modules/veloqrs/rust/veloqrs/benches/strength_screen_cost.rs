@@ -30,7 +30,7 @@ use rusqlite::Connection;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
 use veloqrs::fit::FitExerciseSet;
-use veloqrs::objects::strength::{
+use veloqrs::strength::aggregate::{
     aggregate_strength_sets, exercises_by_muscle, strength_screen_data,
 };
 

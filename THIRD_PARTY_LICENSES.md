@@ -475,6 +475,7 @@ The released binaries (`veloq-cli`, `veloq-unseal`, the `veloq-python` wheel) an
 | pyo3 | MIT OR Apache-2.0 | https://github.com/pyo3/pyo3 |
 | qrcode | MIT OR Apache-2.0 | https://github.com/kennytm/qrcode-rust |
 | quick-xml | MIT | https://github.com/tafia/quick-xml |
+| ratatui | MIT | https://github.com/ratatui/ratatui |
 | rayon | MIT OR Apache-2.0 | https://github.com/rayon-rs/rayon |
 | rstar | MIT OR Apache-2.0 | https://github.com/georust/rstar |
 | rustls | Apache-2.0 OR ISC OR MIT | https://github.com/rustls/rustls |

@@ -1,5 +1,5 @@
 web/connect/methods.json
-python/veloq-link/src/veloq_link/methods.json
+python/veloq/src/veloq/methods.json
 modules/veloqrs/rust/veloqrs/examples/link/vectors.json
 web/connect/schema.d.ts
 web/connect/schema.json

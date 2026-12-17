@@ -1,0 +1,72 @@
+name: Crate Release
+
+# Publishes the `veloq` command to the crate registry for a release tag, as the one crate
+# `veloq-cli`. `scripts/stage-cli-crate.mjs` puts its libraries and the Connect page inside it.
+# The version of `tracematch` it names has to be on the registry first.
+
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+jobs:
+  # Test and E2E Gate run on a push to main, never on a tag, so a crate for a tag on a sha
+  # that failed there would be published unless this read comes first.
+  main-gates:
+    name: Check Main Gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout (for the gate check)
+        uses: actions/checkout@v7
+
+      - name: Test and E2E Gate on main for the tagged sha
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-main-gates.mjs "${{ github.sha }}"
+
+  # Trusted publishing: the registry trusts this workflow in this repository under the
+  # `crates-io` environment, so no token is stored.
+  publish:
+    name: Publish to the crate registry
+    needs: main-gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # Recursive: staging reads the workspace, which tracematch, a submodule, is a member of.
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # Pinned to the channel rust-toolchain.toml names.
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@fb523f40495206854c36b250850817ae0f83e3d1 # 1.99.0
+
+      - name: Install dependencies for the Connect page
+        uses: ./.github/actions/npm-ci
+
+      - name: Stage the crate
+        run: |
+          node scripts/package-connect-page.mjs --dir "$RUNNER_TEMP/connect-page"
+          node scripts/stage-cli-crate.mjs --page "$RUNNER_TEMP/connect-page" --out "$RUNNER_TEMP/veloq-cli"
+
+      - name: Sign in to the registry
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Publish
+        working-directory: ${{ runner.temp }}/veloq-cli
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish

@@ -279,7 +279,8 @@ describe('sourceRulesGuard', () => {
         'const [r, setR] = useState<SectionTimeRange>(DEFAULT_PERIOD);\n',
       'src/features/insights/components/StrengthTab.tsx':
         'const [p, setP] = useState<StrengthPeriod>(DEFAULT_PERIOD);\n',
-      'src/app/(tabs)/map.tsx': 'const [p, setP] = useState<MapPeriod>(DEFAULT_MAP_PERIOD);\n',
+      'src/features/maps/screens/MapScreen.tsx':
+        'const [p, setP] = useState<MapPeriod>(DEFAULT_MAP_PERIOD);\n',
     };
 
     it('passes pickers that open on the shared constant', () => {
@@ -325,10 +326,13 @@ describe('sourceRulesGuard', () => {
     it('fails the map opening on the shared period rather than its own', () => {
       const root = fixture({
         ...OPENINGS,
-        'src/app/(tabs)/map.tsx': 'const [p, setP] = useState<MapPeriod>(DEFAULT_PERIOD);\n',
+        'src/features/maps/screens/MapScreen.tsx':
+          'const [p, setP] = useState<MapPeriod>(DEFAULT_PERIOD);\n',
       });
 
-      expect(runRule('picker-default-period', root).output).toContain('src/app/(tabs)/map.tsx');
+      expect(runRule('picker-default-period', root).output).toContain(
+        'src/features/maps/screens/MapScreen.tsx'
+      );
     });
 
     it('fails when a picker it names has no period state to read', () => {

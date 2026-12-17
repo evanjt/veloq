@@ -1,5 +1,4 @@
 import { StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import {
   FfiFocusPhase,
@@ -16,8 +15,9 @@ import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { FitText } from '@/shared/ui/FitText';
 import { IconButton } from '@/shared/ui/IconButton';
 import { PressTarget } from '@/shared/ui/PressTarget';
+import { Stack } from '@/shared/ui/Stack';
 import { useBottomClearance } from '@/shared/ui/tabBarClearance';
-import { colors, darkColors, spacing, stroke, typography } from '@/theme';
+import { colors, darkColors, layout, spacing, stroke, typography } from '@/theme';
 
 import { useClock } from '../hooks/useTimer';
 import { holdClock } from '../lib/strengthSetColumns';
@@ -26,10 +26,7 @@ import { holdClock } from '../lib/strengthSetColumns';
 export const STRENGTH_NOW_BAR_HEIGHT = 80;
 
 /** The length of one press of the rest pair, in seconds. The engine moves the rest by this step. */
-export const REST_STEP_SECS = 15;
-
-/** A rest control's drawn size, in dp. */
-const REST_CONTROL_SIZE = 48;
+const REST_STEP_SECS = 15;
 
 /**
  * The pair that lengthens (1) or shortens (-1) a running timed rest. The engine owns the step, so
@@ -45,7 +42,7 @@ export function RestAdjust({
   const { t } = useTranslation();
   const what = t('strength.focus.rest');
   return (
-    <View style={styles.restPair}>
+    <Stack row gap="sm">
       <Button
         testID={`${testID}-shorter`}
         dense
@@ -64,7 +61,7 @@ export function RestAdjust({
         accessibilityLabel={t('strength.recorder.increase', { what })}
         onPress={() => onAdjust(1)}
       />
-    </View>
+    </Stack>
   );
 }
 
@@ -187,7 +184,7 @@ function Phase({
         />
         <Row>
           <RestFigure startedAt={focus.restStartedAt} endsAt={focus.restEndsAt} />
-          <View style={styles.restActions}>
+          <Stack row gap="sm">
             {/* A rest that is off has no end to move, so it takes no pair. */}
             {focus.restEndsAt != null ? (
               <RestAdjust testID="strength-now-rest" onAdjust={onAdjustRest} />
@@ -201,7 +198,7 @@ function Phase({
             >
               <IconButton.Glyph name="skip-next" />
             </IconButton>
-          </View>
+          </Stack>
         </Row>
       </>
     );
@@ -282,23 +279,22 @@ function Caption({ text }: { text: string }) {
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
   return (
-    <Text
+    <FitText
       testID="strength-now-caption"
-      numberOfLines={1}
       maxFontSizeMultiplier={DENSE_TEXT_SCALE}
       style={[styles.caption, { color: palette.textSecondary }]}
     >
       {text}
-    </Text>
+    </FitText>
   );
 }
 
 /** The figure and its controls, under the caption. */
 function Row({ children }: { children: React.ReactNode }) {
   return (
-    <View testID="strength-now-row" style={styles.row}>
+    <Stack row gap="sm" testID="strength-now-row">
       {children}
-    </View>
+    </Stack>
   );
 }
 
@@ -380,11 +376,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     borderTopWidth: stroke.hairline,
   },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  restActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  restPair: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  restControl: { minWidth: REST_CONTROL_SIZE, minHeight: REST_CONTROL_SIZE },
-  textHit: { flex: 1, alignSelf: 'stretch', justifyContent: 'center' },
+  restControl: { minWidth: layout.minTapTarget, minHeight: layout.minTapTarget },
+  textHit: {
+    flex: 1,
+    alignSelf: 'stretch',
+    justifyContent: 'center',
+    minHeight: layout.minTapTarget,
+  },
   column: { flex: 1, justifyContent: 'center' },
   rigidColumn: { flexGrow: 1, flexShrink: 0 },
   caption: { ...typography.caption },

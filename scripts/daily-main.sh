@@ -81,7 +81,7 @@ check_format() {
 
 check_rustfmt() {
   cd "$rust" || return 1
-  step 'cargo fmt' cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-example -p veloq-cli -p veloq-python -p veloq-unseal -- --check
+  step 'cargo fmt' cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-client -p veloq-cli -p veloq-python -p veloq-unseal -- --check
 }
 
 check_test_tree() {

@@ -12,6 +12,8 @@ import { useBackDismiss } from '@/shared/app/useBackDismiss';
 import { StrengthCardBodies } from '@/features/strength';
 import { ABSENT } from '@/shared/format/absent';
 import { StepperControl } from '@/shared/ui/Stepper';
+import { FitText } from '@/shared/ui/FitText';
+import { Stack } from '@/shared/ui/Stack';
 import { Button } from '@/shared/ui/Button';
 import { useGestureCallback } from '@/shared/ui/useGestureCallback';
 import { useBottomClearance } from '@/shared/ui/tabBarClearance';
@@ -75,13 +77,9 @@ function Neighbour({
     total: neighbour.setCount,
   });
   return (
-    <Text
-      testID={testID}
-      numberOfLines={1}
-      style={[styles.neighbour, { color: palette.textSecondary }]}
-    >
+    <FitText testID={testID} style={[styles.neighbour, { color: palette.textSecondary }]}>
       {`${label}: ${name} · ${progress}`}
-    </Text>
+    </FitText>
   );
 }
 
@@ -189,7 +187,7 @@ export function StrengthFocusView({
                 <Text style={[styles.label, { color: palette.textSecondary }]}>
                   {t('strength.focus.rest')}
                 </Text>
-                <View style={styles.restRow}>
+                <Stack row gap="md">
                   {/* A rest that is off has no end to move, so it takes no pair. */}
                   {focus.restEndsAt != null ? (
                     <RestAdjust testID="strength-focus-rest" onAdjust={onAdjustRest} />
@@ -200,13 +198,13 @@ export function StrengthFocusView({
                   >
                     {remaining}
                   </Text>
-                </View>
+                </Stack>
                 <Text style={[styles.label, { color: palette.textSecondary }]}>
                   {t('strength.focus.upNext')}
                 </Text>
               </>
             ) : null}
-            <View style={styles.inHand}>
+            <Stack row gap="md">
               <View style={styles.inHandText}>
                 <Text
                   testID="strength-focus-exercise"
@@ -230,7 +228,7 @@ export function StrengthFocusView({
                   neutralUntrained
                 />
               ) : null}
-            </View>
+            </Stack>
             {set.loading && set.displayWeight != null ? (
               <StrengthEquipmentDrawing
                 loading={set.loading}
@@ -297,9 +295,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   center: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: spacing.sm },
   label: { ...typography.label },
-  restRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   restClock: { ...typography.heroNumber },
-  inHand: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   inHandText: { flexShrink: 1, alignItems: 'center', gap: spacing.sm },
   exercise: { ...typography.screenTitle, textAlign: 'center' },
   set: { ...typography.headlineNumber, textAlign: 'center' },

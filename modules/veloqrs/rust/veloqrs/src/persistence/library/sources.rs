@@ -370,6 +370,18 @@ pub fn is_enabled(conn: &Connection, kind: FfiSourceKind) -> rusqlite::Result<bo
     .map(|enabled| enabled.unwrap_or(false))
 }
 
+/// Whether the source of `kind` was connected and has since been removed. A
+/// library with no row for it, or one still connected, is not.
+pub fn is_removed(conn: &Connection, kind: FfiSourceKind) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT NOT enabled AND removed_at IS NOT NULL FROM library_sources WHERE kind = ?1",
+        [kind.as_str()],
+        |row| row.get::<_, bool>(0),
+    )
+    .optional()
+    .map(|removed| removed.unwrap_or(false))
+}
+
 /// Whether the library has had a source that supplies `kind` and removed it,
 /// with no source that supplies it connected now. A library with no row for
 /// such a source is not removed, so its stored data stays offered.

@@ -160,7 +160,7 @@ http = "1"
 bytes = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "test-util"] }
 # The Rust example client of the link, run against the phone's side in process.
-veloq-link-example = { path = "../veloq-link-client", features = ["relay"] }
+veloq-link-client = { path = "../veloq-link-client", features = ["relay"] }
 veloq-link = { path = "../veloq-link", features = ["relay"] }
 # The veloq command, its import and export run against the phone's side in process.
 veloq-cli = { path = "../veloq-cli" }
@@ -302,6 +302,7 @@ path = "tests/page_split_memory.rs"
 [[test]]
 name = "original_keep_memory"
 path = "tests/original_keep_memory.rs"
+required-features = ["vault"]
 
 # Standalone: installs a counting global allocator, which would count every other test's allocations.
 [[test]]

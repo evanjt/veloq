@@ -17,10 +17,22 @@
 /** What a test replaces, `default` included when it watches the binding's initialise. */
 type BindingOverrides = Record<string, unknown>;
 
+/** The enums the delegates name when they load, as generated. */
+export function loadedEnums(): Record<string, unknown> {
+  const generated = jest.requireActual('../../../modules/veloqrs/src/generated/veloqrs');
+  return {
+    FfiCutoverPhase: generated.FfiCutoverPhase,
+    FfiDetectionStatus: generated.FfiDetectionStatus,
+    FfiElevationBackfillPhase: generated.FfiElevationBackfillPhase,
+    FfiStreamBackfillPhase: generated.FfiStreamBackfillPhase,
+  };
+}
+
 export function bindingMock(overrides: BindingOverrides = {}): Record<string, unknown> {
   return {
     __esModule: true,
     FfiInitOutcome: { Opened: 1, NotAttempted: 5, Failed: 6 },
+    ...loadedEnums(),
     ...overrides,
     default: overrides.default ?? { initialize: () => {} },
   };

@@ -375,48 +375,10 @@ export const OWNED_ELSEWHERE: Record<string, string> = {
   // no declared type, which the scan cannot place on an export.
   'RouteFollower.turns':
     'called on an untyped local in routeFollowing.ts, which the scan cannot place',
-  // UniFFI names a constructor `new` and the engine's accessor builds each
-  // manager on the Rust side, so TypeScript holds the handle and never
-  // constructs one. There is no call to find and nothing to wire up.
-  'ActivityManager.new': 'built by the engine accessor in Rust, never constructed from TypeScript',
-  'RemoteManager.new': 'built by the engine accessor in Rust, never constructed from TypeScript',
-  'DetectionManager.new': 'built by the engine accessor in Rust, never constructed from TypeScript',
-  'FitnessManager.new': 'built by the engine accessor in Rust, never constructed from TypeScript',
-  'HeatmapManager.new': 'built by the engine accessor in Rust, never constructed from TypeScript',
-  'MapManager.new': 'built by the engine accessor in Rust, never constructed from TypeScript',
-  'RecordingManager.new': 'built by the engine accessor in Rust, never constructed from TypeScript',
-  'RouteManager.new': 'built by the engine accessor in Rust, never constructed from TypeScript',
-  'SectionManager.new': 'built by the engine accessor in Rust, never constructed from TypeScript',
-  'SettingsManager.new': 'built by the engine accessor in Rust, never constructed from TypeScript',
-  'StrengthManager.new': 'built by the engine accessor in Rust, never constructed from TypeScript',
-  'SyncManager.new': 'built by the engine accessor in Rust, never constructed from TypeScript',
-
-  // The label totals read. The link method and the screens that group the
-  // feed by label read it in later work.
-  'ActivityManager.getFeedLabelTotals':
-    'the grouped-by-label feed read, whose callers (the link method and the grouped list) are not built yet',
-
   // A Garmin-only start. The Garmin screen now asks the one start of every
   // source, which starts Garmin the same way.
   'SyncManager.pullGarminNow':
     'a Garmin-only start that the start of every source replaced, to be removed with its binding',
-
-  // The strength import documents. The phone's actions that call them are not
-  // built yet.
-  'StrengthManager.readStrengthDocument':
-    'the strength file preview, whose caller (the phone import sheet) is not built yet',
-  'StrengthManager.importStrengthWorkout':
-    'the strength file import as a workout, whose caller (the phone import sheet) is not built yet',
-  'RecordingManager.importStrengthRecording':
-    'the strength file import as finished training, whose caller (the phone import sheet) is not built yet',
-
-  // The TypeScript delegates for these two were deleted with no caller. The
-  // exports stay on the FFI surface, because removing one changes the manifest
-  // and the generated bindings, which is decided apart from the delegates.
-  'RouteManager.getRepresentativeRoute':
-    'FFI export kept after its delegate was deleted; removing it changes the FFI surface and manifest',
-  'StrengthManager.searchExercises':
-    'FFI export kept after its delegate was deleted; removing it changes the FFI surface and manifest',
 };
 
 /**
@@ -464,10 +426,6 @@ export const CLIENT_UNREACHED_ALLOWED: Record<string, string> = {
   timed: 'a DelegateHost member, called by every delegate on the client it is handed',
   timedAsync: 'a DelegateHost member, called by the async delegates on the client',
   notifyAll: 'a DelegateHost member, called by the write delegates to announce several changes',
-
-  // Read by tests, which are not callers, and by nothing in the app.
-  isInitialized: 'no production caller; the engine tests read it to see that an open landed',
-  getBackupMetadata: 'no production caller; the backup tests read it',
 
   // The backup key lifecycle makes and wraps the platform key when it seals; the
   // restore path reads the key only.

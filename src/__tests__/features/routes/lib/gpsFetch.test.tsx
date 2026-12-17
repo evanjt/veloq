@@ -264,4 +264,42 @@ describe('fetchDemoGps', () => {
       expect(veloqrsGpsFetchDemoMetrics.engine.triggerRefresh).toHaveBeenCalledWith('activities');
     });
   });
+
+  /**
+   * Scenario: the demo library holds one run route run out and back.
+   *
+   * Expected behaviour: every point handed to the engine carries a height that
+   * depends on its position alone, so the way back mirrors the way out.
+   */
+  it('hands the engine a height for every point of the run run both ways', async () => {
+    useVariant('@/shared/demo/activity', 0);
+    mockAddActivities.mockClear();
+    try {
+      await fetchDemoGps([{ activityId: 'demo-test-5', sportType: 'Run' }], {
+        isMountedRef: { current: true },
+        abortSignal: new AbortController().signal,
+        updateProgress: jest.fn(),
+      });
+    } finally {
+      useVariant('@/shared/demo/activity', 1);
+    }
+
+    const [, coords, , , heights] = mockAddActivities.mock.calls[0] as unknown as [
+      string[],
+      number[],
+      number[],
+      string[],
+      number[],
+    ];
+    const points = coords.length / 2;
+    expect(heights).toHaveLength(points);
+    expect(heights.every((height) => Number.isFinite(height))).toBe(true);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(5);
+    for (let i = 0; i < points; i++) {
+      const mirrored = points - 1 - i;
+      expect(coords[mirrored * 2]).toBe(coords[i * 2]);
+      expect(coords[mirrored * 2 + 1]).toBe(coords[i * 2 + 1]);
+      expect(heights[mirrored]).toBe(heights[i]);
+    }
+  });
 });

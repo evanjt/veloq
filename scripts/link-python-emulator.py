@@ -16,7 +16,7 @@ Usage:
 
 Run it on demand and before a release; nothing runs it at landing. It needs a debug build of
 this tree on the emulator (`scripts/android-debug-cached.sh`) and the package's library built
-from this tree (`maturin develop` in python/veloq-link). Only an emulator is accepted: the run
+from this tree (`maturin develop` in python/veloq). Only an emulator is accepted: the run
 relaunches the app and enters demo mode, so a phone someone uses is refused before any command
 reaches it.
 
@@ -147,7 +147,7 @@ async def rename_and_restore(phone, name: str) -> str:
 
 async def pair(emulator: Emulator, name: str):
     """Pair by an invitation the phone opens from a link, accepted on its approval sheet."""
-    from veloq_link import LinkError, connect
+    from veloq import LinkError, connect
 
     with ThreadPoolExecutor(1) as taps:
         accepting = []
@@ -170,7 +170,7 @@ async def pair(emulator: Emulator, name: str):
 
 
 async def prove(emulator: Emulator, kept: Path) -> None:
-    from veloq_link import LinkError, connect
+    from veloq import LinkError, connect
 
     name = f"Link check {secrets.token_hex(3)}"
     os.environ["VELOQ_LINK_STATE"] = str(kept / "pairing.json")
@@ -234,7 +234,7 @@ async def prove(emulator: Emulator, kept: Path) -> None:
 
 async def unlink_kept() -> None:
     """Take back the pairing a failed run left on the phone, when it can still be reached."""
-    from veloq_link import LinkError, connect
+    from veloq import LinkError, connect
 
     if not Path(os.environ.get("VELOQ_LINK_STATE", "")).is_file():
         return
@@ -257,8 +257,8 @@ def main() -> int:
     if not os.environ.get("VELOQ_DEVICE_LOCK_HELD"):
         os.execv(LOCK, [str(LOCK), sys.executable, __file__, "--serial", serial])
 
-    sys.path.insert(0, str(ROOT / "python/veloq-link/src"))
-    from veloq_link import LinkError, protocol_range
+    sys.path.insert(0, str(ROOT / "python/veloq/src"))
+    from veloq import LinkError, protocol_range
 
     for variable in (*LINK_ENV, "VELOQ_LINK_STATE"):
         os.environ.pop(variable, None)
@@ -266,7 +266,7 @@ def main() -> int:
         protocol_range()
         emulator = Emulator(serial)
         emulator.flow(DEMO)
-        with tempfile.TemporaryDirectory(prefix="veloq-link-") as kept:
+        with tempfile.TemporaryDirectory(prefix="veloq-") as kept:
             try:
                 asyncio.run(prove(emulator, Path(kept)))
             except BaseException:

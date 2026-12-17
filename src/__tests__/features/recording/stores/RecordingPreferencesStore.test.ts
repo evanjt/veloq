@@ -118,10 +118,7 @@ describe('RecordingPreferencesStore', () => {
         notificationsAsked: false,
         alwaysLocationAsked: false,
       });
-      jest
-        .mocked(setSetting)
-        .mockResolvedValueOnce(false)
-        .mockResolvedValueOnce(false);
+      jest.mocked(setSetting).mockResolvedValueOnce(false).mockResolvedValueOnce(false);
 
       useRecordingPreferences.getState().markNotificationsAsked();
       useRecordingPreferences.getState().markAlwaysLocationAsked();

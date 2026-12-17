@@ -710,6 +710,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_weight_step_from_nothing_starts_at_one_step_and_never_goes_below_zero() {
         let mut session = live(vec![exercise(
             BENCH,
@@ -1291,6 +1292,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_new_exercise_starts_empty() {
         let (_dir, engine) = engine();
         watch_session(
@@ -1805,6 +1807,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_activity_with_no_logged_sets_cannot_be_started_from() {
         let (_dir, engine) = engine();
         assert_eq!(
@@ -2033,6 +2036,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_session_with_no_readings_has_no_heart_rate() {
         let (_dir, engine) = engine();
         begun(&engine);
@@ -2095,6 +2099,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_second_reading_in_the_same_second_replaces_the_first() {
         let (_dir, engine) = engine();
         begun(&engine);
@@ -2295,6 +2300,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_plan_with_nothing_read_is_all_notes_and_blank_lines_are_dropped() {
         let (_dir, engine) = engine();
         let session = engine

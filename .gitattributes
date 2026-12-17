@@ -20,6 +20,7 @@ scripts/baselines/rgba-baseline.json merge=ratchet-baseline
 scripts/baselines/roleless-pressable-baseline.json merge=ratchet-baseline
 scripts/baselines/row-chevron-baseline.json merge=ratchet-baseline
 scripts/baselines/rust-file-size-baseline.json merge=ratchet-baseline
+scripts/baselines/route-file-size-baseline.json merge=ratchet-baseline
 scripts/baselines/settings-card-baseline.json merge=ratchet-baseline
 scripts/baselines/shared-feature-imports-baseline.json merge=ratchet-baseline
 scripts/baselines/single-line-text-baseline.json merge=ratchet-baseline
@@ -33,7 +34,7 @@ scripts/baselines/unchecked-index-baseline.json merge=ratchet-baseline
 # (scripts/regenerate-link-files.mjs), so two branches that each add a link
 # method never conflict here.
 web/connect/methods.json merge=regenerated
-python/veloq-link/src/veloq_link/methods.json merge=regenerated
+python/veloq/src/veloq/methods.json merge=regenerated
 modules/veloqrs/rust/veloqrs/examples/link/vectors.json merge=regenerated
 web/connect/schema.d.ts merge=regenerated
 web/connect/schema.json merge=regenerated

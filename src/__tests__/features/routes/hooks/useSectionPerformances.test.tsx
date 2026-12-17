@@ -1,13 +1,12 @@
 import {
   toPerformanceRecord,
-  useSectionPerformances,
   withoutRecordMarks,
   type SectionLap,
   type SectionPerformanceRecord,
   useSectionTimeStreamSync,
 } from '@/features/routes/hooks/useSectionPerformances';
+import { useSectionSheetReads } from '@/features/routes/hooks/useSectionSheetReads';
 import { act, renderHook, waitFor, render } from '@testing-library/react-native';
-import type { FrequentSection } from '@/types';
 import { engineErrorTag } from '@/shared/native/engineError';
 import {
   activities,
@@ -32,7 +31,7 @@ jest.mock('veloqrs', () =>
         require('@/__tests__/__shared__/veloqrsStub').withOverrides({
           sync: { syncTimeStreams: jest.fn() },
           activities: { getActivitiesMissingTimeStreams: jest.fn(() => [] as string[]) },
-          sections: { getSectionPerformances: jest.fn() },
+          sections: { getSectionDetailData: jest.fn(), getSectionDetailPerformance: jest.fn() },
           engine: {
             ready: true,
             subscribe: jest.fn((event: string, callback: MockListener) => {
@@ -125,7 +124,9 @@ type MockListener = (payload?: unknown) => void;
 
 const mockListeners = new Map<string, Set<MockListener>>();
 
-const getSectionPerformances = sections.getSectionPerformances as unknown as jest.Mock;
+const getSectionDetailData = sections.getSectionDetailData as unknown as jest.Mock;
+
+const getSectionDetailPerformance = sections.getSectionDetailPerformance as unknown as jest.Mock;
 
 const missing = activities.getActivitiesMissingTimeStreams as unknown as jest.Mock;
 
@@ -155,10 +156,29 @@ function performances(activityIds: string[]) {
   };
 }
 
-const section = {
-  id: 'sec-1',
-  activityPortions: [{ activityId: 'a1' }],
-} as unknown as FrequentSection;
+function sectionDetail(activityIds: string[], missingTimeStreamIds: string[]) {
+  return {
+    section: { id: 'sec-1', activityPortions: activityIds.map((activityId) => ({ activityId })) },
+    missingTimeStreamIds,
+  };
+}
+
+/** The detail read's performance half: the records, and the engine's record verdicts. */
+function detailPerformance(
+  activityIds: string[],
+  verdicts: { forward?: boolean; reverse?: boolean; recordLap?: boolean } = {}
+) {
+  const all = performances(activityIds);
+  const records = verdicts.recordLap
+    ? all.records.map((record) => ({ ...record, laps: [{ ...lap('l1', false), isRecord: true }] }))
+    : all.records;
+  return {
+    performances: { ...all, records, bestForwardRecord: records[0] },
+    bestForwardIsRecord: verdicts.forward ?? false,
+    bestReverseIsRecord: verdicts.reverse ?? false,
+    curvesPending: false,
+  };
+}
 
 async function fire(event: string) {
   await act(() => {
@@ -228,7 +248,7 @@ const lappedRecord = {
 
 afterAll(settleVariants);
 
-describe('useSectionPerformances', () => {
+describe('section performance reads', () => {
   beforeAll(() => {
     useVariant('veloqrs', 1);
     useVariant('@/shared/app/NetworkContext', 0);
@@ -294,96 +314,99 @@ describe('useSectionPerformances', () => {
     });
   });
 
-  describe('sectionPerformancesReread', () => {
+  describe('sectionSheetReads', () => {
     beforeAll(() => {
       useVariant('veloqrs', 1);
     });
 
     /**
-     * Scenario: the section sheet holds a section's records in a memo keyed on the
-     * section, the sport and the time-stream sync. Detection that adds a traversal
-     * to the same section announces `sections`, and none of those keys moves, so
-     * the sheet kept the records it read at mount.
+     * Scenario: an insight sheet holds a section's records. Detection that adds a
+     * traversal to the same section announces `sections`, and neither the section
+     * id nor the sport moves.
      *
      * Expected behaviour: the records are read again when the engine announces the
      * sections moved, and not on an unrelated render.
      */
 
+    // The section read is shared between readers of one id, so each test reads its own.
+    let sectionId = '';
+    let tests = 0;
+
     beforeEach(() => {
+      sectionId = `sheet-${(tests += 1)}`;
       mockListeners.clear();
-      getSectionPerformances.mockReset();
-      getSectionPerformances.mockReturnValue(performances(['a1']));
+      getSectionDetailData.mockReset();
+      getSectionDetailData.mockReturnValue(sectionDetail(['a1'], []));
+      getSectionDetailPerformance.mockReset();
+      getSectionDetailPerformance.mockReturnValue(detailPerformance(['a1']));
       missing.mockReturnValue([]);
       syncTimeStreams.mockReturnValue({ outcome: FfiStartOutcome.Started });
     });
 
     it('reads the records again when the engine announces the sections moved', async () => {
-      const { result } = await renderHook(() => useSectionPerformances(section, 'Ride'));
+      const { result } = await renderHook(() => useSectionSheetReads(sectionId, 'Ride'));
       await waitFor(() => expect(result.current.records).toHaveLength(1));
 
-      getSectionPerformances.mockReturnValue(performances(['a1', 'a2']));
+      getSectionDetailPerformance.mockReturnValue(detailPerformance(['a1', 'a2']));
       await fire('sections');
 
       await waitFor(() => expect(result.current.records).toHaveLength(2));
-      expect(getSectionPerformances).toHaveBeenLastCalledWith('sec-1', 'Ride');
+      expect(getSectionDetailPerformance.mock.calls.at(-1)?.slice(0, 3)).toEqual([
+        sectionId,
+        0,
+        'Ride',
+      ]);
     });
 
     vaultIt('does not read again on a render that moved nothing', async () => {
-      const { result, rerender } = await renderHook(() => useSectionPerformances(section, 'Ride'));
+      const { result, rerender } = await renderHook(() => useSectionSheetReads(sectionId, 'Ride'));
       await waitFor(() => expect(result.current.records).toHaveLength(1));
-      const reads = getSectionPerformances.mock.calls.length;
+      const reads = getSectionDetailPerformance.mock.calls.length;
 
       await rerender({});
 
-      expect(getSectionPerformances).toHaveBeenCalledTimes(reads);
+      expect(getSectionDetailPerformance).toHaveBeenCalledTimes(reads);
+    });
+
+    vaultIt('reads nothing for no section', async () => {
+      const { result } = await renderHook(() => useSectionSheetReads(null, 'Ride'));
+
+      expect(result.current.records).toHaveLength(0);
+      expect(getSectionDetailData).not.toHaveBeenCalled();
+      expect(getSectionDetailPerformance).not.toHaveBeenCalled();
     });
 
     /// Scenario: offline, one of the section's activities has no stored `time`
     /// stream, so the engine reads the records without it and names the best of
-    /// the rest a PR. The missing outing could be the faster one.
+    /// the rest a record. The missing outing could be the faster one.
     ///
-    /// Expected behaviour: the best is still shown, the PR verdict is held back
-    /// while a stream is missing, and the count of missing ones is reported.
+    /// Expected behaviour: the best is still shown, the PR verdict and the lap
+    /// record marks are held back while a stream is missing.
 
     describe('records read from a partial set', () => {
-      const twoActivities = {
-        id: 'sec-1',
-        activityPortions: [{ activityId: 'a1' }, { activityId: 'a2' }],
-      } as unknown as FrequentSection;
-
-      function withPrs() {
-        return {
-          ...performances(['a1']),
-          bestForwardRecord: performances(['a1']).records[0],
-          bestForwardIsPr: true,
-          bestReverseIsPr: true,
-        };
-      }
+      const verdicts = { forward: true, reverse: true, recordLap: true };
 
       it('holds back the PR verdict while a stream is missing', async () => {
-        missing.mockReturnValue(['a2']);
+        getSectionDetailData.mockReturnValue(sectionDetail(['a1', 'a2'], ['a2']));
         syncTimeStreams.mockReturnValue({ outcome: FfiStartOutcome.Held });
-        getSectionPerformances.mockReturnValue(withPrs());
+        getSectionDetailPerformance.mockReturnValue(detailPerformance(['a1'], verdicts));
 
-        const { result } = await renderHook(() => useSectionPerformances(twoActivities, 'Ride'));
+        const { result } = await renderHook(() => useSectionSheetReads(sectionId, 'Ride'));
         await waitFor(() => expect(result.current.records).toHaveLength(1));
 
-        expect(result.current.outstanding).toBe(1);
-        expect(result.current.bestForwardRecord?.activityId).toBe('a1');
-        expect(result.current.bestForwardIsPr).toBe(false);
-        expect(result.current.bestReverseIsPr).toBe(false);
+        expect(result.current.bests.forward?.activityId).toBe('a1');
         expect(result.current.bests).toMatchObject({ forwardIsPr: false, reverseIsPr: false });
+        expect(result.current.records[0]?.laps.map((l) => l.isRecord)).toEqual([false]);
       });
 
       it('passes the PR verdict through once every stream is stored', async () => {
-        getSectionPerformances.mockReturnValue(withPrs());
+        getSectionDetailPerformance.mockReturnValue(detailPerformance(['a1'], verdicts));
 
-        const { result } = await renderHook(() => useSectionPerformances(twoActivities, 'Ride'));
+        const { result } = await renderHook(() => useSectionSheetReads(sectionId, 'Ride'));
         await waitFor(() => expect(result.current.records).toHaveLength(1));
 
-        expect(result.current.outstanding).toBe(0);
-        expect(result.current.bestForwardIsPr).toBe(true);
         expect(result.current.bests).toMatchObject({ forwardIsPr: true, reverseIsPr: true });
+        expect(result.current.records[0]?.laps.map((l) => l.isRecord)).toEqual([true]);
       });
     });
 
@@ -410,30 +433,48 @@ describe('useSectionPerformances', () => {
       });
     });
 
-    /// Scenario: the read of a section's performances throws a Busy failure.
+    /// Scenario: the read of a section, or of its performances, throws a Busy
+    /// failure.
     ///
-    /// Expected behaviour: the hook reports the failure as its error instead of an
-    /// empty view, and its retry reads again and clears it.
+    /// Expected behaviour: the hook reports the failure instead of an empty view,
+    /// and its retry reads again and clears it.
 
-    describe('a failed performances read', () => {
-      it('reports the failure and recovers on retry', async () => {
-        getSectionPerformances.mockImplementation(() => {
-          throw { tag: 'Busy' };
-        });
+    describe('a failed read', () => {
+      const busy = () => {
+        throw { tag: 'Busy' };
+      };
 
-        const { result } = await renderHook(() => useSectionPerformances(section, 'Ride'));
+      it('reports a failed performances read and recovers on retry', async () => {
+        getSectionDetailPerformance.mockImplementation(busy);
+
+        const { result } = await renderHook(() => useSectionSheetReads(sectionId, 'Ride'));
         await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-        expect(engineErrorTag(result.current.error)).toBe('Busy');
+        expect(engineErrorTag(result.current.streamsError)).toBe('Busy');
         expect(result.current.records).toHaveLength(0);
 
-        getSectionPerformances.mockReturnValue(performances(['a1']));
+        getSectionDetailPerformance.mockReturnValue(detailPerformance(['a1']));
         await act(() => {
-          result.current.refetch();
+          result.current.refetchStreams();
         });
 
         await waitFor(() => expect(result.current.records).toHaveLength(1));
-        expect(result.current.error).toBeFalsy();
+        expect(result.current.streamsError).toBeUndefined();
+      });
+
+      it('reports a failed section read and recovers on retry', async () => {
+        getSectionDetailData.mockImplementation(busy);
+
+        const { result } = await renderHook(() => useSectionSheetReads(sectionId, 'Ride'));
+
+        expect(engineErrorTag(result.current.sectionError)).toBe('Busy');
+
+        getSectionDetailData.mockReturnValue(sectionDetail(['a1'], []));
+        await act(() => {
+          result.current.retrySection();
+        });
+
+        await waitFor(() => expect(result.current.sectionError).toBeUndefined());
       });
     });
   });

@@ -1,0 +1,33 @@
+[build-system]
+requires = ["maturin>=1.9.4,<2"]
+build-backend = "maturin"
+
+[project]
+name = "veloq"
+dynamic = ["version"]
+description = "Pair with Veloq, read the library, import rides and export them, from Python over the link"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.maturin]
+# The link library is Rust: the wheel holds it compiled as `veloq._native`,
+# under the stable ABI, so one wheel serves every Python from 3.11.
+manifest-path = "../../modules/veloqrs/rust/veloq-python/Cargo.toml"
+module-name = "veloq._native"
+python-source = "src"
+include = [{ path = "src/veloq/methods.json", format = ["sdist", "wheel"] }]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

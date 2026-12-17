@@ -590,6 +590,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_name_alone_is_an_exercise_with_no_sets() {
         let read = exercise("Goblet squat");
         assert!(read.sets.is_empty());

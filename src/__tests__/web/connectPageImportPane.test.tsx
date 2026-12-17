@@ -19,7 +19,12 @@ import {
 
 import { ImportPane } from '../../../web/connect/ImportPane';
 import { bundleSize, type DroppedEntry } from '../../../web/connect/importFiles';
-import { EMPTY_QUEUE, queueFiles, setImportQueue } from '../../../web/connect/importQueue';
+import {
+  EMPTY_QUEUE,
+  queueFiles,
+  queueWorkoutFiles,
+  setImportQueue,
+} from '../../../web/connect/importQueue';
 import type { ImportPreview, Upload } from '../../../web/connect/session';
 import { createWithKit as create } from '../__shared__/connectKit';
 import { fakePhone } from '../__shared__/connectPhone';
@@ -738,10 +743,18 @@ describe('a strength document', () => {
     keptReason: null,
   };
 
-  async function openDocument() {
+  // A panel left mounted would clear the next test's queue when its document is replaced.
+  let mounted: ReactTestRenderer | null = null;
+  afterEach(() => act(() => mounted?.unmount()));
+
+  async function openDocument(
+    read: unknown = PREVIEW,
+    queue: () => void = () =>
+      queueFiles([{ path: 'monday.csv', file: new File(['rows'], 'monday.csv') }])
+  ) {
     const phone = fakePhone((method, params) =>
       method === 'strength.readSession'
-        ? PREVIEW
+        ? read
         : {
             outcome: (params as { as: string }).as === 'workout' ? 'saved' : 'imported',
             workoutId: 'w1',
@@ -750,7 +763,7 @@ describe('a strength document', () => {
             refusal: null,
           }
     );
-    queueFiles([{ path: 'monday.csv', file: new File(['rows'], 'monday.csv') }]);
+    queue();
     let root!: ReactTestRenderer;
     await act(async () => {
       root = createBare(
@@ -766,7 +779,14 @@ describe('a strength document', () => {
         )
       );
     });
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    mounted = root;
+    // The file is read before it is sent, which takes more than one turn for a FIT file's bytes.
+    const drawn = () =>
+      root.root.findAll((n) => ['strength-preview', 'strength-unmatched'].includes(n.props.id))
+        .length > 0;
+    for (let turn = 0; turn < 50 && !drawn(); turn++) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    }
     return { phone, root };
   }
 
@@ -791,5 +811,45 @@ describe('a strength document', () => {
     expect(phone.callsOf('strength.importSession').map((call) => call.params)).toEqual([
       expect.objectContaining({ as, text: 'rows', fileName: 'monday.csv' }),
     ]);
+  });
+
+  it('offers no choice for a plan, and saves a FIT file of one as a workout', async () => {
+    const plan = { ...PREVIEW, preview: { ...PREVIEW.preview, start: null, isPlan: true } };
+    const { phone, root } = await openDocument(plan, () =>
+      queueWorkoutFiles([{ path: 'monday.fit', file: new File(['rows'], 'monday.fit') }])
+    );
+    expect(choices(root)).toHaveLength(0);
+    expect(hosts(root, (props) => props.id === 'strength-plan')).toHaveLength(1);
+
+    await act(async () => importButton(root).props.onClick());
+
+    expect(phone.callsOf('strength.importSession').map((call) => call.params)).toEqual([
+      expect.objectContaining({
+        as: 'workout',
+        text: '',
+        bytes: 'cm93cw==',
+        fileName: 'monday.fit',
+      }),
+    ]);
+  });
+
+  it('names the unmatched exercises and offers no import', async () => {
+    const { phone, root } = await openDocument({
+      ...PREVIEW,
+      preview: {
+        ...PREVIEW.preview,
+        exerciseNames: ['Hammer Thing', 'Sled Drag'],
+        unmatched: [
+          { name: 'Hammer Thing', hits: [] },
+          { name: 'Sled Drag', hits: [] },
+        ],
+      },
+    });
+
+    const alert = root.root.findByProps({ id: 'strength-unmatched' });
+    expect(textOf(alert)).toContain('connectPage.import.strength.unmatchedNames');
+    expect(hosts(root, (props) => props.id === 'strength-import')).toHaveLength(0);
+    expect(choices(root)).toHaveLength(0);
+    expect(phone.callsOf('strength.importSession')).toHaveLength(0);
   });
 });

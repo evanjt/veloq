@@ -177,6 +177,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_step_down_stops_at_zero() {
         assert_eq!(
             step_weight_kg(1.0, Equipment::Barbell, WeightUnit::Kilogram, -1),

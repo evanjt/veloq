@@ -1,6 +1,5 @@
-use crate::error::{VeloqError, engine_refused, with_engine, with_reader};
+use crate::error::{VeloqError, engine_refused, with_engine_try, with_reader, with_reader_try};
 use crate::persistence::library_sources::{FfiSourceKind, FfiSourceRun};
-use std::sync::Arc;
 
 /// One key and the value to store under it.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
@@ -23,7 +22,7 @@ fn with_settings_writer<T>(
 ) -> Result<T, VeloqError> {
     crate::persistence::settings_conn::with_settings_conn(write)
         .ok_or_else(engine_refused)?
-        .map_err(|error| VeloqError::database(format!("{}", error)))
+        .map_err(VeloqError::from)
 }
 
 fn with_settings_writer_checked<T>(
@@ -47,13 +46,15 @@ fn write_setting_and_start(
     Ok(())
 }
 
+#[cfg(test)]
+impl SettingsManager {
+    fn new() -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self { _private: () })
+    }
+}
+
 #[uniffi::export]
 impl SettingsManager {
-    #[uniffi::constructor]
-    fn new() -> Arc<Self> {
-        Arc::new(Self { _private: () })
-    }
-
     /// The athlete's profile, resolved: the name, sex and birth date the
     /// athlete set, else the first source's, over the stored intervals.icu
     /// body. None when there is no body and no field resolves.
@@ -95,10 +96,7 @@ impl SettingsManager {
     }
 
     fn set_athlete_profile(&self, json: String) -> Result<(), VeloqError> {
-        with_engine(|e| {
-            e.set_athlete_profile(&json)
-                .map_err(|e| VeloqError::database(format!("{}", e)))
-        })?
+        with_engine_try(|e| e.set_athlete_profile(&json))
     }
 
     /// The heart rate zone, numbered from 1, a reading falls in for a sport
@@ -109,10 +107,7 @@ impl SettingsManager {
     }
 
     fn set_sport_settings(&self, json: String) -> Result<(), VeloqError> {
-        with_engine(|e| {
-            e.set_sport_settings(&json)
-                .map_err(|e| VeloqError::database(format!("{}", e)))
-        })?
+        with_engine_try(|e| e.set_sport_settings(&json))
     }
 
     /// The fixed export privacy facts shown when backup settings opens.
@@ -146,15 +141,14 @@ impl SettingsManager {
         outside_destinations: u32,
         connecting: Option<crate::persistence::library_sources::FfiSourceKind>,
     ) -> Result<Vec<crate::persistence::library_sources::FfiSourceKind>, VeloqError> {
-        with_reader(|conn| {
+        with_reader_try(|conn| {
             crate::persistence::health_notice::owed(
                 conn,
                 outside_destinations,
                 connecting,
                 cfg!(target_os = "ios"),
             )
-            .map_err(|error| VeloqError::database(error.to_string()))
-        })?
+        })
     }
 
     /// Record that the athlete accepted the backup notice for a health platform.
@@ -201,9 +195,8 @@ impl SettingsManager {
     ) -> Result<crate::persistence::library_sources::FfiLibraryState, VeloqError> {
         use crate::persistence::library_sources::{library_state_in, ride_fates};
         let sources = sources_with_runs()?;
-        let mut state = with_reader(|conn| library_state_in(conn, &sources))?
-            .map_err(|e| VeloqError::database(format!("{e}")))?;
-        state.rides = with_reader(ride_fates)?.map_err(|e| VeloqError::database(format!("{e}")))?;
+        let mut state = with_reader_try(|conn| library_state_in(conn, &sources))?;
+        state.rides = with_reader_try(ride_fates)?;
         Ok(state)
     }
 
@@ -212,8 +205,7 @@ impl SettingsManager {
     fn wellness_source(
         &self,
     ) -> Result<crate::persistence::library_sources::FfiWellnessSource, VeloqError> {
-        with_reader(crate::persistence::library_sources::wellness_source)?
-            .map_err(|e| VeloqError::database(format!("{e}")))
+        with_reader_try(crate::persistence::library_sources::wellness_source)
     }
 
     /// Connect a source to the library, or say again how it signs in. A
@@ -294,8 +286,7 @@ impl SettingsManager {
     fn wellness_connectors(
         &self,
     ) -> Result<crate::persistence::wellness_order::FfiWellnessConnectors, VeloqError> {
-        with_reader(crate::persistence::wellness_order::connectors)?
-            .map_err(|e| VeloqError::database(format!("{e}")))
+        with_reader_try(crate::persistence::wellness_order::connectors)
     }
 
     /// Store the athlete's connector order and the connector wellness comes
@@ -386,18 +377,12 @@ impl SettingsManager {
     /// Every list is empty when no setup is stored. Bars come in the order they
     /// were stored, plates and fixed pieces heaviest first.
     fn equipment_setup(&self) -> Result<crate::strength::loading::EquipmentSetup, VeloqError> {
-        with_reader(|conn| {
-            crate::persistence::strength_equipment::read(conn)
-                .map_err(|e| VeloqError::database(format!("{}", e)))
-        })?
+        with_reader_try(crate::persistence::strength_equipment::read)
     }
 
     /// The stored equipment setup as a JSON document to share.
     fn equipment_setup_json(&self) -> Result<String, VeloqError> {
-        with_reader(|conn| {
-            crate::persistence::export::strength::equipment_setup_json(conn)
-                .map_err(VeloqError::database)
-        })?
+        with_reader_try(crate::persistence::export::strength::equipment_setup_json)
     }
 
     /// The setup an equipment document holds, under the rules a stored one is
@@ -453,12 +438,11 @@ impl SettingsManager {
         home_lng: f64,
         radius_m: f64,
     ) -> Result<crate::persistence::ExportPrivacyPreview, VeloqError> {
-        with_reader(|conn| {
+        with_reader_try(|conn| {
             crate::persistence::export::export_privacy_preview_from(
                 conn, home_lat, home_lng, radius_m,
             )
-            .map_err(|e| VeloqError::database(format!("{}", e)))
-        })?
+        })
     }
 
     /// The GPX file for one stored activity, read by its id with the elevation
@@ -469,14 +453,14 @@ impl SettingsManager {
         &self,
         activity_id: String,
     ) -> Result<Option<crate::persistence::export::GpxFile>, VeloqError> {
-        with_reader(|conn| {
-            crate::persistence::export::activity_gpx_file_from(conn, &activity_id)
-                .map(|gpx| match gpx {
+        with_reader_try(|conn| {
+            crate::persistence::export::activity_gpx_file_from(conn, &activity_id).map(|gpx| {
+                match gpx {
                     crate::persistence::export::ActivityGpx::Ready(file) => Some(file),
                     _ => None,
-                })
-                .map_err(VeloqError::database)
-        })?
+                }
+            })
+        })
     }
 
     /// The FIT file for one stored activity, written from its stored samples
@@ -487,14 +471,14 @@ impl SettingsManager {
         &self,
         activity_id: String,
     ) -> Result<Option<crate::persistence::export::FitCourseFile>, VeloqError> {
-        with_reader(|conn| {
-            crate::persistence::export::activity_fit_file_from(conn, &activity_id)
-                .map(|fit| match fit {
+        with_reader_try(|conn| {
+            crate::persistence::export::activity_fit_file_from(conn, &activity_id).map(|fit| {
+                match fit {
                     crate::persistence::export::ActivityFit::Ready(file) => Some(file),
                     _ => None,
-                })
-                .map_err(VeloqError::database)
-        })?
+                }
+            })
+        })
     }
 
     /// The GPX file for a section's stored line, read by its id with the
@@ -505,10 +489,9 @@ impl SettingsManager {
         section_id: String,
         sport: Option<String>,
     ) -> Result<Option<crate::persistence::export::GpxFile>, VeloqError> {
-        with_reader(|conn| {
+        with_reader_try(|conn| {
             crate::persistence::export::section_gpx_file_from(conn, &section_id, sport.as_deref())
-                .map_err(VeloqError::database)
-        })?
+        })
     }
 
     /// The GPX file for a route's representative track, read by the route's
@@ -520,10 +503,9 @@ impl SettingsManager {
         group_id: String,
         sport: Option<String>,
     ) -> Result<Option<crate::persistence::export::GpxFile>, VeloqError> {
-        with_reader(|conn| {
+        with_reader_try(|conn| {
             crate::persistence::export::route_gpx_file_from(conn, &group_id, sport.as_deref())
-                .map_err(VeloqError::database)
-        })?
+        })
     }
 
     /// The FIT course file for a section's stored line, read by its id with
@@ -534,10 +516,9 @@ impl SettingsManager {
         section_id: String,
         sport: Option<String>,
     ) -> Result<Option<crate::persistence::export::FitCourseFile>, VeloqError> {
-        with_reader(|conn| {
+        with_reader_try(|conn| {
             crate::persistence::export::section_fit_course_from(conn, &section_id, sport.as_deref())
-                .map_err(VeloqError::database)
-        })?
+        })
     }
 
     /// The FIT course file for a route's representative track, read by the
@@ -548,10 +529,9 @@ impl SettingsManager {
         group_id: String,
         sport: Option<String>,
     ) -> Result<Option<crate::persistence::export::FitCourseFile>, VeloqError> {
-        with_reader(|conn| {
+        with_reader_try(|conn| {
             crate::persistence::export::route_fit_course_from(conn, &group_id, sport.as_deref())
-                .map_err(VeloqError::database)
-        })?
+        })
     }
 
     /// The current engine install, moved by every wipe, restore and reopen.
@@ -561,10 +541,7 @@ impl SettingsManager {
 
     /// Get a single user preference by key.
     fn get_setting(&self, key: String) -> Result<Option<String>, VeloqError> {
-        with_reader(|conn| {
-            crate::persistence::settings::setting_from(conn, &key)
-                .map_err(|e| VeloqError::database(format!("{}", e)))
-        })?
+        with_reader_try(|conn| crate::persistence::settings::setting_from(conn, &key))
     }
 
     /// Set a single user preference (upsert).
@@ -711,12 +688,11 @@ impl SettingsManager {
         locale: String,
         templates: Vec<SettingPair>,
     ) -> Result<bool, VeloqError> {
-        with_engine(|e| {
+        with_engine_try(|e| {
             let owned: Vec<(String, String)> =
                 templates.into_iter().map(|p| (p.key, p.value)).collect();
             e.set_notification_templates(&locale, &owned)
-                .map_err(|e| VeloqError::database(format!("{}", e)))
-        })?
+        })
     }
 
     /// Let the export home go, with the marker that one was chosen and the
@@ -1229,8 +1205,7 @@ fn intervals_run(status: &crate::net::sync::FfiSyncStatus) -> FfiSourceRun {
 /// service and the Garmin pull.
 fn sources_with_runs()
 -> Result<Vec<crate::persistence::library_sources::FfiLibrarySourceEntry>, VeloqError> {
-    let mut sources = with_reader(crate::persistence::library_sources::list)?
-        .map_err(|e| VeloqError::database(format!("{e}")))?;
+    let mut sources = with_reader(crate::persistence::library_sources::list)??;
     fill_runs(&mut sources);
     Ok(sources)
 }

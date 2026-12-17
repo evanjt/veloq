@@ -57,7 +57,7 @@ const LANE_COMMANDS = [
   'node scripts/run-guards.mjs --set all',
   'npm run lint',
   'npm run format:check',
-  'cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-example -p veloq-cli -p veloq-python -p veloq-unseal -- --check',
+  'cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-client -p veloq-cli -p veloq-python -p veloq-unseal -- --check',
   'cargo check --tests -p veloqrs --features synthetic',
   'cargo check --tests -p tracematch --features synthetic',
   'cargo ndk -t arm64-v8a check -p veloqrs',

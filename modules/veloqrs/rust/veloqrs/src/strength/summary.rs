@@ -189,6 +189,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_notes_follow_the_summary_after_a_blank_line() {
         let text =
             description(&fixture(), true, Some("Felt strong"), WeightUnit::Kilogram).unwrap();
@@ -237,6 +238,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_session_with_no_done_set_has_no_summary() {
         let undone = session(vec![exercise_named(
             "barbell_bench_press",

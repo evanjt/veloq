@@ -11,6 +11,10 @@
 // below; a feature reaching into itself; and tests, which reach wherever the
 // thing they test lives.
 //
+// A route under `src/app` also names a screen module, `@/features/x/screens/Y`.
+// The router is its one reader, and a screen published from the barrel would be
+// evaluated by every importer of the barrel, which closes import cycles.
+//
 // The light entry. A feature whose barrel pulls its components in can offer a
 // second public surface at `src/features/<x>/light.ts`, the one fixed name, for
 // hooks and pure helpers a module that must not load those components needs.
@@ -127,7 +131,8 @@ function targetOf(file, spec) {
   if (rel.startsWith('..') || rel.startsWith(sep) || rel === '') return null;
   const parts = rel.split(sep);
   const deep = parts.length > 2 || (parts.length === 2 && !ENTRIES.has(parts[1]));
-  return { target: parts[0], deep };
+  const screen = parts.length === 3 && parts[1] === 'screens';
+  return { target: parts[0], deep, screen };
 }
 
 const FUNCTION_KINDS = new Set([
@@ -248,6 +253,7 @@ function scan(permitted) {
         if (!moduleScope.has(rel)) moduleScope.set(rel, new Set());
         moduleScope.get(rel).add(hit.target);
       }
+      if (owner === APP_OWNER && hit.screen) continue;
       if (!hit.deep) {
         barrel += 1;
         continue;

@@ -3,7 +3,9 @@
  * configuration alone.
  *
  * Nothing here reaches React Native, the native module or a settings store, so
- * the app and the linked browser ask for the same windows.
+ * the app and the linked browser ask for the same windows. The limits are read
+ * from `INSIGHTS_CONFIG`, whose values come from `insightsAsk.json`, which the
+ * `veloq` command reads too.
  */
 
 import type { InsightsParams } from 'veloqrs';
@@ -11,37 +13,10 @@ import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import { trailingDays, trailingWeekRanges } from '@/shared/time/trailingWeeks';
 
 import { INSIGHTS_CONFIG, maxAgeDaysFor, maxPerCategoryFor, minAgeDaysFor } from './config';
+import insightsAsk from './insightsAsk.json';
 import { wellnessWindow } from './wellnessWindow';
 
-/**
- * The trailing window form is read from.
- *
- * Thirty days is what both callers asked for before the engine did the reading:
- * the tab through `useWellness('1m')` and the headless task through its own
- * `getWellnessDays`. Only the newest day in it is the reading, so the window is
- * what decides whether there is one at all.
- */
-/**
- * History points a card carries at most, per section and per trend.
- *
- * The graphic is a strip a few dozen pixels wide, so more than this crosses
- * the bridge for pixels nobody can tell apart. The engine caps its own series
- * too, in `persistence/screens.rs` and `sections/ranking.rs`, so a caller
- * asking for more gets what the read holds rather than a library of laps.
- */
-const HISTORY_LIMIT = 20;
-
-const WELLNESS_WINDOW_DAYS = 30;
-
 const toTs = (d: Date) => localWallClockToEpochSeconds(d);
-
-/** How many trailing weeks the strength insights compare. */
-const STRENGTH_WEEKS = 4;
-
-/** The trailing 28 days the monthly strength summary covers. */
-function trailingStrengthMonth(): { startTs: number; endTs: number } {
-  return trailingDays(28, new Date());
-}
 
 /**
  * Build the parameters for `getInsightsData` / `getStartupData` from the
@@ -56,10 +31,11 @@ export function insightsParamsFor(includeSections: boolean): InsightsParams {
   const todayStart = new Date(now);
   todayStart.setHours(0, 0, 0, 0);
 
-  const wellness = wellnessWindow(now, WELLNESS_WINDOW_DAYS);
+  const wellness = wellnessWindow(now, insightsAsk.wellnessBackDays);
+  const { startTs, endTs } = trailingDays(insightsAsk.strengthMonthDays, now);
 
   return {
-    historyLimit: HISTORY_LIMIT,
+    historyLimit: insightsAsk.limits.historyLimit,
     currentStart: 0,
     currentEnd: toTs(now),
     prevStart: 0,
@@ -73,8 +49,8 @@ export function insightsParamsFor(includeSections: boolean): InsightsParams {
     efficiencyMinHrChangeBpm: INSIGHTS_CONFIG.thresholds.efficiencyMinHrChangeBpm,
     efficiencyLimit: maxPerCategoryFor('efficiency_trend'),
     efficiencyMinEfforts: INSIGHTS_CONFIG.repetition.efficiency_trend_min,
-    strengthMonth: trailingStrengthMonth(),
-    strengthWeeks: trailingWeekRanges(STRENGTH_WEEKS),
+    strengthMonth: { startTs, endTs },
+    strengthWeeks: trailingWeekRanges(insightsAsk.strengthWeeks),
     wellnessOldest: wellness.oldest,
     wellnessNewest: wellness.newest,
     hrvWindowDays: INSIGHTS_CONFIG.windows.hrvDays,

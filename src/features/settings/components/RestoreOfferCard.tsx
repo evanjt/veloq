@@ -10,7 +10,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { Card } from '@/shared/ui';
 import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
 
 import { inform } from '@/shared/ui/dialog';
@@ -27,6 +26,7 @@ import {
 import { showRestoreNotice } from '../lib/backup/restoreNotice';
 import { useRestoredPacks } from '../hooks/useRestoredPacks';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
+import { SettingsCard } from './SettingsCard';
 
 const FOUND_KEYS = {
   device: 'backup.restoreOfferFoundDevice',
@@ -87,7 +87,7 @@ export function RestoreOfferCard() {
     }
   }, [found, t, onPackOffer]);
 
-  if (packCard) return <Card variant="flat">{packCard}</Card>;
+  if (packCard) return <SettingsCard padding="md">{packCard}</SettingsCard>;
   if (!found) return null;
 
   return <RestoreOfferCardView found={found} busy={busy} onRestore={handleRestore} />;

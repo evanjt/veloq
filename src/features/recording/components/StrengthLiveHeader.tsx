@@ -10,6 +10,7 @@ import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { Icon } from '@/shared/ui/Icon';
 import { COMPACT_ICON_BUTTON_GAP, IconButton } from '@/shared/ui/IconButton';
+import { Stack } from '@/shared/ui/Stack';
 import { colors, darkColors, iconSize, layout, recording, spacing, typography } from '@/theme';
 
 import { useClock } from '../hooks/useTimer';
@@ -41,7 +42,7 @@ export function StrengthHeaderTitle({ startedAt, setsDone, setCount }: TitleProp
   const sets = t('strength.recorder.setsOfTotal', { done: setsDone, total: setCount });
   return (
     <View style={styles.title} testID="strength-header">
-      <View style={styles.clockRow}>
+      <Stack row gap="xs">
         <Animated.View
           testID="strength-header-dot"
           style={[
@@ -56,7 +57,7 @@ export function StrengthHeaderTitle({ startedAt, setsDone, setCount }: TitleProp
         >
           {elapsed}
         </Text>
-      </View>
+      </Stack>
       <Text
         maxFontSizeMultiplier={DENSE_TEXT_SCALE}
         style={[styles.caption, { color: palette.textSecondary }]}
@@ -130,7 +131,7 @@ export function StrengthHeaderActions({
         },
   ];
   return (
-    <View style={styles.actions}>
+    <Stack row style={styles.actions}>
       <MenuPopup
         title={t('strength.recorder.workoutMenu')}
         entries={entries}
@@ -155,15 +156,14 @@ export function StrengthHeaderActions({
         label={t('strength.recorder.finish')}
         onPress={onFinish}
       />
-    </View>
+    </Stack>
   );
 }
 
 const styles = StyleSheet.create({
   title: { alignItems: 'flex-start' },
-  clockRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   dot: { width: DOT, height: DOT, borderRadius: layout.borderRadiusFull },
   clock: { ...typography.statsValue, fontVariant: ['tabular-nums'] },
   caption: { ...typography.caption },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: COMPACT_ICON_BUTTON_GAP },
+  actions: { gap: COMPACT_ICON_BUTTON_GAP },
 });

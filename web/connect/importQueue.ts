@@ -2,12 +2,13 @@
 // pane and a drop anywhere on the page both add to, so files dropped on another page are waiting
 // when the import section opens. Adding keeps only the names the phone reads and remembers which
 // names were turned away, for the pane to say so. A strength session document is held apart, alone:
-// one that arrives with anything else is left out, and the queue says it wants it on its own. Pure functions over a small store, so a test
+// one that arrives with anything else is left out, and the queue says it wants it on its own. A lone
+// FIT file sent from the workouts is such a document too. Pure functions over a small store, so a test
 // drives it without a browser.
 
 import { useSyncExternalStore } from 'react';
 
-import { isReadableName, isStrengthName, type DroppedEntry } from './importFiles';
+import { isFitName, isReadableName, isStrengthName, type DroppedEntry } from './importFiles';
 
 export type ImportQueue = {
   entries: readonly DroppedEntry[];
@@ -33,12 +34,16 @@ const sameEntry = (a: DroppedEntry, b: DroppedEntry) =>
  * `queue` with the readable `dropped` added after it, a file already queued added once. A strength
  * document is a loose file; a `.json` or `.csv` inside a folder is one of the folder's other files.
  */
-function queueAdded(queue: ImportQueue, dropped: readonly DroppedEntry[]): ImportQueue {
+function queueAdded(
+  queue: ImportQueue,
+  dropped: readonly DroppedEntry[],
+  isDocument: (name: string) => boolean = isStrengthName
+): ImportQueue {
   const entries = [...queue.entries];
   const refused: string[] = [];
   const documents: DroppedEntry[] = [];
   for (const entry of dropped) {
-    if (isStrengthName(entry.file.name) && !entry.path.includes('/')) documents.push(entry);
+    if (isDocument(entry.file.name) && !entry.path.includes('/')) documents.push(entry);
     else if (!isReadableName(entry.file.name)) refused.push(entry.file.name);
     else if (!entries.some((held) => sameEntry(held, entry))) entries.push(entry);
   }
@@ -71,6 +76,17 @@ export function setImportQueue(next: ImportQueue): void {
 /** Add files to the page's queue. */
 export const queueFiles = (dropped: readonly DroppedEntry[]) =>
   setImportQueue(queueAdded(current, dropped));
+
+/**
+ * Add files chosen or dropped on the workouts, where one FIT file alone is a planned workout
+ * rather than a recorded activity.
+ */
+export function queueWorkoutFiles(dropped: readonly DroppedEntry[]): void {
+  const lone = dropped.length === 1;
+  setImportQueue(
+    queueAdded(current, dropped, (name) => isStrengthName(name) || (lone && isFitName(name)))
+  );
+}
 
 export const importQueue = (): ImportQueue => current;
 

@@ -47,7 +47,7 @@ const HELD_SEALED_RECORD = 'veloq-held-import.sealed';
 const HELD_ORIGIN = 'veloq-held-import.from.json';
 
 /** The destination entry a backup was downloaded from. A picked file has none. */
-export interface HeldOrigin {
+interface HeldOrigin {
   carrierId: string;
   entryId: string;
 }

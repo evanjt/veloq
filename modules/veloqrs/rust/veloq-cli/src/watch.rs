@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime};
+use veloq_link::request::Farewell;
 
 use veloq_import::walk::reads_name;
 use veloq_link::driver::{Connector, Driver};
@@ -150,6 +151,8 @@ pub struct Watch {
     waiting: Vec<Waiting>,
     next_try: Option<Instant>,
     said_waiting: bool,
+    /// The athlete ended the connection on the phone.
+    ended: bool,
 }
 
 impl Watch {
@@ -164,7 +167,15 @@ impl Watch {
             waiting: Vec::new(),
             next_try: None,
             said_waiting: false,
+            ended: false,
         }
+    }
+
+    /// Whether the phone ended the link, after which nothing is delivered
+    /// until a new watch is started.
+    #[must_use]
+    pub fn ended(&self) -> bool {
+        self.ended
     }
 
     /// Whether anything still needs a tick before the next rescan: a file
@@ -203,7 +214,7 @@ impl Watch {
                 self.take(&file.path, report);
             }
         }
-        if !self.waiting.is_empty() && self.next_try.is_none_or(|at| now >= at) {
+        if !self.ended && !self.waiting.is_empty() && self.next_try.is_none_or(|at| now >= at) {
             self.flush(now, phone, report);
         }
     }
@@ -278,8 +289,9 @@ impl Watch {
                 }
             }
             Err(reason) => {
+                self.ended = reason == Farewell::Disconnected.advice();
                 self.next_try = Some(now + self.retry);
-                if !self.said_waiting {
+                if self.ended || !self.said_waiting {
                     self.said_waiting = true;
                     let count = self.waiting.len();
                     report.event(Event::Watched {
@@ -324,7 +336,7 @@ pub fn list(roots: &[PathBuf]) -> Vec<Seen> {
     seen
 }
 
-/// Watch `roots` until the process ends. `wake` carries the operating
+/// Watch `roots` until the process ends or the phone ends the link. `wake` carries the operating
 /// system's change notifications, which only end a wait early.
 pub fn run(
     roots: &[PathBuf],
@@ -336,6 +348,9 @@ pub fn run(
 ) {
     loop {
         watch.tick(Instant::now(), &list(roots), phone, report);
+        if watch.ended() {
+            return;
+        }
         let wait = if watch.busy() {
             (watch.settle / 2).clamp(Duration::from_millis(50), rescan)
         } else {
@@ -407,6 +422,19 @@ mod tests {
 
     const SETTLE: Duration = Duration::from_secs(2);
     const RETRY: Duration = Duration::from_secs(5);
+
+    /// A phone whose athlete ends the connection on the first delivery.
+    #[derive(Default)]
+    struct Disconnecting {
+        asked: usize,
+    }
+
+    impl Phone for Disconnecting {
+        fn deliver(&mut self, _: &Scan, _: &mut dyn Report) -> Result<Delivery, String> {
+            self.asked += 1;
+            Err(Farewell::Disconnected.advice().to_owned())
+        }
+    }
 
     fn digest_of(bytes: &[u8]) -> String {
         veloq_import::file_digest(bytes)
@@ -598,5 +626,25 @@ mod tests {
             })
             .collect();
         assert_eq!(names, ["run.GPX"]);
+    }
+
+    #[test]
+    fn a_phone_that_ends_the_link_is_not_dialled_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = Instant::now();
+        let mut watch = Watch::new(SETTLE, RETRY);
+        let mut phone = Disconnecting::default();
+        let mut report = Recorder::default();
+        write(&dir.path().join("evening.fit"), b"a ride");
+        for after in [0, 3, 20, 60] {
+            watch.tick(
+                t0 + Duration::from_secs(after),
+                &list(&[dir.path().to_path_buf()]),
+                &mut phone,
+                &mut report,
+            );
+        }
+        assert_eq!(phone.asked, 1);
+        assert!(watch.ended());
     }
 }

@@ -15,6 +15,7 @@ import {
   settings,
   type FfiLibrarySourceEntry,
 } from 'veloqrs';
+import { Platform } from 'react-native';
 
 import {
   authoriseAppleHealth,
@@ -193,6 +194,23 @@ describe('Apple Health as a library source', () => {
     );
   });
 
+  it('reads and stamps nothing on Android, waiting for access or not', async () => {
+    const os = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'android' });
+    try {
+      authoriseAppleHealth();
+      for (const needsAccess of [true, false]) {
+        rows[0]!.needsAccess = needsAccess;
+        await expect(readAppleHealthIfEnabled()).resolves.toBe(false);
+      }
+      expect(platform.readPage).not.toHaveBeenCalled();
+      expect(wellnessPlatform.readWellness).not.toHaveBeenCalled();
+      expect(settings.stampSource).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, get: () => os });
+    }
+  });
+
   it('clears the anchor when the row is removed', async () => {
     authoriseAppleHealth();
     await removeAppleHealth();
@@ -310,6 +328,38 @@ describe('connectAppleHealth', () => {
     expect(await connectAppleHealth()).toBe(true);
     expect(settings.addLibrarySource).toHaveBeenCalledWith(FfiSourceKind.AppleHealth, null, null);
   });
+
+  it('asks for wellness too when allowing access on a restored library with wellness on', async () => {
+    authoriseAppleHealth();
+    rows[0]!.needsAccess = true;
+    let asked = false;
+    mockHealthAccess.mockResolvedValueOnce(true);
+    mockAccess.mockImplementationOnce(async () => (asked = true));
+    wellnessPlatform.wellnessGranted.mockImplementationOnce(async () => asked);
+    jest.mocked(settings.addLibrarySource).mockImplementationOnce(() => {
+      rows[0]!.needsAccess = false;
+      return FfiSourceAdd.Unchanged.new();
+    });
+
+    await connectAppleHealth();
+    await readAppleHealthIfEnabled();
+
+    expect(mockHealthAccess).toHaveBeenCalledTimes(1);
+    expect(mockAccess).toHaveBeenCalledTimes(1);
+    expect(wellnessPlatform.readWellness).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt(
+    'shows no wellness sheet while wellness is off or the workout sheet was not answered',
+    async () => {
+      mockHealthAccess.mockResolvedValueOnce(false);
+      await connectAppleHealth();
+      mockWellnessStore.isEnabled.mockResolvedValue(false);
+      mockHealthAccess.mockResolvedValueOnce(true);
+      await connectAppleHealth();
+      expect(mockAccess).not.toHaveBeenCalled();
+    }
+  );
 });
 
 /**

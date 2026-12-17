@@ -16,6 +16,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
+use veloqrs::FfiDetectionStatus;
 use veloqrs::objects::DetectionManager;
 use veloqrs::observer::set_observer;
 
@@ -36,7 +37,10 @@ fn serial() -> MutexGuard<'static, ()> {
 fn drain_any_running_detection() {
     let detection = DetectionManager::new();
     let deadline = Instant::now() + Duration::from_secs(120);
-    while detection.poll().unwrap_or_default() == "running" {
+    while detection
+        .poll()
+        .is_ok_and(|status| status == FfiDetectionStatus::Running)
+    {
         assert!(
             Instant::now() < deadline,
             "a run from an earlier case hangs"
@@ -83,7 +87,7 @@ fn seeded_engine() -> TempDir {
 }
 
 /// What a follower reads at a run's end, as `detectionRun.ts` reads it.
-fn followed_outcome(detection: &DetectionManager) -> String {
+fn followed_outcome(detection: &DetectionManager) -> FfiDetectionStatus {
     detection.poll().expect("poll")
 }
 
@@ -118,12 +122,12 @@ fn a_completed_detection_announces_once_and_the_outcome_is_readable() {
     assert!(detection.get_progress().expect("progress").is_none());
     assert_eq!(
         detection.poll().expect("poll"),
-        "complete",
+        FfiDetectionStatus::Complete,
         "the follower reads the completed outcome after the slot is free"
     );
     assert_eq!(
         detection.last_outcome(),
-        "complete",
+        FfiDetectionStatus::Complete,
         "the announcement must not outrun the outcome"
     );
     assert_eq!(counter.count("detection_applied"), 1, "one run, one notice");
@@ -144,7 +148,7 @@ fn a_second_run_announces_again() {
     let detection = DetectionManager::new();
     assert!(detection.start().expect("start").started());
     wait_for_notice(&counter, 1);
-    assert_eq!(followed_outcome(&detection), "complete");
+    assert_eq!(followed_outcome(&detection), FfiDetectionStatus::Complete);
 
     // A start clears the previous verdict, so the first run's "complete"
     // cannot stand in for the second's.
@@ -152,7 +156,7 @@ fn a_second_run_announces_again() {
     wait_for_notice(&counter, 2);
     assert_eq!(
         followed_outcome(&detection),
-        "complete",
+        FfiDetectionStatus::Complete,
         "the second announcement must not outrun its outcome either"
     );
 
@@ -174,8 +178,8 @@ fn a_run_with_no_observer_registered_still_finishes() {
     let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         let status = followed_outcome(&detection);
-        if status != "running" {
-            assert_eq!(status, "complete");
+        if status != FfiDetectionStatus::Running {
+            assert_eq!(status, FfiDetectionStatus::Complete);
             break;
         }
         assert!(Instant::now() < deadline, "the detection run never ended");

@@ -1,12 +1,6 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import {
-  activities,
-  sections,
-  sync,
-  type FfiPaceText,
-  type SectionPerformanceResult,
-} from 'veloqrs';
-import type { FrequentSection, DirectionStats } from '@/types';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { activities, sync, type FfiPaceText, type SectionPerformanceResult } from 'veloqrs';
+import type { DirectionStats } from '@/types';
 import {
   toDirectionStats,
   castDirection,
@@ -14,10 +8,7 @@ import {
   fromWallClockSeconds,
 } from '@/shared/ffi/ffiConversions';
 import { awaitTimeStreams, willAnnounce } from '@/features/routes/lib/awaitTimeStreams';
-import { useEngineRead, useReadRetry } from '@/shared/native/useEngineSubscription';
-import { attemptEngineRead } from '@/shared/native/engineError';
 import { useReconnect } from '@/shared/app/useRetryTriggers';
-import type { DirectionBests } from '@/features/insights';
 
 /** How long to wait for Rust to finish a time-stream batch before rendering
  *  whatever landed. What is still missing then is reported, not hidden. */
@@ -85,35 +76,6 @@ export interface SectionPerformanceRecord {
   direction: 'same' | 'reverse';
   /** Section distance */
   sectionDistance: number;
-}
-
-interface UseSectionPerformancesResult {
-  /** Performance records grouped by activity */
-  records: SectionPerformanceRecord[];
-  /** Whether data is still loading (not yet ready to display) */
-  isLoading: boolean;
-  /** Activities whose time streams were still missing when the wait ended. */
-  outstanding: number;
-  /** Whether streams are being fetched from API */
-  isFetchingFromApi: boolean;
-  /** Why loading failed: the stream sync message, or what the engine read threw. */
-  error: unknown;
-  /** Best record in forward/same direction */
-  bestForwardRecord: SectionPerformanceRecord | null;
-  /** Best record in reverse direction */
-  bestReverseRecord: SectionPerformanceRecord | null;
-  /** Whether the forward best strictly beats another forward outing */
-  bestForwardIsPr: boolean;
-  /** Whether the reverse best strictly beats another reverse outing */
-  bestReverseIsPr: boolean;
-  /** Both directions' bests with the engine's PR verdict on each */
-  bests: DirectionBests;
-  /** Summary stats for forward direction */
-  forwardStats: DirectionStats | null;
-  /** Summary stats for reverse direction */
-  reverseStats: DirectionStats | null;
-  /** Refetch all streams */
-  refetch: () => void;
 }
 
 /** Performance records in the shape the section screens render. */
@@ -333,102 +295,4 @@ export function useSectionTimeStreamSync(
   });
 
   return { ready: fetchComplete, isFetching: isLoading, error, outstanding, refetch };
-}
-
-/**
- * Hook for calculating accurate section performance times.
- * Uses cached time streams from Rust engine (SQLite) when available.
- * Only fetches from API for activities missing from cache.
- */
-export function useSectionPerformances(
-  section: FrequentSection | null,
-  sportType?: string
-): UseSectionPerformancesResult {
-  // Get unique activity IDs from section portions (engine already validated these)
-  const allActivityIds = useMemo(() => {
-    if (!section?.activityPortions) return [];
-    const ids = new Set<string>();
-    for (const p of section.activityPortions) {
-      ids.add(p.activityId);
-    }
-    return Array.from(ids);
-  }, [section]);
-
-  const {
-    ready: fetchComplete,
-    isFetching: isLoading,
-    error,
-    outstanding,
-    refetch,
-  } = useSectionTimeStreamSync(allActivityIds);
-
-  // Detection that adds a traversal to this section moves none of the other
-  // keys, so the records are read again when the engine announces it.
-  const readSections = useEngineRead(['sections', 'detectionApplied']);
-
-  // A retry is a reason to read again that the client cannot see.
-  const [readAttempt, retryRead] = useReadRetry();
-
-  // Get performance records from Rust engine
-  // Rust auto-loads time streams from SQLite if not in memory
-  const { view, readError } = useMemo(() => {
-    void readAttempt;
-    if (!section || !fetchComplete) {
-      return { view: EMPTY_PERFORMANCE_VIEW, readError: undefined };
-    }
-    // A thrown read is a failure, not a section with no efforts.
-    const read = attemptEngineRead(() =>
-      readSections(() => sections.getSectionPerformances(section.id, sportType))
-    );
-    if (!read.ok) return { view: EMPTY_PERFORMANCE_VIEW, readError: read.error };
-    return {
-      view: read.value ? toPerformanceView(read.value) : EMPTY_PERFORMANCE_VIEW,
-      readError: undefined,
-    };
-  }, [section, fetchComplete, sportType, readSections, readAttempt]);
-  const {
-    records,
-    bestForwardRecord,
-    bestReverseRecord,
-    bestForwardIsPr: forwardIsPrOfRead,
-    bestReverseIsPr: reverseIsPrOfRead,
-    forwardStats,
-    reverseStats,
-  } = view;
-
-  const retry = useCallback(() => {
-    retryRead();
-    refetch();
-  }, [retryRead, refetch]);
-
-  // A missing activity could hold a faster effort, so a best read without it
-  // is shown as a best and never as a PR.
-  const bestForwardIsPr = outstanding === 0 && forwardIsPrOfRead;
-  const bestReverseIsPr = outstanding === 0 && reverseIsPrOfRead;
-
-  const bests = useMemo<DirectionBests>(
-    () => ({
-      forward: bestForwardRecord,
-      reverse: bestReverseRecord,
-      forwardIsPr: bestForwardIsPr,
-      reverseIsPr: bestReverseIsPr,
-    }),
-    [bestForwardRecord, bestReverseRecord, bestForwardIsPr, bestReverseIsPr]
-  );
-
-  return {
-    records,
-    isLoading: !fetchComplete,
-    outstanding,
-    isFetchingFromApi: isLoading,
-    error: error ?? readError,
-    bestForwardRecord,
-    bestReverseRecord,
-    bestForwardIsPr,
-    bestReverseIsPr,
-    bests,
-    forwardStats,
-    reverseStats,
-    refetch: retry,
-  };
 }

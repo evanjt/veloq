@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
@@ -7,9 +7,7 @@ import * as Clipboard from 'expo-clipboard';
 import { remote, type FfiLinkedDevice, type FfiLinkedDevicesScreen } from 'veloqrs';
 import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
-import { getEngine } from '@/shared/native/engine';
 import { engineErrorMessage } from '@/shared/native/engineError';
-import { useEngineReady } from '@/shared/native/useEngineReady';
 import {
   Button,
   CollapsibleSection,
@@ -33,12 +31,14 @@ import { FullWindowModal } from '@/shared/ui/FullWindowModal';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { useDevicePairing } from '../hooks/useDevicePairing';
 import { useLinkAnnouncement } from '../hooks/useLinkAnnouncement';
+import { useLinkedDeviceChanges } from '../hooks/useLinkedDeviceChanges';
 import { linkDirectOn, setLinkDirect } from '../lib/deviceLink/linkDirect';
 import { linkedDeviceRoute } from '../lib/deviceLink/linkedDeviceRoute';
 import { linkedDeviceState } from '../lib/deviceLink/linkedDeviceState';
 import { scopeSummary } from '../lib/deviceLink/linkedDeviceScope';
 import { askForWakeNotifications } from '../lib/deviceLink/linkWake';
 import { remoteLink } from '../lib/deviceLink/remoteLinkSession';
+import { LiveConnections } from './LiveConnections';
 import { QrScanner } from './QrScanner';
 import { SettingsCard } from './SettingsCard';
 
@@ -61,6 +61,15 @@ const HOW_KEYS = [
 /** How often the shown address is read again while the setting is on. */
 const ADDRESS_POLL_MS = 2_000;
 
+/** What is known of the relay last saved, in words under its field. */
+const RELAY_PROBE_KEYS = {
+  checking: 'remoteLink.relayChecking',
+  answered: 'remoteLink.relayAnswered',
+  noAnswer: 'remoteLink.relayNoAnswer',
+} as const;
+
+type RelayProbe = keyof typeof RELAY_PROBE_KEYS;
+
 function readAddress(): string | null {
   const bound = remote.directAddress();
   return bound ? `${bound.address}:${bound.port}` : null;
@@ -81,7 +90,6 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
-  const ready = useEngineReady();
   const [screen, setScreen] = useState<FfiLinkedDevicesScreen>(readScreen);
   const { browsers, refusedToday } = screen;
   const [explaining, setExplaining] = useState(false);
@@ -91,6 +99,9 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
   const [stun, setStun] = useState(screen.stun ?? '');
   const [endpointsRefused, setEndpointsRefused] = useState<string | null>(null);
   const [advanced, setAdvanced] = useState(false);
+  const [relayProbe, setRelayProbe] = useState<RelayProbe | null>(null);
+  // An answer counts only for the save that asked for it.
+  const probeAsked = useRef(0);
 
   const [direct, setDirect] = useState(linkDirectOn);
   const [address, setAddress] = useState<string | null>(() =>
@@ -137,11 +148,8 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
   const pairing = useDevicePairing(linked, inviteCode);
   useLinkAnnouncement();
 
-  useEffect(() => {
-    const engine = getEngine();
-    if (!ready || !engine) return undefined;
-    return engine.subscribe('remoteWrote', () => setScreen(readScreen()));
-  }, [ready]);
+  const reread = useCallback(() => setScreen(readScreen()), []);
+  useLinkedDeviceChanges(reread);
 
   // A device's own page is pushed over this list and changes the engine's
   // devices (remove, rename, rights, disconnect) without reaching this state,
@@ -152,13 +160,34 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
     }, [])
   );
 
+  const forgetRelayProbe = () => {
+    probeAsked.current += 1;
+    setRelayProbe(null);
+  };
+
+  const probeRelay = async () => {
+    const asked = ++probeAsked.current;
+    setRelayProbe('checking');
+    let answered: boolean;
+    try {
+      answered = await remote.probeRelay();
+    } catch {
+      // No probe ran, so there is nothing to say about the relay.
+      if (asked === probeAsked.current) setRelayProbe(null);
+      return;
+    }
+    if (asked === probeAsked.current) setRelayProbe(answered ? 'answered' : 'noAnswer');
+  };
+
   const saveEndpoints = () => {
+    forgetRelayProbe();
     try {
       const saved = remote.setLinkEndpoints(blankAsUnset(relay), blankAsUnset(stun));
       setRelay(saved.relay ?? '');
       setStun(saved.stun ?? '');
       setEndpointsRefused(null);
       remoteLink.refresh();
+      if (saved.relay) void probeRelay();
     } catch (error) {
       setEndpointsRefused(engineErrorMessage(error) || t('engine.failure.database'));
     }
@@ -221,8 +250,9 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
       {browsers.length > 0 ? (
         <SettingsCard>
           <RowGroup>
-            {browsers.map(({ device, connections }) => {
-              const route = linkedDeviceRoute(connections[0], t);
+            {browsers.map(({ device, connections, live }) => {
+              // A connected device's routes are on its connections below.
+              const route = live.length === 0 ? linkedDeviceRoute(connections[0], t) : null;
               return (
                 <View key={device.id}>
                   <Row
@@ -254,6 +284,12 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
                       </Text>
                     </View>
                   </Row>
+                  <LiveConnections
+                    deviceId={device.id}
+                    deviceName={device.name}
+                    connections={live}
+                    onChanged={reread}
+                  />
                 </View>
               );
             })}
@@ -333,12 +369,22 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
               onChangeText={(text) => {
                 setRelay(text);
                 setEndpointsRefused(null);
+                forgetRelayProbe();
               }}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
               testID="remote-link-relay"
             />
+            {relayProbe ? (
+              <Text
+                style={[styles.detail, { color: palette.textSecondary }]}
+                accessibilityLiveRegion="polite"
+                testID="remote-link-relay-probe"
+              >
+                {t(RELAY_PROBE_KEYS[relayProbe])}
+              </Text>
+            ) : null}
             <TextField
               label={t('remoteLink.stunLabel')}
               hint={t('remoteLink.stunHint')}

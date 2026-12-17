@@ -103,11 +103,6 @@ jest.mock('@/shared/native/engine', () =>
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         runRecordBackup: (...args: unknown[]) => mockRunRecordBackupAutoBackupFailure(...args),
-        getBackupMetadata: () => ({
-          schema_version: '14',
-          activity_count: '312',
-          athlete_id: 'i12345',
-        }),
       }),
     }),
     () => ({
@@ -140,7 +135,6 @@ jest.mock('@/shared/native/engine', () =>
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         runRecordBackup: (path: string, scope: number, seal?: unknown) =>
           mockRunRecordBackupAutoBackupRecordArchive(path, scope, seal),
-        getBackupMetadata: () => ({ schema_version: '14', activity_count: '1', athlete_id: 'i1' }),
       }),
     }),
     () => ({

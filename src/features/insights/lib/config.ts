@@ -1,4 +1,11 @@
 import type { InsightCategory } from '../types';
+import insightsAsk from './insightsAsk.json';
+
+/**
+ * The bounds the engine is asked for. They are held as data, so a client with no
+ * TypeScript asks for the same ones.
+ */
+const ASKED = insightsAsk.limits;
 
 /**
  * Single source of truth for insight curation. Every threshold, cap, window,
@@ -13,7 +20,7 @@ import type { InsightCategory } from '../types';
  * Rationale: Peak-End / Rhodes & Kates 2015 - affective recall is short, so an
  * insight's *triggering event* must have happened in the last 4 weeks.
  */
-export const ACTIVE_WINDOW_DAYS = 28;
+export const ACTIVE_WINDOW_DAYS = ASKED.activeWindowDays;
 
 type RecencyBounds = { min?: number; max?: number };
 
@@ -111,24 +118,24 @@ export const INSIGHTS_CONFIG: InsightsConfig = {
 
   recency: {
     // A fresh PR is the strongest signal - tighter window than the default.
-    section_pr: { max: 14 },
+    section_pr: { max: ASKED.recentPrWindowDays },
     // Inverted: we *want* staleness here. The PR has to be old enough to
     // represent a real opportunity. There is deliberately no upper bound: a
     // fixed ceiling competes with the seasons, so a climb ridden each summer
     // is excluded every spring, which is when it is worth suggesting. Bounding
     // it wants an interval measured against the section's own visit rhythm.
-    stale_pr: { min: 30, max: Number.POSITIVE_INFINITY },
+    stale_pr: { min: ASKED.staleThresholdDays, max: Number.POSITIVE_INFINITY },
     // "This week" loses meaning outside the week.
     period_comparison: { max: 7 },
     // A re-cut is news for a fortnight, then it is just the section.
-    section_changed: { max: 14 },
+    section_changed: { max: ASKED.sectionChangeWindowDays },
     // Everything else defaults to activeWindowDays.
   },
 
   repetition: {
-    efficiency_trend_min: 3,
-    section_pr_min_outings: 3, // a record is earned by returning
-    stale_pr_min_lifetime: 2, // had to have been meaningful at least once
+    efficiency_trend_min: ASKED.efficiencyMinEfforts,
+    section_pr_min_outings: ASKED.recentPrMinOutings, // a record is earned by returning
+    stale_pr_min_lifetime: ASKED.staleMinTraversals, // had to have been meaningful at least once
     strength_min_sets: 4,
   },
 
@@ -137,21 +144,21 @@ export const INSIGHTS_CONFIG: InsightsConfig = {
     minFtpChangeWatts: 5,
     minFtpDeclineWatts: 10,
     minPaceDeclinePercent: 2,
-    staleMinGainPercent: 3,
+    staleMinGainPercent: ASKED.staleMinGainPercent,
     signalFloorDelta: 0.5,
     signalCeilingDelta: 2.0,
-    staleMaxOpportunities: 3,
-    efficiencyMinHrChangeBpm: 1,
+    staleMaxOpportunities: ASKED.staleMaxOpportunities,
+    efficiencyMinHrChangeBpm: ASKED.efficiencyMinHrChangeBpm,
   },
 
   limits: {
-    rankedPerSport: 50,
-    efficiencyPerSport: 5,
+    rankedPerSport: ASKED.rankedLimit,
+    efficiencyPerSport: ASKED.efficiencyPerSport,
     sectionStories: 2,
   },
 
   windows: {
-    hrvDays: 7,
+    hrvDays: ASKED.hrvWindowDays,
   },
 
   scoring: {
@@ -206,6 +213,7 @@ export const INSIGHTS_CONFIG: InsightsConfig = {
     // Section/route insights are Veloq's niche - allow a bit more headroom.
     maxPerCategoryOverride: {
       section_pr: 3,
+      efficiency_trend: ASKED.efficiencyLimit,
     },
   },
 

@@ -20,27 +20,47 @@ pub(crate) const BATCH: usize = 20;
 /// the limiter rather than this number.
 pub(crate) const FETCH_CONCURRENCY: usize = 6;
 
-/// The phase every pass settles on when upstream or the budget said not now.
-pub(crate) const PHASE_WAITING: &str = "waiting";
-/// The phase of a pass that could not proceed.
-pub(crate) const PHASE_FAILED: &str = "failed";
-/// The phase of a pass that reached the end of its queue.
-pub(crate) const PHASE_COMPLETE: &str = "complete";
+/// The phases the two passes' shared code settles on or reads.
+pub(crate) trait PassPhase: Copy + PartialEq + Send + 'static {
+    /// Upstream or the budget said not now.
+    const WAITING: Self;
+    /// The pass could not proceed.
+    const FAILED: Self;
+    /// The pass reached the end of its queue.
+    const COMPLETE: Self;
+    fn name(self) -> &'static str;
+}
+
+macro_rules! pass_phase {
+    ($phase:ty) => {
+        impl PassPhase for $phase {
+            const WAITING: Self = Self::Waiting;
+            const FAILED: Self = Self::Failed;
+            const COMPLETE: Self = Self::Complete;
+            fn name(self) -> &'static str {
+                <$phase>::name(self)
+            }
+        }
+    };
+}
+
+pass_phase!(crate::ffi::FfiElevationBackfillPhase);
+pass_phase!(crate::ffi::FfiStreamBackfillPhase);
 
 /// The state both passes expose: the slot, the counts and the phase.
-pub(crate) struct PassState {
+pub(crate) struct PassState<P> {
     pub running: AtomicBool,
     pub completed: AtomicU32,
     pub total: AtomicU32,
     pub failed: AtomicU32,
     /// The phase, and when a waiting one resumes in epoch milliseconds, under
     /// one lock so no reader sees a resume time beside another phase.
-    pub phase: Mutex<(&'static str, Option<i64>)>,
+    pub phase: Mutex<(P, Option<i64>)>,
     announce: fn(String) -> Announcement,
 }
 
-impl PassState {
-    pub(crate) const fn new(idle: &'static str, announce: fn(String) -> Announcement) -> Self {
+impl<P: PassPhase> PassState<P> {
+    pub(crate) const fn new(idle: P, announce: fn(String) -> Announcement) -> Self {
         Self {
             running: AtomicBool::new(false),
             completed: AtomicU32::new(0),
@@ -59,23 +79,23 @@ impl PassState {
             .map(|_| RunGuard(&self.running))
     }
 
-    pub(crate) fn set_phase(&self, phase: &'static str) {
+    pub(crate) fn set_phase(&self, phase: P) {
         self.set_phase_resuming(phase, None);
     }
 
     /// Settle on the waiting phase, resuming at `at`.
     pub(crate) fn set_waiting(&self, at: chrono::DateTime<chrono::Utc>) {
-        self.set_phase_resuming(PHASE_WAITING, Some(at.timestamp_millis()));
+        self.set_phase_resuming(P::WAITING, Some(at.timestamp_millis()));
     }
 
-    pub(crate) fn set_phase_resuming(&self, phase: &'static str, resumes_at_ms: Option<i64>) {
+    pub(crate) fn set_phase_resuming(&self, phase: P, resumes_at_ms: Option<i64>) {
         *self.phase.lock_recover() = (phase, resumes_at_ms);
         // The guard above is a temporary of the statement it is in, so the
         // announcement is made with the phase lock already released.
-        crate::observer::notify((self.announce)(phase.to_string()));
+        crate::observer::notify((self.announce)(phase.name().to_string()));
     }
 
-    pub(crate) fn phase(&self) -> (&'static str, Option<i64>) {
+    pub(crate) fn phase(&self) -> (P, Option<i64>) {
         *self.phase.lock_recover()
     }
 }
@@ -113,22 +133,30 @@ pub(crate) enum Ended {
 /// whole queue but left items for the next one is partial, not complete.
 /// `interrupted` is the pass's own phase for a stop the athlete asked for,
 /// and the outcome it reads as.
-pub(crate) fn run_outcome(phase: &str, failed: u32, interrupted: (&str, RunOutcome)) -> RunOutcome {
-    match phase {
-        p if p == interrupted.0 => interrupted.1,
-        PHASE_WAITING => RunOutcome::Deferred,
-        PHASE_FAILED => RunOutcome::Failed,
-        PHASE_COMPLETE if failed == 0 => RunOutcome::Complete,
-        _ => RunOutcome::Partial,
+pub(crate) fn run_outcome<P: PassPhase>(
+    phase: P,
+    failed: u32,
+    interrupted: (P, RunOutcome),
+) -> RunOutcome {
+    if phase == interrupted.0 {
+        interrupted.1
+    } else if phase == P::WAITING {
+        RunOutcome::Deferred
+    } else if phase == P::FAILED {
+        RunOutcome::Failed
+    } else if phase == P::COMPLETE && failed == 0 {
+        RunOutcome::Complete
+    } else {
+        RunOutcome::Partial
     }
 }
 
 /// The last-run summary, from the phase the pass settled on.
-pub(crate) fn summary(
+pub(crate) fn summary<P: PassPhase>(
     job: BackgroundJob,
     ended: &Ended,
-    phase: &str,
-    interrupted: (&str, RunOutcome),
+    phase: P,
+    interrupted: (P, RunOutcome),
     finished_at_ms: i64,
 ) -> Option<JobRun> {
     let (outcome, ran) = match ended {
@@ -150,12 +178,12 @@ pub(crate) fn summary(
 
 /// The pass's one exit: the last-run summary is written here, so no early
 /// return can skip it.
-pub(crate) fn record_run(
+pub(crate) fn record_run<P: PassPhase>(
     install: u64,
     job: BackgroundJob,
     ended: &Ended,
-    phase: &str,
-    interrupted: (&str, RunOutcome),
+    phase: P,
+    interrupted: (P, RunOutcome),
 ) {
     if let Some(run) = summary(job, ended, phase, interrupted, now_ms()) {
         let _ = with_persistent_engine_for(install, |engine| record_job_run(&engine.db, &run));

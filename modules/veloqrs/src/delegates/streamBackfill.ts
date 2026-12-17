@@ -15,6 +15,7 @@ import {
   consentStreamBackfill as ffiConsentStreamBackfill,
   type StreamBackfillProgress,
   FfiStartOutcome,
+  FfiStreamBackfillPhase,
 } from '../generated/veloqrs';
 import type { DelegateHost } from './host';
 
@@ -28,19 +29,29 @@ import type { DelegateHost } from './host';
  * `waiting` is the request budget or intervals.icu holding the rest, and the
  * progress carries when it resumes.
  */
-export const STREAM_PHASES = [
-  'idle',
-  'fetching',
-  'complete',
-  'partial',
-  'stopped',
-  'failed',
-  'awaiting_consent',
-  'deferred',
-  'waiting',
-] as const;
 
-export type StreamBackfillPhase = (typeof STREAM_PHASES)[number];
+export type StreamBackfillPhase =
+  | 'idle'
+  | 'fetching'
+  | 'complete'
+  | 'partial'
+  | 'stopped'
+  | 'failed'
+  | 'awaiting_consent'
+  | 'deferred'
+  | 'waiting';
+
+export const STREAM_PHASE_NAMES: Record<FfiStreamBackfillPhase, StreamBackfillPhase> = {
+  [FfiStreamBackfillPhase.Idle]: 'idle',
+  [FfiStreamBackfillPhase.Fetching]: 'fetching',
+  [FfiStreamBackfillPhase.Complete]: 'complete',
+  [FfiStreamBackfillPhase.Partial]: 'partial',
+  [FfiStreamBackfillPhase.Stopped]: 'stopped',
+  [FfiStreamBackfillPhase.Failed]: 'failed',
+  [FfiStreamBackfillPhase.AwaitingConsent]: 'awaiting_consent',
+  [FfiStreamBackfillPhase.Deferred]: 'deferred',
+  [FfiStreamBackfillPhase.Waiting]: 'waiting',
+};
 
 export type { StreamBackfillProgress };
 

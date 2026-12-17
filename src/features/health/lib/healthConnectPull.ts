@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 import { FfiSourceKind, settings } from 'veloqrs';
 
 import { HEALTH_CONNECT_AVAILABLE } from './healthConnectAvailable';
-import { readHealthConnect } from './healthConnectRead';
+import { healthConnectInstalled, readHealthConnect } from './healthConnectRead';
 import {
   HealthPermissionWithdrawn,
   reportHealthReadStarted,
@@ -31,7 +31,8 @@ function healthConnectSource() {
  * otherwise. A read still running answers the next ask, so a pull during the
  * open read adds no second one, and a failed read is left for the next open or
  * pull. A read that ran stamps the source's row with a success or a reason; one
- * skipped stamps nothing, except a row a restore placed that the athlete has not
+ * skipped stamps nothing, as does a phone without Health Connect, except a row
+ * a restore placed that the athlete has not
  * yet allowed on this phone, which is stamped with the withdrawn permission.
  *
  * `askForRoutes` is set by a read the athlete started, which may show the
@@ -43,8 +44,11 @@ export function pullHealthConnect({ askForRoutes = false } = {}): Promise<void> 
   const source = healthConnectSource();
   if (!source) return Promise.resolve();
   if (source.needsAccess) {
-    stampHealthSource(FfiSourceKind.HealthConnect, { error: new HealthPermissionWithdrawn() });
-    return Promise.resolve();
+    return healthConnectInstalled().then((installed) => {
+      if (installed) {
+        stampHealthSource(FfiSourceKind.HealthConnect, { error: new HealthPermissionWithdrawn() });
+      }
+    });
   }
   if (running) {
     const current = running;
@@ -55,6 +59,7 @@ export function pullHealthConnect({ askForRoutes = false } = {}): Promise<void> 
   reportHealthReadStarted(FfiSourceKind.HealthConnect);
   const read = readHealthConnect({ askForRoutes })
     .then((withheld) => {
+      if (withheld === null) return true;
       stampHealthSource(FfiSourceKind.HealthConnect);
       return withheld === false;
     })

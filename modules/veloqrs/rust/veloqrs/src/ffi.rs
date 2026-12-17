@@ -5,8 +5,6 @@
 //! credentials, fetch-and-store runs, GPS passes, backfills, network state,
 //! the database cutover and engine open.
 
-use crate::persistence::schema_info;
-
 use log::info;
 
 use crate::init_logging;
@@ -175,64 +173,6 @@ pub struct ActivitySportMapping {
     pub start_date: Option<f64>,
 }
 
-/// What a picked backup file says about itself, read without touching the
-/// global engine.
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FfiBackupValidation {
-    /// The file's own schema version, as it stores it. `"0"` when the file
-    /// carries no `schema_info` row at all.
-    pub schema_version: String,
-    /// Who the backup belongs to, or `None` for a file that stored no athlete.
-    pub athlete_id: Option<String>,
-    pub activity_count: u32,
-    /// What the athlete recognises the file by. `None` for a backup whose
-    /// activities carry no date, which reads as "unknown" rather than as new.
-    pub newest_activity: Option<f64>,
-    /// This build's own version, not the file's. It is the only honest thing
-    /// to compare a backup against: the live database is the other candidate
-    /// and a fresh install cannot read one.
-    pub supported_schema_version: i32,
-}
-
-/// Validate a backup database file without touching the global engine.
-///
-/// Opens the file read-only. Not exported across the boundary: the Rust tests
-/// that open a backup copy are its only callers.
-pub fn validate_backup_database(path: String) -> Result<FfiBackupValidation, crate::VeloqError> {
-    use rusqlite::{Connection, OpenFlags};
-
-    let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|e| crate::VeloqError::database(format!("Cannot open backup: {}", e)))?;
-
-    let schema_version: String = schema_info::get(&conn, "schema_version")
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "0".to_string());
-
-    let athlete_id = crate::persistence::library::identity::backup_account(&conn);
-
-    let activity_count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM activities", [], |row| row.get(0))
-        .unwrap_or(0);
-
-    // What the athlete recognises the file by. Null for a backup whose
-    // activities carry no date, which reads as "unknown" rather than as new.
-    let newest_activity: Option<i64> = conn
-        .query_row("SELECT MAX(date) FROM activity_metrics", [], |row| {
-            row.get(0)
-        })
-        .unwrap_or(None);
-
-    Ok(FfiBackupValidation {
-        schema_version,
-        athlete_id,
-        activity_count: activity_count.max(0) as u32,
-        newest_activity: newest_activity.map(|v| v as f64),
-        supported_schema_version: crate::persistence::SUPPORTED_SCHEMA_VERSION,
-    })
-}
-
 /// Convert a SQLite backup to the record format through a migrated copy.
 #[uniffi::export]
 pub async fn convert_legacy_database_to_record_backup(
@@ -317,11 +257,39 @@ pub fn take_fetch_and_store_result(run: f64) -> Option<FetchAndStoreResult> {
 // Elevation backfill
 // =============================================================================
 
+/// Where the elevation backfill is, live or settled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum FfiElevationBackfillPhase {
+    Idle,
+    Fetching,
+    Complete,
+    Partial,
+    Failed,
+    Paused,
+    Waiting,
+}
+
+impl FfiElevationBackfillPhase {
+    /// The phase as one word, for the log and the announcement.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Fetching => "fetching",
+            Self::Complete => "complete",
+            Self::Partial => "partial",
+            Self::Failed => "failed",
+            Self::Paused => "paused",
+            Self::Waiting => "waiting",
+        }
+    }
+}
+
 /// Progress of the one-shot elevation backfill.
 ///
-/// `phase` is the terminal signal as well as the live one: "complete" when
-/// nothing is outstanding, "partial" when the pass finished but activities
-/// remain for a later run, "failed" when it could not proceed at all.
+/// `phase` is the terminal signal as well as the live one: `Complete` when
+/// nothing is outstanding, `Partial` when the pass finished but activities
+/// remain for a later run, `Failed` when it could not proceed at all.
 ///
 /// The single re-cut that follows a conversion runs detached and reports
 /// through `DetectionManager::get_progress`, so this record covers the download
@@ -329,8 +297,7 @@ pub fn take_fetch_and_store_result(run: f64) -> Option<FetchAndStoreResult> {
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct ElevationBackfillProgress {
-    /// idle, fetching, complete, partial, paused, failed or waiting.
-    pub phase: String,
+    pub phase: FfiElevationBackfillPhase,
     /// Activities this run has finished with.
     pub completed: u32,
     /// Activities the run started with.
@@ -450,10 +417,9 @@ pub fn is_elevation_backfill_paused() -> bool {
 ///
 /// Read by [`get_routes_status_data`], which is what TypeScript polls.
 pub fn get_elevation_backfill_remaining() -> Result<u32, crate::VeloqError> {
-    let remaining = crate::error::with_reader(|conn| {
+    let remaining = crate::error::with_reader_try(|conn| {
         crate::net::elevation_backfill::pooled_elevation_backfill_remaining(conn)
-    })?
-    .map_err(|e| crate::VeloqError::database(format!("{}", e)))?;
+    })?;
     Ok(remaining.try_into().unwrap_or(u32::MAX))
 }
 
@@ -462,7 +428,7 @@ pub fn get_elevation_backfill_remaining() -> Result<u32, crate::VeloqError> {
 pub fn get_elevation_backfill_progress() -> ElevationBackfillProgress {
     let snapshot = crate::net::elevation_backfill::backfill_progress();
     ElevationBackfillProgress {
-        phase: snapshot.phase.to_string(),
+        phase: snapshot.phase,
         completed: snapshot.completed,
         total: snapshot.total,
         failed: snapshot.failed,
@@ -492,7 +458,7 @@ pub fn stop_stream_backfill() {
 pub fn get_stream_backfill_progress() -> StreamBackfillProgress {
     let snapshot = crate::net::stream_backfill::stream_backfill_progress();
     StreamBackfillProgress {
-        phase: snapshot.phase.to_string(),
+        phase: snapshot.phase,
         completed: snapshot.completed,
         total: snapshot.total,
         stored: snapshot.stored,
@@ -504,13 +470,43 @@ pub fn get_stream_backfill_progress() -> StreamBackfillProgress {
     }
 }
 
+/// Where the stream backfill is, live or settled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum FfiStreamBackfillPhase {
+    Idle,
+    Fetching,
+    Complete,
+    Partial,
+    Stopped,
+    Failed,
+    AwaitingConsent,
+    Deferred,
+    Waiting,
+}
+
+impl FfiStreamBackfillPhase {
+    /// The phase as one word, for the log and the announcement.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Fetching => "fetching",
+            Self::Complete => "complete",
+            Self::Partial => "partial",
+            Self::Stopped => "stopped",
+            Self::Failed => "failed",
+            Self::AwaitingConsent => "awaiting_consent",
+            Self::Deferred => "deferred",
+            Self::Waiting => "waiting",
+        }
+    }
+}
+
 /// What a poller sees while the stream backfill runs and after it settles.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct StreamBackfillProgress {
-    /// One of idle, fetching, complete, partial, stopped, failed,
-    /// awaiting_consent, deferred, waiting.
-    pub phase: String,
+    pub phase: FfiStreamBackfillPhase,
     /// Activities this pass has finished with, however they ended.
     pub completed: u32,
     /// Activities the pass started with.
@@ -543,14 +539,43 @@ pub fn is_cutover_held() -> bool {
     crate::persistence::cutover::cutover_held()
 }
 
+/// Where a detector cutover is, live or settled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum FfiCutoverPhase {
+    Idle,
+    Draining,
+    Archiving,
+    Detecting,
+    Diffing,
+    Complete,
+    Failed,
+    /// Failed once the new catalogue had landed.
+    FailedAfterApply,
+}
+
+impl FfiCutoverPhase {
+    /// The phase as one word, for the log and the announcement.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Draining => "draining",
+            Self::Archiving => "archiving",
+            Self::Detecting => "detecting",
+            Self::Diffing => "diffing",
+            Self::Complete => "complete",
+            Self::Failed => "failed",
+            Self::FailedAfterApply => "failed_after_apply",
+        }
+    }
+}
+
 /// How far a detector cutover has got. The phase is the whole story: a cut has
 /// no unit of work to count, unlike the elevation queue.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct CutoverProgress {
-    /// idle, draining, archiving, detecting, diffing, complete, failed, or
-    /// failed_after_apply once the new catalogue had landed.
-    pub phase: String,
+    pub phase: FfiCutoverPhase,
     /// Whether a run holds the slot right now.
     pub running: bool,
     /// The running cutover's id, for `cancel_run`.
@@ -580,10 +605,10 @@ pub struct CutoverProgress {
 pub struct FfiRoutesStatusData {
     /// The running detection, or `None` when no run holds the slot.
     pub detection: Option<crate::FfiDetectionProgress>,
-    /// How the last finished detect ended: idle, complete or error. Read
+    /// How the last finished detect ended: `Idle`, `Complete` or `Error`. Read
     /// beside the progress rather than through `poll`, which takes the run's
     /// completion out from under the follower waiting on it.
-    pub detection_outcome: String,
+    pub detection_outcome: crate::FfiDetectionStatus,
     pub stream: StreamBackfillProgress,
     /// Activities with no stored series, on the same terms as the elevation
     /// count: withheld while a pass runs, null when it cannot be answered.
@@ -659,7 +684,7 @@ pub fn get_routes_status_data() -> FfiRoutesStatusData {
 /// which is what TypeScript polls.
 pub fn get_cutover_progress() -> CutoverProgress {
     CutoverProgress {
-        phase: crate::persistence::cutover::cutover_phase().to_string(),
+        phase: crate::persistence::cutover::cutover_phase(),
         running: crate::persistence::cutover::cutover_running(),
         run: crate::persistence::cutover::cutover_run().map(|run| run as f64),
     }

@@ -10,7 +10,9 @@ import * as path from 'path';
 const root = path.resolve(__dirname, '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
 
-const worker = read('oauth-proxy/src/worker.ts');
+const worker = ['devices', 'oauth', 'http', 'webhook']
+  .map((name) => read(`oauth-proxy/src/${name}.ts`))
+  .join('\n');
 const declarations = JSON.parse(read('config/fastlane/metadata/store-privacy-declarations.json'));
 
 const pagePath = 'docs/delete-data/index.html';

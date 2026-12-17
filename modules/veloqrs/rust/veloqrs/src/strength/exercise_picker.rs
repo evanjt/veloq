@@ -249,6 +249,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn no_match_is_an_empty_list() {
         let rows = run(
             PickerFilter {

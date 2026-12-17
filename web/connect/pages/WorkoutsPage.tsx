@@ -14,7 +14,7 @@ import { BodyFigure } from '../BodyFigure';
 import { saveBytes } from '../download';
 import { bytesOf } from '../link';
 import { refusalText } from '../notices';
-import { go, replaceRoute, write, type Route } from '../router';
+import { go, parse, replaceRoute, write, type Route } from '../router';
 import type { ReadError } from '../query';
 import { usePageName } from '../shell/pageName';
 import { ReadNotice } from '../shell/StatePanes';
@@ -24,7 +24,8 @@ import { registerShortcuts } from '../shortcuts';
 import { useFilterDraft, useLastAnswered } from '../useFilterDraft';
 import { useBatch } from '../useBatch';
 import { useLeaveGuard } from '../useLeaveGuard';
-import { STRENGTH_METHOD } from '../importFiles';
+import { pickedEntries, STRENGTH_METHOD, WORKOUT_ACCEPT } from '../importFiles';
+import { queueWorkoutFiles } from '../importQueue';
 import { IMPORT_EXPORT_HREF } from '../library';
 import { useQueries, useRead, useWrite } from '../useRead';
 import type { Methods } from '../schema';
@@ -41,6 +42,7 @@ import {
   DataTable,
   EmptyState,
   ErrorState,
+  FilePicker,
   LinkButton,
   Menu,
   PageHeader,
@@ -450,14 +452,16 @@ function WorkoutsList({ route }: { route: Route }) {
         primary={
           <>
             {queries.lists(STRENGTH_METHOD) ? (
-              <LinkButton
+              <FilePicker
                 id="workouts-import"
-                variant="secondary"
+                label={t('connectPage.workouts.import')}
+                accept={WORKOUT_ACCEPT}
                 size="sm"
-                href={IMPORT_EXPORT_HREF}
-              >
-                {t('connectPage.workouts.import')}
-              </LinkButton>
+                onPick={(file) => {
+                  queueWorkoutFiles(pickedEntries([file]));
+                  go(parse(IMPORT_EXPORT_HREF));
+                }}
+              />
             ) : null}
             <LinkButton id="workouts-new" variant="primary" size="sm" href={write(NEW_ROUTE)}>
               {t('connectPage.workouts.blank')}

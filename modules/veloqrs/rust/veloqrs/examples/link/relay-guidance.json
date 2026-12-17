@@ -1,0 +1,10 @@
+{
+  "note": "What `veloq relay` and the phone's relay setting quote from each other, written once. The command asserts its guidance against this file and the app its en-GB strings.",
+  "command": "veloq relay",
+  "labels": {
+    "remoteLink.title": "Linked devices",
+    "remoteLink.advancedTitle": "Advanced",
+    "remoteLink.relayLabel": "Relay address",
+    "remoteLink.endpointsSave": "Save addresses"
+  }
+}

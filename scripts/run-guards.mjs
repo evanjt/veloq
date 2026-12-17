@@ -850,7 +850,7 @@ const GUARDS = [
     kind: 'correctness',
     cmd: node('lint-source-rules.mjs'),
     catches:
-      'a source rule broken, each failing rule printed under its own name with what it catches: translations joined or counted by hand, a wait drawn without motion or a second spinner, a hand-rolled header, a text colour that dims or drops its dark counterpart, a screen with two owners of one fact, a shared import cycle, a missing accessibility role, a geocoder, or a locale key nobody reads, a connect page new tab, icon-only button, role="alert", duplicate screen title or retired term, a filter chip drawn from the kit button, a Maestro flow bare openLink, a persistence write opening its own transaction, a suite with its own contrastRatio, a pixel length in the connect root scale, a handset script spelling the application id, or a non-screen module under src/app. Reads the union of their paths once and parses each file once',
+      'a source rule broken, each failing rule printed under its own name with what it catches: translations joined or counted by hand, a wait drawn without motion or a second spinner, a hand-rolled header, a text colour that dims or drops its dark counterpart, a screen with two owners of one fact, a shared import cycle, a missing accessibility role, a geocoder, or a locale key nobody reads, a connect page new tab, icon-only button, role="alert", duplicate screen title or retired term, a filter chip drawn from the kit button, a Maestro flow bare openLink, a persistence write opening its own transaction, a suite with its own contrastRatio, a pixel length in the connect root scale, a handset script spelling the application id, a non-screen module under src/app, or a map sheet card row that pushes a detail screen. Reads the union of their paths once and parses each file once',
   },
   {
     name: 'lint:prose',
@@ -971,11 +971,18 @@ const GUARDS = [
       'a generated engine export renamed on its way out of the veloqrs barrel, so one export has two names and every stub mirrors one',
   },
   {
+    name: 'check:guard-wiring',
+    kind: 'style',
+    cmd: node('check-guard-wiring.mjs'),
+    catches:
+      'a lint or check script that no guard, hook, workflow or npm script runs, so the rule it states is never enforced',
+  },
+  {
     name: 'lint:retired-names',
     kind: 'style',
     cmd: node('lint-retired-names.mjs'),
     catches:
-      'the removed activity retention path coming back by name, in the store, the engine or the stream window comment',
+      'the removed activity retention path or the per-area engine export ceiling, which would refuse a new feature, coming back by name',
   },
   {
     name: 'lint:verdict-palette',
@@ -1017,13 +1024,6 @@ const GUARDS = [
     cmd: node('lint-navigation-haptics.mjs'),
     catches:
       'a haptic fired again by the navigation helpers, which every press that only opens a screen or goes back reaches',
-  },
-  {
-    name: 'lint:sheet-card-navigation',
-    kind: 'correctness',
-    cmd: node('lint-sheet-card-navigation.mjs'),
-    catches:
-      'a row in a map sheet card that pushes a detail screen, opening a second screen with its own sheet stacked over the first',
   },
   {
     name: 'lint:navigation-casts',
@@ -1084,11 +1084,11 @@ const GUARDS = [
       'a new index read that can be undefined, in a directory whose count under noUncheckedIndexedAccess only falls, and reads the whole tree',
   },
   {
-    name: 'lint:rust-file-size',
+    name: 'lint:file-size',
     kind: 'style',
-    cmd: node('lint-rust-file-size.mjs'),
+    cmd: node('lint-file-size.mjs'),
     catches:
-      'a Rust engine file growing past 1,500 production lines, or a file already over it growing further, so removal, linking and transactions pile into one unreadable file',
+      'a Rust engine file growing past 1,500 production lines, or a file already over it growing further, so removal, linking and transactions pile into one unreadable file, or a route file under src/app growing screen logic of its own, where it cannot be tested without the router',
   },
   {
     name: 'lint:connect-bare-controls',

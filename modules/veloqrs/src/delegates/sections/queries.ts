@@ -13,7 +13,6 @@ import type {
   FfiNamedCorridor,
   FfiSectionDetailData,
   FfiSectionPerformanceData,
-  FfiSectionPerformanceResult,
   FfiWorkoutSection,
   SectionSummary,
   FfiSectionChartData,
@@ -21,12 +20,6 @@ import type {
 import { FfiPerformanceSubject } from '../../generated/veloqrs';
 import type { DelegateHost } from '../host';
 import { present } from '../optional';
-
-const EMPTY_SECTION_PERFORMANCE_RESULT: FfiSectionPerformanceResult = {
-  records: [],
-  bestForwardIsPr: false,
-  bestReverseIsPr: false,
-};
 
 /**
  * Total section count without deserializing section blobs. Cheap alternative
@@ -81,19 +74,6 @@ export function getSectionById(host: DelegateHost, sectionId: string): FfiSectio
   if (!host.ready) return null;
   validateId(sectionId, 'section ID');
   return host.timed('getSectionById', () => host.engine.sections().getById(sectionId)) ?? null;
-}
-
-export function getSectionPerformances(
-  host: DelegateHost,
-  sectionId: string,
-  sportType?: string
-): FfiSectionPerformanceResult {
-  if (!host.ready) {
-    return EMPTY_SECTION_PERFORMANCE_RESULT;
-  }
-  return host.timed('getSectionPerformances', () =>
-    host.engine.sections().getPerformances(sectionId, sportType)
-  );
 }
 
 export type { FfiWorkoutSection } from '../../generated/veloqrs';

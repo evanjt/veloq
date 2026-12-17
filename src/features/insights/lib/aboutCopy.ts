@@ -114,7 +114,7 @@ export interface ScoredRides {
 }
 
 /** Whose eFTP and critical speed the library holds. */
-export interface FigureOrigins {
+interface FigureOrigins {
   intervals: boolean;
   veloq: boolean;
 }

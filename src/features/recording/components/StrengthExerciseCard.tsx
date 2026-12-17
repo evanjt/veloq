@@ -196,7 +196,7 @@ export function StrengthExerciseCard({
             {caption}
           </Txt>
         </View>
-        <View style={styles.actions}>
+        <Stack row style={styles.actions}>
           <Button
             testID={`${id}-add-set`}
             size="sm"
@@ -223,7 +223,7 @@ export function StrengthExerciseCard({
               <Icon name="dots-vertical" size={iconSize.md} color={palette.textSecondary} />
             </IconButton>
           </MenuPopup>
-        </View>
+        </Stack>
       </Stack>
 
       {exercise.sets.length === 0 ? (
@@ -273,6 +273,6 @@ const styles = StyleSheet.create({
   name: { ...typography.bodyCompactBold },
   section: { gap: spacing.xs },
   header: { alignItems: 'center', minHeight: layout.minTapTarget },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: COMPACT_ICON_BUTTON_GAP },
+  actions: { gap: COMPACT_ICON_BUTTON_GAP },
   groupHeader: { minHeight: GROUP_HEADER_HEIGHT, justifyContent: 'center' },
 });

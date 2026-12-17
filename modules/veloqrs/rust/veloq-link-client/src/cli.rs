@@ -1,4 +1,4 @@
-//! What both terminal tools share: where the pairing is kept, the clock, and
+//! What a terminal client shares: where the pairing is kept, the clock, and
 //! opening a connection, pairing first when this computer has not yet.
 
 use std::net::SocketAddr;
@@ -170,6 +170,7 @@ pub fn open() -> Result<(Connection, Hello), String> {
             let show = |text: &str| {
                 eprintln!("Scan this in Veloq, Linked devices, within two minutes:\n");
                 eprintln!("{}", crate::qr::render(text).unwrap_or_else(|e| e));
+                eprintln!("{text}"); // what the code carries
             };
             let (saved, connection, hello) =
                 pair(&mut relay, &settings, clock().0, show).map_err(shown)?;

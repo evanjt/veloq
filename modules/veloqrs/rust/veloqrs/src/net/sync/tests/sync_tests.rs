@@ -2054,14 +2054,15 @@ fn a_no_store_sync_resumes_durable_detection_debt() {
         "the sync did not store an activity"
     );
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    while crate::objects::detection::DetectionManager::new().last_outcome() != "complete"
+    while crate::objects::detection::DetectionManager::new().last_outcome()
+        != crate::FfiDetectionStatus::Complete
         && std::time::Instant::now() < deadline
     {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert_eq!(
         crate::objects::detection::DetectionManager::new().last_outcome(),
-        "complete",
+        crate::FfiDetectionStatus::Complete,
         "the Rust sync end must ask for owed detection without new stores"
     );
     crate::test_globals::drain_detection();

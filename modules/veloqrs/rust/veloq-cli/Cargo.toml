@@ -5,7 +5,7 @@ edition.workspace = true
 authors = ["Evan Thomas <evan@evanjt.com>"]
 license.workspace = true
 publish = false
-description = "The veloq command: pair a computer with the phone, find phones, import ride files with a local scan, export the library, call any method and run a relay"
+description = "The veloq command: pair a computer with the phone, find phones, import ride files with a local scan, export the library, call any method, serve it to an agent, watch the library in the terminal and run a relay"
 
 [[bin]]
 name = "veloq"
@@ -16,13 +16,19 @@ veloq-link = { path = "../veloq-link", features = ["client", "relay", "discover"
 veloq-import = { path = "../veloq-import" }
 # The pairing flow, the kept pairing, the relay client and the terminal QR the
 # example tools already own, so the command repeats none of them.
-veloq-link-example = { path = "../veloq-link-client", features = ["relay", "discover"] }
+veloq-link-client = { path = "../veloq-link-client", features = ["relay", "discover"] }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 clap = { version = "4.6", features = ["derive", "env"] }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 zip = { workspace = true }
 notify = "8"
+# The terminal dashboard: widgets, the terminal backend and a backend tests draw to.
+ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache"] }
+base64 = { workspace = true }
+# The dashboard's copy: each answer sealed on disk under a fresh nonce.
+aes-gcm = { workspace = true }
+getrandom = { workspace = true }
 
 [features]
 default = []

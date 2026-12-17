@@ -21,13 +21,13 @@ use veloq_import::scan::{pack, scan};
 use veloq_link::client::{Asks, Connection, Error, Hello, offered_addresses};
 use veloq_link::driver::{Away, Driver, Options, Progress};
 use veloq_link::endpoints::Endpoints;
-use veloq_link::request::{MIN_PROTOCOL_VERSION, PROTOCOL_VERSION};
+use veloq_link::request::{Farewell, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION};
 use veloq_link::stun::Stun;
-use veloq_link_example::flow::{
+use veloq_link_client::flow::{
     Reconnect, Settings, browse, pair_asking, pair_by_code, reconnect_kept,
 };
-use veloq_link_example::saved::Saved;
-use veloq_link_example::ws::WsRelay;
+use veloq_link_client::saved::Saved;
+use veloq_link_client::ws::WsRelay;
 
 create_exception!(
     _native,
@@ -123,6 +123,14 @@ struct Opened {
     hello: Hello,
     /// The asks on the open connection, and those waiting for a place on it.
     asks: Asks<Waiting>,
+    /// The athlete ended the connection on the phone, so this link dials no
+    /// more; the caller connects again with a new one.
+    ended: bool,
+}
+
+/// Whether the phone said the athlete ended the connection.
+fn disconnected<T>(answer: &Result<T, Error>) -> bool {
+    matches!(answer, Err(Error::Lost(Some(Farewell::Disconnected))))
 }
 
 /// What the athlete or the environment chose for how to reach the phone.
@@ -172,15 +180,15 @@ fn settings(reach: &Reach, kept: &[SocketAddr]) -> Result<Settings, String> {
         version: env!("CARGO_PKG_VERSION").into(),
         phone_address: reach.address,
         direct_only: reach.direct_only,
-        direct_wait: veloq_link_example::flow::DIRECT_WAIT,
-        discover_wait: veloq_link_example::flow::DISCOVER_WAIT,
+        direct_wait: veloq_link_client::flow::DIRECT_WAIT,
+        discover_wait: veloq_link_client::flow::DISCOVER_WAIT,
         endpoints,
     })
 }
 
 /// An open link to a paired phone, which reconnects by itself when the phone
 /// comes back after leaving the front.
-#[pyclass(module = "veloq_link._native")]
+#[pyclass(module = "veloq._native")]
 struct Link {
     inner: Arc<Mutex<Option<Opened>>>,
     /// Calls queued here, not on `inner`, so that a new ask is never held
@@ -235,6 +243,7 @@ fn drive(opened: &mut Opened) {
                 _ => Ok(()),
             }
         });
+    opened.ended |= disconnected(&outcome);
     if keeps(&outcome) {
         opened.link.open = Some(open);
     }
@@ -266,7 +275,9 @@ fn serve(inner: &std::sync::Weak<Mutex<Option<Opened>>>, calls: &Mutex<Vec<Call>
                     } else {
                         match opened.link.open.as_mut() {
                             Some(open) => {
-                                if open.serve(SERVE_SLICE).is_err() {
+                                let served = open.serve(SERVE_SLICE);
+                                if served.is_err() {
+                                    opened.ended |= disconnected(&served);
                                     opened.link.open = None;
                                 }
                                 true
@@ -308,9 +319,19 @@ fn settle(opened: &mut Opened) {
     }
 }
 
-/// The open connection, opening one when the last was lost.
+/// The refusal of a link whose connection the phone ended.
+fn still_up(opened: &Opened) -> Result<(), Error> {
+    if opened.ended {
+        return Err(Error::Lost(Some(Farewell::Disconnected)));
+    }
+    Ok(())
+}
+
+/// The open connection, opening one when the last was lost, unless the phone
+/// ended it.
 fn connection(opened: &mut Opened) -> Result<Connection, Error> {
     use veloq_link::driver::Connector;
+    still_up(opened)?;
     opened.link.connect()
 }
 
@@ -380,7 +401,10 @@ impl Link {
         let outcome = py.detach(|| {
             self.with(|opened| {
                 settle(opened);
-                import_paths(opened, &paths, &confirm, &mut callbacks, options)
+                still_up(opened)?;
+                let outcome = import_paths(opened, &paths, &confirm, &mut callbacks, options);
+                opened.ended |= disconnected(&outcome);
+                outcome
             })
         })?;
         callbacks.finish(outcome).map(|summary| summary.to_string())
@@ -407,12 +431,14 @@ impl Link {
         let outcome = py.detach(|| {
             self.with(|opened| {
                 settle(opened);
+                still_up(opened)?;
                 let mut out = std::fs::File::create(&path)
                     .map(std::io::BufWriter::new)
                     .map_err(|e| Error::File(e.to_string()))?;
                 let mut driver = Driver::new(&mut opened.link, driver_options);
                 let exported = driver.export(&asked, &mut out, |p| callbacks.report(&p));
                 opened.link.open = driver.into_connection();
+                opened.ended |= disconnected(&exported);
                 let exported = exported?;
                 std::io::Write::flush(&mut out).map_err(|e| Error::File(e.to_string()))?;
                 Ok(json!({
@@ -589,6 +615,7 @@ fn open(
                     },
                     hello,
                     asks: Asks::default(),
+                    ended: false,
                 })
             }
             None => {
@@ -618,6 +645,7 @@ fn open(
                     },
                     hello,
                     asks: Asks::default(),
+                    ended: false,
                 })
             }
         }
@@ -671,7 +699,7 @@ fn protocol_range() -> (u32, u32) {
 /// `text` as a QR code drawn in block characters for a terminal.
 #[pyfunction]
 fn render_qr(text: &str) -> PyResult<String> {
-    veloq_link_example::qr::render(text).map_err(failed)
+    veloq_link_client::qr::render(text).map_err(failed)
 }
 
 #[pymodule]

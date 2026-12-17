@@ -52,16 +52,17 @@ function engineWith(overrides: Record<string, unknown> = {}) {
       return () => delete listeners[event];
     }),
     pollSectionDetection: jest.fn(() => 'idle'),
-    pollSectionDetectionRun: jest.fn((_runId: string) => '1:idle'),
+    pollSectionDetectionRun: jest.fn((_run: number) => ({ run: 1, status: 'idle' })),
     getSectionDetectionProgress: jest.fn(() => null),
     getSectionCount: jest.fn(() => 7),
     startSectionDetection: jest.fn(() => FfiStartOutcome.Started),
     forceRedetectSections: jest.fn(() => FfiStartOutcome.Started),
     ...overrides,
   };
-  engine.pollSectionDetectionRun = jest.fn(
-    (runId: string) => `${runId || '1'}:${engine.pollSectionDetection()}`
-  );
+  engine.pollSectionDetectionRun = jest.fn((run: number) => ({
+    run: run || 1,
+    status: engine.pollSectionDetection(),
+  }));
   return engine;
 }
 

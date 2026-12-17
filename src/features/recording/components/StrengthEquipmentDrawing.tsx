@@ -67,11 +67,11 @@ function Print({ x, y, ink, value }: { x: number; y: number; ink: string; value:
     <SvgText
       x={x}
       // The baseline that leaves the figure centred on `y`.
-      y={y + typography.micro.fontSize / 3}
+      y={y + typography.caption.fontSize / 3}
       fill={ink}
-      fontFamily={typography.micro.fontFamily}
-      fontSize={typography.micro.fontSize}
-      fontWeight={typography.micro.fontWeight}
+      fontFamily={typography.caption.fontFamily}
+      fontSize={typography.caption.fontSize}
+      fontWeight={typography.caption.fontWeight}
       textAnchor="middle"
     >
       {figure(value)}

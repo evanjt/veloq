@@ -3388,7 +3388,8 @@
       "noneTickedTitle": "完了したセットがありません",
       "noneTickedMessage": "手動で記録するか、ワークアウトを破棄してください。",
       "logManually": "手動で記録",
-      "forgottenTitle": "{{time}}の時点でワークアウトを終了しますか？"
+      "forgottenTitle": "{{time}}の時点でワークアウトを終了しますか？",
+      "import": "読み込む"
     },
     "nowBar": {
       "setOf": "{{exercise}} · {{total}}セット中{{n}}セット目",
@@ -3935,7 +3936,10 @@
     "directAddressHint": "デバイスのリンク設定に一度だけ入力してください。",
     "directAddressCopy": "アドレスをコピー",
     "relayLabel": "リレーのアドレス",
-    "relayHint": "/ で終わる WebSocket アドレス。空欄のままにすると Veloq のものを使います。",
+    "relayHint": "リレーは 2 台のデバイスを引き合わせるもので、ライブラリのデータは通りません。ほとんどの場合は空欄のままで使います。自分で動かすには、コマンド veloq relay を実行し、表示されるアドレス（末尾は /）を入力します。空欄にすると Veloq のリレーに戻ります。",
+    "relayChecking": "中継を確認しています…",
+    "relayAnswered": "中継が応答しました。",
+    "relayNoAnswer": "中継が応答しませんでした。",
     "stunLabel": "STUN サーバー",
     "stunHint": "ホスト:ポートの形式。空欄のままにすると Veloq のものを使います。",
     "endpointsSave": "アドレスを保存",
@@ -3977,6 +3981,8 @@
     "headerWaiting": "リンク済みのデバイスの接続を待っています",
     "headerUnreachable": "リンク済みのデバイスに接続できません",
     "disconnectAll": "すべて切断",
+    "upFor": "接続時間 {{duration}}",
+    "disconnectDevice": "{{name}}の接続をすべて切断",
     "sheetTitle": "リンク済みデバイス",
     "noChanges": "まだ変更はありません",
     "wrote": "{{browser}}: {{summary}}",
@@ -4116,16 +4122,10 @@
       "skipToContent": "コンテンツへスキップ"
     },
     "connector": {
-      "button": "Python",
+      "button": "スクリプト",
       "title": "スクリプトからスマートフォンのデータを読み取る",
       "tabs": "スクリプトの設定方法",
       "intro": "スクリプトがスマートフォンに許可を求めます。ここにキーは保存されません。",
-      "script": "スクリプト",
-      "scriptNote": "veloq.py という名前で保存し、uv で実行してください。必要なものは uv がインストールします。",
-      "notebook": "Notebook",
-      "notebookNote": "必要なパッケージを準備した状態で Jupyter を開きます。",
-      "pip": "pip",
-      "pipNote": "普段お使いの Python にパッケージをインストールします。",
       "copy": "コピー",
       "guide": "はじめに"
     },
@@ -4160,7 +4160,7 @@
       "body": "スマートフォンでVeloqを開き、ロックを解除したままにしてください。このページは同じWi-Fiでも、ほとんどの他のネットワークでも、自動的に接続します。",
       "long": "まだ待っています。Veloqはバックグラウンドではなく、スマートフォンで開いている必要があります。",
       "background": "Veloqがスマートフォンでバックグラウンドに移りました。開くと、このページは続きから接続します。",
-      "disconnected": "スマートフォンで切断されました。Veloqを開いて、もう一度接続してください。",
+      "disconnected": "スマートフォンで切断されました。接続するには「再試行」を選んでください。",
       "switchedOff": "スマートフォンでリンク済みデバイスがオフになっています。設定のリンク済みデバイスでオンにしてください。",
       "unreachable": "ここからスマートフォンに接続できませんでした。両方を同じWi-Fiに接続してください。",
       "directOnly": "電話がそのアドレスで応答しませんでした。Veloq が開いていて直接接続がオンになっていること、アドレスが電話に表示されているものと同じであること、このコンピューターが同じネットワークにあることを確認してください。"
@@ -5636,7 +5636,10 @@
         "noSets": "ファイルにセットがありません。",
         "unmatched": "「{{name}}」に一致する種目がありません。スマートフォンで読み込んで種目を選んでください。",
         "multiWeek": "複数週のプログラムは1つのワークアウトとして読み込めません。",
-        "planNotDone": "プランには実施した内容がないため、実施済みセッションにはできません。"
+        "planSaved": "このファイルはプランのため、保存済みワークアウトになります。",
+        "planNotDone": "プランには実施した内容がないため、実施済みセッションにはできません。",
+        "activityFile": "このファイルはワークアウトではなく記録されたアクティビティです。アクティビティとして読み込んでください。",
+        "unmatchedNames": "一致する種目がありません：{{names}}。このファイルはスマートフォンで取り込んで選んでください。"
       }
     },
     "export": {
@@ -7860,6 +7863,7 @@
     "removeOnlyHere_other": "{{count}} 件のアクティビティは他のソースになく、このスマートフォンに残ります",
     "removeProfile": "削除されるのは、このソースから取り込んだプロフィール情報としきい値だけです",
     "needsAccess": "この端末でのアクセス許可が必要です",
+    "notOnThisPhone": "この端末では読み取れません",
     "allowAccess": "アクセスを許可",
     "healthBackupTitle": "{{name}}のデータをバックアップしますか？",
     "healthBackupMessage": "{{name}}のデータの封印されたコピーは、選択したバックアップ先に送られます。バックアップキーがなければ、そこでは何も読み取れません。",
@@ -7878,5 +7882,49 @@
       "moveDownNamed": "{{name}}を下へ",
       "only": "このコネクターからのみウェルネスを取得"
     }
+  },
+  "strengthImport": {
+    "title": "セッションを読み込む",
+    "confirm": "読み込む",
+    "workout": "保存したワークアウト",
+    "workoutHint": "開始に使うワークアウトです。何もアップロードされません。",
+    "finished": "完了したセッション",
+    "finishedHint": "すでに行ったトレーニングです。",
+    "planSaved": "これはプランのため、保存したワークアウトに追加されます。",
+    "willUpload": "このセッションは intervals.icu にアップロードされます。",
+    "willKeep": "このセッションはこのデバイスに保存されます。",
+    "startDate": "開始日（YYYY-MM-DD）",
+    "startTime": "開始時刻（HH:MM）",
+    "length": "時間（分）",
+    "starts": "開始：{{date}}",
+    "workoutSaved": "ワークアウトを保存しました。",
+    "alreadyHeld": "このセッションはすでにライブラリにあります。",
+    "openActivity": "アクティビティを開く",
+    "failed": "ファイルを読み込めませんでした。",
+    "refused": {
+      "unreadable": "このファイルは読み取れません。",
+      "unknownFormat": "Veloq が読み取れる筋力トレーニングのファイルではありません。",
+      "newerVersion": "このファイルは新しいバージョンの Veloq で作成されています。",
+      "missingColumn": "列 {{column}} がありません。",
+      "missingColumnRow": "{{row}} 行目：列 {{column}} がありません。",
+      "outOfRange": "{{column}} の値が範囲外です。",
+      "outOfRangeRow": "{{row}} 行目：{{column}} の値が範囲外です。",
+      "unknownExercise": "{{row}} 行目：この種目はカタログにありません。",
+      "noSets": "ファイルにメインセットがありません。",
+      "unmatchedExercise": "「{{name}}」に一致する種目がありません。",
+      "multiWeekProgram": "複数週のプログラムは読み込めません。",
+      "planNotDone": "これは予定のワークアウトのため、ワークアウトとしてのみ保存できます。",
+      "activityFile": "これはワークアウトではなく記録されたアクティビティです。「アクティビティファイルを読み込む」で追加してください。",
+      "badRepeat": "{{row}} 行目：繰り返しステップが前のステップに戻っていません。",
+      "tooManySteps": "繰り返しが {{limit}} ステップを超えています。",
+      "notStrength": "筋力トレーニングのワークアウトではありません。",
+      "missingLength": "ファイルに時間がありません。下に入力してください。",
+      "missingStart": "セッションの開始日時を入力してください。",
+      "futureStart": "開始日時が未来です。"
+    },
+    "chooseExercises": "ファイル内のVeloqにない名前ごとに、種目を選んでください。",
+    "otherExercise": "ほかの種目",
+    "leftOut_one": "{{count}}セットに、Veloqが保存しない情報がありました。",
+    "leftOut_other": "{{count}}セットに、Veloqが保存しない情報がありました。"
   }
 }

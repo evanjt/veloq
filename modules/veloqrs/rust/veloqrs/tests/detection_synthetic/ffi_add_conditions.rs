@@ -45,7 +45,7 @@ fn a_batch_added_through_the_ffi_conditions_itself() {
     assert!(ids.len() > 1);
 
     ActivityManager::new()
-        .add(ids, coords, offsets, sports)
+        .add(ids, coords, offsets, sports, vec![])
         .unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(120);
@@ -98,7 +98,7 @@ fn a_batch_added_through_the_ffi_leaves_no_regroup_owed() {
     }
 
     ActivityManager::new()
-        .add(ids, coords, offsets, sports)
+        .add(ids, coords, offsets, sports, vec![])
         .unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(120);
@@ -185,6 +185,7 @@ fn a_ride_added_while_detection_is_held_still_gets_its_sections() {
             coords,
             vec![0],
             vec![ride.sport_type.clone()],
+            vec![],
         )
         .unwrap();
 

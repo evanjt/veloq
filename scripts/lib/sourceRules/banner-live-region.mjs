@@ -14,9 +14,9 @@ export default {
     const statusOwner = 'src/shared/ui/StatusLine.tsx';
     const inlineOwner = 'src/shared/ui/InlineNotice.tsx';
     const statusFiles = [
-      'src/app/login.tsx',
+      'src/features/auth/screens/LoginScreen.tsx',
       'src/app/detection-settings.tsx',
-      'src/app/recording/review.tsx',
+      'src/features/recording/screens/ReviewScreen.tsx',
       'src/features/auth/components/SessionExpiredNotice.tsx',
       'src/features/settings/components/backup/BackupSummary.tsx',
       'src/features/settings/components/backup/BackupExport.tsx',

@@ -17,6 +17,25 @@ pub struct FfiSectionExtensionTrack {
     pub section_end_idx: u32,
 }
 
+/// Where a detection run stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiDetectionStatus {
+    Idle,
+    Running,
+    Complete,
+    Error,
+}
+
+/// A followed detection run and where it stands.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiFollowedRun {
+    /// The run followed, to hand back on the next poll. 0 when none is bound.
+    pub run: f64,
+    pub status: FfiDetectionStatus,
+}
+
 /// Section detection progress info.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -338,7 +357,7 @@ impl From<FfiActivityMetrics> for crate::ActivityMetrics {
         Self {
             activity_id: m.activity_id,
             name: m.name,
-            date: m.date as i64,
+            date: crate::ffi_types::int_from_wire(m.date),
             distance: m.distance,
             moving_time: m.moving_time,
             elapsed_time: m.elapsed_time,

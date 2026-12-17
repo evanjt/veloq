@@ -29,10 +29,19 @@ const RETIRED = [
     files: /\.rs$/,
     why: 'the engine half of activity retention, with no export and no caller',
   },
+  ...['--check-areas', 'lint-ratchet-growth', 'ffi-area-ceilings'].map((name) => ({
+    name,
+    where: ['scripts', 'package.json'],
+    files: /\.(mjs|js|ts|sh|json)$/,
+    why: 'the per-area ceiling on engine exports, which refused a new feature',
+  })),
 ];
 
+// The list above names each one.
+const OWN = 'scripts/lint-retired-names.mjs';
+
 function skipped(file) {
-  return /(^|\/)(__tests__|__mocks__|generated|target|node_modules)\//.test(file);
+  return file === OWN || /(^|\/)(__tests__|__mocks__|generated|target|node_modules)\//.test(file);
 }
 
 const pathspec = [...new Set(RETIRED.flatMap((r) => r.where))];

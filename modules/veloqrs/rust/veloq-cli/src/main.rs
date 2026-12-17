@@ -2,14 +2,17 @@
 
 use std::io::{BufRead, IsTerminal, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
 use clap::Parser;
 use serde_json::{Value, json};
+use veloq_cli::agent::Agent;
 use veloq_cli::args::{Cli, Command, Global, RELAY_LISTEN, RelayCli, moment};
 use veloq_cli::commands::{self, Answer, ExportAsk};
+use veloq_cli::copy::{self, HeldCopy};
 use veloq_cli::link::{self, Link};
 use veloq_cli::methods;
 use veloq_cli::report::Printer;
@@ -18,9 +21,12 @@ use veloq_cli::watch::{self, Linked, Watch, notifier};
 use veloq_link::discovery::{browse, fingerprint_tag};
 use veloq_link::driver::{Driver, Options};
 use veloq_link::relay::{Notice, Observer};
-use veloq_link_example::cli::clock;
-use veloq_link_example::saved::Saved;
-use veloq_link_example::ws::WsRelay;
+use veloq_link_client::cli::clock;
+use veloq_link_client::saved::Saved;
+use veloq_link_client::ws::WsRelay;
+
+/// The method that ends this computer's own link.
+const UNLINK: &str = "link.unlink";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
@@ -54,22 +60,29 @@ fn printer(global: &Global) -> Printer<std::io::Stdout, std::io::Stderr> {
     Printer::new(std::io::stdout(), std::io::stderr(), global.json)
 }
 
-/// The driver over the kept pairing, waiting at most `--wait-limit`.
-fn driver(global: &Global, limit: Option<Duration>) -> Result<Driver<Link<WsRelay>>, String> {
-    let path = global.state.clone().unwrap_or_else(link::state_path);
+/// The file the pairing is kept in.
+fn state(global: &Global) -> PathBuf {
+    global.state.clone().unwrap_or_else(link::state_path)
+}
+
+/// The link over the kept pairing.
+fn kept(global: &Global) -> Result<Link<WsRelay>, String> {
+    let path = state(global);
     let saved = link::load(&path)?;
     let (settings, endpoints) = global.reach().settings()?;
     let relay = WsRelay {
         base: endpoints.relay_base().into(),
     };
+    Ok(Link::new(relay, settings, saved, Some(path)))
+}
+
+/// The driver over the kept pairing, waiting at most `--wait-limit`.
+fn driver(global: &Global, limit: Option<Duration>) -> Result<Driver<Link<WsRelay>>, String> {
     let options = Options {
         limit: global.wait_limit.map(Duration::from_secs).or(limit),
         ..Options::default()
     };
-    Ok(Driver::new(
-        Link::new(relay, settings, saved, Some(path)),
-        options,
-    ))
+    Ok(Driver::new(kept(global)?, options))
 }
 
 fn run(cli: Cli) -> Result<ExitCode, String> {
@@ -139,8 +152,13 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     .write_all(&bytes)
                     .map_err(|e| e.to_string())?,
             }
+            if method == UNLINK {
+                copy::erase(&copy::beside(&state(global)))?;
+            }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Dash { no_mouse, no_copy } => dash(global, !no_mouse, no_copy),
+        Command::Agent => agent(global),
         Command::Methods => {
             list_methods(global.json);
             Ok(ExitCode::SUCCESS)
@@ -235,6 +253,46 @@ fn guidance(bound: SocketAddr, address: Option<&str>) -> String {
     lines.iter().map(|line| format!("{line}\n")).collect()
 }
 
+/// Answer an agent on stdio until it closes the pipe.
+fn agent(global: &Global) -> Result<ExitCode, String> {
+    link::load(&state(global))?;
+    Agent::new(|| kept(global))
+        .serve(std::io::stdin().lock(), std::io::stdout().lock(), || {
+            clock().1
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The dashboard on this terminal, until the athlete quits it.
+fn dash(global: &Global, mouse: bool, no_copy: bool) -> Result<ExitCode, String> {
+    if global.json || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return Err("The dashboard needs a terminal. Scripts read with: veloq get METHOD".into());
+    }
+    let link = kept(global)?;
+    let (utc, wall) = clock();
+    let offset = wall - utc;
+    let path = state(global);
+    let dir = copy::beside(&path);
+    let copy = if no_copy {
+        copy::erase(&dir)?;
+        None
+    } else {
+        Some(HeldCopy::open(dir, &link::load(&path)?.secret, utc)?)
+    };
+    veloq_cli::dash::run(
+        link,
+        copy,
+        move || {
+            let utc = chrono::Utc::now().timestamp();
+            (utc, utc + offset)
+        },
+        mouse,
+    )
+    .map_err(|e| format!("the terminal could not be drawn on: {e}"))?;
+    Ok(ExitCode::SUCCESS)
+}
+
 /// The params a command was given, an empty object when it was given none.
 fn object(params: Option<String>) -> Result<Value, String> {
     match params {
@@ -312,7 +370,7 @@ fn open_browser(address: &str) -> std::io::Result<()> {
 /// otherwise, so the files wait in memory and the folders are still watched.
 fn watching(
     global: &Global,
-    paths: &[std::path::PathBuf],
+    paths: &[PathBuf],
     settle: u64,
     rescan: u64,
 ) -> Result<ExitCode, String> {
@@ -321,7 +379,7 @@ fn watching(
             return Err(format!("{} does not exist.", path.display()));
         }
     }
-    link::load(&global.state.clone().unwrap_or_else(link::state_path))?;
+    link::load(&state(global))?;
     let rescan = Duration::from_secs(rescan.max(1));
     let mut watch = Watch::new(Duration::from_secs(settle), rescan);
     let (_watcher, wake) = notifier(paths);
@@ -340,7 +398,7 @@ fn ask_yes(question: &str) -> bool {
 }
 
 fn pair(global: &Global, scope: &[String]) -> Result<ExitCode, String> {
-    let path = global.state.clone().unwrap_or_else(link::state_path);
+    let path = state(global);
     let (settings, endpoints) = global.reach().settings()?;
     let mut relay = WsRelay {
         base: endpoints.relay_base().into(),
@@ -360,7 +418,7 @@ fn pair(global: &Global, scope: &[String]) -> Result<ExitCode, String> {
         eprintln!("Scan this in Veloq, Linked devices, within two minutes:\n");
         eprintln!(
             "{}",
-            veloq_link_example::qr::render(text).unwrap_or_else(|e| e)
+            veloq_link_client::qr::render(text).unwrap_or_else(|e| e)
         );
     };
     let hello = link::pair(&mut relay, &settings, clock().0, &asked, &path, show)?;
@@ -381,7 +439,7 @@ fn pair(global: &Global, scope: &[String]) -> Result<ExitCode, String> {
 }
 
 fn phones(global: &Global, listen: Duration) -> Result<ExitCode, String> {
-    let path = global.state.clone().unwrap_or_else(link::state_path);
+    let path = state(global);
     let saved = Saved::load(&path)?;
     let found = browse(listen)?;
     let paired_tag = saved.as_ref().map(|saved| fingerprint_tag(&saved.phone));
@@ -465,10 +523,17 @@ mod tests {
     fn the_guidance_names_the_phone_steps_and_the_pair_command() {
         let bound: SocketAddr = "0.0.0.0:8787".parse().unwrap();
         let text = guidance(bound, Some("ws://192.0.2.10:8787/link/"));
+        let shared: Value = serde_json::from_str(include_str!(
+            "../../veloqrs/examples/link/relay-guidance.json"
+        ))
+        .unwrap();
+        for label in shared["labels"].as_object().unwrap().values() {
+            let label = label.as_str().unwrap();
+            assert!(text.contains(label), "missing {label:?} in:\n{text}");
+        }
+        let command = shared["command"].as_str().unwrap();
+        assert!(Cli::try_parse_from(command.split(' ')).is_ok(), "{command}");
         for words in [
-            "Linked devices",
-            "Advanced",
-            "Relay address",
             "veloq pair --relay ws://192.0.2.10:8787/link/",
             "wss://",
             "this network",

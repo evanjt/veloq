@@ -19,8 +19,8 @@ impl Gate for OpenGate {
     fn answer(&self, _presented: &str, _local: &str, _request: &str) -> String {
         String::new()
     }
-    fn connected(&self, _: &str, _: Option<SocketAddr>, _: SocketAddr, _: Route) {}
-    fn disconnected(&self, _fingerprint: &str, _reason: Option<DisconnectReason>) {}
+    fn connected(&self, _: u32, _: &str, _: Option<SocketAddr>, _: SocketAddr, _: Route) {}
+    fn disconnected(&self, _: u32, _fingerprint: &str, _reason: Option<DisconnectReason>) {}
     fn changed(&self) -> Option<u64> {
         None
     }

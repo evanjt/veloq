@@ -16,6 +16,8 @@
  * following nothing.
  */
 
+import type { DetectionStatus, FollowedDetectionRun } from 'veloqrs';
+
 import { createAwakeClock } from '@/shared/app/awakeClock';
 
 /** The channel Rust announces a finished run on. */
@@ -47,7 +49,7 @@ export interface DetectionProgress {
 /** The engine surface a follower needs, so any caller's handle fits. */
 export interface DetectionEngine {
   subscribe(event: string, listener: () => void): () => void;
-  pollSectionDetectionRun(runId: string): string;
+  pollSectionDetectionRun(run: number): FollowedDetectionRun;
   getSectionDetectionProgress(): DetectionProgress | null | undefined;
   /** False when the observer was withheld, so nothing will ever announce. */
   eventsAreLive?(): boolean;
@@ -64,7 +66,7 @@ export function detectionEngineOf(
 ): DetectionEngine {
   const follower: DetectionEngine = {
     subscribe: (event, listener) => engine.subscribe(event, listener),
-    pollSectionDetectionRun: (runId) => detection.pollSectionDetectionRun(runId),
+    pollSectionDetectionRun: (run) => detection.pollSectionDetectionRun(run),
     getSectionDetectionProgress: () => detection.getSectionDetectionProgress(),
   };
   const eventsAreLive = engine.eventsAreLive;
@@ -101,9 +103,8 @@ export interface FollowOptions {
   isActive?: () => boolean;
 }
 
-function terminal(status: string): DetectionOutcome | null {
-  if (status === 'idle' || status === 'complete' || status === 'error') return status;
-  return null;
+function terminal(status: DetectionStatus): DetectionOutcome | null {
+  return status === 'running' ? null : status;
 }
 
 export interface DetectionFollow {
@@ -138,7 +139,7 @@ export function followDetection(
     let unsubscribe: (() => void) | null = null;
     let ticker: ReturnType<typeof setInterval> | null = null;
     let lapsed = false;
-    let runId = '';
+    let run = 0;
 
     const settle = (outcome: DetectionOutcome) => {
       if (settled) return;
@@ -151,15 +152,14 @@ export function followDetection(
     // Read the terminal status once, on the event. A host that cannot answer
     // must not leave the caller following a run that has already ended.
     const readTerminal = () => {
-      let reply = '0:error';
+      let reply: FollowedDetectionRun = { run: 0, status: 'error' };
       try {
-        reply = engine.pollSectionDetectionRun(runId);
+        reply = engine.pollSectionDetectionRun(run);
       } catch {
-        reply = '0:error';
+        reply = { run: 0, status: 'error' };
       }
-      const [id, status] = reply.split(':');
-      if (!runId && /^\d+$/.test(id) && id !== '0') runId = id;
-      const outcome = terminal(status);
+      if (!run) run = reply.run;
+      const outcome = terminal(reply.status);
       if (outcome) settle(outcome);
       return outcome;
     };

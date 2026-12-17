@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { readDropped } from '../importFiles';
-import { queueFiles } from '../importQueue';
+import { queueFiles, queueWorkoutFiles } from '../importQueue';
 import { IMPORT_EXPORT_HREF } from '../library';
 import { go, parse } from '../router';
 
@@ -32,17 +32,28 @@ export function dragCounts(transfer: { items?: ArrayLike<DragItem> } | null | un
   return counts;
 }
 
-/** Queues the files of a drop on the page and opens the import centre on them. */
+/**
+ * Queues the files of a drop on the page and opens the import centre on them. A drop on the
+ * workouts is read as workouts.
+ */
 export async function takePageDrop(
   transfer: Transfer,
-  open: () => void = () => go(parse(IMPORT_EXPORT_HREF))
+  open: () => void = () => go(parse(IMPORT_EXPORT_HREF)),
+  workouts = false
 ): Promise<void> {
   const entries = await readDropped(transfer);
-  queueFiles(entries);
+  (workouts ? queueWorkoutFiles : queueFiles)(entries);
   open();
 }
 
-export function PageDrop({ enabled }: { enabled: boolean }) {
+export function PageDrop({
+  enabled,
+  workouts = false,
+}: {
+  enabled: boolean;
+  /** Whether the page on screen is the workouts, on a phone that imports them. */
+  workouts?: boolean;
+}) {
   const { t } = useTranslation();
   const [over, setOver] = useState(false);
   const [counts, setCounts] = useState({ files: 0, folders: 0 });
@@ -71,7 +82,7 @@ export function PageDrop({ enabled }: { enabled: boolean }) {
         return;
       }
       event.preventDefault();
-      void takePageDrop(event.dataTransfer).catch(() => undefined);
+      void takePageDrop(event.dataTransfer, undefined, workouts).catch(() => undefined);
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragleave', leave);
@@ -84,7 +95,7 @@ export function PageDrop({ enabled }: { enabled: boolean }) {
       window.removeEventListener('drop', drop);
       setOver(false);
     };
-  }, [enabled]);
+  }, [enabled, workouts]);
   return over ? (
     <div id="page-drop" className="page-drop" aria-hidden="true">
       <div className="page-drop-card">

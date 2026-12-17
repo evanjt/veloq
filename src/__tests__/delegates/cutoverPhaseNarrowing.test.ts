@@ -1,6 +1,12 @@
 import { getRoutesStatusData } from '../../../modules/veloqrs/src/delegates/routesStatus';
 import type { DelegateHost } from '../../../modules/veloqrs/src/delegates/host';
 import { routesStatus } from '../__shared__/routesStatusStub';
+import {
+  FfiCutoverPhase,
+  FfiDetectionStatus,
+  FfiElevationBackfillPhase,
+  FfiStreamBackfillPhase,
+} from '../../../modules/veloqrs/src/generated/veloqrs';
 
 jest.mock('../../../modules/veloqrs/src/generated/veloqrs', () => ({
   ...jest.requireActual('../../../modules/veloqrs/src/generated/veloqrs'),
@@ -14,21 +20,34 @@ const host = {
   timed: <T>(_name: string, run: () => T) => run(),
 } as unknown as DelegateHost;
 
+/** The bundle as the engine answers it, every phase and status an enum. */
+function crossed(cutover = FfiCutoverPhase.Idle) {
+  const status = routesStatus({});
+  return {
+    ...status,
+    detectionOutcome: FfiDetectionStatus.Complete,
+    stream: { ...status.stream, phase: FfiStreamBackfillPhase.AwaitingConsent },
+    elevation: { ...status.elevation, phase: FfiElevationBackfillPhase.Waiting },
+    cutover: { phase: cutover, running: false },
+  };
+}
+
 /**
- * Scenario: the engine settles a cutover that failed after its new catalogue
- * landed on a phase of its own, and the routes status read narrows what
- * crosses to the phases it knows, reading anything else as idle.
+ * Scenario: the engine answers its phases and the last detect's outcome as
+ * enums, and the screens name them as words.
  *
- * Expected behaviour: that phase reaches the surfaces as itself. Read as idle,
- * the failure says nothing at all.
+ * Expected behaviour: each reaches the surfaces as itself. A failure after the
+ * cutover's apply read as idle would say nothing at all.
  */
 
-describe('the cutover phase across the bridge', () => {
-  it('keeps a failure after the apply in the routes status', () => {
-    mockStatus.mockReturnValue(
-      routesStatus({ cutover: { phase: 'failed_after_apply', running: false } })
-    );
-    expect(getRoutesStatusData(host)?.cutover.phase).toBe('failed_after_apply');
+describe('the routes status across the bridge', () => {
+  it('names each phase and the last outcome', () => {
+    mockStatus.mockReturnValue(crossed(FfiCutoverPhase.FailedAfterApply));
+    const status = getRoutesStatusData(host);
+    expect(status?.cutover.phase).toBe('failed_after_apply');
+    expect(status?.stream.phase).toBe('awaiting_consent');
+    expect(status?.elevation.phase).toBe('waiting');
+    expect(status?.detectionOutcome).toBe('complete');
   });
 });
 
@@ -42,7 +61,7 @@ vaultDescribe('routesStatusShape', () => {
 
   describe('the routes status bundle', () => {
     it('carries no tile counts', () => {
-      mockStatus.mockReturnValue({ ...routesStatus({}), heatmapTiles: [3, 9] });
+      mockStatus.mockReturnValue({ ...crossed(), heatmapTiles: [3, 9] });
       expect(getRoutesStatusData(host)).not.toHaveProperty('heatmapTiles');
     });
   });

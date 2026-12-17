@@ -22,7 +22,7 @@ const t = (key: string, params?: Record<string, string | number>) => {
 
 /**
  * The balance verdict is the engine's, so a fixture states it rather than
- * re-deriving it here: `objects/strength.rs` owns the arithmetic and its own
+ * re-deriving it here: `strength/aggregate.rs` owns the arithmetic and its own
  * tests cover it.
  */
 function makeSummary(
