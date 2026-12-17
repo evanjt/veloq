@@ -886,7 +886,7 @@ fn track_of(
             let lat = *all_coords.get(j * 2)?;
             let lng = *all_coords.get(j * 2 + 1)?;
             let elevation = elevations.get(j).copied().filter(|e| e.is_finite());
-            crate::net::types::is_storable(lat, lng).then(|| crate::GpsPoint {
+            crate::net::types::is_storable(lat, lng).then_some(crate::GpsPoint {
                 latitude: lat,
                 longitude: lng,
                 elevation,

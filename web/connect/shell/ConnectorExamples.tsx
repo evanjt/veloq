@@ -12,7 +12,7 @@ const EXAMPLES = linkExamples.examples;
 
 export function ConnectorExamples() {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<string>(EXAMPLES[0]!.id);
+  const [tab, setTab] = useState<string>(EXAMPLES[0]?.id ?? '');
   return (
     <Tabs
       label={t('connectPage.connector.tabs')}

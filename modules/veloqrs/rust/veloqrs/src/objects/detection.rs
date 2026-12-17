@@ -114,9 +114,7 @@ fn poll_followed_run_with(
     let status = match terminal {
         Some(outcome) => outcome_status(outcome),
         _ if expected == current && current != 0 => FfiDetectionStatus::Running,
-        _ if expected == 0 => match polled {
-            polled => polled.into(),
-        },
+        _ if expected == 0 => polled.into(),
         _ => FfiDetectionStatus::Error,
     };
     Ok(followed(expected, status))

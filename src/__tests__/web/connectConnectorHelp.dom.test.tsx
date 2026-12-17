@@ -8,7 +8,7 @@
  * writes the code on view to the clipboard; the panel links the getting-started page.
  */
 
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { createInstance } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 

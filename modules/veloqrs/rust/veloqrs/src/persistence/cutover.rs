@@ -29,6 +29,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tracematch::sections::SectionConfig;
 
+mod phase;
+use phase::PhaseClock;
+
 /// The id of the current cutover. Absent in settings means never cut over.
 /// Equal means done. Anything else means a future cutover.
 const CUTOVER_ID: &str = "unified-1";
@@ -354,86 +357,6 @@ fn set_phase(phase: crate::ffi::FfiCutoverPhase) {
 /// The current phase, for the status surface.
 pub fn cutover_phase() -> crate::ffi::FfiCutoverPhase {
     *CUTOVER_PHASE.lock_recover()
-}
-
-/// Moves the phase and times each one on the way past.
-///
-/// A cutover is a run the user waits through at launch, and a field report of a
-/// slow one names no phase. Timing rides on the transition rather than on a
-/// wrapper around each step so a phase added later is timed by construction,
-/// and the drop closes the open phase when a run fails partway, which is the
-/// run whose duration matters most.
-struct PhaseClock {
-    phase: crate::ffi::FfiCutoverPhase,
-    started: std::time::Instant,
-    run_started: std::time::Instant,
-    /// Whether the new catalogue has replaced the old one, so a failure from
-    /// here on is not one that left the sections unchanged.
-    applied: bool,
-}
-
-impl PhaseClock {
-    fn new() -> Self {
-        let now = std::time::Instant::now();
-        Self {
-            phase: PHASE_IDLE,
-            started: now,
-            run_started: now,
-            applied: false,
-        }
-    }
-
-    /// Close the phase in progress and open `next`.
-    fn enter(&mut self, next: crate::ffi::FfiCutoverPhase) {
-        self.close();
-        self.phase = next;
-        self.started = std::time::Instant::now();
-        set_phase(next);
-    }
-
-    /// Close the phase in progress and settle on a terminal phase, which has no
-    /// duration of its own.
-    fn finish(mut self, terminal: crate::ffi::FfiCutoverPhase) {
-        self.close();
-        self.phase = PHASE_IDLE;
-        set_phase(terminal);
-    }
-
-    fn close(&mut self) {
-        if self.phase == PHASE_IDLE {
-            return;
-        }
-        info!(
-            "veloqrs: [cutover] Phase {} took {}ms",
-            self.phase.name(),
-            crate::elapsed_ms(self.started)
-        );
-    }
-
-    fn mark_applied(&mut self) {
-        self.applied = true;
-    }
-
-    fn run_ms(&self) -> u64 {
-        crate::elapsed_ms(self.run_started)
-    }
-}
-
-impl Drop for PhaseClock {
-    fn drop(&mut self) {
-        self.close();
-        // The only code that runs on every abnormal exit. `enter` erased the
-        // marker `run_cutover_claimed` set up front, and `finish` settles the
-        // phase to idle before dropping, so a clock still inside a phase here
-        // is a run that died in it.
-        if self.phase != PHASE_IDLE {
-            set_phase(if self.applied {
-                PHASE_FAILED_AFTER_APPLY
-            } else {
-                PHASE_FAILED
-            });
-        }
-    }
 }
 
 /// What a run did. `NotOwed` is a success with nothing to do, which a bare

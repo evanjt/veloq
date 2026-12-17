@@ -146,6 +146,24 @@ function manifest(packages) {
   return lines.join('\n');
 }
 
+/**
+ * The readme the published crate carries, written from the command's manifest. The repository
+ * ignores markdown outside a few named files, so the staged crate makes its own readme rather
+ * than reading one from the tree.
+ */
+function readme(command) {
+  return [
+    `# ${command.name}`,
+    '',
+    command.description,
+    '',
+    `Install with \`cargo install ${command.name}\`. The command is \`veloq\`.`,
+    '',
+    `Source: ${REPOSITORY}`,
+    '',
+  ].join('\n');
+}
+
 const rustFiles = (folder) =>
   readdirSync(folder, { recursive: true })
     .filter((name) => name.endsWith('.rs'))
@@ -210,9 +228,8 @@ export function stageCliCrate({ root = ROOT, page, out }) {
   const modules = LIBRARIES.map((library) => `pub mod ${moduleName(library)};\n`).join('');
   writeFileSync(lib, `${readFileSync(lib, 'utf8')}\n${modules}`);
 
-  for (const file of ['build.rs', 'README.md']) {
-    cpSync(join(folder(COMMAND), file), join(out, file));
-  }
+  cpSync(join(folder(COMMAND), 'build.rs'), join(out, 'build.rs'));
+  writeFileSync(join(out, 'README.md'), readme(packages.get(COMMAND)));
   cpSync(join(root, 'LICENSE'), join(out, 'LICENSE'));
   cpSync(join(root, 'modules/veloqrs/rust/Cargo.lock'), join(out, 'Cargo.lock'));
   cpSync(page, join(out, 'connect-page'), { recursive: true });
