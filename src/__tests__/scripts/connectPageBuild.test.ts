@@ -76,7 +76,7 @@ const ROOTConnectPageSelfHost = join(__dirname, '../../..');
 type Step = { run?: string; uses?: string; with?: { files?: string } };
 
 const yaml = require('js-yaml') as {
-  load: (source: string) => { jobs: { release: { steps: Step[] } } };
+  load: (source: string) => { jobs: { cli: { steps: Step[] }; release: { steps: Step[] } } };
 };
 
 const dirs: string[] = [];
@@ -406,6 +406,22 @@ describe('connectPageSelfHost', () => {
       expect(publish?.with?.files).toContain('release/*');
       const packageStep = steps.find((s) => /package-connect-page/.test(s.run ?? ''))!;
       expect(packageStep.run).toMatch(/release\/veloq-connect-/);
+    });
+
+    it('packages the page before the veloq command builds, so a release build embeds it', () => {
+      const workflow = yaml.load(
+        readFileSync(join(ROOTConnectPageSelfHost, '.github/workflows/release.yml'), 'utf8')
+      );
+      const steps = workflow.jobs.cli.steps;
+      const built = steps.findIndex((s) =>
+        /cargo build --locked --release -p veloq-cli/.test(s.run ?? '')
+      );
+      const packaged = steps.findIndex((s) =>
+        /scripts\/package-connect-page\.mjs --dir connect-page/.test(s.run ?? '')
+      );
+      expect(built).toBeGreaterThan(-1);
+      expect(packaged).toBeGreaterThan(-1);
+      expect(packaged).toBeLessThan(built);
     });
   });
 });

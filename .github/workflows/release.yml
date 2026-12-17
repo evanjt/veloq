@@ -146,6 +146,14 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      # The command embeds the page it serves, and a release build without it
+      # is refused, so the page is packaged before the first cargo step.
+      - name: Install dependencies for the Connect page
+        uses: ./.github/actions/npm-ci
+
+      - name: Package the Connect page for the build
+        run: node scripts/package-connect-page.mjs --dir connect-page
+
       - name: Test
         working-directory: modules/veloqrs/rust
         run: cargo test --locked -p veloq-cli --target ${{ matrix.target }}
