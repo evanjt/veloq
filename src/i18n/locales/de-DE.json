@@ -3268,6 +3268,7 @@
       "setOf": "Satz {{n}} von {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
       "nextSet": "Als Nächstes: {{set}}",
+      "onBar": "{{bar}}, {{weight}}",
       "platesCannotMake": "Deine Scheiben ergeben keine {{weight}}",
       "weightsCannotMake": "Deine Gewichte ergeben keine {{weight}}",
       "nearestOne": "Am nächsten: {{weight}}",

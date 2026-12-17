@@ -65,6 +65,9 @@ pub struct FocusLoading {
     pub kind: FocusLoadingKind,
     /// The bar to load, for plates.
     pub bar: Option<BarKind>,
+    /// That bar's own weight, in the set's `weight_unit`.
+    /// Unit: varies.
+    pub bar_weight: Option<f64>,
     /// The piece to pick up, for a fixed weight.
     pub fixed: Option<FixedKind>,
     /// Heaviest first, the order they go on from the middle. Empty unless loaded with plates.
@@ -89,14 +92,16 @@ fn focus_loading(
     setup: &EquipmentSetup,
     equipment: Equipment,
     one_sided: bool,
+    ez_bar_lift: bool,
     target_kg: f64,
     unit: WeightUnit,
 ) -> Option<FocusLoading> {
-    let found = loading::load(setup, equipment, one_sided, target_kg)?;
+    let found = loading::load(setup, equipment, one_sided, ez_bar_lift, target_kg)?;
     let shown = |kg| display_plate_weight(kg, unit);
     let base = FocusLoading {
         kind: FocusLoadingKind::Unreachable,
         bar: None,
+        bar_weight: None,
         fixed: None,
         plates_per_side: Vec::new(),
         pieces: if equipment == Equipment::Dumbbell && !one_sided {
@@ -116,6 +121,7 @@ fn focus_loading(
         } => FocusLoading {
             kind: FocusLoadingKind::Plates,
             bar: Some(bar.kind),
+            bar_weight: Some(shown(bar.weight_kg)),
             plates_per_side: plates_per_side
                 .into_iter()
                 .map(|p| FocusPlate {
@@ -241,6 +247,7 @@ fn focus_set(
         .and_then(|name| catalogue::lookup(found.exercise_category, name));
     let equipment = entry.as_ref().map_or(Equipment::Other, |e| e.equipment);
     let one_sided = entry.as_ref().is_some_and(|e| e.one_sided);
+    let ez_bar_lift = entry.as_ref().is_some_and(|e| e.is_ez_bar());
     let current_kg = row.weight_kg.unwrap_or(0.0);
     Some(FocusSet {
         exercise_category: found.exercise_category,
@@ -266,7 +273,7 @@ fn focus_set(
         loading: row
             .weight_kg
             .filter(|&kg| kg > 0.0)
-            .and_then(|kg| focus_loading(setup, equipment, one_sided, kg, unit)),
+            .and_then(|kg| focus_loading(setup, equipment, one_sided, ez_bar_lift, kg, unit)),
     })
 }
 
@@ -419,6 +426,7 @@ mod tests {
         let loading = loading_of(&handles(), pair, 21.0).unwrap();
         assert_eq!(loading.kind, FocusLoadingKind::Plates);
         assert_eq!(loading.bar, Some(BarKind::DumbbellHandle));
+        assert_eq!(loading.bar_weight, Some(6.0));
         assert_eq!(loading.pieces, 2);
         let side: Vec<_> = loading
             .plates_per_side
@@ -490,6 +498,26 @@ mod tests {
         assert_eq!(loading_of(&handles(), pair, 0.0), None);
         let machine = with_equipment(Equipment::Machine, false);
         assert_eq!(loading_of(&handles(), machine, 40.0), None);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_curl_named_for_the_ez_bar_is_loaded_on_it_and_a_bench_press_on_the_barbell() {
+        let mut setup = handles();
+        setup.bars = [(BarKind::Barbell, 20.0), (BarKind::EzBar, 10.0)]
+            .map(|(kind, weight_kg)| Bar {
+                kind,
+                weight_kg,
+                count: 1,
+            })
+            .to_vec();
+        for (lift, bar, weight) in [
+            ((0, 1), BarKind::Barbell, 20.0),
+            ((7, 19), BarKind::EzBar, 10.0),
+        ] {
+            let loading = loading_of(&setup, lift, 30.0).unwrap();
+            assert_eq!((loading.bar, loading.bar_weight), (Some(bar), Some(weight)));
+        }
     }
 
     #[test]

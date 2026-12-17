@@ -3584,6 +3584,7 @@
       "setOf": "Seria {{n}} z {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
       "nextSet": "Następna: {{set}}",
+      "onBar": "{{bar}}, {{weight}}",
       "platesCannotMake": "Z Twoich talerzy nie da się złożyć {{weight}}",
       "weightsCannotMake": "Z Twoich ciężarów nie da się uzyskać {{weight}}",
       "nearestOne": "Najbliżej: {{weight}}",

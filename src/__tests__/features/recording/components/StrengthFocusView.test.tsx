@@ -115,6 +115,21 @@ describe('StrengthFocusView', () => {
     expect(none.queryByTestId('strength-focus-unreachable')).toBeNull();
   });
 
+  it('names the bar the plates go on and its weight', () => {
+    const ez = loading({
+      bar: FfiBarKind.EzBar,
+      barWeight: 10,
+      platesPerSide: [{ weightKg: 20, displayWeight: 20, count: 1 }],
+    });
+    const { getByTestId } = render(
+      <StrengthFocusView {...props} focus={focus({ current: { ...current, loading: ez } })} />
+    );
+    const stated = getByTestId('strength-focus-bar').props.children;
+    expect(stated).toContain('strength.equipment.ezBar');
+    expect(stated).toContain('10');
+    expect(getByTestId('strength-focus-piece-0').props.accessibilityLabel).toContain(stated);
+  });
+
   it('says a weight the plates cannot make and names the weights either side', () => {
     const short = loading({ kind: FfiFocusLoadingKind.Unreachable, below: 37.5, above: 41 });
     const { getByTestId, getByText, queryByTestId } = render(

@@ -21,6 +21,12 @@ const LARGEST_PLATE_KG = 25;
 /** A plate or weight as it is stamped: no trailing zero, two decimals only where it has them. */
 const figure = (value: number) => formatDecimalTrimmed(value, Number.isInteger(value * 10) ? 1 : 2);
 
+const BAR_NAME_KEYS = {
+  [FfiBarKind.DumbbellHandle]: 'strength.equipment.barHandle',
+  [FfiBarKind.Barbell]: 'strength.equipment.barbell',
+  [FfiBarKind.EzBar]: 'strength.equipment.ezBar',
+} as const;
+
 const between = (min: number, max: number, share: number) => min + (max - min) * share;
 
 function plateSize(weightKg: number) {
@@ -211,7 +217,8 @@ function Kettlebell({
 
 /**
  * How to make the weight of the set in hand from the athlete's own equipment: each dumbbell or the
- * bar drawn with what goes on it, or the plain statement that it cannot be made and what can.
+ * bar drawn with what goes on it, under the name and weight of that bar, or the plain statement
+ * that it cannot be made and what can.
  */
 export function StrengthEquipmentDrawing({
   loading,
@@ -260,7 +267,14 @@ export function StrengthEquipmentDrawing({
     );
   }
 
-  const label =
+  const onBar =
+    loading.bar != null && loading.barWeight != null
+      ? t('strength.focus.onBar', {
+          bar: t(BAR_NAME_KEYS[loading.bar]),
+          weight: reading(loading.barWeight),
+        })
+      : null;
+  const load =
     loading.kind === FfiFocusLoadingKind.Fixed
       ? reading(loading.weight ?? weight)
       : t('strength.focus.eachSide', {
@@ -268,11 +282,20 @@ export function StrengthEquipmentDrawing({
             .flatMap((p) => Array.from({ length: p.count }, () => reading(p.displayWeight)))
             .join(', '),
         });
+  const label = onBar ? `${onBar}. ${load}` : load;
   const grip =
     loading.bar === FfiBarKind.DumbbellHandle ? equipmentSizes.barGrip : 2 * equipmentSizes.barGrip;
 
   return (
     <View testID="strength-focus-equipment" style={styles.pieces}>
+      {onBar ? (
+        <Text
+          testID="strength-focus-bar"
+          style={[styles.statement, { color: palette.textPrimary }]}
+        >
+          {onBar}
+        </Text>
+      ) : null}
       {Array.from({ length: loading.pieces }, (_, index) => {
         const testID = `strength-focus-piece-${index}`;
         if (loading.kind === FfiFocusLoadingKind.Plates) {

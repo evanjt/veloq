@@ -96,6 +96,13 @@ pub struct Exercise {
     pub region: Option<Region>,
 }
 
+impl Exercise {
+    /// Whether the lift is named for the EZ bar.
+    pub fn is_ez_bar(&self) -> bool {
+        self.label_key.contains("ez_bar")
+    }
+}
+
 /// Every named exercise, ordered by category then name.
 pub fn all() -> impl Iterator<Item = Exercise> {
     TABLE.iter().map(

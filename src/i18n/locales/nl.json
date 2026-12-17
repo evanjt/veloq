@@ -3268,6 +3268,7 @@
       "setOf": "Set {{n}} van {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
       "nextSet": "Volgende: {{set}}",
+      "onBar": "{{bar}}, {{weight}}",
       "platesCannotMake": "Met je schijven kun je geen {{weight}} maken",
       "weightsCannotMake": "Met je gewichten kun je geen {{weight}} maken",
       "nearestOne": "Dichtstbij: {{weight}}",

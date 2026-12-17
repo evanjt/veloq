@@ -3268,6 +3268,7 @@
       "setOf": "第 {{n}} 组，共 {{total}} 组",
       "repsAt": "{{reps}} × {{weight}}",
       "nextSet": "接下来：{{set}}",
+      "onBar": "{{bar}}，{{weight}}",
       "platesCannotMake": "现有杠铃片无法组成 {{weight}}",
       "weightsCannotMake": "现有器械无法组成 {{weight}}",
       "nearestOne": "最接近：{{weight}}",

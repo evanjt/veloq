@@ -9478,6 +9478,18 @@
           ],
           "description": "The bar to load, for plates."
         },
+        "barWeight": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "That bar's own weight, in the set's `weight_unit`.",
+          "unit": "varies"
+        },
         "fixed": {
           "anyOf": [
             {
@@ -9545,6 +9557,7 @@
       "required": [
         "kind",
         "bar",
+        "barWeight",
         "fixed",
         "platesPerSide",
         "pieces",

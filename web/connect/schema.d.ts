@@ -3354,6 +3354,11 @@ export type FfiFocusLoading = {
    */
   bar: FfiBarKind | null;
   /**
+   * That bar's own weight, in the set's `weight_unit`.
+   * Unit: varies.
+   */
+  barWeight: number | null;
+  /**
    * The piece to pick up, for a fixed weight.
    */
   fixed: FfiFixedKind | null;

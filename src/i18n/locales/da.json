@@ -3268,6 +3268,7 @@
       "setOf": "Sæt {{n}} af {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
       "nextSet": "Næste: {{set}}",
+      "onBar": "{{bar}}, {{weight}}",
       "platesCannotMake": "Dine vægtskiver kan ikke give {{weight}}",
       "weightsCannotMake": "Dine vægte kan ikke give {{weight}}",
       "nearestOne": "Nærmeste: {{weight}}",

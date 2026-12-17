@@ -3268,6 +3268,7 @@
       "setOf": "{{total}}セット中{{n}}セット目",
       "repsAt": "{{reps}} × {{weight}}",
       "nextSet": "次: {{set}}",
+      "onBar": "{{bar}}、{{weight}}",
       "platesCannotMake": "お持ちのプレートでは{{weight}}を作れません",
       "weightsCannotMake": "お持ちの重りでは{{weight}}を作れません",
       "nearestOne": "最も近い重量：{{weight}}",

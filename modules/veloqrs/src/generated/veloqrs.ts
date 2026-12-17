@@ -21039,6 +21039,11 @@ export type FfiFocusLoading = {
    */
   bar?: FfiBarKind;
   /**
+   * That bar's own weight, in the set's `weight_unit`.
+   * Unit: varies.
+   */
+  barWeight?: number;
+  /**
    * The piece to pick up, for a fixed weight.
    */
   fixed?: FfiFixedKind;
@@ -21096,6 +21101,7 @@ const FfiConverterTypeFfiFocusLoading = (() => {
       return {
         kind: FfiConverterTypeFfiFocusLoadingKind.readFromCursor(c),
         bar: FfiConverterOptionalTypeFfiBarKind.readFromCursor(c),
+        barWeight: FfiConverterOptionalFloat64.readFromCursor(c),
         fixed: FfiConverterOptionalTypeFfiFixedKind.readFromCursor(c),
         platesPerSide: FfiConverterSequenceTypeFfiFocusPlate.readFromCursor(c),
         pieces: FfiConverterUInt32.readFromCursor(c),
@@ -21108,6 +21114,7 @@ const FfiConverterTypeFfiFocusLoading = (() => {
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterTypeFfiFocusLoadingKind.writeIntoCursor(value.kind, c);
       FfiConverterOptionalTypeFfiBarKind.writeIntoCursor(value.bar, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.barWeight, c);
       FfiConverterOptionalTypeFfiFixedKind.writeIntoCursor(value.fixed, c);
       FfiConverterSequenceTypeFfiFocusPlate.writeIntoCursor(
         value.platesPerSide,
@@ -21123,6 +21130,7 @@ const FfiConverterTypeFfiFocusLoading = (() => {
       return (
         FfiConverterTypeFfiFocusLoadingKind.allocationSize(value.kind) +
         FfiConverterOptionalTypeFfiBarKind.allocationSize(value.bar) +
+        FfiConverterOptionalFloat64.allocationSize(value.barWeight) +
         FfiConverterOptionalTypeFfiFixedKind.allocationSize(value.fixed) +
         FfiConverterSequenceTypeFfiFocusPlate.allocationSize(
           value.platesPerSide,

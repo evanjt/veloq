@@ -3268,6 +3268,7 @@
       "setOf": "Set {{n}} of {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
       "nextSet": "Next: {{set}}",
+      "onBar": "{{bar}}, {{weight}}",
       "platesCannotMake": "Your plates can't make {{weight}}",
       "weightsCannotMake": "Your weights can't make {{weight}}",
       "nearestOne": "Nearest: {{weight}}",

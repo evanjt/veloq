@@ -1674,6 +1674,7 @@ function liveFocus(): NonNullable<Result<'strength.live'>['focus']> {
       loading: {
         kind: 'plates',
         bar: 'barbell',
+        barWeight: 20,
         fixed: null,
         platesPerSide: [
           { weightKg: 15, displayWeight: 15, count: 1 },

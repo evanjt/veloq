@@ -3352,6 +3352,7 @@
       "setOf": "Série {{n}} de {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
       "nextSet": "Seguinte: {{set}}",
+      "onBar": "{{bar}}, {{weight}}",
       "platesCannotMake": "Os seus discos não fazem {{weight}}",
       "weightsCannotMake": "Os seus pesos não fazem {{weight}}",
       "nearestOne": "Mais próximo: {{weight}}",

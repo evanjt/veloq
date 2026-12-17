@@ -164,9 +164,12 @@ impl SideLoad {
     }
 }
 
-fn bar_kinds(equipment: Equipment) -> Option<&'static [BarKind]> {
+/// The bars a lift takes, the one it is done on first. A later kind is loaded only when no bar of
+/// an earlier one makes the weight.
+fn bar_kinds(equipment: Equipment, ez_bar_lift: bool) -> Option<&'static [BarKind]> {
     match equipment {
         Equipment::Dumbbell => Some(&[BarKind::DumbbellHandle]),
+        Equipment::Barbell if ez_bar_lift => Some(&[BarKind::EzBar, BarKind::Barbell]),
         Equipment::Barbell => Some(&[BarKind::Barbell, BarKind::EzBar]),
         _ => None,
     }
@@ -215,7 +218,8 @@ fn side_sums(pool: &[(i64, u32)]) -> std::collections::BTreeMap<i64, SideLoad> {
     out
 }
 
-/// How to load `target_kg` for a lift on `equipment`. For a dumbbell lift the target is one
+/// How to load `target_kg` for a lift on `equipment`, `ez_bar_lift` when the lift is named for the
+/// EZ bar. For a dumbbell lift the target is one
 /// dumbbell. A fixed piece makes its own weight with no plates: a two-handed dumbbell lift needs
 /// two of them, a one-sided or kettlebell lift one. `None` for equipment with neither bar nor
 /// fixed piece, and for a setup holding neither of the right kind in the count the lift needs.
@@ -223,9 +227,10 @@ pub fn load(
     setup: &EquipmentSetup,
     equipment: Equipment,
     one_sided: bool,
+    ez_bar_lift: bool,
     target_kg: f64,
 ) -> Option<Loading> {
-    let kinds = bar_kinds(equipment).unwrap_or(&[]);
+    let kinds = bar_kinds(equipment, ez_bar_lift).unwrap_or(&[]);
     let fixed_needed = if equipment == Equipment::Dumbbell && !one_sided {
         2
     } else {
@@ -257,7 +262,13 @@ pub fn load(
     if bars.is_empty() && fixed.is_empty() {
         return None;
     }
-    bars.sort_by_key(|b| micrograms(b.weight_kg));
+    // The lift's own kind first, the lightest of a kind first.
+    bars.sort_by_key(|b| {
+        (
+            kinds.iter().position(|&kind| kind == b.kind),
+            micrograms(b.weight_kg),
+        )
+    });
 
     let mut pool: Vec<(i64, u32)> = setup
         .plates
@@ -360,17 +371,17 @@ mod tests {
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn two_handed_dumbbells_load_one_handle_with_a_side_each() {
-        let got = load(&handles(), Equipment::Dumbbell, false, 21.0).unwrap();
+        let got = load(&handles(), Equipment::Dumbbell, false, false, 21.0).unwrap();
         assert_eq!(side(&got), vec![(5.0, 1), (2.5, 1)]);
     }
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_heaviest_dumbbell_uses_every_plate_and_one_more_step_is_unreachable() {
-        let top = load(&handles(), Equipment::Dumbbell, false, 33.5).unwrap();
+        let top = load(&handles(), Equipment::Dumbbell, false, false, 33.5).unwrap();
         assert_eq!(side(&top), vec![(5.0, 2), (2.5, 1), (1.25, 1)]);
         assert_eq!(
-            load(&handles(), Equipment::Dumbbell, false, 34.0).unwrap(),
+            load(&handles(), Equipment::Dumbbell, false, false, 34.0).unwrap(),
             Loading::Unreachable {
                 below: Some(33.5),
                 above: None
@@ -382,7 +393,7 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_unmakeable_weight_names_the_nearest_either_side() {
         assert_eq!(
-            load(&handles(), Equipment::Dumbbell, false, 22.0).unwrap(),
+            load(&handles(), Equipment::Dumbbell, false, false, 22.0).unwrap(),
             Loading::Unreachable {
                 below: Some(21.0),
                 above: Some(23.5)
@@ -394,7 +405,7 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn below_the_lightest_bar_only_a_heavier_weight_is_offered() {
         assert_eq!(
-            load(&handles(), Equipment::Dumbbell, false, 3.0).unwrap(),
+            load(&handles(), Equipment::Dumbbell, false, false, 3.0).unwrap(),
             Loading::Unreachable {
                 below: None,
                 above: Some(6.0)
@@ -411,7 +422,7 @@ mod tests {
             count: 1,
         }];
         assert_eq!(
-            load(&setup, Equipment::Dumbbell, true, 11.0).unwrap(),
+            load(&setup, Equipment::Dumbbell, true, false, 11.0).unwrap(),
             Loading::Unreachable {
                 below: Some(6.0),
                 above: None
@@ -422,11 +433,11 @@ mod tests {
             count: 3,
         }];
         // One-sided: 3 plates over 2 sides is one a side.
-        let got = load(&setup, Equipment::Dumbbell, true, 11.0).unwrap();
+        let got = load(&setup, Equipment::Dumbbell, true, false, 11.0).unwrap();
         assert_eq!(side(&got), vec![(2.5, 1)]);
         // Two-handed: 3 over 4 sides is none.
         assert_eq!(
-            load(&setup, Equipment::Dumbbell, false, 11.0).unwrap(),
+            load(&setup, Equipment::Dumbbell, false, false, 11.0).unwrap(),
             Loading::Unreachable {
                 below: Some(6.0),
                 above: None
@@ -437,14 +448,17 @@ mod tests {
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn one_sided_dumbbell_shares_plates_over_two_sides() {
-        let got = load(&handles(), Equipment::Dumbbell, true, 41.0).unwrap();
+        let got = load(&handles(), Equipment::Dumbbell, true, false, 41.0).unwrap();
         assert_eq!(side(&got), vec![(5.0, 3), (2.5, 1)]);
     }
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn no_barbell_in_the_setup_gives_none() {
-        assert_eq!(load(&handles(), Equipment::Barbell, false, 40.0), None);
+        assert_eq!(
+            load(&handles(), Equipment::Barbell, false, false, 40.0),
+            None
+        );
     }
 
     #[test]
@@ -456,7 +470,7 @@ mod tests {
             weight_kg: 20.0,
             count: 1,
         });
-        let got = load(&setup, Equipment::Barbell, false, 42.5).unwrap();
+        let got = load(&setup, Equipment::Barbell, false, false, 42.5).unwrap();
         assert_eq!(side(&got), vec![(5.0, 2), (1.25, 1)]);
         match got {
             Loading::Exact { bar, .. } => assert_eq!(bar.kind, BarKind::Barbell),
@@ -464,9 +478,7 @@ mod tests {
         }
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_lightest_bar_that_makes_the_weight_wins() {
+    fn with_both_bars() -> EquipmentSetup {
         let mut setup = handles();
         setup.bars.push(Bar {
             kind: BarKind::Barbell,
@@ -478,18 +490,60 @@ mod tests {
             weight_kg: 10.0,
             count: 1,
         });
-        match load(&setup, Equipment::Barbell, false, 30.0).unwrap() {
-            Loading::Exact { bar, .. } => assert_eq!(bar.kind, BarKind::EzBar),
-            other => panic!("{other:?}"),
+        setup.plates.push(PlateStock {
+            weight_kg: 20.0,
+            count: 2,
+        });
+        setup
+    }
+
+    fn bar_of(loading: Option<Loading>) -> (BarKind, f64) {
+        match loading {
+            Some(Loading::Exact { bar, .. }) => (bar.kind, bar.weight_kg),
+            other => panic!("expected exact, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_barbell_lift_is_loaded_on_the_barbell_when_both_bars_make_the_weight() {
+        let got = load(&with_both_bars(), Equipment::Barbell, false, false, 60.0);
+        assert_eq!(bar_of(got), (BarKind::Barbell, 20.0));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn an_ez_bar_lift_is_loaded_on_the_ez_bar() {
+        let got = load(&with_both_bars(), Equipment::Barbell, false, true, 60.0);
+        assert_eq!(bar_of(got), (BarKind::EzBar, 10.0));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_other_bar_is_loaded_when_the_lifts_own_cannot_make_the_weight() {
+        let setup = with_both_bars();
+        // Under the barbell's own weight.
+        let under = load(&setup, Equipment::Barbell, false, false, 15.0);
+        assert_eq!(bar_of(under), (BarKind::EzBar, 10.0));
+        // 110 kg needs a 50 kg side on the EZ bar, more than these plates make.
+        let over = load(&setup, Equipment::Barbell, false, true, 110.0);
+        assert_eq!(bar_of(over), (BarKind::Barbell, 20.0));
     }
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn kettlebells_and_an_empty_setup_give_none() {
-        assert_eq!(load(&handles(), Equipment::Kettlebell, false, 16.0), None);
         assert_eq!(
-            load(&EquipmentSetup::default(), Equipment::Dumbbell, false, 10.0),
+            load(&handles(), Equipment::Kettlebell, false, false, 16.0),
+            None
+        );
+        assert_eq!(
+            load(
+                &EquipmentSetup::default(),
+                Equipment::Dumbbell,
+                false,
+                false,
+                10.0
+            ),
             None
         );
     }
@@ -512,16 +566,16 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_fixed_pair_makes_a_weight_the_handles_cannot() {
         let pair = with_fixed(FixedKind::Dumbbell, 20.0, 2);
-        match load(&pair, Equipment::Dumbbell, false, 20.0) {
+        match load(&pair, Equipment::Dumbbell, false, false, 20.0) {
             Some(Loading::Fixed { piece }) => assert_eq!(piece.weight_kg, 20.0),
             other => panic!("{other:?}"),
         }
         assert_eq!(
-            load(&handles(), Equipment::Dumbbell, false, 20.0),
+            load(&handles(), Equipment::Dumbbell, false, false, 20.0),
             unreachable(Some(18.5), Some(21.0))
         );
         assert_eq!(
-            load(&pair, Equipment::Dumbbell, false, 19.0),
+            load(&pair, Equipment::Dumbbell, false, false, 19.0),
             unreachable(Some(18.5), Some(20.0))
         );
     }
@@ -531,11 +585,11 @@ mod tests {
     fn a_single_fixed_dumbbell_serves_a_one_sided_lift_only() {
         let single = with_fixed(FixedKind::Dumbbell, 20.0, 1);
         assert_eq!(
-            load(&single, Equipment::Dumbbell, false, 20.0),
+            load(&single, Equipment::Dumbbell, false, false, 20.0),
             unreachable(Some(18.5), Some(21.0))
         );
         assert!(matches!(
-            load(&single, Equipment::Dumbbell, true, 20.0),
+            load(&single, Equipment::Dumbbell, true, false, 20.0),
             Some(Loading::Fixed { .. })
         ));
     }
@@ -552,11 +606,11 @@ mod tests {
             ..Default::default()
         };
         assert!(matches!(
-            load(&setup, Equipment::Dumbbell, false, 12.0),
+            load(&setup, Equipment::Dumbbell, false, false, 12.0),
             Some(Loading::Fixed { .. })
         ));
         assert_eq!(
-            load(&setup, Equipment::Dumbbell, false, 14.0),
+            load(&setup, Equipment::Dumbbell, false, false, 14.0),
             unreachable(Some(12.0), None)
         );
     }
@@ -566,14 +620,14 @@ mod tests {
     fn a_kettlebell_lift_uses_one_fixed_bell() {
         let bell = with_fixed(FixedKind::Kettlebell, 16.0, 1);
         assert!(matches!(
-            load(&bell, Equipment::Kettlebell, false, 16.0),
+            load(&bell, Equipment::Kettlebell, false, false, 16.0),
             Some(Loading::Fixed { .. })
         ));
         assert_eq!(
-            load(&bell, Equipment::Kettlebell, false, 18.0),
+            load(&bell, Equipment::Kettlebell, false, false, 18.0),
             unreachable(Some(16.0), None)
         );
-        assert_eq!(load(&bell, Equipment::Barbell, false, 16.0), None);
+        assert_eq!(load(&bell, Equipment::Barbell, false, false, 16.0), None);
     }
 
     #[test]
@@ -592,7 +646,7 @@ mod tests {
             })
             .collect();
         // Twelve sizes of twenty a side are 21^12 combinations.
-        let got = load(&setup, Equipment::Barbell, false, 100.0).unwrap();
+        let got = load(&setup, Equipment::Barbell, false, false, 100.0).unwrap();
         assert_eq!(side(&got), vec![(15.0, 2), (10.0, 1)]);
     }
 
@@ -608,6 +662,7 @@ mod tests {
         let got = load(
             &setup,
             Equipment::Barbell,
+            false,
             false,
             stored_weight_kg(135.0, WeightUnit::Pound),
         )
@@ -640,7 +695,7 @@ mod tests {
         );
         for lb in (45..=600).step_by(5).map(f64::from) {
             let target = stored_weight_kg(lb, WeightUnit::Pound);
-            match load(&setup, Equipment::Barbell, false, target) {
+            match load(&setup, Equipment::Barbell, false, false, target) {
                 Some(Loading::Exact { .. }) => {}
                 other => panic!("{lb} lb: expected exact, got {other:?}"),
             }
