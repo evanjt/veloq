@@ -217,6 +217,31 @@ describe('connect page local guard', () => {
     expect(result.output).toContain('check-connect-page-local: ');
   });
 
+  it('passes a built script that holds an example script as text', () => {
+    const root = fixture({});
+    put(
+      root,
+      'docs/connect/examples.js',
+      'var code=`// Copy me\nimport { readFileSync } from \'node:fs\';\nawait import("node:path");\n`;export{code as a};\n'
+    );
+    expect(guard(root)).toMatchObject({ status: 0 });
+  });
+
+  it.each([
+    ['a side-effect import', 'var a=1;import"https://esm.example.com/qr";'],
+    ['a named import', 'var a=1;import{b as c}from"https://esm.example.com/qr";'],
+    ['a re-export', 'var a=1;export*from"https://esm.example.com/qr";'],
+    ['a dynamic import', 'var a=()=>import("https://esm.example.com/qr");'],
+    ['a dynamic import of a template', 'var a=()=>import(`https://esm.example.com/qr`);'],
+    ['a package left unbundled', 'var a=1;import"node:fs";'],
+  ])('fails %s in a minified built script', (_case, code) => {
+    const root = fixture({});
+    put(root, 'docs/connect/app.js', code);
+    const result = guard(root);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('docs/connect/app.js: imports');
+  });
+
   it('reads the index, so an unstaged edit is not what it judges', () => {
     const root = fixture({});
     put(root, 'web/connect/app.ts', "import qr from 'https://esm.example.com/qr';\n");

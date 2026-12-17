@@ -26,6 +26,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
+import ts from 'typescript';
+
 import { treeSources } from './lib/indexedSources.mjs';
 
 const SOURCE = 'web/connect';
@@ -128,18 +130,25 @@ function policyProblems(path, policy) {
   return problems;
 }
 
+/** Parsed, not matched by line: the page holds example scripts as text, and a minified import has no line of its own. */
+function importSpecifiers(path, text) {
+  const specifiers = [];
+  const visit = (node) => {
+    let target;
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) target = node.moduleSpecifier;
+    else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword)
+      target = node.arguments[0];
+    if (target && ts.isStringLiteralLike(target)) specifiers.push(target.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(path, text, ts.ScriptTarget.Latest));
+  return specifiers;
+}
+
 function scriptProblems(path, text) {
-  const problems = [];
-  const specifiers = [
-    ...text.matchAll(/^\s*(?:import|export)\b[^'"]*?\bfrom\s*['"]([^'"]+)['"]/gm),
-    ...text.matchAll(/^\s*import\s*['"]([^'"]+)['"]/gm),
-    ...text.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g),
-  ].map((match) => match[1]);
-  for (const specifier of specifiers) {
-    if (notRelative(specifier))
-      problems.push(`${path}: imports '${specifier}', not a file of the page`);
-  }
-  return problems;
+  return importSpecifiers(path, text)
+    .filter(notRelative)
+    .map((specifier) => `${path}: imports '${specifier}', not a file of the page`);
 }
 
 function styleProblems(path, text) {
