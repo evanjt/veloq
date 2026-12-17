@@ -182,7 +182,7 @@ jobs:
           ext="${BINARY#veloq}"
           cp "target/${TARGET}/release/${BINARY}" "dist/veloq-${VERSION}-${TARGET}${ext}"
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: veloq-cli-${{ matrix.target }}
           path: modules/veloqrs/rust/dist/*
@@ -200,7 +200,7 @@ jobs:
           ext="${BINARY#veloq}"
           cp "target/${TARGET}/release/veloq-unseal${ext}" "dist-unseal/veloq-unseal-${VERSION}-${TARGET}${ext}"
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: veloq-unseal-${{ matrix.target }}
           path: modules/veloqrs/rust/dist-unseal/*
@@ -367,7 +367,7 @@ jobs:
       # Upload AAB for deploy job (release/* gets cleaned up)
       - name: Upload AAB for deployment
         if: steps.prepare.outputs.aab_path != ''
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-aab
           path: ${{ steps.prepare.outputs.aab_path }}
@@ -376,7 +376,7 @@ jobs:
       # Upload IPA for deploy job
       - name: Upload IPA for deployment
         if: steps.prepare.outputs.ipa_path != ''
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-ipa
           path: ${{ steps.prepare.outputs.ipa_path }}

@@ -75,7 +75,7 @@ jobs:
           python -m pip install --no-index --find-links dist veloq
           python -c "import veloq, veloq._native; print(veloq.protocol_range())"
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: wheel-${{ matrix.target }}
           path: python/veloq/dist/*.whl
@@ -97,7 +97,7 @@ jobs:
           command: sdist
           args: --out dist
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: sdist
           path: python/veloq/dist/*.tar.gz
