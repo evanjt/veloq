@@ -7,11 +7,34 @@
  * it uploads, and runs for a change to anything the build reads.
  */
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const ROOT = resolve(__dirname, '../../..');
 const yaml = require('js-yaml') as { load: (source: string) => unknown };
+const picomatch = require('picomatch') as {
+  isMatch: (input: string, patterns: string | string[], options?: { dot?: boolean }) => boolean;
+};
+
+/**
+ * Every file the deploy reads: the two local scripts the steps run and what they import, the
+ * package scripts that name them, and the app source, locales, map assets and fonts the page's
+ * bundle takes from outside web/connect.
+ */
+const DEPLOY_INPUTS = [
+  'package.json',
+  'scripts/build-connect-page.mjs',
+  'scripts/check-connect-page-local.mjs',
+  'scripts/lib/indexedSources.mjs',
+  'scripts/lib/kitSheet.mjs',
+  'scripts/lib/woff2.mjs',
+  'src/i18n/locales/en-AU.json',
+  'src/shared/format/format.ts',
+  'src/features/maps/assets/maplibreRenderer.generated.ts',
+  'modules/veloqrs/src/index.ts',
+  'modules/veloqrs/assets/basemap/renderer/LICENSE.txt',
+  'assets/fonts/Manrope-Regular.ttf',
+];
 
 type Step = { name?: string; uses?: string; run?: string };
 type Workflow = {
@@ -47,5 +70,16 @@ describe('deploy website workflow', () => {
         'scripts/build-connect-page.mjs',
       ])
     );
+  });
+
+  it('names every input of the deploy, and each one exists', () => {
+    const triggers = workflow.on.push.paths;
+    const uncovered = DEPLOY_INPUTS.filter(
+      (input) => !picomatch.isMatch(input, triggers, { dot: true })
+    );
+    const missing = DEPLOY_INPUTS.filter((input) => !existsSync(join(ROOT, input)));
+
+    expect(uncovered).toEqual([]);
+    expect(missing).toEqual([]);
   });
 });

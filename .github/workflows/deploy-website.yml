@@ -3,11 +3,23 @@ name: Deploy Website
 on:
   push:
     branches: [main]
+    # Every input of the build and the check: the bundle takes app source,
+    # locales, map assets and fonts from outside web/connect, and the check
+    # runs its own script and the shared helpers it imports. The app source
+    # glob is wider than the bundle's import graph, which is not short enough
+    # to list by file.
     paths:
       - "docs/**"
       - "web/connect/**"
+      - "package.json"
       - "package-lock.json"
       - "scripts/build-connect-page.mjs"
+      - "scripts/check-connect-page-local.mjs"
+      - "scripts/lib/**"
+      - "src/**"
+      - "modules/veloqrs/src/**"
+      - "modules/veloqrs/assets/basemap/**"
+      - "assets/fonts/**"
   workflow_dispatch:
 
 permissions:
