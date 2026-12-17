@@ -55,8 +55,18 @@ const NOT_TEXT = new Set([
 /** A capitalised word, or two words, in a string a component draws. */
 const TEXT = /^[A-Z][a-z]+|[A-Za-z]{3,} [A-Za-z]{2,}/;
 
-/** Attributes whose values are identifiers or geometry, never words. */
-const TECHNICAL = new Set(['className', 'id', 'type', 'role', 'href', 'viewBox', 'scope', 'key']);
+/** Attributes whose values are identifiers, geometry or file types, never words. */
+const TECHNICAL = new Set([
+  'className',
+  'id',
+  'type',
+  'role',
+  'href',
+  'viewBox',
+  'scope',
+  'key',
+  'accept',
+]);
 
 const isTranslationCall = (node: ts.Node) =>
   ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 't';

@@ -1,5 +1,8 @@
 {
   "da": {
+    "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
+    "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
+    "connectPage.import.strength.start": "Start is the same word in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
     "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "settings.formDisplay": "The Danish word for training form is spelled the same.",
@@ -279,6 +282,9 @@
     "experimental.beta": "The Danish word for a pre-release, spelled as in English."
   },
   "de-CH": {
+    "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
+    "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
+    "connectPage.import.strength.start": "Start is the same word in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
     "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "settings.formDisplay": "The German word for training form is spelled the same.",
@@ -505,6 +511,9 @@
     "experimental.beta": "The German word for a pre-release, spelled as in English."
   },
   "de-DE": {
+    "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
+    "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
+    "connectPage.import.strength.start": "Start is the same word in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
     "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "settings.formDisplay": "The German word for training form is spelled the same.",
@@ -758,6 +767,8 @@
     "experimental.beta": "The German word for a pre-release, spelled as in English."
   },
   "es-419": {
+    "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
+    "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
     "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "settings.formDisplayAuto": "Abbreviation of the Spanish label with the same spelling.",
@@ -906,6 +917,8 @@
     "experimental.beta": "The Spanish word for a pre-release, spelled as in English."
   },
   "es-ES": {
+    "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
+    "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
     "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "settings.formDisplayAuto": "Abbreviation of the Spanish label with the same spelling.",
@@ -1059,6 +1072,8 @@
     "experimental.beta": "The Spanish word for a pre-release, spelled as in English."
   },
   "es": {
+    "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
+    "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
     "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "settings.formDisplayAuto": "Abbreviation of the Spanish label with the same spelling.",
@@ -1204,6 +1219,8 @@
     "experimental.beta": "The Spanish word for a pre-release, spelled as in English."
   },
   "fr": {
+    "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
+    "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
     "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
@@ -1518,6 +1535,8 @@
     "strength.recorder.heartRateBpm": "Placeholder and unit symbol only."
   },
   "it": {
+    "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
+    "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
     "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
@@ -1763,6 +1782,7 @@
     "experimental.beta": "The Italian word for a pre-release, spelled as in English."
   },
   "ja": {
+    "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
     "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
@@ -1856,6 +1876,9 @@
     "strength.recorder.heartRateBpm": "Placeholder and unit symbol only."
   },
   "nl": {
+    "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
+    "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
+    "connectPage.import.strength.start": "Start is the same word in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
     "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "strength.nowBar.sets_one": "Dutch uses the word set, with the same plural.",
@@ -2320,6 +2343,8 @@
     "strength.equipment.dumbbell": "Dutch word or phrase with the same spelling."
   },
   "pl": {
+    "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
+    "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
     "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "settings.formDisplayAuto": "Abbreviation of the Polish label with the same spelling.",
@@ -2495,6 +2520,8 @@
     "experimental.beta": "The Polish word for a pre-release, spelled as in English."
   },
   "pt-BR": {
+    "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
+    "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
     "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
@@ -2678,6 +2705,8 @@
     "experimental.beta": "The Portuguese word for a pre-release, spelled as in English."
   },
   "pt": {
+    "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
+    "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
     "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "strength.nowBar.grouped": "Placeholders and separators only; no translatable words.",
@@ -2860,6 +2889,7 @@
     "experimental.beta": "The Portuguese word for a pre-release, spelled as in English."
   },
   "zh-Hans": {
+    "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
     "connectPage.sourcesTable.names.appleHealth": "Apple Health is Apple's product name, kept as written.",
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",

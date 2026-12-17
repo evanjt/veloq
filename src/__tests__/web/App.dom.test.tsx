@@ -351,7 +351,12 @@ describe('connectHeldCopy', () => {
     const chip = (state: State, view: SyncView) =>
       renderConnect(
         <ConnectionChip
-          session={{ connectionFacts: async () => null } as unknown as Session}
+          session={
+            {
+              connectionFacts: async () => null,
+              linkSettings: async () => ({ direct: true, directOnly: false, address: null }),
+            } as unknown as Session
+          }
           state={state}
           failed={false}
           phoneLacks={false}

@@ -69,7 +69,8 @@ jest.mock('@/shared/app/NetworkContext', () => ({
 }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('@/shared/app', () => ({
-  useTheme: () => ({ isDark: false }),
+  useAthlete: () => ({ data: undefined }),
+  useTheme: () => ({ isDark: false, colors: jest.requireActual('@/theme').colors }),
   useMetricSystem: () => true,
 }));
 jest.mock('@/shared/native/engine', () => ({

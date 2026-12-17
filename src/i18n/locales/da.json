@@ -5496,8 +5496,8 @@
       "setCount_one": "{{count}} sæt",
       "setCount_other": "{{count}} sæt",
       "bodyHint": "Vælg en muskel på figuren",
-      "downloadFit": "Download FIT",
-      "downloadJson": "Download JSON",
+      "downloadFit": "Hent FIT",
+      "downloadJson": "Hent JSON",
       "import": "Importér"
     },
     "live": {
