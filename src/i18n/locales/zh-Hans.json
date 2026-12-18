@@ -2582,6 +2582,9 @@
     "heatmapHiddenShow": "显示",
     "heatmapHiddenShowLabel": "在热力图中显示{{name}}",
     "deleteLibrary": "删除资料库",
+    "deleteLibraryDeletes": "从此手机删除来自 {{sources}} 的所有内容",
+    "deleteLibraryDeletesAll": "从此手机删除所有内容",
+    "signOutKeeps": "你的资料库会保留在此手机上",
     "sectionProximity": "邻近距离: {{distance}}",
     "sectionProximityName": "邻近度",
     "sectionMinLength": "最短长度: {{distance}}",
@@ -7888,7 +7891,13 @@
     "healthBackupTitle": "备份{{name}}数据？",
     "healthBackupMessage": "您的{{name}}数据的密封副本会发送到您选择的备份存储。没有您的备份密钥，那里的任何内容都无法读取。",
     "healthBackupAccept": "允许",
-    "add": "添加 {{name}}",
+    "addDetail": {
+      "intervals": "来自你的 intervals.icu 账户的活动",
+      "garmin": "个人密钥",
+      "files": "FIT、GPX 或 TCX 文件",
+      "healthConnect": "来自此手机上应用的活动和身心状态",
+      "appleHealth": "来自此手机上“健康”的活动和身心状态"
+    },
     "wellnessTitle": "来自“健康”的身心状态",
     "wellnessDescription": "将静息心率、HRV、睡眠和体重读入你的身心状态日。",
     "wellnessOrder": {

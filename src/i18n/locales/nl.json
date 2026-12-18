@@ -2582,6 +2582,9 @@
     "heatmapHiddenShow": "Toon",
     "heatmapHiddenShowLabel": "Toon {{name}} op de heatmap",
     "deleteLibrary": "Bibliotheek verwijderen",
+    "deleteLibraryDeletes": "Verwijdert alles van {{sources}} van deze telefoon",
+    "deleteLibraryDeletesAll": "Verwijdert alles van deze telefoon",
+    "signOutKeeps": "Bewaart je bibliotheek op deze telefoon",
     "sectionProximity": "Nabijheid: {{distance}}",
     "sectionProximityName": "Nabijheid",
     "sectionMinLength": "Min. lengte: {{distance}}",
@@ -7888,7 +7891,13 @@
     "healthBackupTitle": "Back-up van {{name}}-gegevens maken?",
     "healthBackupMessage": "Verzegelde kopieën van je {{name}}-gegevens gaan naar de back-upopslag die je hebt gekozen. Zonder je back-upsleutel is daar niets leesbaar.",
     "healthBackupAccept": "Toestaan",
-    "add": "{{name}} toevoegen",
+    "addDetail": {
+      "intervals": "Activiteiten van je intervals.icu-account",
+      "garmin": "Persoonlijke sleutel",
+      "files": "FIT-, GPX- of TCX-bestanden",
+      "healthConnect": "Activiteiten en welzijn uit apps op deze telefoon",
+      "appleHealth": "Activiteiten en welzijn uit Apple Gezondheid op deze telefoon"
+    },
     "wellnessTitle": "Welzijn uit Apple Gezondheid",
     "wellnessDescription": "Leest rusthartslag, HRV, slaap en lichaamsgewicht in je welzijnsdagen in.",
     "wellnessOrder": {

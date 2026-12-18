@@ -2582,6 +2582,9 @@
     "heatmapHiddenShow": "Vis",
     "heatmapHiddenShowLabel": "Vis {{name}} på varmekortet",
     "deleteLibrary": "Slet bibliotek",
+    "deleteLibraryDeletes": "Sletter alt fra {{sources}} på denne telefon",
+    "deleteLibraryDeletesAll": "Sletter alt på denne telefon",
+    "signOutKeeps": "Beholder dit bibliotek på denne telefon",
     "sectionProximity": "Nærhed: {{distance}}",
     "sectionProximityName": "Nærhed",
     "sectionMinLength": "Min. længde: {{distance}}",
@@ -7888,7 +7891,13 @@
     "healthBackupTitle": "Sikkerhedskopiér data fra {{name}}?",
     "healthBackupMessage": "Forseglede kopier af dine data fra {{name}} sendes til det lager til sikkerhedskopier, du har valgt. Intet dér kan læses uden din sikkerhedskopinøgle.",
     "healthBackupAccept": "Tillad",
-    "add": "Tilføj {{name}}",
+    "addDetail": {
+      "intervals": "Aktiviteter fra din intervals.icu-konto",
+      "garmin": "Personlig nøgle",
+      "files": "FIT-, GPX- eller TCX-filer",
+      "healthConnect": "Aktiviteter og velvære fra apps på denne telefon",
+      "appleHealth": "Aktiviteter og velvære fra Apple Health på denne telefon"
+    },
     "wellnessTitle": "Velvære fra Apple Health",
     "wellnessDescription": "Læser hvilepuls, HRV, søvn og kropsvægt ind i dine velværedage.",
     "wellnessOrder": {

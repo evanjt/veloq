@@ -21,8 +21,9 @@ import { navigateTo } from '@/shared/app/navigation';
 import { openAddSource } from '@/shared/app/openAddSource';
 import { useAccountScreen } from '../hooks/useAccountScreen';
 import { openGarminConnector } from '../lib/openGarminConnector';
+import { SOURCE_KIND_ICON } from '../lib/sourceKindIcon';
 import { providerStateText } from '../lib/providerState';
-import { confirmRemoveSource } from '../lib/sourceRemoval';
+import { confirmRemoveSource, removalLines } from '../lib/sourceRemoval';
 import { askThenRequestHealth } from '../lib/autobackup/healthNotice';
 import { pullSources } from '@/shared/native/pullSources';
 import { useOAuthLogin } from '@/features/auth';
@@ -39,7 +40,8 @@ import {
 } from '@/features/health';
 import { formatDateTime } from '@/shared/format/format';
 import { syncErrorLine } from '@/shared/format/syncErrorReason';
-import { Button, InlineNotice, NavRow, SectionTitle, type IconName } from '@/shared/ui';
+import { Button, InlineNotice, NavRow, SectionTitle, Txt } from '@/shared/ui';
+import { Row } from '@/shared/ui/Row';
 import { RowGroup } from '@/shared/ui/RowGroup';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
 import { colors, darkColors, spacing, typography } from '@/theme';
@@ -57,15 +59,6 @@ const SCHEME_KEY = {
   [FfiSourceScheme.ApiKey]: 'sources.scheme.apiKey',
   [FfiSourceScheme.PersonalKey]: 'sources.scheme.personalKey',
 } as const satisfies Record<FfiSourceScheme, string>;
-
-const KIND_ICON = {
-  [FfiSourceKind.Intervals]: 'chart-timeline-variant',
-  [FfiSourceKind.Garmin]: 'watch',
-  [FfiSourceKind.Files]: 'file-import-outline',
-  [FfiSourceKind.Phone]: 'cellphone',
-  [FfiSourceKind.HealthConnect]: 'heart-pulse',
-  [FfiSourceKind.AppleHealth]: 'heart-pulse',
-} as const satisfies Record<FfiSourceKind, IconName>;
 
 /** Garmin's screen is its connector; every other provider has a screen of its own. */
 function openProvider(kind: FfiSourceKind): void {
@@ -105,7 +98,7 @@ export function SourcesList({ only }: { only?: FfiSourceKind | undefined }) {
       .map((provider) => (
         <NavRow
           key={provider.kind}
-          icon={KIND_ICON[provider.kind]}
+          icon={SOURCE_KIND_ICON[provider.kind]}
           title={t(provider.labelKey as never)}
           subtitle={rowLine(t, providerStateText(t, provider), provider.lastReadAt)}
           onPress={() => openProvider(provider.kind)}
@@ -117,7 +110,7 @@ export function SourcesList({ only }: { only?: FfiSourceKind | undefined }) {
       .map((provider) => (
         <NavRow
           key={provider.kind}
-          icon={KIND_ICON[provider.kind]}
+          icon={SOURCE_KIND_ICON[provider.kind]}
           title={t(provider.labelKey as never)}
           subtitle={rowLine(t, t('sources.removed'), provider.lastReadAt)}
           onPress={() => openRemoved(provider.kind)}
@@ -126,13 +119,16 @@ export function SourcesList({ only }: { only?: FfiSourceKind | undefined }) {
       )),
     ...(canAdd
       ? [
-          <NavRow
+          <Row
             key="add"
             icon="plus"
-            title={t('feed.emptyLibrary.addSource')}
+            behaviour="act"
             onPress={openAddSource}
+            accessibilityLabel={t('feed.emptyLibrary.addSource')}
             testID="sources-add"
-          />,
+          >
+            <Txt style={settingsStyles.actionRowFill}>{t('feed.emptyLibrary.addSource')}</Txt>
+          </Row>,
         ]
       : []),
   ];
@@ -222,6 +218,12 @@ export function SourceDetail({ kind }: { kind: FfiSourceKind }) {
   const allows = (action: FfiProviderAction) =>
     provider?.actions.includes(action) === true && (!garmin || keyNeeded);
 
+  const hasActions =
+    provider != null &&
+    ((!garmin && allows(FfiProviderAction.Reconnect)) ||
+      allows(FfiProviderAction.UseOauth) ||
+      allows(FfiProviderAction.UseApiKey));
+
   const askRemove = () => {
     confirmRemoveSource(t, kind, () => {
       removeSource(kind)
@@ -281,7 +283,7 @@ export function SourceDetail({ kind }: { kind: FfiSourceKind }) {
               testID="source-wellness-appleHealth"
             />
           ) : null}
-          {provider ? (
+          {hasActions ? (
             <View style={styles.actions}>
               {garmin || !allows(FfiProviderAction.Reconnect) ? null : keyNeeded ? (
                 <Button
@@ -320,19 +322,31 @@ export function SourceDetail({ kind }: { kind: FfiSourceKind }) {
                   testID="source-use-key-intervals"
                 />
               ) : null}
-              {allows(FfiProviderAction.Remove) ? (
-                <Button
-                  label={t('sources.remove')}
-                  variant="destructive"
-                  size="sm"
-                  onPress={askRemove}
-                  testID={`source-remove-${id}`}
-                />
-              ) : null}
             </View>
           ) : null}
         </View>
       </SettingsCard>
+      {provider && allows(FfiProviderAction.Remove) ? (
+        <SettingsCard>
+          <Row
+            testID={`source-remove-${id}`}
+            behaviour="act"
+            onPress={askRemove}
+            accessibilityLabel={t('sources.remove')}
+          >
+            <Txt tone="danger" style={settingsStyles.actionRowFill}>
+              {t('sources.remove')}
+            </Txt>
+          </Row>
+          <View style={styles.removal} testID={`source-removal-${id}`}>
+            {removalLines(t, provider.removal).map((line) => (
+              <Txt key={line} role="bodyCompact" tone="secondary">
+                {line}
+              </Txt>
+            ))}
+          </View>
+        </SettingsCard>
+      ) : null}
     </View>
   );
 }
@@ -370,5 +384,6 @@ const styles = StyleSheet.create({
   title: { ...typography.body },
   detail: { ...typography.bodyCompact },
   scopes: { gap: spacing.xxs },
+  removal: { paddingHorizontal: spacing.md, paddingBottom: spacing.md, gap: spacing.xxs },
   actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
 });

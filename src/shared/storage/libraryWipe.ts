@@ -311,10 +311,17 @@ async function settleWipeSteps(steps: (() => unknown)[]): Promise<void> {
  * - AuthStore (caller handles this)
  * - SyncDateRangeStore (caller may want to reset separately)
  */
-export async function clearAccountData(queryClient: { clear: () => void }): Promise<void> {
+export async function clearAccountData(queryClient: {
+  clear: () => void;
+  invalidateQueries?: () => Promise<void>;
+}): Promise<void> {
   queryClient.clear();
 
   await wipeLibrary();
+  // The wipe takes seconds, and a screen mounted meanwhile reads the profile it
+  // is about to delete and caches it for good, so what is cached is marked
+  // stale once the rows are gone and what is mounted reads again.
+  await queryClient.invalidateQueries?.();
 
   log.log('Cleared all app caches');
 }

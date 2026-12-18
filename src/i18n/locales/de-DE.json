@@ -2582,6 +2582,9 @@
     "heatmapHiddenShow": "Einblenden",
     "heatmapHiddenShowLabel": "{{name}} auf der Heatmap einblenden",
     "deleteLibrary": "Bibliothek löschen",
+    "deleteLibraryDeletes": "Löscht alles von {{sources}} auf diesem Handy",
+    "deleteLibraryDeletesAll": "Löscht alles auf diesem Handy",
+    "signOutKeeps": "Behält deine Bibliothek auf diesem Handy",
     "sectionProximity": "Nähe: {{distance}}",
     "sectionProximityName": "Nähe",
     "sectionMinLength": "Min. Länge: {{distance}}",
@@ -7888,7 +7891,13 @@
     "healthBackupTitle": "{{name}}-Daten sichern?",
     "healthBackupMessage": "Versiegelte Kopien deiner Daten aus {{name}} gehen an den von dir gewählten Sicherungsspeicher. Ohne deinen Sicherungsschlüssel ist dort nichts lesbar.",
     "healthBackupAccept": "Erlauben",
-    "add": "{{name}} hinzufügen",
+    "addDetail": {
+      "intervals": "Aktivitäten aus deinem intervals.icu-Konto",
+      "garmin": "Persönlicher Schlüssel",
+      "files": "FIT-, GPX- oder TCX-Dateien",
+      "healthConnect": "Aktivitäten und Wellness aus Apps auf diesem Telefon",
+      "appleHealth": "Aktivitäten und Wellness aus Apple Health auf diesem Telefon"
+    },
     "wellnessTitle": "Wellness aus Apple Health",
     "wellnessDescription": "Liest Ruhepuls, HRV, Schlaf und Körpergewicht in deine Wellness-Tage ein.",
     "wellnessOrder": {

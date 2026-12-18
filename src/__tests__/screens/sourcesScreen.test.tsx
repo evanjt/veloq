@@ -8,7 +8,7 @@
  */
 
 import React from 'react';
-import { Alert, Platform, type AlertButton } from 'react-native';
+import { Alert, Platform, StyleSheet, type AlertButton } from 'react-native';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import {
   FfiProviderAction,
@@ -27,6 +27,7 @@ import { AddSourceSheet } from '@/features/settings/components/AddSourceSheet';
 import { SourceDetail, SourcesList } from '@/features/settings/components/SourcesList';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { colors } from '@/theme';
 import { useUploadPermissionStore } from '@/features/recording/light';
 import { formatClockOrDate } from '@/shared/format/format';
 import { accountScreen, provider, removal, removedProvider } from '../__shared__/accountScreen';
@@ -285,6 +286,37 @@ it('says before removing a source which of its rides the others hold and what is
   expect(alertSpy.mock.calls[1]![1]).toBe('sources.removeMessage');
 });
 
+/**
+ * Scenario: the provider screen of a source holding 340 rides another source
+ * also holds and 12 that only it holds.
+ *
+ * Expected behaviour: the removal row is a text row in the error ink, not a
+ * filled button, and a line under it counts what stays and what is deleted.
+ */
+it('draws removal as a text row with the counts of what it keeps and deletes', () => {
+  const { Garmin, Intervals } = FfiSourceKind;
+  library = [
+    intervals(),
+    garmin({
+      state: FfiProviderState.KeyNeeded.new(),
+      removal: removal([[Intervals, 340]], 12, true),
+    }),
+  ];
+  render(<SourceDetail kind={Garmin} />);
+
+  const row = screen.getByTestId('source-remove-garmin');
+  const label = within(row).getByText('sources.remove');
+  expect(StyleSheet.flatten(label.props.style).color).toBe(colors.errorText);
+  expect(StyleSheet.flatten(row.props.style)?.backgroundColor).toBeUndefined();
+
+  const counts = screen.getByTestId('source-removal-garmin');
+  expect(
+    within(counts).getByText('• sources.removeShared:{"count":340,"name":"sources.kind.intervals"}')
+  ).toBeTruthy();
+  expect(within(counts).getByText('• sources.removeOnlyHere:{"count":12}')).toBeTruthy();
+  expect(within(counts).getByText('• sources.removeProfile')).toBeTruthy();
+});
+
 it('asks once, then removes Garmin and leaves intervals.icu listed with the session alive', async () => {
   render(<Sources />);
 
@@ -326,6 +358,18 @@ describe('the add-a-source sheet', () => {
     expect(screen.queryByTestId('source-add-garmin')).toBeNull();
     fireEvent.press(screen.getByTestId('source-add-intervals'));
     expect(mockStartOAuth).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws each kind as a row with its description and no "Add" label', () => {
+    library = [library[1]!];
+    render(<AddSourceSheet />);
+
+    for (const id of ['intervals', 'files'] as const) {
+      const row = screen.getByTestId(`source-add-${id}`);
+      expect(within(row).getByText(`sources.kind.${id}`)).toBeTruthy();
+      expect(within(row).getByText(`sources.addDetail.${id}`)).toBeTruthy();
+    }
+    expect(screen.queryByText(/^sources\.add:/)).toBeNull();
   });
 
   it('lists Garmin only in a demo', () => {

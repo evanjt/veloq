@@ -67,14 +67,17 @@ onFlowComplete:
 # The handle is a pan gesture, and a drop groups only over the middle half of a
 # row, so the swipe carries the second handle up by one row and its gap. A swipe
 # that ends higher or lower reorders the rows instead of grouping them.
+# The Android points start on the second handle and end a little over one row pitch above it,
+# since the pan counts its travel from where it activates. They were read off a 1080x2340
+# screen with the demo banner shown.
 # A slow duration keeps the swipe from flinging the list.
 - runFlow:
     when:
       platform: Android
     commands:
       - swipe:
-          start: 7%,22%
-          end: 7%,16%
+          start: 7%,32%
+          end: 7%,25%
           duration: 1500
 - runFlow:
     when:
@@ -128,11 +131,26 @@ onFlowComplete:
     timeout: 10000
 - takeScreenshot: "screenshots/strength-exercise-added"
 
+# The list lands on the new exercise at its end, so the first set is scrolled off.
+- scrollUntilVisible:
+    element:
+      id: "strength-set-0-0-done"
+    direction: UP
+    timeout: 20000
 - tapOn:
     id: "strength-set-0-0-done"
 - assertVisible:
     id: "strength-set-sheet"
 - takeScreenshot: "screenshots/strength-end-set"
+- tapOn:
+    id: "strength-set-done"
+
+# The first two lifts are a superset, so the partner's set follows with no rest.
+# The rest starts when the partner's set is ended too.
+- tapOn:
+    id: "strength-now-done"
+- assertVisible:
+    id: "strength-set-sheet"
 - tapOn:
     id: "strength-set-done"
 - assertVisible:

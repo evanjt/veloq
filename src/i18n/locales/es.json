@@ -2638,6 +2638,9 @@
     "heatmapHiddenShow": "Mostrar",
     "heatmapHiddenShowLabel": "Mostrar {{name}} en el mapa de calor",
     "deleteLibrary": "Eliminar biblioteca",
+    "deleteLibraryDeletes": "Elimina todo lo de {{sources}} de este teléfono",
+    "deleteLibraryDeletesAll": "Elimina todo de este teléfono",
+    "signOutKeeps": "Conserva tu biblioteca en este teléfono",
     "sectionProximity": "Proximidad: {{distance}}",
     "sectionProximityName": "Proximidad",
     "sectionMinLength": "Longitud mín.: {{distance}}",
@@ -8011,7 +8014,13 @@
     "healthBackupTitle": "¿Hacer copia de los datos de {{name}}?",
     "healthBackupMessage": "Las copias selladas de tus datos de {{name}} van al almacenamiento de copias de seguridad que elegiste. Allí no se puede leer nada sin tu clave de copia de seguridad.",
     "healthBackupAccept": "Permitir",
-    "add": "Añadir {{name}}",
+    "addDetail": {
+      "intervals": "Actividades de tu cuenta de intervals.icu",
+      "garmin": "Clave personal",
+      "files": "Archivos FIT, GPX o TCX",
+      "healthConnect": "Actividades y bienestar de las apps de este teléfono",
+      "appleHealth": "Actividades y bienestar de Apple Health en este teléfono"
+    },
     "wellnessTitle": "Bienestar desde Apple Health",
     "wellnessDescription": "Lee la frecuencia cardiaca en reposo, la VFC, el sueño y el peso corporal en tus días de bienestar.",
     "wellnessOrder": {

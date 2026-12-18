@@ -2,6 +2,7 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { ProfileAccountSection } from '@/features/settings/components/ProfileAccountSection';
+import { LibraryActionsSection } from '@/features/settings/components/LibraryActionsSection';
 import * as haptics from '@/shared/ui/haptics';
 import { clearAccountData, clearAuthOnly } from '@/shared/storage';
 import { useAuthStore, type AuthMethod } from '@/shared/app/AuthStore';
@@ -217,7 +218,7 @@ describe('ProfileAccountSection', () => {
     useAuthStore.setState({ authMethod: 'oauth', clearCredentials });
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     try {
-      await render(<ProfileAccountSection />);
+      await render(<LibraryActionsSection />);
       await fireEvent.press(screen.getByTestId(button));
       const buttons = alert.mock.calls[0][2];
       await act(async () => {
@@ -237,7 +238,7 @@ describe('ProfileAccountSection', () => {
     jest.mocked(clearAccountData).mockRejectedValueOnce(new Error('wipe failed'));
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     try {
-      await render(<ProfileAccountSection />);
+      await render(<LibraryActionsSection />);
       await fireEvent.press(screen.getByTestId('settings-logout-clear-button'));
       const buttons = alert.mock.calls[0][2];
       await act(async () => {
@@ -271,7 +272,7 @@ describe('ProfileAccountSection', () => {
         clearCredentials: jest.fn(async () => {}),
       });
       const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-      await render(<ProfileAccountSection />);
+      await render(<LibraryActionsSection />);
       await fireEvent.press(screen.getByTestId(button));
       return { alert, buttons: alert.mock.calls[0][2] };
     }
@@ -316,7 +317,7 @@ describe('ProfileAccountSection', () => {
       const clearCredentials = jest.fn(async () => {});
       useAuthStore.setState({ authMethod: 'oauth', clearCredentials });
       const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-      await render(<ProfileAccountSection />);
+      await render(<LibraryActionsSection />);
       await fireEvent.press(screen.getByTestId('settings-logout-clear-button'));
       return { alert, clearCredentials };
     }
@@ -444,7 +445,7 @@ describe('the library actions name the sources they act on', () => {
 
   async function confirmOf(button: string, authMethod: AuthMethod): Promise<string[]> {
     useAuthStore.setState({ authMethod, isDemoMode: false, athleteId: 'i1' });
-    await render(<ProfileAccountSection athlete={{ name: 'Rider' }} />);
+    await render(<LibraryActionsSection />);
     await fireEvent.press(screen.getByTestId(button));
     return `${alert.mock.calls[0][1]}`.split('\n').filter(Boolean);
   }
@@ -571,7 +572,7 @@ vaultDescribe('ProfileAccountSection', () => {
     });
 
     it('confirms the plain sign-out as a sign-out that names no API credentials', async () => {
-      await render(<ProfileAccountSection athlete={{ name: 'Rider' }} />);
+      await render(<LibraryActionsSection />);
       const row = screen.getByTestId('settings-logout-button');
       expect(screen.queryByText(/disconnect/i)).toBeNull();
 
@@ -584,7 +585,7 @@ vaultDescribe('ProfileAccountSection', () => {
     });
 
     it('draws only the delete row in the error red', async () => {
-      await render(<ProfileAccountSection athlete={{ name: 'Rider' }} />);
+      await render(<LibraryActionsSection />);
       expect(iconIn('settings-logout-button')?.props.color).not.toBe(colors.errorText);
       expect(iconIn('settings-logout-clear-button')?.props.color).toBe(colors.errorText);
     });
@@ -593,6 +594,12 @@ vaultDescribe('ProfileAccountSection', () => {
       await render(<ProfileAccountSection athlete={{ name: 'Rider' }} />);
       expect(screen.queryByText(/OAuth/)).toBeNull();
     });
+  });
+
+  it('draws no sign-out row in a demo, whose Leave demo row sits in its own card', async () => {
+    useAuthStore.setState({ authMethod: 'demo', isDemoMode: true, athleteId: 'i1' });
+    await render(<LibraryActionsSection />);
+    expect(screen.queryByTestId('settings-logout-button')).toBeNull();
   });
 
   describe('without a photo', () => {

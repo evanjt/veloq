@@ -108,6 +108,8 @@ export {
   ExploreMapStyleChoices,
   NotificationSection,
   ProfileAccountSection,
+  LibraryActionsSection,
+  DemoLeaveSection,
   OfflineRow,
   RecordingPermissionSection,
   SummaryCardSection,

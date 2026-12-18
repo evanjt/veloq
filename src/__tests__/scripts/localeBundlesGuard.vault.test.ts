@@ -119,6 +119,35 @@ describe('the locale bundle guard', () => {
     });
   });
 
+  it('refuses a key the reference holds that a language lacks, naming the locale', () => {
+    const { glaze: _dropped, ...rest } = JAPANESE.kiln;
+    const result = check({ ja: { kiln: rest } });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('ja: kiln.glaze is missing, so it reads in English');
+    expect(result.output).not.toContain('fr: kiln.glaze');
+  });
+
+  it('passes once the key is added to every language', () => {
+    const extra = (bundle: { kiln: object }, text: string) => ({
+      kiln: { ...bundle.kiln, kettle: text },
+    });
+    const result = check({
+      'en-GB': extra(ENGLISH, 'Kettle'),
+      fr: extra(FRENCH, 'Bouilloire'),
+      pl: extra(POLISH, 'Czajnik'),
+      ja: extra(JAPANESE, 'やかん'),
+    });
+    expect(result.status).toBe(0);
+  });
+
+  it('refuses a key added to the reference alone', () => {
+    const result = check({ 'en-GB': { kiln: { ...ENGLISH.kiln, kettle: 'Kettle' } } });
+    expect(result.status).toBe(1);
+    for (const locale of ['fr', 'pl', 'ja']) {
+      expect(result.output).toContain(`${locale}: kiln.kettle is missing`);
+    }
+  });
+
   it('refuses a translation that drops {{count}}', () => {
     const result = check({
       fr: { kiln: { ...FRENCH.kiln, loaded_other: 'Plusieurs pots chargés' } },

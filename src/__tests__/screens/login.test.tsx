@@ -21,6 +21,7 @@ import { rememberLibraryId, forgetLibraryIdMirror } from '@/shared/storage/libra
 import { FfiSourceKind, settings } from 'veloqrs';
 import { accountScreen, provider } from '../__shared__/accountScreen';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
+import { DemoLeaveSection } from '@/features/settings/components/DemoLeaveSection';
 import { ProfileAccountSection } from '@/features/settings/components/ProfileAccountSection';
 
 let mockFontScale = 1;
@@ -242,6 +243,14 @@ jest.mock('@/shared/app/useAthlete', () =>
 );
 
 type Slop = { top?: number; bottom?: number; left?: number; right?: number } | undefined;
+
+/** The test IDs of the host nodes drawn, in the order they are drawn. */
+function testIdsInOrder(node: unknown): string[] {
+  if (node === null || typeof node !== 'object') return [];
+  if (Array.isArray(node)) return node.flatMap(testIdsInOrder);
+  const json = node as { props?: { testID?: string }; children?: unknown };
+  return [...(json.props?.testID ? [json.props.testID] : []), ...testIdsInOrder(json.children)];
+}
 
 function reach(node: { props: { style?: unknown; hitSlop?: Slop } }) {
   const resolved =
@@ -840,6 +849,30 @@ describe('login', () => {
         expect(screen.getByText('settings.deleteLibrary')).toBeTruthy();
       });
 
+      it('draws both rows after the sources card, outside the profile card, each saying what it keeps or deletes', async () => {
+        await render(<AccountScreen />);
+
+        const profile = within(screen.getByTestId('settings-profile-section'));
+        expect(profile.queryByTestId('settings-logout-button')).toBeNull();
+        expect(profile.queryByTestId('settings-logout-clear-button')).toBeNull();
+
+        const drawn = testIdsInOrder(screen.toJSON());
+        expect(drawn.indexOf('settings-logout-button')).toBeGreaterThan(
+          drawn.indexOf('sources-screen')
+        );
+        expect(
+          within(screen.getByTestId('settings-library-actions')).getByTestId(
+            'settings-logout-clear-button'
+          )
+        ).toBeTruthy();
+        expect(screen.getByTestId('settings-logout-subtitle')).toHaveTextContent(
+          'settings.signOutKeeps'
+        );
+        expect(screen.getByTestId('settings-logout-clear-subtitle')).toHaveTextContent(
+          'settings.deleteLibraryDeletes'
+        );
+      });
+
       it('signs out to the sign-in screen without the wipe, and the library stays on the phone', async () => {
         const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
         try {
@@ -1188,7 +1221,7 @@ vaultDescribe('loginDemoLeaveCopy', () => {
 
     it('reads Leave demo in demo, and its confirm names no credentials', async () => {
       useAuthStore.setState({ authMethod: 'demo', clearCredentials: jest.fn(async () => {}) });
-      await render(<ProfileAccountSection />);
+      await render(<DemoLeaveSection />);
       const row = screen.getByTestId('settings-logout-button');
       expect(screen.getByText('Leave demo')).toBeTruthy();
       expect(screen.queryByText(i18n.t('settings.signOut'))).toBeNull();
@@ -1200,6 +1233,29 @@ vaultDescribe('loginDemoLeaveCopy', () => {
       expect(title).toBe('Leave demo?');
       expect(buttons?.find((b: { style?: string }) => b.style === 'destructive')?.text).toBe(
         'Leave'
+      );
+    });
+
+    it('draws Leave demo in its own card after the demo banner switch', async () => {
+      useAuthStore.setState({
+        authMethod: 'demo',
+        isDemoMode: true,
+        clearCredentials: jest.fn(async () => {}),
+      });
+      jest
+        .mocked(settings.getAccountScreenData)
+        .mockImplementation((offers) => accountScreen(offers, []));
+      useVariant('@/shared/app/useAthlete', 1);
+      await render(<AccountScreen />);
+      expect(
+        within(screen.getByTestId('settings-profile-section')).queryByTestId(
+          'settings-logout-button'
+        )
+      ).toBeNull();
+      const drawn = testIdsInOrder(screen.toJSON());
+      expect(drawn).toContain('settings-logout-button');
+      expect(drawn.indexOf('settings-logout-button')).toBeGreaterThan(
+        drawn.indexOf('hide-demo-banner-switch')
       );
     });
 

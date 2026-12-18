@@ -35,7 +35,8 @@ export function connectedSourceNames(t: TFunction): string {
   );
 }
 
-function removalLines(t: TFunction, removal: FfiProviderRemoval): string[] {
+/** What removing a source keeps and deletes, one line each. */
+export function removalLines(t: TFunction, removal: FfiProviderRemoval): string[] {
   return [
     ...removal.shared.map(({ kind, rides }) =>
       t('sources.removeShared', { count: rides, name: t(SOURCE_NAME_KEY[kind]) })

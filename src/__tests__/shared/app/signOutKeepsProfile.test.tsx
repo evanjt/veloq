@@ -63,6 +63,7 @@ function wrapper({ children }: { children: React.ReactNode }) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  engine.getAthleteProfile.mockReturnValue({ id: 'i1', name: 'Test Rider' });
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   mockGetEngine.mockReturnValue(engine as unknown as ReturnType<typeof getEngine>);
   useAuthStore.setState({ isAuthenticated: true });
@@ -99,6 +100,33 @@ describe('a sign-out that clears the data', () => {
     await clearAccountData(client).catch(() => undefined);
 
     expect(engine.clear).toHaveBeenCalled();
+  });
+
+  /**
+   * Scenario: the wipe takes seconds, and a library started meanwhile reads the
+   * profile the wipe is about to delete and caches it for good.
+   * Expected behaviour: once the wipe ends, no cached profile is left to draw.
+   */
+  it('leaves no profile cached by a read made while the wipe ran', async () => {
+    let finishWipe: () => void = () => {};
+    engine.clear.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          finishWipe = () => {
+            engine.getAthleteProfile.mockReturnValue(null as never);
+            resolve(undefined);
+          };
+        })
+    );
+
+    const wipe = clearAccountData(client).catch(() => undefined);
+    await waitFor(() => expect(engine.clear).toHaveBeenCalled());
+    const { result } = await renderHook(() => useAthlete(), { wrapper });
+    await waitFor(() => expect(result.current.data?.name).toBe('Test Rider'));
+    finishWipe();
+    await wipe;
+
+    await waitFor(() => expect(result.current.data ?? null).toBeNull());
   });
 });
 

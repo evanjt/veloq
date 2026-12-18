@@ -253,7 +253,7 @@ export const SCREEN_SHEETS: Record<string, SheetEntry> = {
   'sheets/history-range': 'read',
   'sheets/remote-link': 'read',
   'sheets/export': 'read',
-  'sheets/add-source': 'read',
+  'sheets/add-source': 'choose',
   'sheets/language': 'choose',
   'sheets/purpose': 'choose',
   'sheets/map-override': 'choose',

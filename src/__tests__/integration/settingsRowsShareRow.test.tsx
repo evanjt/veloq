@@ -19,6 +19,7 @@ import { layout, typography } from '@/theme';
 import { CacheManagementPanel } from '@/features/settings/components/CacheManagementPanel';
 import { FooterSection } from '@/features/settings/components/FooterSection';
 import { ProfileAccountSection } from '@/features/settings/components/ProfileAccountSection';
+import { LibraryActionsSection } from '@/features/settings/components/LibraryActionsSection';
 import { NavRow } from '@/shared/ui/NavRow';
 import { SupportSection } from '@/features/settings/components/SupportSection';
 import { settingsStyles } from '@/features/settings/components/settingsStyles';
@@ -227,8 +228,10 @@ describe('account rows', () => {
           .findAll((node) => node.props.testID === 'row-chevron')
       ).not.toHaveLength(0);
       expect(tree.getAllByTestId('row-external', { includeHiddenElements: true })).toHaveLength(1);
+      tree.unmount();
+      const actions = await render(<LibraryActionsSection />);
       for (const id of ['settings-logout-button', 'settings-logout-clear-button']) {
-        const row = tree.getByTestId(id);
+        const row = actions.getByTestId(id);
         expect(row.findAll((node) => node.props.testID === 'row-chevron')).toHaveLength(0);
       }
     }

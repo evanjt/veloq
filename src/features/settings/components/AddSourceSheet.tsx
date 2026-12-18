@@ -9,13 +9,26 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { pullSources } from '@/shared/native/pullSources';
 import { goBack, navigateTo } from '@/shared/app/navigation';
 import { sourceKindKey } from '@/shared/app/source/sourceKindKey';
-import { Button, InlineNotice } from '@/shared/ui';
-import { RowDivider } from '@/shared/ui/RowGroup';
+import { InlineNotice, NavRow } from '@/shared/ui';
+import { RowGroup } from '@/shared/ui/RowGroup';
 import { SheetHeader } from '@/shared/ui/SheetHeader';
 import { layout, spacing } from '@/theme';
 import { useAccountScreen } from '../hooks/useAccountScreen';
 import { askThenRequestHealth } from '../lib/autobackup/healthNotice';
 import { openGarminConnector } from '../lib/openGarminConnector';
+import { SOURCE_KIND_ICON } from '../lib/sourceKindIcon';
+
+/** The kinds the sheet can offer: every kind but the phone, which is recorded rather than added. */
+type AddableKind = Exclude<FfiSourceKind, FfiSourceKind.Phone>;
+
+/** The line under each offered kind's name, saying what adding it brings. */
+const DETAIL_KEY = {
+  [FfiSourceKind.Intervals]: 'sources.addDetail.intervals',
+  [FfiSourceKind.Garmin]: 'sources.addDetail.garmin',
+  [FfiSourceKind.Files]: 'sources.addDetail.files',
+  [FfiSourceKind.HealthConnect]: 'sources.addDetail.healthConnect',
+  [FfiSourceKind.AppleHealth]: 'sources.addDetail.appleHealth',
+} as const satisfies Record<AddableKind, string>;
 
 /**
  * The kinds of source the engine's account screen read says can be added, each
@@ -92,26 +105,22 @@ export function AddSourceSheet() {
             title={error}
           />
         ) : null}
-        <View>
+        <RowGroup>
           {(data?.addable ?? [])
             // A demo has no accounts of its own, so it connects Garmin only.
             .filter(({ kind }) => !isDemoMode || kind === FfiSourceKind.Garmin)
-            .map(({ kind, labelKey }, index) => (
-              <View key={kind}>
-                {index > 0 ? <RowDivider /> : null}
-                <View style={styles.row}>
-                  <Button
-                    label={t('sources.add', { name: t(labelKey as never) })}
-                    variant="secondary"
-                    size="sm"
-                    disabled={kind === FfiSourceKind.Intervals && isLoading}
-                    onPress={() => addSource(kind)}
-                    testID={`source-add-${sourceKindKey(kind)}`}
-                  />
-                </View>
-              </View>
+            .map(({ kind, labelKey }) => (
+              <NavRow
+                key={kind}
+                icon={SOURCE_KIND_ICON[kind]}
+                title={t(labelKey as never)}
+                subtitle={t(DETAIL_KEY[kind as AddableKind] as never)}
+                disabled={kind === FfiSourceKind.Intervals && isLoading}
+                onPress={() => addSource(kind)}
+                testID={`source-add-${sourceKindKey(kind)}`}
+              />
             ))}
-        </View>
+        </RowGroup>
       </View>
     </View>
   );
@@ -123,5 +132,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: layout.screenPadding,
     paddingVertical: spacing.md,
   },
-  row: { paddingVertical: spacing.sm },
 });

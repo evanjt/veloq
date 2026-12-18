@@ -2582,6 +2582,9 @@
     "heatmapHiddenShow": "表示",
     "heatmapHiddenShowLabel": "{{name}}をヒートマップに表示",
     "deleteLibrary": "ライブラリを削除",
+    "deleteLibraryDeletes": "{{sources}} のデータをすべてこの端末から削除します",
+    "deleteLibraryDeletesAll": "すべてのデータをこの端末から削除します",
+    "signOutKeeps": "ライブラリはこの端末に残ります",
     "sectionProximity": "近接距離: {{distance}}",
     "sectionProximityName": "近接",
     "sectionMinLength": "最小長: {{distance}}",
@@ -7888,7 +7891,13 @@
     "healthBackupTitle": "{{name}}のデータをバックアップしますか？",
     "healthBackupMessage": "{{name}}のデータの封印されたコピーは、選択したバックアップ先に送られます。バックアップキーがなければ、そこでは何も読み取れません。",
     "healthBackupAccept": "許可",
-    "add": "{{name}} を追加",
+    "addDetail": {
+      "intervals": "intervals.icu アカウントのアクティビティ",
+      "garmin": "パーソナルキー",
+      "files": "FIT、GPX、TCX ファイル",
+      "healthConnect": "この端末のアプリからのアクティビティとウェルネス",
+      "appleHealth": "この端末の Apple ヘルスケアからのアクティビティとウェルネス"
+    },
     "wellnessTitle": "Apple ヘルスケアのウェルネス",
     "wellnessDescription": "安静時心拍数、HRV、睡眠、体重をウェルネスの日に読み込みます。",
     "wellnessOrder": {

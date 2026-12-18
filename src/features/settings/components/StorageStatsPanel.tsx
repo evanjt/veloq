@@ -436,7 +436,7 @@ export function StorageStatsPanel({
           value={mapCacheSize}
           accessibilityLabel={composeAccessibilityLabel(t('settings.clearMapCaches'), mapCacheSize)}
         >
-          <Txt role="bodySmall" tone="secondary">
+          <Txt role="bodySmall" tone="secondary" style={styles.clearLabel}>
             {t('settings.clearMapCaches')}
           </Txt>
         </Row>
@@ -495,6 +495,11 @@ const styles = StyleSheet.create({
   libraryCaption: {
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.sm,
+  },
+  // The label takes what the size leaves and wraps, so a large font cannot squeeze the size into
+  // breaking inside its unit.
+  clearLabel: {
+    flex: 1,
   },
   // The limit is a row of its own, and what raising it buys and what the store
   // holds against it sit under the row, at the label's inset.

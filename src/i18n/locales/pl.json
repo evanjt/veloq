@@ -2792,6 +2792,9 @@
     "heatmapHiddenShow": "Pokaż",
     "heatmapHiddenShowLabel": "Pokaż {{name}} na mapie ciepła",
     "deleteLibrary": "Usuń bibliotekę",
+    "deleteLibraryDeletes": "Usuwa z tego telefonu wszystko z {{sources}}",
+    "deleteLibraryDeletesAll": "Usuwa z tego telefonu wszystko",
+    "signOutKeeps": "Zachowuje Twoją bibliotekę na tym telefonie",
     "sectionProximity": "Bliskość: {{distance}}",
     "sectionProximityName": "Bliskość",
     "sectionMinLength": "Min. długość: {{distance}}",
@@ -8380,7 +8383,13 @@
     "healthBackupTitle": "Tworzyć kopię zapasową danych z {{name}}?",
     "healthBackupMessage": "Zapieczętowane kopie Twoich danych z {{name}} trafiają do wybranego przez Ciebie miejsca na kopie zapasowe. Bez klucza kopii zapasowej nic tam nie da się odczytać.",
     "healthBackupAccept": "Zezwól",
-    "add": "Dodaj {{name}}",
+    "addDetail": {
+      "intervals": "Aktywności z Twojego konta intervals.icu",
+      "garmin": "Klucz osobisty",
+      "files": "Pliki FIT, GPX lub TCX",
+      "healthConnect": "Aktywności i dane o samopoczuciu z aplikacji na tym telefonie",
+      "appleHealth": "Aktywności i dane o samopoczuciu z Apple Zdrowie na tym telefonie"
+    },
     "wellnessTitle": "Samopoczucie z Apple Zdrowie",
     "wellnessDescription": "Wczytuje tętno spoczynkowe, HRV, sen i masę ciała do dni samopoczucia.",
     "wellnessOrder": {

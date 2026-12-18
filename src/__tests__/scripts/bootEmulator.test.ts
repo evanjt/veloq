@@ -61,6 +61,7 @@ function rig(running?: string, register = true) {
     VELOQ_DEVICE_LOCK_DIR: dir,
     VELOQ_EMULATOR_POLL: '0.1',
     VELOQ_EMULATOR_BOOT_TIMEOUT: '20',
+    ANDROID_AVD_HOME: path.join(dir, 'avd'),
   };
   for (const name of [
     'ANDROID_SERIAL',
@@ -86,6 +87,19 @@ function boot(dir: string, env: NodeJS.ProcessEnv, image: string) {
   return new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) =>
     child.on('close', (status) => resolve({ status, stdout: stdout.trim(), stderr }))
   );
+}
+
+/** An image's config.ini under the rig's AVD home, with `size` as its data partition line. */
+function avdConfig(dir: string, image: string, size?: string): string {
+  const avdDir = path.join(dir, 'avd', `${image}.avd`);
+  fs.mkdirSync(avdDir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'avd', `${image}.ini`), `path=${avdDir}\n`);
+  const config = path.join(avdDir, 'config.ini');
+  const lines = ['hw.ramSize = 4096'];
+  if (size) lines.push(`disk.dataPartition.size = ${size}`);
+  lines.push('sdcard.size = 512 MB', '');
+  fs.writeFileSync(config, lines.join('\n'));
+  return config;
 }
 
 function launches(dir: string): string[] {
@@ -236,6 +250,79 @@ describe('bootEmulator', () => {
       const next = await boot(dir, env, IMAGE);
       expect(next.status).toBe(0);
       expect(next.stdout).toBe(SERIAL);
+    });
+  });
+
+  /**
+   * Scenario: every device pass installs a fresh debug build, and a 6 GB data
+   * partition filled until an install was refused for lack of storage.
+   *
+   * Expected behaviour: a boot raises an image's data partition to the floor in
+   * its config.ini and wipes its data for that one launch, since an existing
+   * data image keeps the size it was made at. An image already at the floor is
+   * left as it is and its data kept.
+   */
+
+  describe('the data partition floor', () => {
+    const SIX_GB = '6442450944';
+    const TWELVE_GB = '12884901888';
+
+    it('raises a 6 GB image to 12 GB and wipes it for that launch', async () => {
+      const { dir, env } = rig();
+      const config = avdConfig(dir, IMAGE, SIX_GB);
+
+      const result = await boot(dir, env, IMAGE);
+
+      expect(result.status).toBe(0);
+      expect(fs.readFileSync(config, 'utf8')).toContain(`disk.dataPartition.size = ${TWELVE_GB}`);
+      expect(fs.readFileSync(config, 'utf8')).toContain('hw.ramSize = 4096');
+      expect(launches(dir)[0]).toContain('-wipe-data');
+    });
+
+    it('boots an image already at the floor without wiping it', async () => {
+      const { dir, env } = rig();
+      const config = avdConfig(dir, IMAGE, TWELVE_GB);
+      const before = fs.readFileSync(config, 'utf8');
+
+      const result = await boot(dir, env, IMAGE);
+
+      expect(result.status).toBe(0);
+      expect(fs.readFileSync(config, 'utf8')).toBe(before);
+      expect(launches(dir)[0]).not.toContain('-wipe-data');
+    });
+
+    vaultIt('reads the M and G suffixes the emulator accepts', async () => {
+      const small = rig();
+      const smallConfig = avdConfig(small.dir, IMAGE, '6144M');
+      await boot(small.dir, small.env, IMAGE);
+      expect(fs.readFileSync(smallConfig, 'utf8')).toContain(`size = ${TWELVE_GB}`);
+
+      const large = rig();
+      const largeConfig = avdConfig(large.dir, IMAGE, '16G');
+      await boot(large.dir, large.env, IMAGE);
+      expect(fs.readFileSync(largeConfig, 'utf8')).toContain('size = 16G');
+      expect(launches(large.dir)[0]).not.toContain('-wipe-data');
+    });
+
+    vaultIt('adds the size to an image that names none, once', async () => {
+      const { dir, env } = rig();
+      const config = avdConfig(dir, IMAGE);
+
+      await boot(dir, env, IMAGE);
+      fs.rmSync(path.join(dir, 'running'));
+      await boot(dir, env, IMAGE);
+
+      expect(fs.readFileSync(config, 'utf8')).toContain(`disk.dataPartition.size = ${TWELVE_GB}`);
+      expect(launches(dir).map((l) => l.includes('-wipe-data'))).toEqual([true, false]);
+    });
+
+    vaultIt('leaves an image with no config.ini to the emulator', async () => {
+      const { dir, env } = rig();
+
+      const result = await boot(dir, env, IMAGE);
+
+      expect(result.status).toBe(0);
+      expect(launches(dir)[0]).not.toContain('-wipe-data');
     });
   });
 

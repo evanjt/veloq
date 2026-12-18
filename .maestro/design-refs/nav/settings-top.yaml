@@ -1,0 +1,12 @@
+# The Settings tab from its first row. The tab keeps the scroll it had when a spoke opened, and a
+# scroll down for a row above it never finds it, so each section starts here.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: tab.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
+- scrollUntilVisible:
+    element: { id: "settings-nav-display" }
+    direction: UP
+    timeout: 30000
+    optional: true

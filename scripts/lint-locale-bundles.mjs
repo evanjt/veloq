@@ -20,6 +20,10 @@
 // Count names: i18next selects a plural form only for a placeholder named `count`, so an `en-GB`
 // string whose one placeholder sits before a plural noun under another name reads "1 efforts".
 //
+// Own-language keys: every key `en-GB` holds is held, in each non-English locale, by its own file
+// or a step of its fallback chain in the same language. A key it lacks resolves to the English
+// text, which key parity through the chain passes. A plural key counts when any of its forms is held.
+//
 // Orphans: a key a locale holds whose base `en-GB` lacks is reported. A retired key stays in a
 // locale's file until something deletes it, and no check of the placeholders or forms reaches it.
 
@@ -189,6 +193,33 @@ for (const locale of bundles.keys()) {
         failures.push(`${locale}: ${base}_${category} is missing, so its ranks read in English`);
       }
     }
+  }
+}
+
+const languageOf = (locale) => locale.split('-')[0];
+for (const locale of bundles.keys()) {
+  if (languageOf(locale) === 'en') continue;
+  const chain = chains.get(locale) ?? [locale];
+  const own = [locale, ...chain].filter(
+    (entry, index, all) =>
+      languageOf(entry) === languageOf(locale) && all.indexOf(entry) === index && bundles.has(entry)
+  );
+  const heldStems = new Set();
+  for (const entry of own) {
+    for (const key of bundles.get(entry).keys()) heldStems.add(key.replace(PLURAL_SUFFIX, ''));
+  }
+  const missing = new Set();
+  for (const key of reference.keys()) {
+    const stem = key.replace(PLURAL_SUFFIX, '');
+    if (!heldStems.has(stem)) missing.add(stem);
+  }
+  for (const stem of missing) {
+    const key = reference.has(stem)
+      ? stem
+      : [...reference.keys()].find((k) => k.startsWith(`${stem}_`));
+    failures.push(
+      `${locale}: ${reference.has(stem) ? stem : key.replace(/_[a-z]+$/, '')} is missing, so it reads in English`
+    );
   }
 }
 

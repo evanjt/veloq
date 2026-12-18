@@ -27,6 +27,13 @@
 # free port pair (5554, 5556, ...), so no second image is copied, and refuses
 # once N emulators run, naming them. The host lock still covers each boot.
 #
+# Its data partition is at least VELOQ_EMULATOR_DATA_MB (12288). A debug build
+# is installed fresh on every pass, and a 6 GB partition filled up and refused
+# the next install. An image below the floor has its `disk.dataPartition.size`
+# raised in its config.ini and is launched with `-wipe-data` once, because an
+# existing data image keeps the size it was made at. An image at or above the
+# floor is never wiped.
+#
 # It launches headless, as CI does. Options after the image are passed to the
 # emulator as they are.
 
@@ -160,6 +167,48 @@ if [ -n "$running" ]; then
   exit 3
 fi
 
+# The size of an image's data partition in MB, from its config.ini, with the
+# K, M and G suffixes the emulator accepts and a plain number as bytes. Prints
+# 0 when the image names none.
+data_mb() {
+  awk -F'=' '
+    $1 ~ /^[[:space:]]*disk\.dataPartition\.size[[:space:]]*$/ {
+      v = $2; gsub(/[[:space:]]/, "", v)
+      n = v + 0; u = toupper(substr(v, length(v), 1))
+      if (u == "G") n = n * 1024
+      else if (u == "M") n = n
+      else if (u == "K") n = n / 1024
+      else n = n / 1048576
+      printf "%d\n", n; found = 1
+    }
+    END { if (!found) print 0 }
+  ' "$1"
+}
+
+# The config.ini of an image: the `path=` its .ini names, else the default
+# directory beside it.
+config_of() {
+  home=${ANDROID_AVD_HOME:-${ANDROID_USER_HOME:-$HOME/.android}/avd}
+  dir=$(sed -n 's/^path=//p' "$home/$1.ini" 2>/dev/null | head -1)
+  [ -n "$dir" ] || dir="$home/$1.avd"
+  printf '%s/config.ini\n' "$dir"
+}
+
+want_mb=${VELOQ_EMULATOR_DATA_MB:-12288}
+wipe=""
+config=$(config_of "$avd")
+if [ -f "$config" ] && [ "$(data_mb "$config")" -lt "$want_mb" ]; then
+  tmp="$config.new.$$"
+  awk -v want="$((want_mb * 1048576))" '
+    $0 ~ /^[[:space:]]*disk\.dataPartition\.size[[:space:]]*=/ { print "disk.dataPartition.size = " want; seen = 1; next }
+    { print }
+    END { if (!seen) print "disk.dataPartition.size = " want }
+  ' "$config" >"$tmp" && mv "$tmp" "$config"
+  # A read-only instance works on a copy, so only the shared image is wiped.
+  [ -n "$port" ] || wipe="-wipe-data"
+  echo "boot-emulator: $avd data partition raised to ${want_mb} MB, so this boot wipes its data." >&2
+fi
+
 if [ -z "$avd" ]; then
   echo "boot-emulator: no emulator runs on this host and no image was named." >&2
   echo "boot-emulator: usage: scripts/boot-emulator.sh <avd> [emulator options...]" >&2
@@ -180,7 +229,7 @@ rm -f "$exited"
 detach=""
 command -v setsid >/dev/null 2>&1 && detach=setsid
 nohup $detach sh -c 'emulator "$@"; echo "$?" >"$0"' "$exited" \
-  -avd "$avd" -no-window -no-audio -no-boot-anim -no-snapshot-save $extra "$@" \
+  -avd "$avd" -no-window -no-audio -no-boot-anim -no-snapshot-save $extra $wipe "$@" \
   </dev/null >"$log" 2>&1 &
 pid=$!
 

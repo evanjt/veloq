@@ -113,7 +113,7 @@ const EXPECTED: Record<string, number[] | 'fitToContents'> = {
   'sheets/history-range': 'fitToContents',
   'sheets/remote-link': 'fitToContents',
   'sheets/export': 'fitToContents',
-  'sheets/add-source': 'fitToContents',
+  'sheets/add-source': [0.6, 1],
   'sheets/language': [0.6, 1],
   'sheets/purpose': [0.6, 1],
   'sheets/map-override': [0.6, 1],
@@ -871,6 +871,10 @@ describe('screenHeaders', () => {
           expect(sheetFrame('sheets/field-picker', 'android', 48).handle).toBe(true);
           expect(sheetFrame('sheets/smoothing', 'android', 48).handle).toBe(false);
           expect(sheetFrame('sheets/stat-detail', 'android', 48).handle).toBe(false);
+        });
+
+        it('draws the Android drag handle on the add-a-source sheet', () => {
+          expect(sheetFrame('sheets/add-source', 'android', 48).handle).toBe(true);
         });
 
         it('draws no handle of its own on iOS, where the system grabber shows', () => {

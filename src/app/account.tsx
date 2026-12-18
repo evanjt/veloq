@@ -3,6 +3,8 @@ import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
 import { useAthlete } from '@/shared/app/useAthlete';
 import {
   AccountConnectionsSection,
+  DemoLeaveSection,
+  LibraryActionsSection,
   ProfileAccountSection,
   settingsStyles,
   WellnessConnectorOrder,
@@ -19,6 +21,8 @@ function AccountScreenContent() {
         <ProfileAccountSection athlete={athlete} />
         <AccountConnectionsSection />
         <WellnessConnectorOrder />
+        <LibraryActionsSection />
+        <DemoLeaveSection />
       </ScreenScrollView>
     </ScreenSafeAreaView>
   );

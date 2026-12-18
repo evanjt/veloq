@@ -47,12 +47,18 @@ appId: ${APP_ID}
       visible:
         id: "login-screen"
     commands:
-      # At the largest text sizes the demo button sits below the fold.
-      - scrollUntilVisible:
-          element:
-            id: "login-demo-button"
-          direction: DOWN
-          timeout: 10000
+      # At the largest text sizes the demo button sits below the fold, and a scroll gesture slower
+      # than a swipe does not move the login screen there.
+      - repeat:
+          while:
+            notVisible:
+              id: "login-demo-button"
+          times: 8
+          commands:
+            - swipe:
+                start: 50%, 75%
+                end: 50%, 30%
+                duration: 400
       - tapOn:
           id: "login-demo-button"
 

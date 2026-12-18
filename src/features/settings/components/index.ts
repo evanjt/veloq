@@ -34,6 +34,8 @@ export { MapOverrideChoices } from './MapOverrideChoices';
 export { ExploreMapStyleChoices } from './ExploreMapStyleChoices';
 export { NotificationSection } from './NotificationSection';
 export { ProfileAccountSection } from './ProfileAccountSection';
+export { LibraryActionsSection } from './LibraryActionsSection';
+export { DemoLeaveSection } from './DemoLeaveSection';
 export { OfflineRow } from './OfflineRow';
 export { RecordingPermissionSection } from './RecordingPermissionSection';
 export { StorageStatsPanel } from './StorageStatsPanel';

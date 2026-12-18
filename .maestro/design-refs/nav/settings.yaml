@@ -1,13 +1,12 @@
 # The Settings spokes a link cannot open, each reached from Settings.
 appId: ${APP_ID}
 ---
-- runFlow:
-    file: tab.yaml
-    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
+- runFlow: settings-top.yaml
 - scrollUntilVisible:
     element: { id: "settings-nav-thresholds" }
     direction: DOWN
-    timeout: 10000
+    timeout: 30000
+    centerElement: true
     optional: true
 - tapOn: { id: "settings-nav-thresholds", optional: true }
 - runFlow:
@@ -35,9 +34,7 @@ appId: ${APP_ID}
     file: close.yaml
     env: { ID: "threshold-editor" }
 
-- runFlow:
-    file: tab.yaml
-    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
+- runFlow: settings-top.yaml
 - scrollUntilVisible:
     element: { id: "settings-nav-maps" }
     direction: DOWN
@@ -71,13 +68,12 @@ appId: ${APP_ID}
     file: close.yaml
     env: { ID: "map-override-sheet" }
 
-- runFlow:
-    file: tab.yaml
-    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
+- runFlow: settings-top.yaml
 - scrollUntilVisible:
     element: { id: "settings-nav-recording" }
     direction: DOWN
-    timeout: 10000
+    timeout: 30000
+    centerElement: true
     optional: true
 - tapOn: { id: "settings-nav-recording", optional: true }
 - runFlow:
@@ -101,13 +97,12 @@ appId: ${APP_ID}
     file: shot.yaml
     env: { NAME: "sheets-field-picker", ID: "field-picker-list" }
 
-- runFlow:
-    file: tab.yaml
-    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
+- runFlow: settings-top.yaml
 - scrollUntilVisible:
     element: { id: "settings-nav-recording" }
     direction: DOWN
-    timeout: 10000
+    timeout: 30000
+    centerElement: true
     optional: true
 - tapOn: { id: "settings-nav-recording", optional: true }
 - scrollUntilVisible:
@@ -120,22 +115,19 @@ appId: ${APP_ID}
     file: shot.yaml
     env: { NAME: "strength-equipment", ID: "strength-equipment-screen" }
 
-- runFlow:
-    file: tab.yaml
-    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
+- runFlow: settings-top.yaml
 - scrollUntilVisible:
     element: { id: "settings-nav-sensors" }
     direction: DOWN
-    timeout: 10000
+    timeout: 30000
+    centerElement: true
     optional: true
 - tapOn: { id: "settings-nav-sensors", optional: true }
 - runFlow:
     file: shot.yaml
     env: { NAME: "sensor-settings", ID: "sensor-settings-screen" }
 
-- runFlow:
-    file: tab.yaml
-    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
+- runFlow: settings-top.yaml
 # The Library group sits under the tab bar, where a scroll counts it visible and a tap hits a tab.
 - swipe:
     start: 50%, 75%
