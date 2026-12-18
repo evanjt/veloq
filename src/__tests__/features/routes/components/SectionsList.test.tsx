@@ -23,7 +23,7 @@ import type { FfiCatalogueEmptyReason, SectionWithPolyline } from 'veloqrs';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { swipeAction } from '@/theme';
+import { darkColors, swipeAction } from '@/theme';
 import type { FrequentSection } from '@/types';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { CatalogueListHeader } from '@/features/routes/components/CatalogueListHeader';
@@ -36,6 +36,7 @@ jest.mock('@/shared/app/historyRange', () => ({
   useHistoryRangeOffered: () => true,
 }));
 
+let mockDark = false;
 const mockWellnessLinksShown = jest.fn(() => false);
 jest.mock('@/features/routes/hooks/useWellnessLinksShown', () => ({
   useWellnessLinksShown: () => mockWellnessLinksShown(),
@@ -57,7 +58,7 @@ jest.mock('@/shared/app', () =>
       useMetricSystem: () => true,
     }),
     () => ({
-      useTheme: () => ({ isDark: false, colors: require('@/theme').colors }),
+      useTheme: () => ({ isDark: mockDark, colors: require('@/theme').colors }),
     }),
   ])
 );
@@ -1610,6 +1611,23 @@ vaultDescribe('SectionsListHeader', () => {
       await openOverflow('sections-overflow');
       fireEvent.press(tree.getByText('Accept all'));
       expect(onAcceptAll).toHaveBeenCalledTimes(1);
+    });
+
+    it('draws the overflow glyph in the icon ink of the dark theme', async () => {
+      mockDark = true;
+      try {
+        await render(
+          <PaperProvider>
+            <SectionsListHeader {...BASE} detectionHold={null} unacceptedAutoCount={2} />
+          </PaperProvider>
+        );
+        const glyph = within(screen.getByTestId('sections-overflow')).UNSAFE_getByType(
+          MaterialCommunityIcons
+        );
+        expect(glyph.props.color).toBe(darkColors.iconSecondary);
+      } finally {
+        mockDark = false;
+      }
     });
 
     it('offers no overflow when nothing is waiting to be accepted', async () => {

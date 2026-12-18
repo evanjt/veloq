@@ -3,17 +3,22 @@ name: Deploy Website
 on:
   push:
     branches: [main]
-    # Every input of the build and the check: the bundle takes app source,
-    # locales, map assets and fonts from outside web/connect, and the check
-    # runs its own script and the shared helpers it imports. The app source
-    # glob is wider than the bundle's import graph, which is not short enough
-    # to list by file.
+    # A release tag moves each versioned page's address to that release, so it
+    # redeploys main. GitHub does not read the paths below for a tag.
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+"
+    # Every input of the build and the check: the site's docs, pages and
+    # build, the connect bundle's app source, locales, map assets and fonts
+    # from outside web/connect, and the shared helpers the scripts import. The
+    # app source glob is wider than the bundle's import graph, which is not
+    # short enough to list by file.
     paths:
-      - "docs/**"
+      - "site/**"
       - "web/connect/**"
       - "package.json"
       - "package-lock.json"
       - "scripts/build-connect-page.mjs"
+      - "scripts/build-site-versions.ts"
       - "scripts/check-connect-page-local.mjs"
       - "scripts/lib/**"
       - "src/**"
@@ -39,21 +44,44 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      # Older pages named in web/connect/kept.json are built from their commits.
+      # Older pages named in web/connect/kept.json are built from their commits,
+      # and the release tags say which version of a versioned page is current.
+      # A tag push builds main: the tag changes which version is served, not the tree.
       - name: Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          ref: ${{ github.ref_type == 'tag' && github.event.repository.default_branch || github.ref }}
 
       - name: Install dependencies
         uses: ./.github/actions/npm-ci
 
-      # docs/connect/ is built from web/connect/ and is not tracked.
-      - name: Build the connect page
-        run: npm run build:connect
+      # The docs are built by their own package, with its own lockfile.
+      - name: Install the site's dependencies
+        run: npm ci --prefix site
+
+      # site/dist/ is the whole site and is not tracked: the docs at /docs/, the pages in
+      # site/static/ at their own addresses, and the connect page built from web/connect/.
+      - name: Build the site
+        run: npm run build:site
 
       - name: Check the connect page loads only its own files
         run: npm run check:connect-page-local
+
+      # The docs main describes are not released. They are kept with the run for review, and the
+      # next step replaces them with the released ones.
+      - name: Keep main's docs for review
+        uses: actions/upload-artifact@v6
+        with:
+          name: docs-preview
+          path: "site/dist/docs"
+          retention-days: 14
+
+      # site/static/privacy/index.html describes the next release. Its address keeps the
+      # newest released version until that release is tagged. The docs are built from the
+      # release tags, newest at /docs/ and older ones at /docs/<minor>/.
+      - name: Point versioned pages at their released version
+        run: npm run build:site-versions
 
       - name: Setup Pages
         uses: actions/configure-pages@v6
@@ -61,7 +89,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: "docs"
+          path: "site/dist"
 
       # The artifact list can lag the upload that wrote it, so the first
       # deploy may find no artifact. One retry after a pause covers that

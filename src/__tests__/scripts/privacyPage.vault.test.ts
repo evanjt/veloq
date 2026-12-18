@@ -4,7 +4,7 @@ import * as path from 'path';
 import { join } from 'path';
 
 describe('privacy page last updated', () => {
-  const html = readFileSync(join(__dirname, '../../../docs/privacy/index.html'), 'utf8');
+  const html = readFileSync(join(__dirname, '../../../site/static/privacy/index.html'), 'utf8');
 
   const MONTHS: Record<string, number> = {
     january: 1,
@@ -77,7 +77,7 @@ describe('privacy page names link hosts', () => {
   // training data does not reach our server, and does not limit the worker section to OAuth mode.
 
   const root = path.resolve(__dirname, '../../..');
-  const page = fs.readFileSync(path.join(root, 'docs/privacy/index.html'), 'utf8');
+  const page = fs.readFileSync(path.join(root, 'site/static/privacy/index.html'), 'utf8');
 
   const start = page.indexOf('const translations = {');
   const table = page.slice(start);
@@ -159,7 +159,7 @@ describe('privacy page wake disclosure', () => {
   // helper server, and what the browser keeps. Every language carries every key English carries.
 
   const root = path.resolve(__dirname, '../../..');
-  const page = fs.readFileSync(path.join(root, 'docs/privacy/index.html'), 'utf8');
+  const page = fs.readFileSync(path.join(root, 'site/static/privacy/index.html'), 'utf8');
 
   type Lang = 'en' | 'es' | 'fr';
   const LANGS: Lang[] = ['en', 'es', 'fr'];
@@ -236,5 +236,92 @@ describe('privacy page wake disclosure', () => {
           : [/dél|délier/i, /expir/i, /supprim|retir/i, /interrupteur|option/i];
       for (const w of words) expect(text).toMatch(w);
     });
+  });
+});
+
+describe('privacy page names the Garmin connection', () => {
+  // Scenario: an athlete pastes their own Garmin key and the phone reads their account with it.
+  // Expected behaviour: the page names the host the engine calls, says where the key goes and what
+  // is read, in each language.
+  const root = path.resolve(__dirname, '../../..');
+  const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');
+  const page = read('site/static/privacy/index.html');
+  const tables = new Function(
+    `return ${page.match(/const translations = (\{[\s\S]*?\n {6}\});/)![1]}`
+  )() as Record<string, Record<string, string>>;
+  const host = 'personal.connectapi.garmin.com';
+  const garmin = (lang: string) =>
+    Object.entries(tables[lang])
+      .filter(([key]) => key.startsWith('thirdParty.garmin.'))
+      .map(([, text]) => text)
+      .join('\n');
+
+  it.each(['en', 'es', 'fr'])('%s names the host, the key and each daily figure read', (lang) => {
+    const text = garmin(lang);
+    expect(text).toContain(host);
+    for (const figure of ['VO2max', lang === 'en' ? 'HRV' : 'VFC']) {
+      expect(text).toContain(figure);
+    }
+    expect(tables[lang]['overview']).toContain('Garmin');
+    expect(tables[lang]['disclaimer.content']).toContain('Garmin');
+  });
+
+  it('shows in the markup every Garmin item the tables carry', () => {
+    const keys = Object.keys(tables.en).filter((key) => key.startsWith('thirdParty.garmin.'));
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) expect(page).toContain(`data-i18n="${key}"`);
+  });
+});
+
+describe('privacy page versions', () => {
+  // Scenario: the page is published before every athlete has the release it describes.
+  // Expected behaviour: it names the release it covers, lists what changed for each one,
+  // and every older policy it lists can still be read.
+  const dir = path.join(__dirname, '../../../site/static/privacy');
+  const page = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  const tables = new Function(
+    `return ${/const translations = (\{[\s\S]*?\n {6}\});/.exec(page)?.[1]}`
+  )() as Record<string, Record<string, string>>;
+  const older = [...page.matchAll(/data-release="([^"]+)"/g)].map((m) => m[1]).slice(1);
+
+  const release = /<meta name="veloq-release" content="([^"]+)"/.exec(page)?.[1] ?? '';
+  const firstRelease = release.split('.').length === 2 ? `${release}.0` : release;
+  const tablesOf = (html: string) =>
+    new Function(
+      `return ${/const translations = (\{[\s\S]*?\n {6}\});/.exec(html)?.[1]}`
+    )() as Record<string, Record<string, string>>;
+
+  it.each(['en', 'es', 'fr'])('%s names the release covered and every change', (lang) => {
+    expect(release).toMatch(/^\d+\.\d+(\.\d+)?$/);
+    expect(tables[lang].appliesTo).toContain(firstRelease);
+    const keys = Object.keys(tables.en).filter((key) => key.startsWith('changes.'));
+    expect(keys.length).toBeGreaterThan(2);
+    for (const key of keys) {
+      expect(tables[lang][key]).toBeTruthy();
+      expect(page).toContain(`data-i18n="${key}"`);
+    }
+  });
+
+  it('names the unreleased label in every language', () => {
+    for (const lang of ['en', 'es', 'fr']) expect(tables[lang]['version.unreleased']).toBeTruthy();
+  });
+
+  it.each(['older', 'upcoming'])('carries the %s notice, in every language', (state) => {
+    expect(page).toContain(`data-version-notice="${state}"`);
+    for (const lang of ['en', 'es', 'fr']) expect(tables[lang][`version.${state}`]).toBeTruthy();
+  });
+
+  it('keeps a page for each older policy, with its older notice in every language', () => {
+    expect(older).toContain('0.4');
+    for (const version of older) {
+      expect(page).toContain(`href="/privacy/${version}/"`);
+      const archived = fs.readFileSync(path.join(dir, version, 'index.html'), 'utf8');
+      expect(archived).toContain('data-version-notice="older"');
+      expect(archived).toContain('href="/privacy/"');
+      const archivedTables = tablesOf(archived);
+      for (const lang of ['en', 'es', 'fr']) {
+        expect(archivedTables[lang]['version.older']).toBeTruthy();
+      }
+    }
   });
 });

@@ -5,7 +5,8 @@ import { DirectionLines } from '@/features/routes/components/section/DirectionLi
 import type { FrequentSection } from '@/types';
 import { sectionActionChips } from '@/features/routes/lib/sectionActionChips';
 import { i18n, initialiseI18n } from '@/i18n';
-import { typography } from '@/theme';
+import { darkColors, typography } from '@/theme';
+import { StyleSheet } from 'react-native';
 import type { FfiDirectionLine } from 'veloqrs';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -26,6 +27,12 @@ jest.mock('react-i18next', () =>
 jest.mock('@/features/routes/components/SectionMapView', () => ({
   SectionMapView: () => null,
 }));
+
+let mockDark = false;
+jest.mock('@/shared/app/useTheme', () => {
+  const actual = jest.requireActual('@/shared/app/useTheme');
+  return { ...actual, useTheme: () => ({ ...actual.useTheme(), isDark: mockDark }) };
+});
 
 jest.mock('@/shared/app', () => ({
   ...jest.requireActual('@/shared/app'),
@@ -451,5 +458,21 @@ describe('sectionLiftBadge', () => {
       expect(tree.getByText('sections.traversalsCount')).toBeTruthy();
       expect(tree.queryByTestId('section-card-date-line')).toBeNull();
     });
+  });
+});
+
+vaultDescribe('the section sheet date line', () => {
+  afterEach(() => {
+    mockDark = false;
+  });
+
+  it('is the secondary date line rather than a bold figure in the dark theme', async () => {
+    mockDark = true;
+    const tree = await header({});
+    const style = StyleSheet.flatten(tree.getByTestId('section-card-date-line').props.style);
+
+    expect(style).toMatchObject({ color: darkColors.textSecondary });
+    expect(style.fontWeight).toBe(typography.bodyCompact.fontWeight);
+    expect(style.fontSize).toBe(typography.bodyCompact.fontSize);
   });
 });

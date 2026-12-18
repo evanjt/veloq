@@ -77,4 +77,21 @@ describeWithChromium('the connect page draws its kit at the sizes the kit gives 
     },
     TIMEOUT_MS
   );
+
+  vaultIt(
+    'draws a slim slider with a thin track',
+    async () => {
+      await connect.evaluate(`location.hash = '#/detection'`);
+      const TRACK = `document.querySelector('[data-kit=slider][data-slim] .mantine-Slider-track')`;
+      await connect.until(`${TRACK} !== null`, TIMEOUT_MS);
+      const [track, token] = await connect.evaluate<number[]>(
+        `[${TRACK}.getBoundingClientRect().height,
+          parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--web-space-xs')) *
+            parseFloat(getComputedStyle(document.documentElement).fontSize)]`
+      );
+      // Layout snaps to a sixty-fourth of a pixel.
+      expect(track).toBeCloseTo(token, 1);
+    },
+    TIMEOUT_MS
+  );
 });

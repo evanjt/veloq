@@ -150,7 +150,7 @@ export async function startConnectDev(
     const relative = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
     if (relative === 'index.html' && !isPhoneKind(phone)) return unknown;
     const file = normalize(join(serving, relative));
-    const shared = relative === 'icon.png' ? join(root, 'docs/icon.png') : null;
+    const shared = relative === 'icon.png' ? join(root, 'site/static/icon.png') : null;
     if (!shared && file !== serving && !file.startsWith(serving + sep)) {
       return { status: 403, type: TYPES['.txt'], body: 'outside the page' };
     }

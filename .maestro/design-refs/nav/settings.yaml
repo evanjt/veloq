@@ -2,8 +2,8 @@
 appId: ${APP_ID}
 ---
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://settings", TARGET: "settings-screen" }
+    file: tab.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
 - scrollUntilVisible:
     element: { id: "settings-nav-thresholds" }
     direction: DOWN
@@ -13,13 +13,34 @@ appId: ${APP_ID}
 - runFlow:
     file: shot.yaml
     env: { NAME: "athlete-thresholds", ID: "athlete-thresholds-screen", PAGES: "2" }
+# The second page leaves the cycling figures above the fold.
+- scrollUntilVisible:
+    element: { id: "threshold-Ride-Ftp" }
+    direction: UP
+    timeout: 15000
+- tapOn: { id: "threshold-Ride-Ftp" }
+# The field takes focus as the sheet opens, and the sheet sits at a different height while the
+# keyboard rises, so it is put away to give each theme the same frame.
+- waitForAnimationToEnd:
+    timeout: 4000
+- runFlow:
+    file: ../../helpers/dismiss-keyboard.yaml
+- extendedWaitUntil:
+    visible: { id: "threshold-editor-input" }
+    timeout: 10000
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-threshold-editor", ID: "threshold-editor" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "threshold-editor" }
 
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://settings", TARGET: "settings-screen" }
+    file: tab.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
 - scrollUntilVisible:
     element: { id: "settings-nav-maps" }
-    direction: UP
+    direction: DOWN
     timeout: 10000
     optional: true
 - tapOn: { id: "settings-nav-maps", optional: true }
@@ -35,10 +56,24 @@ appId: ${APP_ID}
 - runFlow:
     file: shot.yaml
     env: { NAME: "map-overrides", ID: "map-override-row-.*" }
+- tapOn: { id: "map-override-row-explore" }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-explore-map-style", ID: "explore-map-style-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "explore-map-style-sheet" }
+- tapOn: { id: "map-override-row-Ride" }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-map-override", ID: "map-override-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "map-override-sheet" }
 
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://settings", TARGET: "settings-screen" }
+    file: tab.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
 - scrollUntilVisible:
     element: { id: "settings-nav-recording" }
     direction: DOWN
@@ -48,28 +83,46 @@ appId: ${APP_ID}
 - runFlow:
     file: shot.yaml
     env: { NAME: "recording-settings", ID: "recording-settings-screen", PAGES: "2" }
+# The second page leaves the link above the fold.
 - scrollUntilVisible:
     element: { id: "settings-data-fields-link" }
-    direction: DOWN
+    direction: UP
     timeout: 15000
-    optional: true
-- tapOn: { id: "settings-data-fields-link", optional: true }
+- tapOn: { id: "settings-data-fields-link" }
 - runFlow:
     file: shot.yaml
-    env: { NAME: "recording-data-fields", ID: "recording-data-fields-screen", PAGES: "2" }
+    env: { NAME: "recording-data-fields", ID: "recording-data-fields-screen" }
 - scrollUntilVisible:
     element: { id: "settings-tile-.*-0" }
     direction: UP
     timeout: 10000
-    optional: true
-- tapOn: { id: "settings-tile-.*-0", optional: true }
+- tapOn: { id: "settings-tile-.*-0" }
 - runFlow:
     file: shot.yaml
     env: { NAME: "sheets-field-picker", ID: "field-picker-list" }
 
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://settings", TARGET: "settings-screen" }
+    file: tab.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
+- scrollUntilVisible:
+    element: { id: "settings-nav-recording" }
+    direction: DOWN
+    timeout: 10000
+    optional: true
+- tapOn: { id: "settings-nav-recording", optional: true }
+- scrollUntilVisible:
+    element: { id: "settings-equipment-link" }
+    direction: DOWN
+    timeout: 15000
+    centerElement: true
+- tapOn: { id: "settings-equipment-link" }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "strength-equipment", ID: "strength-equipment-screen" }
+
+- runFlow:
+    file: tab.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
 - scrollUntilVisible:
     element: { id: "settings-nav-sensors" }
     direction: DOWN
@@ -81,8 +134,8 @@ appId: ${APP_ID}
     env: { NAME: "sensor-settings", ID: "sensor-settings-screen" }
 
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://settings", TARGET: "settings-screen" }
+    file: tab.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
 # The Library group sits under the tab bar, where a scroll counts it visible and a tap hits a tab.
 - swipe:
     start: 50%, 75%

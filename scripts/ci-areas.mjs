@@ -71,9 +71,10 @@ const RULES = [
   { prefix: 'scripts/lib/build-stamp.js', areas: ['native', 'appJs'] },
   { prefix: 'src/theme/appColours.json', areas: ['native', 'appJs'] },
   { prefix: 'react-native.config.js', areas: ['native', 'appJs'] },
-  // The connect page's source; docs/connect/ is its built output.
+  // The connect page's source. The website deploy builds it into site/dist/connect/.
   { prefix: 'web/', areas: ['appJs'] },
-  { prefix: 'docs/', areas: [] },
+  // The website: the docs, the hand-written pages and their build, which the deploy runs.
+  { prefix: 'site/', areas: [] },
 ];
 
 function matches(path, prefix) {

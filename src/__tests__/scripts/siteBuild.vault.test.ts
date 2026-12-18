@@ -1,0 +1,539 @@
+/**
+ * Scenario: the website is built from site/: the docs with their own package, the hand-written
+ * pages in site/static/ and the connect page, put together into one directory the deploy uploads.
+ * The stores, the app and other sites link to the hand-written pages by address.
+ *
+ * Expected behaviour: every address the site served before the docs keeps serving its page, the
+ * docs answer at /docs/ in each of the site's languages with a search index, and the docs are
+ * drawn from the token stylesheet.
+ *
+ * Scenario: the docs state figures the code owns (a constant, a default, a host, the oldest OS a
+ * build installs on), and each page states claims a file in the tree proves. Typed by hand, they
+ * went false when the code moved and nothing said so.
+ *
+ * Expected behaviour: the figures are read from the tree into one facts file, pages take them by
+ * id, and the check fails when the file no longer matches the tree, when a page names a fact that
+ * does not exist, when a page lists no claims, and when a claim cites a path or symbol that is gone.
+ * The sweep lists the pages whose cited files changed after the page was last committed.
+ */
+
+import { spawnSync } from 'node:child_process';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+
+import { outOfSearch } from '../../../scripts/build-site-versions';
+import { buildDocsVersions } from '../../../scripts/lib/docsVersions';
+import { gitFreeEnv, initFixtureRepo, runGit } from '../__shared__/gitFixture';
+import { SITE_HOOK_LOCALES } from '../../../scripts/site-copy';
+import {
+  FACTS_FILE,
+  changedCitations,
+  checkDocs,
+  evalRustExpr,
+  readFacts,
+  rustConst,
+  rustDefault,
+  substituteFacts,
+  textFact,
+  writeFacts,
+  type Facts,
+  type FactSpec,
+} from '../../../scripts/lib/docsFacts';
+import { factsIntegration, factsPlugin } from '../../../site/src/facts';
+
+const ROOT = resolve(__dirname, '../../..');
+const STATIC = join(ROOT, 'site/static');
+
+/** The addresses the site served before the docs, each a page with an index.html. */
+const PAGES = [
+  '/',
+  '/privacy/',
+  '/privacy/0.4/',
+  '/terms/',
+  '/delete-data/',
+  '/open-export/',
+  '/api/',
+  '/api/start/',
+  '/connect/',
+];
+
+function filesUnder(dir: string): string[] {
+  return readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .map((entry) => join(dir, entry))
+    .filter((path) => statSync(path).isFile())
+    .map((path) => relative(dir, path));
+}
+
+describe('the site build', () => {
+  let out = '';
+  const at = (address: string) => join(out, address, address.endsWith('/') ? 'index.html' : '');
+  const page = (address: string) => readFileSync(at(address), 'utf8');
+
+  beforeAll(() => {
+    if (!existsSync(join(ROOT, 'site/node_modules/.package-lock.json'))) {
+      throw new Error('site/ has no install of its own: run npm ci --prefix site');
+    }
+    out = mkdtempSync(join(tmpdir(), 'site-build-'));
+    // The command the deploy runs.
+    const run = spawnSync('npm', ['run', '--silent', 'build:site', '--', '--out', out], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...gitFreeEnv(), ASTRO_TELEMETRY_DISABLED: '1' },
+    });
+    if (run.status !== 0) {
+      throw new Error(`npm run build:site exited ${run.status}:\n${run.stdout}\n${run.stderr}`);
+    }
+  }, 300_000);
+
+  afterAll(() => {
+    if (out) rmSync(out, { recursive: true, force: true });
+  });
+
+  describe('the built site', () => {
+    it.each(PAGES)('serves %s', (address) => {
+      expect(existsSync(at(address))).toBe(true);
+    });
+
+    it('carries every file of the hand-written pages unchanged, at its own path', () => {
+      const files = filesUnder(STATIC);
+      expect(files).toEqual(expect.arrayContaining(['CNAME', '.nojekyll', 'icon.png']));
+      for (const file of files) {
+        expect({
+          file,
+          same: readFileSync(join(out, file)).equals(readFileSync(join(STATIC, file))),
+        }).toEqual({ file, same: true });
+      }
+    });
+
+    it('serves the connect page as its own build writes it', () => {
+      expect(page('/connect/')).toContain('<div id="app">');
+    });
+
+    it('keeps the hand-written homepage at the root rather than a docs page', () => {
+      expect(page('/')).toContain('data-i18n="hero.title"');
+    });
+  });
+
+  describe('the docs', () => {
+    const languages = Object.keys(SITE_HOOK_LOCALES).filter((lang) => lang !== 'en');
+
+    it('answer at /docs/ in English', () => {
+      expect(page('/docs/')).toMatch(/<html[^>]*\blang="en"/);
+    });
+
+    it.each(languages)('answer at /docs/%s/, in English with a notice until translated', (lang) => {
+      const html = page(`/docs/${lang}/`);
+      const pageLang = /<html[^>]*\blang="([^"]+)"/.exec(html)?.[1];
+      const contentLang = /<main[^>]*\blang="([^"]+)"/.exec(html)?.[1];
+      expect(pageLang?.split('-')[0]).toBe(lang);
+      expect(contentLang).toBe('en');
+      expect(html).toContain('Veloq, explained');
+    });
+
+    it('carry a search index in every language and a search field', () => {
+      const index = JSON.parse(
+        readFileSync(join(out, 'docs/pagefind/pagefind-entry.json'), 'utf8')
+      );
+      const indexed = Object.keys((index as { languages: object }).languages);
+      expect(indexed.map((lang) => lang.split('-')[0]).sort()).toEqual(
+        Object.keys(SITE_HOOK_LOCALES).sort()
+      );
+      expect(page('/docs/')).toContain('site-search');
+    });
+
+    it('take their colours and type from the token stylesheet', () => {
+      const sheets = [...page('/docs/').matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(
+        (match) => readFileSync(join(out, match[1]!), 'utf8')
+      );
+      const css = sheets.join('\n');
+      expect(css).toContain('--colour-action-primary:');
+      expect(css).toMatch(/--sl-color-accent:\s*var\(--colour-action-primary\)/);
+      expect(css).toMatch(/url\([^)]*Manrope-Regular[^)]*\.woff2\)/);
+    });
+  });
+
+  /**
+   * Scenario: two releases carry docs, and the tree has moved on past them.
+   *
+   * Expected behaviour: each release's docs are built from its tag, both pickers list both, the older
+   * one says so and links to the newest, and nothing written since the last tag appears in either.
+   */
+  describe('the released docs', () => {
+    let repo = '';
+    let dist = '';
+    const text = (version: string) =>
+      `---\ntitle: Veloq, explained\n---\n\n${version}\n\n[Start](/docs/)\n`;
+
+    beforeAll(() => {
+      repo = mkdtempSync(join(tmpdir(), 'docs-repo-'));
+      dist = mkdtempSync(join(tmpdir(), 'docs-dist-'));
+      // What a release's docs build reads.
+      for (const path of ['site', 'scripts/lib', 'web/connect/tokens.generated.css']) {
+        mkdirSync(dirname(join(repo, path)), { recursive: true });
+        cpSync(join(ROOT, path), join(repo, path), {
+          recursive: true,
+          filter: (source) => !['node_modules', 'dist', '.astro'].includes(basename(source)),
+        });
+      }
+      cpSync(join(ROOT, 'assets/fonts'), join(repo, 'assets/fonts'), { recursive: true });
+      const git = (...args: string[]) => runGit(args, repo);
+      const commit = (page: string, tag?: string) => {
+        writeFileSync(join(repo, 'site/src/content/docs/index.md'), text(page));
+        git('add', '-A', '-f');
+        git('commit', '-q', '-m', page);
+        if (tag) git('tag', tag);
+      };
+      git('init', '-q');
+      commit('FIRSTRELEASE', '0.5.0');
+      commit('SECONDRELEASE', '0.6.0');
+      commit('UNRELEASEDTEXT');
+      buildDocsVersions(dist, {
+        repo,
+        tags: ['0.5.0', '0.6.0'],
+        outOfSearch,
+        env: gitFreeEnv(),
+        install: (tree) =>
+          symlinkSync(join(ROOT, 'site/node_modules'), join(tree, 'site/node_modules')),
+      });
+    }, 600_000);
+
+    afterAll(() => {
+      for (const dir of [repo, dist]) if (dir) rmSync(dir, { recursive: true, force: true });
+    });
+
+    const read = (path: string) => readFileSync(join(dist, path, 'index.html'), 'utf8');
+
+    it('serves each release from its own tag, with a picker listing both', () => {
+      expect(read('docs')).toContain('SECONDRELEASE');
+      expect(read('docs/0.5')).toContain('FIRSTRELEASE');
+      for (const page of [read('docs'), read('docs/0.5'), read('docs/0.5/de')]) {
+        expect(page).toMatch(/<option value="\/docs\/(de\/)?"[^>]*>0\.6</);
+        expect(page).toMatch(/<option value="\/docs\/0\.5\/(de\/)?"[^>]*>0\.5</);
+        expect(page).not.toContain('UNRELEASEDTEXT');
+      }
+    });
+
+    it('marks only the older one, keeps its links inside it and links to the newest', () => {
+      const [newest, older] = [read('docs'), read('docs/0.5')];
+      expect(older).toContain('These docs describe Veloq 0.5.');
+      expect(older).toMatch(/<a data-newest-docs[^>]*href="\/docs\/"/);
+      expect(older).toContain('<a href="/docs/0.5/">Start</a>');
+      expect(older).toContain('name="robots" content="noindex"');
+      expect(read('docs/0.5/de')).toContain('Diese Dokumentation beschreibt Veloq 0.5.');
+      expect(newest).not.toContain('older-notice"');
+      expect(newest).not.toContain('noindex');
+    });
+  });
+});
+
+const roots: string[] = [];
+
+afterAll(() => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+
+function tree(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), 'docs-facts-'));
+  roots.push(root);
+  for (const [path, text] of Object.entries(files)) put(root, path, text);
+  return root;
+}
+
+function put(root: string, path: string, text: string): void {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), text);
+}
+
+const LOCK_RS = [
+  '/// How long a locker stays shut.',
+  'pub const LOCK_SECS: u64 = 2 * 60;',
+  'pub(crate) const LOCKER_HOST: &str = "https://lockers.example.org";',
+  '',
+  'impl Default for Locker {',
+  '    fn default() -> Self {',
+  '        Self {',
+  '            shelves: 4,',
+  '            fill_ratio: 0.35,',
+  '        }',
+  '    }',
+  '}',
+  '',
+].join('\n');
+
+const SPECS: FactSpec[] = [
+  textFact('lockers.shutMinutes', 'src/locker.txt', rustConst('LOCK_SECS'), { times: 1 / 60 }),
+  textFact('lockers.host', 'src/locker.txt', rustConst('LOCKER_HOST')),
+  textFact('lockers.shelves', 'src/locker.txt', rustDefault('Locker', 'shelves')),
+  textFact('lockers.fillPercent', 'src/locker.txt', rustDefault('Locker', 'fill_ratio'), {
+    times: 100,
+  }),
+];
+
+const PAGE = [
+  '---',
+  'title: Lockers',
+  'claims:',
+  '  - says: A locker opens with its own key.',
+  '    proof: src/locker.txt#LOCK_SECS',
+  '---',
+  '',
+  'A locker stays shut for {{fact lockers.shutMinutes}} minutes.',
+  '',
+].join('\n');
+
+/** A tree with one source, its facts written, and one page using them. */
+async function written(page = PAGE): Promise<string> {
+  const root = tree({ 'src/locker.txt': LOCK_RS, 'site/src/content/docs/lockers.md': page });
+  const { facts, problems } = await readFacts(root, SPECS);
+  expect(problems).toEqual([]);
+  writeFacts(root, facts);
+  return root;
+}
+
+describe('evalRustExpr', () => {
+  it.each([
+    ['120', 120],
+    ['30 * 86_400', 2_592_000],
+    ['2 * 1024 * 1024 * 1024', 2 ** 31],
+    ['(1 << 53) - 1', 2 ** 53 - 1],
+    ['15.0', 15],
+    ['0.25', 0.25],
+    ['60 * 60 * 1000', 3_600_000],
+    ['1_000u64', 1000],
+    ['"wss://relay.example.org/link/"', 'wss://relay.example.org/link/'],
+  ])('reads %s', (expr, value) => {
+    expect(evalRustExpr(expr)).toBe(value);
+  });
+
+  it.each(['SourceKind::Intervals.as_str()', 'OTHER_CONST * 2', 'Duration::from_secs(3)'])(
+    'refuses %s, which only the compiler can read',
+    (expr) => {
+      expect(() => evalRustExpr(expr)).toThrow(/cannot read/);
+    }
+  );
+});
+
+describe('readFacts', () => {
+  it('reads constants and defaults, scaled, with the file and symbol each came from', async () => {
+    const root = tree({ 'src/locker.txt': LOCK_RS });
+    const { facts, problems } = await readFacts(root, SPECS);
+    expect(problems).toEqual([]);
+    expect(facts['lockers.shutMinutes']).toEqual({
+      value: 2,
+      from: 'src/locker.txt',
+      symbol: 'LOCK_SECS',
+    });
+    expect(facts['lockers.host']?.value).toBe('https://lockers.example.org');
+    expect(facts['lockers.shelves']).toEqual({
+      value: 4,
+      from: 'src/locker.txt',
+      symbol: 'Locker.shelves',
+    });
+    expect(facts['lockers.fillPercent']?.value).toBe(35);
+  });
+
+  it('names the fact, file and symbol when a constant is gone', async () => {
+    const root = tree({ 'src/locker.txt': LOCK_RS.replace(/^pub const LOCK_SECS.*$/m, '') });
+    const { problems } = await readFacts(root, SPECS);
+    expect(problems).toEqual([
+      expect.stringMatching(/lockers\.shutMinutes.*src\/locker\.txt.*LOCK_SECS/),
+    ]);
+  });
+
+  it('names the fact when its file is gone', async () => {
+    const root = tree({});
+    const { problems } = await readFacts(root, SPECS.slice(0, 1));
+    expect(problems).toEqual([expect.stringMatching(/lockers\.shutMinutes.*src\/locker\.txt/)]);
+  });
+});
+
+describe('checkDocs', () => {
+  it('passes a tree whose facts file matches it and whose pages cite what exists', async () => {
+    const root = await written();
+    expect(await checkDocs(root, SPECS)).toEqual([]);
+  });
+
+  it('fails when a constant changed and the facts file was not regenerated, until it is', async () => {
+    const root = await written();
+    put(root, 'src/locker.txt', LOCK_RS.replace('2 * 60', '3 * 60'));
+    expect(await checkDocs(root, SPECS)).toEqual([
+      expect.stringMatching(/lockers\.shutMinutes.*2.*3/),
+    ]);
+    writeFacts(root, (await readFacts(root, SPECS)).facts);
+    expect(await checkDocs(root, SPECS)).toEqual([]);
+  });
+
+  it('fails when the facts file holds a fact the tree no longer has', async () => {
+    const root = await written();
+    const { facts } = await readFacts(root, SPECS);
+    writeFacts(root, { ...facts, 'lockers.retired': { value: 1, from: 'x.txt', symbol: 'X' } });
+    expect(await checkDocs(root, SPECS)).toEqual([expect.stringMatching(/lockers\.retired/)]);
+  });
+
+  it('keeps the command help entries, which the command line test owns', async () => {
+    const root = await written();
+    const { facts } = await readFacts(root, SPECS);
+    writeFacts(root, {
+      ...facts,
+      'cli.locker': { value: 'Usage: locker', from: 'a.txt', symbol: 'Cli' },
+    });
+    expect(await checkDocs(root, SPECS)).toEqual([]);
+  });
+
+  it('fails a page whose cited symbol is removed, naming the page and the proof', async () => {
+    const root = await written();
+    put(root, 'src/locker.txt', LOCK_RS.replace(/LOCK_SECS/g, 'SHUT_SECS'));
+    const problems = await checkDocs(root, [SPECS[1]!, SPECS[2]!, SPECS[3]!]);
+    expect(problems).toContainEqual(
+      expect.stringMatching(/site\/src\/content\/docs\/lockers\.md.*src\/locker\.txt#LOCK_SECS/)
+    );
+  });
+
+  it('fails a page whose cited path is gone', async () => {
+    const root = await written(PAGE.replace('src/locker.txt#LOCK_SECS', 'src/gone.txt'));
+    expect(await checkDocs(root, SPECS)).toEqual([
+      expect.stringMatching(/lockers\.md.*src\/gone\.txt/),
+    ]);
+  });
+
+  it('fails a page that lists no claims, and passes one that lists none on purpose', async () => {
+    const bare = '---\ntitle: Lockers\n---\n\nText.\n';
+    expect(await checkDocs(await written(bare), SPECS)).toEqual([
+      expect.stringMatching(/lockers\.md.*claims/),
+    ]);
+    const none = '---\ntitle: Lockers\nclaims: []\n---\n\nText.\n';
+    expect(await checkDocs(await written(none), SPECS)).toEqual([]);
+  });
+
+  it('fails a claim with no proof', async () => {
+    const page = PAGE.replace('    proof: src/locker.txt#LOCK_SECS\n', '');
+    expect(await checkDocs(await written(page), SPECS)).toEqual([
+      expect.stringMatching(/lockers\.md.*proof/),
+    ]);
+  });
+
+  it('fails a page naming a fact that does not exist', async () => {
+    const root = await written(PAGE.replace('lockers.shutMinutes', 'lockers.openMinutes'));
+    expect(await checkDocs(root, SPECS)).toEqual([
+      expect.stringMatching(/lockers\.md.*lockers\.openMinutes/),
+    ]);
+  });
+
+  it('fails when the facts file is missing', async () => {
+    const root = await written();
+    unlinkSync(join(root, FACTS_FILE));
+    expect(await checkDocs(root, SPECS)).toEqual([expect.stringMatching(/facts\.json/)]);
+  });
+});
+
+describe('substituteFacts', () => {
+  const FACTS: Facts = {
+    'lockers.shutMinutes': { value: 2, from: 'a.txt', symbol: 'A' },
+    'lockers.sizes': { value: ['small', 'large'], from: 'a.txt', symbol: 'B' },
+    'lockers.kinds': { value: { steel: { shelves: 4 } }, from: 'a.txt', symbol: 'C' },
+  };
+
+  it('puts each fact in place, reaching into a table by its keys', () => {
+    expect(
+      substituteFacts(
+        'Shut {{fact lockers.shutMinutes}} min, {{fact lockers.sizes.length}} sizes ' +
+          '({{fact lockers.sizes}}), {{fact lockers.kinds.steel.shelves}} shelves.',
+        FACTS
+      )
+    ).toBe('Shut 2 min, 2 sizes (small, large), 4 shelves.');
+  });
+
+  it('refuses a fact that does not exist', () => {
+    expect(() => substituteFacts('{{fact lockers.openMinutes}}', FACTS)).toThrow(
+      /lockers\.openMinutes/
+    );
+  });
+
+  it('refuses a whole table, which has no one way to be written in a sentence', () => {
+    expect(() => substituteFacts('{{fact lockers.kinds}}', FACTS)).toThrow(/lockers\.kinds/);
+  });
+});
+
+describe('factsPlugin', () => {
+  const FACTS: Facts = {
+    'lockers.shutMinutes': { value: 2, from: 'a.txt', symbol: 'A' },
+    'cli.locker': { value: 'Usage: locker [OPTIONS]', from: 'b.txt', symbol: 'Cli' },
+    'hosts.lockers': { value: 'https://lockers.example.org', from: 'c.txt', symbol: 'C' },
+  };
+  const plugin = factsPlugin(FACTS);
+  const set: [object, string, unknown][] = [];
+  const context = {
+    setProperty: (node: object, key: string, value: unknown) => set.push([node, key, value]),
+  };
+
+  it('gives back text, inline code and a code block with the facts in place', () => {
+    expect(plugin.text({ type: 'text', value: 'Shut {{fact lockers.shutMinutes}} min' })).toEqual({
+      type: 'text',
+      value: 'Shut 2 min',
+    });
+    expect(plugin.inlineCode({ type: 'inlineCode', value: '{{fact hosts.lockers}}' })).toEqual({
+      type: 'inlineCode',
+      value: 'https://lockers.example.org',
+    });
+    expect(plugin.code({ type: 'code', lang: 'text', value: '{{fact cli.locker}}' })).toEqual({
+      type: 'code',
+      lang: 'text',
+      value: 'Usage: locker [OPTIONS]',
+    });
+    expect(plugin.text({ type: 'text', value: 'No figure here.' })).toBeUndefined();
+  });
+
+  it('sets a link address in place, leaving the link and its text as they are', () => {
+    const link = { type: 'link', url: '{{fact hosts.lockers}}', children: [] };
+    expect(plugin.link(link, context)).toBeUndefined();
+    expect(set).toEqual([[link, 'url', 'https://lockers.example.org']]);
+  });
+
+  it('fails the build of a page naming a fact that does not exist', () => {
+    expect(() => plugin.text({ type: 'text', value: '{{fact lockers.gone}}' })).toThrow(
+      /lockers\.gone/
+    );
+  });
+
+  it('joins the processor the docs configure, and refuses one that takes no visitor plugins', () => {
+    const mdastPlugins: unknown[] = [];
+    const setup = factsIntegration(FACTS).hooks['astro:config:setup'];
+    setup({ config: { markdown: { processor: { name: 'visitors', options: { mdastPlugins } } } } });
+    expect(mdastPlugins).toHaveLength(1);
+    expect(() =>
+      setup({ config: { markdown: { processor: { name: 'other', options: {} } } } })
+    ).toThrow(/other/);
+  });
+});
+
+describe('changedCitations', () => {
+  it('lists a page whose cited file changed after the page was last committed, until it is committed again', async () => {
+    const root = await written();
+    initFixtureRepo(root);
+    runGit(['commit', '-q', '-m', 'Add lockers'], root);
+    expect(changedCitations(root)).toEqual([]);
+
+    put(root, 'src/locker.txt', `${LOCK_RS}// A locker is cleaned weekly.\n`);
+    runGit(['commit', '-q', '-am', 'Note cleaning'], root);
+    expect(changedCitations(root)).toEqual([
+      { page: 'site/src/content/docs/lockers.md', files: ['src/locker.txt'] },
+    ]);
+
+    put(root, 'site/src/content/docs/lockers.md', `${PAGE}\nRead again.\n`);
+    runGit(['commit', '-q', '-am', 'Reread lockers'], root);
+    expect(changedCitations(root)).toEqual([]);
+  });
+});

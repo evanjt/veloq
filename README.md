@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/icon.png" width="80" alt="Veloq">
+  <img src="site/static/icon.png" width="80" alt="Veloq">
 </p>
 
 <h1 align="center">Veloq</h1>
@@ -11,11 +11,11 @@
 
 <p align="center">
   <a href="https://apps.apple.com/us/app/veloq/id6757836732">
-    <img src="docs/badges/app-store.svg" alt="Download on the App Store" height="44">
+    <img src="site/static/badges/app-store.svg" alt="Download on the App Store" height="44">
   </a>
   &nbsp;
   <a href="https://play.google.com/store/apps/details?id=com.veloq.app">
-    <img src="docs/badges/google-play.png" alt="Get it on Google Play" height="44">
+    <img src="site/static/badges/google-play.png" alt="Get it on Google Play" height="44">
   </a>
 </p>
 
@@ -29,12 +29,12 @@
 
 <!-- store-copy:readme-strip -->
 <p align="center">
-  <img src="docs/screenshots/android/01-feed.png" width="16%" alt="Your intervals.icu activities">
-  <img src="docs/screenshots/android/02-map.png" width="16%" alt="All your activities on one map">
-  <img src="docs/screenshots/android/03-activity.png" width="16%" alt="Charts linked to the map">
-  <img src="docs/screenshots/android/04-section.png" width="16%" alt="See how you did, from the notification">
-  <img src="docs/screenshots/android/05-insights.png" width="16%" alt="What changed in your training">
-  <img src="docs/screenshots/android/06-fitness.png" width="16%" alt="Fitness, fatigue and form">
+  <img src="site/static/screenshots/android/01-feed.png" width="16%" alt="Your intervals.icu activities">
+  <img src="site/static/screenshots/android/02-map.png" width="16%" alt="All your activities on one map">
+  <img src="site/static/screenshots/android/03-activity.png" width="16%" alt="Charts linked to the map">
+  <img src="site/static/screenshots/android/04-section.png" width="16%" alt="See how you did, from the notification">
+  <img src="site/static/screenshots/android/05-insights.png" width="16%" alt="What changed in your training">
+  <img src="site/static/screenshots/android/06-fitness.png" width="16%" alt="Fitness, fatigue and form">
 </p>
 <!-- /store-copy:readme-strip -->
 
@@ -281,7 +281,7 @@ The cards are all rule based:
 * Fitness milestone: eFTP or pace moved (5 W up or 10 W down, or 1 percent faster or 2 percent
   slower).
 * Period comparison: this week's load (hours when there is no load) against last week's. It only
-  shows past a 15 percent change.
+  shows for a change of 15 percent or more.
 * HRV trend: at least 5 valid days in 7. A change counts only if it is clearly more than day to
   day noise and is over half a standard deviation and 2 percent of the earlier mean.
 * Efficiency trend, experimental and shown only in `Debug mode`: heart rate against pace on a

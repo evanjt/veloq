@@ -1,11 +1,15 @@
 //! Screen reads for the zones family.
 
+use crate::persistence::fitness::ride_metrics::held_seconds;
+use crate::persistence::fitness::ride_metrics::zone_of;
 use crate::persistence::fitness::sport_settings::POWER_ZONE_OPEN_TOP_PERCENT;
 use crate::persistence::fitness::sport_settings::Sourced;
 use crate::persistence::fitness::sport_settings::SportSettings;
 use crate::persistence::fitness::sport_settings::SportSettingsEntry;
 use crate::persistence::fitness::sport_settings::ThresholdSource;
 use crate::persistence::fitness::sport_settings::thresholds_for;
+use crate::persistence::fitness::zone_settings::ZoneKind;
+use crate::persistence::fitness::zone_settings::default_bounds;
 use crate::persistence::fitness::zone_settings::usable_bounds as usable_zone_bounds;
 
 /// The max HR an activity is read against when no source carries one.
@@ -169,11 +173,11 @@ pub(crate) const DEFAULT_HR_ZONE_UPPER_FRACTIONS: [f64; 5] = [0.6, 0.7, 0.8, 0.9
 ///
 /// The bounds are the `hr_zones` of the matching sport settings entry, or the
 /// entry marked `other` for an unlisted sport. Each is the upper edge of its
-/// zone, so zone 1 starts at 0 and a bound belongs to the zone above it.
+/// zone, so zone 1 starts at 0 and a bound belongs to the zone it closes.
 /// A sport with no zones in bpm gets
 /// [`DEFAULT_HR_ZONE_UPPER_FRACTIONS`] of its `max_hr`, and has no zone at all
 /// when it carries no max HR either, since no figure is assumed for the
-/// athlete. A reading at or above the top bound is the top zone, and a reading
+/// athlete. A reading above the top bound is the top zone, and a reading
 /// that is not a positive number has none.
 #[cfg(test)]
 pub(super) fn hr_zone_number(
@@ -237,21 +241,23 @@ pub(super) fn hr_zone_bounds(
     if usable_zone_bounds(sport_zones) {
         return sport_zones.to_vec();
     }
-    DEFAULT_HR_ZONE_UPPER_FRACTIONS
+    // Whole percents times the max, divided last, so an edge on a whole bpm
+    // is exact: 0.6 * 190 is not 114.
+    default_bounds(ZoneKind::HeartRate)
         .iter()
-        .map(|f| f * max_hr)
+        .map(|percent| percent * max_hr / 100.0)
         .collect()
 }
 
 /// The zone, numbered from 1, that `bpm` falls in: a bound belongs to the zone
-/// above it, the top zone takes everything at or above its bound, and a
-/// reading that is not a positive number has none.
+/// below it, as in the ride scorer, a reading above every bound is the top
+/// zone, and a reading that is not a positive number has none.
 pub(super) fn hr_zone_index(bounds: &[f64], bpm: f64) -> Option<u32> {
     if !bpm.is_finite() || bpm <= 0.0 || bounds.is_empty() {
         return None;
     }
-    let below = bounds.iter().take_while(|upper| bpm >= **upper).count();
-    Some(below.min(bounds.len() - 1) as u32 + 1)
+    // Bounds in bpm are percents of 100 bpm.
+    Some(zone_of(bpm, bounds, 100.0, bounds.len()) as u32 + 1)
 }
 
 /// The max HR the athlete's thresholds hold for `sport_type` on `at` (epoch
@@ -400,16 +406,13 @@ pub(super) fn activity_max_hr(
     resolve_max_hr(body.as_deref(), sport_settings.as_deref(), threshold)
 }
 
-/// Seconds between samples longer than this are a pause, not time in a zone.
-pub(super) const HR_ZONE_MAX_SAMPLE_GAP_SECS: f64 = 60.0;
-
 /// The saved activity's zone bands and the time spent in each, or `None` when
 /// there is no time to show.
 ///
 /// Bands come from [`hr_zone_bounds`], so they match the live classifier. The
 /// time in each is the activity's own `icu_hr_zone_times` when they sum to
-/// something, else the heart rate stream bucketed against the bands, over the
-/// samples whose gap to the one before is under a minute.
+/// something, else the heart rate stream bucketed against the bands, each
+/// reading counting the [`held_seconds`] the ride scorer counts.
 pub(super) fn activity_hr_zones(
     body: Option<&str>,
     sport_settings: Option<&str>,
@@ -443,16 +446,10 @@ pub(super) fn activity_hr_zones(
         }
     } else {
         let (heartrate, times) = (heartrate?, times?);
-        if heartrate.len() < 2 {
-            return None;
-        }
-        for i in 1..heartrate.len().min(times.len()) {
-            let dt = f64::from(times[i]) - f64::from(times[i - 1]);
-            if dt <= 0.0 || dt >= HR_ZONE_MAX_SAMPLE_GAP_SECS {
-                continue;
-            }
-            if let Some(zone) = heartrate[i].and_then(|hr| hr_zone_index(&bounds, hr)) {
-                seconds[zone as usize - 1] += dt;
+        let times: Vec<f64> = times.iter().map(|t| f64::from(*t)).collect();
+        for (i, hr) in heartrate.iter().take(times.len()).enumerate() {
+            if let Some(zone) = hr.and_then(|hr| hr_zone_index(&bounds, hr)) {
+                seconds[zone as usize - 1] += held_seconds(&times, i) as f64;
             }
         }
     }

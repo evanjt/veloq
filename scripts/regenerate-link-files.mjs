@@ -7,7 +7,7 @@
 //      client in another language checks itself against;
 //   3. the generated bindings, from the engine's exported signatures;
 //   4. web/connect/schema.d.ts and web/connect/schema.json, from the others;
-//   5. docs/api/index.html, the published API reference, from the schema.
+//   5. site/static/api/index.html, the published API reference, from the schema.
 //
 // Two branches that each add a method change all three, and git merges them
 // by taking one side (the `regenerated` driver in `.gitattributes`), so this

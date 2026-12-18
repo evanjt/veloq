@@ -23,6 +23,8 @@ export interface StrengthSummary {
   maxWeightedSets: number;
   /** The most weighted sets each diagram shade covers, lightest first, from the engine. */
   shadeCeilings: number[];
+  /** The weighted sets a pair must reach across both sides before its verdict is judged, from the engine. */
+  minBalanceWeightedSets: number;
   /** The engine's verdict per opposing pair, one entry per pair, trained or not. */
   balance: EngineBalancePair[];
 }

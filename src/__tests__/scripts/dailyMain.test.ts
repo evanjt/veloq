@@ -57,6 +57,7 @@ const LANE_COMMANDS = [
   'node scripts/run-guards.mjs --set all',
   'npm run lint',
   'npm run format:check',
+  'npx tsx scripts/docs-facts.ts --changed',
   'cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-client -p veloq-cli -p veloq-python -p veloq-unseal -- --check',
   'cargo check --tests -p veloqrs --features synthetic',
   'cargo check --tests -p tracematch --features synthetic',
@@ -105,7 +106,7 @@ function fixture(options: Options): { root: string; record: string; summary: str
   copyFileSync(join(ROOT, 'scripts/bounded-step.sh'), join(root, 'scripts/bounded-step.sh'));
   write(root, 'scripts/provision-job-tree.sh', STUB, 0o755);
   write(root, 'scripts/gate-tracematch.sh', STUB, 0o755);
-  for (const tool of ['npm', 'node', 'cargo']) write(root, `bin/${tool}`, STUB, 0o755);
+  for (const tool of ['npm', 'npx', 'node', 'cargo']) write(root, `bin/${tool}`, STUB, 0o755);
   if (options.installed !== false) write(root, 'node_modules/.bin/tsc', STUB, 0o755);
   return {
     root,
@@ -174,6 +175,14 @@ vaultDescribe('daily main', () => {
     expect(run.output.trimEnd().endsWith('failing: npm run lint')).toBe(true);
     expect(run.summary).toMatch(/^--- daily: lint failed\n/);
     expect(run.summary).toContain('failing: npm run lint');
+  });
+
+  it('fails the docs lane when a page cites a file changed since the page, which lists the page', () => {
+    const run = runDaily({ failMatch: 'docs-facts.ts --changed' });
+
+    expect(run.status).toBe(1);
+    expect(run.summary).toMatch(/^--- daily: docs failed\n/);
+    expect(run.summary).toContain('failing: npx tsx scripts/docs-facts.ts --changed');
   });
 
   it('fails the android lane naming cargo ndk when the subcommand is absent, and runs every other lane', () => {

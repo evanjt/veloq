@@ -210,6 +210,12 @@ pub fn sport_family(sport: &str) -> &'static str {
         .map_or("Other", |(family, _)| family)
 }
 
+/// The family a sport is answered under: the lower-case name every answer
+/// carries, as [`sport_family`] gives it capitalised.
+pub fn sport_family_key(sport: &str) -> String {
+    sport_family(sport).to_lowercase()
+}
+
 /// The sport's fixed shade within its family, 1 to 3. The base shade is 1,
 /// and the only one drawn where families mix.
 #[cfg(test)]

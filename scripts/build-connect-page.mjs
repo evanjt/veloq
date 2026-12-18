@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Build the connect page from web/connect/ into docs/connect/.
+// Build the connect page from web/connect/ into site/dist/connect/.
 //
 // Every script and style is named by a hash of its content, and the page is
 // the template with those names written in. A file name is never reused for
@@ -29,7 +29,7 @@
 //
 // Usage: node scripts/build-connect-page.mjs [--root <repo>] [--out <dir>] [--plain] [--relay <origin>]
 //
-// `--out` defaults to `docs/connect` under the root. `--plain` writes the page
+// `--out` defaults to `site/dist/connect` under the root, where `site/build.mjs` puts it. `--plain` writes the page
 // alone, which is how a kept page is built from its own commit. The build also
 // writes `schema.json`, the link's JSON Schema, beside the page and in the
 // versioned directory, which is where the API reference links it.
@@ -666,7 +666,7 @@ function buildKept({ root, out, kept }) {
 async function main() {
   const argv = process.argv.slice(2);
   const root = resolve(argument(argv, '--root') ?? process.cwd());
-  const out = resolve(argument(argv, '--out') ?? join(root, 'docs/connect'));
+  const out = resolve(argument(argv, '--out') ?? join(root, 'site/dist/connect'));
   if (out === root || join(root, SOURCE).startsWith(`${out}/`) || out === join(root, SOURCE)) {
     console.error(`build-connect-page: refusing to empty ${out}, which holds the source.`);
     process.exit(1);

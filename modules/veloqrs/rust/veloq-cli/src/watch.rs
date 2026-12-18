@@ -21,7 +21,7 @@ use veloq_link::request::Farewell;
 use veloq_import::walk::reads_name;
 use veloq_link::driver::{Connector, Driver};
 
-use crate::commands::import_scanned;
+use crate::commands::{Fate, ImportSummary, fates, import_scanned};
 use crate::report::{Event, Outcome, Report};
 use crate::scan::{Local, Scan, scan};
 
@@ -47,8 +47,8 @@ pub struct Delivery {
     pub held: HashSet<String>,
     /// The digests the phone stored.
     pub stored: HashSet<String>,
-    /// Why the phone did not store the rest, when it refused them.
-    pub rejected: Option<String>,
+    /// The digests the phone did not store, each with why.
+    pub rejected: HashMap<String, String>,
 }
 
 /// The phone, reached once for everything that waits.
@@ -86,31 +86,30 @@ impl<C: Connector, F: FnMut() -> Result<Driver<C>, String>> Phone for Linked<C, 
     fn deliver(&mut self, found: &Scan, _: &mut dyn Report) -> Result<Delivery, String> {
         let mut driver = (self.open)()?;
         let summary = import_scanned(&mut driver, found, |_| true, &mut Quiet)?;
-        let mut delivery = Delivery {
-            held: summary.on_phone,
-            ..Delivery::default()
-        };
-        let Some(driven) = summary.driven else {
-            return Ok(delivery);
-        };
-        if driven.confirmed && driven.status["state"] == "done" {
-            delivery.stored = found
-                .files
-                .iter()
-                .map(|file| file.sha256.clone())
-                .filter(|sha256| !delivery.held.contains(sha256))
-                .collect();
-        } else {
-            delivery.rejected = Some(
-                driven.status["stopped"]
-                    .as_str()
-                    .or(driven.status["detail"].as_str())
-                    .unwrap_or("the import did not finish")
-                    .to_owned(),
-            );
-        }
-        Ok(delivery)
+        Ok(delivery_of(summary))
     }
+}
+
+/// What the phone's answer to one import settles for the files it was sent.
+fn delivery_of(summary: ImportSummary) -> Delivery {
+    let mut delivery = Delivery {
+        held: summary.on_phone,
+        ..Delivery::default()
+    };
+    let Some(driven) = summary.driven else {
+        return delivery;
+    };
+    for (file, fate) in summary.sent.iter().zip(fates(&driven, &summary.sent)) {
+        match fate {
+            Fate::Stored => {
+                delivery.stored.insert(file.sha256.clone());
+            }
+            Fate::Rejected(why) | Fate::Unknown(why) => {
+                delivery.rejected.insert(file.sha256.clone(), why);
+            }
+        }
+    }
+    delivery
 }
 
 /// Start the operating system's change notifications for `roots`. The watcher
@@ -132,10 +131,44 @@ pub fn notifier(roots: &[PathBuf]) -> (Option<notify::RecommendedWatcher>, Recei
     (started.ok(), receive)
 }
 
-/// A scanned file waiting for the phone.
+/// A scanned file waiting for the phone, with each ride in it the phone lacks.
 struct Waiting {
     path: PathBuf,
-    local: Local,
+    rides: Vec<Local>,
+}
+
+/// What became of one file's rides: sent when the phone stored at least one
+/// and holds all of them, held when it held all of them, and rejected naming
+/// each ride it neither stored nor held.
+fn outcome_of(file: &Waiting, delivery: &Delivery) -> Outcome {
+    let mut stored = false;
+    let mut refused = Vec::new();
+    for ride in &file.rides {
+        if delivery.held.contains(&ride.sha256) {
+            continue;
+        }
+        if delivery.stored.contains(&ride.sha256) {
+            stored = true;
+            continue;
+        }
+        let why = delivery
+            .rejected
+            .get(&ride.sha256)
+            .cloned()
+            .unwrap_or_else(|| "the phone did not store it".into());
+        refused.push(if file.rides.len() == 1 {
+            why
+        } else {
+            format!("{}: {why}", ride.name)
+        });
+    }
+    if !refused.is_empty() {
+        Outcome::Rejected(refused.join("; "))
+    } else if stored {
+        Outcome::Sent
+    } else {
+        Outcome::Held
+    }
 }
 
 /// The state of a watch: what is still settling, what was taken, what waits.
@@ -234,16 +267,26 @@ impl Watch {
         if let Some((_, reason)) = found.unreadable.first() {
             return said(report, Outcome::Unreadable(reason.clone()));
         }
-        let Some(local) = found.files.into_iter().next() else {
+        if found.files.is_empty() {
             return said(report, Outcome::Unreadable("holds no ride".into()));
-        };
-        let waiting_already = self.waiting.iter().any(|w| w.local.sha256 == local.sha256);
-        if self.known.contains(&local.sha256) || waiting_already {
+        }
+        let rides: Vec<Local> = found
+            .files
+            .into_iter()
+            .filter(|local| {
+                !self.known.contains(&local.sha256)
+                    && !self
+                        .waiting
+                        .iter()
+                        .any(|w| w.rides.iter().any(|r| r.sha256 == local.sha256))
+            })
+            .collect();
+        if rides.is_empty() {
             return said(report, Outcome::Duplicate);
         }
         self.waiting.push(Waiting {
             path: path.to_path_buf(),
-            local,
+            rides,
         });
     }
 
@@ -254,9 +297,11 @@ impl Watch {
                 .waiting
                 .iter()
                 .enumerate()
-                .map(|(root, w)| Local {
-                    root,
-                    ..w.local.clone()
+                .flat_map(|(root, w)| {
+                    w.rides.iter().map(move |local| Local {
+                        root,
+                        ..local.clone()
+                    })
                 })
                 .collect(),
             unreadable: Vec::new(),
@@ -266,22 +311,14 @@ impl Watch {
                 self.said_waiting = false;
                 self.next_try = None;
                 for file in std::mem::take(&mut self.waiting) {
-                    let sha256 = &file.local.sha256;
-                    let outcome = if delivery.held.contains(sha256) {
-                        Outcome::Held
-                    } else if delivery.stored.contains(sha256) {
-                        Outcome::Sent
-                    } else {
-                        Outcome::Rejected(
-                            delivery
-                                .rejected
-                                .clone()
-                                .unwrap_or_else(|| "the phone did not store it".into()),
-                        )
-                    };
-                    if matches!(outcome, Outcome::Held | Outcome::Sent) {
-                        self.known.insert(sha256.clone());
+                    for ride in &file.rides {
+                        if delivery.held.contains(&ride.sha256)
+                            || delivery.stored.contains(&ride.sha256)
+                        {
+                            self.known.insert(ride.sha256.clone());
+                        }
                     }
+                    let outcome = outcome_of(&file, &delivery);
                     report.event(Event::Watched {
                         path: file.path.display().to_string(),
                         outcome,
@@ -368,6 +405,7 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scan::Packed;
     use std::io::Write;
 
     #[derive(Default)]
@@ -450,6 +488,16 @@ mod tests {
         // A coarse clock can leave the stamp's time unchanged; the length
         // moves, which is the part the test controls.
         file.sync_all().unwrap();
+    }
+
+    fn zip_of(path: &Path, rides: &[(&str, &[u8])]) {
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        for (name, bytes) in rides {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
     }
 
     fn tick(
@@ -628,6 +676,60 @@ mod tests {
         assert_eq!(names, ["run.GPX"]);
     }
 
+    /// A phone that stores every file sent but the one holding `<gpx>`.
+    struct Refusing;
+
+    impl Phone for Refusing {
+        fn deliver(&mut self, found: &Scan, _: &mut dyn Report) -> Result<Delivery, String> {
+            let bad = digest_of(b"<gpx>");
+            let sent: Vec<Packed> = found
+                .files
+                .iter()
+                .map(|file| Packed {
+                    sha256: file.sha256.clone(),
+                    name: if file.sha256 == bad {
+                        "bad.gpx/bad.gpx".into()
+                    } else {
+                        "good.fit/good.fit".into()
+                    },
+                })
+                .collect();
+            Ok(delivery_of(crate::commands::tests::finished(
+                sent,
+                1,
+                &[("bad.gpx/bad.gpx", "the file is cut short")],
+            )))
+        }
+    }
+
+    #[test]
+    fn a_file_the_phone_could_not_read_is_rejected_with_its_reason_beside_one_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = Instant::now();
+        let mut watch = Watch::new(SETTLE, RETRY);
+        let mut report = Recorder::default();
+        write(&dir.path().join("bad.gpx"), b"<gpx>");
+        write(&dir.path().join("good.fit"), b"a ride");
+        for at in [t0, t0 + SETTLE] {
+            watch.tick(
+                at,
+                &list(&[dir.path().to_path_buf()]),
+                &mut Refusing,
+                &mut report,
+            );
+        }
+        let mut outcomes = report.outcomes();
+        outcomes.sort_by_key(|outcome| matches!(outcome, Outcome::Sent));
+        assert_eq!(
+            outcomes,
+            [
+                Outcome::Rejected("the file is cut short".into()),
+                Outcome::Sent
+            ]
+        );
+        assert!(!watch.known.contains(&digest_of(b"<gpx>")));
+    }
+
     #[test]
     fn a_phone_that_ends_the_link_is_not_dialled_again() {
         let dir = tempfile::tempdir().unwrap();
@@ -646,5 +748,82 @@ mod tests {
         }
         assert_eq!(phone.asked, 1);
         assert!(watch.ended());
+    }
+
+    #[test]
+    fn every_ride_in_an_archive_is_sent_and_the_archive_is_reported_sent_once_all_are_stored() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = Instant::now();
+        let mut watch = Watch::new(SETTLE, RETRY);
+        let mut phone = FakePhone {
+            up: true,
+            ..FakePhone::default()
+        };
+        let mut report = Recorder::default();
+        zip_of(
+            &dir.path().join("rides.zip"),
+            &[
+                ("morning.fit", b"morning ride"),
+                ("evening.fit", b"evening ride"),
+            ],
+        );
+        tick(&mut watch, t0, dir.path(), &mut phone, &mut report);
+        tick(&mut watch, t0 + SETTLE, dir.path(), &mut phone, &mut report);
+        let mut received = phone.received.clone();
+        received.sort();
+        let mut expected = vec![digest_of(b"morning ride"), digest_of(b"evening ride")];
+        expected.sort();
+        assert_eq!(received, expected);
+        assert_eq!(report.outcomes(), [Outcome::Sent]);
+    }
+
+    #[test]
+    fn a_ride_the_phone_holds_beside_a_new_one_is_not_sent_again_and_the_new_one_is_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = Instant::now();
+        let mut watch = Watch::new(SETTLE, RETRY);
+        let mut phone = FakePhone {
+            up: true,
+            ..FakePhone::default()
+        };
+        phone.holds.insert(digest_of(b"morning ride"));
+        let mut report = Recorder::default();
+        zip_of(
+            &dir.path().join("rides.zip"),
+            &[
+                ("morning.fit", b"morning ride"),
+                ("evening.fit", b"evening ride"),
+            ],
+        );
+        tick(&mut watch, t0, dir.path(), &mut phone, &mut report);
+        tick(&mut watch, t0 + SETTLE, dir.path(), &mut phone, &mut report);
+        assert_eq!(phone.received, [digest_of(b"evening ride")]);
+        assert_eq!(report.outcomes(), [Outcome::Sent]);
+    }
+
+    #[test]
+    fn an_archive_with_a_ride_the_phone_refuses_is_rejected_naming_that_ride() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = Instant::now();
+        let mut watch = Watch::new(SETTLE, RETRY);
+        let mut report = Recorder::default();
+        zip_of(
+            &dir.path().join("rides.zip"),
+            &[("good.fit", b"a ride"), ("bad.gpx", b"<gpx>")],
+        );
+        for at in [t0, t0 + SETTLE] {
+            watch.tick(
+                at,
+                &list(&[dir.path().to_path_buf()]),
+                &mut Refusing,
+                &mut report,
+            );
+        }
+        assert_eq!(
+            report.outcomes(),
+            [Outcome::Rejected("bad.gpx: the file is cut short".into())]
+        );
+        assert!(watch.known.contains(&digest_of(b"a ride")));
+        assert!(!watch.known.contains(&digest_of(b"<gpx>")));
     }
 }

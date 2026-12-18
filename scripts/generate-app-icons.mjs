@@ -136,7 +136,7 @@ const IMAGES = [
     tile: { inset: 16, radius: 96 },
     mark: 'gradient',
     size: 200,
-    renders: [{ file: 'docs/icon.png', width: 1024, height: 1024 }],
+    renders: [{ file: 'site/static/icon.png', width: 1024, height: 1024 }],
   },
   {
     // The splash plugin reads a 400-wide image and draws it 200 points wide.

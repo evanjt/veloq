@@ -15,6 +15,7 @@ import { initReactI18next } from 'react-i18next';
 
 import english from '../../i18n/locales/en-GB.json';
 import { AccountMenu } from '../../../web/connect/shell/AccountMenu';
+import { PairPane } from '../../../web/connect/shell/StatePanes';
 import { renderConnect } from '../__shared__/connectMantine';
 
 const PHONE = 'Sam’s phone';
@@ -36,7 +37,7 @@ function openMenu(
   copy: { on: boolean | null; set: (on: boolean) => void } = { on: true, set: jest.fn() },
   connected = true
 ) {
-  renderConnect(
+  const view = renderConnect(
     <AccountMenu
       phone={device ?? 'Your phone'}
       device={device}
@@ -53,6 +54,7 @@ function openMenu(
     />
   );
   fireEvent.click(document.getElementById('account-button') as HTMLElement);
+  return view;
 }
 
 describe('the account menu unlink', () => {
@@ -160,5 +162,37 @@ describe('the keep-a-copy switch in the account menu', () => {
   vaultIt('is absent while there is no link', () => {
     openMenu(null, null, { on: null, set: jest.fn() });
     expect(screen.queryByLabelText('Keep a copy on this computer')).toBeNull();
+  });
+
+  vaultIt('gives a different footer line once the copy is switched off', () => {
+    const footerWith = (on: boolean) => {
+      const { unmount } = openMenu('Pixel', jest.fn(), { on, set: jest.fn() });
+      const notes = Array.from(document.querySelectorAll('#account-menu .note'));
+      const footer = notes.at(-1)?.textContent ?? null;
+      unmount();
+      return footer;
+    };
+
+    const kept = footerWith(true);
+    const notKept = footerWith(false);
+    expect(kept).not.toBeNull();
+    expect(notKept).not.toBeNull();
+    expect(notKept).not.toBe(kept);
+  });
+
+  vaultIt('shows the pairing page footer while pairing, the line for a copy kept', () => {
+    const { unmount } = renderConnect(
+      <PairPane state={{ name: 'unpaired', notice: undefined } as never} code={null} view="scan" />
+    );
+    const pairingFooter = document.querySelector('#pair .pair-data')?.textContent ?? null;
+    unmount();
+
+    const { unmount: unmountMenu } = openMenu(null, null, { on: null, set: jest.fn() });
+    const menuFooter =
+      Array.from(document.querySelectorAll('#account-menu .note')).at(-1)?.textContent ?? null;
+    unmountMenu();
+
+    expect(pairingFooter).not.toBeNull();
+    expect(menuFooter).toBe(pairingFooter);
   });
 });

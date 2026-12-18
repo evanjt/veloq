@@ -70,7 +70,7 @@ beforeAll(async () => {
 
 describe('the volume split card', () => {
   it('titles itself with the card header, its explanation at the trailing edge', async () => {
-    await render(<StrengthBalanceView visibleBalancePairs={[WIDE]} />);
+    await render(<StrengthBalanceView visibleBalancePairs={[WIDE]} minBalanceWeightedSets={4} />);
     const title = i18n.t('insights.strengthBalance.volumeSplit') as string;
     const heading = screen.getByRole('header', { name: title });
     expect(StyleSheet.flatten(heading.props.style).fontSize).toBe(typography.cardTitle.fontSize);
@@ -81,7 +81,9 @@ describe('the volume split card', () => {
   });
 
   it('draws each pair ratio once, with no restated sentence or footnote', async () => {
-    await render(<StrengthBalanceView visibleBalancePairs={[WIDE, MIDDLE]} />);
+    await render(
+      <StrengthBalanceView visibleBalancePairs={[WIDE, MIDDLE]} minBalanceWeightedSets={4} />
+    );
     const copy = (key: BalanceCopyKey) => i18n.t(key) as string;
     expect(screen.getAllByText(formatBalanceRatio(WIDE, copy))).toHaveLength(1);
     expect(screen.queryByText(i18n.t('strength.balanceFootnote'))).toBeNull();
@@ -94,7 +96,7 @@ describe.each([false, true])('the volume split with isDark=%s', (isDark) => {
   });
 
   it('draws no pair or ratio in a verdict polarity', async () => {
-    await render(<StrengthBalanceView visibleBalancePairs={PAIRS} />);
+    await render(<StrengthBalanceView visibleBalancePairs={PAIRS} minBalanceWeightedSets={4} />);
     const tones = polarityTones(isDark).map((tone) => tone.toLowerCase());
     for (const colour of drawnColours()) {
       const base = colour.toLowerCase().slice(0, 7);
@@ -103,7 +105,7 @@ describe.each([false, true])('the volume split with isDark=%s', (isDark) => {
   });
 
   it('draws each ratio no smaller than the card title above it', async () => {
-    await render(<StrengthBalanceView visibleBalancePairs={PAIRS} />);
+    await render(<StrengthBalanceView visibleBalancePairs={PAIRS} minBalanceWeightedSets={4} />);
     const titleSize = StyleSheet.flatten(
       screen.getByText(i18n.t('insights.strengthBalance.volumeSplit') as string).props.style
     ).fontSize;
@@ -113,7 +115,7 @@ describe.each([false, true])('the volume split with isDark=%s', (isDark) => {
   });
 
   it('shows no band caption on a pair, the ratio alone, with the bands in the (i) sheet', async () => {
-    await render(<StrengthBalanceView visibleBalancePairs={PAIRS} />);
+    await render(<StrengthBalanceView visibleBalancePairs={PAIRS} minBalanceWeightedSets={4} />);
     const bands = [
       'insights.strengthBalance.bandLow',
       'insights.strengthBalance.bandMiddle',

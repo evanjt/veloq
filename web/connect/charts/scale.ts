@@ -182,6 +182,23 @@ export function durationAxisFormat(
   };
 }
 
+/**
+ * One curve duration in the unit that suits its size, `5 s`, `1 min 30 s`, `20 min`, `1 h 5 min`.
+ * Each value keeps its own unit, so a short duration never reads as `0:00` beside a long one.
+ */
+export function curveDuration(seconds: number): string {
+  const whole = Math.round(Math.abs(seconds));
+  if (whole < 60) return `${whole} s`;
+  if (whole < 3600) {
+    const minutes = Math.floor(whole / 60);
+    const rest = whole % 60;
+    return rest === 0 ? `${minutes} min` : `${minutes} min ${rest} s`;
+  }
+  const hours = Math.floor(whole / 3600);
+  const minutes = Math.floor((whole % 3600) / 60);
+  return minutes === 0 ? `${hours} h` : `${hours} h ${minutes} min`;
+}
+
 /** Pixel y of `value` on `axis` inside the plot. */
 export function yOf(value: number, axis: ValueAxis, box: Box): number {
   const span = axis.high - axis.low;

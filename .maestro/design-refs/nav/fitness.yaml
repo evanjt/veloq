@@ -3,16 +3,16 @@
 appId: ${APP_ID}
 ---
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen" }
+    file: tab.yaml
+    env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen", TAB: "fitness" }
 - tapOn: { id: "fitness-best-efforts-button", optional: true }
 - runFlow:
     file: shot.yaml
     env: { NAME: "best-efforts", ID: "best-efforts-screen", PAGES: "2" }
 
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen" }
+    file: tab.yaml
+    env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen", TAB: "fitness" }
 - tapOn: { id: "fitness-overflow-menu", optional: true }
 - tapOn: { text: "Edit this screen", optional: true }
 - runFlow:
@@ -23,21 +23,16 @@ appId: ${APP_ID}
     env: { ID: "edit-layout-sheet" }
 
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen" }
-# A scroll counts the chip visible under the tab bar, where a tap lands on a tab, so swipe until
-# it sits above the bar.
-- repeat:
-    while:
-      notVisible:
-        id: "wellness-smoothing-button"
-        above: { id: "bottom-tab-bar" }
-    times: 10
-    commands:
-      - swipe:
-          start: 50%, 75%
-          end: 50%, 45%
-          duration: 400
+    file: tab.yaml
+    env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen", TAB: "fitness" }
+# The chip opens peeking over the tab bar, where it counts as visible and a tap lands on a tab. One
+# swipe lifts it clear. It runs in the margin, since a chart takes a drag that starts on it.
+- swipe:
+    start: 2%, 75%
+    end: 2%, 45%
+    duration: 400
+- waitForAnimationToEnd:
+    timeout: 2000
 - tapOn: { id: "wellness-smoothing-button", optional: true }
 - runFlow:
     file: shot.yaml
@@ -48,8 +43,8 @@ appId: ${APP_ID}
 
 # A chart's data table, from the zones chart at the top of the Trends page.
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://fitness", TARGET: "fitness-screen" }
+    file: tab.yaml
+    env: { LINK: "veloq://fitness", TARGET: "fitness-screen", TAB: "fitness" }
 - tapOn: { id: "tab-trends", optional: true }
 - extendedWaitUntil:
     visible: { id: "fitness-section-zones" }
@@ -67,8 +62,8 @@ appId: ${APP_ID}
 # A day with more than one activity, from the activity dots under the fitness chart. The demo
 # library's last month stacks two dots on the days near the right edge at 1M.
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen" }
+    file: tab.yaml
+    env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen", TAB: "fitness" }
 - repeat:
     times: 3
     commands:
@@ -84,8 +79,8 @@ appId: ${APP_ID}
       notVisible: { id: "day-activity-.*" }
     commands:
       - runFlow:
-          file: go.yaml
-          env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen" }
+          file: tab.yaml
+          env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen", TAB: "fitness" }
       - repeat:
           times: 3
           commands:

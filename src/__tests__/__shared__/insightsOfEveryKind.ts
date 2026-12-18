@@ -49,6 +49,7 @@ export function summary(
     totalSets: sets,
     maxWeightedSets: sets,
     shadeCeilings: [0, 0, 0, 0, 0],
+    minBalanceWeightedSets: 4,
     balance,
   };
 }

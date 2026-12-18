@@ -8,6 +8,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { pointsOf } from '../preview';
 import type { PageBase } from './base';
 import { MAX_FRAME_ZOOM } from './framing';
+import { createMap } from './createMap';
 import { loadRenderer } from './renderer';
 import type { TraceSize } from './traceStyle';
 
@@ -109,8 +110,7 @@ async function openSurface(): Promise<Surface> {
   element.style.width = `${TRACE_SIDE.pane}px`;
   element.style.height = `${TRACE_SIDE.pane}px`;
   document.body.appendChild(element);
-  opened += 1;
-  const map = new maplibregl.Map({
+  const map = createMap({
     container: element,
     style: styles.pageStyle('light'),
     attributionControl: false,
@@ -118,6 +118,11 @@ async function openSurface(): Promise<Surface> {
     interactive: false,
     canvasContextAttributes: { preserveDrawingBuffer: true },
   });
+  if (!map) {
+    element.remove();
+    throw new Error('this browser cannot draw maps');
+  }
+  opened += 1;
   // The first trace's style replaces this one by difference, which needs it loaded.
   const loaded = settled(map, 'load');
   // A tile that fails leaves the ground under the line, which is what the image then shows.

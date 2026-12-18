@@ -72,20 +72,19 @@ rides appear in the library on this phone.
 ## android.permission.health.READ_RESTING_HEART_RATE
 
 Reads the resting heart rate for each day, shown on the daily wellness figures on
-this phone when the athlete turns wellness on for Health Connect.
+this phone once the athlete allows it in Health Connect.
 
 ## android.permission.health.READ_HEART_RATE_VARIABILITY
 
 Reads the heart rate variability for each day, shown with its method on the daily
-wellness figures on this phone when the athlete turns wellness on for Health
-Connect.
+wellness figures on this phone once the athlete allows it in Health Connect.
 
 ## android.permission.health.READ_SLEEP
 
 Reads the sleep duration for each night, shown on the daily wellness figures on
-this phone when the athlete turns wellness on for Health Connect.
+this phone once the athlete allows it in Health Connect.
 
 ## android.permission.health.READ_WEIGHT
 
 Reads the body weight recorded for each day, shown on the daily wellness figures
-on this phone when the athlete turns wellness on for Health Connect.
+on this phone once the athlete allows it in Health Connect.

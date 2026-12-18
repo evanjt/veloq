@@ -1,4 +1,5 @@
-# The activity's sheet opened full, a stat's detail, the zones card and the export sheet.
+# The activity's sheet opened full, a stat's detail, the zones card, the export, edit and labels
+# sheets, then a strength session's sheets.
 appId: ${APP_ID}
 ---
 - runFlow:
@@ -103,6 +104,30 @@ appId: ${APP_ID}
     file: close.yaml
     env: { ID: "export-sheet" }
 
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://activity/demo-test-0", TARGET: "activity-detail-screen" }
+- tapOn: { id: "activity-overflow-menu", optional: true }
+- tapOn: { text: "Edit details", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-activity-edit", ID: "activity-edit-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "activity-edit-sheet" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://activity/demo-test-0", TARGET: "activity-detail-screen" }
+- tapOn: { id: "activity-overflow-menu", optional: true }
+- tapOn: { text: "Labels", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-activity-labels", ID: "activity-labels-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "activity-labels-sheet" }
+
 # A strength session: the exercise picker and an exercise's history.
 - runFlow:
     file: go.yaml
@@ -120,16 +145,25 @@ appId: ${APP_ID}
 - runFlow:
     file: close.yaml
     env: { ID: "exercise-picker-sheet" }
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://activity/demo-strength-push-0", TARGET: "activity-detail-screen" }
+- tapOn: { id: "muscle-data-info" }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-exercise-source-info", ID: "exercise-source-info-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "exercise-source-info-sheet" }
 
 - runFlow:
     file: go.yaml
     env: { LINK: "veloq://activity/demo-strength-push-0", TARGET: "activity-detail-screen" }
 - scrollUntilVisible:
-    element: { text: "Exercise history" }
+    element: { id: "exercise-history-0" }
     direction: DOWN
     timeout: 20000
-    optional: true
-- tapOn: { text: "Exercise history", index: 0, optional: true }
+- tapOn: { id: "exercise-history-0" }
 - runFlow:
     file: shot.yaml
     env: { NAME: "exercise-category", ID: "exercise-records", PAGES: "2" }

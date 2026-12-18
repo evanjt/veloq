@@ -175,11 +175,6 @@ a:not([data-kit='button']) {
   color: var(--colour-text-primary);
 }
 
-[data-kit='slider'][data-slim] {
-  --slider-size: 0.25rem;
-  --slider-thumb-size: 0.875rem;
-}
-
 [data-kit='range-slider'] {
   min-width: 10rem;
 }

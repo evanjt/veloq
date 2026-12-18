@@ -147,6 +147,7 @@ function summary(weightedSets: number, startTs?: number): StrengthSummary {
     totalSets: Math.round(weightedSets),
     maxWeightedSets: weightedSets,
     shadeCeilings: [0, 0, 0, 0, 0],
+    minBalanceWeightedSets: 4,
     balance: [],
   };
 }

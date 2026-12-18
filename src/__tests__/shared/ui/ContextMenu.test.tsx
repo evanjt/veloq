@@ -403,7 +403,8 @@ describe('ContextMenu', () => {
 
       const surface = flat(screen.getByTestId('context-menu-surface'));
       expect(surface).toMatchObject({ ...shadows.elevated, borderRadius: layout.borderRadiusMd });
-      expect(surface.borderWidth ?? 0).toBe(0);
+      expect(surface.borderWidth).toBe(stroke.one);
+      expect(surface.borderColor).toBe('rgba(0, 0, 0, 0)');
       expect(surface.maxWidth).toBeLessThanOrEqual(280);
     });
 

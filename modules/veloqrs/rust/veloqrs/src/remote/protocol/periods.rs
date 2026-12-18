@@ -130,7 +130,7 @@ pub(super) fn fitness_periods(conn: &Connection, ask: Value) -> Result<Value, St
 fn window_totals(
     conn: &Connection,
     (start, end): (i64, i64),
-) -> rusqlite::Result<BTreeMap<&'static str, FfiLinkPeriodTotals>> {
+) -> rusqlite::Result<BTreeMap<String, FfiLinkPeriodTotals>> {
     let mut stmt = conn.prepare(
         "SELECT sport_type, COUNT(*), COALESCE(SUM(moving_time), 0),
                 COALESCE(SUM(distance), 0), COALESCE(SUM(elevation_gain), 0),
@@ -149,11 +149,11 @@ fn window_totals(
             },
         ))
     })?;
-    let mut families: BTreeMap<&'static str, FfiLinkPeriodTotals> = BTreeMap::new();
+    let mut families: BTreeMap<String, FfiLinkPeriodTotals> = BTreeMap::new();
     for row in rows {
         let (sport, totals) = row?;
         let family = families
-            .entry(crate::sport::sport_family(&sport))
+            .entry(crate::sport::sport_family_key(&sport))
             .or_default();
         family.count += totals.count;
         family.duration += totals.duration;
@@ -164,7 +164,7 @@ fn window_totals(
     Ok(families)
 }
 
-fn sum(families: &BTreeMap<&'static str, FfiLinkPeriodTotals>) -> FfiLinkPeriodTotals {
+fn sum(families: &BTreeMap<String, FfiLinkPeriodTotals>) -> FfiLinkPeriodTotals {
     families
         .values()
         .fold(FfiLinkPeriodTotals::default(), |mut all, one| {
@@ -249,7 +249,7 @@ pub(crate) fn compare(
     let (all_now, all_before) = (sum(&current), sum(&previous));
     let [count, duration, distance, climb, load] = moves(&all_now, &all_before, whole);
 
-    let mut names: Vec<&'static str> = current.keys().chain(previous.keys()).copied().collect();
+    let mut names: Vec<String> = current.keys().chain(previous.keys()).cloned().collect();
     names.sort_unstable();
     names.dedup();
     let families = names
@@ -258,12 +258,12 @@ pub(crate) fn compare(
             ask.sport_families.is_empty() || ask.sport_families.iter().any(|f| f == name)
         })
         .map(|name| {
-            let now = current.get(name).cloned().unwrap_or_default();
-            let before = previous.get(name).cloned().unwrap_or_default();
+            let now = current.get(&name).cloned().unwrap_or_default();
+            let before = previous.get(&name).cloned().unwrap_or_default();
             let in_both = now.count > 0 && before.count > 0;
             let [count, duration, distance, climb, load] = moves(&now, &before, whole && in_both);
             FfiLinkFamilyComparison {
-                family: name.to_string(),
+                family: name,
                 current: now,
                 previous: before,
                 count,

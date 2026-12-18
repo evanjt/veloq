@@ -324,3 +324,58 @@ fn heart_rate_and_power_loads_come_before_the_pace_load() {
         Some(LoadBasis::HeartRate)
     );
 }
+
+#[test]
+fn a_reading_is_held_ten_seconds_and_counts_one_second_past_that() {
+    let seconds_ridden = |gap: f64| {
+        let samples = Samples {
+            time: vec![0.0, gap],
+            watts: vec![Some(200.0); 2],
+            heart_rate: Vec::new(),
+            speed: Vec::new(),
+        };
+        let zones = compute(&samples, &judged()).power_zone_seconds.unwrap();
+        zones.iter().sum::<u32>()
+    };
+    assert_eq!(seconds_ridden(10.0), 11);
+    assert_eq!(seconds_ridden(11.0), 2);
+}
+
+#[test]
+fn an_hour_of_heart_rate_below_threshold_is_weighted_by_the_reserve_exponential() {
+    let samples = Samples {
+        time: (0..3600).map(f64::from).collect(),
+        watts: Vec::new(),
+        heart_rate: vec![Some(120.0); 3600],
+        speed: Vec::new(),
+    };
+    let athlete = Judged {
+        threshold_hr: Some(165.0),
+        max_hr: Some(190.0),
+        resting_hr: Some(50.0),
+        ..Judged::default()
+    };
+    let load = compute(&samples, &athlete).training_load.unwrap();
+    assert!((load - 32.839).abs() < 0.01, "{load}");
+}
+
+#[test]
+fn the_default_power_zones_close_at_their_shares_of_ftp() {
+    let zone = |watts: f64| {
+        let m = compute(&ride(1, |_| watts, |_| 140.0), &judged());
+        let zones = m.power_zone_seconds.unwrap();
+        zones.iter().position(|&s| s == 1).unwrap() + 1
+    };
+    for (percent, closes) in [
+        (55.0, 1),
+        (75.0, 2),
+        (90.0, 3),
+        (105.0, 4),
+        (120.0, 5),
+        (150.0, 6),
+    ] {
+        let edge = percent * 250.0 / 100.0;
+        assert_eq!(zone(edge), closes, "{percent} %");
+        assert_eq!(zone(edge + 0.1), closes + 1, "just past {percent} %");
+    }
+}

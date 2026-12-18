@@ -380,4 +380,18 @@ mod tests {
         let f = direction_factors(&slope(40.0, 0.05)).unwrap();
         assert!((f.forward - 1.301).abs() < 0.001);
     }
+
+    #[test]
+    fn a_sample_takes_its_grade_from_the_hundred_metres_around_it() {
+        let distance: Vec<f64> = (0..=1000).map(f64::from).collect();
+        let elevation: Vec<f64> = distance
+            .iter()
+            .map(|d| 0.1 * (d - 500.0).max(0.0))
+            .collect();
+        let grade = grade_percent(&distance, &elevation);
+        // 50 m ahead of the sample reaches the start of the climb and no more.
+        assert!(grade[450].abs() < 1e-9, "{}", grade[450]);
+        assert!((grade[451] - 0.1).abs() < 1e-9, "{}", grade[451]);
+        assert!((grade[460] - 1.0).abs() < 1e-9, "{}", grade[460]);
+    }
 }

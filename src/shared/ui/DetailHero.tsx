@@ -110,10 +110,15 @@ interface HeroDateLineProps {
   fit?: boolean;
 }
 
+/** The text style of a date on a sheet's surface, on its own line or among the numbers. */
+function useDateLineStyle() {
+  const { isDark } = useTheme();
+  return [peekStyles.dateLine, { color: (isDark ? darkColors : colors).textSecondary }];
+}
+
 /** The line under a Peek's name: a date, a span, or a status word beside them, on the surface. */
 export function HeroDateLine({ children, testID, fit = true }: HeroDateLineProps) {
-  const { isDark } = useTheme();
-  const style = [peekStyles.dateLine, { color: (isDark ? darkColors : colors).textSecondary }];
+  const style = useDateLineStyle();
   return fit ? (
     <FitText testID={testID} style={style}>
       {children}
@@ -225,6 +230,8 @@ export interface HeroStat {
   text: string;
   /** Names the value, "Distance: 12.3 km", so the strip read as one element says what each is. */
   label: string;
+  /** A date among the numbers, drawn as the date line on a sheet's surface. */
+  isDate?: boolean;
 }
 
 interface HeroStatsRowProps {
@@ -261,6 +268,7 @@ export function HeroStatsRow({
   spokenByParent = false,
 }: HeroStatsRowProps) {
   const { text } = useRowText(onSurface);
+  const dateStyle = useDateLineStyle();
   const StatText = fit ? FitText : Text;
   const visible = stats
     .map((stat, index) => (stat ? { ...stat, testID: statTestIDs?.[index] } : null))
@@ -289,7 +297,7 @@ export function HeroStatsRow({
               ·
             </Text>
           )}
-          <StatText testID={entry.testID} style={[text.stat, statStyle]}>
+          <StatText testID={entry.testID} style={[entry.isDate ? dateStyle : text.stat, statStyle]}>
             {entry.text}
           </StatText>
         </React.Fragment>

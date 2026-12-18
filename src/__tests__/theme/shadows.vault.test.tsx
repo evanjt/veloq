@@ -539,16 +539,17 @@ describe('elevation', () => {
      * near-black dark ground the shadow does not read, so the surface sits flat.
      *
      * Expected behaviour: in dark a card swaps its shadow for a 1px card edge, and
-     * anything that floats keeps its shadow and adds the same edge. Light is the
-     * preset untouched. The lint refuses a preset spread outside the theme, so the
-     * dark branch cannot be left out again.
+     * anything that floats keeps its shadow and adds the same edge. Light keeps the
+     * preset and a 1px edge that is transparent, so both themes lay out the same
+     * size. The lint refuses a preset spread outside the theme, so the dark branch
+     * cannot be left out again.
      */
 
     describe('raised', () => {
-      it('gives a light card the card preset and no edge', () => {
+      it('gives a light card the card preset and a transparent 1px edge', () => {
         const style = raised('card', false);
-        expect(style).toEqual(shadows.card);
-        expect(style).not.toHaveProperty('borderWidth');
+        expect(style).toMatchObject(shadows.card);
+        expect(style).toMatchObject({ borderWidth: stroke.one, borderColor: 'rgba(0, 0, 0, 0)' });
       });
 
       it('gives a dark card no shadow and a 1px card edge', () => {
@@ -562,11 +563,19 @@ describe('elevation', () => {
         expect(style).toMatchObject({ borderWidth: stroke.one, borderColor: darkColors.cardEdge });
       });
 
-      it.each(FLOATING)('gives a light %s its preset and no edge', (level) => {
+      it.each(FLOATING)('gives a light %s its preset and a transparent 1px edge', (level) => {
         const style = raised(level, false);
-        expect(style).toEqual(shadows[level]);
-        expect(style).not.toHaveProperty('borderWidth');
+        expect(style).toMatchObject(shadows[level]);
+        expect(style).toMatchObject({ borderWidth: stroke.one, borderColor: 'rgba(0, 0, 0, 0)' });
       });
+
+      it.each(['card', ...FLOATING] as const)(
+        'gives a %s the same edge width in both themes, so a theme changes colour and never size',
+        (level) => {
+          expect(raised(level, true).borderWidth).toBe(stroke.one);
+          expect(raised(level, false).borderWidth).toBe(raised(level, true).borderWidth);
+        }
+      );
 
       it.each(FLOATING)('gives a dark %s its shadow and the card edge', (level) => {
         const style = raised(level, true);

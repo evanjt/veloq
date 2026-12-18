@@ -21,6 +21,8 @@
 #               `config/suite-ceilings.json` (`scripts/lint-suite-counts.mjs`)
 #   lint        ESLint through its content cache
 #   format      Prettier over the sources the format check covers
+#   docs        the docs pages whose cited files changed after the page was last committed, each to
+#               be read again and committed (`scripts/docs-facts.ts --changed`)
 #   rustfmt     `cargo fmt --check` for the packages CI's Rust Lint checks
 #   test-tree   `cargo check --tests` for veloqrs and tracematch, synthetic on
 #   android     `cargo ndk check` for the library and for its test tree
@@ -79,6 +81,10 @@ check_format() {
   step 'Prettier check' npm run format:check
 }
 
+check_docs() {
+  step 'the docs pages to read again' npx tsx scripts/docs-facts.ts --changed
+}
+
 check_rustfmt() {
   cd "$rust" || return 1
   step 'cargo fmt' cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-client -p veloq-cli -p veloq-python -p veloq-unseal -- --check
@@ -135,6 +141,7 @@ fi
   lane counts check_counts
   lane lint check_lint
   lane format check_format
+  lane docs check_docs
 ) &
 (
   lane rustfmt check_rustfmt
@@ -145,7 +152,7 @@ fi
 wait
 
 failed=
-for name in guards counts lint format rustfmt test-tree android clippy; do
+for name in guards counts lint format docs rustfmt test-tree android clippy; do
   if [ "$(cat "$logs/$name.status" 2>/dev/null)" != 0 ]; then
     failed="$failed $name"
   fi

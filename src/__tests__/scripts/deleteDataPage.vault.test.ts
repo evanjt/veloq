@@ -15,7 +15,7 @@ const worker = ['devices', 'oauth', 'http', 'webhook']
   .join('\n');
 const declarations = JSON.parse(read('config/fastlane/metadata/store-privacy-declarations.json'));
 
-const pagePath = 'docs/delete-data/index.html';
+const pagePath = 'site/static/delete-data/index.html';
 const page = fs.existsSync(path.join(root, pagePath)) ? read(pagePath) : '';
 
 type Lang = 'en' | 'es' | 'fr';
@@ -108,15 +108,16 @@ describe('delete your data page', () => {
     expect(Object.keys(tables[lang]).sort()).toEqual(Object.keys(tables.en).sort());
   });
 
-  it.each(['docs/privacy/index.html', 'docs/terms/index.html', 'docs/index.html'])(
-    'is linked from %s',
-    (rel) => {
-      expect(read(rel)).toContain('https://veloq.fit/delete-data');
-    }
-  );
+  it.each([
+    'site/static/privacy/index.html',
+    'site/static/terms/index.html',
+    'site/static/index.html',
+  ])('is linked from %s', (rel) => {
+    expect(read(rel)).toContain('https://veloq.fit/delete-data');
+  });
 
   it('is linked from the privacy rights section in every language', () => {
-    const privacy = read('docs/privacy/index.html');
+    const privacy = read('site/static/privacy/index.html');
     const rights = privacy.slice(privacy.indexOf('data-i18n="rights.title"'));
     expect(rights.slice(0, rights.indexOf('data-i18n="changes.title"'))).toContain('/delete-data');
     const count = (privacy.match(/"rights\.item2":[^\n]*\/delete-data/g) ?? []).length;

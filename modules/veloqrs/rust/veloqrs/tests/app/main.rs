@@ -28,6 +28,7 @@ mod track_refusal;
 mod track_fetch_failures;
 
 mod clone_preserves_lap_time;
+mod detection_rules;
 
 mod custom_section_provenance;
 

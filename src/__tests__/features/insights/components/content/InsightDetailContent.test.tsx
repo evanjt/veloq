@@ -134,6 +134,7 @@ function strengthSummary(): StrengthSummary {
     totalSets: 17,
     maxWeightedSets: 12,
     shadeCeilings: [0, 0, 0, 0, 0],
+    minBalanceWeightedSets: 4,
     balance: [
       {
         id: 'quads_hamstrings',

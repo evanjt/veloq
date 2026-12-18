@@ -416,3 +416,25 @@ fn a_replacing_write_to_an_already_marked_section_still_lands() {
         .expect("a replace on metrics");
     assert_exact(&engine, "after replacing writes");
 }
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn recency_weighs_thirty_five_hundredths_of_the_relevance() {
+    let engine = library(1, 1);
+    refresh_rank_inputs(&engine.db).unwrap();
+    let ranked = ranked_sections_by_sports(&engine.db, &sports(), 10, &BTreeMap::new());
+    let section = &ranked[0].sections[0];
+    let others = 0.30 * section.improvement_score
+        + 0.20 * section.anomaly_score
+        + 0.15 * section.engagement_score;
+    let share = (section.relevance_score - others) / section.recency_score;
+    assert!((share - 0.35).abs() < 1e-9, "{share}");
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_trend_is_shown_for_twenty_eight_days() {
+    let shown = |days| super::eligible_trend(1, days, super::SECTION_TREND_MAX_AGE_DAYS);
+    assert_eq!(shown(28), Some(1));
+    assert_eq!(shown(29), None);
+}

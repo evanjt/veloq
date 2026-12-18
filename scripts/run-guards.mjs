@@ -566,11 +566,22 @@ const GUARDS = [
     catches: "a page schema older than the engine's method table or records",
   },
   {
-    name: 'check:api-reference',
+    // The published docs that follow the tree: the API reference rendered from the link schema,
+    // and the facts file the docs pages take their figures from.
+    name: 'check:docs-from-tree',
     kind: 'correctness',
-    cmd: node('build-api-reference.mjs', '--check'),
+    cmd: tsx('docs-facts.ts', '--check'),
     catches:
-      'a published API reference older than the link schema, or a method added to the engine table without a doc string, so a client reads a method list that is not the phone',
+      'a published API reference older than the link schema, a method added to the engine table without a doc string, a figure the docs state (a constant, a default, a host, an OS floor, the source table) changed in the tree without the facts file written again, a page naming a fact that does not exist, a page listing no claims, or a claim citing a path or symbol that is gone',
+  },
+  {
+    // The docs name app labels by locale key. The key is checked against the bundles the page's
+    // language falls back through, so a renamed key fails the landing and names the page.
+    name: 'check:docs-labels',
+    kind: 'correctness',
+    cmd: tsx('check-docs-labels.ts'),
+    catches:
+      'a docs page naming an app label by a locale key that no bundle of its language or its fallbacks holds, or a key that names a group of labels rather than one, so the reader sees the key path where the label belongs',
   },
   {
     name: 'lint:link-serialize',

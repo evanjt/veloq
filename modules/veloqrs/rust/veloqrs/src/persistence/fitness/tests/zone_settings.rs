@@ -224,3 +224,17 @@ fn power_and_pace_bounds_the_athlete_sets_keep_the_open_top_zone() {
         "a row stored without the top reads with it"
     );
 }
+
+#[test]
+fn the_default_power_and_pace_zones_are_these_percents() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let upper = |kind| bounds(&engine, "Run", kind).upper;
+    assert_eq!(
+        upper(ZoneKind::Power)[..6],
+        [55.0, 75.0, 90.0, 105.0, 120.0, 150.0]
+    );
+    assert_eq!(
+        upper(ZoneKind::Pace)[..6],
+        [77.5, 87.7, 94.3, 100.0, 103.4, 111.5]
+    );
+}

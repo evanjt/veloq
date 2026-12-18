@@ -685,7 +685,7 @@ fn the_import_command_sends_only_what_the_phone_lacks_and_carries_on_across_the_
     )
     .expect("the command ends well across the wait");
 
-    assert_eq!((summary.files, summary.held, summary.sent), (3, 1, 2));
+    assert_eq!((summary.files, summary.held, summary.sent.len()), (3, 1, 2));
     assert!(summary.stored(), "{summary:?}");
     let events = &report.events;
     assert!(
@@ -712,7 +712,7 @@ fn the_import_command_sends_only_what_the_phone_lacks_and_carries_on_across_the_
         &mut watching(),
     )
     .expect("a second run reads the folder");
-    assert_eq!((again.files, again.held, again.sent), (3, 3, 0));
+    assert_eq!((again.files, again.held, again.sent.len()), (3, 3, 0));
     assert!(again.driven.is_none());
     disconnect(None, DisconnectReason::Disconnected);
 }

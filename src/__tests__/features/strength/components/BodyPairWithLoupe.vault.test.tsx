@@ -430,6 +430,32 @@ describe('strengthLoupeMount', () => {
     jest.restoreAllMocks();
   });
 
+  describe('the centre column', () => {
+    it('sits outside the tap gesture so its button takes its own press', async () => {
+      const { View } = require('react-native');
+      const tree = await render(
+        <BodyPairWithLoupe
+          data={[]}
+          gender="male"
+          maxScale={SCALE}
+          colors={['#111111']}
+          onMuscleTap={() => {}}
+          tappableSlugs={new Set(['chest'])}
+          centerContent={<View testID="centre-button" />}
+        />
+      );
+
+      let node = tree.getByTestId('centre-button').parent;
+      const insideDetector: boolean[] = [];
+      while (node) {
+        insideDetector.push((node.props as { gesture?: unknown }).gesture !== undefined);
+        node = node.parent;
+      }
+
+      expect(insideDetector).not.toContain(true);
+    });
+  });
+
   describe('the strength loupe', () => {
     it('mounts no body of its own until a scrub starts', async () => {
       const tree = await render(diagram());

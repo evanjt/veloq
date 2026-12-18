@@ -187,6 +187,35 @@ pub struct RelayCli {
     pub listen: String,
 }
 
+/// The help each command prints, by the id the docs name it with: `cli.veloq` for the command,
+/// `cli.veloq.pair` for a subcommand. `veloq relay` parses its own flags, so its page is its own
+/// parser's. A flag read from the environment shows the variable's name and not its value, so the
+/// page is the same whatever this shell holds.
+#[must_use]
+pub fn help_pages() -> Vec<(String, String)> {
+    use clap::CommandFactory;
+    let mut cli = Cli::command().mut_args(|arg| arg.hide_env_values(true));
+    cli.build();
+    let mut pages = vec![("cli.veloq".to_owned(), cli.render_help().to_string())];
+    let names: Vec<String> = cli
+        .get_subcommands()
+        .map(|sub| sub.get_name().to_owned())
+        .filter(|name| name != "help")
+        .collect();
+    for name in names {
+        let text = if name == "relay" {
+            RelayCli::command().render_help().to_string()
+        } else {
+            cli.find_subcommand_mut(&name)
+                .expect("listed above")
+                .render_help()
+                .to_string()
+        };
+        pages.push((format!("cli.veloq.{name}"), text));
+    }
+    pages
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum FormArg {
     Fit,
@@ -291,6 +320,34 @@ mod tests {
             }
         ));
         assert!(cli.global.direct_only);
+    }
+
+    /// The docs take each command's help from the facts file, so a flag added, renamed or
+    /// reworded without writing the file again would leave the docs describing the old command.
+    #[test]
+    fn the_docs_facts_hold_the_help_every_command_prints() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../../site/src/facts.json"
+        );
+        let text = std::fs::read_to_string(path).expect("the docs facts file");
+        let facts: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+        let facts = facts.as_object().expect("an object of facts");
+        let regenerate = "run npx tsx scripts/docs-facts.ts --cli";
+        let pages = super::help_pages();
+        for (id, help) in &pages {
+            let held = facts
+                .get(id)
+                .and_then(|fact| fact.get("value"))
+                .and_then(serde_json::Value::as_str);
+            assert_eq!(held, Some(help.as_str()), "{id} differs: {regenerate}");
+        }
+        for id in facts.keys().filter(|id| id.starts_with("cli.")) {
+            assert!(
+                pages.iter().any(|(page, _)| page == id),
+                "{id} names no command: {regenerate}"
+            );
+        }
     }
 
     #[test]

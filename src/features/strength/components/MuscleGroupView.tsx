@@ -21,6 +21,7 @@ import {
 
 import { useExerciseSets, useMuscleGroups } from '../hooks/useExerciseSets';
 import {
+  STRENGTH_HERO_KEY_ROW,
   STRENGTH_HERO_SCALE,
   STRENGTH_HERO_TITLE_ROW,
   strengthHeroLayout,
@@ -143,7 +144,7 @@ export function MuscleGroupView({
           {
             paddingTop: heroLayout.topPadding,
             // The title row grows with the text size, so the figures clear it at any size.
-            paddingBottom: Math.max(STRENGTH_HERO_TITLE_ROW, infoHeight),
+            paddingBottom: STRENGTH_HERO_KEY_ROW + Math.max(STRENGTH_HERO_TITLE_ROW, infoHeight),
           },
         ]}
       >

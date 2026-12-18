@@ -524,6 +524,17 @@
   inset: 0;
 }
 
+/* What a pane says in place of a map this browser cannot draw. */
+.map-undrawable {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  padding: var(--web-space-sm);
+  text-align: center;
+}
+
 /* The bottom-right corner: the scale and the control cluster stacked over the credit, so no
    control can cover it. */
 .map-corner {

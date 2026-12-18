@@ -58,7 +58,7 @@ jest.mock('@/shared/app/UnitPreferenceStore', () =>
       () => jest.requireActual('@/shared/app/UnitPreferenceStore'),
       () => {
         const state = {
-          setResolvedFromProfile: (profile: unknown) => mockSetResolvedFromProfile(profile),
+          refreshResolved: () => mockRefreshResolved(),
         };
         return { useUnitPreference: (selector: (s: unknown) => unknown) => selector(state) };
       },
@@ -105,7 +105,7 @@ async function reconnect(rerender: (props: object) => Promise<void> | void): Pro
   await act(async () => await new Promise((resolve) => setTimeout(resolve, 0)));
 }
 
-const mockSetResolvedFromProfile = jest.fn();
+const mockRefreshResolved = jest.fn();
 
 const engineEngineBackedProfile = {
   getAthleteProfile: jest.fn(),
@@ -518,7 +518,7 @@ describe('engineBackedProfile', () => {
   });
 
   describe('useAthlete', () => {
-    it("hands the engine's resolved unit system to the store with the profile", async () => {
+    it('has the unit store re-read the engine once the profile is read', async () => {
       const profile = {
         id: 'i1',
         name: 'Demo',
@@ -533,17 +533,7 @@ describe('engineBackedProfile', () => {
 
       await waitFor(() => expect(result.current.data).not.toBeUndefined());
       expect(result.current.data).toEqual(profile);
-      expect(mockSetResolvedFromProfile).toHaveBeenCalledWith(profile);
-    });
-
-    vaultIt('passes a profile that names no unit system on as it is', async () => {
-      engineEngineBackedProfile.getAthleteProfile.mockReturnValue({ id: 'i1', name: 'Demo' });
-
-      const { result } = await renderHook(() => useAthlete(), { wrapper });
-
-      await waitFor(() => expect(result.current.data?.name).toBe('Demo'));
-      expect(result.current.data?.name).toBe('Demo');
-      expect(mockSetResolvedFromProfile).toHaveBeenCalledWith({ id: 'i1', name: 'Demo' });
+      expect(mockRefreshResolved).toHaveBeenCalled();
     });
 
     vaultIt('reads as absent when nothing has been synced', async () => {

@@ -66,7 +66,7 @@
     "backupFailedTransport": "Veloq couldn't reach the server. It'll try again later.",
     "backupFailedFolder": "Veloq can't get to the backup folder any more. Pick the folder again.",
     "backupFailedUnverified": "Veloq wrote the backup but couldn't read it back to check it. It'll try again later.",
-    "backupFailedAddress": "The WebDAV server address has to be a valid https:// address. Check it in Backup settings.",
+    "backupFailedAddress": "The WebDAV server address has to be a valid https:// or http:// address. Check it in Backup settings.",
     "lastAttemptFailed": "Last go failed on {{date}}",
     "invalidQrCode": "That's not a Nextcloud QR code",
     "cameraPermissionNeeded": "Needs camera access to scan QR codes",
@@ -227,7 +227,6 @@
     "savedLocallyNoScope": "Ride saved on this device. It uploads once you give it upload access.",
     "library": {
       "empty": "Nothing recorded yet",
-      "emptyHint": "Recordings you save live here on this device.",
       "notFound": "Can't find that recording",
       "deleteConfirmMessage": "{{sport}} · {{startTime}}: This takes the recording off this device permanently."
     },
@@ -343,7 +342,7 @@
   },
   "wellness": {
     "noTrendData": "No trend data yet",
-    "trendHint": "Wellness from intervals.icu (HRV, resting HR, sleep, sleep score, weight) turns up here once it's logged."
+    "trendHint": "Wellness (HRV, resting HR, sleep, sleep score, weight) turns up here once it's logged."
   },
   "strength": {
     "exerciseActivitiesFailed": "Couldn't load the workouts for this exercise."

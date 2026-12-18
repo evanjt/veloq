@@ -1,0 +1,25 @@
+---
+// The notice over a page shown in English because it has no translation yet, in the information
+// tone of the web design rather than Starlight's caution tone.
+import { Icon } from '@astrojs/starlight/components';
+---
+
+<p class="fallback-notice">
+  <Icon name="information" size="1.25em" color="var(--colour-action-primary)" />
+  <span>{Astro.locals.t('i18n.untranslatedContent')}</span>
+</p>
+
+<style>
+  .fallback-notice {
+    display: flex;
+    align-items: center;
+    gap: var(--web-space-sm);
+    max-width: 100%;
+    padding: var(--web-space-sm-plus) var(--web-space-md);
+    border-radius: var(--web-radius-md);
+    background-color: var(--colour-info-bg);
+    color: var(--colour-text-primary);
+    font-size: var(--web-type-body-size);
+    line-height: var(--web-type-body-line);
+  }
+</style>

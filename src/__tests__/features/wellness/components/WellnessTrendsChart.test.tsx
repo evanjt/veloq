@@ -542,9 +542,8 @@ describe('WellnessTrendsChart', () => {
      * row states its own range and period average, the average as a dashed rule.
      *
      * Expected behaviour: a row prints its low and high with a unit, its lines and
-     * dots are the series colour and its average rule the reference colour, the
-     * scrub hint shows until a scrub starts, and a scrubbed day a metric was not
-     * logged on draws no dot in that row.
+     * dots are the series colour and its average rule the reference colour, and a
+     * scrubbed day a metric was not logged on draws no dot in that row.
      */
 
     // The sparkline column as the first row lays it out.

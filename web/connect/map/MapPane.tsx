@@ -31,6 +31,7 @@ import { boxFromCorners, isMetricSetting, type Box, type Viewport } from './view
 import type { QueryClient } from '../query';
 import { installProtocol } from './protocol';
 import { loadRenderer } from './renderer';
+import { canDrawMaps, createMap } from './createMap';
 import { highlightChange, reconcile } from './reconcile';
 import { TERRAIN_PITCH, pageAttribution, pageStyle, type PageBase } from './style';
 
@@ -373,6 +374,7 @@ function LoadedMapPane(props: MapPaneProps) {
   const pane = useRef<HTMLDivElement>(null);
   const scaleHost = useRef<HTMLDivElement>(null);
   const [metric, setMetric] = useState(true);
+  const [drawable, setDrawable] = useState(canDrawMaps);
   const container = useRef<HTMLDivElement>(null);
   const live = useRef<{
     map: maplibregl.Map;
@@ -467,7 +469,7 @@ function LoadedMapPane(props: MapPaneProps) {
     const release = installProtocol(maplibregl, (method, params) =>
       latest.current.queries.ask(method, params)
     );
-    const options: maplibregl.MapOptions = {
+    const options: maplibregl.MapOptions & { container: HTMLElement } = {
       container: element,
       style: pageStyle(base, terrain),
       ...(terrain && { pitch: TERRAIN_PITCH }),
@@ -477,7 +479,14 @@ function LoadedMapPane(props: MapPaneProps) {
       fadeDuration: 0,
     };
     if (minZoom !== undefined) options.minZoom = minZoom;
-    const map = new maplibregl.Map(options);
+    const made = createMap(options);
+    if (!made) {
+      setDrawable(false);
+      release();
+      return undefined;
+    }
+    // Typed as a map, which the handlers below keep.
+    const map: maplibregl.Map = made;
     // MapLibre gives its canvas the role region and the name Map, a second landmark beside the
     // pane's own. The pane is the landmark, so the canvas is left unnamed.
     const canvas = map.getCanvas();
@@ -760,36 +769,43 @@ function LoadedMapPane(props: MapPaneProps) {
       }}
     >
       <div ref={container} className="map-canvas" />
+      {drawable ? null : (
+        <p className="map-undrawable" role="status">
+          {t('connectPage.map.noWebgl')}
+        </p>
+      )}
       {props.children}
-      <div className="map-corner">
-        <div className="map-corner-row">
-          <div ref={scaleHost} className="map-scale-host" />
-          <div className="map-cluster" role="group" aria-label={t('maps.mapControls')}>
-            {(
-              [
-                ['zoom-in', 'zoom-in', t('connectPage.chart.zoomIn')],
-                ['zoom-out', 'zoom-out', t('connectPage.chart.zoomOut')],
-                ['fit', 'fit', `${t('maps.fitView')} (F)`],
-                ['reset-north', 'north', t('maps.resetOrientation')],
-              ] as const
-            ).map(([control, icon, label]) => (
-              <Button
-                key={control}
-                size="sm"
-                variant="ghost"
-                aria-label={label}
-                title={label}
-                data-action={control}
-                data-icon={icon}
-                onClick={() => press(control)}
-              >
-                <Icon name={icon} />
-              </Button>
-            ))}
+      {drawable ? (
+        <div className="map-corner">
+          <div className="map-corner-row">
+            <div ref={scaleHost} className="map-scale-host" />
+            <div className="map-cluster" role="group" aria-label={t('maps.mapControls')}>
+              {(
+                [
+                  ['zoom-in', 'zoom-in', t('connectPage.chart.zoomIn')],
+                  ['zoom-out', 'zoom-out', t('connectPage.chart.zoomOut')],
+                  ['fit', 'fit', `${t('maps.fitView')} (F)`],
+                  ['reset-north', 'north', t('maps.resetOrientation')],
+                ] as const
+              ).map(([control, icon, label]) => (
+                <Button
+                  key={control}
+                  size="sm"
+                  variant="ghost"
+                  aria-label={label}
+                  title={label}
+                  data-action={control}
+                  data-icon={icon}
+                  onClick={() => press(control)}
+                >
+                  <Icon name={icon} />
+                </Button>
+              ))}
+            </div>
           </div>
+          <p className="map-attribution">{pageAttribution(base, terrain)}</p>
         </div>
-        <p className="map-attribution">{pageAttribution(base, terrain)}</p>
-      </div>
+      ) : null}
     </div>
   );
 }

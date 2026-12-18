@@ -2850,4 +2850,14 @@ mod tests {
         assert!(buf.get(16, 14) > 0);
         assert!(buf.get(16, 18) > 0);
     }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn zooms_twelve_to_fourteen_take_an_exposure_of_thirty_two() {
+        // 32 units of ink at an exposure of 32 is 1 - 1/e of full heat.
+        for zoom in 12..=14 {
+            let heat = normalised_intensity(32, exposure_for_zoom(zoom));
+            assert!((heat - 0.632_120_6).abs() < 1e-5, "zoom {zoom}: {heat}");
+        }
+    }
 }

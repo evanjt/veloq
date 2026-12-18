@@ -15,10 +15,16 @@ const BAND_STATUSES = ['balanced', 'watch', 'imbalanced'] as const;
 interface StrengthPairsInfoSheetProps {
   isDark: boolean;
   onClose: () => void;
+  /** The engine's minimum for a judged pair, or `null` when the route arrived without it. */
+  minBalanceWeightedSets: number | null;
 }
 
 /** The pairs the balance view compares, how sets are weighted and the bands that name a ratio's range, shown in the pairs info sheet route. */
-export function StrengthPairsInfoSheet({ isDark, onClose }: StrengthPairsInfoSheetProps) {
+export function StrengthPairsInfoSheet({
+  isDark,
+  onClose,
+  minBalanceWeightedSets,
+}: StrengthPairsInfoSheetProps) {
   const { t } = useTranslation();
 
   return (
@@ -49,9 +55,11 @@ export function StrengthPairsInfoSheet({ isDark, onClose }: StrengthPairsInfoShe
             </React.Fragment>
           ))}
         </View>
-        <Text style={[styles.note, isDark && styles.noteDark]}>
-          {t('strength.pairsInfoMinSignal')}
-        </Text>
+        {minBalanceWeightedSets === null ? null : (
+          <Text style={[styles.note, isDark && styles.noteDark]}>
+            {t('strength.pairsInfoMinSignal', { min: minBalanceWeightedSets })}
+          </Text>
+        )}
       </View>
     </View>
   );

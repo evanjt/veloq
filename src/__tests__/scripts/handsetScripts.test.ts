@@ -388,3 +388,58 @@ describe('link-python-emulator.py', () => {
     expect(lines(result.dir, 'maestro.log')).toEqual([]);
   });
 });
+
+describe('serve-tree-js.sh', () => {
+  function serve(serial: string, port: string) {
+    const dir = fakes([serial]);
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'veloq-serve-'));
+    fs.mkdirSync(path.join(root, 'scripts'));
+    fs.copyFileSync(
+      path.join(REPO, 'scripts/serve-tree-js.sh'),
+      path.join(root, 'scripts/serve-tree-js.sh')
+    );
+    fs.copyFileSync(
+      path.join(REPO, 'scripts/device-lock-path.sh'),
+      path.join(root, 'scripts/device-lock-path.sh')
+    );
+    fs.writeFileSync(path.join(root, 'scripts/check-native-tree.mjs'), '');
+    fs.writeFileSync(path.join(dir, 'bin/npx'), `#!/bin/sh\necho "$*" >> "${dir}/npx.log"\n`, {
+      mode: 0o755,
+    });
+    const result = spawnSync('bash', [path.join(root, 'scripts/serve-tree-js.sh'), port], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`,
+        ANDROID_SERIAL: serial,
+        VELOQ_DEVICE_LOCK_HELD: '1',
+      },
+    });
+    const log = (name: string) =>
+      fs.existsSync(path.join(dir, name)) ? fs.readFileSync(path.join(dir, name), 'utf8') : '';
+    return { ...result, adb: log('adb.log'), npx: log('npx.log') };
+  }
+
+  it('refuses a port an emulator never asks for', () => {
+    const result = serve(EMULATOR, '9000');
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('8081');
+    expect(result.npx).toBe('');
+  });
+
+  it('serves an emulator on 8081', () => {
+    const result = serve(EMULATOR, '8081');
+
+    expect(result.status).toBe(0);
+    expect(result.npx).toContain('--port 8081');
+  });
+
+  it('maps a handset to the chosen port', () => {
+    const result = serve(TEST_HANDSET, '9000');
+
+    expect(result.status).toBe(0);
+    expect(result.adb).toContain('reverse tcp:8081 tcp:9000');
+    expect(result.npx).toContain('--port 9000');
+  });
+});

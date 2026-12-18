@@ -1,4 +1,5 @@
-# Ends and discards a ride left recording on the live screen, so nothing is saved to the library.
+# Ends and discards a ride or a strength session left on the live screen, so nothing is saved to the
+# library and no later unit reopens it.
 appId: ${APP_ID}
 ---
 - runFlow:
@@ -13,5 +14,21 @@ appId: ${APP_ID}
     when:
       visible: { id: "review-screen" }
     file: ../../helpers/confirm-review-discard.yaml
+# A strength session outlives the screen. Its menu drops it: before any set is done as a change of
+# workout, after one as a discard that asks first.
+- runFlow:
+    when:
+      visible: { id: "strength-header-menu" }
+    commands:
+      - tapOn: { id: "strength-header-menu" }
+      - tapOn: { id: "strength-menu-change-workout|strength-menu-discard" }
+      - runFlow:
+          when:
+            visible: { id: "android:id/button1" }
+          commands:
+            - tapOn: { id: "android:id/button1" }
+      - extendedWaitUntil:
+          visible: { id: "strength-start" }
+          timeout: 10000
 - runFlow:
     file: ../../helpers/discard-recording.yaml

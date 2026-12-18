@@ -1,0 +1,111 @@
+/*
+ * The docs in the web design: Starlight's properties set from the token stylesheet, which is
+ * generated from src/theme/tokens.json. Starlight marks the theme with `data-theme` on the root,
+ * as the token stylesheet does, so each property below follows the theme through its token.
+ * Starlight's own rules sit in cascade layers, so these unlayered ones take precedence.
+ */
+
+@import '../../../web/connect/tokens.generated.css';
+
+:root,
+:root[data-theme='light'],
+::backdrop {
+  --sl-font: var(--font-sans);
+  --sl-font-mono: var(--font-mono);
+
+  --sl-color-white: var(--colour-text-primary);
+  --sl-color-gray-1: var(--colour-text-primary);
+  --sl-color-gray-2: var(--colour-text-secondary);
+  --sl-color-gray-3: var(--colour-text-secondary);
+  --sl-color-gray-4: var(--colour-text-tertiary);
+  --sl-color-gray-5: var(--colour-border-strong);
+  --sl-color-gray-6: var(--colour-border);
+  --sl-color-gray-7: var(--colour-surface-tinted);
+  --sl-color-black: var(--colour-surface-page);
+
+  --sl-color-accent-low: var(--colour-action-secondary);
+  --sl-color-accent: var(--colour-action-primary);
+  --sl-color-accent-high: var(--colour-action-primary-hover);
+
+  --sl-color-text: var(--colour-text-primary);
+  --sl-color-text-accent: var(--colour-action-link);
+  --sl-color-text-invert: var(--colour-text-on-fill);
+  --sl-color-bg: var(--colour-surface-page);
+  --sl-color-bg-nav: var(--colour-surface);
+  --sl-color-bg-sidebar: var(--colour-surface-page);
+  --sl-color-bg-inline-code: var(--colour-fill-neutral);
+  --sl-color-bg-accent: var(--colour-action-primary);
+  --sl-color-hairline-light: var(--colour-border);
+  --sl-color-hairline: var(--colour-border);
+  --sl-color-hairline-shade: var(--colour-border-strong);
+  --sl-color-backdrop-overlay: var(--colour-scrim);
+
+  /* The notices: information, caution, danger and success, in the app's own tones. */
+  --sl-color-blue-low: var(--colour-info-bg);
+  --sl-color-blue: var(--colour-action-primary);
+  --sl-color-blue-high: var(--colour-text-primary);
+  --sl-color-orange-low: var(--colour-warning-bg);
+  --sl-color-orange: var(--colour-warning-fill);
+  --sl-color-orange-high: var(--colour-warning-text);
+  --sl-color-red-low: var(--colour-error-bg);
+  --sl-color-red: var(--colour-danger-fill);
+  --sl-color-red-high: var(--colour-error-text);
+  --sl-color-green-low: var(--colour-success-bg);
+  --sl-color-green: var(--colour-success-fill);
+  --sl-color-green-high: var(--colour-success-text);
+
+  --sl-nav-height: var(--web-layout-topbar);
+  --sl-sidebar-width: var(--web-layout-sidebar);
+  --sl-text-body: var(--web-type-bodyLarge-size);
+  --sl-text-h1: var(--web-type-display-size);
+  --sl-text-h2: var(--web-type-heading-size);
+  --sl-text-h3: var(--web-type-title-size);
+  --sl-text-h4: var(--web-type-bodyLarge-size);
+}
+
+/* The brand is the site's name in the primary text colour. */
+.site-title {
+  color: var(--colour-text-primary);
+  font-size: var(--web-type-bodyLarge-strong-size);
+  font-weight: var(--web-type-bodyLarge-strong-weight);
+}
+
+/* The current page in the sidebar is pressed, not filled with the accent. */
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:hover,
+.sidebar-content a[aria-current='page']:focus {
+  background-color: var(--colour-state-pressed);
+  color: var(--colour-text-primary);
+  font-weight: var(--web-type-body-strong-weight);
+}
+
+.sidebar-content a {
+  border-radius: var(--web-radius-md);
+}
+
+.sidebar-content .group-label {
+  color: var(--colour-text-secondary);
+  font-size: var(--web-type-micro-strong-size);
+  font-weight: var(--web-type-micro-strong-weight);
+}
+
+.sl-markdown-content :is(h1, h2, h3) {
+  color: var(--colour-text-primary);
+}
+
+.sl-markdown-content .starlight-aside,
+.sl-link-card,
+.card {
+  border-radius: var(--web-radius-lg);
+}
+
+.sl-link-card,
+.card {
+  background-color: var(--colour-surface);
+  border-color: var(--colour-card-edge);
+}
+
+:focus-visible {
+  outline: var(--focus-width) solid var(--colour-focus-ring);
+  outline-offset: var(--focus-offset);
+}

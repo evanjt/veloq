@@ -1,5 +1,7 @@
-# Screenshots NAME into screenshots/design-refs/THEME, only when the element ID (or the text TEXT)
-# shows, so a wrong screen leaves no file. PAGES above 1 swipes up and takes NAME-2, NAME-3.
+# Screenshots NAME into screenshots/design-refs/THEME once the element ID (or the text TEXT) shows,
+# and fails the unit when it does not, so no screen is missed unnoticed. PAGES above 1 swipes up
+# and takes NAME-2, NAME-3. The swipe is slow so the list does not fling, and each theme's
+# pages stop at the same place.
 appId: ${APP_ID}
 ---
 - waitForAnimationToEnd:
@@ -14,14 +16,6 @@ appId: ${APP_ID}
           visible:
             id: ${ID}
           timeout: 8000
-          optional: true
-      - evalScript: "${output.shotOn = true}"
-      - runFlow:
-          when:
-            notVisible:
-              id: ${ID}
-          commands:
-            - evalScript: "${output.shotOn = false}"
 - runFlow:
     when:
       true: ${!output.shotById}
@@ -29,37 +23,26 @@ appId: ${APP_ID}
       - extendedWaitUntil:
           visible: ${TEXT}
           timeout: 8000
-          optional: true
-      - evalScript: "${output.shotOn = true}"
-      - runFlow:
-          when:
-            notVisible: ${TEXT}
-          commands:
-            - evalScript: "${output.shotOn = false}"
+- takeScreenshot: screenshots/design-refs/${THEME}/${NAME}-1
 - runFlow:
     when:
-      true: ${output.shotOn}
+      true: ${output.shotPages >= 2}
     commands:
-      - takeScreenshot: screenshots/design-refs/${THEME}/${NAME}-1
-      - runFlow:
-          when:
-            true: ${output.shotPages >= 2}
-          commands:
-            - swipe:
-                start: 50%, 82%
-                end: 50%, 30%
-                duration: 400
-            - waitForAnimationToEnd:
-                timeout: 3000
-            - takeScreenshot: screenshots/design-refs/${THEME}/${NAME}-2
-      - runFlow:
-          when:
-            true: ${output.shotPages >= 3}
-          commands:
-            - swipe:
-                start: 50%, 82%
-                end: 50%, 30%
-                duration: 400
-            - waitForAnimationToEnd:
-                timeout: 3000
-            - takeScreenshot: screenshots/design-refs/${THEME}/${NAME}-3
+      - swipe:
+          start: 50%, 82%
+          end: 50%, 30%
+          duration: 10000
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - takeScreenshot: screenshots/design-refs/${THEME}/${NAME}-2
+- runFlow:
+    when:
+      true: ${output.shotPages >= 3}
+    commands:
+      - swipe:
+          start: 50%, 82%
+          end: 50%, 30%
+          duration: 10000
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - takeScreenshot: screenshots/design-refs/${THEME}/${NAME}-3

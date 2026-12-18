@@ -2,8 +2,7 @@
 appId: ${APP_ID}
 ---
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://", TARGET: "home-screen" }
+    file: feed.yaml
 - tapOn: { id: "demo-mode-sign-in", optional: true }
 - runFlow:
     file: shot.yaml

@@ -2,15 +2,8 @@
 appId: ${APP_ID}
 ---
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://settings", TARGET: "settings-screen" }
-# Settings keeps the scroll of an earlier visit, so the list can be left at its bottom, past the
-# detection row. The list goes back to the top before the helper's swipe brings the row up.
-- scrollUntilVisible:
-    element: { id: "settings-nav-display" }
-    direction: UP
-    timeout: 15000
-    optional: true
+    file: tab.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
 - runFlow:
     file: ../../helpers/open-detection-preview.yaml
 - scrollUntilVisible:

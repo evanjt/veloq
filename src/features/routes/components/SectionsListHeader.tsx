@@ -5,10 +5,9 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Button, IconButton, InlineNotice, Txt, type SelectOption } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
 import { MenuPopup } from '@/shared/ui/ContextMenu';
 import type { NoticeTone } from '@/shared/ui/noticePalette';
-import { iconSize, spacing } from '@/theme';
+import { spacing } from '@/theme';
 import { isElevationHold, type DetectionHold } from '@/features/routes/hooks/useDetectionHold';
 import {
   changedFromDefault,
@@ -263,7 +262,7 @@ export function SectionsListHeader({
                 variant="ghost"
                 onPress={() => setOverflowOpen(true)}
               >
-                <Icon name="dots-vertical" size={iconSize.md} />
+                <IconButton.Glyph name="dots-vertical" />
               </IconButton>
             </MenuPopup>
           ) : null}

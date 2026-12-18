@@ -27,10 +27,11 @@ interface UnitPreferenceState {
   // Actions
   initialise: () => Promise<void>;
   setUnitPreference: (pref: UnitPreference) => Promise<void>;
-  /** Takes the unit system a profile record carries. */
-  setResolvedFromProfile: (
-    profile: { unitSystem?: string | null; unitSystemSource?: string | null } | null | undefined
-  ) => void;
+  /**
+   * Re-reads the engine's answer, for a caller that has seen the profile move. A profile held
+   * elsewhere is never taken as the answer: it may predate the current choice.
+   */
+  refreshResolved: () => void;
   /** Re-reads the engine's answer after the choice or the device system changed. */
   reset: () => Promise<void>;
 }
@@ -86,8 +87,8 @@ export const useUnitPreference = create<UnitPreferenceState>((set) => ({
     readResolved();
   },
 
-  setResolvedFromProfile: (profile) => {
-    set({ resolvedUnitSystem: resolvedFrom(profile) });
+  refreshResolved: () => {
+    readResolved();
   },
 
   reset: async () => {
@@ -120,7 +121,7 @@ function readResolved(): void {
   } catch {
     // The engine is not open: the store answers from the choice and the device.
   }
-  useUnitPreference.getState().setResolvedFromProfile(profile);
+  useUnitPreference.setState({ resolvedUnitSystem: resolvedFrom(profile) });
 }
 
 /**

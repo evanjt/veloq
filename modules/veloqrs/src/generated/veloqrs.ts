@@ -25698,6 +25698,12 @@ export type FfiStrengthSummary = {
    * Unit: count.
    */
   shadeCeilings: Array<number>;
+  /**
+   * The weighted sets a pair must reach across both sides before its verdict
+   * is judged rather than `insufficient`. The balance copy quotes it.
+   * Unit: count.
+   */
+  minBalanceWeightedSets: number;
 };
 
 /**
@@ -25731,6 +25737,7 @@ const FfiConverterTypeFfiStrengthSummary = (() => {
           FfiConverterSequenceTypeFfiStrengthBalancePair.readFromCursor(c),
         maxWeightedSets: FfiConverterFloat64.readFromCursor(c),
         shadeCeilings: FfiConverterSequenceFloat64.readFromCursor(c),
+        minBalanceWeightedSets: FfiConverterFloat64.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -25747,6 +25754,7 @@ const FfiConverterTypeFfiStrengthSummary = (() => {
       );
       FfiConverterFloat64.writeIntoCursor(value.maxWeightedSets, c);
       FfiConverterSequenceFloat64.writeIntoCursor(value.shadeCeilings, c);
+      FfiConverterFloat64.writeIntoCursor(value.minBalanceWeightedSets, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -25760,7 +25768,8 @@ const FfiConverterTypeFfiStrengthSummary = (() => {
           value.balance,
         ) +
         FfiConverterFloat64.allocationSize(value.maxWeightedSets) +
-        FfiConverterSequenceFloat64.allocationSize(value.shadeCeilings)
+        FfiConverterSequenceFloat64.allocationSize(value.shadeCeilings) +
+        FfiConverterFloat64.allocationSize(value.minBalanceWeightedSets)
       );
     }
   }

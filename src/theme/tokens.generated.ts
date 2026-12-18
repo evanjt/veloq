@@ -162,7 +162,7 @@ export const typeTokens = {
 export const themedTokens = {
   light: {
     'raised-edge': 'rgba(0, 0, 0, 0)',
-    'raised-edge-width': 0,
+    'raised-edge-width': 1,
     'raised-pill': 'shadow-pill',
     'raised-card': 'shadow-card',
     'raised-map-overlay': 'shadow-map-overlay',

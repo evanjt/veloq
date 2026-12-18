@@ -1044,4 +1044,43 @@ mod tests {
         assert_eq!(SectionTiming::from_line(&[at(0.0), at(60.0)], 0.0), None);
         assert_eq!(SectionTiming::from_line(&[], 306.0), None);
     }
+
+    /// A track sampled once a second, step `k` being `metres(k)` long, and
+    /// the speed read at its start.
+    fn start_speed(metres: impl Fn(u32) -> f64) -> f64 {
+        let times: Vec<u32> = (0..=60).collect();
+        let mut east = 0.0;
+        let track: Vec<GpsPoint> = times
+            .iter()
+            .map(|&k| {
+                if k > 0 {
+                    east += metres(k);
+                }
+                at(east)
+            })
+            .collect();
+        end_speed(&times, &track, 0, 60, true).unwrap()
+    }
+
+    #[test]
+    fn an_end_speed_is_read_over_thirty_seconds() {
+        let speed = start_speed(|k| match k {
+            ..=29 => 2.0,
+            30 => 3.0,
+            _ => 6.0,
+        });
+        let want = (29.0 * 2.0 + 3.0) / 30.0;
+        assert!((speed - want).abs() < 0.01, "{speed}");
+    }
+
+    #[test]
+    fn an_end_speed_is_read_over_a_hundred_metres_when_that_comes_first() {
+        let speed = start_speed(|k| match k {
+            ..=12 => 8.0,
+            13 => 5.0,
+            _ => 20.0,
+        });
+        let want = (12.0 * 8.0 + 5.0) / 13.0;
+        assert!((speed - want).abs() < 0.01, "{speed}");
+    }
 }

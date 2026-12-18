@@ -243,6 +243,7 @@ pub fn aggregate_strength_sets(sets: &[(String, fit::FitExerciseSet)]) -> FfiStr
         balance,
         max_weighted_sets,
         shade_ceilings: diagram_shade_ceilings(max_weighted_sets),
+        min_balance_weighted_sets: MIN_BALANCE_SIGNAL,
     }
 }
 
@@ -840,6 +841,21 @@ mod tests {
         );
     }
 
+    /// Scenario: a pair whose two sides total three weighted sets, then four.
+    /// Expected behaviour: three is insufficient, four is judged, and the summary
+    /// reports four as the total the verdict turned on, so the copy that quotes
+    /// it cannot drift from the verdict.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_summary_reports_the_total_a_pair_must_reach_to_be_judged() {
+        let three = aggregate_strength_sets(&[a_set(0, 7), a_set(1, 7), a_set(2, 30)]);
+        assert_eq!(pair(&three, "biceps_triceps").status, "insufficient");
+
+        let four = aggregate_strength_sets(&[a_set(0, 7), a_set(1, 7), a_set(2, 7), a_set(3, 30)]);
+        assert_ne!(pair(&four, "biceps_triceps").status, "insufficient");
+        assert_eq!(four.min_balance_weighted_sets, 4.0);
+    }
+
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn two_sides_within_a_third_of_each_other_are_balanced() {
@@ -877,6 +893,7 @@ mod tests {
                 volumes.first().map_or(0.0, |m| m.weighted_sets),
             ),
             balance: balance_pairs(&volumes),
+            min_balance_weighted_sets: MIN_BALANCE_SIGNAL,
             muscle_volumes: volumes,
             activity_count: 1,
             total_sets: 1,
@@ -1292,5 +1309,17 @@ mod tests {
             vec![1.0, 4.0]
         );
         assert_eq!(for_muscle(&data.exercises, "biceps")[0].total_sets, 4.0);
+    }
+
+    #[test]
+    fn a_pair_is_worth_watching_from_one_point_three_five_times_the_other_side() {
+        let (_, left, right) = BALANCE_PAIRS[0];
+        let status = |a: f64| {
+            balance_pairs(&[volume(left, a), volume(right, 10.0)])[0]
+                .status
+                .clone()
+        };
+        assert_eq!(status(13.4), "balanced");
+        assert_eq!(status(13.5), "watch");
     }
 }

@@ -252,6 +252,18 @@ export function maxPerCategoryFor(
   return cfg.surface.maxPerCategoryOverride[category] ?? cfg.surface.maxPerCategory;
 }
 
+/**
+ * Whether a period's change is large enough to show a comparison card. The
+ * ratio is judged unrounded and the threshold is inclusive, so a change of
+ * exactly `volumeChangePct` shows.
+ */
+export function isMaterialVolumeChange(
+  ratio: number,
+  cfg: InsightsConfig = INSIGHTS_CONFIG
+): boolean {
+  return Math.abs(ratio) >= cfg.thresholds.volumeChangePct;
+}
+
 // R4 - how much population an insight's claim stands on. A generator either
 // counts what it measured or says it counted nothing, and the ranker treats
 // the two differently. An uncomputed confidence used to take a flat 0.5, which

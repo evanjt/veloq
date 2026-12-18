@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Writes docs/api/index.html, the link's API reference, from web/connect/schema.json, and the
+// Writes site/static/api/index.html, the link's API reference, from web/connect/schema.json, and the
 // getting-started page, the panel's data and the link README's examples from the example files.
 //
 // Usage: node scripts/build-api-reference.mjs [--check]
@@ -23,8 +23,8 @@ import {
 } from './lib/linkExamples.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const PAGE = 'docs/api/index.html';
-const START = 'docs/api/start/index.html';
+const PAGE = 'site/static/api/index.html';
+const START = 'site/static/api/start/index.html';
 const SCHEMA = 'web/connect/schema.json';
 
 // The check reads the index, so an unsaved edit in this checkout is not what a landing is judged
@@ -40,7 +40,9 @@ if (process.argv.includes('--check')) {
   // a missing page is out of date
   const kept = trackedText(ROOT, PAGE) ?? '';
   if (kept !== html) {
-    console.error('docs/api/index.html is out of date; run: node scripts/build-api-reference.mjs');
+    console.error(
+      'site/static/api/index.html is out of date; run: node scripts/build-api-reference.mjs'
+    );
     process.exit(1);
   }
   const examples = loadExamples((path) => trackedText(ROOT, path));

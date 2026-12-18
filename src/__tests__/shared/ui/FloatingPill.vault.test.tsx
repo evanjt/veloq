@@ -277,7 +277,7 @@ describe('the status pill', () => {
     );
   });
 
-  it('adds a 1px card edge in dark and none in light', async () => {
+  it('adds a 1px card edge in dark and a transparent 1px edge in light', async () => {
     mockIsDark = true;
     const { rerender } = await render(
       <FloatingPill icon="cloud-off-outline" title="Offline" testID="pill" />
@@ -289,7 +289,8 @@ describe('the status pill', () => {
     mockIsDark = false;
     await rerender(<FloatingPill icon="cloud-off-outline" title="Offline" testID="pill" />);
     pill = StyleSheet.flatten(screen.getByTestId('pill').props.style);
-    expect(pill.borderWidth ?? 0).toBe(0);
+    expect(pill.borderWidth).toBe(stroke.one);
+    expect(pill.borderColor).toBe('rgba(0, 0, 0, 0)');
   });
 });
 

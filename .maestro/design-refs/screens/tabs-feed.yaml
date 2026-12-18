@@ -2,6 +2,8 @@
 appId: ${APP_ID}
 ---
 - runFlow:
+    file: ../nav/feed.yaml
+- runFlow:
     file: ../../helpers/capture-design-ref.yaml
     env:
       LINK: "veloq://"

@@ -508,3 +508,17 @@ fn the_held_key_is_replaced_and_cleared() {
     hold_seal(None);
     assert_eq!(held_key_id(), None);
 }
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn an_archive_over_two_gibibytes_is_not_sent_out() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let sealed = |size: u64| {
+        let part = dir.path().join("archive.part");
+        // Sparse: the length is set and nothing is written.
+        std::fs::File::create(&part).unwrap().set_len(size).unwrap();
+        super::seal(&part, &dir.path().join("archive"), Ok([0; 32])).is_ok()
+    };
+    assert!(sealed(2_147_483_648));
+    assert!(!sealed(2_147_483_649));
+}

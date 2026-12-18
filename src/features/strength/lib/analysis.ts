@@ -101,6 +101,7 @@ export function normaliseStrengthSummary(raw: {
   totalSets?: number;
   maxWeightedSets?: number;
   shadeCeilings?: number[];
+  minBalanceWeightedSets?: number;
   balance?: {
     id: string;
     leftSlug: string;
@@ -128,6 +129,7 @@ export function normaliseStrengthSummary(raw: {
     totalSets: raw.totalSets ?? 0,
     maxWeightedSets: raw.maxWeightedSets ?? 0,
     shadeCeilings: raw.shadeCeilings ?? [],
+    minBalanceWeightedSets: raw.minBalanceWeightedSets ?? 0,
     balance: (raw.balance ?? []).map((pair) => ({
       id: pair.id,
       leftSlug: pair.leftSlug,

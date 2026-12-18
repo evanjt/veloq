@@ -82,9 +82,9 @@ function bump(key: string, version: string): Lock {
 }
 
 describe('ciAreas', () => {
-  it('reads the connect page source as app code and its built output as nothing', () => {
+  it('reads the connect page source as app code and the website as nothing', () => {
     expect(classify(['web/connect/app.ts'])).toEqual({ ...NONE, appJs: true });
-    expect(classify(['docs/connect/index.html'])).toEqual(NONE);
+    expect(classify(['site/static/index.html', 'site/src/content/docs/index.md'])).toEqual(NONE);
   });
 
   it('reads a pure JavaScript package bump as app code and not native', () => {

@@ -622,6 +622,10 @@ pub struct FfiStrengthSummary {
     /// tenth of a set, so the legend labels the shades the muscles are drawn in
     /// Unit: count.
     pub shade_ceilings: Vec<f64>,
+    /// The weighted sets a pair must reach across both sides before its verdict
+    /// is judged rather than `insufficient`. The balance copy quotes it.
+    /// Unit: count.
+    pub min_balance_weighted_sets: f64,
 }
 
 /// Inclusive Unix-second range used for batched summary requests.

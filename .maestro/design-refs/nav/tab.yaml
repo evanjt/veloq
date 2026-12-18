@@ -1,0 +1,10 @@
+# A tab's root from its top. A link to a visited tab keeps its scroll, and pressing the tab in
+# front scrolls it back.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: go.yaml
+    env: { LINK: "${LINK}", TARGET: "${TARGET}" }
+- tapOn: { id: "bottom-tab-${TAB}-glyph" }
+- waitForAnimationToEnd:
+    timeout: 3000

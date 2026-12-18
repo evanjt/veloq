@@ -7,6 +7,9 @@ import {
   resolveIsMetric,
   initialiseUnitPreference,
 } from '@/shared/app/UnitPreferenceStore';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useAthlete } from '@/shared/app/useAthlete';
+import { useAuthStore } from '@/shared/app/AuthStore';
 import { FitnessTrendSections } from '@/features/fitness/components/sections/FitnessTrendSections';
 import { PaceCurveChart } from '@/features/stats/components/PaceCurveChart';
 import { StyleSheet } from 'react-native';
@@ -1054,6 +1057,26 @@ describe('preferenceStores', () => {
         await useUnitPreference.getState().setUnitPreference('metric');
         expect(resolveIsMetric()).toBe(true);
         expect(useUnitPreference.getState().resolvedUnitSystem?.decidedBy).toBe('athlete');
+      });
+
+      it('keeps the switched system when the profile is drawn from cache again', async () => {
+        useAuthStore.setState({ isAuthenticated: true });
+        const client = new QueryClient();
+        const wrapper = ({ children }: { children: React.ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        );
+        profileAnswering('imperial');
+        await useUnitPreference.getState().setUnitPreference('auto');
+        const first = await renderHook(() => useAthlete(), { wrapper });
+        await waitFor(() => expect(first.result.current.data?.unitSystem).toBe('imperial'));
+
+        profileAnswering('metric', 'athlete');
+        await useUnitPreference.getState().setUnitPreference('metric');
+        expect(resolveIsMetric()).toBe(true);
+        await renderHook(() => useAthlete(), { wrapper });
+
+        expect(resolveIsMetric()).toBe(true);
+        client.clear();
       });
 
       it('holds no copy of the intervals.icu preference', () => {

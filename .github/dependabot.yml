@@ -77,6 +77,16 @@ updates:
       oauth-proxy-patch:
         update-types: ["patch"]
 
+  # The documentation site, its own package with its own lockfile.
+  - package-ecosystem: "npm"
+    directory: "/site"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    groups:
+      site-patch:
+        update-types: ["patch"]
+
   - package-ecosystem: "cargo"
     directory: "/modules/veloqrs/rust"
     schedule:

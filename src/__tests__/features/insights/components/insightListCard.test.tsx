@@ -184,6 +184,7 @@ function strengthBalanceCard(): Insight {
     totalSets: 4,
     maxWeightedSets: 3,
     shadeCeilings: [0, 0, 0, 0, 0],
+    minBalanceWeightedSets: 4,
     balance,
     startTs,
   });

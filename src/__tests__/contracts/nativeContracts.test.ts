@@ -1218,7 +1218,7 @@ const CONTRACTS: Contract[] = [
       has: 'secretsMatch(payload.secret, env.WEBHOOK_SECRET)',
     },
     b: {
-      file: 'docs/privacy/index.html',
+      file: 'site/static/privacy/index.html',
       has: '"security.item4": "Webhook requests verified against a shared secret"',
       lacks: /HMAC/i,
     },
@@ -1230,7 +1230,7 @@ const CONTRACTS: Contract[] = [
       has: 'secretsMatch(payload.secret, env.WEBHOOK_SECRET)',
     },
     b: {
-      file: 'docs/privacy/index.html',
+      file: 'site/static/privacy/index.html',
       lacks: /"security\.item4":\s*"(?![^"]*\b(?:[Ss]ecret|secreto)\b)[^"]*"/,
     },
   },
@@ -1241,7 +1241,7 @@ const CONTRACTS: Contract[] = [
       has: 'secretsMatch(payload.secret, env.WEBHOOK_SECRET)',
     },
     b: {
-      file: 'docs/privacy/index.html',
+      file: 'site/static/privacy/index.html',
       has: new RegExp(`"security\\.item4":\\s*"[^"]*${claim}[^"]*"`),
     },
   })),
@@ -1254,7 +1254,7 @@ const CONTRACTS: Contract[] = [
     ['fr', 'adresse IP[^"]*60 secondes', '5 minutes', '2 minutes'],
   ].flatMap(([lang, ip, dedupe, code]) => {
     const page = (key: string, text: string) => ({
-      file: 'docs/privacy/index.html',
+      file: 'site/static/privacy/index.html',
       has: new RegExp(`"${key}":\\s*"[^"]*${text}[^"]*"`),
     });
     const rate = { file: 'oauth-proxy/src/http.ts', has: 'RATE_LIMIT_WINDOW_SECONDS = 60;' };
@@ -1288,7 +1288,7 @@ const CONTRACTS: Contract[] = [
       has: 'admitsAddress(limiter, clientAddress(request))',
     },
     b: {
-      file: 'docs/privacy/index.html',
+      file: 'site/static/privacy/index.html',
       lacks:
         /"thirdParty\.cloudflare\.item\d":\s*"[^"]*(?:or p\w+ data|ni datos \w+|ni les données \w+)/,
     },
@@ -2861,9 +2861,9 @@ describe('the renderer every map page asks for is the one both platforms ship', 
 
 describe('the app links the open-export page at the path the site publishes it', () => {
   it('names the page the site serves under veloq.fit', () => {
-    const pageDir = 'docs/open-export';
+    const pageDir = 'site/static/open-export';
     expect(fs.existsSync(path.join(__dirname, '../../..', pageDir, 'index.html'))).toBe(true);
-    expect(VELOQ_OPEN_EXPORT_URL).toBe(`https://veloq.fit/${pageDir.slice('docs/'.length)}`);
+    expect(VELOQ_OPEN_EXPORT_URL).toBe(`https://veloq.fit/${pageDir.slice('site/static/'.length)}`);
   });
 });
 
@@ -3181,6 +3181,22 @@ describe("the relay command and the phone's relay setting name each other", () =
     expect(unnamed.map(([locale]) => locale)).toEqual([]);
   });
 });
+
+vaultIt(
+  'names the Garmin host the engine calls on the privacy page and in the store record',
+  () => {
+    const root = path.resolve(__dirname, '../../..');
+    const endpoints = readAbs(
+      path.join(root, 'modules/veloqrs/rust/veloqrs/src/net/garmin/endpoints.rs')
+    );
+    const host = /BASE_URL: &str = "https:\/\/([^"]+)"/.exec(endpoints)?.[1];
+    expect(host).toBeDefined();
+    expect(readAbs(path.join(root, 'site/static/privacy/index.html'))).toContain(host);
+    expect(
+      readAbs(path.join(root, 'config/fastlane/metadata/store-privacy-declarations.json'))
+    ).toContain(host);
+  }
+);
 
 it('reads each native source file from disk once', () => {
   const repeated = [...diskReads].filter(([, n]) => n > 1).map(([file, n]) => `${file} x${n}`);

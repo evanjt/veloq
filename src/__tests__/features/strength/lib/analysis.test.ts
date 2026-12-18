@@ -53,6 +53,7 @@ function screenData(): StrengthScreenData {
       totalSets: 0,
       maxWeightedSets: 0,
       shadeCeilings: [0, 0, 0, 0, 0],
+      minBalanceWeightedSets: 4,
       balance: [],
     },
     weeks: WEEKS,
@@ -62,6 +63,7 @@ function screenData(): StrengthScreenData {
       totalSets: 0,
       maxWeightedSets: 0,
       shadeCeilings: [0, 0, 0, 0, 0],
+      minBalanceWeightedSets: 4,
       balance: [],
     })),
     progressions: [

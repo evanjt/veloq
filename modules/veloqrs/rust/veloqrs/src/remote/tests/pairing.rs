@@ -142,7 +142,7 @@ fn an_invitation_lasting_past_the_cap_is_cut_to_it() {
         NOW + 86_400
     );
     let invitation = Invitation::parse(&qr, NOW).unwrap();
-    assert_eq!(invitation.expires_at, NOW + PAIRING_TTL_SECS);
+    assert_eq!(invitation.expires_at, NOW + 120);
 }
 
 #[test]

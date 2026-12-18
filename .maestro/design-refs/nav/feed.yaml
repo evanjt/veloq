@@ -1,0 +1,9 @@
+# The feed from its top, where the record button shows.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: tab.yaml
+    env: { LINK: "veloq://", TARGET: "home-screen", TAB: "feed" }
+- extendedWaitUntil:
+    visible: { id: "record-fab" }
+    timeout: 10000

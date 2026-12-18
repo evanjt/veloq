@@ -29386,6 +29386,11 @@
           },
           "description": "The most weighted sets each diagram shade covers, lightest first, to a\ntenth of a set, so the legend labels the shades the muscles are drawn in",
           "unit": "count"
+        },
+        "minBalanceWeightedSets": {
+          "type": "number",
+          "description": "The weighted sets a pair must reach across both sides before its verdict\nis judged rather than `insufficient`. The balance copy quotes it.",
+          "unit": "count"
         }
       },
       "required": [
@@ -29395,7 +29400,8 @@
         "totalSets",
         "balance",
         "maxWeightedSets",
-        "shadeCeilings"
+        "shadeCeilings",
+        "minBalanceWeightedSets"
       ],
       "additionalProperties": false,
       "description": "Summary of strength training volume over a time period."

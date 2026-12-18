@@ -110,7 +110,7 @@ describe('the staged mode', () => {
     const root = repo();
     write(root, 'src/other.ts');
     write(root, 'tests/fixtures/v12_demo.sql');
-    write(root, 'docs/screenshots/01-feed.png');
+    write(root, 'site/static/screenshots/01-feed.png');
     write(root, 'assets/icon.png');
     runGit(['add', '-A'], root);
     expect(guard(root)).toBe(0);

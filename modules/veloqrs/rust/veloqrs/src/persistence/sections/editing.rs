@@ -2534,6 +2534,55 @@ mod tests {
 
         assert_eq!(stored_profile(&engine), profile_of_stored_line(&engine));
     }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_trim_keeps_at_least_fifty_metres() {
+        let trimmed = |metres: f64| {
+            let spacing = metres / 4.0 / 111_194.93;
+            let polyline: Vec<GpsPoint> = (0..5)
+                .map(|i| GpsPoint::new(46.0 + f64::from(i) * spacing, 7.0))
+                .collect();
+            trimmed_line(&polyline, 0, 4)
+        };
+        assert!(trimmed(51.0).is_ok());
+        assert!(trimmed(49.0).is_err());
+    }
+
+    #[test]
+    fn an_auto_section_is_replaced_when_over_eighty_percent_of_it_lies_under_a_custom_line() {
+        // A hundred points 10 m apart, the last `100 - under` of them moved
+        // well away from the custom line.
+        let replaced = |under: usize| {
+            let mut engine = PersistentEngine::in_memory().unwrap();
+            let custom: Vec<GpsPoint> = (0..100)
+                .map(|i| GpsPoint::new(46.0 + f64::from(i) * 10.0 / 111_194.93, 7.0))
+                .collect();
+            let auto: Vec<GpsPoint> = custom
+                .iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    let east = if i < under { 0.0 } else { 0.02 };
+                    GpsPoint::new(p.latitude, p.longitude + east)
+                })
+                .collect();
+            for (id, kind, line) in [("mine", "custom", &custom), ("drawn", "auto", &auto)] {
+                engine
+                    .db
+                    .execute(
+                        "INSERT INTO sections (id, section_type, sport_type, polyline_json,
+                                               polyline_blob, distance_meters)
+                         VALUES (?1, ?2, 'Ride', '[]', ?3, 990.0)",
+                        params![id, kind, codec::serialize_track_points(line)],
+                    )
+                    .unwrap();
+            }
+            engine.supersede_covered_auto_sections("mine").unwrap() == ["drawn"]
+        };
+        // The moved points are 1.5 km east, out of reach of the line.
+        assert!(replaced(81));
+        assert!(!replaced(80));
+    }
 }
 
 #[cfg(test)]

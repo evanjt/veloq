@@ -116,7 +116,7 @@ $(echo "$staged" | grep -E '(^|/)[^/]*_bitwise_golden[^/]*$' |
   grep -vE '(^|/)geolife_bitwise_golden\.txt$' || true)"
 
 # Maestro captures, which land under screenshots/ or, from a flow that forgot
-# the directory, in the repository root. The store shots under docs/ are ours.
+# the directory, in the repository root. The store shots under site/static/ are ours.
 blocked="$blocked
 $(echo "$staged" | grep -iE '^screenshots/|^[^/]+\.png$' || true)"
 

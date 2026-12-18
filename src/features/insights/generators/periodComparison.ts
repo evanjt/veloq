@@ -12,7 +12,7 @@ import type {
   WeeklyTotal,
 } from '../types';
 import { makeInsight } from '../lib/insightBuilder';
-import { ACTIVE_WINDOW_DAYS, INSIGHTS_CONFIG, confidenceFrom } from '../lib/config';
+import { ACTIVE_WINDOW_DAYS, confidenceFrom, isMaterialVolumeChange } from '../lib/config';
 import { formatDurationHuman, formatLoad } from '@/shared/format/format';
 import { fitnessTarget, rangeCovering } from '@/shared/app/fitnessEntry';
 import { sparkline } from '../lib/sparkline';
@@ -201,7 +201,7 @@ export function generatePeriodComparisonInsights(
     comparisonKind: 'self' as const,
   };
 
-  if (Math.abs(ratio) <= INSIGHTS_CONFIG.thresholds.volumeChangePct) return [];
+  if (!isMaterialVolumeChange(ratio)) return [];
   return [
     makeInsight({
       id: 'period_comparison-volume',
@@ -238,8 +238,7 @@ function generateLastWeekVsAverageInsight(
 
   const useTss = comparison.metric === 'tss';
   const ratio = comparison.ratio;
-  const percent = Math.round(Math.abs(ratio) * 100);
-  if (percent < Math.round(INSIGHTS_CONFIG.thresholds.volumeChangePct * 100)) return [];
+  if (!isMaterialVolumeChange(ratio)) return [];
 
   const { metric, trend } = comparisonTrend(comparison);
   const lastWeek: DataPoint = {

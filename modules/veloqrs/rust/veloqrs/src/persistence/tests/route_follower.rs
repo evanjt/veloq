@@ -454,3 +454,34 @@ fn no_turn_is_announced_before_the_direction_is_decided_or_while_off_route() {
     assert_eq!(back.status, FollowStatus::OnRoute);
     assert!(back.next_turn.is_some());
 }
+
+/// The turns of a route north for 500 m that changes heading by `first`
+/// degrees, runs `apart` metres, changes by `second` and runs 500 m on.
+fn turns_of(first: f64, apart: f64, second: f64) -> usize {
+    let leg = |from: (f64, f64), heading: f64, length: f64| {
+        let radians = heading.to_radians();
+        (
+            from.0 + length * radians.sin(),
+            from.1 + length * radians.cos(),
+        )
+    };
+    let corner = (0.0, 500.0);
+    let next = leg(corner, first, apart);
+    let end = leg(next, first + second, 500.0);
+    let route = track_through(&[(0.0, 0.0), corner, next, end], 10.0);
+    FollowerCore::build(&route).unwrap().turns().len()
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_heading_change_of_forty_five_degrees_is_a_turn() {
+    assert_eq!(turns_of(46.0, 500.0, 0.0), 1);
+    assert_eq!(turns_of(44.0, 500.0, 0.0), 0);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn two_bends_within_thirty_metres_add_up_to_one_turn() {
+    assert_eq!(turns_of(30.0, 28.0, 30.0), 1);
+    assert_eq!(turns_of(30.0, 32.0, 30.0), 0);
+}

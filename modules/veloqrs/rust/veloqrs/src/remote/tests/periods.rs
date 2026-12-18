@@ -169,8 +169,8 @@ fn rides_and_runs_are_judged_apart() {
     let got = compare(&engine.db, &ask(&[])).unwrap();
 
     let family = |name: &str| got.families.iter().find(|f| f.family == name).unwrap();
-    let rides = family("Ride").duration.as_ref().unwrap();
-    let runs = family("Run").duration.as_ref().unwrap();
+    let rides = family("ride").duration.as_ref().unwrap();
+    let runs = family("run").duration.as_ref().unwrap();
     assert_eq!((rides.glyph.as_str(), rides.percent), ("↑", Some(100)));
     assert_eq!((runs.glyph.as_str(), runs.percent), ("↓", Some(50)));
 }
@@ -188,14 +188,14 @@ fn a_family_in_one_window_only_has_no_trend_and_the_ask_can_narrow_them() {
     );
 
     let got = compare(&engine.db, &ask(&[])).unwrap();
-    let run = got.families.iter().find(|f| f.family == "Run").unwrap();
+    let run = got.families.iter().find(|f| f.family == "run").unwrap();
     assert_eq!(run.current.count, 1);
     assert_eq!(run.previous.count, 0);
     assert!(run.count.is_none() && run.duration.is_none());
 
-    let narrowed = compare(&engine.db, &ask(&["Ride"])).unwrap();
+    let narrowed = compare(&engine.db, &ask(&["ride"])).unwrap();
     assert_eq!(narrowed.families.len(), 1);
-    assert_eq!(narrowed.families[0].family, "Ride");
+    assert_eq!(narrowed.families[0].family, "ride");
 }
 
 #[test]
@@ -245,4 +245,21 @@ fn a_window_that_ends_before_it_starts_is_refused() {
     let refused = check(&bad).unwrap_err();
 
     assert!(refused.starts_with("bad params"), "{refused}");
+}
+
+#[test]
+fn a_family_is_answered_under_its_lower_case_name() {
+    let mut engine = signed_in();
+    store(
+        &mut engine,
+        &[
+            ride("p1", "2026-02-02", "Hike", HOUR, 0.0),
+            ride("c1", "2026-03-02", "Hike", HOUR, 0.0),
+        ],
+    );
+
+    let got = compare(&engine.db, &ask(&[])).unwrap();
+
+    let names: Vec<&str> = got.families.iter().map(|f| f.family.as_str()).collect();
+    assert_eq!(names, vec!["foot"]);
 }

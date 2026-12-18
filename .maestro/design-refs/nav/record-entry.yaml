@@ -1,0 +1,14 @@
+# The record entry screen, opened from the feed's record button.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: feed.yaml
+- tapOn: { id: "record-fab" }
+- runFlow:
+    when:
+      visible: "(?i)discard"
+    commands:
+      - tapOn: "(?i)discard"
+- extendedWaitUntil:
+    visible: { id: "record-start" }
+    timeout: 15000

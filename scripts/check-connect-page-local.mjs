@@ -18,7 +18,7 @@
 //
 // The page's source, `web/connect/`, is read as the index holds it, so a
 // commit that adds a foreign load fails there. The built output,
-// `docs/connect/`, is not tracked: it is read off the disk when a build has
+// `site/dist/connect/`, is not tracked: it is read off the disk when a build has
 // made it, which is what the deploy uploads.
 //
 // Usage: node scripts/check-connect-page-local.mjs [--root <repo>]
@@ -31,7 +31,7 @@ import ts from 'typescript';
 import { treeSources } from './lib/indexedSources.mjs';
 
 const SOURCE = 'web/connect';
-const BUILT = 'docs/connect';
+const BUILT = 'site/dist/connect';
 
 /** A reference that leaves the page's own origin: a scheme, or `//host`. */
 const FOREIGN = /^\s*(?:[a-z][a-z0-9+.-]*:|\/\/)/i;

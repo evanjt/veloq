@@ -383,8 +383,11 @@ module.exports = [
       'modules/veloqrs/assets/basemap/renderer/**',
       // The connect page's QR encoder, vendored unchanged from its npm build.
       'web/connect/qr.ts',
-      // The connect page's built, minified output, written by `npm run build:connect`.
-      'docs/connect/**',
+      // The website's built output, the connect page's minified files among it, written by
+      // `npm run build:site`, and the docs' own install and cache.
+      'site/dist/**',
+      'site/.astro/**',
+      'site/node_modules/**',
       // The connect page's screenshots, written by `npm run connect:screenshots`
       // and git-ignored, so they exist only in a checkout that has run it.
       'connect-screenshots/**',
@@ -839,6 +842,12 @@ module.exports = [
     // The Workers runtime provides `cloudflare:` modules, which no install holds.
     files: ['oauth-proxy/**'],
     rules: { 'import/no-unresolved': ['error', { ignore: ['^cloudflare:'] }] },
+  },
+  {
+    // The site's packages come from its own install, which a lint run of the app does not make,
+    // and Astro provides the `astro:` modules at build time.
+    files: ['site/**'],
+    rules: { 'import/no-unresolved': ['error', { ignore: ['^astro(:|/|$)', '^@astrojs/'] }] },
   },
   {
     // The FFI timing line is the one place a `debug` logger cannot go: this

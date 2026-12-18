@@ -389,7 +389,7 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn batch_fires_at_threshold_and_resets() {
         let mut c = Conditioner::new();
-        c.note_stored(CONDITIONING_BATCH_ADDS - 1);
+        c.note_stored(49);
         assert!(!c.take_batch(), "below threshold must not fire");
         c.note_stored(1);
         assert!(c.take_batch(), "threshold reached must fire");

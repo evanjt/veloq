@@ -13689,6 +13689,12 @@ export type FfiStrengthSummary = {
    * Unit: count.
    */
   shadeCeilings: number[];
+  /**
+   * The weighted sets a pair must reach across both sides before its verdict
+   * is judged rather than `insufficient`. The balance copy quotes it.
+   * Unit: count.
+   */
+  minBalanceWeightedSets: number;
 };
 
 /**

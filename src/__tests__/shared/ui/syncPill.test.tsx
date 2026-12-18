@@ -169,7 +169,8 @@ describe('syncPill', () => {
       expect(pill.borderWidth).toBe(stroke.one);
       expect(pill.borderColor).toBe(palette.cardEdge);
     } else {
-      expect(pill.borderWidth).toBeUndefined();
+      expect(pill.borderWidth).toBe(stroke.one);
+      expect(pill.borderColor).toBe('rgba(0, 0, 0, 0)');
     }
   });
 

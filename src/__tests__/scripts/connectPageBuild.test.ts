@@ -20,7 +20,7 @@ const REPO = resolve(__dirname, '../../..');
 
 const BUILD = join(REPO, 'scripts/build-connect-page.mjs');
 
-const DOCS = join(REPO, 'docs');
+const DOCS = join(REPO, 'site/static');
 
 const COMMITTED_SCHEMA = join(REPO, 'web/connect/schema.json');
 
@@ -136,7 +136,7 @@ describe('apiReferenceSite', () => {
    * its footer.
    */
 
-  /** The site's pages that carry the footer, by their path in `docs/`. */
+  /** The site's pages that carry the footer, by their path in `site/static/`. */
 
   beforeAll(() => {
     site = mkdtempSync(join(tmpdir(), 'api-reference-site-'));
@@ -452,7 +452,7 @@ describe('openExportPage', () => {
 
   /** The file of the site a `veloq.fit` URL names, a directory meaning its `index.html`. */
 
-  /** The `href` of each anchor in a page of `docs/`, resolved against the page's own address. */
+  /** The `href` of each anchor in a page of `site/static/`, resolved against the page's own address. */
 
   /** The external links the rest of the site already carries, so this page adds no new host. */
 
@@ -557,7 +557,7 @@ vaultDescribe('connect page build, vault cases', () => {
   }
 
   const build = (root: string) => run(BUILD, ['--root', root]);
-  const outputOf = (root: string) => join(root, 'docs/connect');
+  const outputOf = (root: string) => join(root, 'site/dist/connect');
   const files = (root: string) => readdirSync(outputOf(root)).sort();
   const page = (root: string) => readFileSync(join(outputOf(root), 'index.html'), 'utf8');
 

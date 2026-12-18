@@ -89,7 +89,7 @@ describe('syncSiteHook', () => {
 
   it('maps every language the site offers to a listing locale that has a promotional text', () => {
     const root = path.resolve(__dirname, '../../..');
-    const html = fs.readFileSync(path.join(root, 'docs', 'index.html'), 'utf8');
+    const html = fs.readFileSync(path.join(root, 'site', 'static', 'index.html'), 'utf8');
     const offered = [...html.matchAll(/data-lang="([a-z]+)"/g)].map((m) => m[1]).sort();
     expect(Object.keys(SITE_HOOK_LOCALES).sort()).toEqual(offered);
     for (const locale of Object.values(SITE_HOOK_LOCALES)) {
@@ -237,9 +237,9 @@ describe('syncSiteFeatures', () => {
   });
 });
 
-describe('docs/index.html', () => {
+describe('site/static/index.html', () => {
   const root = path.resolve(__dirname, '../../..');
-  const html = fs.readFileSync(path.join(root, 'docs', 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'site', 'static', 'index.html'), 'utf8');
 
   vaultIt('names iCloud only beside the metadata, in every site language', () => {
     const activity =
@@ -435,12 +435,12 @@ describe('syncReadmeStrip', () => {
   const caption = { cap: 'Line one\nline two' };
   const sets = webSets({ shots: Array.from({ length: 9 }, () => caption), tagline: 't' });
   const stems = (md: string) =>
-    [...md.matchAll(/docs\/screenshots\/([^"]+)"/g)].map((m) => m[1] ?? '');
+    [...md.matchAll(/site\/static\/screenshots\/([^"]+)"/g)].map((m) => m[1] ?? '');
   const README = [
     'intro',
     '<!-- store-copy:readme-strip -->',
     '<p align="center">',
-    '  <img src="docs/screenshots/android/01-old.png" width="16%" alt="Old" />',
+    '  <img src="site/static/screenshots/android/01-old.png" width="16%" alt="Old" />',
     '</p>',
     '<!-- /store-copy:readme-strip -->',
     'outro',
@@ -466,9 +466,10 @@ describe('syncReadmeStrip', () => {
 
 describe('the website gallery', () => {
   const root = path.resolve(__dirname, '../../..');
-  const html = fs.readFileSync(path.join(root, 'docs', 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'site', 'static', 'index.html'), 'utf8');
   const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
-  const exists = (rel: string) => fs.existsSync(path.join(root, 'docs', 'screenshots', rel));
+  const exists = (rel: string) =>
+    fs.existsSync(path.join(root, 'site', 'static', 'screenshots', rel));
 
   it('has no hero.about entry in any language', () => {
     expect(html).not.toContain('hero.about');
@@ -491,8 +492,10 @@ describe('the website gallery', () => {
     for (const list of galleryLists(html)) {
       const same = list.dark.filter((rel, i) =>
         fs
-          .readFileSync(path.join(root, 'docs', 'screenshots', rel ?? ''))
-          .equals(fs.readFileSync(path.join(root, 'docs', 'screenshots', list.light[i] ?? '')))
+          .readFileSync(path.join(root, 'site', 'static', 'screenshots', rel ?? ''))
+          .equals(
+            fs.readFileSync(path.join(root, 'site', 'static', 'screenshots', list.light[i] ?? ''))
+          )
       );
       expect(same).toEqual([]);
     }
@@ -507,7 +510,9 @@ describe('the website gallery', () => {
   });
 
   it('shows only images the README strip also finds on disk', () => {
-    const named = [...readme.matchAll(/docs\/screenshots\/([^"]+)"/g)].map((m) => m[1] ?? '');
+    const named = [...readme.matchAll(/site\/static\/screenshots\/([^"]+)"/g)].map(
+      (m) => m[1] ?? ''
+    );
     expect(named.length).toBeGreaterThan(0);
     for (const rel of named) expect(`${rel}: ${exists(rel)}`).toBe(`${rel}: true`);
   });
@@ -516,7 +521,7 @@ describe('the website gallery', () => {
     const named = new Set(galleryLists(html).flatMap((l) => [...l.light, ...l.dark]));
     const onDisk = (dir: string): string[] =>
       fs
-        .readdirSync(path.join(root, 'docs', 'screenshots', dir), { withFileTypes: true })
+        .readdirSync(path.join(root, 'site', 'static', 'screenshots', dir), { withFileTypes: true })
         .flatMap((e) => (e.isDirectory() ? onDisk(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
     expect(onDisk('android').sort()).toEqual(
       [...named].filter((n) => n?.startsWith('android/')).sort()
@@ -531,8 +536,8 @@ describe('website matches privacy page and sign in', () => {
   // language.
 
   const root = path.resolve(__dirname, '../../..');
-  const site = fs.readFileSync(path.join(root, 'docs/index.html'), 'utf8');
-  const privacy = fs.readFileSync(path.join(root, 'docs/privacy/index.html'), 'utf8');
+  const site = fs.readFileSync(path.join(root, 'site/static/index.html'), 'utf8');
+  const privacy = fs.readFileSync(path.join(root, 'site/static/privacy/index.html'), 'utf8');
 
   const tableStart = site.indexOf('const translations = {');
   const tableEnd = site.indexOf('\n      };', tableStart);

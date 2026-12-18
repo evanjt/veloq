@@ -1,6 +1,7 @@
 # Open one screen by deep link, wait for its content and for animations to end,
 # and capture it as screenshots/design-refs/THEME/NAME-1, the name the design
 # files read with their page number. PAGES above 1 swipes up and takes NAME-2, NAME-3, NAME-4.
+# The swipe is slow so the list does not fling, and each theme's pages stop at the same place.
 # Env: LINK, TARGET, READY, NAME, optional PAGES, and THEME from the pass that runs it.
 appId: ${APP_ID}
 ---
@@ -24,7 +25,7 @@ appId: ${APP_ID}
       - swipe:
           start: 50%, 82%
           end: 50%, 30%
-          duration: 400
+          duration: 10000
       - waitForAnimationToEnd:
           timeout: 3000
       - takeScreenshot: "screenshots/design-refs/${THEME}/${NAME}-2"
@@ -35,7 +36,7 @@ appId: ${APP_ID}
       - swipe:
           start: 50%, 82%
           end: 50%, 30%
-          duration: 400
+          duration: 10000
       - waitForAnimationToEnd:
           timeout: 3000
       - takeScreenshot: "screenshots/design-refs/${THEME}/${NAME}-3"
@@ -46,7 +47,7 @@ appId: ${APP_ID}
       - swipe:
           start: 50%, 82%
           end: 50%, 30%
-          duration: 400
+          duration: 10000
       - waitForAnimationToEnd:
           timeout: 3000
       - takeScreenshot: "screenshots/design-refs/${THEME}/${NAME}-4"

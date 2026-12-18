@@ -4,8 +4,8 @@
 appId: ${APP_ID}
 ---
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://insights?tab=routes", TARGET: "routes-screen" }
+    file: tab.yaml
+    env: { LINK: "veloq://insights?tab=routes", TARGET: "routes-screen", TAB: "insights" }
 - extendedWaitUntil:
     visible: { id: "route-row-0" }
     timeout: 60000
@@ -16,40 +16,23 @@ appId: ${APP_ID}
     env: { NAME: "route-id", ID: "route-detail-screen", PAGES: "3" }
 
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://insights?tab=sections", TARGET: "routes-screen" }
+    file: tab.yaml
+    env: { LINK: "veloq://insights?tab=sections", TARGET: "routes-screen", TAB: "insights" }
 - extendedWaitUntil:
     visible: { id: "section-row-0" }
     timeout: 60000
     optional: true
-- repeat:
-    while:
-      notVisible: { id: "section-row-0" }
-    times: 12
-    commands:
-      - swipe:
-          start: 50%, 45%
-          end: 50%, 90%
-          duration: 300
 - tapOn: { id: "section-row-0", optional: true }
 - runFlow:
     file: shot.yaml
     env: { NAME: "section-id", ID: "section-detail-screen", PAGES: "3" }
 
-# The links to history and laps sit in the card's link rows, below the visits.
-- scrollUntilVisible:
-    element: { id: "section-open-history" }
-    direction: DOWN
-    timeout: 20000
-    optional: true
-- tapOn: { id: "section-open-history", optional: true }
+# History sits in the header's overflow menu.
+- tapOn: { id: "section-overflow-menu" }
+- tapOn: { id: "section-open-history" }
 - runFlow:
     file: shot.yaml
-    env: { NAME: "section-history-id", TEXT: "History" }
-- runFlow:
-    when:
-      visible: "History"
-    commands:
-      - back
-      - waitForAnimationToEnd:
-          timeout: 2000
+    env: { NAME: "section-history-id", ID: "section-history-panel" }
+- back
+- waitForAnimationToEnd:
+    timeout: 2000

@@ -6,7 +6,7 @@
 
 import * as path from 'path';
 
-const { pickPlatform } = require(path.resolve(__dirname, '../../../docs/platform.js')) as {
+const { pickPlatform } = require(path.resolve(__dirname, '../../../site/static/platform.js')) as {
   pickPlatform: (userAgent: string, maxTouchPoints: number) => string;
 };
 
@@ -37,7 +37,7 @@ describe('pickPlatform', () => {
 });
 
 const { slideIndexForStem, stemOf } = require(
-  path.resolve(__dirname, '../../../docs/platform.js')
+  path.resolve(__dirname, '../../../site/static/platform.js')
 ) as {
   slideIndexForStem: (stems: string[], stem: string | null, fallback: number) => number;
   stemOf: (src: string) => string;

@@ -139,7 +139,7 @@ export function SectionHeader({
           testID="section-detail-stats"
           statTestIDs={dateLine ? ['section-card-date-line'] : []}
           stats={[
-            ...(dateLine ? [{ text: dateLine, label: dateLine }] : []),
+            ...(dateLine ? [{ text: dateLine, label: dateLine, isDate: true }] : []),
             ...detailPeekStats(peek, t, isMetric),
             ...sectionGradeStats(section, t),
           ]}

@@ -9,7 +9,7 @@
  *
  *   --target <t>          all|play|appstore|ipad|feature|web  default all
  *   --install             mirror existing renders into the fastlane trees
- *   --site-copy           only rewrite the docs/index.html hero and feature grid from the listings
+ *   --site-copy           only rewrite the site/static/index.html hero and feature grid from the listings
  *   --out <dir>           output root override; such runs never touch fastlane
  *   --raw-dir <dir>       raw capture root override (stand-in testing)
  *   --variant <name>      render one listing variant (scripts/store/store-variants.ts) under --out
@@ -108,7 +108,7 @@ const RAW_SIZES: Partial<Record<Target, { width: number; height: number }>> = {
 };
 
 // The store target each website set is cut from, and the directory it is
-// written under in docs/screenshots.
+// written under in site/static/screenshots.
 export const WEB_PLATFORMS: Record<SitePlatform, StoreTarget> = {
   android: 'play',
   ios: 'appstore',
@@ -593,7 +593,7 @@ export function webRaws(target: Exclude<Target, 'web'>, root: string) {
 
 function buildWeb(): void {
   const sets = webSets();
-  const dir = path.join(ROOT, 'docs', 'screenshots');
+  const dir = path.join(ROOT, 'site', 'static', 'screenshots');
   const captures = Object.entries(WEB_PLATFORMS).map(([platform, target]) => ({
     platform: platform as SitePlatform,
     ...webRaws(target, rawRoot()),
@@ -612,7 +612,7 @@ function buildWeb(): void {
       execFileSync(MAGICK, [darkRaw, '-resize', size, '-strip', path.join(dir, shot.dark)]);
       const written = readImageInfo(fs.readFileSync(path.join(dir, shot.file)));
       if (written) Object.assign(shot, { width: written.width, height: written.height });
-      console.log(`  docs/screenshots/${shot.file}`);
+      console.log(`  site/static/screenshots/${shot.file}`);
     });
     const written = sets[platform].flatMap((shot) =>
       shot.dark
@@ -628,12 +628,12 @@ function buildWeb(): void {
     fs.rmSync(path.join(dir, platform, 'dark'), { recursive: true, force: true });
     for (const shot of sets[platform]) delete shot.dark;
   }
-  const htmlPath = path.join(ROOT, 'docs', 'index.html');
+  const htmlPath = path.join(ROOT, 'site', 'static', 'index.html');
   fs.writeFileSync(htmlPath, syncSiteGallery(fs.readFileSync(htmlPath, 'utf8'), sets));
   const readmePath = path.join(ROOT, 'README.md');
   fs.writeFileSync(readmePath, syncReadmeStrip(fs.readFileSync(readmePath, 'utf8'), sets.android));
   syncSiteCopy(ROOT);
-  console.log('  docs/index.html gallery and hero, README.md strip synced');
+  console.log('  site/static/index.html gallery and hero, README.md strip synced');
 }
 
 // ---------------------------------------------------------------------------
@@ -753,7 +753,7 @@ function main(args: string[]): void {
 
   if (siteCopyOnly) {
     syncSiteCopy(ROOT);
-    console.log('docs/index.html hero and feature grid synced');
+    console.log('site/static/index.html hero and feature grid synced');
   } else if (installOnly) {
     if (outDir) throw new Error('--install always reads artifacts/store, not --out');
     installSets(STORE, FASTLANE, captures);

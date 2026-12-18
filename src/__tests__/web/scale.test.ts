@@ -8,6 +8,8 @@ import {
   drawingHeight,
   laneHeight,
   plotHeight,
+  DURATION_TICKS,
+  curveDuration,
   durationAxisFormat,
   durationTicks,
   estimateWidth,
@@ -523,6 +525,33 @@ describe('connectChartScale', () => {
       expect(write(3600)).toBe('+1:00');
       expect(write(-3600)).toBe('−1:00');
       expect(write(0)).toBe('0:00');
+    });
+
+    it('writes a curve duration in the unit that suits its size', () => {
+      const ticks = [1, 5, 15, 30, 60, 120, 300, 1200, 1800, 3600, 7200, 36_000];
+      expect(ticks.map(curveDuration)).toEqual([
+        '1 s',
+        '5 s',
+        '15 s',
+        '30 s',
+        '1 min',
+        '2 min',
+        '5 min',
+        '20 min',
+        '30 min',
+        '1 h',
+        '2 h',
+        '10 h',
+      ]);
+      expect(curveDuration(90)).toBe('1 min 30 s');
+      expect(curveDuration(3900)).toBe('1 h 5 min');
+      expect(curveDuration(59.6)).toBe('1 min');
+    });
+
+    it('gives every curve tick its own label', () => {
+      const labels = DURATION_TICKS.map(curveDuration);
+      expect(new Set(labels).size).toBe(DURATION_TICKS.length);
+      expect(labels.every((label) => !label.startsWith('0'))).toBe(true);
     });
   });
 });

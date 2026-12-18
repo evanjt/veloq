@@ -3189,4 +3189,32 @@ mod tests {
 
         assert!(engine.detector_generation_change().is_some());
     }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_pool_is_abandoned_past_a_tenth_unreadable_and_at_least_eight_rows() {
+        // Seven unreadable rows never abandon, whatever their share.
+        assert!(pool_is_usable(0, 7));
+        assert!(!pool_is_usable(0, 8));
+        // Eight of eighty is a tenth, which is still usable.
+        assert!(pool_is_usable(72, 8));
+        assert!(!pool_is_usable(71, 8));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn an_abandoned_pool_is_retried_after_six_hours() {
+        let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
+        let ids = vec!["a1".to_string()];
+        let held_after = |age: i64| {
+            let record = serde_json::json!({
+                "abandoned_at": chrono::Utc::now().timestamp() - age,
+                "pool_digest": format!("{:016x}", pool_digest(&ids)),
+            });
+            schema_info::set(&engine.db, ABANDONED_POOL_KEY, &record.to_string()).unwrap();
+            abandon_window_active(&engine.db, &ids)
+        };
+        assert!(held_after(6 * 3600 - 60));
+        assert!(!held_after(6 * 3600));
+    }
 }

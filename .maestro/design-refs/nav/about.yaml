@@ -29,8 +29,8 @@ appId: ${APP_ID}
 
 # Linked devices is public, so its row is reached from Settings with no switch to turn on.
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://settings", TARGET: "settings-screen" }
+    file: tab.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
 - scrollUntilVisible:
     element: { id: "settings-nav-linked-devices" }
     direction: DOWN

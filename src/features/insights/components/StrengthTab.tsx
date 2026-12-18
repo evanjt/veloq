@@ -261,7 +261,10 @@ export const StrengthTab = React.memo(function StrengthTab({
             </StrengthProgressionCard>
           ) : null}
 
-          <StrengthBalanceView visibleBalancePairs={visibleBalancePairs} />
+          <StrengthBalanceView
+            visibleBalancePairs={visibleBalancePairs}
+            minBalanceWeightedSets={summary?.minBalanceWeightedSets ?? 0}
+          />
         </>
       )}
     </ScrollView>

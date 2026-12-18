@@ -15,6 +15,7 @@ while IFS= read -r path || [ -n "$path" ]; do
     modules/veloqrs/src/generated/*) continue ;;
     src/*.ts | src/*.tsx | scripts/*.mjs | scripts/*.cjs | scripts/*.js | scripts/*.ts) ;;
     modules/veloqrs/src/*.ts | web/*.ts | web/*.tsx | oauth-proxy/src/*.ts) ;;
+    site/*.mjs | site/src/*.ts) ;;
     config/*.js | src/plugins/*.js | app.json) ;;
     */*) continue ;;
     *.config.js) ;;

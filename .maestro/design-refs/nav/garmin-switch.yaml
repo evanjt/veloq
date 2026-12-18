@@ -1,0 +1,19 @@
+# Flips the experimental Garmin switch, from About.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://about", TARGET: "about-screen" }
+- scrollUntilVisible:
+    element: { id: "settings-experimental-dashboard-link" }
+    direction: DOWN
+    timeout: 20000
+- tapOn: { id: "settings-experimental-dashboard-link" }
+- scrollUntilVisible:
+    element: { id: "experimental-switch-garminUpdate" }
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+- tapOn: { id: "experimental-switch-garminUpdate" }
+- waitForAnimationToEnd:
+    timeout: 2000

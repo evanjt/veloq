@@ -221,7 +221,7 @@ describe('connect page local guard', () => {
     const root = fixture({});
     put(
       root,
-      'docs/connect/examples.js',
+      'site/dist/connect/examples.js',
       'var code=`// Copy me\nimport { readFileSync } from \'node:fs\';\nawait import("node:path");\n`;export{code as a};\n'
     );
     expect(guard(root)).toMatchObject({ status: 0 });
@@ -236,10 +236,10 @@ describe('connect page local guard', () => {
     ['a package left unbundled', 'var a=1;import"node:fs";'],
   ])('fails %s in a minified built script', (_case, code) => {
     const root = fixture({});
-    put(root, 'docs/connect/app.js', code);
+    put(root, 'site/dist/connect/app.js', code);
     const result = guard(root);
     expect(result.status).toBe(1);
-    expect(result.output).toContain('docs/connect/app.js: imports');
+    expect(result.output).toContain('site/dist/connect/app.js: imports');
   });
 
   it('reads the index, so an unstaged edit is not what it judges', () => {

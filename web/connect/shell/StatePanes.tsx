@@ -326,6 +326,20 @@ export function ReloadPane({ onReload }: { onReload: () => void }) {
   );
 }
 
+/** A page that threw while drawing, in the page's place so the rest of the frame stays. */
+export function FailedPagePane({ onReload }: { onReload: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <section id="page-failed">
+      <h2>{t('connectPage.pageFailed.heading')}</h2>
+      <Alert tone="error">{t('connectPage.pageFailed.body')}</Alert>
+      <Button variant="secondary" size="sm" onClick={onReload}>
+        {t('connectPage.reload.action')}
+      </Button>
+    </section>
+  );
+}
+
 /**
  * Draws one panel and, when drawing it throws, the failed read state in its
  * place with a retry, so an answer the page cannot draw spoils that panel and

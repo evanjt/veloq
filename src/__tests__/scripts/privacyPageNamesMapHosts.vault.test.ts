@@ -38,7 +38,7 @@ function tileHosts(): string[] {
   return [...hosts].sort();
 }
 
-const page = read('docs/privacy/index.html');
+const page = read('site/static/privacy/index.html');
 describe('map tile hosts are disclosed', () => {
   it('finds the hosts the styles call', () => {
     expect(tileHosts().length).toBeGreaterThanOrEqual(12);

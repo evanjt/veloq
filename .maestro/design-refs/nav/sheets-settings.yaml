@@ -1,4 +1,4 @@
-# The settings sheets: language and tile cache budget.
+# The settings sheets: language, training purpose, tile cache budget and add a source.
 appId: ${APP_ID}
 ---
 - runFlow:
@@ -19,6 +19,21 @@ appId: ${APP_ID}
 
 - runFlow:
     file: go.yaml
+    env: { LINK: "veloq://display-settings", TARGET: "display-settings-screen" }
+- scrollUntilVisible:
+    element: { id: "purpose-row" }
+    direction: DOWN
+    timeout: 10000
+- tapOn: { id: "purpose-row" }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-purpose", ID: "purpose-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "purpose-sheet" }
+
+- runFlow:
+    file: go.yaml
     env: { LINK: "veloq://cache-settings", TARGET: "settings-storage-stats" }
 - scrollUntilVisible:
     element: { id: "settings-tile-cache-limit" }
@@ -32,3 +47,24 @@ appId: ${APP_ID}
 - runFlow:
     file: close.yaml
     env: { ID: "settings-tile-cache-picker" }
+
+# A demo lists a source to add only with the Garmin switch on, which goes off again after so no
+# later capture shows Garmin's surfaces.
+- runFlow:
+    file: garmin-switch.yaml
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://account", TARGET: "account-screen" }
+- scrollUntilVisible:
+    element: { id: "sources-add" }
+    direction: DOWN
+    timeout: 10000
+- tapOn: { id: "sources-add" }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-add-source", ID: "add-source-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "add-source-sheet" }
+- runFlow:
+    file: garmin-switch.yaml

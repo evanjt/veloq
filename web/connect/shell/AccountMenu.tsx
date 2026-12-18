@@ -127,7 +127,9 @@ export function AccountMenu({
               <p className="note">{t('connectPage.copy.firstLink')}</p>
             </>
           ) : null}
-          <p className="note">{t('connectPage.footer')}</p>
+          <p className="note">
+            {keepCopy === false ? t('connectPage.footerNoCopy') : t('connectPage.footer')}
+          </p>
           {onRetry ? (
             <Button id="retry" variant="secondary" size="sm" onClick={onRetry}>
               {t('connectPage.link.retry')}

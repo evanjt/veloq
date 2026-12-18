@@ -88,20 +88,30 @@ fn sent_name(root: &Path, many: bool, name: &str) -> String {
     }
 }
 
+/// One file written into the archive sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Packed {
+    /// The digest of its bytes, as [`Local::sha256`].
+    pub sha256: String,
+    /// Its name in the archive, which no other entry has and which the phone
+    /// names a failure by.
+    pub name: String,
+}
+
 /// Write the files of `scan` that `wanted` names into a zip at `out`, each
-/// read again from its path. Answers how many were written.
+/// read again from its path. Answers what was written.
 ///
 /// # Errors
 ///
 /// When the zip cannot be written, a path cannot be walked again, or a file
 /// changed since it was scanned.
-pub fn pack(scan: &Scan, wanted: &[&Local], out: &Path) -> Result<usize, String> {
+pub fn pack(scan: &Scan, wanted: &[&Local], out: &Path) -> Result<Vec<Packed>, String> {
     let file = File::create(out).map_err(|e| e.to_string())?;
     let mut zip = zip::ZipWriter::new(file);
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let many = scan.roots.len() > 1;
     let mut names = HashSet::new();
-    let mut written = 0;
+    let mut written = Vec::new();
     for (root, path) in scan.roots.iter().enumerate() {
         let here: Vec<&Local> = wanted.iter().copied().filter(|l| l.root == root).collect();
         if here.is_empty() {
@@ -124,12 +134,17 @@ pub fn pack(scan: &Scan, wanted: &[&Local], out: &Path) -> Result<usize, String>
                 while !names.insert(stored.clone()) {
                     stored = format!("{}-{stored}", names.len());
                 }
-                zip.start_file(stored, options).map_err(|e| e.to_string())?;
-                zip.write_all(&bytes).map_err(|e| e.to_string())
+                zip.start_file(stored.clone(), options)
+                    .map_err(|e| e.to_string())?;
+                zip.write_all(&bytes).map_err(|e| e.to_string())?;
+                Ok(stored)
             });
             match outcome {
-                Ok(()) => {
-                    written += 1;
+                Ok(name) => {
+                    written.push(Packed {
+                        sha256: local.sha256.clone(),
+                        name,
+                    });
                     ControlFlow::Continue(())
                 }
                 Err(reason) => {

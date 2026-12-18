@@ -511,9 +511,9 @@ mod live_hr_zone {
     }
 
     #[test]
-    fn a_bound_belongs_to_the_zone_above_it() {
-        assert_eq!(hr_zone_number(Some(RIDE_ZONES), "Ride", 139.0), Some(1));
-        assert_eq!(hr_zone_number(Some(RIDE_ZONES), "Ride", 140.0), Some(2));
+    fn a_bound_belongs_to_the_zone_below_it() {
+        assert_eq!(hr_zone_number(Some(RIDE_ZONES), "Ride", 140.0), Some(1));
+        assert_eq!(hr_zone_number(Some(RIDE_ZONES), "Ride", 141.0), Some(2));
     }
 
     #[test]
@@ -687,7 +687,7 @@ mod saved_hr_zones {
     fn the_activitys_own_zones_come_before_the_sport_settings() {
         let body = r#"{"type":"Ride","icu_hr_zones":[120,140,160,180,196]}"#;
         let bands =
-            zones(body, Some(SETTINGS), &[Some(10.0), Some(130.0)], &[0, 5]).expect("zones");
+            zones(body, Some(SETTINGS), &[Some(130.0), Some(10.0)], &[0, 5]).expect("zones");
         assert_eq!(bands[4].max_bpm, 196);
         assert_eq!(bands[1].seconds, 5.0);
     }
@@ -697,7 +697,7 @@ mod saved_hr_zones {
     fn percentage_bands_of_the_resolved_max_hr_when_no_zones_are_listed() {
         let settings = r#"[{"types":["Ride"],"max_hr":175}]"#;
         let bands =
-            zones(RIDE, Some(settings), &[Some(100.0), Some(120.0)], &[0, 4]).expect("zones");
+            zones(RIDE, Some(settings), &[Some(120.0), Some(100.0)], &[0, 4]).expect("zones");
         assert_eq!(bands[4].max_bpm, 175);
         assert_eq!(bands[1].seconds, 4.0);
     }
@@ -731,15 +731,57 @@ mod saved_hr_zones {
             &[0, 2, 2, 100],
         )
         .expect("zones");
-        assert_eq!(bands[1].seconds, 2.0);
+        // Two held seconds, then one each for the repeated stamp, the pause
+        // and the last reading.
+        assert_eq!(bands[1].seconds, 5.0);
     }
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn nothing_to_show_is_none() {
-        assert!(zones(RIDE, Some(SETTINGS), &[Some(150.0)], &[0]).is_none());
+        assert!(zones(RIDE, Some(SETTINGS), &[], &[]).is_none());
         assert!(zones(RIDE, Some(SETTINGS), &[None, None], &[0, 1]).is_none());
         assert!(activity_hr_zones(Some(RIDE), Some(SETTINGS), &[], None, None, None).is_none());
+    }
+
+    /// Scenario: one ride read by the scorer, the live lookup and the chart,
+    /// with readings on a default band edge and gaps either side of the
+    /// longest a reading is held.
+    ///
+    /// Expected behaviour: all three put a reading in the same zone for the
+    /// same seconds.
+    #[test]
+    fn the_scorer_the_live_lookup_and_the_chart_agree() {
+        use crate::persistence::fitness::ride_metrics::{Judged, Samples, compute};
+        let settings = r#"[{"types":["Ride"],"max_hr":190}]"#;
+        assert_eq!(hr_zone_number(Some(settings), "Ride", 114.0), Some(1));
+        assert_eq!(hr_zone_number(Some(settings), "Ride", 115.0), Some(2));
+
+        // 10 s is held in full; 11 s and a repeated stamp count one second.
+        let times = [0, 10, 21, 21, 23];
+        let hr = [114.0, 114.0, 115.0, 115.0, 115.0].map(Some);
+        let scored = compute(
+            &Samples {
+                time: times.iter().map(|t| f64::from(*t)).collect(),
+                watts: Vec::new(),
+                heart_rate: hr.to_vec(),
+                speed: Vec::new(),
+            },
+            &Judged {
+                max_hr: Some(190.0),
+                ..Judged::default()
+            },
+        )
+        .hr_zone_seconds
+        .expect("scored");
+        assert_eq!(scored, vec![11, 4, 0, 0, 0]);
+
+        let charted: Vec<u32> = zones(RIDE, Some(settings), &hr, &times)
+            .expect("zones")
+            .iter()
+            .map(|band| band.seconds as u32)
+            .collect();
+        assert_eq!(charted, scored);
     }
 
     #[test]
@@ -773,7 +815,7 @@ mod saved_hr_zones {
             .expect("heartrate");
 
         let detail = pooled::activity_detail_data(&engine.db, "a1", 1);
-        assert_eq!(detail.hr_zones[0].seconds, 1.0);
+        assert_eq!(detail.hr_zones[0].seconds, 2.0);
         assert_eq!(detail.hr_zones[1].seconds, 2.0);
         assert_eq!(
             detail.hr_zone_seconds,

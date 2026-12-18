@@ -3,6 +3,8 @@
 // marks are the engine's; this file chooses which to show and works out none of its own. No
 // browser API, so a test drives it.
 
+import { SPORT_FAMILIES } from './families';
+import type { SportFamily } from './feedReads';
 import { periodQuery, preset, readPeriod, spanOf, windowOf, type Period } from './period';
 import { queryValue, type Route } from './router';
 import type { Methods } from './schema';
@@ -152,7 +154,11 @@ export const METRICS = ['count', 'duration', 'distance', 'climb', 'load'] as con
 export type MetricId = (typeof METRICS)[number];
 
 export type ComparisonRow = { id: MetricId; a: number | null; b: number | null; mark: Mark | null };
-export type Scope = { id: string; rows: ComparisonRow[] };
+export type Scope = { id: 'total' | SportFamily; rows: ComparisonRow[] };
+
+/** Whether the engine's family name is one the page labels. */
+const isFamily = (family: string): family is SportFamily =>
+  SPORT_FAMILIES.some((known) => known === family);
 
 /** The total, then each sport family: a row per figure. A range with no activity of a family has no figure for it. */
 export function comparisonScopes(answer: Answer): Scope[] {
@@ -170,10 +176,16 @@ export function comparisonScopes(answer: Answer): Scope[] {
     }));
   return [
     { id: 'total', rows: rowsOf(answer.total, { a: true, b: true }) },
-    ...answer.families.map((family) => ({
-      id: family.family,
-      rows: rowsOf(family, { a: family.current.count > 0, b: family.previous.count > 0 }),
-    })),
+    ...answer.families.flatMap((family) =>
+      isFamily(family.family)
+        ? [
+            {
+              id: family.family,
+              rows: rowsOf(family, { a: family.current.count > 0, b: family.previous.count > 0 }),
+            },
+          ]
+        : []
+    ),
   ];
 }
 

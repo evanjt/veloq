@@ -10,7 +10,7 @@ import * as path from 'path';
 import { backupCarriers } from '@/features/settings/lib/autobackup/backends/carriers';
 
 const root = path.resolve(__dirname, '../../../../../../..');
-const page = fs.readFileSync(path.join(root, 'docs/privacy/index.html'), 'utf8');
+const page = fs.readFileSync(path.join(root, 'site/static/privacy/index.html'), 'utf8');
 
 const backupDestinations = [...backupCarriers.map((c) => c.id), 'device', 'export'];
 

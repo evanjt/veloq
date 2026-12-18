@@ -701,4 +701,19 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_target_within_two_grams_of_the_plates_is_made_by_them() {
+        let exact = |target: f64| {
+            matches!(
+                load(&handles(), Equipment::Dumbbell, false, false, target),
+                Some(Loading::Exact { .. })
+            )
+        };
+        assert!(exact(21.0019));
+        assert!(!exact(21.0021));
+        assert!(exact(20.9981));
+        assert!(!exact(20.9979));
+    }
 }

@@ -1,6 +1,15 @@
 # One design reference screen, run on its own so a hang names it.
 appId: ${APP_ID}
 ---
+# A linked activity's popup stays open on the map, and this capture is the map without it.
+- runFlow:
+    file: ../../helpers/open-link.yaml
+    env: { LINK: "veloq://map", TARGET: "map-screen" }
+- runFlow:
+    when:
+      visible: { id: "activity-popup-close" }
+    commands:
+      - tapOn: { id: "activity-popup-close" }
 - runFlow:
     file: ../../helpers/capture-design-ref.yaml
     env:

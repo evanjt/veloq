@@ -5,7 +5,7 @@
  * The listings live in config/fastlane/metadata, Play's screenshot sets in
  * each locale's metadata/android/<locale>/images, and the App Store's in
  * config/fastlane/screenshots/<locale>, all of them written by
- * `npm run store:screenshots`. docs/screenshots is the website's and no store
+ * `npm run store:screenshots`. site/static/screenshots is the website's and no store
  * reads it. Between the
  * previous release tag and this one, only the texts, images and screenshot
  * sets that changed are staged, so a store is never re-sent a listing it

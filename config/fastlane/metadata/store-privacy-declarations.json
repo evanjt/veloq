@@ -11,7 +11,7 @@
         "notifications off unregisters the device",
         "sign-out unregisters the device",
         "removal on request by email",
-        "expires 30 days after the last app open"
+        "expires 30 days after the app last renewed it"
       ],
       "bindings": [
         "DEVICE_TOKENS"
@@ -27,7 +27,7 @@
         "notifications off unregisters the device",
         "sign-out unregisters the device",
         "removal on request by email",
-        "expires 30 days after the last app open"
+        "expires 30 days after the app last renewed it"
       ],
       "bindings": [
         "DEVICE_TOKENS"
@@ -210,26 +210,26 @@
     ],
     "notCollected": [
       {
-        "what": "Nextcloud link scan",
+        "what": "QR code scan",
         "carriers": [
           "plugin:expo-camera"
         ],
         "reason": "onDevice",
-        "note": "The camera reads a QR code on the device. No image leaves it."
+        "note": "The camera reads a Nextcloud login code or the code a computer shows to link with the phone. It is read on the device, and no image leaves it."
       },
       {
-        "what": "Backup shared into the app",
+        "what": "File shared into the app",
         "carriers": [
           "plugin:expo-sharing"
         ],
         "reason": "onDevice",
-        "note": "A backup another app shares into this one is read and restored on the device. Nothing leaves it."
+        "note": "A backup or an activity file another app shares into this one is read on the device and kept there. Nothing leaves it."
       },
       {
         "what": "Folder backups",
         "carriers": [],
         "reason": "onDevice",
-        "note": "When the athlete picks a folder in the Files app, the backup is copied there and reaches no server of ours. A folder other apps can read gets a copy without the export privacy home location, which is set again after restoring from it."
+        "note": "When the athlete picks a folder in the Files app, the backup is copied there and reaches no server of ours. No backup says where the export privacy home is, which is set again after a restore."
       },
       {
         "what": "Donations",
@@ -243,7 +243,7 @@
           "plugin:expo-secure-store"
         ],
         "reason": "onDevice",
-        "note": "The intervals.icu token is kept in the device keychain or keystore."
+        "note": "The intervals.icu token or key and the athlete's own Garmin key are kept in the device keychain or keystore. Each is sent only to the service it belongs to, and no backup carries either."
       },
       {
         "what": "intervals.icu sign-in page",
@@ -252,6 +252,12 @@
         ],
         "reason": "athletesOwnAccount",
         "note": "The athlete signs in on intervals.icu's own page. The credentials go to the athlete's account and never reach the app."
+      },
+      {
+        "what": "Garmin connection",
+        "carriers": [],
+        "reason": "athletesOwnAccount",
+        "note": "Off until the athlete pastes their own Garmin Personal key, which they use in their own capacity to read their own account. The phone asks Garmin directly (personal.connectapi.garmin.com) for activities with their original files, the account's name and id, and daily resting heart rate, HRV, sleep, weight, body fat, VO2max and steps. It writes nothing to Garmin. No server of ours takes part or receives the key or the data. Experimental options, off by default, send Garmin's files from the phone to the athlete's own intervals.icu account, as new activities or in place of its copy."
       },
       {
         "what": "iCloud Drive backups",
@@ -271,7 +277,7 @@
           "plugin:expo-location"
         ],
         "reason": "athletesOwnAccount",
-        "note": "A recording's GPS track is uploaded only to the athlete's own intervals.icu account, which neither the developer nor a partner of the developer can read."
+        "note": "A recording's GPS track goes to the athlete's own intervals.icu account, to the sealed backups they turn on in storage of their own, and to a computer they link, directly from the phone. Neither the developer nor a partner of the developer can read any of them."
       },
       {
         "what": "Health and Fitness",
@@ -280,7 +286,7 @@
           "plugin:react-native-ble-plx"
         ],
         "reason": "athletesOwnAccount",
-        "note": "Heart rate, power and cadence from paired sensors are uploaded only to the athlete's own intervals.icu account."
+        "note": "Heart rate, power and cadence from paired sensors are kept with the recording. The recording goes to the athlete's own intervals.icu account, to the sealed backups they turn on in storage of their own, and to a computer they link, directly from the phone. Neither the developer nor a partner of the developer can read any of them."
       },
       {
         "what": "Health Connect",
@@ -314,7 +320,7 @@
         "notifications off unregisters the device",
         "sign-out unregisters the device",
         "removal on request by email",
-        "expires 30 days after the last app open",
+        "expires 30 days after the app last renewed it",
         "unlinking a linked browser removes the phone's push token from its wake record",
         "a linked browser's wake record ends when its link lapses, 30 days after its last connection"
       ]
@@ -393,26 +399,26 @@
     ],
     "notCollected": [
       {
-        "what": "Nextcloud link scan",
+        "what": "QR code scan",
         "carriers": [
           "plugin:expo-camera"
         ],
         "reason": "onDevice",
-        "note": "The camera reads a QR code on the device. No image leaves it."
+        "note": "The camera reads a Nextcloud login code or the code a computer shows to link with the phone. It is read on the device, and no image leaves it."
       },
       {
-        "what": "Backup shared into the app",
+        "what": "File shared into the app",
         "carriers": [
           "plugin:expo-sharing"
         ],
         "reason": "onDevice",
-        "note": "A backup another app shares into this one is read and restored on the device. Nothing leaves it."
+        "note": "A backup or an activity file another app shares into this one is read on the device and kept there. Nothing leaves it."
       },
       {
         "what": "Folder backups",
         "carriers": [],
         "reason": "onDevice",
-        "note": "On Android the backup is copied to Documents/Veloq on the device, or to a folder the athlete picks, and reaches no server of ours. Other apps can read those folders, so the copy leaves out the export privacy home location, which is set again after restoring from it."
+        "note": "On Android the backup is copied to Documents/Veloq on the device, or to a folder the athlete picks, and reaches no server of ours. Other apps can read those folders, and no backup says where the export privacy home is, which is set again after a restore."
       },
       {
         "what": "Donations",
@@ -426,7 +432,7 @@
           "plugin:expo-secure-store"
         ],
         "reason": "onDevice",
-        "note": "The intervals.icu token is kept in the device keychain or keystore."
+        "note": "The intervals.icu token or key and the athlete's own Garmin key are kept in the device keychain or keystore. Each is sent only to the service it belongs to, and no backup carries either."
       },
       {
         "what": "intervals.icu sign-in page",
@@ -435,6 +441,12 @@
         ],
         "reason": "athletesOwnAccount",
         "note": "The athlete signs in on intervals.icu's own page. The credentials go to the athlete's account and never reach the app."
+      },
+      {
+        "what": "Garmin connection",
+        "carriers": [],
+        "reason": "athletesOwnAccount",
+        "note": "Off until the athlete pastes their own Garmin Personal key, which they use in their own capacity to read their own account. The phone asks Garmin directly (personal.connectapi.garmin.com) for activities with their original files, the account's name and id, and daily resting heart rate, HRV, sleep, weight, body fat, VO2max and steps. It writes nothing to Garmin. No server of ours takes part or receives the key or the data. Experimental options, off by default, send Garmin's files from the phone to the athlete's own intervals.icu account, as new activities or in place of its copy."
       },
       {
         "what": "iCloud Drive backups",
@@ -448,7 +460,7 @@
         "what": "Google Drive backups",
         "carriers": [],
         "reason": "athletesOwnAccount",
-        "note": "On Android, at the athlete's request after a Google sign-in, the backup goes to a hidden app folder in the athlete's own Google Drive under the drive.appdata scope. It reaches no server of ours and holds no credentials, activities or streams."
+        "note": "On Android, after a Google sign-in, backups go to a hidden app folder in the athlete's own Google Drive under the drive.appdata scope. They hold names, sections and settings and, while those choices are on, activity data and wellness. Each is encrypted on the phone under a key only the athlete holds. They hold no credentials and reach no server of ours."
       },
       {
         "what": "Health Connect",

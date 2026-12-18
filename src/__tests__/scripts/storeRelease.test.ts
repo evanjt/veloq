@@ -59,7 +59,7 @@ function listing(): RepoFile[] {
     },
     { path: 'config/fastlane/screenshots/en-US/01-kites.png', id: 'a' },
     { path: 'config/fastlane/screenshots/en-US/ipad-01-kites.png', id: 'a' },
-    { path: 'docs/screenshots/01-kites.png', id: 'a' },
+    { path: 'site/static/screenshots/01-kites.png', id: 'a' },
     { path: 'config/fastlane/metadata/store-privacy-declarations.json', id: 'a' },
     { path: 'src/app/index.tsx', id: 'a' }
   );
@@ -108,7 +108,7 @@ describe('storeTree', () => {
     const paths = [...tree.files.keys()];
     expect(paths.filter((p) => !/^(metadata\/(android|ios)\/|screenshots\/)/.test(p))).toEqual([]);
     expect(paths.some((p) => p.includes('store-privacy-declarations'))).toBe(false);
-    expect([...tree.files.values()].some((f) => f.source.startsWith('docs/'))).toBe(false);
+    expect([...tree.files.values()].some((f) => f.source.startsWith('site/'))).toBe(false);
   });
 
   vaultIt(

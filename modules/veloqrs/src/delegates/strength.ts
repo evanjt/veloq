@@ -178,6 +178,8 @@ const EMPTY_SUMMARY: FfiStrengthSummary = {
   balance: [],
   maxWeightedSets: 0,
   shadeCeilings: [0, 0, 0, 0, 0],
+  // No pairs are in an empty summary, so no verdict reads this figure.
+  minBalanceWeightedSets: 0,
 };
 
 const EMPTY_SCREEN_DATA: FfiStrengthScreenData = {

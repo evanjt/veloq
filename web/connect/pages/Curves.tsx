@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import { CurveSet, type SetLine } from '../charts/CurveSet';
 import { compareLineColour } from '../charts/colours';
-import { DISTANCE_TICKS, DURATION_TICKS, durationAxisFormat } from '../charts/scale';
+import { DISTANCE_TICKS, DURATION_TICKS, curveDuration } from '../charts/scale';
 import {
   KIND_SPORTS,
   addWindow,
@@ -240,7 +240,7 @@ function Body(props: {
         }
       : {
           ticks: DURATION_TICKS,
-          xFormat: durationAxisFormat(DURATION_TICKS),
+          xFormat: curveDuration,
           yFormat: (value: number) => String(Math.round(value)),
           xTitle: t('connectPage.fitness.axisDuration'),
           yTitle:

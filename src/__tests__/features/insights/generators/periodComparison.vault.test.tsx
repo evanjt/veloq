@@ -29,8 +29,8 @@ function week(count: number, totalTss: number, totalDuration: number): PeriodSta
   return { count, totalTss, totalDuration, totalDistance: 0 };
 }
 
-function weekOverWeek(comparison: PeriodComparison) {
-  const [insight] = generatePeriodComparisonInsights(
+function weekOverWeekCards(comparison: PeriodComparison): Insight[] {
+  return generatePeriodComparisonInsights(
     week(5, comparison.current, comparison.current),
     week(5, comparison.previous, comparison.previous),
     null,
@@ -40,12 +40,10 @@ function weekOverWeek(comparison: PeriodComparison) {
     0,
     t
   );
-  if (!insight) throw new Error('no card');
-  return insight;
 }
 
-function againstChronic(comparison: PeriodComparison) {
-  const [insight] = generatePeriodComparisonInsights(
+function againstChronicCards(comparison: PeriodComparison): Insight[] {
+  return generatePeriodComparisonInsights(
     week(0, 0, 0),
     week(4, comparison.current, comparison.current),
     week(12, comparison.previous * 4, comparison.previous * 4),
@@ -55,6 +53,16 @@ function againstChronic(comparison: PeriodComparison) {
     0,
     t
   );
+}
+
+function weekOverWeek(comparison: PeriodComparison) {
+  const [insight] = weekOverWeekCards(comparison);
+  if (!insight) throw new Error('no card');
+  return insight;
+}
+
+function againstChronic(comparison: PeriodComparison) {
+  const [insight] = againstChronicCards(comparison);
   if (!insight) throw new Error('no card');
   return insight;
 }
@@ -142,6 +150,31 @@ describe('the period comparison verdict', () => {
     expect(await changeColour(load)).toBe(verdictColor('neutral', false));
     expect(time.iconTone).toBe('negative');
     expect(await changeColour(time)).toBe(verdictColor('negative', false));
+  });
+});
+
+describe('the volume change threshold', () => {
+  /**
+   * Scenario: a week moved 14.6 percent, then exactly 15 percent, then 15.1
+   * percent, against the week before and against the chronic average.
+   *
+   * Expected behaviour: both cards show at 15 percent or more and hide below
+   * it, for a rise and a fall alike. The threshold is judged on the unrounded
+   * ratio, so 14.6 percent does not show as 15 percent on one card alone.
+   */
+  it.each([
+    ['a 14.6 percent rise', 0.146, false],
+    ['a 15 percent rise', 0.15, true],
+    ['a 15.1 percent rise', 0.151, true],
+    ['a 14.6 percent fall', -0.146, false],
+    ['a 15 percent fall', -0.15, true],
+    ['a 15.1 percent fall', -0.151, true],
+  ])('shows or hides %s the same on both cards', (_name, ratio, shown) => {
+    const weekCards = weekOverWeekCards({ ...LOAD_RISE, ratio });
+    const chronicCards = againstChronicCards({ ...LOAD_FALL, ratio });
+
+    expect(weekCards.length > 0).toBe(shown);
+    expect(chronicCards.length > 0).toBe(shown);
   });
 });
 

@@ -50,7 +50,7 @@ function render(input: unknown, document: unknown): string {
   }
 }
 
-const page = () => readFileSync(join(REPO, 'docs/api/start/index.html'), 'utf8');
+const page = () => readFileSync(join(REPO, 'site/static/api/start/index.html'), 'utf8');
 
 it('is the render of the shared examples and the schema', () => {
   expect(page()).toBe(render(snippets, schema));
@@ -91,7 +91,7 @@ it('walks install, approve, read, revoke, the write grant and the protocol range
 });
 
 it('is linked from the method reference, and links back', () => {
-  const reference = readFileSync(join(REPO, 'docs/api/index.html'), 'utf8');
+  const reference = readFileSync(join(REPO, 'site/static/api/index.html'), 'utf8');
   expect(reference).toContain('href="start/"');
   expect(page()).toContain('href="../"');
 });

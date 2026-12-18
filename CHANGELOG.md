@@ -5,9 +5,97 @@ All notable changes to Veloq are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.5.0] - 2026-11-18
+## [0.5.0]
 
-0.5.0 adds activity recording, one section detector, a new look and automatic Android backups.
+0.5.0 adds strength training, Apple Health and Health Connect wellness, linked browsers and
+grade-adjusted pace. Android 8 and earlier can no longer install it. Backups are sealed with a
+recovery key, and the library upgrades in place from 0.4.1.
+
+### Added
+
+- **Strength training.** Record sessions with last-time prefill, exercise groups, rest and resume,
+  with heart rate and rest alerts.
+- Import strength sessions from CSV files, and share workouts as files.
+- Route guidance with turn cues while following a route.
+- **Linked browsers.** Scan a computer browser's QR code in Linked devices, in Settings, to pair it.
+  The browser reads your library with charts, compare views, and FIT and GPX exports.
+- **Apple Health.** Workouts with their routes, heart rate, power, cadence, speed and distance.
+  With Wellness turned on, each day's resting heart rate, heart rate variability, sleep and body
+  weight.
+- **Health Connect.** The same workouts and wellness figures on Android, read when the app opens
+  and when you pull to refresh.
+- Wellness shows on days that have no activity.
+- **Grade-adjusted pace**, an experimental Beta feature.
+- Section cards lead with their plot, and list five best efforts per direction.
+- Flat maps tilt into 3D, and the layers menu is shared with the Map tab.
+- Backups are sealed under platform and recovery keys. A recovery key screen shows the key, and no
+  backup is written until the key is saved.
+- Rides back up by month.
+- Choose what a backup includes.
+- Restore brings back the whole library, row for row.
+- Backups from the first backup format import into a signed-in library.
+- WebDAV backups accept plain http, with a warning that the password and backups travel
+  unencrypted.
+- Start without an account. A backup waits until you sign in or start without one.
+
+### Changed
+
+- Android 9 is the minimum version. Android 8 and earlier cannot install 0.5.0.
+- Garmin sign-in moved out of the experimental features page. The Garmin connector stays there.
+- Garmin accounts are matched by their id.
+- The heatmap leaves out single activities.
+- Activity counts sit in a chip beside the sport icons, and eFTP shows only on a day it changed.
+- Percentages follow each language's number format.
+- Screen readers speak stat units aloud.
+- Climbing bests drop implausible climb steps, and are measured again.
+- Wellness is charted by day.
+- Rides with no track stay linked to their routes and sections when the library upgrades.
+
+### Fixed
+
+- A crash in Best efforts is fixed.
+- Charts scroll at large text sizes.
+- Pound plates add up exactly.
+- Ride dates show the day they were ridden in every time zone.
+- Routes and sections stay right after a ride is removed or changed.
+- Section detection restarts after Clear Cache.
+- Garmin backfill resumes through sign-outs and failed downloads.
+- The heatmap and map layers stay drawn.
+- Section counts are right, and login errors show in the sign-in view.
+- Passes whose GPS, record or stream download failed are retried instead of dropped.
+- A linked browser stays linked once the phone confirms pairing.
+- Edge cases in sections, recording, sync, backups and map imagery.
+
+## [0.4.1] - 2026-11-09
+
+0.4.1 adds a map of retired sections, a jobs screen and recording settings pages. Unresolved
+crash backups are kept, and syncs wait while the phone is offline.
+
+### Added
+
+- A map of retired sections, with Restore for each one.
+- A jobs screen from the title bar, listing background work.
+- Recording settings split into pages for auto-pause, GPS, data fields and upload.
+
+### Changed
+
+- Route previews and 3D cameras carry elevation.
+- Sections face the way most passes ride.
+- An offline badge shows on the tab bar, and syncs wait while the phone is offline.
+- The route grouping preview is limited to one area.
+- Wellness smoothing keeps the choice you made.
+- Buttons stack when their labels cannot fit.
+
+### Fixed
+
+- Unresolved crash backups are kept.
+- Sensors that were stuck broadcasting recover, and sensors reconnect through pending connections
+  with their services read again.
+- Silent sensors stay subscribed.
+
+## [0.4.0] - 2026-10-31
+
+0.4.0 adds activity recording, one section detector, a new look and automatic Android backups.
 On first launch the new section detector goes over the whole library, so some sections are
 re-drawn and a feed card lists what moved. Every change can be reverted. A pass now counts only
 when it covers the whole section, so some visit counts and PRs fall. Google no longer restores
@@ -499,7 +587,10 @@ Upgrading from 0.0.7 may need a re-sync if a migration fails: Settings, Clear Ca
 - Demo mode.
 - Translations and dark mode.
 
-[unreleased]: https://github.com/evanjt/veloq/compare/0.3.8...HEAD
+[unreleased]: https://github.com/evanjt/veloq/compare/0.5.0...HEAD
+[0.5.0]: https://github.com/evanjt/veloq/compare/0.4.1...0.5.0
+[0.4.1]: https://github.com/evanjt/veloq/compare/0.4.0...0.4.1
+[0.4.0]: https://github.com/evanjt/veloq/compare/0.3.8...0.4.0
 [0.3.8]: https://github.com/evanjt/veloq/compare/0.3.7...0.3.8
 [0.3.7]: https://github.com/evanjt/veloq/compare/0.3.6...0.3.7
 [0.3.6]: https://github.com/evanjt/veloq/compare/0.3.5...0.3.6

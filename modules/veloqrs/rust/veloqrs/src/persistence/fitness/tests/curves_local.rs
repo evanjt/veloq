@@ -1371,3 +1371,27 @@ fn a_withdrawn_track_takes_the_rides_curves_with_it() {
 
     assert_eq!(figures_of(&engine, "src-garmin-1"), None);
 }
+
+#[test]
+fn the_fit_reads_efforts_from_three_minutes() {
+    let best = |held: &[(u32, f64)]| {
+        let mut values = vec![0.0; POWER_DURATIONS.len()];
+        for &(secs, watts) in held {
+            values[POWER_DURATIONS.iter().position(|&d| d == secs).unwrap()] = watts;
+        }
+        Best {
+            owner: vec![None; values.len()],
+            values,
+        }
+    };
+    let on_line = |secs: u32| (secs, 250.0 + 20_000.0 / f64::from(secs));
+
+    // Three points only with the 180 s one, so the fit answers.
+    let eftp = eftp_of(&best(&[on_line(180), on_line(600), on_line(1200)])).unwrap();
+    assert!((eftp - 250.0).abs() < 1e-6, "{eftp}");
+
+    // A 120 s effort is not a point of the fit: two points remain, so the
+    // answer is 95 % of the 20 minute best.
+    let short = eftp_of(&best(&[on_line(120), on_line(600), on_line(1200)])).unwrap();
+    assert!((short - 0.95 * on_line(1200).1).abs() < 1e-6, "{short}");
+}

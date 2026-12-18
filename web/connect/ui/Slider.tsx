@@ -32,6 +32,8 @@ export function Slider(props: {
       id={props.id}
       data-kit="slider"
       data-slim={props.slim || undefined}
+      // The kit writes both sizes inline on the root, so a stylesheet rule cannot change them.
+      {...(props.slim ? { size: 'var(--web-space-xs)', thumbSize: '0.875rem' } : {})}
       thumbLabel={props.label}
       min={props.min}
       max={props.max}

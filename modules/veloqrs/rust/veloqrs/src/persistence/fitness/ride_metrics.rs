@@ -99,9 +99,19 @@ struct Second {
     speed: Option<f64>,
 }
 
+/// The seconds the reading at `i` counts for: the gap to the next stamp,
+/// rounded and at least one. The last reading, a stamp that does not advance
+/// and a gap past [`MAX_HOLD_SECONDS`] count one.
+pub(crate) fn held_seconds(time: &[f64], i: usize) -> usize {
+    time.get(i + 1)
+        .map(|next| next - time[i])
+        .filter(|gap| *gap > 0.0 && *gap <= MAX_HOLD_SECONDS)
+        .map_or(1, |gap| gap.round().max(1.0) as usize)
+}
+
 /// One entry per second ridden. A reading is held across the seconds up to
 /// the next one, so a recorder that logs every few seconds still counts them
-/// all, and a gap past [`MAX_HOLD_SECONDS`] is dropped rather than counted.
+/// all, and a longer gap is dropped rather than counted.
 fn seconds(samples: &Samples) -> Vec<Second> {
     let at = |series: &[Option<f64>], i: usize| {
         series
@@ -111,13 +121,8 @@ fn seconds(samples: &Samples) -> Vec<Second> {
             .filter(|v| v.is_finite() && *v >= 0.0)
     };
     let mut out = Vec::with_capacity(samples.time.len());
-    for (i, t) in samples.time.iter().enumerate() {
-        let held = samples
-            .time
-            .get(i + 1)
-            .map(|next| next - t)
-            .filter(|gap| *gap > 0.0 && *gap <= MAX_HOLD_SECONDS)
-            .map_or(1, |gap| gap.round().max(1.0) as usize);
+    for i in 0..samples.time.len() {
+        let held = held_seconds(&samples.time, i);
         let second = Second {
             watts: at(&samples.watts, i),
             heart_rate: at(&samples.heart_rate, i).filter(|hr| *hr > 0.0),
@@ -165,7 +170,7 @@ fn efficiency(seconds: &[Second], watts: &[f64]) -> Option<f64> {
 /// The slot, from 0, that `value` falls in among edges given as percents of
 /// `reference`. An edge belongs to the zone below it, and a reading above every
 /// edge, or above the edges of more zones than there are slots, is the last.
-fn zone_of(value: f64, bounds_percent: &[f64], reference: f64, slots: usize) -> usize {
+pub(crate) fn zone_of(value: f64, bounds_percent: &[f64], reference: f64, slots: usize) -> usize {
     // Compared as value times 100 against percent times the reference, so a
     // reading that lands on a bound is not split by rounding.
     bounds_percent

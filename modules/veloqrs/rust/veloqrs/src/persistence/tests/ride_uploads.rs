@@ -395,3 +395,14 @@ fn a_merged_provisional_row_takes_its_upload_to_the_surviving_key() {
     assert!(upload.linked);
     assert!(ride_sources::intervals_ref_of(&e.db, "i42").is_some());
 }
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn upload_retries_double_from_thirty_seconds_up_to_an_hour() {
+    let wait = |attempts| super::eligible_at("pending", attempts, Some(0));
+    assert_eq!(wait(0), Some(30_000));
+    assert_eq!(wait(1), Some(60_000));
+    assert_eq!(wait(6), Some(1_920_000));
+    assert_eq!(wait(7), Some(3_600_000));
+    assert_eq!(wait(8), Some(3_600_000));
+}

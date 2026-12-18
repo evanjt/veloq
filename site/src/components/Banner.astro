@@ -1,0 +1,41 @@
+---
+// Over every page of an older release's docs: which release it describes, and the way to the
+// newest.
+import StarlightBanner from '@astrojs/starlight/components/Banner.astro';
+import { Icon } from '@astrojs/starlight/components';
+import { docsVersions, versionHome } from '../../versions.mjs';
+import { versionStrings } from '../versionStrings';
+
+const { versions, current, older } = docsVersions();
+const { locale } = Astro.locals.starlightRoute;
+const strings = versionStrings(locale);
+---
+
+{
+  older && (
+    <p class="older-notice" data-pagefind-ignore>
+      <Icon name="information" size="1.25em" color="var(--colour-action-primary)" />
+      <span>
+        {strings.older.replace('{release}', current.release)}{' '}
+        <a data-newest-docs href={versionHome(versions[0].base, locale)}>
+          {strings.newest}
+        </a>
+      </span>
+    </p>
+  )
+}
+<StarlightBanner />
+
+<style>
+  .older-notice {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--web-space-sm);
+    padding: var(--web-space-sm-plus) var(--web-space-md);
+    background-color: var(--colour-info-bg);
+    color: var(--colour-text-primary);
+    font-size: var(--web-type-body-size);
+    line-height: var(--web-type-body-line);
+  }
+</style>

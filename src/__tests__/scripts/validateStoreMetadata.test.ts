@@ -48,7 +48,7 @@ const root = path.resolve(__dirname, '../../..');
 
 const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
 
-const page = read('docs/privacy/index.html');
+const page = read('site/static/privacy/index.html');
 
 const appJson = JSON.parse(read('app.json')).expo;
 

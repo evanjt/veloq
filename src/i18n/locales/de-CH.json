@@ -520,9 +520,7 @@
     "backupFailedIcloudScope": "Dieser Ordner liegt in iCloud Drive, das nur Namen, Abschnitte und Einstellungen aufnimmt. Wähle einen Ordner an anderer Stelle oder schalte Aktivitätsdaten und Wellness aus.",
     "backupFailedDevice": "Veloq het s Backup nöd uf däm Telefon chönne schriibe. Lueg, öb gnueg Spicherplatz frei isch, und sicher denn nomal.",
     "backupFailedUnverified": "Veloq hät s Backup gschribe, aber nöd zum Prüefe zruggläse chöne. Es probierts spöter nomol.",
-    "backupFailedAddress": "D WebDAV-Serveradrässe muess e gültigi https://-Adrässe sii. Lueg si i de Backup-Iistellige aa.",
     "lastAttemptFailed": "Letschte Versuech am {{date}} hät nöd klappet",
-    "exportInfo": "De Export speicheret alles, au din Heimatort, als .zip, wo du ufbewahre oder teile chasch. De Import macht es uf dem oder emene andere Handy uf.",
     "scanNextcloudQr": "Nextcloud App-Passwort scanne",
     "nextcloudQrHint": "Nextcloud → Iistellige → Sicherheit → Nöis App-Passwort → QR-Code scanne",
     "scanQrTitle": "Nextcloud QR-Code scanne",
@@ -1616,7 +1614,6 @@
       "title": "Benachrichtigunge",
       "enable": "Benachrichtigunge aktiviere",
       "requiresOAuth": "Zum Benachrichtigunge aktiviere, trenn di und verbind di nomol mit em OAuth-Login statt emene persönliche API-Schlüssel.",
-      "requiresIntervals": "Benachrichtigunge bruched es intervals.icu-Konto, und die Bibliothek het keis verbunde.",
       "requiresRideSource": "Benachrichtigungen kommen mit einer Quelle, die Fahrten liefert, etwa einer Garmin-Verbindung.",
       "requiresSignIn": "Benachrichtigungen brauchen eine Anmeldung bei intervals.icu.",
       "privacyHint": "Spicheret en Push-Token und Athleten-ID uf üsem Server (30-Täg-Ablauf). Lueg veloq.fit/privacy",
@@ -1795,7 +1792,6 @@
     "writePermissionRequired": "Schriibberächtigung nötig",
     "savedLocally": "Aktivität auf diesem Gerät gespeichert. Du kannst sie jederzeit über Meine Aufzeichnungen hochladen.",
     "savedLocallyNoScope": "Fahrt uf däm Grät gspeicheret. Si wird ufeglade, sobald du de Upload erlaubsch.",
-    "savedLocallyNoUpload": "Fahrt uf däm Grät gspeicheret. Im Demo-Modus wird nüt ufeglade.",
     "settingsUpload": "Hochladen",
     "autoUpload": "Automatisch hochladen",
     "autoUploadDescription": "Lädt Aufzeichnungen beim Speichern zu intervals.icu hoch. Wenn deaktiviert, bleiben sie auf diesem Gerät, bis du sie hochlädst.",
@@ -1803,7 +1799,6 @@
     "library": {
       "title": "Meine Aufzeichnungen",
       "empty": "Noch keine Aufzeichnungen",
-      "emptyHint": "Gespeicherte Aufzeichnungen bleiben hier auf diesem Gerät.",
       "startRecording": "Aufzeichnung starten",
       "notFound": "Aufzeichnung nicht gefunden",
       "upload": "Hochladen",
@@ -1942,7 +1937,6 @@
     "explanation": {
       "routesTitle": "Route verstaa",
       "routesWhatLabel": "Gruppierig",
-      "routesWhat": "Aktivitäte vo einere Sportart, wo vom Start bis zum Ziel em ähnliche Wäg folged, wärded zunere Route zämegfasst. Veloq ordnet si uf däm Telefon anhand vo ihrne GPS-Spure zue.",
       "routesSources": "Ziit und Distanz vo jedem Versuech chömed us sinere Aktivität. Rekord und Trends vergliiched dini Versüech uf de Route mitenand.",
       "sectionsTitle": "Abschnitt verstaa",
       "sectionsWhatLabel": "Erkännig",
@@ -2644,7 +2638,6 @@
     "smoothingNone": "Keine",
     "smoothingRaw": "Rohdaten",
     "smoothingTitle": "Glättig",
-    "trendHint": "Wellness us intervals.icu (HRV, Ruhepuls, Schlaf, Schlafwert, Gwicht) chunnt da, sobald si erfasst isch.",
     "sourceGarmin": "Wellness von Garmin",
     "sourceAppleHealth": "Wellness von Apple Health",
     "sourceHealthConnect": "Wellness von Health Connect",
@@ -2689,9 +2682,7 @@
       "mapStylesTitle": "3D-Chartä & Stil",
       "mapStylesTip": "Wähl jederzit under Istellige, Charte hell, dunkel oder Satellit für dini Aktivitätscharte.",
       "mapStylesBody": "Wähl hälle, dunkli oder Satellite-Chartestil mit intelligäntem 3D-Gländ für hügligi Aktivitäte.",
-      "mapStylesHint": "Hochuflösendi Satellitebilder für d Schwiiz und Frankriich.",
       "heatmapTitle": "Aktivitäts-Heatmap",
-      "heatmapBody": "Din Trainingskaländer uf dr Gsundheitssiitä mit eme Johr Training. Halt s Wellness-Diagramm gdrückt, zum dä Tag im Kaländer hervorzhebä.",
       "heatmapTip": "Halt d Gsundheitskennzahle gdrückt zum d Wärt gseh. D Aktivitäts-Heatmap aktualisiert sich entsprächend.",
       "fitnessTitle": "Fitness-Überblick",
       "fitnessTip": "Halt s Diagramm gdrückt und fahr drüber, zum Fitnäss, Müedi und Tagesform für jede Tag z gseh.",
@@ -2706,8 +2697,7 @@
       "strengthTip": "Tipp uf e Muskelgruppe im Körperdiagramm, zum d Übige und Sätz dehinter z gseh.",
       "strengthBody": "Muskelgruppe-Volume visualisiere mit Körperdiagramm. Balance zwüsche Antagoniste-Paar verfolge und Fortschritt über d Ziit beobachte.",
       "backupTitle": "Backup & Wiederherstellig",
-      "backupTip": "Tipp uf Jetzt sichere, zum e Sicherig z schriibe, oder schalt Automatischi Sicherung ii, dass immer eini aktuell isch.",
-      "backupBody": "Speichered alles, was intervals.icu nöd behaltet: dini Abschnittsname, Änderige und Istellige."
+      "backupTip": "Tipp uf Jetzt sichere, zum e Sicherig z schriibe, oder schalt Automatischi Sicherung ii, dass immer eini aktuell isch."
     },
     "v040": {
       "diffTotals": "Aus {{current}} Abschnitten wurden {{proposed}}.",
@@ -2734,7 +2724,7 @@
       "sectionPageTip": "Scrolle auf der Abschnittsseite nach unten für den Trend, die Verteilung deiner Zeiten und die Linie, eingefärbt nach gewonnener oder verlorener Zeit.",
       "routesTip": "Scrolle auf der Routenseite nach unten, um jeden Versuch auf der Strecke im Vergleich zu den anderen zu sehen.",
       "recordingTitle": "Aktivitäten in Veloq aufzeichnen",
-      "recordingBody": "Zeichne mit GPS, drinnen oder von Hand auf und füge Bluetooth-Sensoren für Herzfrequenz, Leistung und Trittfrequenz hinzu. Die Aktivität wird zu intervals.icu hochgeladen. Verknüpfungen starten eine Aufzeichnung ausserhalb der App.",
+      "recordingBody": "Zeichne mit GPS, in Innenräumen oder von Hand auf und füge Bluetooth-Sensoren für Herzfrequenz, Leistung und Trittfrequenz hinzu. Bei der ersten Aufzeichnung wirst du gefragt, wohin Aufzeichnungen gehen sollen. Verknüpfungen öffnen die Aufzeichnung von ausserhalb der App, bereit zum Start.",
       "recordingTip": "Wähle GPS, Indoor oder manuell und tippe auf Start.",
       "lookTitle": "Neues Aussehen",
       "lookBody": "Eine neu gestaltete Tab-Leiste und eine neue Schrift überall. Beim Öffnen einer Aktivität erscheint sofort ihr Kartenbild.",
@@ -2750,28 +2740,23 @@
       "changesVisitsLabel": "Besuchszahlen und PRs",
       "changesVisitsCaption": "Eine Durchfahrt zählt nur, wenn sie den ganzen Abschnitt abdeckt. Manche Besuche und PRs sinken.",
       "changesBackupLabel": "Sicherung der Bibliothek",
-      "changesBackupCaption": "Uf eme neue Telefon wird dini Bibliothek us dr Gerätesicherig vo dim iPhone wiederhergstellt.",
       "changesBackupCaptionAndroid": "Uf Android wird dini Bibliothek nümme us dr Gerätesicherig vom Telefon wiederhergstellt. Sicher nach Documents/Veloq.",
       "changesDetectionLabel": "Erkennungsstrenge",
       "changesDetectionCaption": "Keine Einstellung mehr. Deine Bibliothek wechselt zu den geprüften Standardwerten.",
       "changesNotificationsLabel": "Benachrichtigungen zu Einblicken",
       "changesNotificationsCaption": "Unter Android gibt es für Einblicke jetzt einen neuen Kanal. Ein Ton oder eine Stummschaltung auf dem alten Kanal ist weg.",
       "changesPortraitLabel": "Nur Hochformat",
-      "changesPortraitCaption": "Die App öffnet sich nur im Hochformat. Auf iOS öffnen intervals.icu-Links Veloq nicht mehr."
+      "changesPortraitCaption": "Die App öffnet sich auf dem Telefon im Hochformat. Auf einem grossen iPad-Bildschirm dreht sie sich mit dem Gerät. Auf iOS öffnen intervals.icu-Links Veloq nicht mehr."
     },
     "tutorial": {
-      "firstLoadLine": "Der erste Download von intervals.icu läuft. Dein Feed füllt sich, sobald Aktivitäten ankommen.",
       "notificationsTitle": "Benachrichtigunge",
-      "notificationsBody": "Wänn intervals.icu e neui Aktivität überchunnt, cha dir Veloq säge, was es gfunde hät: e persönlichi Bestziit, e schnelleri Ziit als suscht oder en Schritt füre i de Fitness. Das sind Biispiel für das, was aachunnt.",
       "turnOn": "Iischalte",
       "neverRemind": "Nie meh erinnere",
-      "notificationsNeedSignIn": "Benachrichtigunge bruuched e Aamäldig bi intervals.icu.",
       "notificationsOn": "Benachrichtigunge sind aa. Du chasch si i de Istellige ändere.",
       "notificationsExampleSection": "Hafebärg-Uffahrt",
       "notificationsExampleRoute": "Flussrundi",
       "notificationsExampleRide": "Morgefahrt",
       "notificationsExampleRun": "Abiglauf",
-      "backupWhere": "Sichert jedi Tag uf d Gerätesicherig vo dim iPhone. Füeg i de Istellige WebDAV, en Ordner oder en Cloud-Speicher dezue.",
       "backupWhereAndroid": "Sichert jedi Tag a d Orte, wo du i de Istellige iirichtisch: WebDAV, en Ordner oder Google Drive.",
       "backupOn": "Automatischi Sicherig isch aa. Du chasch si i de Istellige ändere.",
       "backupLater": "Du chasch d automatisch Sicherig jederziit i de Istellige iischalte."
@@ -2831,7 +2816,6 @@
     "balanceFootnote": "Verhältnis vergliicht gwichteti Sätz, wobii primäri Arbet als 1.0 und sekundäri als 0.5 zählt.",
     "pairsInfoTitle": "Balance-Methode",
     "pairsInfoIntro": "Die Antagoniste-Paar werde verglichä:",
-    "pairsInfoMinSignal": "Paar mit weniger als 4 gwichtete Sätz pro Site werde übersprunge.",
     "exercisesTargeting": "Übige für {{muscle}}",
     "exerciseWorkoutCount_one": "{{count}} Workout",
     "exerciseWorkoutCount_other": "{{count}} Workouts",
@@ -3398,7 +3382,7 @@
     "scanInstructions": "Mach uf dim Computer veloq.fit/connect uf und scann de Code wo erschiint.",
     "invalidCode": "Kein gültige Verchnüpfigscode oder abgloffe",
     "codeLabel": "Verchnüpfigscode",
-    "codeHint": "Oder tipp de Code, wo s anderi Grät zeigt",
+    "codeHint": "Oder tipp de Code, wo d Python-Bibliothek zeigt",
     "codeLink": "Mit Code verchnüpfe",
     "waiting": "Warte uf de Browser…",
     "waitingComputer": "Warte uf de Computer…",
@@ -3435,7 +3419,6 @@
     "howRelay": "Es Relay vermittlet nume de Verbindigsufbau, au de, wo ne Weckig startet. Dini Date laufed nie dadruf.",
     "refusedToday_one": "Heute wurde {{count}} Verbindungsanfrage eines nicht verknüpften Browsers abgelehnt.",
     "refusedToday_other": "Heute wurden {{count}} Verbindungsanfragen nicht verknüpfter Browser abgelehnt.",
-    "howAccess": "E Verchnüpfig blibt, bis du si entfernsch. Es verchnüpfts Grät cha dini Bibliothek läse und d Änderige mache, wo du erlaubsch.",
     "linkedOn": "Verchnüpft am {{date}}",
     "copyKept": "Speichert eine Kopie deiner Bibliothek auf ihrem Computer",
     "copyNotKept": "Speichert keine Kopie deiner Bibliothek",
@@ -3446,7 +3429,7 @@
     "scopeRead": "Cha dini Bibliothek läse.",
     "scopeEdit": "Cha Abschnitt und Iistellige umbenänne, usschliesse und ändere.",
     "scopeImport": "Cha Aktivitätsdateie importiere.",
-    "scopeDelete": "Cha Abschnitt und Chraftträinings entferne.",
+    "scopeDelete": "Cha Abschnitt, Abschnittsname, Label und Chraftträinings entferne.",
     "scopeWordRead": "Läse",
     "scopeWordEdit": "Bearbeite",
     "scopeWordImport": "Importiere",
@@ -3554,7 +3537,8 @@
       "title": "Syte nöd gfunde",
       "body": "Under {{address}} gits kei Syte."
     },
-    "footer": "Dini Date gönd diräkt vo dim Handy a die Siite und bliibed nume gspeicheret, solang si offe isch.",
+    "footer": "Deine Daten gehen direkt vom Telefon auf diese Seite. Standardmässig bleibt eine versiegelte Kopie auf diesem Computer, ausser du schaltest das aus.",
+    "footerNoCopy": "Deine Daten gehen direkt vom Telefon auf diese Seite. Es bleibt keine Kopie davon auf diesem Computer.",
     "unlink": "Dä Browser trenne",
     "unlinkConfirm": {
       "title": "Dä Browser vo {{phone}} trenne?",
@@ -3618,6 +3602,13 @@
       "heading": "Lad die Siite neu",
       "body": "Veloq uf dim Handy isch neuer als die Siite. Lad d Siite neu, dass du die passendi Version überchunsch. Bliibt die Meldig, isch die neuer Siite no nöd online.",
       "action": "Neu lade"
+    },
+    "pageFailed": {
+      "heading": "Diese Seite konnte nicht angezeigt werden",
+      "body": "Etwas darauf liess sich nicht darstellen. Öffnen Sie eine andere Seite oder laden Sie diese neu."
+    },
+    "map": {
+      "noWebgl": "Dieser Browser kann keine Karten zeichnen, weil WebGL 2 ausgeschaltet ist."
     },
     "keys": {
       "heading": "Tastechürzel",
@@ -4788,7 +4779,7 @@
         "read": "zeigt deine Bibliothek",
         "edit": "ändert Aktivitäten und Einstellungen",
         "import": "fügt Aktivitäten aus Dateien hinzu",
-        "delete": "löscht Aktivitäten"
+        "delete": "löscht Abschnitte, Abschnittsnamen, Labels und Krafttrainings"
       },
       "ended": {
         "closed": "Geschlossen",

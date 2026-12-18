@@ -4,19 +4,12 @@ appId: ${APP_ID}
 - runFlow:
     file: end-ride.yaml
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://", TARGET: "home-screen" }
-- tapOn: { id: "record-fab", optional: true }
-- runFlow:
-    when:
-      visible: "(?i)discard"
-    commands:
-      - tapOn: "(?i)discard"
+    file: record-entry.yaml
+# The row only draws the plan, and its button starts the ride.
 - extendedWaitUntil:
-    visible: { id: "record-event-.*" }
+    visible: { id: "record-event-start-.*" }
     timeout: 10000
-    optional: true
-- tapOn: { id: "record-event-.*", optional: true }
+- tapOn: { id: "record-event-start-.*" }
 - runFlow:
     file: shot.yaml
     env: { NAME: "recording-type-ride-plan", ID: "workout-guide" }

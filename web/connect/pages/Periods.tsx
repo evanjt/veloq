@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { familyLabel } from '../families';
-import { DURATION_TICKS } from '../charts/scale';
+import { DURATION_TICKS, curveDuration } from '../charts/scale';
 import { settledNow } from '../fitness';
 import { totalClock, dayTextOf, groupedNumber, km } from '../format';
 import {
@@ -516,7 +516,7 @@ function PairedCurve({ answer }: { answer: Methods['fitness.curveSet']['result']
       >
         {ticks.map((tick) => (
           <text key={tick} x={px(tick)} y={HEIGHT - 8} textAnchor="middle" className="periods-tick">
-            {totalClock(tick) ?? ''}
+            {curveDuration(tick)}
           </text>
         ))}
         <text x={PAD.left - 6} y={PAD.top + 8} textAnchor="end" className="periods-tick">

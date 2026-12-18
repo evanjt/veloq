@@ -1,32 +1,33 @@
-# An empty strength session with one exercise, then its focus view. Discarded after.
+# An empty strength session with one exercise, its set editor, then its focus view. Discarded
+# after.
 appId: ${APP_ID}
 ---
 - runFlow:
     file: end-ride.yaml
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://", TARGET: "home-screen" }
-- tapOn: { id: "record-fab", optional: true }
-- runFlow:
-    when:
-      visible: "(?i)discard"
-    commands:
-      - tapOn: "(?i)discard"
+    file: record-entry.yaml
 - runFlow:
     file: ../../helpers/start-from-entry.yaml
     env: { SPORT: WeightTraining, ARMED: "false" }
 - extendedWaitUntil:
     visible: { id: "strength-start" }
     timeout: 10000
-    optional: true
-- tapOn: { id: "strength-start-group-0", optional: true }
+- tapOn: { id: "strength-start-blank" }
+- tapOn: { id: "strength-add-exercise" }
 - extendedWaitUntil:
-    visible: { id: "strength-session" }
+    visible: { id: "picker-search" }
     timeout: 10000
-    optional: true
+- tapOn: { id: "picker-row-.*", index: 0 }
 - runFlow:
     file: shot.yaml
     env: { NAME: "recording-type-strength-live", ID: "strength-session" }
+- tapOn: { id: "strength-set-0-0-weight" }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-strength-set", ID: "strength-set-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "strength-set-sheet" }
 - tapOn: { id: "strength-header-menu", optional: true }
 - tapOn: { id: "strength-menu-focus", optional: true }
 - runFlow:

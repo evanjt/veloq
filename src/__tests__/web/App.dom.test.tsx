@@ -38,8 +38,41 @@ jest.mock('../../../web/connect/pages/index', () =>
       preloadPagesWhenIdle: () => undefined,
     }),
     () => ({ PAGES: {} }),
+    () => {
+      const { MapPane } = jest.requireActual('../../../web/connect/map/MapPane');
+      const { useQueries } = jest.requireActual('../../../web/connect/useRead');
+      return {
+        PAGES: {
+          map: {
+            Component: () => (
+              <MapPane
+                label="map-label"
+                queries={useQueries()}
+                spec={{ sources: [], layers: [] }}
+                camera={{}}
+                base="light"
+              />
+            ),
+          },
+          routes: { Component: () => <p id="routes-page">routes</p> },
+          insights: {
+            Component: () => {
+              throw new Error('the page cannot draw this answer');
+            },
+          },
+        },
+        preloadPagesWhenIdle: () => undefined,
+      };
+    },
   ])
 );
+
+// The basemap styles reach the native theme, which this project cannot load.
+jest.mock('../../../web/connect/map/style', () => ({
+  TERRAIN_PITCH: 45,
+  pageAttribution: () => '',
+  pageStyle: () => ({ version: 8, sources: {}, layers: [] }),
+}));
 
 jest.mock('../../../web/connect/syncLabelChunk', () =>
   require('../__shared__/moduleVariants').variants('../../../web/connect/syncLabelChunk', [
@@ -539,6 +572,63 @@ describe('connectShellNotFound', () => {
       expect(document.querySelectorAll('nav [aria-current="page"]')).toHaveLength(1);
       expect(document.getElementById('not-found')).toBeNull();
     });
+  });
+});
+
+describe('connectPageThatCannotDraw', () => {
+  beforeAll(() => {
+    useVariant('../../../web/connect/pages/index', 3);
+    useVariant('../../../web/connect/syncLabelChunk', 1);
+    useVariant('react-i18next', 1);
+  });
+
+  let quiet: jest.SpyInstance[] = [];
+  beforeEach(() => {
+    // React reports a caught render error on the console.
+    quiet = [
+      jest.spyOn(console, 'error').mockImplementation(() => {}),
+      jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null),
+    ];
+  });
+  afterEach(() => {
+    quiet.forEach((spy) => spy.mockRestore());
+    delete (globalThis as { maplibregl?: unknown }).maplibregl;
+  });
+
+  const go = (hash: string) =>
+    act(async () => {
+      location.hash = hash;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+
+  const sidebar = () => document.querySelector('nav [aria-current="page"]');
+
+  it('says maps need WebGL 2 where the renderer cannot make one, and keeps the frame', async () => {
+    (globalThis as { maplibregl?: unknown }).maplibregl = {
+      Map: class {
+        constructor() {
+          throw new Error('Failed to initialize WebGL');
+        }
+      },
+      addProtocol: () => {},
+      removeProtocol: () => {},
+    };
+    await act(async () => mountAt('#/map'));
+    const pane = screen.getByRole('region', { name: 'map-label' });
+    expect(pane.textContent).toContain('connectPage.map.noWebgl');
+    expect(pane.querySelector('button')).toBeNull();
+    expect(sidebar()).not.toBeNull();
+    await go('#/routes');
+    expect(document.getElementById('routes-page')).not.toBeNull();
+  });
+
+  it('shows a page that throws as failed inside the frame, and opens the next one', async () => {
+    await act(async () => mountAt('#/insights'));
+    expect(document.getElementById('page-failed')).not.toBeNull();
+    expect(sidebar()).not.toBeNull();
+    await go('#/routes');
+    expect(document.getElementById('routes-page')).not.toBeNull();
+    expect(document.getElementById('page-failed')).toBeNull();
   });
 });
 

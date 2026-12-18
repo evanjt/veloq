@@ -385,4 +385,18 @@ describe('the record in the tree', () => {
       expect(icloud(record.play.notCollected)).toEqual([metadataOnly]);
     }
   );
+
+  vaultIt(
+    'names the Garmin key on both stores and says Google Drive can hold activity data',
+    () => {
+      const record = loadPrivacyRecord();
+      for (const { notCollected } of [record.appStore, record.play]) {
+        const note = (what: string) => notCollected.find((entry) => entry.what === what)?.note;
+        expect(note('Sign-in tokens')).toMatch(/Garmin key/);
+        expect(note('Garmin connection')).toMatch(/No server of ours/);
+      }
+      const drive = record.play.notCollected.find((entry) => entry.what === 'Google Drive backups');
+      expect(drive?.note).toMatch(/activity data and wellness/);
+    }
+  );
 });

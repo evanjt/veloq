@@ -20,3 +20,18 @@ pub const EARLIER_READING: &str = "earlierReading";
 pub fn holds(basis: Option<&FfiClaimBasis>) -> bool {
     basis.is_some_and(|b| b.population >= MIN_PRIOR_READINGS)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_claim_needs_two_earlier_readings() {
+        let basis = |population| FfiClaimBasis {
+            baseline: EARLIER_READING.to_string(),
+            population,
+        };
+        assert!(!holds(Some(&basis(1))));
+        assert!(holds(Some(&basis(2))));
+    }
+}

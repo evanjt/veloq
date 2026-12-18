@@ -95,7 +95,7 @@ const escapeHtml = (text: string) =>
 /** The span of a language's block in the translations table. */
 function languageSpan(html: string, lang: string): { start: number; end: number } {
   const block = languageBlock(lang).exec(html);
-  if (!block) throw new Error(`docs/index.html has no translations for ${lang}`);
+  if (!block) throw new Error(`site/static/index.html has no translations for ${lang}`);
   const start = block.index + block[0].length;
   return { start, end: html.indexOf(`\n${block[1]}}`, start) };
 }
@@ -113,7 +113,7 @@ const SUBTITLE_ENTRY = /\n([ \t]*)"features\.subtitle":\s*"(?:[^"\\]|\\.)*",?/;
  */
 export function syncSiteFeatures(html: string, sections: Record<string, ListingSection[]>): string {
   const grid = GRID_MARKER.exec(html);
-  if (!grid) throw new Error('docs/index.html has no store-copy:features markers');
+  if (!grid) throw new Error('site/static/index.html has no store-copy:features markers');
   const shown = Object.entries(sections).map(([lang, list]) => ({
     lang,
     cards: cardSections(lang, list),
@@ -136,7 +136,7 @@ export function syncSiteFeatures(html: string, sections: Record<string, ListingS
     const { start, end } = languageSpan(out, lang);
     const body = out.slice(start, end).replace(CARD_ENTRY, '');
     const subtitle = SUBTITLE_ENTRY.exec(body);
-    if (!subtitle) throw new Error(`docs/index.html has no features subtitle for ${lang}`);
+    if (!subtitle) throw new Error(`site/static/index.html has no features subtitle for ${lang}`);
     const pad = subtitle[1] ?? '';
     const entries = list
       .map(({ key, title, body }) =>
@@ -157,14 +157,15 @@ export function syncSiteFeatures(html: string, sections: Record<string, ListingS
  * English one between the markers, and every one in the translations table.
  */
 export function syncSiteHook(html: string, hooks: Record<string, string>): string {
-  if (!MARKER.test(html)) throw new Error('docs/index.html has no store-copy markers');
+  if (!MARKER.test(html)) throw new Error('site/static/index.html has no store-copy markers');
   let out = html.replace(MARKER, (_m, open: string, _old: string, close: string) => {
     return `${open}${hooks.en}${close}`;
   });
   for (const [lang, hook] of Object.entries(hooks)) {
     const { start, end } = languageSpan(out, lang);
     const body = out.slice(start, end);
-    if (!HERO_ENTRY.test(body)) throw new Error(`docs/index.html has no hero line for ${lang}`);
+    if (!HERO_ENTRY.test(body))
+      throw new Error(`site/static/index.html has no hero line for ${lang}`);
     const entry = body.replace(HERO_ENTRY, (_m, key: string) => `${key}${JSON.stringify(hook)}`);
     out = out.slice(0, start) + entry + out.slice(end);
   }
@@ -174,9 +175,9 @@ export function syncSiteHook(html: string, hooks: Record<string, string>): strin
 /** The screenshot sets the website offers, by the directory each is written under. */
 export type SitePlatform = 'android' | 'ios' | 'ipad';
 
-/** A website screenshot: its files under docs/screenshots, its size and the caption shown under it. */
+/** A website screenshot: its files under site/static/screenshots, its size and the caption shown under it. */
 export interface SiteShot {
-  /** The light image, relative to docs/screenshots. */
+  /** The light image, relative to site/static/screenshots. */
   file: string;
   /** The same shot on a dark stage, shown under prefers-color-scheme: dark. Absent when no real dark set exists. */
   dark?: string;
@@ -196,7 +197,7 @@ export type SiteSets = Record<SitePlatform, SiteShot[]>;
 /** The page with its screenshot gallery replaced by one carousel per platform, the first one with shots shown. */
 export function syncSiteGallery(html: string, sets: SiteSets): string {
   if (!GALLERY_MARKER.test(html))
-    throw new Error('docs/index.html has no store-copy:gallery markers');
+    throw new Error('site/static/index.html has no store-copy:gallery markers');
   return html.replace(
     GALLERY_MARKER,
     (_m, open: string, _old: string, close: string, indent: string) => {
@@ -252,7 +253,7 @@ export function syncReadmeStrip(readme: string, android: SiteShot[]): string {
     .slice(0, README_STRIP_SHOTS)
     .map(
       ({ file, caption }) =>
-        `  <img src="docs/screenshots/${file}" width="16%" alt="${escapeHtml(caption)}">`
+        `  <img src="site/static/screenshots/${file}" width="16%" alt="${escapeHtml(caption)}">`
     );
   return readme.replace(
     README_STRIP_MARKER,
@@ -262,7 +263,7 @@ export function syncReadmeStrip(readme: string, android: SiteShot[]): string {
 }
 
 /**
- * Rewrites docs/index.html under `root` from the listings' promotional text
+ * Rewrites site/static/index.html under `root` from the listings' promotional text
  * and description sections.
  */
 export function syncSiteCopy(root: string): void {
@@ -273,7 +274,7 @@ export function syncSiteCopy(root: string): void {
     hooks[lang] = fs.readFileSync(path.join(dir, 'promotional_text.txt'), 'utf8').trim();
     sections[lang] = listingSections(fs.readFileSync(path.join(dir, 'description.txt'), 'utf8'));
   }
-  const htmlPath = path.join(root, 'docs', 'index.html');
+  const htmlPath = path.join(root, 'site', 'static', 'index.html');
   const html = syncSiteHook(fs.readFileSync(htmlPath, 'utf8'), hooks);
   fs.writeFileSync(htmlPath, syncSiteFeatures(html, sections));
 }

@@ -119,11 +119,12 @@ describe('surface', () => {
     expect(card.backgroundColor).toBe(darkColors.surfaceRaised);
   });
 
-  it('draws a light card on the card ground with raised’s shadow and no edge', () => {
+  it('draws a light card on the card ground with raised’s shadow and its transparent edge', () => {
     const card = surface('card', false);
     expect(card.backgroundColor).toBe(colors.surface);
     expect(card.borderRadius).toBe(layout.borderRadius);
-    expect(card.borderWidth).toBeUndefined();
+    expect(card.borderWidth).toBe(raised('card', false).borderWidth);
+    expect(card.borderColor).toBe(raised('card', false).borderColor);
     expect(card.shadowOpacity).toBe(raised('card', false).shadowOpacity);
   });
 

@@ -1031,7 +1031,7 @@ mod tests {
             zones(&blocks),
             vec![lookup(145.0), lookup(165.0), lookup(150.0)]
         );
-        assert_eq!(zones(&blocks), vec![Some(3), Some(5), Some(4)]);
+        assert_eq!(zones(&blocks), vec![Some(3), Some(5), Some(3)]);
     }
 
     #[test]

@@ -10,11 +10,11 @@ with `src/plugins/with-ios-health.js` and `src/plugins/nativeStrings.js`.
 
 Veloq reads these values on the iPhone, stores them in the athlete's library on
 the iPhone and shows them there. Rows read from Apple Health are never placed in
-iCloud: the device backup leaves out the library database, and no backup of
-Veloq's goes to iCloud Drive. When the athlete turns on a backup to a folder or a
-WebDAV server and accepts the notice shown before it starts, sealed copies of
-those rows go to that storage, readable only with the backup key. Nothing goes to
-intervals.icu or to the developer's server.
+iCloud: the device backup leaves out the library database, and the backup in
+iCloud Drive holds only names, sections and settings. When the athlete turns on a
+backup to a folder or a WebDAV server and accepts the notice shown before it
+starts, sealed copies of those rows go to that storage, readable only with the
+backup key. Nothing goes to intervals.icu or to the developer's server.
 
 ## Policy
 
@@ -51,8 +51,8 @@ notice shown before it starts, sealed copies of those rows go to that storage,
 readable only with the athlete's backup key. Nothing goes to intervals.icu or to
 the developer's server.
 
-To reach the read, open Sources from Settings, add Apple Health and allow the
-Health sheet. The sheet asks for each type the source reads.
+To reach the read, open Settings, Account, Sources, Add a source, choose Apple
+Health and allow the Health sheet. The sheet asks for each type the source reads.
 
 ## com.apple.developer.healthkit
 

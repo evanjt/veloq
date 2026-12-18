@@ -333,6 +333,24 @@ describe('the Curves page', () => {
     expect(textOf(cells[0] as ReactTestInstance)).toContain('1:25');
   });
 
+  it('labels each checkpoint row with its own unit, so 5 s is not 0:00', async () => {
+    const row = (checkpoint: number) => ({
+      kind: 'duration',
+      checkpoint,
+      windows: [
+        { effort: effort(330, 'a2'), change: null, changeText: null, best: false },
+        { effort: effort(350, 'b2'), change: null, changeText: null, best: false },
+        { effort: effort(null, null), change: null, changeText: null, best: false },
+      ],
+    });
+    const spread = { ...answer, checkpoints: [5, 15, 30, 300].map(row) };
+    const { root } = await mount('#/curves?range=last30Days&w=prior,y2025', { reply: spread });
+    const headings = root.root
+      .findAll((n) => n.type === 'th' && n.props.scope === 'row')
+      .map((n) => textOf(n));
+    expect(headings).toEqual(['5 s', '15 s', '30 s', '5 min']);
+  });
+
   it('prints heart rate figures in beats per minute', async () => {
     const { root } = await mount('#/curves?kind=hr&range=last30Days&w=prior', {
       reply: heartAnswer,

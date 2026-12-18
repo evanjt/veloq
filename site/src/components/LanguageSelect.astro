@@ -1,0 +1,42 @@
+---
+// The version picker, beside the language picker wherever Starlight places that: the header and
+// the mobile menu. A page may not exist in another version, so each entry opens its front page.
+import StarlightLanguageSelect from '@astrojs/starlight/components/LanguageSelect.astro';
+import Select from '@astrojs/starlight/components/Select.astro';
+import { docsVersions, versionHome } from '../../versions.mjs';
+import { versionStrings } from '../versionStrings';
+
+const { versions, current } = docsVersions();
+const { locale } = Astro.locals.starlightRoute;
+const strings = versionStrings(locale);
+---
+
+{
+  versions.length > 1 && (
+    <veloq-version-select>
+      <Select
+        icon="seti:clock"
+        label={strings.picker}
+        options={versions.map((version) => ({
+          value: versionHome(version.base, locale),
+          selected: version.release === current?.release,
+          label: version.release,
+        }))}
+        width="4em"
+      />
+    </veloq-version-select>
+  )
+}
+<StarlightLanguageSelect />
+
+<script>
+  class VeloqVersionSelect extends HTMLElement {
+    constructor() {
+      super();
+      this.querySelector('select')?.addEventListener('change', (event) => {
+        window.location.pathname = (event.currentTarget as HTMLSelectElement).value;
+      });
+    }
+  }
+  customElements.define('veloq-version-select', VeloqVersionSelect);
+</script>

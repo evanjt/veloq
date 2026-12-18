@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Curve } from './charts/Curve';
 import { compareLineColour } from './charts/colours';
-import { DISTANCE_TICKS, DURATION_TICKS, durationAxisFormat } from './charts/scale';
+import { DISTANCE_TICKS, DURATION_TICKS, curveDuration } from './charts/scale';
 import { CURVE_KINDS, type CompareView, type Compared, type CurveKind } from './compare';
 import { attemptTime } from './format';
 import { ReadNotice } from './shell/StatePanes';
@@ -37,14 +37,14 @@ export function CompareCurves(props: {
   const shape = {
     power: {
       ticks: DURATION_TICKS,
-      xFormat: durationAxisFormat(DURATION_TICKS),
+      xFormat: curveDuration,
       yFormat: (value: number) => String(Math.round(value)),
       xTitle: t('connectPage.fitness.axisDuration'),
       yTitle: `${t('connectPage.chart.power')} (W)`,
     },
     hr: {
       ticks: DURATION_TICKS,
-      xFormat: durationAxisFormat(DURATION_TICKS),
+      xFormat: curveDuration,
       yFormat: (value: number) => String(Math.round(value)),
       xTitle: t('connectPage.fitness.axisDuration'),
       yTitle: `${t('connectPage.chart.heartRate')} (bpm)`,

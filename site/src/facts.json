@@ -1,0 +1,251 @@
+{
+  "app.locales": {
+    "value": [
+      "en-AU",
+      "en-US",
+      "en-GB",
+      "es",
+      "es-ES",
+      "es-419",
+      "fr",
+      "de-DE",
+      "de-CH",
+      "nl",
+      "it",
+      "pt",
+      "pt-BR",
+      "ja",
+      "zh-Hans",
+      "pl",
+      "da"
+    ],
+    "from": "src/i18n/types.ts",
+    "symbol": "SUPPORTED_LOCALES"
+  },
+  "cli.veloq": {
+    "value": "Reach the Veloq library on your phone from this computer\n\nUsage: veloq [OPTIONS] <COMMAND>\n\nCommands:\n  pair     Pair this computer with the phone: scan the code shown with Veloq\n  phones   List the phones announcing the link on this network, and the paired one\n  import   Import ride files: scan them here, send what the phone lacks, show its preview\n  export   Export the library into a folder\n  get      Ask the phone any read by its method name, with JSON params. A write is refused: use call\n  call     Call any method of the phone, reads and writes, with JSON params\n  dash     Watch the library in the terminal: twelve tabs over one held link, reads only. What was opened is kept on this computer, sealed, and shown while the phone is away\n  agent    Serve the library to an agent: a Model Context Protocol server on stdio, reads only. Pair first with `veloq pair`\n  methods  List every method, the right it needs and what it does\n  connect  Serve the Connect page on this computer and open it in the browser\n  relay    Run a relay that a phone and a computer meet through, when they cannot reach each other directly. The flags are `veloq relay --help`\n  help     Print this message or the help of the given subcommand(s)\n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --relay <URL>           A relay of your own, in place of the default\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n  -V, --version               Print version\n",
+    "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
+    "symbol": "Cli"
+  },
+  "cli.veloq.agent": {
+    "value": "Serve the library to an agent: a Model Context Protocol server on stdio, reads only. Pair first with `veloq pair`\n\nUsage: veloq agent [OPTIONS]\n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --relay <URL>           A relay of your own, in place of the default\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n",
+    "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
+    "symbol": "Cli"
+  },
+  "cli.veloq.call": {
+    "value": "Call any method of the phone, reads and writes, with JSON params\n\nUsage: veloq call [OPTIONS] <METHOD> [JSON]\n\nArguments:\n  <METHOD>  \n  [JSON]    \n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --relay <URL>           A relay of your own, in place of the default\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n",
+    "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
+    "symbol": "Cli"
+  },
+  "cli.veloq.connect": {
+    "value": "Serve the Connect page on this computer and open it in the browser\n\nUsage: veloq connect [OPTIONS]\n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n      --port <PORT>           The port to serve on. The browser keeps its pairing per address, so another port means pairing again [default: 29171]\n      --no-open               Print the address instead of opening the browser\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --relay <URL>           A relay of your own, in place of the default\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n",
+    "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
+    "symbol": "Cli"
+  },
+  "cli.veloq.dash": {
+    "value": "Watch the library in the terminal: twelve tabs over one held link, reads only. What was opened is kept on this computer, sealed, and shown while the phone is away\n\nUsage: veloq dash [OPTIONS]\n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n      --no-mouse              Leave the mouse to the terminal, so text can be selected\n      --no-copy               Keep no copy on this computer, and delete the one kept\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --relay <URL>           A relay of your own, in place of the default\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n",
+    "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
+    "symbol": "Cli"
+  },
+  "cli.veloq.export": {
+    "value": "Export the library into a folder\n\nUsage: veloq export [OPTIONS] --form <FORM> <DIR>\n\nArguments:\n  <DIR>  The folder to write into\n\nOptions:\n      --form <FORM>           [possible values: fit, gpx, table, decrypted]\n      --json                  Print one JSON object a line, for scripts\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --since <DATE>          Rides starting on this day or later (YYYY-MM-DD, this computer's zone) or Unix seconds\n      --relay <URL>           A relay of your own, in place of the default\n      --until <DATE>          Rides starting on this day or earlier (YYYY-MM-DD, this computer's zone) or Unix seconds\n      --sports <SPORTS>       Sport families, comma separated: Ride, Winter, Run, Water, Foot, Strength, Other\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n",
+    "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
+    "symbol": "Cli"
+  },
+  "cli.veloq.get": {
+    "value": "Ask the phone any read by its method name, with JSON params. A write is refused: use call\n\nUsage: veloq get [OPTIONS] <METHOD> [JSON]\n\nArguments:\n  <METHOD>  \n  [JSON]    \n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --relay <URL>           A relay of your own, in place of the default\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n",
+    "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
+    "symbol": "Cli"
+  },
+  "cli.veloq.import": {
+    "value": "Import ride files: scan them here, send what the phone lacks, show its preview\n\nUsage: veloq import [OPTIONS] <PATH>...\n\nArguments:\n  <PATH>...  Folders, files or archives of FIT, GPX and TCX files\n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n  -y, --yes                   Confirm the phone's preview without asking\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --watch                 Keep running: import each ride file that appears or changes in the folders, with no preview to confirm, so it needs --yes\n      --relay <URL>           A relay of your own, in place of the default\n      --settle <SECONDS>      With --watch, how long a file's size and time must stay unchanged before it is taken, in seconds [default: 2]\n      --rescan <SECONDS>      With --watch, how often the folders are listed again, in seconds, for drives that send no change notifications [default: 10]\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n",
+    "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
+    "symbol": "Cli"
+  },
+  "cli.veloq.methods": {
+    "value": "List every method, the right it needs and what it does\n\nUsage: veloq methods [OPTIONS]\n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --relay <URL>           A relay of your own, in place of the default\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n",
+    "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
+    "symbol": "Cli"
+  },
+  "cli.veloq.pair": {
+    "value": "Pair this computer with the phone: scan the code shown with Veloq\n\nUsage: veloq pair [OPTIONS]\n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n      --scope <SCOPE>         What to ask the phone for beside reading, comma separated [default: import] [possible values: read, import, edit, delete]\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --relay <URL>           A relay of your own, in place of the default\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n",
+    "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
+    "symbol": "Cli"
+  },
+  "cli.veloq.phones": {
+    "value": "List the phones announcing the link on this network, and the paired one\n\nUsage: veloq phones [OPTIONS]\n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n      --listen <LISTEN>       How long to listen for announcements, in seconds [default: 3]\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --relay <URL>           A relay of your own, in place of the default\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n",
+    "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
+    "symbol": "Cli"
+  },
+  "cli.veloq.relay": {
+    "value": "Run a relay that a phone and a computer meet through.\n\nUsage: veloq relay [OPTIONS]\n\nOptions:\n      --json                Print one JSON object a line, for scripts\n      --listen <ADDR:PORT>  The address and port to listen on. 0.0.0.0 takes every network address of this computer [default: 0.0.0.0:8787]\n  -h, --help                Print help\n",
+    "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
+    "symbol": "Cli"
+  },
+  "hosts.authProxy": {
+    "value": "https://auth.veloq.fit",
+    "from": "src/features/auth/constants.ts",
+    "symbol": "OAUTH.PROXY_URL"
+  },
+  "hosts.garmin": {
+    "value": "https://personal.connectapi.garmin.com",
+    "from": "modules/veloqrs/rust/veloqrs/src/net/garmin/endpoints.rs",
+    "symbol": "BASE_URL"
+  },
+  "hosts.intervals": {
+    "value": "https://intervals.icu/api/v1",
+    "from": "modules/veloqrs/rust/veloqrs/src/net/intervals/mod.rs",
+    "symbol": "BASE_URL"
+  },
+  "hosts.relay": {
+    "value": "wss://auth.veloq.fit/link/",
+    "from": "modules/veloqrs/rust/veloq-link/src/lib.rs",
+    "symbol": "RELAY"
+  },
+  "hosts.stun": {
+    "value": "stun.cloudflare.com:3478",
+    "from": "modules/veloqrs/rust/veloq-link/src/stun.rs",
+    "symbol": "SERVER"
+  },
+  "import.exportMaxGiB": {
+    "value": 2,
+    "from": "modules/veloqrs/rust/veloqrs/src/remote/import.rs",
+    "symbol": "MAX_BYTES"
+  },
+  "link.idleDays": {
+    "value": 30,
+    "from": "modules/veloqrs/rust/veloq-link/src/pairing.rs",
+    "symbol": "LINK_TTL_SECS"
+  },
+  "link.methodCount": {
+    "value": 186,
+    "from": "web/connect/methods.json",
+    "symbol": "methods"
+  },
+  "link.pairingSeconds": {
+    "value": 120,
+    "from": "modules/veloqrs/rust/veloq-link/src/pairing.rs",
+    "symbol": "PAIRING_TTL_SECS"
+  },
+  "link.protocol": {
+    "value": 4,
+    "from": "web/connect/methods.json",
+    "symbol": "protocol"
+  },
+  "matching.closeMetres": {
+    "value": 15,
+    "from": "modules/veloqrs/rust/tracematch/src/lib.rs",
+    "symbol": "MatchConfig.perfect_threshold"
+  },
+  "matching.endpointMetres": {
+    "value": 250,
+    "from": "modules/veloqrs/rust/tracematch/src/lib.rs",
+    "symbol": "MatchConfig.endpoint_threshold"
+  },
+  "matching.farMetres": {
+    "value": 100,
+    "from": "modules/veloqrs/rust/tracematch/src/lib.rs",
+    "symbol": "MatchConfig.zero_threshold"
+  },
+  "matching.lengthDifferencePercent": {
+    "value": 25,
+    "from": "modules/veloqrs/rust/tracematch/src/lib.rs",
+    "symbol": "MatchConfig.max_distance_diff_ratio"
+  },
+  "matching.minMatchPercent": {
+    "value": 55,
+    "from": "modules/veloqrs/rust/tracematch/src/lib.rs",
+    "symbol": "MatchConfig.min_match_percentage"
+  },
+  "matching.minRouteMetres": {
+    "value": 500,
+    "from": "modules/veloqrs/rust/tracematch/src/lib.rs",
+    "symbol": "MatchConfig.min_route_distance"
+  },
+  "os.androidMin": {
+    "value": "9",
+    "from": "app.json",
+    "symbol": "expo-build-properties.android.minSdkVersion"
+  },
+  "os.androidMinSdk": {
+    "value": 28,
+    "from": "app.json",
+    "symbol": "expo-build-properties.android.minSdkVersion"
+  },
+  "os.iosMin": {
+    "value": "16.4",
+    "from": "app.json",
+    "symbol": "expo-build-properties.ios.deploymentTarget"
+  },
+  "routes.turnDegrees": {
+    "value": 45,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs",
+    "symbol": "TURN_MIN_ANGLE_DEG"
+  },
+  "routes.turnWindowMetres": {
+    "value": 30,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs",
+    "symbol": "TURN_WINDOW_M"
+  },
+  "sections.correlationMinPairs": {
+    "value": 11,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/sections/correlations.rs",
+    "symbol": "MIN_PAIRS"
+  },
+  "sources": {
+    "value": {
+      "oauth": {
+        "source": "intervals",
+        "sitePages": true,
+        "remotePush": true,
+        "localNotify": true,
+        "scoped": true
+      },
+      "apiKey": {
+        "source": "intervals",
+        "sitePages": true,
+        "remotePush": false,
+        "localNotify": false,
+        "scoped": false
+      },
+      "garmin": {
+        "source": "garmin",
+        "sitePages": false,
+        "remotePush": false,
+        "localNotify": true,
+        "scoped": false
+      },
+      "files": {
+        "source": "files",
+        "sitePages": false,
+        "remotePush": false,
+        "localNotify": false,
+        "scoped": false
+      },
+      "demo": {
+        "source": "demo",
+        "sitePages": false,
+        "remotePush": false,
+        "localNotify": false,
+        "scoped": false
+      }
+    },
+    "from": "src/shared/app/source/index.ts",
+    "symbol": "sourceFor"
+  },
+  "uploads.automaticRetries": {
+    "value": 5,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs",
+    "symbol": "MAX_AUTO_RETRIES"
+  },
+  "uploads.firstRetrySeconds": {
+    "value": 30,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs",
+    "symbol": "BACKOFF_BASE_MS"
+  },
+  "uploads.longestWaitMinutes": {
+    "value": 60,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs",
+    "symbol": "BACKOFF_CAP_MS"
+  }
+}

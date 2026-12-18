@@ -40,7 +40,7 @@ const scratch = mkdtempSync(join(tmpdir(), 'connect-package-'));
 try {
   const site = join(scratch, 'site');
   await buildConnectPage({ root: ROOT, out: site, plain: true, relay: argument('--relay') });
-  cpSync(join(ROOT, 'docs/icon.png'), join(site, 'icon.png'));
+  cpSync(join(ROOT, 'site/static/icon.png'), join(site, 'icon.png'));
   const index = join(site, 'index.html');
   const page = readFileSync(index, 'utf8');
   if (!page.includes('href="../icon.png"')) throw new Error('index.html does not name ../icon.png');

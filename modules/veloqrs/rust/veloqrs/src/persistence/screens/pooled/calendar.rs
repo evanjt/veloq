@@ -124,7 +124,7 @@ pub fn calendar_screen_data(
                 .or_default()
                 .push(crate::FfiCalendarActivity {
                     planned_event_id: paired.get(id.as_str()).copied(),
-                    family: crate::sport::sport_family(&sport_type).to_string(),
+                    family: crate::sport::sport_family_key(&sport_type),
                     start_date_local: start.format("%Y-%m-%dT%H:%M:%S").to_string(),
                     id,
                     name,

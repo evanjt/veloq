@@ -178,7 +178,7 @@ describe('push payload fields', () => {
   });
 
   describe('the privacy page', () => {
-    const page = readFileSync(join(__dirname, '../../../docs/privacy/index.html'), 'utf8');
+    const page = readFileSync(join(__dirname, '../../../site/static/privacy/index.html'), 'utf8');
     const athleteWord: Record<string, RegExp> = {
       en: /athlete ID/,
       es: /ID de atleta/,

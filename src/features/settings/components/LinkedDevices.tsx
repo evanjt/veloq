@@ -323,27 +323,6 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
             </Text>
           ) : null}
           <Button label={t('remoteLink.link')} onPress={pairing.scan} testID="remote-link-link" />
-          <TextField
-            label={t('remoteLink.codeLabel')}
-            hint={t('remoteLink.codeHint')}
-            error={codeRefused ? t('remoteLink.invalidCode') : null}
-            value={code}
-            onChangeText={(text) => {
-              setCode(text);
-              setCodeRefused(false);
-            }}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="go"
-            onSubmitEditing={submitCode}
-            testID="remote-link-code"
-          />
-          <Button
-            label={t('remoteLink.codeLink')}
-            onPress={submitCode}
-            variant="ghost"
-            testID="remote-link-code-submit"
-          />
         </View>
       )}
 
@@ -354,6 +333,31 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
         testID="remote-link-advanced"
       >
         <View style={styles.advanced}>
+          {pairing.phase !== 'waiting' ? (
+            <View style={styles.actions}>
+              <TextField
+                label={t('remoteLink.codeLabel')}
+                hint={t('remoteLink.codeHint')}
+                error={codeRefused ? t('remoteLink.invalidCode') : null}
+                value={code}
+                onChangeText={(text) => {
+                  setCode(text);
+                  setCodeRefused(false);
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="go"
+                onSubmitEditing={submitCode}
+                testID="remote-link-code"
+              />
+              <Button
+                label={t('remoteLink.codeLink')}
+                onPress={submitCode}
+                variant="ghost"
+                testID="remote-link-code-submit"
+              />
+            </View>
+          ) : null}
           <SwitchRow
             title={t('remoteLink.directTitle')}
             description={t('remoteLink.directDescription')}

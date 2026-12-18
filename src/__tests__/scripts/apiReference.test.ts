@@ -110,7 +110,7 @@ it('documents every method of the committed schema, and the page on disk is its 
   );
   const html = renderApiReference(real);
   for (const method of real.methods) expect(html).toContain(`id="${method.name}"`);
-  expect(readFileSync(join(REPO, 'docs/api/index.html'), 'utf8')).toBe(html);
+  expect(readFileSync(join(REPO, 'site/static/api/index.html'), 'utf8')).toBe(html);
 });
 
 it('names every farewell reason the engine declares', () => {

@@ -17,6 +17,8 @@ import { Txt } from '@/shared/ui/Txt';
 
 interface StrengthBalanceViewProps {
   visibleBalancePairs: StrengthBalancePair[];
+  /** The weighted sets a pair must reach across both sides to be judged, from the engine. */
+  minBalanceWeightedSets: number;
 }
 
 /**
@@ -25,11 +27,19 @@ interface StrengthBalanceViewProps {
  */
 export const StrengthBalanceView = React.memo(function StrengthBalanceView({
   visibleBalancePairs,
+  minBalanceWeightedSets,
 }: StrengthBalanceViewProps) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
   const balanceCopy = (key: BalanceCopyKey) => t(key);
-  const openInfo = useCallback(() => navigateTo('/sheets/strength-pairs-info'), []);
+  const openInfo = useCallback(
+    () =>
+      navigateTo({
+        pathname: '/sheets/strength-pairs-info',
+        params: { minSignal: String(minBalanceWeightedSets) },
+      }),
+    [minBalanceWeightedSets]
+  );
 
   if (visibleBalancePairs.length === 0) return null;
 

@@ -71,14 +71,9 @@ impl SportSettingsEntry {
         if !self.power_zones.iter().all(|bound| positive(*bound)) {
             return None;
         }
-        // Compared as watts times 100 against percent times FTP, so a reading
-        // that lands on a bound is not split by rounding.
-        let below = self
-            .power_zones
-            .iter()
-            .take_while(|percent| watts * 100.0 > **percent * ftp)
-            .count();
-        Some(below.min(self.power_zones.len() - 1) as u32 + 1)
+        let slot =
+            super::ride_metrics::zone_of(watts, &self.power_zones, ftp, self.power_zones.len());
+        Some(slot as u32 + 1)
     }
 }
 

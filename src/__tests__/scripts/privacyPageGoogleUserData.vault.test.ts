@@ -11,8 +11,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 const root = path.resolve(__dirname, '../../..');
-const privacy = fs.readFileSync(path.join(root, 'docs/privacy/index.html'), 'utf8');
-const site = fs.readFileSync(path.join(root, 'docs/index.html'), 'utf8');
+const privacy = fs.readFileSync(path.join(root, 'site/static/privacy/index.html'), 'utf8');
+const site = fs.readFileSync(path.join(root, 'site/static/index.html'), 'utf8');
 const authorization = fs.readFileSync(
   path.join(
     root,

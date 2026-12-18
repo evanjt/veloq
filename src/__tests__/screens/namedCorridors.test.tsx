@@ -311,7 +311,10 @@ const PAIR: StrengthBalancePair = {
 
 const SUBJECTS: [string, () => React.ReactElement][] = [
   ['the names you gave', () => <NamedCorridorsScreen />],
-  ['the strength balance', () => <StrengthBalanceView visibleBalancePairs={[PAIR]} />],
+  [
+    'the strength balance',
+    () => <StrengthBalanceView visibleBalancePairs={[PAIR]} minBalanceWeightedSets={4} />,
+  ],
   [
     'an explanation',
     () => <ExplanationCard title="How it works" rows={[{ key: 'a', text: 'A line.' }]} />,

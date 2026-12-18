@@ -1,5 +1,5 @@
 # The library with one saved ride in it, then that recording's detail. The ride is saved with its
-# name left as the default and stays in the demo library.
+# name left as the default and deleted after, so no later capture shows it.
 appId: ${APP_ID}
 ---
 - runFlow:
@@ -22,7 +22,14 @@ appId: ${APP_ID}
 - runFlow:
     file: shot.yaml
     env: { NAME: "recordings-rows", ID: "recording-entry-.*" }
-- tapOn: { id: "recording-entry-.*", optional: true }
+- tapOn: { id: "recording-entry-.*" }
 - runFlow:
     file: shot.yaml
     env: { NAME: "recordings-id-loaded", ID: "recording-detail-date", PAGES: "2" }
+
+- tapOn: { id: "recording-overflow-menu" }
+- tapOn: { text: "Delete" }
+- tapOn: { id: "android:id/button1" }
+- extendedWaitUntil:
+    visible: { id: "recordings-list" }
+    timeout: 10000

@@ -273,6 +273,22 @@ impl<O: Write, E: Write> Printer<O, E> {
                             .unwrap_or("no reason given"),
                     )?,
                 }
+                let failures = status["failures"].as_array().map_or(&[][..], Vec::as_slice);
+                for failure in failures {
+                    writeln!(
+                        self.err,
+                        "Not stored: {}: {}",
+                        failure["name"].as_str().unwrap_or("unnamed"),
+                        failure["reason"].as_str().unwrap_or("no reason given"),
+                    )?;
+                }
+                let unnamed = count("failed").saturating_sub(failures.len() as u64);
+                if unnamed > 0 {
+                    writeln!(
+                        self.err,
+                        "Not stored: {unnamed} more files the phone did not name."
+                    )?;
+                }
             }
             Event::Watched { path, outcome } => match outcome.reason() {
                 Some(reason) => writeln!(self.out, "{}: {path}: {reason}", outcome.word())?,
@@ -385,6 +401,23 @@ mod tests {
                 "Sending 15%",
                 "Sending 100%"
             ]
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_finished_import_names_each_failed_file_and_counts_the_unnamed() {
+        let status = json!({
+            "state": "done",
+            "stored": 0,
+            "alreadyStored": 0,
+            "failed": 3,
+            "failures": [{ "name": "bad.gpx", "reason": "cut short" }],
+        });
+        let (_, err) = printed(false, vec![Event::Imported(status)]);
+        assert_eq!(
+            err,
+            "Not stored: bad.gpx: cut short\nNot stored: 2 more files the phone did not name.\n"
         );
     }
 }

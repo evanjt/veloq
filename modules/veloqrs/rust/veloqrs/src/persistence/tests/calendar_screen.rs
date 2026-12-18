@@ -227,7 +227,7 @@ fn a_six_week_window_answers_every_day_in_order_with_each_activity_on_its_local_
     let late = &screen.days[2].activities[0];
     assert_eq!(late.start_date_local, "2026-01-07T23:30:00");
     assert_eq!(late.sport_type, "Ride");
-    assert_eq!(late.family, "Ride");
+    assert_eq!(late.family, "ride");
     assert_eq!(late.moving_time, 3_600.0);
     assert_eq!(late.training_load, Some(60.0));
     assert!(!late.has_track);

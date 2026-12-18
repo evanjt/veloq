@@ -119,3 +119,41 @@ fn a_counted_preview_reports_the_laps_the_kept_line_measures_for_the_donor_rides
     assert!(dropped.is_empty());
     assert_eq!(laps, 1);
 }
+
+/// Whether a section `north_m` metres up the line from a 500 m one, stored as
+/// `distance_m` long, is offered as a merge candidate for it.
+fn offered(north_m: f64, distance_m: f64) -> bool {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let north = north_m / 111_194.93;
+    insert_section(&engine.db, "kept", &straight_track(46.000, 46.008));
+    insert_section(
+        &engine.db,
+        "other",
+        &straight_track(46.000 + north, 46.008 + north),
+    );
+    engine
+        .db
+        .execute(
+            "UPDATE sections SET distance_meters = ?1 WHERE id = 'other'",
+            [distance_m],
+        )
+        .unwrap();
+    engine
+        .get_merge_candidates("kept")
+        .iter()
+        .any(|c| c.section_id == "other")
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_merge_candidate_is_centred_within_three_hundred_metres() {
+    assert!(offered(298.0, 500.0));
+    assert!(!offered(302.0, 500.0));
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_merge_candidate_is_within_thirty_percent_of_the_length() {
+    assert!(offered(0.0, 351.0));
+    assert!(!offered(0.0, 349.0));
+}

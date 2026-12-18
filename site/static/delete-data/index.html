@@ -317,21 +317,21 @@
     <main>
       <div class="container">
         <h1 data-i18n="title">Delete your Veloq data</h1>
-        <p class="last-updated" data-i18n="lastUpdated">Last updated: 26 October 2026</p>
+        <p class="last-updated" data-i18n="lastUpdated">Last updated: 17 December 2026</p>
 
         <div class="highlight-box">
-          <p data-i18n="intro">Veloq keeps your training data on your phone. Its server holds only a push record, and these steps remove it.</p>
+          <p data-i18n="intro">Veloq keeps your training data on your phone. Its server holds a push record and, while a browser is linked, a wake record. These steps remove them.</p>
         </div>
 
         <h2 data-i18n="steps.title">How to delete your data</h2>
         <ul>
-          <li data-i18n="steps.app"><strong>In the app:</strong> turn notifications off in Veloq's settings, or sign out. Either removes your push record from Veloq's server at once.</li>
+          <li data-i18n="steps.app"><strong>In the app:</strong> turn notifications off in Veloq's settings, or sign out. Either removes your push record from Veloq's server as soon as your phone is online. Remove each linked browser under Linked devices to clear its wake record.</li>
           <li data-i18n="steps.email"><strong>By email:</strong> write to <a href="mailto:developer@veloq.fit">developer@veloq.fit</a> from any address, with your intervals.icu athlete id, and the record is removed by hand.</li>
           <li data-i18n="steps.phone"><strong>On your phone:</strong> uninstalling Veloq, or clearing its data in the device settings, removes everything it holds on the phone.</li>
         </ul>
 
         <h2 data-i18n="server.title">What Veloq's server holds</h2>
-        <p data-i18n="server.content">The server holds your intervals.icu athlete id and your push token. While a browser is linked to your phone, it also holds a wake record for that link: a key, your phone's push token and platform, and the times of recent wakes. Unlinking the browser removes the push token and the wake times, and keeps only the key until the link lapses. The steps above delete the athlete id and push token, and in any case they expire 30 days after you last opened the app. A wake record ends 30 days after the link's last connection. Short-lived records expire on their own: sign-in state after 5 minutes, a rate-limit counter after 60 seconds, and a handled webhook after 5 minutes.</p>
+        <p data-i18n="server.content">The server holds your intervals.icu athlete id and your push token. While a browser is linked to your phone, it also holds a wake record for that link: a key, your phone's push token and platform, and the times of recent wakes. Unlinking the browser removes the push token and the wake times, and keeps only the key until the link lapses. The steps above delete the athlete id and push token, and in any case they expire 30 days after they were last renewed, which happens when you open the app and 15 days have passed since the last renewal. A wake record ends 30 days after the link's last connection. Short-lived records expire on their own: sign-in state after 5 minutes, a rate-limit counter after 60 seconds, a handled webhook after 5 minutes, and the delivery receipt of a push, with your athlete id and push token, after 3 hours at most.</p>
 
         <h2 data-i18n="elsewhere.title">What is not Veloq's to delete</h2>
         <p data-i18n="elsewhere.content">Rides synced from intervals.icu or Garmin stay in those accounts. Imported files, phone recordings and health-store rides may exist only on this phone, so export or back up first. Backups live in your own iCloud Drive, Google Drive, WebDAV server or folder; on iPhone, iCloud Drive holds only names, sections and settings. Delete them there.</p>
@@ -385,14 +385,14 @@
           "footer.deleteData": "Delete your data",
           "footer.apiReference": "API reference",
           "title": "Delete your Veloq data",
-          "lastUpdated": "Last updated: 26 October 2026",
-          "intro": "Veloq keeps your training data on your phone. Its server holds only a push record, and these steps remove it.",
+          "lastUpdated": "Last updated: 17 December 2026",
+          "intro": "Veloq keeps your training data on your phone. Its server holds a push record and, while a browser is linked, a wake record. These steps remove them.",
           "steps.title": "How to delete your data",
-          "steps.app": "<strong>In the app:</strong> turn notifications off in Veloq's settings, or sign out. Either removes your push record from Veloq's server at once.",
+          "steps.app": "<strong>In the app:</strong> turn notifications off in Veloq's settings, or sign out. Either removes your push record from Veloq's server as soon as your phone is online. Remove each linked browser under Linked devices to clear its wake record.",
           "steps.email": "<strong>By email:</strong> write to <a href=\"mailto:developer@veloq.fit\">developer@veloq.fit</a> from any address, with your intervals.icu athlete id, and the record is removed by hand.",
           "steps.phone": "<strong>On your phone:</strong> uninstalling Veloq, or clearing its data in the device settings, removes everything it holds on the phone.",
           "server.title": "What Veloq's server holds",
-          "server.content": "The server holds your intervals.icu athlete id and your push token. While a browser is linked to your phone, it also holds a wake record for that link: a key, your phone's push token and platform, and the times of recent wakes. Unlinking the browser removes the push token and the wake times, and keeps only the key until the link lapses. The steps above delete the athlete id and push token, and in any case they expire 30 days after you last opened the app. A wake record ends 30 days after the link's last connection. Short-lived records expire on their own: sign-in state after 5 minutes, a rate-limit counter after 60 seconds, and a handled webhook after 5 minutes.",
+          "server.content": "The server holds your intervals.icu athlete id and your push token. While a browser is linked to your phone, it also holds a wake record for that link: a key, your phone's push token and platform, and the times of recent wakes. Unlinking the browser removes the push token and the wake times, and keeps only the key until the link lapses. The steps above delete the athlete id and push token, and in any case they expire 30 days after they were last renewed, which happens when you open the app and 15 days have passed since the last renewal. A wake record ends 30 days after the link's last connection. Short-lived records expire on their own: sign-in state after 5 minutes, a rate-limit counter after 60 seconds, a handled webhook after 5 minutes, and the delivery receipt of a push, with your athlete id and push token, after 3 hours at most.",
           "elsewhere.title": "What is not Veloq's to delete",
           "elsewhere.content": "Rides synced from intervals.icu or Garmin stay in those accounts. Imported files, phone recordings and health-store rides may exist only on this phone, so export or back up first. Backups live in your own iCloud Drive, Google Drive, WebDAV server or folder; on iPhone, iCloud Drive holds only names, sections and settings. Delete them there.",
           "privacy.link": "Privacy Policy",
@@ -404,14 +404,14 @@
           "footer.deleteData": "Eliminar tus datos",
           "footer.apiReference": "Referencia de la API",
           "title": "Elimina tus datos de Veloq",
-          "lastUpdated": "Última actualización: 26 de octubre de 2026",
-          "intro": "Veloq guarda tus datos de entrenamiento en tu teléfono. Su servidor solo guarda un registro de notificaciones push, y estos pasos lo eliminan.",
+          "lastUpdated": "Última actualización: 17 de diciembre de 2026",
+          "intro": "Veloq guarda tus datos de entrenamiento en tu teléfono. Su servidor guarda un registro de notificaciones push y, mientras haya un navegador vinculado, un registro de aviso. Estos pasos los eliminan.",
           "steps.title": "Cómo eliminar tus datos",
-          "steps.app": "<strong>En la app:</strong> desactiva las notificaciones en los ajustes de Veloq o cierra sesión. Cualquiera de las dos elimina al instante tu registro push del servidor de Veloq.",
+          "steps.app": "<strong>En la app:</strong> desactiva las notificaciones en los ajustes de Veloq o cierra sesión. Cualquiera de las dos elimina tu registro push del servidor de Veloq en cuanto tu teléfono tenga conexión. Quita cada navegador vinculado en los dispositivos vinculados para borrar su registro de aviso.",
           "steps.email": "<strong>Por correo:</strong> escribe a <a href=\"mailto:developer@veloq.fit\">developer@veloq.fit</a> desde cualquier dirección, con tu ID de atleta de intervals.icu, y el registro se elimina a mano.",
           "steps.phone": "<strong>En tu teléfono:</strong> desinstalar Veloq, o borrar sus datos en los ajustes del dispositivo, elimina todo lo que guarda en el teléfono.",
           "server.title": "Qué guarda el servidor de Veloq",
-          "server.content": "El servidor guarda tu ID de atleta de intervals.icu y tu token push. Mientras un navegador esté vinculado a tu teléfono, guarda también un registro de aviso para ese vínculo: una clave, el token push y la plataforma de tu teléfono, y los momentos de los avisos recientes. Desvincular el navegador elimina el token push y los momentos de aviso, y conserva solo la clave hasta que el vínculo caduque. Los pasos anteriores eliminan el ID de atleta y el token push, y en cualquier caso caducan 30 días después de la última vez que abriste la app. Un registro de aviso caduca 30 días después de la última conexión del vínculo. Los registros de corta duración caducan solos: el estado de inicio de sesión a los 5 minutos, un contador de límite de peticiones a los 60 segundos y un webhook ya tratado a los 5 minutos.",
+          "server.content": "El servidor guarda tu ID de atleta de intervals.icu y tu token push. Mientras un navegador esté vinculado a tu teléfono, guarda también un registro de aviso para ese vínculo: una clave, el token push y la plataforma de tu teléfono, y los momentos de los avisos recientes. Desvincular el navegador elimina el token push y los momentos de aviso, y conserva solo la clave hasta que el vínculo caduque. Los pasos anteriores eliminan el ID de atleta y el token push, y en cualquier caso caducan 30 días después de su última renovación, que ocurre cuando abres la app y han pasado 15 días desde la anterior. Un registro de aviso caduca 30 días después de la última conexión del vínculo. Los registros de corta duración caducan solos: el estado de inicio de sesión a los 5 minutos, un contador de límite de peticiones a los 60 segundos un webhook ya tratado a los 5 minutos y el recibo de entrega de un aviso push, con tu ID de atleta y tu token push, a las 3 horas como máximo.",
           "elsewhere.title": "Lo que Veloq no puede eliminar",
           "elsewhere.content": "Las actividades sincronizadas desde intervals.icu o Garmin permanecen en esas cuentas. Los archivos importados, las grabaciones y las actividades tomadas de la app de salud del teléfono pueden existir solo en este teléfono, así que expórtalos o haz una copia de seguridad antes. Las copias de seguridad están en tu propio iCloud Drive, Google Drive, servidor WebDAV o carpeta; en iPhone, iCloud Drive solo guarda nombres, secciones y ajustes. Elimínalas allí.",
           "privacy.link": "Política de privacidad",
@@ -423,14 +423,14 @@
           "footer.deleteData": "Supprimer vos données",
           "footer.apiReference": "Référence de l'API",
           "title": "Supprimer vos données Veloq",
-          "lastUpdated": "Dernière mise à jour : 26 octobre 2026",
-          "intro": "Veloq garde vos données d'entraînement sur votre téléphone. Son serveur ne conserve qu'un enregistrement de notifications push, et ces étapes le suppriment.",
+          "lastUpdated": "Dernière mise à jour : 17 décembre 2026",
+          "intro": "Veloq garde vos données d'entraînement sur votre téléphone. Son serveur conserve un enregistrement de notifications push et, tant qu'un navigateur est lié, un enregistrement de réveil. Ces étapes les suppriment.",
           "steps.title": "Comment supprimer vos données",
-          "steps.app": "<strong>Dans l'app :</strong> désactivez les notifications dans les réglages de Veloq, ou déconnectez-vous. L'un ou l'autre supprime aussitôt votre enregistrement push du serveur de Veloq.",
+          "steps.app": "<strong>Dans l'app :</strong> désactivez les notifications dans les réglages de Veloq, ou déconnectez-vous. L'un ou l'autre supprime votre enregistrement push du serveur de Veloq dès que votre téléphone est en ligne. Retirez chaque navigateur lié dans les appareils liés pour effacer son enregistrement de réveil.",
           "steps.email": "<strong>Par e-mail :</strong> écrivez à <a href=\"mailto:developer@veloq.fit\">developer@veloq.fit</a> depuis n'importe quelle adresse, avec votre identifiant d'athlète intervals.icu, et l'enregistrement est supprimé à la main.",
           "steps.phone": "<strong>Sur votre téléphone :</strong> désinstaller Veloq, ou effacer ses données dans les réglages de l'appareil, supprime tout ce qu'il conserve sur le téléphone.",
           "server.title": "Ce que le serveur de Veloq conserve",
-          "server.content": "Le serveur conserve votre identifiant d'athlète intervals.icu et votre jeton push. Tant qu'un navigateur est lié à votre téléphone, il conserve aussi un enregistrement de réveil pour ce lien : une clé, le jeton push et la plateforme de votre téléphone, et les moments des réveils récents. Dissocier le navigateur supprime le jeton push et les moments de réveil, et ne garde que la clé jusqu'à l'expiration du lien. Les étapes ci-dessus suppriment l'identifiant d'athlète et le jeton push, et dans tous les cas ils expirent 30 jours après votre dernière ouverture de l'app. Un enregistrement de réveil expire 30 jours après la dernière connexion du lien. Les enregistrements de courte durée expirent d'eux-mêmes : l'état de connexion après 5 minutes, un compteur de limite de débit après 60 secondes et un webhook traité après 5 minutes.",
+          "server.content": "Le serveur conserve votre identifiant d'athlète intervals.icu et votre jeton push. Tant qu'un navigateur est lié à votre téléphone, il conserve aussi un enregistrement de réveil pour ce lien : une clé, le jeton push et la plateforme de votre téléphone, et les moments des réveils récents. Dissocier le navigateur supprime le jeton push et les moments de réveil, et ne garde que la clé jusqu'à l'expiration du lien. Les étapes ci-dessus suppriment l'identifiant d'athlète et le jeton push, et dans tous les cas ils expirent 30 jours après leur dernier renouvellement, qui a lieu lorsque vous ouvrez l'app et que 15 jours se sont écoulés depuis le précédent. Un enregistrement de réveil expire 30 jours après la dernière connexion du lien. Les enregistrements de courte durée expirent d'eux-mêmes : l'état de connexion après 5 minutes, un compteur de limite de débit après 60 secondes un webhook traité après 5 minutes, et l'accusé de réception d'une notification push, avec votre identifiant d'athlète et votre jeton push, après 3 heures au plus.",
           "elsewhere.title": "Ce que Veloq ne peut pas supprimer",
           "elsewhere.content": "Les activités synchronisées depuis intervals.icu ou Garmin restent dans ces comptes. Les fichiers importés, les enregistrements et les activités issues de l'application santé du téléphone peuvent n'exister que sur ce téléphone : exportez-les ou sauvegardez-les avant. Les sauvegardes se trouvent dans votre propre iCloud Drive, Google Drive, serveur WebDAV ou dossier ; sur iPhone, iCloud Drive ne contient que les noms, sections et réglages. Supprimez-les à cet endroit.",
           "privacy.link": "Politique de confidentialité",

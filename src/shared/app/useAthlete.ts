@@ -25,7 +25,7 @@ export function useAthlete() {
   // whether it may be drawn. Without this the login screen would show the
   // previous athlete's name and photo.
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-  const setResolvedFromProfile = useUnitPreference((state) => state.setResolvedFromProfile);
+  const refreshResolved = useUnitPreference((state) => state.refreshResolved);
   useEngineChannel('activities', queryKeys.profile.athlete);
 
   const query = useQuery({
@@ -38,8 +38,8 @@ export function useAthlete() {
   });
 
   useEffect(() => {
-    if (query.data) setResolvedFromProfile(query.data);
-  }, [query.data, setResolvedFromProfile]);
+    if (query.data) refreshResolved();
+  }, [query.data, refreshResolved]);
 
   return query;
 }

@@ -34,8 +34,8 @@ yarn-error.*
 .env
 .env*.local
 
-# The connect page, built from web/connect by npm run build:connect in the deploy
-docs/connect/
+# The website's build cache. Its output, site/dist/, is under dist/ above.
+site/.astro/
 
 # typescript
 *.tsbuildinfo
@@ -122,14 +122,14 @@ artifacts/
 widget-captures/
 .ios-gate/
 *.png
-!docs/badges/google-play.png
-!docs/screenshots/**/*.png
+!site/static/badges/google-play.png
+!site/static/screenshots/**/*.png
 # The images the Expo config names, which a fresh clone needs to build.
 !src/assets/*.png
 !config/fastlane/metadata/android/*/images/*.png
 !modules/veloqrs/assets/basemap/**/*.png
 !modules/veloqrs/rust/veloqrs/floor/**/*.png
-!/docs/icon.png
+!/site/static/icon.png
 
 # Worktrees
 .worktrees/
@@ -144,6 +144,8 @@ widget-captures/
 !/THIRD_PARTY_LICENSES.md
 !/oauth-proxy/README.md
 !/.maestro/README.md
+# The documentation's pages.
+!/site/src/content/docs/**/*.md
 
 # Private device databases and exports. Real training data never enters the repo.
 modules/veloqrs/rust/veloqrs/tests/fixtures/private/

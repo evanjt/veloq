@@ -4,14 +4,7 @@ appId: ${APP_ID}
 - runFlow:
     file: end-ride.yaml
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://", TARGET: "home-screen" }
-- tapOn: { id: "record-fab", optional: true }
-- runFlow:
-    when:
-      visible: "(?i)discard"
-    commands:
-      - tapOn: "(?i)discard"
+    file: record-entry.yaml
 - runFlow:
     file: ../../helpers/start-from-entry.yaml
     env: { SPORT: VirtualRide, ARMED: "true" }

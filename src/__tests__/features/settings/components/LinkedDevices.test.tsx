@@ -297,7 +297,7 @@ async function askSheet() {
   );
 }
 
-/** Open the collapsed Advanced section, where the tuning controls sit. */
+/** Open the collapsed Advanced section, where the typed code and the tuning controls sit. */
 async function openAdvanced(tree: Pick<Awaited<ReturnType<typeof render>>, 'getByTestId'>) {
   await act(async () => fireEvent.press(tree.getByTestId('remote-link-advanced')));
 }
@@ -973,9 +973,20 @@ describe('LinkedDevices', () => {
     const TYPED = 'k7m2-q9xd-4tpa';
 
     async function type(tree: Awaited<ReturnType<typeof render>>, text: string) {
+      await openAdvanced(tree);
       await act(async () => fireEvent.changeText(tree.getByTestId('remote-link-code'), text));
       await act(async () => fireEvent.press(tree.getByTestId('remote-link-code-submit')));
     }
+
+    it('keeps the code field under a collapsed Advanced section', async () => {
+      const tree = await render(<LinkedDevices />);
+      expect(tree.queryByTestId('remote-link-code')).toBeNull();
+      expect(tree.queryByTestId('remote-link-code-submit')).toBeNull();
+
+      await openAdvanced(tree);
+      expect(tree.getByTestId('remote-link-code')).toBeTruthy();
+      expect(tree.getByTestId('remote-link-code-submit')).toBeTruthy();
+    });
 
     it('hands the typed text to beginPairing, waits in the room and shows the code on the ask', async () => {
       mockRemote.beginPairing.mockReturnValue({ room: ROOM, kind: 'browser' });

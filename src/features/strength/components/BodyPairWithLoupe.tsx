@@ -412,7 +412,7 @@ export const BodyPairWithLoupe = React.memo(function BodyPairWithLoupe({
             />
           </View>
 
-          {!stackCenter && centerContent}
+          {!stackCenter && centerContent ? <View style={{ width: centerWidth }} /> : null}
           {!centerContent && gap > 0 && <View style={{ width: gap }} />}
 
           <View style={styles.bodyView}>
@@ -468,7 +468,19 @@ export const BodyPairWithLoupe = React.memo(function BodyPairWithLoupe({
     </GestureDetector>
   );
 
-  if (!stackCenter) return pair;
+  if (!stackCenter) {
+    if (!centerContent) return pair;
+    // The column is drawn over the gap the row leaves, outside the detector, so a
+    // control in it takes its own press rather than the figures' tap gesture.
+    return (
+      <View style={styles.pairWithCentre}>
+        {pair}
+        <View style={styles.centreOverlay} pointerEvents="box-none">
+          {centerContent}
+        </View>
+      </View>
+    );
+  }
   return (
     <View>
       {pair}
@@ -478,6 +490,18 @@ export const BodyPairWithLoupe = React.memo(function BodyPairWithLoupe({
 });
 
 const styles = StyleSheet.create({
+  pairWithCentre: {
+    position: 'relative',
+  },
+  centreOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+  },
   gestureWrapper: {
     width: '100%',
   },

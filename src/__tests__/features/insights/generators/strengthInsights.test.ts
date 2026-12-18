@@ -45,6 +45,7 @@ function makeSummary(
     totalSets: muscles.reduce((sum, muscle) => sum + Math.round(muscle.weightedSets), 0),
     maxWeightedSets: Math.max(0, ...muscles.map((muscle) => muscle.weightedSets)),
     shadeCeilings: [0, 0, 0, 0, 0],
+    minBalanceWeightedSets: 4,
     balance,
   };
 }
@@ -613,6 +614,7 @@ describe('strengthInsightsPipeline', () => {
       totalSets: muscles.reduce((sum, muscle) => sum + Math.round(muscle.weightedSets), 0),
       maxWeightedSets: Math.max(0, ...muscles.map((muscle) => muscle.weightedSets)),
       shadeCeilings: [0, 0, 0, 0, 0],
+      minBalanceWeightedSets: 4,
       balance,
     };
   }

@@ -27,7 +27,7 @@ beforeEach(() => {
   write('src/app.ts', 'export {};');
   write('widget/ios/Widget.swift', '');
   write('push/ios/Extension/NotificationService.swift', '');
-  write('docs/guide.txt', '');
+  write('site/static/guide.txt', '');
   write('package.json', '{}');
 });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -65,6 +65,6 @@ it('refuses an iOS native source the classifier reads as app code alone', () => 
 });
 
 it('leaves a native-looking file under a directory kept out of the build alone', () => {
-  write('docs/sample/Example.swift', '');
+  write('site/sample/Example.swift', '');
   expect(guard().status).toBe(0);
 });

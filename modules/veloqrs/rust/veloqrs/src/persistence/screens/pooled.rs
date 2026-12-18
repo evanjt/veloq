@@ -321,7 +321,7 @@ fn load_dots(
             Ok(crate::FfiLoadDot {
                 activity_id: row.get(0)?,
                 name: row.get(1)?,
-                family: crate::sport::sport_family(&sport_type).to_lowercase(),
+                family: crate::sport::sport_family_key(&sport_type),
                 sport_type,
                 start_date_local: wall_clock(row.get(3)?),
                 moving_time: u32::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
