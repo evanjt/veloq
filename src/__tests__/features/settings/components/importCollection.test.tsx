@@ -245,6 +245,7 @@ function show(state: object) {
     scanning: false,
     refused: false,
     lowSpace: false,
+    noFiles: false,
     failure: null,
     ...actions,
     ...state,
@@ -648,11 +649,14 @@ describe('importCollection', () => {
           granted: true,
           directoryUri: tree,
         });
-        saf.readDirectoryAsync.mockImplementation(async (uri: string) => listing[uri] ?? []);
-        info.mockImplementation(async (uri: string) => ({
-          exists: true,
-          isDirectory: uri in listing,
-        }));
+        // As the provider answers: listing a document that is not a folder rejects, and
+        // getInfoAsync reports every document, folders included, as a file.
+        saf.readDirectoryAsync.mockImplementation(async (uri: string) => {
+          if (!(uri in listing)) throw new Error(`Cannot read directory ${uri}`);
+          return listing[uri];
+        });
+        info.mockImplementation(async () => ({ exists: true, isDirectory: false }));
+        listing[tree] = [child('Activity'), child('Music'), child('GarminDevice.xml')];
       });
 
       it('copies only the files the engine reads, under their relative path', async () => {
@@ -678,6 +682,20 @@ describe('importCollection', () => {
         });
         expect(copy).not.toHaveBeenCalled();
         expect(scan).not.toHaveBeenCalled();
+        expect(result.current.noFiles).toBe(true);
+      });
+
+      it('finds files nested two folders down', async () => {
+        listing[tree] = [child('Watch')];
+        listing[child('Watch')] = [child('Watch/Activity')];
+        listing[child('Watch/Activity')] = [child('Watch/Activity/ride.gpx')];
+        const { result } = await renderHook(() => useImportCollection());
+        await act(async () => {
+          await result.current.pickFolder();
+        });
+        const dir = scan.mock.calls[0][0] as string;
+        expect(copy.mock.calls.map(([c]) => c.to)).toEqual([`${dir}/Watch/Activity/ride.gpx`]);
+        expect(result.current.noFiles).toBe(false);
       });
 
       describe('the folder kept for the next import', () => {
@@ -807,6 +825,11 @@ describe('importCollection', () => {
       expect(actions.showClass).toHaveBeenCalledWith(FfiImportClass.Held);
       fireEvent.press(screen.getByTestId('import-collection-confirm'));
       expect(actions.confirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('says so when the folder picked holds no file the engine reads', () => {
+      show({ noFiles: true });
+      expect(screen.getByTestId('import-collection-no-files')).toBeTruthy();
     });
 
     it('keeps the pick buttons off while a preview, a scan or a job holds the screen', () => {

@@ -9,7 +9,8 @@
  */
 
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
+import type { ReactTestInstance } from 'react-test-renderer';
 import { render } from '@testing-library/react-native';
 import { RangeCoverage } from 'veloqrs';
 
@@ -42,6 +43,64 @@ jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),
   useQueryClient: () => ({ invalidateQueries: jest.fn() }),
 }));
+
+let mockFontScale: number | null = null;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
+  const actual = jest.requireActual('react-native/Libraries/Utilities/useWindowDimensions');
+  return {
+    ...actual,
+    __esModule: true,
+    default: () => {
+      const dims = actual.default();
+      return mockFontScale === null ? dims : { ...dims, fontScale: mockFontScale };
+    },
+  };
+});
+
+function hostAncestors(node: ReactTestInstance): ReactTestInstance[] {
+  const chain: ReactTestInstance[] = [];
+  for (let n = node.parent; n; n = n.parent) {
+    if (typeof n.type === 'string') chain.push(n);
+  }
+  return chain;
+}
+
+/** The flex direction of the nearest block holding both nodes. */
+function sharedDirection(a: ReactTestInstance, b: ReactTestInstance): string {
+  const bs = new Set(hostAncestors(b));
+  const shared = hostAncestors(a).find((n) => bs.has(n));
+  return StyleSheet.flatten(shared?.props.style)?.flexDirection ?? 'column';
+}
+
+function renderActionNotice() {
+  return render(
+    <InlineNotice
+      tone="warning"
+      icon="battery-alert-variant-outline"
+      title="Lamp oil running low"
+      action={<Text>Refill</Text>}
+    />
+  );
+}
+
+describe('notice action at large text', () => {
+  afterEach(() => {
+    mockFontScale = null;
+  });
+
+  it('puts the action under the title past the dense cap', async () => {
+    mockFontScale = 2;
+    const { getByText } = await renderActionNotice();
+
+    expect(sharedDirection(getByText('Refill'), getByText('Lamp oil running low'))).toBe('column');
+  });
+
+  it('keeps the action on the title row at the default size', async () => {
+    const { getByText } = await renderActionNotice();
+
+    expect(sharedDirection(getByText('Refill'), getByText('Lamp oil running low'))).toBe('row');
+  });
+});
 
 describe('notices', () => {
   it('draws the partial lap times line as the shared inline notice', async () => {

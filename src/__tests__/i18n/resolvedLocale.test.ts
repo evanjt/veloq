@@ -10,6 +10,7 @@ import { createInstance } from 'i18next';
 import da from '@/i18n/locales/da.json';
 import deDE from '@/i18n/locales/de-DE.json';
 import { FfiSyncErrorReason, FfiSyncStep } from '../__shared__/veloqrsStub';
+import { ACTIVITY_TYPES } from '@/shared/native/sportTaxonomy.generated';
 import { getAllSlides, getTutorialSlidesFor } from '@/features/settings/components/whatsNew/slides';
 import acceptedIdenticalValues from './acceptedIdenticalValues.json';
 import { LOCALE_FALLBACKS, type SupportedLocale } from '../../i18n/types';
@@ -1127,6 +1128,42 @@ vaultDescribe('Veloq credit lines', () => {
     }
     expect(problems).toEqual([]);
   });
+});
+
+vaultDescribe('saved session notice wording', () => {
+  /**
+   * Scenario: a strength session, a manual entry and a strength file import ended with the notice
+   * "Ride saved on this device", because the three notices for a row kept on the device were
+   * worded for a ride only.
+   *
+   * Expected behaviour: in every locale, those three notices name no ride, so the same notice
+   * reads correctly after a run, a strength session or an import.
+   */
+  const NOTICE_KEYS = [
+    'recording.savedLocallyNoScope',
+    'recording.savedLocallyNoUpload',
+    'recording.savedLocallyNoUploadGarmin',
+  ] as const;
+  const RIDE_WORDS = [
+    /\bride\b/i,
+    /\bFahrt\b/,
+    /\bRit\b/,
+    /\bPrzejazd\b/,
+    /\bPercurso\b/,
+    /\bRecorrido\b/,
+    /\bPedal\b/,
+    /ライド/,
+    /骑行/,
+  ];
+
+  it.each(locales.flatMap((locale) => NOTICE_KEYS.map((key) => [locale, key] as const)))(
+    '%s %s names no ride',
+    (locale, key) => {
+      const text = valueAt(bundleOf(locale), key);
+      expect(typeof text).toBe('string');
+      expect(RIDE_WORDS.filter((word) => word.test(text as string))).toEqual([]);
+    }
+  );
 });
 
 vaultDescribe('brazilianSpelling', () => {
@@ -2423,5 +2460,12 @@ vaultDescribe('figure origin copy', () => {
       }
     }
     expect(problems).toEqual([]);
+  });
+});
+
+describe('sport names', () => {
+  it('names every sport type the engine declares in en-GB', () => {
+    const named = new Set(Object.keys(enGB.activityTypes));
+    expect(ACTIVITY_TYPES.filter((type) => !named.has(type))).toEqual([]);
   });
 });

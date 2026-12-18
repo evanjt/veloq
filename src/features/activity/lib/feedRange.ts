@@ -58,3 +58,14 @@ export function olderRangePage(range: FeedRange, page: FeedRange): FeedRange | u
   const oldest = addDaysToDay(newest, -(FEED_RANGE_PAGE_DAYS - 1));
   return { oldest: oldest < range.oldest ? range.oldest : oldest, newest };
 }
+
+/**
+ * The page the feed opens on. It is today's 30 days, unless the newest stored
+ * activity lies before them: then the page ends on that day, so a library of
+ * old rides opens on them rather than on an empty list with nothing to scroll.
+ */
+export function feedStartPage(newestDay: string | null, today: string): FeedRange {
+  const first = { oldest: addDaysToDay(today, -(FEED_RANGE_PAGE_DAYS - 1)), newest: today };
+  if (!newestDay || newestDay >= first.oldest) return first;
+  return { oldest: addDaysToDay(newestDay, -(FEED_RANGE_PAGE_DAYS - 1)), newest: newestDay };
+}

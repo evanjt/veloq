@@ -36,6 +36,19 @@ import { useCanRecord } from '@/features/recording/hooks/useCanRecord';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
+let mockFontScale: number | null = null;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
+  const actual = jest.requireActual('react-native/Libraries/Utilities/useWindowDimensions');
+  return {
+    ...actual,
+    __esModule: true,
+    default: () => {
+      const dims = actual.default();
+      return mockFontScale === null ? dims : { ...dims, fontScale: mockFontScale };
+    },
+  };
+});
+
 jest.mock('@tanstack/react-query', () =>
   require('../__shared__/moduleVariants').variants('@tanstack/react-query', [
     () => {
@@ -773,6 +786,28 @@ describe('recordEntryScreen', () => {
 
       await fireEvent.press(screen.getByTestId('record-event-start-77'));
       expect(replaceTo).toHaveBeenCalledWith('/recording/Run?from=entry&pairedEventId=77');
+    });
+
+    it('puts Start with plan under the title at large text', async () => {
+      mockFontScale = 2;
+      mockEvents = [planned];
+      try {
+        await render(<RecordScreen />);
+        const row = screen.getByTestId('record-event-77');
+
+        expect(StyleSheet.flatten(row.props.style)?.flexDirection).not.toBe('row');
+      } finally {
+        mockFontScale = null;
+      }
+    });
+
+    it('keeps Start with plan beside the title at the default size', async () => {
+      mockEvents = [planned];
+      await render(<RecordScreen />);
+
+      expect(
+        StyleSheet.flatten(screen.getByTestId('record-event-77').props.style)?.flexDirection
+      ).toBe('row');
     });
 
     it('starts nothing when the row itself is pressed', async () => {

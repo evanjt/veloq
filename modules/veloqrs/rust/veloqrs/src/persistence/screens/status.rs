@@ -412,7 +412,7 @@ fn fitness_days_figures(conn: &rusqlite::Connection, at: i64) -> [crate::FfiThre
         chrono::DateTime::from_timestamp(at, 0).map_or(chrono::NaiveDate::MIN, |t| t.date_naive());
     let (fitness, fatigue) = super::stored_fitness_days_on(conn, day);
     let served =
-        !crate::persistence::fitness::curves_local::holds_no_server_figures(conn).unwrap_or(false);
+        crate::persistence::fitness::curves_local::intervals_connected(conn).unwrap_or(true);
     let athlete = thresholds_for(conn, THRESHOLD_SPORTS[0], at);
     let figure =
         |field: ThresholdField, ffi: crate::FfiThresholdField, value: u32, default: u32| {

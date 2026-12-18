@@ -34,6 +34,7 @@ import { generateFitnessMilestoneInsights } from '@/features/insights/generators
 import type { Insight, InsightCategory, TFunc } from '@/features/insights/types';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { ABSENT } from '@/shared/format/absent';
 
 jest.mock('react-i18next', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('react-i18next', [
@@ -2168,6 +2169,19 @@ describe('useActivityStats', () => {
             });
           }
         );
+
+        it('shows the absent mark in the conditions row, and the reason in its details', () => {
+          act(() => useAuthStore.setState({ authMethod: 'files' }));
+          const conditions = statsUseActivityStats(rideUseActivityStats, unserved).find(
+            (s) => s.title === i18n.t('activity.stats.conditions')
+          );
+
+          expect(conditions?.value).toBe(ABSENT);
+          expect(conditions?.details).toContainEqual({
+            label: i18n.t('activity.stats.conditions'),
+            value: needs(),
+          });
+        });
 
         it('keeps the figures it has, in place of the cause', () => {
           const found = statsUseActivityStats(

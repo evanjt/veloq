@@ -240,7 +240,7 @@ pub(crate) struct ResolvedDay {
 
 /// The eFTP a served cycling entry of an intervals.icu body gives, and
 /// whether the body carries a served cycling entry at all.
-fn served_eftp(raw: Option<&str>) -> (bool, Option<f64>) {
+pub(crate) fn served_eftp(raw: Option<&str>) -> (bool, Option<f64>) {
     let Some(Value::Object(body)) = raw.and_then(|r| serde_json::from_str(r).ok()) else {
         return (false, None);
     };

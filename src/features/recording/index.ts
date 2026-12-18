@@ -14,6 +14,7 @@ export {
   PendingUploadsCard,
   PermissionUpgradeBanner,
   RecordFAB,
+  RecordingStatusChip,
   RecordingCloseButton,
   RecordingGate,
   MAP_OVERLAY_RIGHT_INSET,
@@ -53,7 +54,6 @@ export { useLocationPermission } from './hooks/useLocationPermission';
 export { useNearbyRouteOverlay } from './hooks/useNearbyRouteOverlay';
 export { usePermissionUpgrade } from './hooks/usePermissionUpgrade';
 export { useRecordingColumnLayout } from './hooks/useRecordingColumnLayout';
-export { fieldGridCells } from './lib/fieldGridCells';
 export { useRecordingOwner } from './lib/recordingOwner';
 export { TILE_COLUMNS, tileModeOf } from './lib/recordingColumnLayout';
 export type {

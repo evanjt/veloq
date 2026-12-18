@@ -878,13 +878,14 @@ fn the_figures_are_on_until_the_setting_says_zero() {
 /// Scenario: a library with no intervals.icu account holds Veloq's own fold.
 ///
 /// Expected behaviour: the fold is withheld only while the figures are
-/// switched off; a library that holds a server ride has nothing withheld, since
-/// the server's figures stand either way.
+/// switched off; once a source serves the newest day there is nothing withheld,
+/// since its figures stand either way.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_fold_is_withheld_only_in_a_no_account_library_with_the_figures_off() {
     let (_dir, engine) = engine();
     scored(&engine, "src-watch", None, "veloq", FIRST_DAY_AT, 100.0);
+    refresh(&engine.db, &day(1)).unwrap();
     assert!(!fold_withheld(&engine.db).unwrap());
 
     switch_figures(&engine, "0");
@@ -893,16 +894,38 @@ fn the_fold_is_withheld_only_in_a_no_account_library_with_the_figures_off() {
     switch_figures(&engine, "1");
     assert!(!fold_withheld(&engine.db).unwrap());
 
-    scored(
-        &engine,
-        "i7",
-        Some("i7"),
-        "intervals",
-        FIRST_DAY_AT + DAY,
-        50.0,
-    );
+    served(&engine, &day(2), Some((50.0, 40.0, 0.0)), None);
+    refresh(&engine.db, &day(2)).unwrap();
     switch_figures(&engine, "0");
     assert!(!fold_withheld(&engine.db).unwrap());
+}
+
+/// Scenario: intervals.icu served three days and was removed, Veloq's fold
+/// continued from them over later days, and the athlete switched the figures
+/// off.
+///
+/// Expected behaviour: the newest day with a load is Veloq's, so the switch is
+/// withholding the series, though the library still holds the days intervals.icu
+/// served.
+#[test]
+fn the_fold_is_withheld_after_a_removal_leaves_continued_days_newest() {
+    let (_dir, engine) = engine();
+    served_days(&engine, 3);
+    scored(
+        &engine,
+        "src-watch",
+        None,
+        "veloq",
+        FIRST_DAY_AT + 5 * DAY,
+        100.0,
+    );
+    remove_intervals(&engine);
+    refresh(&engine.db, &day(8)).unwrap();
+    assert!(!fold_withheld(&engine.db).unwrap());
+
+    switch_figures(&engine, "0");
+
+    assert!(fold_withheld(&engine.db).unwrap());
 }
 
 // ============================================================================

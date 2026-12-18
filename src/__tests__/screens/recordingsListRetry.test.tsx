@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import RecordingsLibraryScreen from '@/app/recordings/index';
 import type { RecordingLibraryEntry, RecordingUploadStatus } from '@/types';
 import { StyleSheet } from 'react-native';
+import type { ReactTestInstance } from 'react-test-renderer';
 import { darkColors } from '@/theme';
 import { navigateTo } from '@/shared/app/navigation';
 import { over, textCount, themed, underBar } from '../__shared__/drawnContrast';
@@ -11,6 +12,13 @@ import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKey());
 
 jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn() }));
+
+const mockFontScale = { value: 1 };
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  ...jest.requireActual('react-native/Libraries/Utilities/useWindowDimensions'),
+  __esModule: true,
+  default: () => ({ width: 360, height: 800, scale: 3, fontScale: mockFontScale.value }),
+}));
 
 jest.mock('@/shared/app', () =>
   require('../__shared__/moduleVariants').variants('@/shared/app', [
@@ -124,6 +132,12 @@ const mockLibrary: { entries: RecordingLibraryEntry[]; uploadingId: string | nul
   uploadingId: null,
 };
 
+function hostParent(node: ReactTestInstance): ReactTestInstance | null {
+  let parent = node.parent;
+  while (parent && typeof parent.type !== 'string') parent = parent.parent;
+  return parent;
+}
+
 function entry(id: string, uploadStatus: RecordingUploadStatus): RecordingLibraryEntry {
   return {
     id,
@@ -172,6 +186,7 @@ describe('recordingsListRetry', () => {
     jest.clearAllMocks();
     mockLibrary.entries = [];
     mockLibrary.uploadingId = null;
+    mockFontScale.value = 1;
   });
 
   describe('the recordings list', () => {
@@ -275,6 +290,31 @@ describe('recordingsListRetry', () => {
       await render(<RecordingsLibraryScreen />);
 
       expect(within(screen.getByTestId('recording-retry-r1')).getByText('Upload')).toBeTruthy();
+    });
+
+    /**
+     * At large text the status chip drops under the name, so the name's column keeps the width
+     * the row leaves once the duration is drawn. Beside the name the chip crowded that column to
+     * a sliver. At the default size the chip stays at the row's trailing edge.
+     */
+    vaultIt('draws the status chip under the name at large text', async () => {
+      mockFontScale.value = 2;
+      mockLibrary.entries = [entry('r1', 'uploading')];
+
+      await render(<RecordingsLibraryScreen />);
+
+      const nameColumn = hostParent(screen.getByText('Ride r1'));
+      expect(within(nameColumn!).getByTestId('recording-status-uploading')).toBeTruthy();
+    });
+
+    vaultIt('keeps the status chip beside the duration at the default text size', async () => {
+      mockLibrary.entries = [entry('r1', 'uploading')];
+
+      await render(<RecordingsLibraryScreen />);
+
+      const nameColumn = hostParent(screen.getByText('Ride r1'));
+      expect(within(nameColumn!).queryByTestId('recording-status-uploading')).toBeNull();
+      expect(screen.getByTestId('recording-status-uploading')).toBeTruthy();
     });
 
     /** A row with no action to offer keeps its chip, since the chip is then all it says. */

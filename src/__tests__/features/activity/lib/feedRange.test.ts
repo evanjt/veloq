@@ -1,5 +1,6 @@
 import {
   feedRangeForPreset,
+  feedStartPage,
   firstRangePage,
   olderRangePage,
   type FeedRange,
@@ -62,6 +63,28 @@ describe('feed range presets', () => {
     expect(feedRangeForPreset('lastYear', '2026-10-06')).toEqual({
       oldest: '2025-01-01',
       newest: '2025-12-31',
+    });
+  });
+});
+
+describe('feed start page', () => {
+  it('starts at the newest stored day when the library holds nothing recent', () => {
+    expect(feedStartPage('2025-11-12', '2026-12-18')).toEqual({
+      oldest: '2025-10-14',
+      newest: '2025-11-12',
+    });
+  });
+
+  it('starts at today when the newest ride falls inside the first 30 days', () => {
+    const today = { oldest: '2026-11-19', newest: '2026-12-18' };
+    expect(feedStartPage('2026-12-01', '2026-12-18')).toEqual(today);
+    expect(feedStartPage('2026-11-19', '2026-12-18')).toEqual(today);
+  });
+
+  it('starts at today for an empty library', () => {
+    expect(feedStartPage(null, '2026-12-18')).toEqual({
+      oldest: '2026-11-19',
+      newest: '2026-12-18',
     });
   });
 });

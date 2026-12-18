@@ -1,5 +1,6 @@
 /**
- * The one-time ask before a large automatic series download.
+ * The one-time ask before a large automatic download of activity data and
+ * original files. The original pass waits on the same yes.
  *
  * Past the large-download threshold the engine holds the pass instead of
  * starting it. The card states the activity count and megabytes the engine

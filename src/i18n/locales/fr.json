@@ -280,8 +280,10 @@
     "Badminton": "Badminton",
     "Canoeing": "Canoë",
     "Crossfit": "CrossFit",
+    "Cyclocross": "Cyclo-cross",
     "EBikeRide": "Vélo électrique",
     "Elliptical": "Elliptique",
+    "EMountainBikeRide": "VTT électrique",
     "Golf": "Golf",
     "GravelRide": "Gravel",
     "Handcycle": "Handbike",
@@ -315,6 +317,7 @@
     "Swim": "Natation",
     "TableTennis": "Tennis de table",
     "Tennis": "Tennis",
+    "TrackRide": "Vélo sur piste",
     "TrailRun": "Trail",
     "Treadmill": "Tapis de course",
     "Velomobile": "Vélomobile",
@@ -1917,8 +1920,8 @@
     "signOutForApiKey": "Se déconnecter et utiliser une clé API",
     "writePermissionRequired": "Autorisation d'écriture requise",
     "savedLocally": "Activité enregistrée sur cet appareil. Vous pouvez la téléverser à tout moment depuis Mes enregistrements.",
-    "savedLocallyNoScope": "Sortie enregistrée sur cet appareil. Elle sera envoyée dès que vous autoriserez l'envoi.",
-    "savedLocallyNoUpload": "Sortie enregistrée sur cet appareil. Cette bibliothèque n'envoie rien.",
+    "savedLocallyNoScope": "Enregistré sur cet appareil. L'envoi se fera dès que vous l'autoriserez.",
+    "savedLocallyNoUpload": "Enregistré sur cet appareil. Cette bibliothèque n'envoie rien.",
     "settingsUpload": "Téléversement",
     "autoUpload": "Téléversement automatique",
     "autoUploadDescription": "Téléverse les enregistrements vers intervals.icu lors de la sauvegarde. Désactivé, ils restent sur cet appareil jusqu'à leur téléversement.",
@@ -2037,7 +2040,7 @@
     "caloriesMethod": "Estimées à partir de la fréquence cardiaque moyenne avec un capteur, pour un âge supposé de {{age}} ans, sinon à partir du sport et du temps en mouvement.",
     "caloriesMethodProfileAge": "Estimées à partir de la fréquence cardiaque moyenne avec un capteur et de votre âge, sinon à partir du sport et du temps en mouvement.",
     "caloriesDefaultWeight": "Votre profil n’a pas de poids, {{weight}} sont donc supposés.",
-    "savedLocallyNoUploadGarmin": "Sortie enregistrée sur cet appareil. Rien ne la téléverse."
+    "savedLocallyNoUploadGarmin": "Enregistré sur cet appareil. Rien n'est téléversé."
   },
   "routeDetail": {
     "routeNotFound": "Itinéraire non trouvé",
@@ -7884,6 +7887,7 @@
     "y_fly": "Écarté en Y"
   },
   "importCollection": {
+    "noFiles": "Aucun fichier d'activité dans ce dossier",
     "title": "Importer des fichiers d'activité",
     "intro": "Placez une collection de fichiers d'activité sur ce téléphone. Les fichiers déjà dans votre bibliothèque sont ignorés.",
     "chooseFiles": "Choisir des fichiers",

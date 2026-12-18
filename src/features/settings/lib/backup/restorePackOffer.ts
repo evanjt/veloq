@@ -28,6 +28,7 @@ import {
 } from './packRestore';
 import type { BackupBackend } from '../autobackup/backends/types';
 import { plainPath } from '@/shared/native/plainPath';
+import { queryClient } from '@/shared/query/QueryProvider';
 
 export interface PackOfferEngine extends PackRestoreEngine {
   sealedKeyId(path: string): Promise<ArrayBuffer | undefined>;
@@ -120,6 +121,8 @@ export async function acceptPackOffer(args: {
     ...(files ? { files } : {}),
     ...(onProgress ? { onProgress } : {}),
   });
+  // The packs stored rides after the record settled, so every read taken before them is stale.
+  await queryClient.invalidateQueries();
   const owes = summary.owedMonths.length > 0 || summary.activity === 'owed';
   owed.write(owes ? { carrierId: carrier.id, entryId, consented: true } : null);
   return summary;

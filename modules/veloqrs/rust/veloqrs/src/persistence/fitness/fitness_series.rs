@@ -12,7 +12,7 @@
 //! does not serve is the share every read adds to the server's figures.
 
 use chrono::{Duration, NaiveDate};
-use rusqlite::{Connection, Result as SqlResult};
+use rusqlite::{Connection, OptionalExtension, Result as SqlResult};
 
 use crate::persistence::Origin;
 use crate::persistence::wellness_store::{self, Computed};
@@ -55,14 +55,37 @@ pub(crate) fn hide_veloq_fold(
     true
 }
 
-/// Whether the athlete's switch is withholding the only fitness, fatigue and
-/// form there is: the figures are off and the library holds no figure from an
-/// intervals.icu account, so Veloq's own fold is the one source and is hidden.
+/// Whether the athlete's switch is withholding the fitness, fatigue and form
+/// the series shows now: the figures are off and the newest day the series
+/// holds a load for is Veloq's own, a folded or a continued day. A library
+/// whose newest load is a source's stays as that source gave it.
 pub(crate) fn fold_withheld(conn: &Connection) -> SqlResult<bool> {
     if use_computed_figures(conn) {
         return Ok(false);
     }
-    super::curves_local::holds_no_server_figures(conn)
+    let newest: Option<Option<String>> = conn
+        .query_row(
+            "SELECT source FROM wellness
+              WHERE ctl IS NOT NULL OR atl IS NOT NULL
+              ORDER BY date DESC LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(newest.flatten().as_deref() == Some(Origin::Veloq.as_str()))
+}
+
+/// Whether any day through `last` (every day when `None`) holds a load figure
+/// a source served. Without one the series is Veloq's fold throughout, which
+/// already counts every ride.
+fn serves_a_day(conn: &Connection, last: Option<NaiveDate>) -> SqlResult<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM wellness_intervals
+                         WHERE (?1 IS NULL OR date <= ?1)
+                           AND (ctl IS NOT NULL OR atl IS NOT NULL OR ramp_rate IS NOT NULL))",
+        rusqlite::params![last.map(|last| last.to_string())],
+        |row| row.get(0),
+    )
 }
 
 /// Days between a day and the one its ramp rate is measured against.
@@ -343,9 +366,8 @@ pub(crate) struct UnservedShare {
 
 impl UnservedShare {
     /// The share from the first unserved ride through `last`, the newest day
-    /// the caller reads. `None` when there is no such ride, and in a library
-    /// with no intervals.icu account, whose own fold already counts every
-    /// ride.
+    /// the caller reads. `None` when there is no such ride, and when no day in
+    /// that window is served, whose own fold already counts every ride.
     pub(crate) fn read(conn: &Connection, last: &str) -> SqlResult<Option<Self>> {
         if !use_computed_figures(conn) {
             return Ok(None);
@@ -357,7 +379,7 @@ impl UnservedShare {
         let Ok(last) = NaiveDate::parse_from_str(last, "%Y-%m-%d") else {
             return Ok(None);
         };
-        if last < first || super::curves_local::holds_no_server_figures(conn)? {
+        if last < first || !serves_a_day(conn, Some(last))? {
             return Ok(None);
         }
         let days = series(
@@ -423,8 +445,8 @@ impl UnservedShare {
     }
 }
 
-/// How many rides the unserved share holds: zero in a library with no
-/// intervals.icu account, whose own fold counts every ride.
+/// How many rides the unserved share holds: zero while no day is served,
+/// whose own fold counts every ride.
 pub(crate) fn rides_in_share(conn: &Connection) -> SqlResult<u32> {
     let rides: u32 = conn.query_row(
         &format!(
@@ -434,10 +456,7 @@ pub(crate) fn rides_in_share(conn: &Connection) -> SqlResult<u32> {
         [],
         |row| row.get(0),
     )?;
-    if rides == 0
-        || !use_computed_figures(conn)
-        || super::curves_local::holds_no_server_figures(conn)?
-    {
+    if rides == 0 || !use_computed_figures(conn) || !serves_a_day(conn, None)? {
         return Ok(0);
     }
     Ok(rides)

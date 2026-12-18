@@ -1056,13 +1056,13 @@ fn imports_the_server_figures_leave_out_are_counted() {
 
     insert_row(&engine, "src-file-a", None);
     insert_row(&engine, "src-file-b", None);
-    assert_eq!(uncounted(&engine), 0, "imports alone are folded locally");
+    assert_eq!(uncounted(&engine), 2, "no ride holds a load from anyone");
 
     insert_row(&engine, "i100", Some("i100"));
     assert_eq!(
         uncounted(&engine),
         2,
-        "a server ride makes the imports left out"
+        "a server ride leaves the imports as they were"
     );
 
     insert_row(&engine, "src-garmin-c", Some("i101"));
@@ -1095,6 +1095,13 @@ fn an_import_scored_on_the_phone_is_counted_as_held_by_fitness() {
     insert_row(&engine, "i100", Some("i100"));
     insert_row(&engine, "src-file-a", None);
     insert_row(&engine, "src-file-b", None);
+    engine
+        .db
+        .execute(
+            "INSERT INTO wellness_intervals (date, ctl, atl) VALUES ('2023-11-14', 50.0, 40.0)",
+            [],
+        )
+        .unwrap();
     engine
         .db
         .execute(

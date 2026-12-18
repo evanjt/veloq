@@ -22,6 +22,7 @@ import {
   formatTemperature,
 } from '@/shared/format/format';
 import { formZoneLabel } from '@/features/fitness';
+import { ABSENT } from '@/shared/format/absent';
 import { METRIC_PRESENTATION } from '@/shared/format/metricPresentation';
 import { figuresWorkedOutHere } from './figureOrigin';
 import { cadenceUnitLabel } from '@/features/activity/lib/cadenceUnit';
@@ -448,7 +449,7 @@ export function useActivityStats({
       result.push({
         title: t('activity.stats.conditions'),
         kind: 'conditions',
-        value: needsIntervals,
+        value: ABSENT,
         icon: 'weather-partly-cloudy',
         explanation: t(METRIC_EXPLANATION_KEYS['Conditions'] as never),
         details: [{ label: t('activity.stats.conditions'), value: needsIntervals }],

@@ -255,6 +255,7 @@ const RUST = 'modules/veloqrs/rust';
 const ENGINE = `${RUST}/veloqrs/src`;
 const LINK = `${RUST}/veloq-link/src`;
 const MATCHING = `${RUST}/tracematch/src/lib.rs`;
+const SECTIONS = `${RUST}/tracematch/src/sections/mod.rs`;
 
 /**
  * Every figure a page may take by id. An id names what the figure is in the page's terms, with the
@@ -349,6 +350,48 @@ export const FACTS: FactSpec[] = [
     'routes.turnWindowMetres',
     `${ENGINE}/persistence/routes/follower.rs`,
     rustConst('TURN_WINDOW_M')
+  ),
+  textFact('routes.joinMetres', `${ENGINE}/persistence/routes/follower.rs`, rustConst('JOIN_M')),
+  textFact(
+    'routes.offRouteMetres',
+    `${ENGINE}/persistence/routes/follower.rs`,
+    rustConst('OFF_ROUTE_M')
+  ),
+  textFact(
+    'routes.offRouteFixes',
+    `${ENGINE}/persistence/routes/follower.rs`,
+    rustConst('OFF_ROUTE_FIXES')
+  ),
+  textFact(
+    'routes.returnMetres',
+    `${ENGINE}/persistence/routes/follower.rs`,
+    rustConst('RETURN_M')
+  ),
+  textFact(
+    'routes.directionMetres',
+    `${ENGINE}/persistence/routes/follower.rs`,
+    rustConst('DIRECTION_M')
+  ),
+  textFact(
+    'sections.proximityMetres',
+    SECTIONS,
+    rustDefault('SectionConfig', 'proximity_threshold')
+  ),
+  textFact(
+    'sections.minLengthMetres',
+    SECTIONS,
+    rustDefault('SectionConfig', 'min_section_length')
+  ),
+  textFact('sections.minVisits', SECTIONS, rustDefault('SectionConfig', 'min_activities')),
+  textFact(
+    'sections.bestEfforts',
+    `${ENGINE}/persistence/sections/progress.rs`,
+    rustConst('BEST_EFFORTS')
+  ),
+  textFact(
+    'sections.estimatedFromMetres',
+    `${ENGINE}/persistence/sections/lap_timing.rs`,
+    rustConst('ESTIMATED_FROM_PROJECTED_M')
   ),
   textFact(
     'sections.correlationMinPairs',

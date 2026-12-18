@@ -279,8 +279,10 @@
     "Badminton": "Badminton",
     "Canoeing": "Kanu",
     "Crossfit": "CrossFit",
+    "Cyclocross": "Cyclocross",
     "EBikeRide": "E-Bike-Fahrt",
     "Elliptical": "Crosstrainer",
+    "EMountainBikeRide": "E-Mountainbike-Fahrt",
     "Golf": "Golf",
     "GravelRide": "Gravel-Fahrt",
     "Handcycle": "Handbike",
@@ -314,6 +316,7 @@
     "Swim": "Schwimmen",
     "TableTennis": "Tischtennis",
     "Tennis": "Tennis",
+    "TrackRide": "Bahnradfahrt",
     "TrailRun": "Trailrunning",
     "Treadmill": "Laufband",
     "Velomobile": "Velomobil",
@@ -1878,8 +1881,8 @@
     "signOutForApiKey": "Abmelden und einen API-Schlüssel verwenden",
     "writePermissionRequired": "Schreibberechtigung erforderlich",
     "savedLocally": "Aktivität auf diesem Gerät gespeichert. Du kannst sie jederzeit über Meine Aufzeichnungen hochladen.",
-    "savedLocallyNoScope": "Fahrt auf diesem Gerät gespeichert. Sie wird hochgeladen, sobald du den Upload erlaubst.",
-    "savedLocallyNoUpload": "Fahrt auf diesem Gerät gespeichert. Diese Bibliothek lädt nicht hoch.",
+    "savedLocallyNoScope": "Auf diesem Gerät gespeichert. Es wird hochgeladen, sobald du den Upload erlaubst.",
+    "savedLocallyNoUpload": "Auf diesem Gerät gespeichert. Diese Bibliothek lädt nicht hoch.",
     "settingsUpload": "Hochladen",
     "autoUpload": "Automatisch hochladen",
     "autoUploadDescription": "Lädt Aufzeichnungen beim Speichern automatisch zu intervals.icu hoch. Ist die Option aus, bleiben sie auf diesem Gerät, bis du sie hochlädst.",
@@ -1996,7 +1999,7 @@
     "caloriesMethod": "Mit Sensor aus der mittleren Herzfrequenz bei einem angenommenen Alter von {{age}} geschätzt, sonst aus Sportart und Bewegungszeit.",
     "caloriesMethodProfileAge": "Mit Sensor aus der mittleren Herzfrequenz und deinem Alter geschätzt, sonst aus Sportart und Bewegungszeit.",
     "caloriesDefaultWeight": "Dein Profil hat kein Gewicht, daher werden {{weight}} angenommen.",
-    "savedLocallyNoUploadGarmin": "Fahrt auf diesem Gerät gespeichert. Es wird nichts hochgeladen."
+    "savedLocallyNoUploadGarmin": "Auf diesem Gerät gespeichert. Es wird nichts hochgeladen."
   },
   "routeDetail": {
     "routeNotFound": "Route nicht gefunden",
@@ -7762,6 +7765,7 @@
     "y_fly": "Y-Fly"
   },
   "importCollection": {
+    "noFiles": "Keine Aktivitätsdateien in diesem Ordner",
     "title": "Aktivitätsdateien importieren",
     "intro": "Lege eine Sammlung von Aktivitätsdateien auf dieses Telefon. Dateien, die schon in deiner Bibliothek sind, werden übersprungen.",
     "chooseFiles": "Dateien wählen",

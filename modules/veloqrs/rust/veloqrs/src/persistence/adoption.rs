@@ -8,30 +8,25 @@
 //! This module is the one place that removes the marked figures, and it runs inside the write that
 //! stores a synced page, after the page has replaced what it names.
 
-use rusqlite::{Connection, Result as SqlResult, params};
+use rusqlite::{Result as SqlResult, params};
 use serde_json::Value;
 
 use super::PersistentEngine;
-use super::fitness::curves_local::holds_no_server_figures;
 use super::fitness::ride_metrics::{BODY_KEYS, mark_figures, veloq_scored_sql};
 use crate::ActivityMetrics;
 
 impl PersistentEngine {
-    /// Remove every ride and wellness figure marked as Veloq's from a library
-    /// that holds intervals.icu, and answer the metrics rows it rewrote so the
-    /// caller can refresh the in-memory copies. Does nothing in a library with
-    /// no intervals.icu activity.
+    /// Remove the figures marked as Veloq's from each ride a connected
+    /// intervals.icu holder serves, fold the days again, and answer the metrics
+    /// rows it rewrote so the caller can refresh the in-memory copies. A ride
+    /// no holder serves keeps its figures.
     ///
     /// Runs inside the caller's transaction. A ride keeps the rest of its body
     /// and its streams; only the figures worked out from them go. A library
     /// curve worked out here stays until a sync stores the server's body
     /// under its key, which replaces it.
     pub(crate) fn drop_veloq_figures(&self) -> SqlResult<Vec<ActivityMetrics>> {
-        if holds_no_server_figures(&self.db)? {
-            return Ok(Vec::new());
-        }
         let rewritten = self.drop_ride_figures()?;
-        drop_wellness_figures(&self.db)?;
         // A day the page now serves stops being Veloq's, and the days after
         // it start from its figure.
         super::fitness::fitness_series::refresh(&self.db, &super::wellness::today_iso())?;
@@ -79,14 +74,6 @@ impl PersistentEngine {
         }
         Ok(rewritten)
     }
-}
-
-/// Clear the eFTP Veloq worked out, and resolve the days that held it. The
-/// fitness series stays: the fold owns it and removes it from a day the server
-/// serves.
-fn drop_wellness_figures(conn: &Connection) -> SqlResult<()> {
-    super::wellness_store::clear_computed_eftp(conn)?;
-    Ok(())
 }
 
 #[cfg(test)]

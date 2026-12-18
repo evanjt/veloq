@@ -11,6 +11,7 @@ import { Button, ToggleButton } from '@/shared/ui/Button';
 import { useKeyboardUp } from '@/shared/ui/KeyboardClearance';
 import { Row } from '@/shared/ui/Row';
 import { SearchBar } from '@/shared/ui/SearchBar';
+import { useLargeText } from '@/shared/ui/useLargeText';
 import { sheetScrollProps } from '@/shared/ui/SheetScrollView';
 import { bodyDiagram, colors, darkColors, spacing, typography } from '@/theme';
 
@@ -57,6 +58,8 @@ export function ExercisePicker({ gender, after = null, onPick }: ExercisePickerP
   // The body pair is the tallest thing in the sheet, and with the keyboard up the results below
   // the search field have no room, so the body gives up its space while the keyboard is open.
   const keyboardUp = useKeyboardUp();
+  // Past the dense text size the chips and the body fill the first screenful, so search leads.
+  const largeText = useLargeText();
 
   const tappable = useMemo(() => new Set(data.muscles.map((m) => m.slug)), [data.muscles]);
   const bodyData = useMemo<ExtendedBodyPart[]>(
@@ -80,8 +83,19 @@ export function ExercisePicker({ gender, after = null, onPick }: ExercisePickerP
     : '';
   const filterLine = filter.muscle ? `${regionName} · ${muscleName(filter.muscle, t)}` : regionName;
 
+  const searchBar = (
+    <SearchBar
+      testID="picker-search"
+      value={filter.query}
+      onChangeText={(query) => setFilter((state) => ({ ...state, query }))}
+      placeholder={t('strength.picker.searchPlaceholder')}
+      style={styles.search}
+    />
+  );
+
   return (
     <View style={styles.container}>
+      {largeText ? searchBar : null}
       <View style={styles.chips}>
         {data.equipment.map((slug) => {
           const on = filter.equipment.includes(slug);
@@ -128,13 +142,7 @@ export function ExercisePicker({ gender, after = null, onPick }: ExercisePickerP
         </Text>
       )}
 
-      <SearchBar
-        testID="picker-search"
-        value={filter.query}
-        onChangeText={(query) => setFilter((state) => ({ ...state, query }))}
-        placeholder={t('strength.picker.searchPlaceholder')}
-        style={styles.search}
-      />
+      {largeText ? null : searchBar}
 
       <FlatList
         data={data.rows}

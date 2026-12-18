@@ -279,8 +279,10 @@
     "Badminton": "Badminton",
     "Canoeing": "Canoeing",
     "Crossfit": "CrossFit",
+    "Cyclocross": "Cyclocross",
     "EBikeRide": "E-Bike Ride",
     "Elliptical": "Elliptical",
+    "EMountainBikeRide": "E-Mountain Bike Ride",
     "Golf": "Golf",
     "GravelRide": "Gravel Ride",
     "Handcycle": "Handcycle",
@@ -314,6 +316,7 @@
     "Swim": "Swim",
     "TableTennis": "Table Tennis",
     "Tennis": "Tennis",
+    "TrackRide": "Track Ride",
     "TrailRun": "Trail Run",
     "Treadmill": "Treadmill",
     "Velomobile": "Velomobile",
@@ -1878,8 +1881,8 @@
     "signOutForApiKey": "Sign out and use an API key",
     "writePermissionRequired": "Write permission required",
     "savedLocally": "Activity saved on this device. Upload it any time from My recordings.",
-    "savedLocallyNoScope": "Ride saved on this device. It uploads once you grant upload access.",
-    "savedLocallyNoUpload": "Ride saved on this device. This library does not upload.",
+    "savedLocallyNoScope": "Saved on this device. It uploads once you grant upload access.",
+    "savedLocallyNoUpload": "Saved on this device. This library does not upload.",
     "settingsUpload": "Upload",
     "autoUpload": "Auto-upload",
     "autoUploadDescription": "Uploads recordings to intervals.icu when you save them. When off, they stay on this device until you upload them.",
@@ -1996,7 +1999,7 @@
     "caloriesMethod": "Estimated from sensor heart rate and an assumed age of {{age}}. Without a sensor, from sport and moving time.",
     "caloriesMethodProfileAge": "Estimated from sensor heart rate and your age. Without a sensor, from sport and moving time.",
     "caloriesDefaultWeight": "Your profile has no weight, so it assumes {{weight}}.",
-    "savedLocallyNoUploadGarmin": "Ride saved on this device. Nothing uploads it."
+    "savedLocallyNoUploadGarmin": "Saved on this device. Nothing uploads it."
   },
   "routeDetail": {
     "routeNotFound": "Route not found",
@@ -7800,6 +7803,7 @@
     "storedOfTotal": "Stored {{stored}} of {{total}}",
     "ambiguous": "Stored, may match a ride you hold",
     "lowSpace": "There is not enough free space on this phone for this import.",
+    "noFiles": "No activity files in that folder",
     "historyTitle": "Earlier imports",
     "historyUnnamed": "Import",
     "historyNotImported": "Not imported"

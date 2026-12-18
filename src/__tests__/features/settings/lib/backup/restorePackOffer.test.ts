@@ -14,12 +14,16 @@ import {
   resumeOwedPackOffer,
   type PackOfferEngine,
 } from '@/features/settings/lib/backup/restorePackOffer';
+import { queryClient } from '@/shared/query/QueryProvider';
 import type { StagedFiles } from '@/features/settings/lib/backup/packRestore';
 import type { OwedPackLedger } from '@/features/settings/lib/backup/owedPackLedger';
 
 jest.mock('expo-file-system/legacy', () => ({
   ...jest.requireActual('expo-file-system/legacy'),
   deleteAsync: jest.fn(),
+}));
+jest.mock('@/shared/query/QueryProvider', () => ({
+  queryClient: { invalidateQueries: jest.fn(async () => {}) },
 }));
 jest.mock('@/features/settings/lib/backup/backupKey', () => ({ backupKey: {} }));
 jest.mock('@/shared/storage/cacheFiles', () => ({ restoreCopyUri: jest.fn() }));
@@ -196,6 +200,20 @@ it('owes the offer when the key prompt is dismissed beside a restored record', a
 });
 
 describe('acceptPackOffer', () => {
+  it('refetches every cached read once the rides are stored', async () => {
+    const { e } = engine();
+    (queryClient.invalidateQueries as jest.Mock).mockClear();
+    await acceptPackOffer({
+      engine: e,
+      carrier: carrier(),
+      entryId: 'rec.sealed',
+      pending: { seal: SEAL, offer: OFFER },
+      files,
+      owed: store(),
+    });
+    expect(queryClient.invalidateQueries).toHaveBeenCalledTimes(1);
+  });
+
   it('imports each pack once and clears the owed offer', async () => {
     const { e, imported } = engine();
     const owed = store();

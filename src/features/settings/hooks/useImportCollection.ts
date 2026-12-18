@@ -188,18 +188,38 @@ function lastSegment(uri: string): string {
 type FolderFile = { uri: string; name: string; size: number };
 
 /**
+ * The children of a picked Android folder that are folders, listed, or null when the child is a
+ * file. The provider decides by the document's mime type and rejects a listing of a file; the
+ * picker exposes no mime type, and getInfoAsync reports a folder as a file, so this listing is the
+ * only answer the picker gives.
+ */
+async function listFolder(uri: string): Promise<string[] | null> {
+  try {
+    return await FileSystem.StorageAccessFramework.readDirectoryAsync(uri);
+  } catch {
+    // empty-on-error: the provider rejects a listing of a document that is not a folder, which is
+    // how a file answers this probe; a folder that cannot be listed is passed over the same way.
+    return null;
+  }
+}
+
+/**
  * The files under a folder picked on Android that the engine reads, found depth first, each named
  * by its path below the folder so two files of one name in different subfolders stay apart, with
  * their sizes. Nothing is copied here: a folder holding maps or music is walked by name only.
  */
 async function readableFiles(uri: string, prefix = ''): Promise<FolderFile[]> {
-  const saf = FileSystem.StorageAccessFramework;
+  return readableChildren(await FileSystem.StorageAccessFramework.readDirectoryAsync(uri), prefix);
+}
+
+async function readableChildren(children: string[], prefix: string): Promise<FolderFile[]> {
   const found: FolderFile[] = [];
-  for (const child of await saf.readDirectoryAsync(uri)) {
+  for (const child of children) {
     const name = `${prefix}${lastSegment(child)}`;
-    const info = await FileSystem.getInfoAsync(child);
-    if (info.exists && info.isDirectory) found.push(...(await readableFiles(child, `${name}/`)));
+    const below = await listFolder(child);
+    if (below) found.push(...(await readableChildren(below, `${name}/`)));
     else if (importReadsName(lastSegment(child))) {
+      const info = await FileSystem.getInfoAsync(child);
       found.push({ uri: child, name, size: info.exists ? (info.size ?? 0) : 0 });
     }
   }
@@ -310,6 +330,7 @@ export function useImportCollection(openedRunId?: number) {
   const [scanning, setScanning] = useState(false);
   const [refused, setRefused] = useState(false);
   const [lowSpace, setLowSpace] = useState(false);
+  const [noFiles, setNoFiles] = useState(false);
   const [recordPlaced, setRecordPlaced] = useState<number | undefined>();
   const [failure, setFailure] = useState<ImportFailure | null>(null);
   const [preview, setPreview] = useState<ImportPreview | undefined>(() =>
@@ -382,6 +403,7 @@ export function useImportCollection(openedRunId?: number) {
     copies.current = owned;
     setRefused(false);
     setLowSpace(false);
+    setNoFiles(false);
     setFailure(null);
     setRecordPlaced(undefined);
     setPreview(undefined);
@@ -599,7 +621,11 @@ export function useImportCollection(openedRunId?: number) {
       setScanning(true);
       try {
         const files = await found.walk();
-        if (!files.length) return;
+        if (!files.length) {
+          reset([]);
+          setNoFiles(true);
+          return;
+        }
         if (!(await hasSpaceFor(files.reduce((sum, f) => sum + f.size, 0)))) {
           reset([]);
           setLowSpace(true);
@@ -660,6 +686,7 @@ export function useImportCollection(openedRunId?: number) {
     scanning,
     refused,
     lowSpace,
+    noFiles,
     failure,
     recordPlaced,
     preview,

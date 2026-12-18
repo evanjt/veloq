@@ -8,7 +8,9 @@
  * elsewhere swaps places, and a dismissed picker changes nothing.
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { ReactTestInstance } from 'react-test-renderer';
 import { act, fireEvent, render, renderHook, waitFor, within } from '@testing-library/react-native';
 
 import RecordingDataFieldsScreen from '@/app/recording-data-fields';
@@ -19,6 +21,19 @@ import { useRecordingPreferences } from '@/features/recording/stores/RecordingPr
 const STORAGE_KEY = 'veloq-recording-preferences';
 const mockPush = jest.fn();
 const mockParams: Record<string, string | undefined> = {};
+let mockFontScale: number | undefined;
+
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
+  const actual = jest.requireActual('react-native/Libraries/Utilities/useWindowDimensions');
+  return {
+    ...actual,
+    __esModule: true,
+    default: () => {
+      const dimensions = actual.default();
+      return mockFontScale === undefined ? dimensions : { ...dimensions, fontScale: mockFontScale };
+    },
+  };
+});
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -280,10 +295,61 @@ describe('recording settings tile order', () => {
     expect(view.getAllByText('recording.tileOrderDescription')).toHaveLength(1);
   });
 
-  vaultIt('draws the add cell in the grid under the cap', async () => {
+  vaultIt('puts Add in the mode header below the cap, with only the tiles in the grid', async () => {
     useRecordingPreferences.setState({ dataFields: { gps: ['speed', 'distance'] } });
     const view = await render(<RecordingDataFieldsScreen />);
-    expect(view.getByTestId('settings-add-gps')).toBeTruthy();
-    expect(view.getByTestId('settings-tile-gps-1')).toBeTruthy();
+    const header = view.getByTestId('data-fields-header-gps');
+    expect(within(header).getByTestId('settings-add-gps')).toBeTruthy();
+    const grid = view.getByTestId('data-fields-grid-gps');
+    expect(within(grid).queryByTestId('settings-add-gps')).toBeNull();
+    expect(within(grid).getByTestId('settings-tile-gps-1')).toBeTruthy();
+  });
+
+  vaultIt('fits the default four tiles of each mode in two rows', async () => {
+    const view = await render(<RecordingDataFieldsScreen />);
+    for (const mode of ['gps', 'indoor']) {
+      const grid = view.getByTestId(`data-fields-grid-${mode}`);
+      expect(within(grid).getAllByTestId(new RegExp(`^settings-tile-${mode}-\\d+$`))).toHaveLength(
+        4
+      );
+      expect(within(grid).queryByTestId(`settings-add-${mode}`)).toBeNull();
+    }
+  });
+});
+
+describe('recording settings mode heading at large text', () => {
+  function direction(node: ReactTestInstance): string {
+    return StyleSheet.flatten(node.props.style)?.flexDirection ?? 'column';
+  }
+
+  afterEach(() => {
+    mockFontScale = undefined;
+  });
+
+  /**
+   * Scenario: at Android font scale 2 the mode heading and its field count sat in one row,
+   * so the heading ran straight into the count with no gap and no wrap.
+   *
+   * Expected behaviour: at large text the count sits on its own line under the heading. At the
+   * default size the heading and the count share a row.
+   */
+  it('stacks the count under the heading at large text', async () => {
+    mockFontScale = 2;
+    const view = await render(<RecordingDataFieldsScreen />);
+    const header = view.getByTestId('data-fields-header-indoor');
+
+    expect(within(header).getByText('recording.fieldModeIndoor')).toBeTruthy();
+    expect(within(header).getByTestId('settings-field-count-indoor')).toBeTruthy();
+    expect(direction(header)).toBe('column');
+  });
+
+  it('keeps the heading and the count on one row at the default size', async () => {
+    mockFontScale = 1;
+    const view = await render(<RecordingDataFieldsScreen />);
+    const header = view.getByTestId('data-fields-header-indoor');
+
+    expect(within(header).getByText('recording.fieldModeIndoor')).toBeTruthy();
+    expect(within(header).getByTestId('settings-field-count-indoor')).toBeTruthy();
+    expect(direction(header)).toBe('row');
   });
 });

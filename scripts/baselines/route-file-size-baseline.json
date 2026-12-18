@@ -42,7 +42,7 @@
   "src/app/recording/[type].tsx": 3,
   "src/app/recording/review.tsx": 3,
   "src/app/recordings/[id].tsx": 3,
-  "src/app/recordings/index.tsx": 324,
+  "src/app/recordings/index.tsx": 315,
   "src/app/recovery-key.tsx": 20,
   "src/app/route-grouping-preview.tsx": 3,
   "src/app/route/[id]/index.tsx": 22,

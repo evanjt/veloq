@@ -6,6 +6,11 @@ claims: []
 
 Your rides, your phone, your numbers. Here is how it all works, without the lecture.
 
+## Topics
+
+- [Routes and sections](/routes-and-sections/): how Veloq finds the roads you ride again, and what it does with them.
+- [Voice](/contributing/voice/): how these pages are written.
+
 ## Elsewhere on the site
 
 - [Privacy policy](/privacy/)

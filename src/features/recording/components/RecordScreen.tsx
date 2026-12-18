@@ -62,6 +62,7 @@ import { usePermissionUpgrade } from '../hooks/usePermissionUpgrade';
 import { useSwitchToApiKey } from '../hooks/useSwitchToApiKey';
 import { promptInterruptedRecording } from '../lib/interruptedRecording';
 import { sessionReturnRoute } from '../lib/sessionReturnRoute';
+import { useLargeText } from '@/shared/ui/useLargeText';
 import { BatteryOptimisationNudge } from './BatteryOptimisationNudge';
 import { OutsideAppNotice } from './OutsideAppNotice';
 import { RecordingGate } from './RecordingGate';
@@ -106,6 +107,7 @@ function RecordScreenContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const bottomClearance = useBottomClearance({ insetTaken: true });
+  const stacked = useLargeText();
   const { canRecord, reason } = useCanRecord();
   const ridingWithoutScope = useUploadPermissionStore((s) => s.recordingWithoutScope);
   const continueWithoutScope = useUploadPermissionStore((s) => s.continueWithoutScope);
@@ -344,8 +346,8 @@ function RecordScreenContent() {
       >
         {/* Readiness: the GPS state, the way to add a sensor, the day's plan and the paired sensors */}
         <View testID="record-readiness" style={styles.group}>
-          <UiStack row gap="sm">
-            <View style={styles.readinessGps}>
+          <UiStack row={!stacked} align={stacked ? 'start' : undefined} gap="sm">
+            <View style={!stacked && styles.readinessGps}>
               {mode === 'gps' ? (
                 <GpsStatusLine
                   state={gps.state}
@@ -368,26 +370,37 @@ function RecordScreenContent() {
           >
             {/* Today's planned workout - only when something is planned */}
             {todayEvents.map((event) => (
-              <UiStack key={event.id} row gap="sm" testID={`record-event-${event.id}`}>
-                <SportIcon
-                  type={toActivityType(event.sport)}
-                  size={iconSize.lg}
-                  color={sportMarkColour(toActivityType(event.sport), isDark)}
-                  style={styles.eventIcon}
-                />
-                <View style={styles.eventDetails}>
-                  <UiStack row gap="sm" align="baseline">
-                    <NameText style={[styles.eventName, { color: textPrimary }]}>
-                      {event.name}
-                    </NameText>
-                    {event.movingTime != null && (
-                      <Text style={[styles.eventMeta, { color: textSecondary }]}>
-                        {formatDuration(event.movingTime)}
-                      </Text>
-                    )}
-                  </UiStack>
-                  <WorkoutStepBar blocks={event.bar} height={spacing.md} />
-                </View>
+              <UiStack
+                key={event.id}
+                row={!stacked}
+                align={stacked ? 'stretch' : undefined}
+                gap="sm"
+                testID={`record-event-${event.id}`}
+              >
+                <UiStack row gap="sm" style={!stacked && styles.eventDetails}>
+                  <SportIcon
+                    type={toActivityType(event.sport)}
+                    size={iconSize.lg}
+                    color={sportMarkColour(toActivityType(event.sport), isDark)}
+                    style={styles.eventIcon}
+                  />
+                  <View style={styles.eventDetails}>
+                    <UiStack row={!stacked} gap="sm" align={stacked ? 'start' : 'baseline'}>
+                      <NameText
+                        style={[styles.eventName, { color: textPrimary }]}
+                        {...(stacked && { numberOfLines: 0 })}
+                      >
+                        {event.name}
+                      </NameText>
+                      {event.movingTime != null && (
+                        <Text style={[styles.eventMeta, { color: textSecondary }]}>
+                          {formatDuration(event.movingTime)}
+                        </Text>
+                      )}
+                    </UiStack>
+                    <WorkoutStepBar blocks={event.bar} height={spacing.md} />
+                  </View>
+                </UiStack>
                 <Button
                   testID={`record-event-start-${event.id}`}
                   label={t('recording.startWithPlan')}
@@ -410,7 +423,7 @@ function RecordScreenContent() {
 
         {/* Choice: the sport, recent ones as chips with the full list behind More, and Start */}
         <View testID="record-sport-choice" style={styles.group}>
-          <UiStack row gap="sm">
+          <UiStack row={!stacked} align={stacked ? 'stretch' : undefined} gap="sm">
             <ScrollView
               testID="record-sport-row"
               horizontal
@@ -690,7 +703,8 @@ const styles = StyleSheet.create({
     ...typography.caption,
   },
   chipScroll: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
   },
   chipRow: {
     alignItems: 'center',

@@ -283,8 +283,10 @@
     "Badminton": "Badminton",
     "Canoeing": "Kajakarstwo",
     "Crossfit": "CrossFit",
+    "Cyclocross": "Przełaj",
     "EBikeRide": "E-rower",
     "Elliptical": "Orbitrek",
+    "EMountainBikeRide": "E-rower górski",
     "Golf": "Golf",
     "GravelRide": "Gravel",
     "Handcycle": "Handbike",
@@ -318,6 +320,7 @@
     "Swim": "Pływanie",
     "TableTennis": "Tenis stołowy",
     "Tennis": "Tenis",
+    "TrackRide": "Jazda torowa",
     "TrailRun": "Bieg przełajowy",
     "Treadmill": "Bieżnia",
     "Velomobile": "Velomobil",
@@ -2012,8 +2015,8 @@
     "signOutForApiKey": "Wyloguj się i użyj klucza API",
     "writePermissionRequired": "Wymagane uprawnienia do zapisu",
     "savedLocally": "Aktywność zapisana na tym urządzeniu. Możesz ją przesłać w dowolnym momencie z Moich nagrań.",
-    "savedLocallyNoScope": "Aktywność zapisana na tym urządzeniu. Zostanie wysłana, gdy zezwolisz na wysyłanie.",
-    "savedLocallyNoUpload": "Przejazd zapisany na tym urządzeniu. Ta biblioteka nie wysyła danych.",
+    "savedLocallyNoScope": "Zapisano na tym urządzeniu. Zostanie wysłane, gdy zezwolisz na wysyłanie.",
+    "savedLocallyNoUpload": "Zapisano na tym urządzeniu. Ta biblioteka nie wysyła danych.",
     "settingsUpload": "Przesyłanie",
     "autoUpload": "Automatyczne przesyłanie",
     "autoUploadDescription": "Przesyła nagrania do intervals.icu podczas zapisywania. Po wyłączeniu pozostają na tym urządzeniu, dopóki ich nie prześlesz.",
@@ -2134,7 +2137,7 @@
     "caloriesMethod": "Szacowane na podstawie średniego tętna z czujnika przy założonym wieku {{age}} lat, a bez niego na podstawie sportu i czasu ruchu.",
     "caloriesMethodProfileAge": "Szacowane na podstawie średniego tętna z czujnika i twojego wieku, a bez niego na podstawie sportu i czasu ruchu.",
     "caloriesDefaultWeight": "Twój profil nie ma wagi, więc przyjęto {{weight}}.",
-    "savedLocallyNoUploadGarmin": "Przejazd zapisany na tym urządzeniu. Nic go nie wysyła."
+    "savedLocallyNoUploadGarmin": "Zapisano na tym urządzeniu. Nic nie wysyła danych."
   },
   "routeDetail": {
     "routeNotFound": "Nie znaleziono trasy",
@@ -8248,6 +8251,7 @@
     "y_fly": "Rozpiętki Y"
   },
   "importCollection": {
+    "noFiles": "W tym folderze nie ma plików aktywności",
     "title": "Importuj pliki aktywności",
     "intro": "Umieść kolekcję plików aktywności na tym telefonie. Pliki, które już są w bibliotece, są pomijane.",
     "chooseFiles": "Wybierz pliki",

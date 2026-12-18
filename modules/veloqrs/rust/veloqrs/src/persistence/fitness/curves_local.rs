@@ -503,65 +503,30 @@ pub(crate) fn pace_body(rides: &[&RideCurve], window: Window) -> Option<String> 
 // Storage
 // ============================================================================
 
-/// Whether the library holds no figure intervals.icu served, so that Veloq
-/// works out its ride figures, wellness series and curves for every row.
-///
-/// It does when the library holds nothing from intervals.icu: no ride with a
-/// connected intervals.icu holder and no wellness day intervals.icu wrote. The
-/// holders alone answer it, whatever a ride's key says, so it holds for a
-/// Garmin library, a files library and a library whose intervals.icu source
-/// was removed alike. A library that holds any such row is mixed: intervals.icu's figures
-/// stand where it serves them, and Veloq's share covers only the imported
-/// rides it does not serve.
-pub(crate) fn holds_no_server_figures(conn: &Connection) -> SqlResult<bool> {
-    let holds: bool = conn.query_row(
-        concat!(
-            "SELECT EXISTS (SELECT 1
-               FROM (SELECT id FROM activities UNION SELECT activity_id FROM activity_bodies) a
-              WHERE ",
-            crate::persistence::ride_sources::served_figures_sql!("a.id"),
-            ")"
-        ),
-        [],
-        |row| row.get(0),
-    )?;
-    if holds {
-        return Ok(false);
-    }
-    Ok(!holds_server_wellness(conn)?)
-}
-
-/// The imported rides no figures cover: zero when the library is Garmin-only,
-/// since the local fold then counts every row, else the rides no connected
-/// intervals.icu holder names that carry no load of Veloq's own. A recording
-/// waiting for its upload and a `demo-` row, which is sample data, are not.
+/// The imported rides no figures cover: the rides no connected intervals.icu
+/// holder names that carry no load from anyone. Zero wherever the scorer has
+/// run. A recording waiting for its upload and a `demo-` row, which is sample
+/// data, are not.
 pub(crate) fn imports_outside_server_figures(conn: &Connection) -> SqlResult<u32> {
-    if holds_no_server_figures(conn)? {
-        return Ok(0);
-    }
     conn.query_row(
         &format!(
             "SELECT COUNT(*)
            FROM (SELECT id FROM activities UNION SELECT activity_id FROM activity_bodies) a
           WHERE {}
             AND NOT EXISTS (SELECT 1 FROM activity_metrics m
-                            WHERE m.activity_id = a.id AND m.training_load IS NOT NULL
-                              AND {})",
+                            WHERE m.activity_id = a.id AND m.training_load IS NOT NULL)",
             crate::persistence::ride_sources::unserved_sql!("a.id"),
-            super::ride_metrics::veloq_scored_sql("m.activity_id"),
         ),
         [],
         |row| row.get(0),
     )
 }
 
-/// Whether intervals.icu served any wellness day: a row in its own table,
-/// whatever the row holds.
-fn holds_server_wellness(conn: &Connection) -> SqlResult<bool> {
-    conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM wellness_intervals)",
-        [],
-        |row| row.get(0),
+/// Whether intervals.icu is a connected source of the library.
+pub(crate) fn intervals_connected(conn: &Connection) -> SqlResult<bool> {
+    crate::persistence::library_sources::is_enabled(
+        conn,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
     )
 }
 
@@ -1470,20 +1435,32 @@ pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<bool>
     Ok(stored)
 }
 
-/// The cycling eFTP of each day that holds a ride: the fit over the rides in
-/// the 90 days up to and including the day. A day whose stored figure already
-/// equals the fit is not written again, so a build with nothing new writes
-/// nothing.
+/// The cycling eFTP of each day that holds a ride and that no source ahead of
+/// Veloq gives one for: the fit over the rides in the 90 days up to and
+/// including the day, served rides among them. A day whose stored figure
+/// already equals the fit is not written again, so a build with nothing new
+/// writes nothing. A day intervals.icu serves loses any figure fitted for it
+/// earlier.
 fn rebuild_daily_eftp(conn: &Connection) -> SqlResult<()> {
     let rides = load_rides(conn, "power", "Ride")?;
     let stored: std::collections::HashMap<String, f64> = conn
         .prepare("SELECT date, eftp FROM wellness_computed WHERE eftp IS NOT NULL")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<SqlResult<_>>()?;
+    let served = served_eftp_days(conn)?;
+    let mut in_force: std::collections::BTreeMap<String, f64> = served.clone();
     let mut days: Vec<i64> = rides.iter().map(|r| r.at.div_euclid(DAY_S)).collect();
     days.dedup();
     let mut owed = Vec::new();
+    let mut wanted: std::collections::HashMap<String, (i64, f64, f64, String)> =
+        std::collections::HashMap::new();
     for day in days {
+        let date = chrono::DateTime::from_timestamp(day * DAY_S, 0)
+            .map(|t| t.date_naive().to_string())
+            .unwrap_or_default();
+        if served.contains_key(&date) {
+            continue;
+        }
         let end = (day + 1) * DAY_S;
         let start = end - EFTP_WINDOW_DAYS * DAY_S;
         let inside: Vec<&RideCurve> = rides
@@ -1494,9 +1471,17 @@ fn rebuild_daily_eftp(conn: &Connection) -> SqlResult<()> {
         let Some(eftp) = eftp_of(&best) else {
             continue;
         };
-        let date = chrono::DateTime::from_timestamp(day * DAY_S, 0)
-            .map(|t| t.date_naive().to_string())
-            .unwrap_or_default();
+        let shown = eftp.round();
+        let before = in_force
+            .range(..date.clone())
+            .next_back()
+            .map(|(_, held)| *held);
+        in_force.insert(date.clone(), shown);
+        if let Some(before) = before.filter(|held| *held != shown)
+            && let Some((id, name, at)) = highest_ride_of_day(&rides, day)
+        {
+            wanted.insert(id, (at, shown, shown - before, name));
+        }
         if stored.get(&date).is_some_and(|held| *held == eftp) {
             continue;
         }
@@ -1506,6 +1491,139 @@ fn rebuild_daily_eftp(conn: &Connection) -> SqlResult<()> {
         ));
     }
     crate::persistence::wellness_store::write_computed_days(conn, &owed)?;
+    let now_served: Vec<String> = stored
+        .keys()
+        .filter(|date| served.contains_key(*date))
+        .cloned()
+        .collect();
+    crate::persistence::wellness_store::clear_computed_eftp_on(conn, &now_served)?;
+    reconcile_phone_marks(conn, &wanted)
+}
+
+/// The cycling eFTP intervals.icu served on each day, by date.
+fn served_eftp_days(conn: &Connection) -> SqlResult<std::collections::BTreeMap<String, f64>> {
+    let mut stmt =
+        conn.prepare("SELECT date, raw FROM wellness_intervals WHERE raw IS NOT NULL")?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut days = std::collections::BTreeMap::new();
+    for row in rows {
+        let (date, raw) = row?;
+        if let Some(eftp) = crate::persistence::wellness_resolve::served_eftp(Some(&raw)).1 {
+            days.insert(date, eftp.round());
+        }
+    }
+    Ok(days)
+}
+
+/// The ride of the day whose own curve gives the highest eFTP: its id, name
+/// and start. A tie goes to the earlier ride.
+fn highest_ride_of_day(rides: &[RideCurve], day: i64) -> Option<(String, String, i64)> {
+    rides
+        .iter()
+        .filter(|r| r.at.div_euclid(DAY_S) == day)
+        .filter_map(|r| {
+            let own = best_of(&[r], POWER_DURATIONS.len(), Sense::Highest);
+            eftp_of(&own).map(|eftp| (eftp, r))
+        })
+        .fold(
+            None,
+            |top: Option<(f64, &RideCurve)>, (eftp, r)| match top {
+                Some((held, _)) if held >= eftp => top,
+                _ => Some((eftp, r)),
+            },
+        )
+        .map(|(_, r)| (r.id.clone(), r.name.clone(), r.at))
+}
+
+/// Make the change marks the phone owns the `wanted` ones: each as the id's
+/// `(start, eftp, delta, name)`. A mark whose ride carries intervals.icu's own
+/// change in its body belongs to the server and is left as it is.
+fn reconcile_phone_marks(
+    conn: &Connection,
+    wanted: &std::collections::HashMap<String, (i64, f64, f64, String)>,
+) -> SqlResult<()> {
+    let served_mark = "EXISTS (SELECT 1 FROM activity_bodies b WHERE b.activity_id = e.activity_id
+        AND CASE WHEN json_valid(b.raw)
+                 THEN COALESCE(json_extract(b.raw, '$.icu_rolling_ftp_delta'), 0) ELSE 0 END != 0)";
+    let held: std::collections::HashMap<String, (f64, f64)> = conn
+        .prepare(&format!(
+            "SELECT e.activity_id, e.eftp, e.delta FROM eftp_changes e WHERE NOT {served_mark}"
+        ))?
+        .query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?
+        .collect::<SqlResult<_>>()?;
+    for id in held.keys().filter(|id| !wanted.contains_key(*id)) {
+        conn.execute("DELETE FROM eftp_changes WHERE activity_id = ?1", [id])?;
+    }
+    for (id, (at, eftp, delta, name)) in wanted {
+        if held.get(id) == Some(&(*eftp, *delta)) {
+            continue;
+        }
+        let theirs: bool = conn.query_row(
+            &format!(
+                "SELECT EXISTS (SELECT 1 FROM eftp_changes e WHERE e.activity_id = ?1 AND {served_mark})"
+            ),
+            [id],
+            |row| row.get(0),
+        )?;
+        if !theirs {
+            conn.execute(
+                "INSERT OR REPLACE INTO eftp_changes (activity_id, date, eftp, delta, activity_name)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, at, eftp, delta, name],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// The threshold pace reading of each day with a ride intervals.icu does not
+/// serve, for runs and swims: the critical speed over the 42 days up to and
+/// including the day, served rides among them. A day that already holds a
+/// reading, from a server body or an earlier build, is left as it is.
+fn rebuild_pace_history(conn: &Connection) -> SqlResult<()> {
+    let window = super::derivations::pooled::SYNC_PACE_WINDOW_DAYS;
+    for sport in ["Run", "Swim"] {
+        let rides = load_rides(conn, "pace", sport)?;
+        let unserved: std::collections::HashSet<String> = load_unserved_rides(conn, "pace", sport)?
+            .into_iter()
+            .map(|ride| ride.id)
+            .collect();
+        let mut days: Vec<i64> = rides
+            .iter()
+            .filter(|ride| unserved.contains(&ride.id))
+            .map(|ride| ride.at.div_euclid(DAY_S))
+            .collect();
+        days.dedup();
+        for day in days {
+            let held: bool = conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM pace_history
+                  WHERE date = ?1 AND sport_type = ?2 AND window_days = ?3)",
+                params![day * DAY_S, sport, window],
+                |row| row.get(0),
+            )?;
+            if held {
+                continue;
+            }
+            let end = (day + 1) * DAY_S;
+            let inside: Vec<&RideCurve> = rides
+                .iter()
+                .filter(|r| (end - window * DAY_S..end).contains(&r.at))
+                .collect();
+            let best = best_of(&inside, PACE_DISTANCES.len(), Sense::Lowest);
+            let Some(fit) =
+                pace_fit(&best).filter(|fit| fit.critical.is_finite() && fit.critical > 0.0)
+            else {
+                continue;
+            };
+            conn.execute(
+                "INSERT INTO pace_history (date, sport_type, critical_speed, d_prime, r2, window_days)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![day * DAY_S, sport, fit.critical, fit.prime, fit.r2, window],
+            )?;
+        }
+    }
     Ok(())
 }
 
@@ -1633,15 +1751,16 @@ pub(crate) fn fold_restored(conn: &Connection, now: i64) -> SqlResult<()> {
 /// the rides stored without figures to the backfill's own thread, and its
 /// daily eFTP to the server.
 fn refresh_with(conn: &Connection, now: i64, aged: bool) -> SqlResult<()> {
-    let local_library = holds_no_server_figures(conn)?;
+    let local_library = !intervals_connected(conn)?;
     if local_library {
         super::curve_backfill::summarise_owed(conn)?;
     }
     let wrote = rebuild_library_curves(conn, now, aged)?;
+    rebuild_daily_eftp(conn)?;
+    rebuild_pace_history(conn)?;
     if !local_library {
         return Ok(());
     }
-    rebuild_daily_eftp(conn)?;
     if !(wrote || aged) {
         return Ok(());
     }

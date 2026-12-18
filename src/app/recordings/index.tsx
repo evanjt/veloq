@@ -12,7 +12,6 @@ import {
   useScrollEndInset,
   Spinner,
 } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
 import { Card } from '@/shared/ui/Card';
 import { Row } from '@/shared/ui/Row';
 import { RowDivider, RowGroup } from '@/shared/ui/RowGroup';
@@ -21,16 +20,7 @@ import { Button } from '@/shared/ui/Button';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { useCanWriteBack } from '@/shared/app/source/writeBack';
-import {
-  colors,
-  colorWithOpacity,
-  darkColors,
-  iconSize,
-  layout,
-  opacity,
-  spacing,
-  typography,
-} from '@/theme';
+import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { formatDateTime, formatDistance, formatDuration } from '@/shared/format/format';
 import { SportIcon } from '@/shared/activity/SportIcon';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
@@ -38,12 +28,14 @@ import {
   useRecordingLibrary,
   recordingActions,
   PermissionUpgradeBanner,
+  RecordingStatusChip,
   uploadStatusTone,
 } from '@/features/recording';
 import type { RecordingLibraryEntry } from '@/types';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { NameText } from '@/shared/ui/NameText';
 import { FitText } from '@/shared/ui/FitText';
+import { useLargeText } from '@/shared/ui/useLargeText';
 
 /** Enough placeholder rows to fill a phone screen while the library is read. */
 const PLACEHOLDER_ROWS = 6;
@@ -107,6 +99,8 @@ function RecordingsLibraryScreenContent() {
   const { entries, isLoading, error, refresh, uploadNow, uploadingId } = useRecordingLibrary();
   // A source with nowhere to send a ride offers no upload for it.
   const sourceUploads = useCanWriteBack();
+  // Past the dense cap the status chip drops under the name, so the name keeps the row's width.
+  const stackedChip = useLargeText();
 
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
@@ -129,6 +123,15 @@ function RecordingsLibraryScreenContent() {
       // A row with an upload to offer says so in that action, so the chip would only repeat it.
       // A row with none keeps the chip, and an uploaded row never has one.
       const showChip = item.uploadStatus !== 'uploaded' && !offerUpload;
+      const chip = showChip ? (
+        <RecordingStatusChip
+          testID={`recording-status-${item.uploadStatus}`}
+          icon={status.icon}
+          color={status.color}
+          label={statusText}
+          stacked={stackedChip}
+        />
+      ) : null;
       const upload = () => uploadNow(item.id);
       const label = [item.name, dateText, distanceText, durationText, statusText]
         .filter((part): part is string => !!part)
@@ -170,6 +173,7 @@ function RecordingsLibraryScreenContent() {
               {dateText}
               {distanceText ? ` · ${distanceText}` : ''}
             </FitText>
+            {stackedChip ? chip : null}
           </View>
           {durationText ? (
             <Text
@@ -179,24 +183,22 @@ function RecordingsLibraryScreenContent() {
               {durationText}
             </Text>
           ) : null}
-          {showChip ? (
-            <View
-              testID={`recording-status-${item.uploadStatus}`}
-              style={[
-                styles.statusChip,
-                {
-                  backgroundColor: colorWithOpacity(status.color, opacity.tint2),
-                },
-              ]}
-            >
-              <Icon name={status.icon} size={iconSize.sm} color={status.color} />
-              <Text style={[styles.statusText, { color: status.color }]}>{statusText}</Text>
-            </View>
-          ) : null}
+          {stackedChip ? null : chip}
         </Row>
       );
     },
-    [meta, textPrimary, textSecondary, isMetric, isDark, t, uploadNow, uploadingId, sourceUploads]
+    [
+      meta,
+      textPrimary,
+      textSecondary,
+      isMetric,
+      isDark,
+      t,
+      uploadNow,
+      uploadingId,
+      sourceUploads,
+      stackedChip,
+    ]
   );
 
   const emptyState = (
@@ -307,17 +309,6 @@ const styles = StyleSheet.create({
   },
   uploadAction: {
     marginRight: spacing.sm,
-  },
-  statusChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: layout.borderRadiusSm,
-  },
-  statusText: {
-    ...typography.badge,
   },
 });
 

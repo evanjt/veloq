@@ -2,7 +2,7 @@ import React, { useCallback } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { Card, PressTarget, ScreenSafeAreaView } from '@/shared/ui';
-import { useTextScaleColumns } from '@/shared/ui/useLargeText';
+import { useLargeText, useTextScaleColumns } from '@/shared/ui/useLargeText';
 import { Icon } from '@/shared/ui/Icon';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
@@ -21,7 +21,6 @@ import {
   latestSportInMode,
   MAX_DATA_FIELDS,
   useRecordingPreferences,
-  fieldGridCells,
   tileBorders,
   TILE_COLUMNS,
 } from '@/features/recording';
@@ -44,6 +43,7 @@ function RecordingDataFieldsScreenContent() {
   const recordedActivityTypes = useRecordingPreferences((s) => s.recordedActivityTypes);
 
   const columns = useTextScaleColumns(TILE_COLUMNS);
+  const largeText = useLargeText();
   const cellWidth = columns === 1 ? '100%' : '50%';
   const borderColor = isDark ? darkColors.border : colors.border;
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
@@ -110,33 +110,51 @@ function RecordingDataFieldsScreenContent() {
             const selectedFields = fieldsForMode(dataFields, mode, sport);
             const atCap = selectedFields.length >= MAX_DATA_FIELDS;
             const canRemove = selectedFields.length > 1;
-            const cells = fieldGridCells(selectedFields, MAX_DATA_FIELDS);
             return (
               <View key={mode} style={styles.modeFrame}>
                 <Card variant="flat">
-                  <View style={styles.modeHeader}>
+                  <View
+                    testID={`data-fields-header-${mode}`}
+                    style={[styles.modeHeader, largeText && styles.modeHeaderStacked]}
+                  >
                     <Text style={[styles.modeLabel, { color: textPrimary }]}>
                       {t(MODE_LABEL_KEYS[mode])}
                     </Text>
-                    <Text
-                      testID={`settings-field-count-${mode}`}
-                      style={[styles.fieldCount, { color: textSecondary }]}
-                    >
-                      {sport
-                        ? t('recording.fieldsSelectedFor', {
-                            selected: selectedFields.length,
-                            max: MAX_DATA_FIELDS,
-                            sport: t(`activityTypes.${sport}` as never, sport) as string,
-                          })
-                        : t('recording.fieldsSelected', {
-                            selected: selectedFields.length,
-                            max: MAX_DATA_FIELDS,
-                          })}
-                    </Text>
+                    <View style={styles.headerEnd}>
+                      <Text
+                        testID={`settings-field-count-${mode}`}
+                        style={[styles.fieldCount, { color: textSecondary }]}
+                      >
+                        {sport
+                          ? t('recording.fieldsSelectedFor', {
+                              selected: selectedFields.length,
+                              max: MAX_DATA_FIELDS,
+                              sport: t(`activityTypes.${sport}` as never, sport) as string,
+                            })
+                          : t('recording.fieldsSelected', {
+                              selected: selectedFields.length,
+                              max: MAX_DATA_FIELDS,
+                            })}
+                      </Text>
+                      {atCap ? null : (
+                        // press-area: the add link beside the count, lifted to the minimum tap target by its slop
+                        <PressTarget
+                          testID={`settings-add-${mode}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={t('recording.addField')}
+                          hitSlop={slopToMinTapTarget(typography.caption.lineHeight)}
+                          onPress={() => handleAddField(mode, sport)}
+                        >
+                          <Text style={[styles.addText, { color: textPrimary }]}>
+                            {t('recording.addField')}
+                          </Text>
+                        </PressTarget>
+                      )}
+                    </View>
                   </View>
-                  <View style={styles.grid}>
-                    {cells.map((cell, index) => {
-                      const borders = tileBorders(index, cells.length, columns);
+                  <View testID={`data-fields-grid-${mode}`} style={styles.grid}>
+                    {selectedFields.map((field, index) => {
+                      const borders = tileBorders(index, selectedFields.length, columns);
                       const cellStyle = [
                         styles.cell,
                         {
@@ -146,26 +164,9 @@ function RecordingDataFieldsScreenContent() {
                           borderColor,
                         },
                       ];
-                      if (cell.kind === 'add') {
-                        return (
-                          // press-area: the empty cell of the tile grid, which adds a field
-                          <PressTarget
-                            key="add"
-                            testID={`settings-add-${mode}`}
-                            accessibilityRole="button"
-                            accessibilityLabel={t('recording.addField')}
-                            onPress={() => handleAddField(mode, sport)}
-                            style={[cellStyle, styles.addCell, { borderColor: textSecondary }]}
-                          >
-                            <Text style={[styles.cellText, { color: textSecondary }]}>
-                              {t('recording.addField')}
-                            </Text>
-                          </PressTarget>
-                        );
-                      }
-                      const fieldLabel = t(`recording.fields.${cell.field}`);
+                      const fieldLabel = t(`recording.fields.${field}`);
                       return (
-                        <View key={cell.field} style={cellStyle}>
+                        <View key={field} style={cellStyle}>
                           {/* press-area: a tile of the grid, which opens its field choice */}
                           <PressTarget
                             testID={`settings-tile-${mode}-${index}`}
@@ -191,7 +192,7 @@ function RecordingDataFieldsScreenContent() {
                               accessibilityRole="button"
                               accessibilityLabel={t('recording.removeField', { field: fieldLabel })}
                               hitSlop={slopToMinTapTarget(iconSize.md, iconSize.md)}
-                              onPress={() => handleRemoveField(mode, sport, cell.field)}
+                              onPress={() => handleRemoveField(mode, sport, field)}
                               style={styles.removeButton}
                             >
                               <Icon name="close" size={iconSize.md} color={textSecondary} />
@@ -229,18 +230,21 @@ const styles = StyleSheet.create({
     alignItems: 'baseline',
     marginBottom: spacing.sm,
   },
+  // At large text the count takes its own line under the heading, so the two never run together.
+  modeHeaderStacked: {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: spacing.xxs,
+  },
   modeLabel: { ...typography.bodyBold },
-  fieldCount: { ...typography.caption },
+  headerEnd: { flexDirection: 'row', alignItems: 'baseline', flexShrink: 1 },
+  fieldCount: { ...typography.caption, flexShrink: 1 },
+  addText: { ...typography.captionBold, marginLeft: spacing.sm },
   capCaption: { ...typography.caption, marginHorizontal: spacing.md, paddingVertical: spacing.sm },
   instruction: { marginBottom: spacing.sm },
   tileOrderTitle: { ...typography.bodyBold },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   cell: { minHeight: minTapTarget, justifyContent: 'center' },
-  addCell: {
-    borderStyle: 'dashed',
-    borderWidth: stroke.hairline,
-    alignItems: 'center',
-  },
   cellPress: {
     flex: 1,
     minHeight: minTapTarget,

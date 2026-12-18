@@ -238,23 +238,28 @@ pub(crate) fn clear_computed_load(conn: &Connection, dates: &[String]) -> SqlRes
     })
 }
 
-/// Remove every eFTP Veloq worked out, keeping its load figures, and resolve
-/// the days that held one.
-pub(crate) fn clear_computed_eftp(conn: &Connection) -> SqlResult<Vec<String>> {
-    in_savepoint(conn, "wellness_computed_clear_eftp", |conn| {
-        let dates: Vec<String> = conn
-            .prepare("SELECT date FROM wellness_computed WHERE eftp IS NOT NULL")?
-            .query_map([], |row| row.get(0))?
-            .collect::<SqlResult<_>>()?;
-        if dates.is_empty() {
-            return Ok(Vec::new());
+/// Remove the eFTP Veloq worked out for `dates`, keeping their load figures,
+/// and resolve those days.
+pub(crate) fn clear_computed_eftp_on(
+    conn: &Connection,
+    dates: &[String],
+) -> SqlResult<Vec<String>> {
+    if dates.is_empty() {
+        return Ok(Vec::new());
+    }
+    in_savepoint(conn, "wellness_computed_clear_eftp_on", |conn| {
+        for date in dates {
+            conn.execute(
+                "UPDATE wellness_computed SET eftp = NULL WHERE date = ?1",
+                [date],
+            )?;
+            conn.execute(
+                "DELETE FROM wellness_computed
+                  WHERE date = ?1 AND ctl IS NULL AND atl IS NULL AND ramp_rate IS NULL
+                    AND eftp IS NULL",
+                [date],
+            )?;
         }
-        conn.execute("UPDATE wellness_computed SET eftp = NULL", [])?;
-        conn.execute(
-            "DELETE FROM wellness_computed
-              WHERE ctl IS NULL AND atl IS NULL AND ramp_rate IS NULL",
-            [],
-        )?;
         resolve_dates(conn, dates.iter().map(String::as_str))
     })
 }

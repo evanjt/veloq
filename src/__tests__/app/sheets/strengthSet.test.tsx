@@ -5,6 +5,7 @@
  * the sheet closes, whichever way it closes, and the sheet settles so the list re-reads.
  */
 import React from 'react';
+import { Platform } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { FfiLiveStrengthSession } from 'veloqrs';
 
@@ -234,6 +235,43 @@ describe('strength set sheet', () => {
     it('offers no field switch', async () => {
       await open(liveSession({ reps: 6, weightKg: 40, displayWeight: 40 }), 'reps', true);
       expect(screen.queryByTestId('strength-set-field-weight')).toBeNull();
+    });
+  });
+
+  describe('on Android', () => {
+    const originalOS = Platform.OS;
+    beforeEach(() => {
+      Platform.OS = 'android';
+    });
+    afterEach(() => {
+      Platform.OS = originalOS;
+    });
+
+    it('sends the typed count from the Done button below the keypad', async () => {
+      const { result } = await open(liveSession({ reps: 8, weightKg: 40, displayWeight: 40 }));
+      type('1', '2');
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('strength-set-done'));
+      });
+      expect(edits()).toEqual([
+        expect.objectContaining({ kind: 'SetReps', exercise: 0, set: 0, value: 12 }),
+      ]);
+      await expect(result).resolves.toEqual({ kind: 'selected', value: true });
+    });
+
+    it('settles the count of an ended set from its Done button', async () => {
+      const { result } = await open(liveSession({ reps: 6 }), 'reps', true);
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('strength-set-done'));
+      });
+      await expect(result).resolves.toEqual({ kind: 'selected', value: 6 });
+    });
+
+    it('goes back from its Cancel button', async () => {
+      await open(liveSession({ reps: 8, weightKg: 40, displayWeight: 40 }));
+      fireEvent.press(screen.getByTestId('strength-set-cancel'));
+      expect(mockBack).toHaveBeenCalled();
+      expect(edits()).toEqual([]);
     });
   });
 });

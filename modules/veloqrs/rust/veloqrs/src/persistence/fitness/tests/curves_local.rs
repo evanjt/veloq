@@ -415,42 +415,7 @@ fn a_library_holding_an_intervals_activity_writes_a_curve_only_where_the_server_
         .db
         .query_row("SELECT COUNT(*) FROM wellness", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(efforts, 0, "no eFTP day is written");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_garmin_original_linked_to_an_intervals_activity_ends_the_garmin_only_library() {
-    let (_dir, engine) = engine();
-    add_activity(
-        &engine,
-        "src-garmin-1",
-        "Ride",
-        RIDE_AT,
-        &power_streams(vec![250.0; 600]),
-    );
-    assert!(holds_no_server_figures(&engine.db).unwrap());
-
-    crate::persistence::ride_sources::hold_for_test(&engine.db, "src-garmin-1", "i77");
-
-    assert!(!holds_no_server_figures(&engine.db).unwrap());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_day_intervals_icu_served_ends_the_garmin_only_library_whatever_it_holds() {
-    let (_dir, engine) = engine();
-    assert!(holds_no_server_figures(&engine.db).unwrap());
-
-    engine
-        .db
-        .execute(
-            "INSERT INTO wellness_intervals (date) VALUES ('2025-03-04')",
-            [],
-        )
-        .unwrap();
-
-    assert!(!holds_no_server_figures(&engine.db).unwrap());
+    assert_eq!(efforts, 1, "the day no server serves is fitted");
 }
 
 /// A session with power and heart rate and no route, stored the way a phone's
@@ -1284,7 +1249,7 @@ fn a_library_whose_intervals_source_was_removed_is_scored_locally_throughout() {
         1,
     )
     .unwrap();
-    assert!(!holds_no_server_figures(db).unwrap());
+    assert!(intervals_connected(db).unwrap());
 
     crate::persistence::library_sources::remove(
         db,
@@ -1293,7 +1258,7 @@ fn a_library_whose_intervals_source_was_removed_is_scored_locally_throughout() {
     )
     .unwrap();
 
-    assert!(holds_no_server_figures(db).unwrap());
+    assert!(!intervals_connected(db).unwrap());
     assert_eq!(
         crate::persistence::fitness::ride_metrics::owed_count(db).unwrap(),
         2
@@ -1323,7 +1288,6 @@ fn a_file_import_with_an_intervals_holder_is_served() {
     )
     .unwrap();
 
-    assert!(!holds_no_server_figures(db).unwrap());
     assert_eq!(
         crate::persistence::fitness::ride_metrics::owed_count(db).unwrap(),
         0
@@ -1353,8 +1317,6 @@ fn a_served_ride_with_no_track_is_a_server_figure() {
         1,
     )
     .unwrap();
-
-    assert!(!holds_no_server_figures(db).unwrap());
 }
 
 #[test]
@@ -1850,4 +1812,248 @@ fn a_best_from_a_ride_never_fetched_stands_until_it_leaves_its_window() {
     let aged = crate::persistence::curves::parse_power_curve(&read(WEEK_LATER), "Ride", 0).unwrap();
     assert_eq!(owner_at(&aged, 300.0), "i2");
     assert!(!aged.activities.contains_key("i-old"));
+}
+
+fn serve_eftp(engine: &PersistentEngine, at: i64, eftp: f64) {
+    crate::persistence::wellness_store::write_intervals_days(
+        &engine.db,
+        &[crate::persistence::wellness::WellnessRow {
+            date: local_stamp(at)[..10].to_string(),
+            ctl: None,
+            atl: None,
+            ramp_rate: None,
+            hrv: None,
+            resting_hr: None,
+            weight: None,
+            sleep_secs: None,
+            sleep_score: None,
+            soreness: None,
+            fatigue: None,
+            stress: None,
+            mood: None,
+            motivation: None,
+            raw: Some(format!(
+                r#"{{"sportInfo":[{{"type":"Ride","eftp":{eftp}}}]}}"#
+            )),
+        }],
+    )
+    .unwrap();
+}
+
+fn computed_eftp(engine: &PersistentEngine, at: i64) -> Option<f64> {
+    engine
+        .db
+        .query_row(
+            "SELECT eftp FROM wellness_computed WHERE date = ?1",
+            params![local_stamp(at)[..10].to_string()],
+            |row| row.get(0),
+        )
+        .optional()
+        .unwrap()
+        .flatten()
+}
+
+fn shown_eftp(engine: &PersistentEngine, at: i64) -> Option<f64> {
+    let raw: String = engine
+        .db
+        .query_row(
+            "SELECT raw FROM wellness WHERE date = ?1",
+            params![local_stamp(at)[..10].to_string()],
+            |row| row.get(0),
+        )
+        .optional()
+        .unwrap()?;
+    serde_json::from_str::<Value>(&raw).unwrap()["sportInfo"][0]["eftp"].as_f64()
+}
+
+fn marks(engine: &PersistentEngine) -> Vec<(String, f64, f64)> {
+    engine
+        .db
+        .prepare("SELECT activity_id, eftp, delta FROM eftp_changes ORDER BY date")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+fn pace_readings(engine: &PersistentEngine, sport: &str) -> Vec<(i64, f64)> {
+    engine
+        .db
+        .prepare(
+            "SELECT date, critical_speed FROM pace_history
+              WHERE sport_type = ?1 AND window_days = 42 ORDER BY date",
+        )
+        .unwrap()
+        .query_map([sport], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[test]
+fn a_ride_after_the_last_served_eftp_day_gets_a_fitted_eftp_and_a_change_mark() {
+    let (_dir, engine) = engine();
+    serve_eftp(&engine, RIDE_AT - 5 * DAY_S, 250.0);
+    add_activity(
+        &engine,
+        "src-garmin-1",
+        "Ride",
+        RIDE_AT,
+        &power_streams(vec![400.0; 1500]),
+    );
+
+    refresh(&engine.db, NOW).unwrap();
+
+    let fitted = computed_eftp(&engine, RIDE_AT).expect("the ride's day is fitted");
+    assert!(fitted > 250.0, "{fitted}");
+    assert_eq!(shown_eftp(&engine, RIDE_AT), Some(fitted.round()));
+    assert_eq!(
+        marks(&engine),
+        vec![(
+            "src-garmin-1".into(),
+            fitted.round(),
+            fitted.round() - 250.0
+        )]
+    );
+}
+
+#[test]
+fn a_page_that_serves_the_day_afterwards_takes_the_figure_and_the_mark() {
+    let (_dir, engine) = engine();
+    serve_eftp(&engine, RIDE_AT - 5 * DAY_S, 250.0);
+    add_activity(
+        &engine,
+        "src-garmin-1",
+        "Ride",
+        RIDE_AT,
+        &power_streams(vec![400.0; 1500]),
+    );
+    refresh(&engine.db, NOW).unwrap();
+
+    serve_eftp(&engine, RIDE_AT, 260.0);
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw)
+             VALUES ('src-garmin-1', ?1, '{\"icu_rolling_ftp\":260,\"icu_rolling_ftp_delta\":10}')",
+            params![RIDE_AT],
+        )
+        .unwrap();
+    engine
+        .set_eftp_change("src-garmin-1", RIDE_AT, 260.0, 10.0, "Ride")
+        .unwrap();
+    engine.drop_veloq_figures().unwrap();
+    refresh(&engine.db, NOW).unwrap();
+
+    assert_eq!(shown_eftp(&engine, RIDE_AT), Some(260.0));
+    assert_eq!(computed_eftp(&engine, RIDE_AT), None);
+    assert_eq!(marks(&engine), vec![("src-garmin-1".into(), 260.0, 10.0)]);
+}
+
+#[test]
+fn a_day_whose_fit_equals_the_day_before_writes_no_mark() {
+    let (_dir, engine) = engine();
+    for (id, at) in [("src-garmin-1", RIDE_AT), ("src-garmin-2", RIDE_AT + DAY_S)] {
+        add_activity(&engine, id, "Ride", at, &power_streams(vec![300.0; 1500]));
+    }
+
+    refresh(&engine.db, NOW).unwrap();
+
+    assert_eq!(
+        computed_eftp(&engine, RIDE_AT),
+        computed_eftp(&engine, RIDE_AT + DAY_S)
+    );
+    assert!(computed_eftp(&engine, RIDE_AT).is_some());
+    assert!(marks(&engine).is_empty());
+}
+
+#[test]
+fn a_refit_rewrites_the_phone_mark_instead_of_adding_another() {
+    let (_dir, engine) = engine();
+    serve_eftp(&engine, RIDE_AT - 5 * DAY_S, 250.0);
+    add_activity(
+        &engine,
+        "src-garmin-1",
+        "Ride",
+        RIDE_AT,
+        &power_streams(vec![400.0; 1500]),
+    );
+    refresh(&engine.db, NOW).unwrap();
+    add_activity(
+        &engine,
+        "src-garmin-2",
+        "Ride",
+        RIDE_AT + 600,
+        &power_streams(vec![500.0; 1500]),
+    );
+
+    refresh(&engine.db, NOW).unwrap();
+
+    let marked = marks(&engine);
+    assert_eq!(marked.len(), 1, "{marked:?}");
+    assert_eq!(marked[0].0, "src-garmin-2");
+}
+
+fn run_streams(speed: f64) -> Vec<StreamDto> {
+    let time: Vec<f64> = (0..=1300).map(f64::from).collect();
+    let distance: Vec<f64> = time.iter().map(|t| t * speed).collect();
+    vec![stream("time", time), stream("distance", distance)]
+}
+
+#[test]
+fn a_library_with_no_intervals_icu_gets_a_pace_reading_for_each_run_day() {
+    let (_dir, engine) = engine();
+    let days = [RIDE_AT - 30 * DAY_S, RIDE_AT - 15 * DAY_S, RIDE_AT];
+    for (n, at) in days.into_iter().enumerate() {
+        add_activity(
+            &engine,
+            &format!("src-garmin-{n}"),
+            "Run",
+            at,
+            &run_streams(4.0),
+        );
+    }
+
+    refresh(&engine.db, NOW).unwrap();
+
+    let readings = pace_readings(&engine, "Run");
+    assert_eq!(readings.len(), 3, "{readings:?}");
+    assert!(readings.iter().all(|(_, speed)| *speed > 0.0));
+    assert!(engine.get_pace_trend("Run").sample_count >= 2);
+    let before = readings.clone();
+    refresh(&engine.db, NOW).unwrap();
+    assert_eq!(pace_readings(&engine, "Run"), before);
+}
+
+#[test]
+fn a_library_intervals_icu_serves_in_full_gets_no_phone_figures() {
+    let (_dir, engine) = engine();
+    connect_intervals(&engine);
+    add_activity(
+        &engine,
+        "i1",
+        "Ride",
+        RIDE_AT,
+        &power_streams(vec![400.0; 1500]),
+    );
+    add_activity(&engine, "i2", "Run", RIDE_AT, &run_streams(4.0));
+    for id in ["i1", "i2"] {
+        crate::persistence::ride_sources::record(
+            &engine.db,
+            id,
+            crate::persistence::SourceKind::Intervals,
+            "a1",
+            id,
+            1,
+        )
+        .unwrap();
+    }
+    serve_eftp(&engine, RIDE_AT, 380.0);
+
+    refresh(&engine.db, NOW).unwrap();
+
+    assert_eq!(computed_eftp(&engine, RIDE_AT), None);
+    assert!(marks(&engine).is_empty());
+    assert!(pace_readings(&engine, "Run").is_empty());
 }

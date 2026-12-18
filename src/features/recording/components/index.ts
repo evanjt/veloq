@@ -12,6 +12,7 @@ export { RecordingTitle } from './RecordingTitle';
 export { PendingUploadsCard } from './PendingUploadsCard';
 export { PermissionUpgradeBanner } from './PermissionUpgradeBanner';
 export { RecordFAB } from './RecordFAB';
+export { RecordingStatusChip } from './RecordingStatusChip';
 export { MAP_OVERLAY_RIGHT_INSET, RecordingMap } from './RecordingMap';
 export { ReviewMapHero } from './ReviewMapHero';
 export { RpeSlider } from './RpeSlider';

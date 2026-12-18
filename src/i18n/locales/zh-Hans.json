@@ -279,8 +279,10 @@
     "Badminton": "羽毛球",
     "Canoeing": "划艇",
     "Crossfit": "混合健身",
+    "Cyclocross": "自行车越野",
     "EBikeRide": "电动自行车",
     "Elliptical": "椭圆机",
+    "EMountainBikeRide": "电动山地自行车",
     "Golf": "高尔夫",
     "GravelRide": "砾石骑行",
     "Handcycle": "手摇车",
@@ -314,6 +316,7 @@
     "Swim": "游泳",
     "TableTennis": "乒乓球",
     "Tennis": "网球",
+    "TrackRide": "场地骑行",
     "TrailRun": "越野跑",
     "Treadmill": "跑步机",
     "Velomobile": "自行车汽车",
@@ -1878,8 +1881,8 @@
     "signOutForApiKey": "退出登录并使用 API 密钥",
     "writePermissionRequired": "需要写入权限",
     "savedLocally": "活动已保存到此设备。你可以随时在我的录制中上传。",
-    "savedLocallyNoScope": "活动已保存在本机。授权上传后会自动上传。",
-    "savedLocallyNoUpload": "骑行已保存在本机。此资料库不会上传。",
+    "savedLocallyNoScope": "已保存在本机。授权上传后会自动上传。",
+    "savedLocallyNoUpload": "已保存在本机。此资料库不会上传。",
     "settingsUpload": "上传",
     "autoUpload": "自动上传",
     "autoUploadDescription": "保存时将录制上传到 intervals.icu。关闭后，录制将保留在此设备上，直到你上传。",
@@ -1996,7 +1999,7 @@
     "caloriesMethod": "有传感器时根据平均心率并假定年龄为 {{age}} 岁估算，否则根据运动类型和移动时间估算。",
     "caloriesMethodProfileAge": "有传感器时根据平均心率和你的年龄估算，否则根据运动类型和移动时间估算。",
     "caloriesDefaultWeight": "你的资料中没有体重，因此假定为 {{weight}}。",
-    "savedLocallyNoUploadGarmin": "骑行已保存在此设备上。不会上传。"
+    "savedLocallyNoUploadGarmin": "已保存在此设备上。不会上传。"
   },
   "routeDetail": {
     "routeNotFound": "未找到路线",
@@ -7762,6 +7765,7 @@
     "y_fly": "Y字飞鸟"
   },
   "importCollection": {
+    "noFiles": "此文件夹中没有活动文件",
     "title": "导入活动文件",
     "intro": "把一批活动文件放到这部手机上。资料库中已有的文件会被跳过。",
     "chooseFiles": "选择文件",

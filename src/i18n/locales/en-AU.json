@@ -224,7 +224,7 @@
     "savedQueued": "Activity saved. It'll upload by itself once you're back online.",
     "savedQueuedAuth": "Activity saved. It'll upload once you sign in again.",
     "savedLocally": "Activity saved on this device. Upload it whenever you like from My recordings.",
-    "savedLocallyNoScope": "Ride saved on this device. It uploads once you give it upload access.",
+    "savedLocallyNoScope": "Saved on this device. It uploads once you give it upload access.",
     "library": {
       "empty": "Nothing recorded yet",
       "notFound": "Can't find that recording",

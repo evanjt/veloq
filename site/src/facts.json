@@ -177,6 +177,31 @@
     "from": "app.json",
     "symbol": "expo-build-properties.ios.deploymentTarget"
   },
+  "routes.directionMetres": {
+    "value": 100,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs",
+    "symbol": "DIRECTION_M"
+  },
+  "routes.joinMetres": {
+    "value": 30,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs",
+    "symbol": "JOIN_M"
+  },
+  "routes.offRouteFixes": {
+    "value": 10,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs",
+    "symbol": "OFF_ROUTE_FIXES"
+  },
+  "routes.offRouteMetres": {
+    "value": 75,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs",
+    "symbol": "OFF_ROUTE_M"
+  },
+  "routes.returnMetres": {
+    "value": 30,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs",
+    "symbol": "RETURN_M"
+  },
   "routes.turnDegrees": {
     "value": 45,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs",
@@ -187,10 +212,35 @@
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs",
     "symbol": "TURN_WINDOW_M"
   },
+  "sections.bestEfforts": {
+    "value": 5,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/sections/progress.rs",
+    "symbol": "BEST_EFFORTS"
+  },
   "sections.correlationMinPairs": {
     "value": 11,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/sections/correlations.rs",
     "symbol": "MIN_PAIRS"
+  },
+  "sections.estimatedFromMetres": {
+    "value": 10,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs",
+    "symbol": "ESTIMATED_FROM_PROJECTED_M"
+  },
+  "sections.minLengthMetres": {
+    "value": 150,
+    "from": "modules/veloqrs/rust/tracematch/src/sections/mod.rs",
+    "symbol": "SectionConfig.min_section_length"
+  },
+  "sections.minVisits": {
+    "value": 2,
+    "from": "modules/veloqrs/rust/tracematch/src/sections/mod.rs",
+    "symbol": "SectionConfig.min_activities"
+  },
+  "sections.proximityMetres": {
+    "value": 200,
+    "from": "modules/veloqrs/rust/tracematch/src/sections/mod.rs",
+    "symbol": "SectionConfig.proximity_threshold"
   },
   "sources": {
     "value": {

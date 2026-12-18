@@ -279,8 +279,10 @@
     "Badminton": "Badminton",
     "Canoeing": "Kano",
     "Crossfit": "CrossFit",
+    "Cyclocross": "Cyclocross",
     "EBikeRide": "Elcykeltur",
     "Elliptical": "Crosstrainer",
+    "EMountainBikeRide": "E-mountainbike-tur",
     "Golf": "Golf",
     "GravelRide": "Graveltur",
     "Handcycle": "Håndcykel",
@@ -314,6 +316,7 @@
     "Swim": "Svømning",
     "TableTennis": "Bordtennis",
     "Tennis": "Tennis",
+    "TrackRide": "Banetur",
     "TrailRun": "Trailløb",
     "Treadmill": "Løbebånd",
     "Velomobile": "Velomobil",
@@ -1878,8 +1881,8 @@
     "signOutForApiKey": "Log ud og brug en API-nøgle",
     "writePermissionRequired": "Skrivetilladelse påkrævet",
     "savedLocally": "Aktivitet gemt på denne enhed. Du kan uploade den når som helst fra Mine optagelser.",
-    "savedLocallyNoScope": "Turen er gemt på denne enhed. Den uploades, når du giver adgang.",
-    "savedLocallyNoUpload": "Turen er gemt på denne enhed. Dette bibliotek uploader ikke.",
+    "savedLocallyNoScope": "Gemt på denne enhed. Upload sker, når du giver adgang.",
+    "savedLocallyNoUpload": "Gemt på denne enhed. Dette bibliotek uploader ikke.",
     "settingsUpload": "Upload",
     "autoUpload": "Automatisk upload",
     "autoUploadDescription": "Uploader optagelser til intervals.icu, når du gemmer dem. Når funktionen er slået fra, bliver de på denne enhed, indtil du uploader dem.",
@@ -1996,7 +1999,7 @@
     "caloriesMethod": "Anslået ud fra gennemsnitlig puls med en sensor ved en antaget alder på {{age}}, ellers ud fra sporten og bevægelsestiden.",
     "caloriesMethodProfileAge": "Anslået ud fra gennemsnitlig puls med en sensor og din alder, ellers ud fra sporten og bevægelsestiden.",
     "caloriesDefaultWeight": "Din profil har ingen vægt, så der antages {{weight}}.",
-    "savedLocallyNoUploadGarmin": "Turen er gemt på denne enhed. Intet uploader den."
+    "savedLocallyNoUploadGarmin": "Gemt på denne enhed. Der uploades intet."
   },
   "routeDetail": {
     "routeNotFound": "Rute ikke fundet",
@@ -7762,6 +7765,7 @@
     "y_fly": "Y-fly"
   },
   "importCollection": {
+    "noFiles": "Ingen aktivitetsfiler i den mappe",
     "title": "Importér aktivitetsfiler",
     "intro": "Læg en samling aktivitetsfiler på denne telefon. Filer, der allerede er i dit bibliotek, springes over.",
     "chooseFiles": "Vælg filer",

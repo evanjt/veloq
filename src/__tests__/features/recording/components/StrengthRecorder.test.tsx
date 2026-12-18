@@ -6,7 +6,14 @@
  */
 
 import React from 'react';
-import { AccessibilityInfo, AppState, PixelRatio, ScrollView, StyleSheet } from 'react-native';
+import {
+  AccessibilityInfo,
+  AppState,
+  Dimensions,
+  PixelRatio,
+  ScrollView,
+  StyleSheet,
+} from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import {
@@ -614,6 +621,25 @@ describe('the start screen', () => {
       expect(style.textTransform).toBe(typography.sectionHeader.textTransform);
       expect(style.color).toBe(colors.textSecondary);
     }
+  });
+
+  it('gives the previous-sessions heading the whole row at a large text size, links below', () => {
+    const get = Dimensions.get.bind(Dimensions);
+    const spy = jest
+      .spyOn(Dimensions, 'get')
+      .mockImplementation((dim) => ({ ...get(dim), fontScale: 2 }));
+    renderRecorder();
+
+    const heading = screen.getByRole('header', { name: 'strength.recorder.previousSessions' });
+    const basis: unknown[] = [];
+    for (let n: ReactTestInstance | null = heading; n; n = n.parent) {
+      const style = StyleSheet.flatten(n.props.style);
+      if (style?.flexWrap === 'wrap') break;
+      basis.push(style?.flexBasis);
+    }
+    spy.mockRestore();
+
+    expect(basis).toContain('100%');
   });
 
   it('offers no removed section when nothing was removed', () => {

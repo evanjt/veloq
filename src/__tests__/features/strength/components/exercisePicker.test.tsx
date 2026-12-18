@@ -7,7 +7,7 @@
  */
 
 import React from 'react';
-import { Keyboard } from 'react-native';
+import { Dimensions, Keyboard } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { ExercisePicker } from '@/features/strength/components/ExercisePicker';
@@ -99,12 +99,42 @@ jest.mock('@/features/strength/components/BodyPairWithLoupe', () => {
   };
 });
 
+type Json = { props?: { testID?: string }; children?: unknown } | string | null;
+
+// Every testID in the rendered tree, in drawing order.
+function testIds(node: Json | Json[]): string[] {
+  if (!node || typeof node === 'string') return [];
+  if (Array.isArray(node)) return node.flatMap(testIds);
+  const own = node.props?.testID ? [node.props.testID] : [];
+  return [...own, ...testIds(node.children as Json[])];
+}
+
 const keys = () =>
   screen
     .queryAllByTestId(/^picker-row-/)
     .map((node) => String(node.props.testID).replace('picker-row-', ''));
 
 describe('the exercise picker', () => {
+  it('puts the search field before the equipment chips and the body at a large text size', async () => {
+    const get = Dimensions.get.bind(Dimensions);
+    const spy = jest
+      .spyOn(Dimensions, 'get')
+      .mockImplementation((dim) => ({ ...get(dim), fontScale: 2 }));
+    await render(<ExercisePicker gender="male" onPick={jest.fn()} />);
+    const tree = testIds(screen.toJSON());
+    spy.mockRestore();
+
+    expect(tree.indexOf('picker-search')).toBeGreaterThan(-1);
+    expect(tree.indexOf('picker-search')).toBeLessThan(tree.indexOf('picker-equipment-barbell'));
+  });
+
+  it('keeps the chips first at the default text size', async () => {
+    await render(<ExercisePicker gender="male" onPick={jest.fn()} />);
+    const tree = testIds(screen.toJSON());
+
+    expect(tree.indexOf('picker-equipment-barbell')).toBeLessThan(tree.indexOf('picker-search'));
+  });
+
   it('narrows by region, muscle and equipment, and clears with the filter line', async () => {
     const onPick = jest.fn();
     await render(<ExercisePicker gender="male" onPick={onPick} />);

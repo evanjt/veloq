@@ -8,4 +8,4 @@ appId: ${APP_ID}
       TARGET: "about-screen"
       READY: "about-screen"
       NAME: "about"
-      PAGES: "2"
+      PAGES: "1"

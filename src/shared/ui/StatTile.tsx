@@ -168,7 +168,14 @@ export function StatTile({
     speak(t, label, printedValue, delta && speak(t, delta.spoken, delta.text), caption);
 
   const valueLine = (
-    <View style={[styles.valueRow, centred && styles.centredRow, ended && styles.endedRow]}>
+    <View
+      style={[
+        styles.valueRow,
+        layout === 'row' && styles.rowValue,
+        centred && styles.centredRow,
+        ended && styles.endedRow,
+      ]}
+    >
       <Txt
         dense
         role={VALUE_ROLE[size]}
@@ -340,6 +347,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   rowLabel: {
+    flexShrink: 0,
+  },
+  rowValue: {
     flexShrink: 1,
   },
   inlineRow: {

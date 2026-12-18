@@ -280,8 +280,10 @@
     "Badminton": "Bádminton",
     "Canoeing": "Piragüismo",
     "Crossfit": "CrossFit",
+    "Cyclocross": "Ciclocrós",
     "EBikeRide": "Bicicleta eléctrica",
     "Elliptical": "Elíptica",
+    "EMountainBikeRide": "Bicicleta de montaña eléctrica",
     "Golf": "Golf",
     "GravelRide": "Gravel",
     "Handcycle": "Handbike",
@@ -315,6 +317,7 @@
     "Swim": "Natación",
     "TableTennis": "Tenis de mesa",
     "Tennis": "Tenis",
+    "TrackRide": "Bicicleta de pista",
     "TrailRun": "Trail running",
     "Treadmill": "Cinta de correr",
     "Velomobile": "Velomóvil",
@@ -1917,8 +1920,8 @@
     "signOutForApiKey": "Cerrar sesión y usar una clave de API",
     "writePermissionRequired": "Permiso de escritura requerido",
     "savedLocally": "Actividad guardada en este dispositivo. Puedes subirla en cualquier momento desde Mis grabaciones.",
-    "savedLocallyNoScope": "Salida guardada en este dispositivo. Se subirá cuando autorices la subida.",
-    "savedLocallyNoUpload": "Recorrido guardado en este dispositivo. Esta biblioteca no sube nada.",
+    "savedLocallyNoScope": "Guardado en este dispositivo. Se subirá cuando autorices la subida.",
+    "savedLocallyNoUpload": "Guardado en este dispositivo. Esta biblioteca no sube nada.",
     "settingsUpload": "Subida",
     "autoUpload": "Subida automática",
     "autoUploadDescription": "Sube las grabaciones a intervals.icu al guardarlas. Si está desactivado, se quedan en este dispositivo hasta que las subas.",
@@ -2037,7 +2040,7 @@
     "caloriesMethod": "Estimadas a partir de la frecuencia cardíaca media con un sensor, con una edad supuesta de {{age}} años; si no, a partir del deporte y el tiempo en movimiento.",
     "caloriesMethodProfileAge": "Estimadas a partir de la frecuencia cardíaca media con un sensor y tu edad; si no, a partir del deporte y el tiempo en movimento.",
     "caloriesDefaultWeight": "Tu perfil no tiene peso, así que se suponen {{weight}}.",
-    "savedLocallyNoUploadGarmin": "Salida guardada en este dispositivo. Nada la sube."
+    "savedLocallyNoUploadGarmin": "Guardado en este dispositivo. No se sube a ningún sitio."
   },
   "routeDetail": {
     "routeNotFound": "Ruta no encontrada",
@@ -7884,6 +7887,7 @@
     "y_fly": "Aperturas en Y"
   },
   "importCollection": {
+    "noFiles": "No hay archivos de actividad en esa carpeta",
     "title": "Importar archivos de actividad",
     "intro": "Pon una colección de archivos de actividad en este teléfono. Los archivos que ya están en tu biblioteca se omiten.",
     "chooseFiles": "Elegir archivos",

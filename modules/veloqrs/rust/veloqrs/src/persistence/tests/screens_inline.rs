@@ -351,6 +351,50 @@ fn intervals_icu_days_win_over_athlete_set_days_when_it_is_a_source() {
     );
 }
 
+/// Scenario: intervals.icu served a day and was then removed, which keeps the
+/// day it served. The athlete sets 50 and 10 from a later date.
+///
+/// Expected behaviour: the thresholds read lists the pair as the athlete's and
+/// the fold takes it for a day after the served one.
+#[test]
+fn a_removed_intervals_icu_leaves_the_days_to_the_athlete() {
+    use crate::persistence::fitness::sport_settings::ThresholdField::{FatigueDays, FitnessDays};
+    let (_dir, engine) = days_engine();
+    hold_intervals_icu_ride(&engine.db);
+    engine
+        .db
+        .execute(
+            "INSERT INTO wellness_intervals (date, ctl, atl) VALUES ('2026-02-01', 40.0, 30.0)",
+            [],
+        )
+        .unwrap();
+    crate::persistence::library_sources::remove(
+        &engine.db,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
+        20,
+    )
+    .unwrap();
+    set_days(&engine.db, FitnessDays, Some(50.0), "2026-03-01").unwrap();
+    set_days(&engine.db, FatigueDays, Some(10.0), "2026-03-01").unwrap();
+
+    assert_eq!(
+        super::stored_fitness_days_on(&engine.db, day("2026-04-10")),
+        (50, 10)
+    );
+    let at = day("2026-04-10")
+        .and_time(chrono::NaiveTime::MIN)
+        .and_utc()
+        .timestamp();
+    let screen = super::thresholds_screen_at(&engine.db, at);
+    for field in [
+        crate::FfiThresholdField::FitnessDays,
+        crate::FfiThresholdField::FatigueDays,
+    ] {
+        let figure = screen.profile.iter().find(|f| f.field == field).unwrap();
+        assert_eq!(figure.source, Some(crate::FfiThresholdSource::Athlete));
+    }
+}
+
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn days_that_do_not_run_fatigue_under_fitness_are_refused_and_write_nothing() {

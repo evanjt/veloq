@@ -7,7 +7,7 @@
  * It is the tone's icon, a title and any detail, then one trailing control: an
  * action, a chevron when the whole notice opens something, and a close.
  * Anything with more than one way out, such as a failed save, puts its
- * controls under the text. It sits at the card radius, since the design guide
+ * controls under the text, and so does the action past the large-text cap. It sits at the card radius, since the design guide
  * gives an in-screen notice no radius of its own.
  *
  * It is spoken as it appears, a failure interrupting and anything else waiting
@@ -29,6 +29,7 @@ import { PressTarget } from './PressTarget';
 import { Stack } from './Stack';
 import { joinStatusMessage } from './StatusLine';
 import { useAnnounceOnAppear } from './useAnnounceOnAppear';
+import { useLargeText } from './useLargeText';
 
 type DetailLine = string | null | undefined | false;
 
@@ -70,6 +71,7 @@ export function InlineNotice({
   const lines = (Array.isArray(detail) ? detail : [detail]).filter(
     (line): line is string => typeof line === 'string' && line.length > 0
   );
+  const stacked = useLargeText();
   const spoken = joinStatusMessage([title, ...lines]);
   useAnnounceOnAppear(announce ? spoken : null);
 
@@ -92,7 +94,7 @@ export function InlineNotice({
             </Text>
           ))}
         </View>
-        {action}
+        {stacked ? null : action}
         {onPress ? <Icon name="chevron-right" size={iconSize.sm} color={ground.subtext} /> : null}
         {onDismiss ? (
           <IconButton
@@ -105,7 +107,12 @@ export function InlineNotice({
           </IconButton>
         ) : null}
       </Stack>
-      {children ? <View style={styles.controls}>{children}</View> : null}
+      {children || (stacked && action) ? (
+        <View style={[styles.controls, stacked && styles.controlsStacked]}>
+          {stacked ? action : null}
+          {children}
+        </View>
+      ) : null}
     </>
   );
 
@@ -153,5 +160,10 @@ const styles = StyleSheet.create({
   },
   controls: {
     gap: spacing.sm,
+  },
+  // Past the large-text cap the action has no room beside the title, so it
+  // sits under the text at the trailing edge.
+  controlsStacked: {
+    alignItems: 'flex-end',
   },
 });

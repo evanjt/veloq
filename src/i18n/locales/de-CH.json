@@ -259,8 +259,10 @@
     "Badminton": "Badminton",
     "Canoeing": "Kanu",
     "Crossfit": "CrossFit",
+    "Cyclocross": "Cyclocross",
     "EBikeRide": "E-Bike-Fahrt",
     "Elliptical": "Crosstrainer",
+    "EMountainBikeRide": "E-Mountainbike-Fahrt",
     "Golf": "Golf",
     "GravelRide": "Gravel-Fahrt",
     "Handcycle": "Handbike",
@@ -294,6 +296,7 @@
     "Swim": "Schwümme",
     "TableTennis": "Tischtennis",
     "Tennis": "Tennis",
+    "TrackRide": "Bahnfahrt",
     "TrailRun": "Trailrunning",
     "Treadmill": "Laufband",
     "Velomobile": "Velomobil",
@@ -1791,7 +1794,7 @@
     "signOutForApiKey": "Abmelden und einen API-Schlüssel verwenden",
     "writePermissionRequired": "Schriibberächtigung nötig",
     "savedLocally": "Aktivität auf diesem Gerät gespeichert. Du kannst sie jederzeit über Meine Aufzeichnungen hochladen.",
-    "savedLocallyNoScope": "Fahrt uf däm Grät gspeicheret. Si wird ufeglade, sobald du de Upload erlaubsch.",
+    "savedLocallyNoScope": "Uf däm Grät gspeicheret. Es wird ufeglade, sobald du de Upload erlaubsch.",
     "settingsUpload": "Hochladen",
     "autoUpload": "Automatisch hochladen",
     "autoUploadDescription": "Lädt Aufzeichnungen beim Speichern zu intervals.icu hoch. Wenn deaktiviert, bleiben sie auf diesem Gerät, bis du sie hochlädst.",
@@ -1893,7 +1896,7 @@
     "caloriesMethod": "Mit Sensor us de mittlere Herzfrequenz bi eme agnoh Alter vo {{age}} gschätzt, susch us Sportart und Beweigs-Ziit.",
     "caloriesMethodProfileAge": "Mit Sensor us de mittlere Herzfrequenz und dym Alter gschätzt, susch us Sportart und Beweigs-Ziit.",
     "caloriesDefaultWeight": "Dis Profil het kei Gwicht, drum wärde {{weight}} agnoh.",
-    "savedLocallyNoUploadGarmin": "Fahrt auf diesem Gerät gespeichert. Es wird nichts hochgeladen."
+    "savedLocallyNoUploadGarmin": "Auf diesem Gerät gespeichert. Es wird nichts hochgeladen."
   },
   "routeDetail": {
     "routeNotFound": "Route nöd gfunde",
@@ -4838,6 +4841,7 @@
     }
   },
   "importCollection": {
+    "noFiles": "Keine Aktivitätsdateien in diesem Ordner",
     "title": "Aktivitätsdateien importieren",
     "intro": "Lege eine Sammlung von Aktivitätsdateien auf dieses Telefon. Dateien, die schon in deiner Bibliothek sind, werden übersprungen.",
     "chooseFiles": "Dateien wählen",

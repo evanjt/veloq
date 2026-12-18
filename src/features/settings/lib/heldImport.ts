@@ -37,6 +37,9 @@ import {
 
 const log = debug.create('HeldImport');
 
+/** How long a launch's screen transition is given before the key sheet is opened a second time. */
+const KEY_SHEET_RETRY_MS = 750;
+
 /** The held `.veloq` file, kept as picked, since its conversion is cheap and repeatable. */
 const HELD_LEGACY_JSON = 'veloq-held-import.veloq';
 /** The record zip held as it came, or the one a held `.veloqdb` file converted to. */
@@ -221,7 +224,16 @@ async function applyHeld(t: TFunction): Promise<boolean> {
 
   let drops: RestoreReport | null;
   try {
-    drops = await restoreHeld(jsonUri, zipUri, sealedUri);
+    try {
+      drops = await restoreHeld(jsonUri, zipUri, sealedUri);
+    } catch (error) {
+      // The recovery key sheet opens over whatever the launch is still showing, and a
+      // launch straight out of sign-in can be mid-transition, so the sheet closes unanswered.
+      // The file is asked about once more after the transition, never given up on first.
+      if (restoreRefusal(error) !== 'recoveryKeyNeeded') throw error;
+      await new Promise<void>((resolve) => setTimeout(resolve, KEY_SHEET_RETRY_MS));
+      drops = await restoreHeld(jsonUri, zipUri, sealedUri);
+    }
   } catch (error) {
     // A record the restore refused for what it holds is refused again on every
     // try, so it has had its one restore. A write failure, a closed engine or

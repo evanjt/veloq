@@ -279,8 +279,10 @@
     "Badminton": "Badminton",
     "Canoeing": "Kanoën",
     "Crossfit": "CrossFit",
+    "Cyclocross": "Veldrijden",
     "EBikeRide": "E-bike",
     "Elliptical": "Crosstrainer",
+    "EMountainBikeRide": "E-mountainbike",
     "Golf": "Golf",
     "GravelRide": "Gravel",
     "Handcycle": "Handbike",
@@ -314,6 +316,7 @@
     "Swim": "Zwemmen",
     "TableTennis": "Tafeltennis",
     "Tennis": "Tennis",
+    "TrackRide": "Baanfietsen",
     "TrailRun": "Trailrunning",
     "Treadmill": "Loopband",
     "Velomobile": "Velomobiel",
@@ -1878,8 +1881,8 @@
     "signOutForApiKey": "Afmelden en een API-sleutel gebruiken",
     "writePermissionRequired": "Schrijfrechten vereist",
     "savedLocally": "Activiteit opgeslagen op dit apparaat. Je kunt deze altijd uploaden via Mijn opnamen.",
-    "savedLocallyNoScope": "Rit opgeslagen op dit apparaat. Hij wordt geüpload zodra je uploaden toestaat.",
-    "savedLocallyNoUpload": "Rit opgeslagen op dit apparaat. Deze bibliotheek uploadt niet.",
+    "savedLocallyNoScope": "Opgeslagen op dit apparaat. Het wordt geüpload zodra je uploaden toestaat.",
+    "savedLocallyNoUpload": "Opgeslagen op dit apparaat. Deze bibliotheek uploadt niet.",
     "settingsUpload": "Uploaden",
     "autoUpload": "Automatisch uploaden",
     "autoUploadDescription": "Uploadt opnamen naar intervals.icu bij het opslaan. Uitgeschakeld blijven ze op dit apparaat totdat je ze uploadt.",
@@ -1996,7 +1999,7 @@
     "caloriesMethod": "Geschat uit de gemiddelde hartslag met een sensor, bij een aangenomen leeftijd van {{age}}, anders uit de sport en de beweegtijd.",
     "caloriesMethodProfileAge": "Geschat uit de gemiddelde hartslag met een sensor en je leeftijd, anders uit de sport en de beweegtijd.",
     "caloriesDefaultWeight": "Je profiel heeft geen gewicht, dus wordt {{weight}} aangenomen.",
-    "savedLocallyNoUploadGarmin": "Rit opgeslagen op dit apparaat. Er wordt niets geüpload."
+    "savedLocallyNoUploadGarmin": "Opgeslagen op dit apparaat. Er wordt niets geüpload."
   },
   "routeDetail": {
     "routeNotFound": "Route niet gevonden",
@@ -7762,6 +7765,7 @@
     "y_fly": "Y-fly"
   },
   "importCollection": {
+    "noFiles": "Geen activiteitenbestanden in deze map",
     "title": "Activiteitsbestanden importeren",
     "intro": "Zet een verzameling activiteitsbestanden op deze telefoon. Bestanden die al in je bibliotheek staan, worden overgeslagen.",
     "chooseFiles": "Bestanden kiezen",

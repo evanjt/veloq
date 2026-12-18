@@ -1,4 +1,4 @@
-import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
+import { formatLocalDate } from '@/shared/time/localDay';
 import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { readActivityRecord, readFeedCards } from '@/features/activity/lib/engineActivityRecord';
@@ -22,7 +22,7 @@ import { useFeedFilterBounds } from './useFeedFilterBounds';
 import { useOldestActivityDate } from '@/shared/app/useOldestActivityDate';
 import { useDetailCoordinates } from './useDetailCoordinates';
 import { feedSportGroup, type FeedGroup } from '../lib/feedActivityGroups';
-import { firstRangePage, olderRangePage, type FeedRange } from '../lib/feedRange';
+import { feedStartPage, firstRangePage, olderRangePage, type FeedRange } from '../lib/feedRange';
 import {
   feedFilterBoundsQuery,
   feedFilterLabelsQuery,
@@ -92,7 +92,9 @@ export function useInfiniteActivities() {
   const athleteId = useAuthStore((s) => s.athleteId);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const { data: oldestActivityDate } = useOldestActivityDate();
-  const { data: bounds } = useFeedFilterBounds();
+  const { data: bounds, isPending: boundsPending } = useFeedFilterBounds();
+  const newestDay = bounds?.newestTs !== undefined ? epochDayKeyUtc(bounds.newestTs) : null;
+  const startPage = feedStartPage(newestDay, formatLocalDate(new Date()));
   // The census date reaches past what is stored. A library with no census
   // (files, Garmin) ends at its oldest stored activity.
   const oldestDay = oldestActivityDate
@@ -104,7 +106,7 @@ export function useInfiniteActivities() {
   useEngineChannel('activities', queryKeys.activities.infinite.all);
 
   const query = useInfiniteQuery<FeedCard[], Error>({
-    queryKey: queryKeys.activities.infinite.byAthlete(athleteId ?? 'anon'),
+    queryKey: [...queryKeys.activities.infinite.byAthlete(athleteId ?? 'anon'), startPage.newest],
     queryFn: ({ pageParam }) => {
       const { oldest, newest } = pageParam as {
         oldest: string;
@@ -115,14 +117,7 @@ export function useInfiniteActivities() {
       requestActivityWindow(oldest, newest);
       return readFeedCards(oldest, newest);
     },
-    initialPageParam: (() => {
-      const today = new Date();
-      const thirtyDaysAgo = addLocalDays(today, -PAGE_SIZE_DAYS);
-      return {
-        oldest: formatLocalDate(thirtyDaysAgo),
-        newest: formatLocalDate(today),
-      };
-    })(),
+    initialPageParam: startPage,
     getNextPageParam: (_lastPage, _allPages, lastPageParam) => {
       // An empty page may still be a window the engine has not fetched.
       const pageParam = lastPageParam as { oldest: string };
@@ -147,7 +142,8 @@ export function useInfiniteActivities() {
     gcTime: CACHE.HOUR, // 1 hour - keep in memory for navigation
     maxPages: 10,
     // A library filled from files names no athlete, and the read does not ask.
-    enabled: isAuthenticated,
+    // The first page waits for the newest stored day, which sets where it ends.
+    enabled: isAuthenticated && !boundsPending,
   });
 
   // All activities flattened from loaded pages

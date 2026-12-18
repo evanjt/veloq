@@ -6,8 +6,9 @@ import { FfiWeightUnit } from 'veloqrs';
 import type { LiveStrengthEdit } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
+import { goBack } from '@/shared/app/navigation';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
-import { SegmentedSwitch, SheetHeader, Stack } from '@/shared/ui';
+import { SegmentedSwitch, SheetActions, SheetHeader, Stack } from '@/shared/ui';
 import { Button } from '@/shared/ui/Button';
 import { Icon } from '@/shared/ui/Icon';
 import { IconButton } from '@/shared/ui/IconButton';
@@ -212,16 +213,22 @@ function StrengthSetSheetContent() {
     n: input.set + 1,
   });
 
+  const actions = {
+    onCancel: () => goBack(),
+    cancelTestID: 'strength-set-cancel',
+    confirm: {
+      label: t(ending ? 'strength.recorder.confirmSet' : 'common.done'),
+      onPress: done,
+      testID: 'strength-set-done',
+    },
+  };
+
   return (
     <View testID="strength-set-sheet" style={styles.sheet}>
       <SheetHeader
         title={ending ? t('strength.nowBar.endSet') : setTitle}
         subtitle={ending ? setTitle : undefined}
-        confirm={{
-          label: t(ending ? 'strength.recorder.confirmSet' : 'common.done'),
-          onPress: done,
-          testID: 'strength-set-done',
-        }}
+        {...actions}
       />
       <View style={styles.body}>
         {session.restStartedAt != null ? <RestLine startedAt={session.restStartedAt} /> : null}
@@ -335,6 +342,7 @@ function StrengthSetSheetContent() {
           ))}
         </View>
       </View>
+      <SheetActions {...actions} />
     </View>
   );
 }

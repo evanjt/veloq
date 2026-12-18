@@ -271,8 +271,10 @@
     "Badminton": "Badmínton",
     "Canoeing": "Canoagem",
     "Crossfit": "CrossFit",
+    "Cyclocross": "Ciclocross",
     "EBikeRide": "Bicicleta elétrica",
     "Elliptical": "Elíptico",
+    "EMountainBikeRide": "Mountain Bike elétrica",
     "Golf": "Golfe",
     "GravelRide": "Gravel",
     "Handcycle": "Handbike",
@@ -306,6 +308,7 @@
     "Swim": "Natação",
     "TableTennis": "Tênis de mesa",
     "Tennis": "Tênis",
+    "TrackRide": "Pedalada na pista",
     "TrailRun": "Trail running",
     "Treadmill": "Esteira",
     "Velomobile": "Velomóvel",
@@ -1900,8 +1903,8 @@
     "signOutForApiKey": "Sair e usar uma chave de API",
     "writePermissionRequired": "Permissão de escrita necessária",
     "savedLocally": "Atividade salva neste dispositivo. Você pode enviá-la a qualquer momento em Minhas gravações.",
-    "savedLocallyNoScope": "Atividade salva neste dispositivo. Ela será enviada quando você autorizar o envio.",
-    "savedLocallyNoUpload": "Percurso salvo neste dispositivo. Esta biblioteca não envia nada.",
+    "savedLocallyNoScope": "Salvo neste dispositivo. Será enviado quando você autorizar o envio.",
+    "savedLocallyNoUpload": "Salvo neste dispositivo. Esta biblioteca não envia nada.",
     "settingsUpload": "Envio",
     "autoUpload": "Envio automático",
     "autoUploadDescription": "Enviar gravações para o intervals.icu automaticamente ao salvar. Desativado, elas ficam neste dispositivo até você enviá-las.",
@@ -2008,7 +2011,7 @@
     "caloriesMethod": "Estimadas a partir da frequência cardíaca média com um sensor, com uma idade presumida de {{age}} anos; caso contrário, a partir do esporte e do tempo em movimento.",
     "caloriesMethodProfileAge": "Estimadas a partir da frequência cardíaca média com um sensor e da sua idade; caso contrário, a partir do esporte e do tempo em movimento.",
     "caloriesDefaultWeight": "Seu perfil não tem peso, então são considerados {{weight}}.",
-    "savedLocallyNoUploadGarmin": "Pedal salvo neste dispositivo. Nada o envia."
+    "savedLocallyNoUploadGarmin": "Salvo neste dispositivo. Nada é enviado."
   },
   "routeDetail": {
     "routeNotFound": "Rota não encontrada",
@@ -5458,6 +5461,7 @@
     }
   },
   "importCollection": {
+    "noFiles": "Nenhum arquivo de atividade nessa pasta",
     "title": "Importar arquivos de atividade",
     "intro": "Coloque uma coleção de arquivos de atividade neste celular. Arquivos que já estão na biblioteca são ignorados.",
     "chooseFiles": "Escolher arquivos",

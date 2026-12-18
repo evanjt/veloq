@@ -12,6 +12,9 @@ appId: ${APP_ID}
     timeout: 15000
     optional: true
 - tapOn: { id: "param-edit-.*", index: 0, optional: true }
+# The keyboard rises with the sheet and can cover the input, so the sheet settles first.
+- waitForAnimationToEnd:
+    timeout: 4000
 - runFlow:
     file: shot.yaml
     env: { NAME: "sheets-param-editor", ID: "param-editor-input" }

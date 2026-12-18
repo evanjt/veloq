@@ -15,7 +15,7 @@ import React from 'react';
 import { Platform, StyleSheet } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 
-import { layout } from '@/theme';
+import { layout, typography } from '@/theme';
 import { CacheManagementPanel } from '@/features/settings/components/CacheManagementPanel';
 import { FooterSection } from '@/features/settings/components/FooterSection';
 import { ProfileAccountSection } from '@/features/settings/components/ProfileAccountSection';
@@ -191,12 +191,15 @@ describe('chevrons on the settings screens', () => {
   // and a tile wears no chevron.
   vaultIt('draws no chevron on the data field tile grid, each cell a full tap target', async () => {
     const tree = await render(<RecordingDataFieldsScreen />);
-    const cells = [
-      ...tree.queryAllByTestId(/^settings-tile-(?!remove-)/),
-      ...tree.queryAllByTestId(/^settings-add-/),
-    ];
-    expect(cells.length).toBeGreaterThan(0);
-    for (const cell of cells) expect(rootStyle(cell).minHeight).toBe(layout.minTapTarget);
+    const tiles = tree.queryAllByTestId(/^settings-tile-(?!remove-)/);
+    expect(tiles.length).toBeGreaterThan(0);
+    for (const tile of tiles) expect(rootStyle(tile).minHeight).toBe(layout.minTapTarget);
+    // The add link is drawn at the caption line and lifted to the minimum by its hit slop.
+    const add = tree.getByTestId('settings-add-gps');
+    const slop = add.props.hitSlop;
+    expect(typography.caption.lineHeight + slop.top + slop.bottom).toBeGreaterThanOrEqual(
+      layout.minTapTarget
+    );
     expectOnlyRowChevrons(tree, 0);
   });
 

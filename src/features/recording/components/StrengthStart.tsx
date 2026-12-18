@@ -29,6 +29,7 @@ import { Row } from '@/shared/ui/Row';
 import { RowGroup } from '@/shared/ui/RowGroup';
 import { SectionTitle } from '@/shared/ui/SectionTitle';
 import { informShareFailed } from '@/shared/ui/shareFailure';
+import { useLargeText } from '@/shared/ui/useLargeText';
 import { useBottomClearance } from '@/shared/ui/tabBarClearance';
 import { colors, darkColors, iconSize, sizes, spacing, typography } from '@/theme';
 
@@ -218,6 +219,7 @@ export function StrengthStart({ start, refused, plan, onLogPast }: StrengthStart
   const gender = athlete?.sex === 'F' ? 'female' : 'male';
   const [data, setData] = useState(readStart);
   const openSheet = useSheetOpener();
+  const largeText = useLargeText();
 
   const importFile = async () => {
     try {
@@ -258,7 +260,11 @@ export function StrengthStart({ start, refused, plan, onLogPast }: StrengthStart
       ) : null}
 
       <View style={styles.previousHeader}>
-        <SectionTitle level="group" inset={false} style={styles.previousTitle}>
+        <SectionTitle
+          level="group"
+          inset={false}
+          style={largeText ? styles.previousTitleFull : styles.previousTitle}
+        >
           {t('strength.recorder.previousSessions')}
         </SectionTitle>
         {onLogPast ? (
@@ -385,6 +391,8 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
   },
   previousTitle: { flex: 1, marginTop: 0, marginBottom: 0 },
+  // Past the dense text size the heading takes the row, so its words stay whole and the links wrap below.
+  previousTitleFull: { flexBasis: '100%', marginTop: 0, marginBottom: 0 },
   cardText: { flex: 1, gap: spacing.xs },
   names: { ...typography.bodyCompactBold },
   caption: { ...typography.caption },

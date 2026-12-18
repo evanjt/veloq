@@ -141,10 +141,6 @@ fn a_day_with_no_row_is_inserted_and_the_folded_series_still_fills_it() {
     let day = read(&engine, "2025-03-04");
     assert_eq!(day.hrv, Some(63.0));
     assert_eq!((day.ctl, day.source), (None, None));
-    assert!(
-        crate::persistence::fitness::curves_local::holds_no_server_figures(&engine.db).unwrap(),
-        "Garmin's vitals are not intervals.icu wellness: the library still folds its own series"
-    );
 }
 
 #[test]

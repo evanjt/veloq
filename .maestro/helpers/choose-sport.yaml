@@ -23,6 +23,8 @@ appId: ${APP_ID}
           timeout: 3000
       - tapOn:
           id: "record-sport-more"
+      - waitForAnimationToEnd:
+          timeout: 3000
       # The chip sits at the clipped end of the row, and on iOS a tap that lands
       # while the map is still drawing can be lost, so the sheet is confirmed
       # and the tap made once more if it did not open. The title is the sheet's
@@ -34,6 +36,8 @@ appId: ${APP_ID}
           commands:
             - tapOn:
                 id: "record-sport-more"
+            - waitForAnimationToEnd:
+                timeout: 3000
       - extendedWaitUntil:
           visible:
             id: "activity-type-sheet-title"

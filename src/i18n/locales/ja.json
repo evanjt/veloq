@@ -279,8 +279,10 @@
     "Badminton": "バドミントン",
     "Canoeing": "カヌー",
     "Crossfit": "クロスフィット",
+    "Cyclocross": "シクロクロス",
     "EBikeRide": "Eバイク",
     "Elliptical": "エリプティカル",
+    "EMountainBikeRide": "Eマウンテンバイク",
     "Golf": "ゴルフ",
     "GravelRide": "グラベル",
     "Handcycle": "ハンドサイクル",
@@ -314,6 +316,7 @@
     "Swim": "スイム",
     "TableTennis": "卓球",
     "Tennis": "テニス",
+    "TrackRide": "トラックライド",
     "TrailRun": "トレイルラン",
     "Treadmill": "トレッドミル",
     "Velomobile": "ベロモービル",
@@ -1878,8 +1881,8 @@
     "signOutForApiKey": "サインアウトしてAPIキーを使う",
     "writePermissionRequired": "書き込み権限が必要です",
     "savedLocally": "アクティビティをこの端末に保存しました。マイ記録からいつでもアップロードできます。",
-    "savedLocallyNoScope": "アクティビティを端末に保存しました。アップロードを許可するとアップロードされます。",
-    "savedLocallyNoUpload": "ライドはこの端末に保存されました。このライブラリはアップロードしません。",
+    "savedLocallyNoScope": "この端末に保存しました。アップロードを許可するとアップロードされます。",
+    "savedLocallyNoUpload": "この端末に保存しました。このライブラリはアップロードしません。",
     "settingsUpload": "アップロード",
     "autoUpload": "自動アップロード",
     "autoUploadDescription": "保存時に記録を intervals.icu へ自動でアップロードします。オフの場合、アップロードするまでこの端末に保存されます。",
@@ -1996,7 +1999,7 @@
     "caloriesMethod": "センサーがある場合は平均心拍数から年齢{{age}}歳と仮定して推定し、ない場合はスポーツと移動時間から推定します。",
     "caloriesMethodProfileAge": "センサーがある場合は平均心拍数と年齢から推定し、ない場合はスポーツと移動時間から推定します。",
     "caloriesDefaultWeight": "プロフィールに体重がないため、{{weight}}と仮定しています。",
-    "savedLocallyNoUploadGarmin": "ライドをこの端末に保存しました。アップロードはされません。"
+    "savedLocallyNoUploadGarmin": "この端末に保存しました。アップロードはされません。"
   },
   "routeDetail": {
     "routeNotFound": "ルートが見つかりません",
@@ -7762,6 +7765,7 @@
     "y_fly": "Yフライ"
   },
   "importCollection": {
+    "noFiles": "このフォルダにアクティビティファイルがありません",
     "title": "アクティビティファイルを読み込む",
     "intro": "アクティビティファイルのコレクションをこのスマートフォンに取り込みます。すでにライブラリにあるファイルはスキップされます。",
     "chooseFiles": "ファイルを選択",

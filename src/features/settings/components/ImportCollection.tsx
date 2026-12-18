@@ -63,6 +63,7 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
     scanning,
     refused,
     lowSpace,
+    noFiles,
     failure,
     recordPlaced,
     preview,
@@ -183,6 +184,11 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
       {lowSpace ? (
         <Text testID="import-collection-low-space" style={[styles.line, secondary]}>
           {t('importCollection.lowSpace')}
+        </Text>
+      ) : null}
+      {noFiles ? (
+        <Text testID="import-collection-no-files" style={[styles.line, secondary]}>
+          {t('importCollection.noFiles')}
         </Text>
       ) : null}
       {scanning ? (
